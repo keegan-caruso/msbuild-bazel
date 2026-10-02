@@ -1,0 +1,13 @@
+exports_files([
+    "GraphBuild.csproj",
+    "BUILD.bazel",
+])
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.cs"]) + [
+        "GraphBuild.csproj",
+        "//tools:msbuild_adapter_sources",
+    ],
+    visibility = ["//visibility:public"],
+)

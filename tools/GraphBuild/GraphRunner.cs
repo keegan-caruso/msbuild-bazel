@@ -1,0 +1,172 @@
+using System.Text.Json;
+using Microsoft.Build.Execution;
+using Microsoft.Build.Graph;
+
+namespace RulesMSBuild.GraphBuild;
+
+internal static class GraphRunner
+{
+    internal static int Run(string[] args, GraphRunOptions options)
+    {
+        if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare"))
+        {
+            Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT [TARGET]");
+            return 2;
+        }
+        if (args[0] == "inspect" && args.Length != 4 ||
+            args[0] is "prepare" && args.Length != 5 ||
+            args[0] == "build" && args.Length > 5 ||
+            args[0] == "action" && args.Length > 5 && (args.Length is not (8 or 9) || args[5] != "--publish"))
+        {
+            throw new InvalidDataException("Unexpected graph runner arguments");
+        }
+        var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(args[2]))
+            ?? throw new InvalidDataException("Missing graph contract");
+        var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
+        using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", contract.SdkVersion));
+        MSBuildContext.Bind(selectedSdk.Path);
+        return RunBound(args, options, contract, selectedSdk.Path);
+    }
+
+    // The JIT can load MSBuild types before the first instruction in this method.
+    private static int RunBound(string[] args, GraphRunOptions options,
+        GraphContract contract, string sdk)
+    {
+        var preparedPath = options.Prepared;
+        var root = args[1];
+        var report = Path.GetFullPath(args[3]);
+        var destination = args[0] is "prepare" && args.Length > 4 ? Path.GetFullPath(args[4]) : null;
+        using var workspace = new ShortDirectory(root, workingDirectory: true);
+        root = Directory.GetCurrentDirectory();
+        var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
+        Dictionary<string, string>? links = null;
+        var contractFiles = new ContractFiles(root, sdkRoot, links);
+        foreach (var (path, digest) in contract.DefinitionDigests ?? [])
+        {
+            var source = contractFiles.ResolveInput(path);
+            if (!File.Exists(source) || ContractFiles.Digest(source) != digest)
+            {
+                throw new InvalidDataException("Graph definition changed; rerun sync: " + path);
+            }
+        }
+        Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(sdkRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
+        Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
+        Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
+        // Resolve package SDKs and key preparation against the same owned package root.
+        Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(root, ".nuget"));
+        if (contract.EntryProperties?.Count > 0 && contract.Version is not (6 or 7 or 8 or 9 or 10 or 11 or 12 or 13))
+        {
+            throw new InvalidDataException("Entry properties require graph contract version 6, 7, 8, 9, 10, 11, 12 or 13");
+        }
+        RulesMSBuild.GraphEntryProperties.Validate(contract.Entries ?? [contract.Entry], contract.EntryProperties ?? [], (contract.ToolProperties ?? []).Keys);
+        var target = args[0] is "build" or "action" && args.Length > 4 ? args[4] : "Build";
+        // Restore keys the full synchronized contract before target-specific
+        // output selection. Check directory overlaps against the requested target.
+        var restoreContract = GraphTools.Bind(contract, root, sdkRoot);
+        contract = restoreContract.ForTarget(target);
+        GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare");
+        if (args[0] == "prepare")
+        {
+            PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"));
+            File.WriteAllText(report, JsonSerializer.Serialize(new
+            {
+                prepared = true
+            }));
+            return 0;
+        }
+        RestoredInputs? prepared = null;
+        if (args[0] == "action")
+        {
+            if (preparedPath is null)
+            {
+                contract = Restore.Run(contract, root, sdkRoot);
+            }
+            else
+            {
+                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, preparedPath);
+                contract = prepared.Contract.ForTarget(target);
+            }
+        }
+        using var inputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, debugSourceRoot: options.DebugSourceRoot, links: links);
+        if (args[0] is "build" or "action")
+        {
+            TemporaryOutputs temporaryOutputs;
+            {
+                temporaryOutputs = new TemporaryOutputs(contract, inputs);
+            }
+            if (target is not ("Build" or "Pack" or "Publish"))
+            {
+                throw new InvalidDataException("The graph runner currently qualifies Build, Pack and Publish; execute tests through Bazel test actions");
+            }
+            foreach (var directory in inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories))
+            {
+                if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
+                {
+                    throw new InvalidDataException("Graph execution requires empty declared output directories: " + directory);
+                }
+            }
+            foreach (var path in inputs.Graph.ProjectNodes.SelectMany(inputs.DeclaredOutputFiles))
+            {
+                if (Path.Exists(path))
+                {
+                    throw new InvalidDataException("Graph execution requires absent declared output files: " + path);
+                }
+            }
+            var buildEvaluation = contract.ExternalProjects is not null ? new BuildEvaluationCounter() : null;
+            var parameters = new BuildParameters(inputs.Collection)
+            {
+                MaxNodeCount = options.SingleNode ? 1 : 4,
+                EnableNodeReuse = false,
+                Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)],
+            };
+            if (buildEvaluation is not null)
+            {
+                parameters.Loggers = parameters.Loggers.Append(buildEvaluation);
+            }
+            if (options.DebugBinlog)
+            {
+                parameters.Loggers = parameters.Loggers.Append(new Microsoft.Build.Logging.BinaryLogger
+                {
+                    Parameters = Path.ChangeExtension(report, ".binlog") + ";ProjectImports=None"
+                });
+            }
+            using var manager = new BuildManager();
+            var flags = inputs.Graph.ProjectNodes.Any(node => inputs.For(node).CompilerReferencesComplete)
+                ? BuildRequestDataFlags.ProvideProjectStateAfterBuild : BuildRequestDataFlags.None;
+            var result = manager.Build(parameters, new GraphBuildRequestData(inputs.Graph, [target], null, flags));
+            if (result.OverallResult != BuildResultCode.Success)
+            {
+                Console.Error.WriteLine(result.Exception);
+                foreach (var pair in result.ResultsByNode)
+                {
+                    Console.Error.WriteLine(pair.Key.ProjectInstance.FullPath + ": " + pair.Value.Exception);
+                }
+                return 1;
+            }
+            inputs.VerifyUnchangedInputs();
+            var temporaryDirectoriesRemoved = temporaryOutputs.Discard(result);
+            inputs.VerifyPackagingOutputs(target);
+            new GraphVerification(inputs, temporaryOutputs).VerifyFreshBuild(result);
+            File.WriteAllText(report, JsonSerializer.Serialize(new
+            {
+                externalProjects = contract.ExternalProjects?.Keys,
+                evaluatedProjects = inputs.Graph.ProjectNodes.Count,
+                ownedOnly = inputs.OwnedOnly,
+                preparedRestore = prepared is not null,
+                partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
+                cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
+                temporaryDirectoriesRemoved,
+                buildNodeEvaluations = buildEvaluation?.Evaluations,
+                compilerTasks = buildEvaluation?.CompilerTasks,
+                compilerProjects = buildEvaluation?.CompilerProjects,
+            }));
+            return 0;
+        }
+        File.WriteAllText(report, JsonSerializer.Serialize(inputs.Graph.ProjectNodes.Select(node => new
+        {
+            project = inputs.Relative(node),
+            properties = node.ProjectInstance.GlobalProperties,
+        }), new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+}
