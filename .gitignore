@@ -1,0 +1,14 @@
+.tools/
+.cache/
+artifacts/
+**/bin/
+**/obj/
+/bazel-*
+*.binlog
+
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12

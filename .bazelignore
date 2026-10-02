@@ -1,0 +1,6 @@
+.tools
+.cache
+artifacts
+examples/hello
+examples/quickstart
+tests/fixtures/explicit_acceptance
