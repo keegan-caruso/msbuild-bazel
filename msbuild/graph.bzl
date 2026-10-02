@@ -1,0 +1,283 @@
+"""MSBuild traversal graph actions with explicit project contracts."""
+
+load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
+load("//msbuild/private:project_launch.bzl", _create_launcher = "create_launcher")
+load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "MSBuildPackageLockInfo", "MSBuildRuntimeInfo")
+load("//msbuild/private:test_options.bzl", _TEST_OPTIONS_ATTRS = "TEST_OPTIONS_ATTRS", _validate_test = "validate_test")
+
+MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its execution SDK.", fields = {"directory": "Graph output workspace", "contract": "Declared graph output ownership", "dotnet": "Execution host", "sdk": "Declared SDK files", "projects": "Configured project runtime outputs"})
+
+def _runner(ctx):
+    tc = ctx.toolchains["//msbuild:toolchain_type"]
+    output = ctx.actions.declare_directory(ctx.label.name + ".runner")
+    ctx.actions.run_shell(
+        inputs = depset(ctx.files._sources, transitive = [tc.sdk]),
+        tools = [tc.dotnet],
+        outputs = [output],
+        arguments = [tc.dotnet.path, ctx.file._project.path, output.path],
+        command = """set -eu
+dotnet="$PWD/$1"; project="$PWD/$2"; output="$PWD/$3"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+repository="$(dirname "$(dirname "$(dirname "$project")")")"
+mkdir -p "$scratch/empty"
+export DOTNET_ROOT="$(dirname "$dotnet")" DOTNET_CLI_HOME="$scratch" HOME="$scratch"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1
+"$dotnet" build "$project" -c Release -o "$output" --nologo \
+  -p:BaseIntermediateOutputPath="$scratch/obj/" -p:UseSharedCompilation=false \
+  -p:PathMap="$repository=/_/rules_msbuild%2C$scratch=/_/bootstrap" \
+  -p:RestoreSources="$scratch/empty" -p:NuGetAudit=false
+""",
+        mnemonic = "MSBuildGraphBootstrap",
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+msbuild_graph_runner = rule(
+    implementation = _runner,
+    attrs = {
+        "_sources": attr.label(default = "//tools/GraphBuild:sources"),
+        "_project": attr.label(default = "//tools/GraphBuild:GraphBuild.csproj", allow_single_file = True),
+    },
+    toolchains = ["//msbuild:toolchain_type"],
+)
+
+MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["directory", "contract", "runner", "sdk"])
+
+def _graph_action(ctx, prepare = False):
+    tc = ctx.toolchains["//msbuild:toolchain_type"]
+    output = ctx.actions.declare_directory(ctx.label.name + (".restore" if prepare else ".graph"))
+    runner = ctx.attr.runner[DefaultInfo].files.to_list()
+    if len(runner) != 1:
+        fail("runner must provide one graph runner payload")
+    prepared = ctx.attr.restore[MSBuildGraphRestoreInfo] if ctx.attr.restore else None
+    if prepare and prepared:
+        fail("Restore preparation cannot consume another Restore artifact")
+    if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
+        fail("Prepared Restore must use the graph's contract, runner and SDK")
+    prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
+    args = ctx.actions.args()
+    args.add_all([tc.dotnet.path, runner[0].path, output.path, ctx.file.contract.path, ctx.attr.target, "0", "-", "prepare" if prepare else "action", prepared.directory.path if prepared else "-", "0"])
+    for file in ctx.files.srcs:
+        if not file.short_path.startswith(prefix):
+            fail("Graph source is outside source_root: " + file.short_path)
+        relative = file.short_path[len(prefix):]
+        if relative.startswith("/") or any([part in ["", ".", ".."] for part in relative.split("/")]):
+            fail("Graph source requires a safe workspace-relative destination: " + relative)
+        args.add_all([file.path, relative])
+    for target, relative in ctx.attr.input_paths.items():
+        files = target[DefaultInfo].files.to_list()
+        if len(files) != 1 or files[0].is_directory:
+            fail("Graph input_paths requires one file per label")
+        if relative.startswith("/") or "\\" in relative or any([part in ["", ".", ".."] for part in relative.split("/")]):
+            fail("Graph input_paths requires safe workspace-relative paths")
+        args.add_all([files[0].path, relative])
+    closures = []
+    tool_properties = {}
+    for index, target in enumerate(ctx.attr.bindings):
+        binding = target[MSBuildBindingInfo]
+        if binding.property_name in tool_properties:
+            fail("Duplicate graph tool property: " + binding.property_name)
+        tool_properties[binding.property_name] = ".graph-tools/" + str(index) + "/" + binding.tool.entry_point
+        closure = binding.tool.directory
+        closures.append(closure)
+        args.add_all([closure.path, ".graph-tools/" + str(index)])
+    if closures:
+        bindings = ctx.actions.declare_file(ctx.label.name + ".graph-bindings.json")
+        ctx.actions.write(bindings, json.encode(tool_properties))
+        closures.append(bindings)
+        args.add_all([bindings.path, ".graph-tools/bindings.json"])
+    packages = depset(ctx.files.packages, transitive = [ctx.attr.package_lock[MSBuildPackageLockInfo].archives] if ctx.attr.package_lock else []).to_list()
+    for file in packages:
+        args.add_all([file.path, ".package-source/" + file.basename])
+    action_inputs = depset(ctx.files.srcs + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [ctx.file.contract, runner[0]], transitive = [tc.sdk] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].files] if ctx.attr.package_lock else []))
+    ctx.actions.run_shell(
+        inputs = action_inputs,
+        tools = [tc.dotnet],
+        outputs = [output],
+        arguments = [args],
+        env = {"RULES_MSBUILD_GRAPH_BINLOG": "1"} if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild" else {},
+        command = """set -eu
+    dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; mode="$8"; prepared="$9"
+    if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
+    shift 10
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    workspace="$output/workspace"
+    mkdir -p "$workspace"
+    while test "$#" -gt 0; do
+        source="$PWD/$1"; relative="$2"; shift 2
+        test ! -e "$workspace/$relative"
+        mkdir -p "$workspace/$(dirname "$relative")"
+        if test -d "$source"; then
+            mkdir -p "$workspace/$relative"
+            cp -pRL "$source/." "$workspace/$relative/"
+        else
+            cp -pL "$source" "$workspace/$relative"
+        fi
+    done
+    export DOTNET_ROOT="$(dirname "$dotnet")" DOTNET_CLI_HOME="$scratch" HOME="$scratch"
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1
+    export MSBUILDDISABLENODEREUSE=1
+    if test "$mode" = prepare && test "${RULES_MSBUILD_PARTITION_RESTORE:-}" != create; then
+        "$dotnet" exec "$runner/GraphBuild.dll" prepare "$workspace" "$contract" "$scratch/report.json" "$output/prepared"
+        rm -rf "$workspace"
+        exit 0
+    elif test "$prepared" != - && test "${RULES_MSBUILD_PARTITION_RESTORE:-}" != apply; then
+        export RULES_MSBUILD_GRAPH_PREPARED_RESTORE="$prepared/prepared"
+    fi
+    "$dotnet" exec "$runner/GraphBuild.dll" action "$workspace" "$contract" "$output/report.json" "$target"
+    """,
+        mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
+    )
+    if prepare:
+        return [DefaultInfo(files = depset([output])), MSBuildGraphRestoreInfo(directory = output, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
+    return [DefaultInfo(files = depset([output])), MSBuildGraphInfo(directory = output, contract = ctx.file.contract, dotnet = tc.dotnet, sdk = tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else ctx.attr.project_outputs)]
+
+def _graph(ctx):
+    return _graph_action(ctx)
+
+def _restore(ctx):
+    return _graph_action(ctx, prepare = True)
+
+_GRAPH_ATTRS = {
+    "restore": attr.label(providers = [MSBuildGraphRestoreInfo]),
+    "contract": attr.label(allow_single_file = [".json"], mandatory = True),
+    "runner": attr.label(mandatory = True, cfg = "exec"),
+    "srcs": attr.label_list(allow_files = True, mandatory = True),
+    "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
+    "input_paths": attr.label_keyed_string_dict(allow_files = True),
+    "packages": attr.label_list(allow_files = [".nupkg"]),
+    "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
+    "source_root": attr.string(),
+    "project_outputs": attr.string_list_dict(),
+    "publish_outputs": attr.string_list_dict(),
+    "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
+    "target": attr.string(default = "Build", values = ["Build", "Publish"]),
+}
+
+msbuild_graph = rule(
+    implementation = _graph,
+    attrs = _GRAPH_ATTRS,
+    toolchains = ["//msbuild:toolchain_type"],
+)
+
+msbuild_graph_restore = rule(
+    implementation = _restore,
+    attrs = _GRAPH_ATTRS,
+    toolchains = ["//msbuild:toolchain_type"],
+)
+
+def _runtime(ctx, test = False):
+    graph = ctx.attr.graph[MSBuildGraphInfo]
+    assembly = ctx.attr.assembly
+    if ctx.attr.project:
+        if assembly:
+            fail("Use project or assembly, not both")
+        candidates = [value for key, value in graph.projects.items() if key.split("|")[0] == ctx.attr.project and (not ctx.attr.framework or key.split("|")[1] == ctx.attr.framework)]
+        if len(candidates) != 1:
+            fail("Select one generated project/framework with project and framework: " + ctx.attr.project)
+        directory, assembly, kind = candidates[0]
+        if kind.lower() not in ["exe", "winexe"] and not (test and ctx.attr.test_protocol == "vstest"):
+            fail("Run and executable tests require an executable project: " + ctx.attr.project)
+    else:
+        if not assembly or "/" not in assembly:
+            fail("Specify a generated project or a workspace-relative assembly path")
+        directory, assembly = assembly.rsplit("/", 1)
+    for path in [directory, assembly]:
+        if path.startswith("/") or any([part in ["", ".", ".."] for part in path.split("/")]) or "\\" in path:
+            fail("Runtime outputs must be safe workspace-relative paths")
+    output = ctx.actions.declare_directory(ctx.label.name + ".runtime")
+    ctx.actions.run_shell(
+        inputs = [graph.directory],
+        outputs = [output],
+        arguments = [graph.directory.path + "/workspace/" + directory, output.path, assembly],
+        command = 'set -eu; test -f "$1/$3"; mkdir -p "$2"; cp -pRL "$1/." "$2/"',
+        mnemonic = "MSBuildGraphRuntime",
+    )
+    for target in ctx.attr.data_paths:
+        if len(target[DefaultInfo].files.to_list()) != 1 or target[DefaultInfo].files.to_list()[0].is_directory:
+            fail("data_paths requires one file per label")
+    data = depset([struct(file = target[DefaultInfo].files.to_list()[0], destination = path) for target, path in ctx.attr.data_paths.items()])
+    return _create_launcher(ctx, ctx.toolchains[_TOOLCHAIN], assembly.removesuffix(".dll"), output, data, test)
+
+def _test(ctx):
+    _validate_test(ctx)
+    return _runtime(ctx, test = True)
+
+_RUNTIME_ATTRS = {
+    "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
+    "project": attr.string(),
+    "framework": attr.string(),
+    "assembly": attr.string(),
+    "runtime_host": attr.label(providers = [MSBuildRuntimeInfo]),
+    "data_paths": attr.label_keyed_string_dict(allow_files = True),
+}
+
+msbuild_graph_binary = rule(
+    implementation = _runtime,
+    attrs = _RUNTIME_ATTRS,
+    executable = True,
+    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False)],
+)
+
+msbuild_graph_test = rule(
+    implementation = _test,
+    attrs = dict(_RUNTIME_ATTRS, **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
+    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False)],
+    test = True,
+)
+
+def _layout(ctx):
+    graph = ctx.attr.graph[MSBuildGraphInfo]
+    candidates = [value for key, value in graph.projects.items() if key.split("|")[0] == ctx.attr.project and (not ctx.attr.framework or key.split("|")[1] == ctx.attr.framework)]
+    if len(candidates) != 1:
+        fail("Select one generated project/framework with project and framework: " + ctx.attr.project)
+    directory, assembly, _kind = candidates[0]
+    for path in [directory, assembly]:
+        if path.startswith("/") or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]):
+            fail("Graph layout requires safe workspace-relative outputs")
+    output = ctx.actions.declare_directory(ctx.label.name + ".layout")
+    ctx.actions.run_shell(
+        inputs = [graph.directory],
+        outputs = [output],
+        arguments = [graph.directory.path + "/workspace/" + directory, output.path, assembly],
+        command = 'set -eu; test -f "$1/$3"; mkdir -p "$2"; cp -pRL "$1/." "$2/"',
+        mnemonic = "MSBuildGraphLayout",
+    )
+    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
+
+msbuild_graph_layout = rule(
+    implementation = _layout,
+    attrs = {
+        "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
+        "project": attr.string(mandatory = True),
+        "framework": attr.string(),
+    },
+)
+
+def _output(ctx):
+    graph = ctx.attr.graph[MSBuildGraphInfo]
+    path = ctx.attr.path
+    if path.startswith("/") or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]):
+        fail("Graph output requires a safe workspace-relative file path")
+    output = ctx.actions.declare_file(ctx.label.name + "/" + path.rsplit("/", 1)[-1])
+    tc = ctx.toolchains[_TOOLCHAIN]
+    request = ctx.actions.declare_file(ctx.label.name + ".output.json")
+    ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": graph.directory.path + "/workspace", "path": path, "output": output.path}))
+    ctx.actions.run(
+        executable = tc.dotnet,
+        arguments = [tc.runner.path, "graph-output", request.path],
+        inputs = depset([graph.directory, graph.contract, request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
+        outputs = [output],
+        mnemonic = "MSBuildGraphOutput",
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+msbuild_graph_output = rule(
+    implementation = _output,
+    attrs = {
+        "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
+        "path": attr.string(mandatory = True, doc = "File in a contract-declared output directory."),
+    },
+    toolchains = [_TOOLCHAIN],
+)
