@@ -1,0 +1,16 @@
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "ProjectSync.csproj",
+    "BUILD.bazel",
+])
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.cs"]) + [
+        "ProjectSync.csproj",
+        "//:.editorconfig",
+        "//tools:Runfiles.cs",
+        "//tools:msbuild_adapter_sources",
+    ],
+)
