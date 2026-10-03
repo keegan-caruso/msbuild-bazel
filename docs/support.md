@@ -5,6 +5,8 @@ Inputs, package inventories, generated products, tool layouts and output ownersh
 must be declared. MSBuild retains SDK/project semantics; custom task reads require
 reviewed contracts. Sync does not trace arbitrary file access or acquire missing packages.
 
-This is not whole-repository runtime support. Project-graph isolation alone does not establish
-filesystem hermeticity. Build trusted targets; keep reports outside Git and summarize
-commands, outcomes and remaining limits when extending support.
+## Traversal projects
+
+`Microsoft.Build.Traversal` **4.1.82** is pinned in the native fixture:
+two coordinators, three compilations, SDK 10.0.400 / Linux ARM64, Bazel
+8.8.0 and 9.2.0.
