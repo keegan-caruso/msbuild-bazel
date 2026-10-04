@@ -127,20 +127,37 @@ internal static class PreparedRestore
         var prepared = new ContractFiles(source, sdk);
         var allowed = contract.Restore.Outputs.Append(".package-source/NuGet.Config").ToHashSet(StringComparer.Ordinal);
         var digests = new Dictionary<string, string>(StringComparer.Ordinal);
-        var sources = prepared.ResolveInputs(manifest.Files.Keys);
-        var destinations = files.ResolveInputs(manifest.Files.Keys);
-        // Validate every payload before writing any workspace file.
-        foreach (var (relative, record) in manifest.Files)
+        Dictionary<string, string> sources;
+        Dictionary<string, string> destinations;
         {
-            if ((!allowed.Contains(relative) && !relative.StartsWith(".nuget/", StringComparison.Ordinal)) ||
-                ContractFiles.Digest(sources[relative]) != record.Digest || (record.Mode & ~0xFFF) != 0)
+            sources = prepared.ResolveInputs(manifest.Files.Keys);
+            destinations = files.ResolveInputs(manifest.Files.Keys);
+        }
+        // Hash every byte in this child. Parallelism is bounded and the complete
+        // verification barrier precedes any Restore writes or project evaluation.
+        {
+            try
             {
-                throw new InvalidDataException("Invalid prepared Restore file: " + relative);
+                Parallel.ForEach(manifest.Files, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 4) }, pair =>
+                {
+                    var (relative, record) = pair;
+                    {
+                        if ((!allowed.Contains(relative) && !relative.StartsWith(".nuget/", StringComparison.Ordinal)) ||
+                            ContractFiles.Digest(sources[relative]) != record.Digest || (record.Mode & ~0xFFF) != 0)
+                        {
+                            throw new InvalidDataException("Invalid prepared Restore file: " + relative);
+                        }
+                    }
+                    var destination = destinations[relative];
+                    if (File.Exists(destination) && ContractFiles.InputDigest(destination) != InputDigest(record))
+                    {
+                        throw new InvalidDataException("Prepared Restore conflicts with existing workspace file: " + relative);
+                    }
+                });
             }
-            var destination = destinations[relative];
-            if (File.Exists(destination) && ContractFiles.InputDigest(destination) != InputDigest(record))
+            catch (AggregateException error)
             {
-                throw new InvalidDataException("Prepared Restore conflicts with existing workspace file: " + relative);
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error.Flatten().InnerExceptions[0]).Throw();
             }
         }
         foreach (var (relative, record) in manifest.Files)
