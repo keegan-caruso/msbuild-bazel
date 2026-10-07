@@ -1,15 +1,24 @@
-# MSBuild rules for [Bazel](https://bazel.build)
+# MSBuild rules for Bazel
 
-Build and cache .NET graphs with Bazel while keeping normal `.csproj` files and
-MSBuild compilation.
+Build, test and cache .NET project graphs with Bazel, keeping normal `.csproj`
+files and MSBuild's SDK behavior.
 
-Start with the [quickstart](examples/quickstart/README.md).
-Requires Bazelisk; Bazel supplies the SDK. Baselines: SDK **10.0.400**,
+- **Explicit inputs:** sync evaluated projects into committed Bazel declarations.
+- **Precise compiler inputs:** qualify the DLLs the SDK actually selects, reuse
+  compilation when those bytes stay unchanged, and refresh runtime copies.
+- **Declared toolchains:** use a downloaded SDK and select an execution runtime separately.
+- **Bazel tests and artifacts:** run executable, MTP and VSTest tests; export
+  layouts, packages and published apps.
+
+## Start here
+
+See the [quick start](examples/quickstart/README.md).
+Requires Bazelisk and OS .NET prerequisites. Pins: SDK **10.0.400**;
 Bazel **8.8.0 / 9.2.0** (default).
 
-**Experimental:** the API may change; use from source. No BCR or runner release.
+**Experimental:** consume a pinned source checkout. No BCR or runner release;
+the API may change. See [validated scope and limits](docs/support.md).
 
-- [Support](docs/support.md) — validated scope and limits
-
+[Support](docs/support.md) ·
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) ·
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

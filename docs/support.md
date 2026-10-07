@@ -1,12 +1,26 @@
 # Support and limits
 
-The graph workflow is the sole backend. Baselines: SDK 10.0.400, Bazel 8.8.0/9.2.0.
-Inputs, package inventories, generated products, tool layouts and output ownership
-must be declared. MSBuild retains SDK/project semantics; custom task reads require
-reviewed contracts. Sync does not trace arbitrary file access or acquire missing packages.
+The graph workflow is the sole backend. Pins: SDK **10.0.400**, Bazel
+**8.8.0 / 9.2.0**. Inputs, packages, tool layouts, generated files and output
+ownership must be explicit. Sync does not trace arbitrary task reads or acquire
+missing packages.
 
-## Traversal projects
+## Qualified SDKs
 
-`Microsoft.Build.Traversal` **4.1.82** is pinned in the native fixture:
-two coordinators, three compilations, SDK 10.0.400 / Linux ARM64, Bazel
-8.8.0 and 9.2.0.
+| SDK / project | Qualified behavior | Native suite (`//tests/integration:`) |
+| --- | --- | --- |
+| .NET | Managed graphs, Build/Publish, app/test layouts | `quickstart` |
+| Traversal 4.1.82 | Nested coordinators, conditional/wildcard references, multi-target children, Pack/Publish | `traversal` |
+| NoTargets 3.7.0 | `.proj`/`.csproj` file producers, nested Traversal, explicit products and downstream invalidation | `notargets` |
+| Worker + Hosting 10.0.11 | Worker template, Build/Publish and bounded execution | `worker_sdk` |
+| IL 10.0.0-rtm.25509.106 | `.ilproj`, managed consumers, deterministic DLL/PDB, Build/Publish | `il_sdk` |
+| Arcade 10.0.0-beta.25509.106 | SDK composition, versioning, Build/Pack/Publish and generated packages | `arcade_sdk` |
+
+## Limits
+
+- Unknown SDKs/workloads and whole-repository runtime/native build parity are unqualified.
+- Custom task/analyzer/generator reads, package side effects and output ownership
+  require contracts. Build compiler selections do not qualify Pack/Publish changes.
+- Sandboxing and graph isolation are distinct. Build trusted projects; exports reject
+  links. HTTP publication has no atomic guarantee for divergent writers. Test sharding
+  is unsupported.
