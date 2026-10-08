@@ -14,7 +14,7 @@ files and MSBuild's SDK behavior.
 
 See the [quick start](examples/quickstart/README.md).
 Requires Bazelisk and OS .NET prerequisites. Pins: SDK **10.0.400**;
-Bazel **8.8.0 / 9.2.0** (default).
+Bazel **8.8.0 / 9.3.0** (default).
 
 **Experimental:** consume a pinned source checkout. No BCR or runner release;
 the API may change. See [validated scope and limits](docs/support.md).
