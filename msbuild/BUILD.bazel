@@ -11,6 +11,7 @@ exports_files([
     "graph.bzl",
     "extensions.bzl",
     "sync.bzl",
+    "nuget.bzl",
     "sdk.bzl",
     "toolchain.bzl",
 ])
