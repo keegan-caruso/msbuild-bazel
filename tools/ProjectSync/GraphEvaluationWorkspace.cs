@@ -13,7 +13,9 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
     {
         try
         {
-            Copy(source, Root);
+            {
+                Copy(source, Root);
+            }
             // Bound artifacts remain inputs even when their logical path contains
             // bin/obj, which ordinary authored-source copying excludes.
             foreach (var path in view.ProducerRoots.Concat(view.Labels.Keys).Distinct(StringComparer.Ordinal))
