@@ -21,15 +21,17 @@ internal static class Program
                 NuGetUpdate.Run(args[1..]).GetAwaiter().GetResult();
                 return 0;
             }
+            using var preparation = args.Length > 0 && args[0] == "prepare" ? new PreparedWorkspace() : null;
+            if (preparation is not null)
+            {
+                args = preparation.Configure(args[1..]);
+            }
             if (args.Length < 3)
             {
-                throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.ilproj|dirs.proj>... [--check] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json]");
+                throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.fsproj|project.ilproj|dirs.proj>... [--check] [--partition-report] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json]");
             }
-            var sdk = WorkspaceView.PhysicalPath(args[1]);
-            if (!File.Exists(Path.Combine(sdk, "MSBuild.dll")))
-            {
-                throw new ArgumentException("sdk-directory must contain MSBuild.dll");
-            }
+            using var sdkDirectory = new SdkDirectory(OperatingSystem.IsWindows() ? args[1] : WorkspaceView.PhysicalPath(args[1]));
+            var sdk = sdkDirectory.Path;
             System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (context, name) => File.Exists(Path.Combine(sdk, name.Name + ".dll")) ? context.LoadFromAssemblyPath(Path.Combine(sdk, name.Name + ".dll")) : null;
             Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(sdk))!, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
             Environment.SetEnvironmentVariable("MSBuildEnableWorkloadResolver", "false");
@@ -38,8 +40,10 @@ internal static class Program
             var projects = new List<string>();
             string? mappings = null;
             var check = false;
+            var partitionReport = false;
             var packageBuild = false;
             var resolveReferences = false;
+            var inferReferences = false;
             var packageInputs = new List<string>();
             var configuration = "Release";
             var framework = "";
@@ -51,9 +55,17 @@ internal static class Program
                 {
                     check = true;
                 }
+                else if (args[i] == "--partition-report")
+                {
+                    partitionReport = true;
+                }
                 else if (args[i] == "--package-build")
                 {
                     packageBuild = true;
+                }
+                else if (args[i] == "--infer-references")
+                {
+                    inferReferences = true;
                 }
                 else if (args[i] == "--resolve-references")
                 {
@@ -117,18 +129,25 @@ internal static class Program
                 }
             }
             var root = WorkspaceView.PhysicalPath(args[0]);
+            // Consume the runner setting before MSBuild imports environment variables as properties.
+            var singleNode = Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1";
+            Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE", null);
             using var view = WorkspaceView.Create(root, inputs, runfiles);
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");
             }
-            GraphGenerator.Run(view.Root, sdk, projects.ToArray(), check, root, configuration, framework, view, packageBuild, packageInputs.ToArray(), new GraphMappings(mappings), resolveReferences);
+            GraphGenerator.Run(view.Root, sdk, projects.ToArray(), check, root, configuration, framework, view, packageBuild, packageInputs.ToArray(), new GraphMappings(mappings), resolveReferences,
+                preparation?.Output, singleNode: singleNode, partitionReport: partitionReport, declaredSources: preparation?.Sources, inferReferences: inferReferences);
             return 0;
         }
         catch (Exception error)
         {
             Console.Error.WriteLine(error.Message);
             return 1;
+        }
+        finally
+        {
         }
     }
 }

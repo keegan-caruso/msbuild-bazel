@@ -5,8 +5,67 @@ namespace RulesMSBuild.ProjectSync;
 internal sealed record SyncStageFile(string Path, string File, bool Tree = false);
 internal sealed record SyncStage(SyncStageFile[] Sources, SyncStageFile[] Runfiles);
 
+// Expand only Bazel's declared paths. Never enumerate the action execroot:
+// a local or standalone action may also see undeclared checkout files.
+internal sealed class PreparedWorkspace : IDisposable
+{
+    private readonly string scratch = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("sync-prepare-").FullName);
+    internal string Output { get; private set; } = "";
+    internal HashSet<string> Sources { get; } = new(StringComparer.Ordinal);
+
+    internal string[] Configure(string[] args)
+    {
+        if (args.Length < 7)
+        {
+            throw new ArgumentException("Expected sources, output, stage, inputs, mappings, SDK and projects");
+        }
+        var root = Directory.CreateDirectory(Path.Combine(scratch, "workspace")).FullName;
+        var runfiles = Directory.CreateDirectory(Path.Combine(scratch, "runfiles")).FullName;
+        if (args[2] != "-")
+        {
+            PreparedSync.Stage(args[2], scratch);
+        }
+        {
+            var inferReferences = args.Skip(6).Contains("--infer-references");
+            foreach (var line in File.ReadLines(args[0]))
+            {
+                var path = WorkspaceView.Safe(line);
+                var membershipOnly = inferReferences && path.EndsWith(".cs", StringComparison.Ordinal);
+                if (path is "graph.generated.json" or "graph.generated.bzl" || !Sources.Add(path) || (!membershipOnly && !File.Exists(path)))
+                {
+                    throw new InvalidDataException("Invalid declared sync source: " + path);
+                }
+                var target = Path.Combine(root, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                if (membershipOnly)
+                {
+                    // Preserve SDK glob and Exists() behavior even outside a sandbox.
+                    using var placeholder = File.Open(target, FileMode.CreateNew, FileAccess.Write);
+                    continue;
+                }
+                // Restore and qualification still run only on private writable copies.
+                File.CreateSymbolicLink(target, Path.GetFullPath(path));
+            }
+        }
+        if (Sources.Count == 0)
+        {
+            throw new InvalidDataException("Missing declared sync sources");
+        }
+        Output = Directory.CreateDirectory(Path.GetFullPath(args[1])).FullName;
+        var sdk = Path.GetFullPath(args[5]);
+        var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
+        Environment.SetEnvironmentVariable("DOTNET_ROOT", dotnetRoot);
+        Environment.SetEnvironmentVariable("DOTNET_CLI_HOME", Path.Combine(scratch, "home"));
+        Environment.SetEnvironmentVariable("PATH", dotnetRoot + ":/usr/bin:/bin");
+        string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
+        return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
+    }
+
+    public void Dispose() => Directory.Delete(scratch, recursive: true);
+}
+
 // Bazel owns cache identity. This tool stages only declared artifacts and publishes
-// the resulting declarations; it does not maintain a second qualification cache.
+// the resulting declarations. Bazel owns reuse of the preparation action.
 internal static class PreparedSync
 {
     internal static void Stage(string manifest, string destination)
@@ -23,7 +82,7 @@ internal static class PreparedSync
         {
             var root = Path.Combine(destination, directory);
             Directory.CreateDirectory(root);
-            var paths = files.Select(file => WorkspaceView.Safe(file.Path)).ToHashSet(StringComparer.Ordinal);
+            var paths = files.Select(file => WorkspaceView.Safe(file.Path)).ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             if (paths.Count != files.Length)
             {
                 throw new InvalidDataException("Overlapping sync staging paths");
@@ -55,9 +114,9 @@ internal static class PreparedSync
                 {
                     File.CreateSymbolicLink(target, source);
                 }
-                else if (!links && File.Exists(source) && !Directory.Exists(source))
+                else if (File.Exists(source))
                 {
-                    File.Copy(source, target);
+                    SyncFiles.Copy(source, target);
                 }
                 else
                 {
@@ -113,7 +172,7 @@ internal static class PreparedSync
                         }
                     }
                 }
-                File.Copy(entry, destination);
+                SyncFiles.Copy(entry, destination);
             }
         }
     }

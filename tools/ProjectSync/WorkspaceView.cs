@@ -5,7 +5,7 @@ namespace RulesMSBuild.ProjectSync;
 
 internal sealed record SyncInputTree(string[] Files, string[] Directories);
 internal sealed record SyncInput(string Path, string Label, string Runfile, bool Directory = false, bool BuildOnly = false);
-internal sealed record SyncPackage(string Id, string Version, string Runfile);
+internal sealed record SyncPackage(string Id, string Version, string Runfile, bool Archive = false);
 internal sealed record SyncBinding(string Label, string Property, string[] Runfiles, string Entry, bool Closure = false);
 internal sealed record SyncPackageLock(string Label, string[] Packages);
 internal sealed record SyncInputs(SyncInput[] Inputs, SyncPackage[] Packages, string? PackageLock, SyncBinding[]? Bindings = null, SyncPackageLock[]? PackageLocks = null);
@@ -15,7 +15,7 @@ internal sealed record SyncInputs(SyncInput[] Inputs, SyncPackage[] Packages, st
 internal sealed class WorkspaceView : IDisposable
 {
     private readonly string? temporary;
-    private readonly Dictionary<string, string> packageSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Archive, string? Directory)> packageSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Label, HashSet<string> Packages)> packageLocks = new(StringComparer.Ordinal);
     private readonly HashSet<string> visiblePackages = new(StringComparer.Ordinal);
     internal string? DefaultPackageLock
@@ -52,25 +52,11 @@ internal sealed class WorkspaceView : IDisposable
         DefaultPackageLock = packageLock;
     }
 
-    internal static string PhysicalPath(string path)
-    {
-        var full = Path.GetFullPath(path);
-        var current = Path.GetPathRoot(full)!;
-        foreach (var part in full[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            current = Path.Combine(current, part);
-            var info = new FileInfo(current);
-            if (info.LinkTarget is not null)
-            {
-                current = info.ResolveLinkTarget(true)!.FullName;
-            }
-        }
-        return current;
-    }
+    internal static string PhysicalPath(string path) => ShortDirectory.PhysicalPath(path);
 
     internal static string Safe(string path)
     {
-        if (Path.IsPathRooted(path) || path.Contains('\\') || path.Split('/').Any(p => p is "" or "." or ".."))
+        if (!RelativePathComponents.IsSafeRelative(path))
         {
             throw new InvalidDataException("Expected a safe relative input path: " + path);
         }
@@ -87,6 +73,7 @@ internal sealed class WorkspaceView : IDisposable
         {
             throw new InvalidDataException("--inputs requires --runfiles");
         }
+        var resolver = new Runfiles(runfiles);
         var inputs = JsonSerializer.Deserialize<SyncInputs>(File.ReadAllText(manifest), new JsonSerializerOptions { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }) ?? throw new InvalidDataException("Empty sync input manifest");
         var temporary = PhysicalPath(Directory.CreateTempSubdirectory("msbuild-sync-").FullName);
         var view = new WorkspaceView(temporary, temporary, inputs.PackageLock);
@@ -101,7 +88,7 @@ internal sealed class WorkspaceView : IDisposable
                 {
                     throw new InvalidDataException("Duplicate or reserved sync input: " + path);
                 }
-                var source = Path.Combine(runfiles, Safe(input.Runfile));
+                var source = resolver.Resolve(input.Runfile);
                 var destination = Path.Combine(temporary, path);
                 if (Path.Exists(Path.Combine(root, path)) || Path.Exists(destination) || (input.Directory ? !Directory.Exists(source) : !File.Exists(source)))
                 {
@@ -126,7 +113,7 @@ internal sealed class WorkspaceView : IDisposable
                         }
                         else
                         {
-                            File.Copy(file, target);
+                            SyncFiles.Copy(file, target);
                             if (input.BuildOnly)
                             {
                                 view.buildInputs.Add(relative);
@@ -159,16 +146,26 @@ internal sealed class WorkspaceView : IDisposable
                     {
                         throw new InvalidDataException("Duplicate or ambiguous graph tool binding: " + binding.Property);
                     }
-                    var source = Path.Combine(runfiles, Safe(binding.Runfiles[0]));
+                    var source = resolver.Resolve(binding.Runfiles[0]);
                     foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
                     {
-                        var destination = Path.Combine(temporary, relative, Safe(Path.GetRelativePath(source, file)));
-                        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                        File.Copy(file, destination);
+                        var destination = Path.Combine(temporary, relative, Safe(RelativePathComponents.LogicalRelative(source, file)));
+                        SyncFiles.Copy(file, destination);
                     }
                     view.GraphBindingLabels.Add(binding.Label);
                 }
-                var paths = binding.Runfiles.Select(path => Path.Combine(runfiles, Safe(path), Safe(binding.Entry))).Where(File.Exists).ToArray();
+                string? BindingPath(string path)
+                {
+                    try
+                    {
+                        return resolver.Resolve(Safe(path) + "/" + Safe(binding.Entry));
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        return null;
+                    }
+                }
+                var paths = binding.Runfiles.Select(BindingPath).OfType<string>().Where(File.Exists).ToArray();
                 if (paths.Length != 1 || !view.bindings.TryAdd(LabelKey(binding.Label), (binding.Property, paths[0])))
                 {
                     throw new InvalidDataException("Ambiguous or missing evaluation tool: " + binding.Label);
@@ -179,8 +176,11 @@ internal sealed class WorkspaceView : IDisposable
             foreach (var package in inputs.Packages)
             {
                 var identity = Safe(package.Id.ToLowerInvariant() + "/" + package.Version.ToLowerInvariant());
-                var source = Path.Combine(runfiles, Safe(package.Runfile));
-                if (!Directory.Exists(source) || !view.packageSources.TryAdd(identity, source))
+                var source = resolver.Resolve(package.Runfile);
+                var name = identity.Replace('/', '.') + ".nupkg";
+                var archive = package.Archive ? source : Path.Combine(source, name);
+                var present = package.Archive ? File.Exists(source) && Path.GetFileName(source) == name : Directory.Exists(source);
+                if (!present || !view.packageSources.TryAdd(identity, (archive, package.Archive ? null : source)))
                 {
                     throw new InvalidDataException("Missing or conflicting SDK package: " + identity);
                 }
@@ -218,12 +218,15 @@ internal sealed class WorkspaceView : IDisposable
     {
         var identities = DefaultPackageLock is null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) :
             packageLocks[LabelKey(DefaultPackageLock)].Packages.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (allowBuildAssets)
+        {
+            return identities;
+        }
+        // Without disposable Restore, reject packages that need build logic.
         foreach (var identity in identities)
         {
-            // Default sync does not execute Restore. Package build logic requires
-            // the explicit disposable-restore mode and declared task inputs.
-            var source = packageSources[identity];
-            if (!allowBuildAssets && Directory.EnumerateDirectories(source).Any(path => new[] { "build", "buildTransitive", "buildMultiTargeting", "content", "contentFiles" }
+            var source = packageSources[identity].Directory ?? throw new InvalidDataException("Archive inputs require offline Restore");
+            if (Directory.EnumerateDirectories(source).Any(path => new[] { "build", "buildTransitive", "buildMultiTargeting", "content", "contentFiles" }
                 .Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)))
             {
                 throw new InvalidDataException("Graph sync package " + identity + " contains build/content assets; review the package inputs and set package_build = True for offline graph sync");
@@ -232,12 +235,13 @@ internal sealed class WorkspaceView : IDisposable
         return identities;
     }
 
-    internal IEnumerable<string> GraphPackageArchives() => GraphPackageIdentities(true).Select(identity =>
-        Path.Combine(packageSources[identity], identity.Replace('/', '.') + ".nupkg"));
+    internal string[] GraphPackageDigests() => GraphPackageArchives().Select(archive =>
+    {
+        using var stream = File.OpenRead(archive);
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+    }).Order(StringComparer.Ordinal).ToArray();
 
-    internal string[] GraphPackageDigests() => GraphPackageIdentities(true).Select(identity =>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(
-            Path.Combine(packageSources[identity], identity.Replace('/', '.') + ".nupkg")))).ToLowerInvariant()).Order(StringComparer.Ordinal).ToArray();
+    internal IEnumerable<string> GraphPackageArchives() => GraphPackageIdentities(true).Select(identity => packageSources[identity].Archive);
 
     internal void SelectPackageLock(string? label)
     {
@@ -266,9 +270,13 @@ internal sealed class WorkspaceView : IDisposable
         }
         foreach (var identity in wanted.Except(visiblePackages, StringComparer.Ordinal))
         {
+            if (packageSources[identity].Directory is not { } source)
+            {
+                continue;
+            }
             var path = Path.Combine(packageRoot, identity);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            Directory.CreateSymbolicLink(path, packageSources[identity]);
+            Directory.CreateSymbolicLink(path, source);
             visiblePackages.Add(identity);
         }
         PackageLock = selected;
@@ -311,32 +319,7 @@ internal sealed class WorkspaceView : IDisposable
         .SelectMany(path => Labels.TryGetValue(path, out var label) ? new[] { label } : producerRoots.Where(pair => pair.Value == path || path.StartsWith(pair.Value + "/", StringComparison.Ordinal)).Select(pair => pair.Key))
         .Distinct(StringComparer.Ordinal).ToDictionary(label => label, label => producerRoots[label], StringComparer.Ordinal);
 
-    private static IEnumerable<string> ProducerEntries(string root)
-    {
-        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
-        {
-            throw new InvalidDataException("Producer tree symlinks are unsupported: " + root);
-        }
-        foreach (var entry in Directory.EnumerateFileSystemEntries(root).Order(StringComparer.Ordinal))
-        {
-            if (Directory.Exists(entry))
-            {
-                yield return entry;
-                foreach (var file in ProducerEntries(entry))
-                {
-                    yield return file;
-                }
-            }
-            else if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
-            {
-                throw new InvalidDataException("Producer tree symlinks are unsupported: " + entry);
-            }
-            else
-            {
-                yield return entry;
-            }
-        }
-    }
+    private static IEnumerable<string> ProducerEntries(string root) => NoLinkTree.Entries(root, "Producer tree symlinks are unsupported: ", ordered: true);
     public void Dispose()
     {
         if (temporary is not null)

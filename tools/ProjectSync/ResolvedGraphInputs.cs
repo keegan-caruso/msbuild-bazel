@@ -5,14 +5,39 @@ using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
 
+internal sealed record QualifiedGraph(Dictionary<ProjectGraphNode, ResolvedGraphInputs> Selections)
+{
+    // The SDK can probe a transitive assembly beside an intermediate DLL.
+    // Follow qualified copies to the actual producer across partition boundaries.
+    internal Dictionary<string, string> CopySources()
+    {
+        var sources = Selections.Values.SelectMany(selection => selection.DependencyCopies)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var (destination, source) in sources)
+        {
+            var producer = source;
+            for (var i = 0; sources.TryGetValue(producer, out var next); i++)
+            {
+                if (i >= Selections.Count)
+                {
+                    throw new InvalidDataException("Cyclic dependency copy: " + destination);
+                }
+                producer = next;
+            }
+            sources[destination] = producer;
+        }
+        return sources;
+    }
+}
+
 internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerReferences, Dictionary<string, string> DependencyCopies)
 {
     // Evaluation cannot predict reference selection performed by SDK/custom targets.
     // Qualify once in the private offline workspace; ordinary builds use the contract.
-    internal static Dictionary<ProjectGraphNode, ResolvedGraphInputs> Build(ProjectGraph graph, ProjectCollection collection,
+    internal static QualifiedGraph Build(ProjectGraph graph, ProjectCollection collection,
         string root, string sdkRoot, ProjectGraphNode[] selected, Func<ProjectGraphNode, IEnumerable<string>> products,
         Func<ProjectGraphNode, IEnumerable<ProjectGraphNode>> dependencies, IEnumerable<string> inputs, HashSet<string> packages,
-        Func<ProjectGraphNode, IEnumerable<string>> consumerInputs)
+        Func<ProjectGraphNode, IEnumerable<string>> consumerInputs, bool singleNode = false, bool inferReferences = false)
     {
         if (selected.Length == 0)
         {
@@ -20,6 +45,9 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         }
         foreach (var project in graph.ProjectNodes.Select(node => node.ProjectInstance))
         {
+            // Worker nodes must consume the evaluated SDK state already qualified
+            // by GraphGenerator, rather than reconstructing its targets from disk.
+            project.TranslateEntireState = true;
             foreach (var name in new[] { "OutputPath", "IntermediateOutputPath", "TargetPath", "PublishDir" })
             {
                 var value = project.GetPropertyValue(name);
@@ -31,6 +59,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         }
         var declared = inputs.ToHashSet(StringComparer.Ordinal);
         var digests = declared.ToDictionary(path => path, path => Digest(Path.Combine(root, path)), StringComparer.Ordinal);
+        var counter = !inferReferences ? null : new QualificationCounter();
         var oldDirectory = Directory.GetCurrentDirectory();
         var oldPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         GraphBuildResult result;
@@ -39,14 +68,23 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             Directory.SetCurrentDirectory(root);
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(root, ".nuget"));
             using var manager = new BuildManager();
-            result = manager.Build(new BuildParameters(collection)
+            var parameters = new BuildParameters(collection)
             {
                 // Match the graph runner's bounded concurrency without forcing
                 // extra nodes on a single-CPU execution platform.
-                MaxNodeCount = Math.Clamp(Environment.ProcessorCount, 1, 4),
+                MaxNodeCount = singleNode ? 1 : Math.Clamp(Environment.ProcessorCount, 1, 4),
                 EnableNodeReuse = false,
+                // Task assemblies remain mapped in an in-process Windows node.
+                // Dispose worker nodes before deleting the private package tree.
+                DisableInProcNode = OperatingSystem.IsWindows() && !singleNode,
                 Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)]
-            }, new GraphBuildRequestData(graph, ["Build"], null, BuildRequestDataFlags.ProvideProjectStateAfterBuild));
+            };
+            if (counter is not null)
+            {
+                parameters.Loggers = parameters.Loggers.Append(counter);
+            }
+            result = manager.Build(parameters,
+                new GraphBuildRequestData(graph, ["Build"], null, BuildRequestDataFlags.ProvideProjectStateAfterBuild));
         }
         finally
         {
@@ -57,6 +95,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         {
             throw new InvalidDataException("Compiler input qualification Build failed: " + result.Exception);
         }
+        // Observe each file once again after Build; never reuse pre-Build facts.
         foreach (var (path, digest) in digests)
         {
             if (!File.Exists(Path.Combine(root, path)) || Digest(Path.Combine(root, path)) != digest)
@@ -64,24 +103,46 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 throw new InvalidDataException("Qualification Build modified a declared input: " + path);
             }
         }
+        // Qualification reads owned compiler/copy products; do not traverse
+        // links created by targets when deriving the published contract.
+        foreach (var directory in graph.ProjectNodes.SelectMany(node => new[] { "OutputPath", "IntermediateOutputPath" }
+            .Select(node.ProjectInstance.GetPropertyValue).Where(path => path.Length != 0)
+            .Select(path => Path.TrimEndingDirectorySeparator(Full(node.ProjectInstance, path))))
+            .Distinct(StringComparer.Ordinal))
+        {
+            if (Path.Exists(directory))
+            {
+                _ = NoLinkTree.Entries(directory, "Qualification output symlink: ").Count();
+            }
+        }
         var owners = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance))
             .SelectMany(node => products(node).Where(path => Path.GetExtension(path) == ".dll").Select(path => (path, node)))
             .GroupBy(pair => pair.path, StringComparer.Ordinal).ToDictionary(group => group.Key,
                 group => group.Select(pair => pair.node).Distinct().ToArray(), StringComparer.Ordinal);
+        var copyOwners = new OutputOwnershipIndex<ProjectGraphNode>(
+            graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
+                .SelectMany(node => new[] { "OutputPath", "IntermediateOutputPath" }.Select(node.ProjectInstance.GetPropertyValue)
+                    .Where(value => value.Length != 0).Select(value => (node, Path.TrimEndingDirectorySeparator(Full(node.ProjectInstance, value))))),
+            graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
+                .SelectMany(node => products(node).Select(path => (node, path))));
         var selections = new Dictionary<ProjectGraphNode, ResolvedGraphInputs>();
         foreach (var node in selected)
         {
-            var state = result.ResultsByNode.GetValueOrDefault(node)?.ProjectStateAfterBuild
-                ?? throw new InvalidDataException("Missing resolved compiler state: " + Relative(node.ProjectInstance.FullPath));
+            // ResolveLockFileCopyLocalFiles runs only on entry points. The other
+            // projects are reviewed libraries without copy-local package assets.
+            var evaluated = inferReferences && !graph.EntryPointNodes.Contains(node)
+                ? node.ProjectInstance : result.ResultsByNode.GetValueOrDefault(node)?.ProjectStateAfterBuild;
+            var state = QualificationState.From(evaluated
+                ?? throw new InvalidDataException("Missing resolved compiler state: " + Relative(node.ProjectInstance.FullPath)));
             var closure = dependencies(node).ToHashSet();
             var allowed = consumerInputs(node).ToHashSet(StringComparer.Ordinal);
             // Out-of-process result state can omit FullPath. Resolve its item
             // and property values against the original configured graph node.
             var project = node.ProjectInstance;
             var references = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var item in state.GetItems("ReferencePathWithRefAssemblies"))
+            foreach (var item in state.References)
             {
-                var path = Full(project, item.EvaluatedInclude);
+                var path = Full(project, item);
                 var owner = Owner(path, closure);
                 if (owner is not null)
                 {
@@ -99,13 +160,13 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 }
             }
             var copies = new Dictionary<string, string>(StringComparer.Ordinal);
-            var target = Full(project, state.GetPropertyValue("TargetPath"));
+            var target = Full(project, state.TargetPath);
             var output = Path.GetDirectoryName(target)!;
-            var publish = state.GetPropertyValue("PublishDir");
+            var publish = state.PublishDir;
             var destinations = publish.Length == 0 ? [output] : new[] { output, Full(project, publish) }.Distinct().ToArray();
-            foreach (var item in state.GetItems("ReferenceCopyLocalPaths"))
+            foreach (var item in state.Copies)
             {
-                var path = Full(project, item.EvaluatedInclude);
+                var path = Full(project, item.Include);
                 if (Path.GetExtension(path) is not (".dll" or ".pdb" or ".xml"))
                 {
                     continue;
@@ -116,9 +177,9 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                     {
                         throw new InvalidDataException("Unowned resolved dependency copy: " + path);
                     }
-                    continue; // SDK copies retain SDK input hashes and fixed snapshot payloads.
+                    continue; // SDK copies are covered by the declared SDK inputs.
                 }
-                var subdirectory = item.GetMetadataValue("DestinationSubDirectory").Replace('\\', '/');
+                var subdirectory = item.Subdirectory.Replace('\\', '/');
                 if (subdirectory.Length != 0)
                 {
                     WorkspaceView.Safe(subdirectory.TrimEnd('/'));
@@ -148,7 +209,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             }
             selections.Add(node, new(references, copies));
         }
-        return selections;
+        return new(selections);
 
         string Relative(string path) => WorkspaceView.Safe(Path.GetRelativePath(root, path).Replace('\\', '/'));
         bool IsSdk(string path) => path.StartsWith(sdkRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);
@@ -195,9 +256,13 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
     private static string Full(ProjectInstance project, string value) =>
         Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(project.FullPath)!);
 
-    private static string Digest(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string Digest(string path) => FileObservation.Read(path).Digest;
+}
+
+internal sealed record QualificationItem(string Include, string Subdirectory);
+internal sealed record QualificationState(string TargetPath, string PublishDir, string[] References, QualificationItem[] Copies)
+{
+    internal static QualificationState From(ProjectInstance state) => new(state.GetPropertyValue("TargetPath"),
+        state.GetPropertyValue("PublishDir"), state.GetItems("ReferencePathWithRefAssemblies").Select(item => item.EvaluatedInclude).ToArray(),
+        state.GetItems("ReferenceCopyLocalPaths").Select(item => new QualificationItem(item.EvaluatedInclude, item.GetMetadataValue("DestinationSubDirectory"))).ToArray());
 }

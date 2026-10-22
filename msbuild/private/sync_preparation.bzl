@@ -46,12 +46,13 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files):
         flags.append("--resolve-references")
     for path in ctx.attr.package_inputs:
         flags.extend(["--package-input", path])
+    environment = {}
     ctx.actions.run_shell(
         inputs = depset(ctx.files.srcs + bound_files + [payload, manifest, stage] + ([ctx.file.mappings] if ctx.file.mappings else []), transitive = [tc.sdk]),
         tools = [tc.dotnet],
         outputs = [prepared],
         resource_set = _qualification_resources if ctx.attr.resolve_references else None,
-        env = {},
+        env = environment,
         arguments = [tc.dotnet.path, payload.path, stage.path, prepared.path, manifest.path, tc.sdk_version, ctx.file.mappings.path if ctx.file.mappings else ""] + ctx.attr.projects,
         command = """set -eu
 base="$PWD"
@@ -69,7 +70,7 @@ if [ -n "$mappings" ]; then set -- "$@" --mappings "$base/$mappings"; fi
 "$dotnet" "$runner" "$scratch/workspace" "$DOTNET_ROOT/sdk/$version" "$@" %s --inputs "$manifest" --runfiles "$scratch/runfiles"
 mkdir -p "$output"
 cp "$scratch/workspace/graph.generated.json" "$scratch/workspace/graph.generated.bzl" "$output/"
-""" % " ".join([quote(flag) for flag in flags]),
+""" % (" ".join([quote(flag) for flag in flags])),
         mnemonic = "MSBuildSyncPrepare",
         progress_message = "Qualifying declared MSBuild graph %s" % ctx.label,
     )
