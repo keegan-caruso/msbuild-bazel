@@ -350,10 +350,11 @@ internal static class GraphGenerator
         // Qualification executes SDK targets that can mutate ProjectReference items.
         // Export implementation roles from the original static graph.
         var implementationDependencies = graph.ProjectNodes.ToDictionary(node => node, ImplementationDependencies);
-        var resolved = resolveReferences ? ResolvedGraphInputs.Build(graph, collection, root, sdkRoot,
+        var qualification = resolveReferences ? ResolvedGraphInputs.Build(graph, collection, root, sdkRoot,
             graph.ProjectNodes.Where(node => node.ProjectInstance.GetPropertyValue("Language") == "C#" && CanUseReferenceBoundary(node)).ToArray(), CompilerProducts, Dependencies,
             inputs.Values.SelectMany(paths => paths).Concat(shared), packageIdentities,
-            node => inputs[Key(node.ProjectInstance)].Concat(shared), singleNode, inferReferences).Selections : null;
+            node => inputs[Key(node.ProjectInstance)].Concat(shared), singleNode, inferReferences) : null;
+        var resolved = qualification?.Selections;
         var declarations = new SortedDictionary<string, object>(StringComparer.Ordinal);
         foreach (var group in graph.ProjectNodes.GroupBy(node => Relative(node.ProjectInstance.FullPath)))
         {
