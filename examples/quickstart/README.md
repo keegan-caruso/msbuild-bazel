@@ -71,7 +71,7 @@ configuration changes. `--check` verifies declarations on build servers.
 ## Incremental reuse
 
 The basic example demonstrates action caching. Cache setup
-shows both levels. Opt-in `package_build = True, resolve_references = True` captures
+shows both levels. Closed package inventories or complete sync `srcs` automatically capture
 complete SDK compiler/copy selections during a private sync Build; custom task reads
 still need contracts. API covers packages, tools and tests;
 [support](../../docs/support.md) lists validated scope and limits.

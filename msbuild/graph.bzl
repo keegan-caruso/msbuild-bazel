@@ -45,11 +45,15 @@ MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artif
 
 def _graph_action(ctx, prepare = False):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
-    output = ctx.actions.declare_directory(ctx.label.name + (".restore" if prepare else ".graph"))
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
     if len(runner) != 1:
         fail("runner must provide one graph runner payload")
+    if prepare and tc.is_windows and ctx.attr.optional_restore:
+        return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
+    output = ctx.actions.declare_directory(ctx.label.name + (".restore" if prepare else ".graph"))
     prepared = ctx.attr.restore[MSBuildGraphRestoreInfo] if ctx.attr.restore else None
+    if prepared and prepared.directory == None:
+        prepared = None
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
@@ -156,20 +160,29 @@ _GRAPH_ATTRS = {
     "project_outputs": attr.string_list_dict(),
     "publish_outputs": attr.string_list_dict(),
     "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
+    "optional_restore": attr.bool(default = False),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish"]),
 }
 
-msbuild_graph = rule(
+_msbuild_graph = rule(
     implementation = _graph,
     attrs = _GRAPH_ATTRS,
     toolchains = ["//msbuild:toolchain_type"],
 )
 
-msbuild_graph_restore = rule(
+_msbuild_graph_restore = rule(
     implementation = _restore,
     attrs = _GRAPH_ATTRS,
     toolchains = ["//msbuild:toolchain_type"],
 )
+
+def msbuild_graph(name, **kwargs):
+    """Build the declared project graph."""
+    _msbuild_graph(name = name, **kwargs)
+
+def msbuild_graph_restore(name, **kwargs):
+    """Prepare Restore; generated optional Restore falls back on portable platforms."""
+    _msbuild_graph_restore(name = name, **kwargs)
 
 def _runtime(ctx, test = False):
     graph = ctx.attr.graph[MSBuildGraphInfo]
@@ -322,6 +335,8 @@ msbuild_graph_layouts = rule(
 def _output(ctx):
     restore = MSBuildGraphRestoreInfo in ctx.attr.graph
     graph = ctx.attr.graph[MSBuildGraphRestoreInfo] if restore else ctx.attr.graph[MSBuildGraphInfo]
+    if graph.directory == None:
+        fail("Cannot export an optional Restore artifact on a portable execution platform")
     path = ctx.attr.path
     if path.startswith("/") or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]):
         fail("Graph output requires a safe workspace-relative path")

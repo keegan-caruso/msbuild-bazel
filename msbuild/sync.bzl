@@ -213,7 +213,7 @@ _sync = rule(
     },
 )
 
-def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = False, package_inputs = [], resolve_references = False, build_inputs = {}, srcs = None, **kwargs):
+def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, **kwargs):
     """Declare a tool that evaluates local projects and writes graph.generated.json and graph.generated.bzl.
 
     Args:
@@ -222,8 +222,8 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         srcs: Optional complete authored workspace snapshot. Bazel caches preparation; use inputs for generated producers. Exclude generated declarations and build outputs.
         configuration: Graph configuration, default Release.
         framework: Optional graph target framework; empty builds declared frameworks.
-        package_build: Opt in to offline Restore and package build/content evaluation in a disposable copy.
-        resolve_references: Run a private qualification Build and emit complete SDK-selected compiler/copy bindings at supported reference boundaries. Requires package_build.
+        package_build: Offline Restore/package evaluation. Defaults on with closed package inventories or complete srcs; False disables it.
+        resolve_references: Defaults on with package_build. Captures supported SDK-selected compiler/copy bindings; unsupported boundaries stay conservative.
         package_inputs: Additional workspace-relative files read by reviewed package tasks.
         mappings: Optional JSON file with reviewed input, output and dependency contracts.
         inputs: Single-file or directory-tree labels mapped to workspace-relative evaluation/build paths.
@@ -239,6 +239,10 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         fail("Cached sync requires a nonempty srcs workspace snapshot")
     if not projects:
         fail("msbuild_sync requires at least one entry project")
+    if package_build == None:
+        package_build = bool(package_lock or package_locks or srcs)
+    if resolve_references == None:
+        resolve_references = package_build
     if resolve_references and not package_build:
         fail("resolve_references requires package_build for private offline Restore and qualification Build")
     for project in projects:

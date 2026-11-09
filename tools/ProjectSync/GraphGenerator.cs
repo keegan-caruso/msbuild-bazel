@@ -67,6 +67,7 @@ internal static class GraphGenerator
         var deferred = new System.Collections.Concurrent.ConcurrentDictionary<string, List<string>>();
         var outputs = new System.Collections.Concurrent.ConcurrentDictionary<string, string[]>();
         var definitions = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+        var customRestoreDocuments = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         if (solution)
         {
             definitions.TryAdd(entries[0], 0);
@@ -190,6 +191,11 @@ internal static class GraphGenerator
                 if (unsupportedItems.Length != 0)
                 {
                     throw new InvalidDataException("Graph sync item requires contract transfer in " + Relative(path) + ": " + string.Join(", ", unsupportedItems));
+                }
+                foreach (var document in documents.Where(document => document.Targets.Count != 0 || document.UsingTasks.Count != 0 ||
+                    document.Imports.Count != 0 || document.Children.OfType<Microsoft.Build.Construction.ProjectSdkElement>().Any()))
+                {
+                    customRestoreDocuments.TryAdd(Relative(document.FullPath), 0);
                 }
                 var declared = new HashSet<string>(documents.Select(document => Relative(document.FullPath)), StringComparer.Ordinal);
                 foreach (var document in declared)
@@ -337,10 +343,14 @@ internal static class GraphGenerator
         {
             throw new InvalidDataException("Build-only producer content cannot be a package task input");
         }
-        var restore = GraphRestoreGenerator.Create(graph, mappings, definitions.Keys, shared, Relative, view?.BuildInputs ?? [], view?.HasBuildInputs == true);
+        var restore = GraphRestoreGenerator.Create(graph, mappings, definitions.Keys, shared, Relative, view?.BuildInputs ?? [], view?.HasBuildInputs == true, packageBuild && view is not null, inputs.Values.SelectMany(files => files), customRestoreDocuments.IsEmpty);
         if (restore is not null)
         {
-            shared = shared.Concat(restore.Inputs.Except(definitions.Keys)).Distinct().Order(StringComparer.Ordinal).ToArray();
+            // Inferred Restore conservatively keys source bytes for its action.
+            // Keep those bytes in their existing per-project Build keys rather
+            // than promoting every source edit to a whole-graph invalidation.
+            var projectInputs = restore.Inferred ? inputs.Values.SelectMany(files => files) : [];
+            shared = shared.Concat(restore.Inputs.Except(definitions.Keys).Except(projectInputs, StringComparer.Ordinal)).Distinct().Order(StringComparer.Ordinal).ToArray();
             foreach (var path in restore.Inputs)
             {
                 if (!File.Exists(Path.Combine(root, path)))
@@ -517,7 +527,7 @@ internal static class GraphGenerator
                 node => new[] { Relative(Path.TrimEndingDirectorySeparator(Path.GetFullPath(node.ProjectInstance.GetPropertyValue("PublishDir"), Path.GetDirectoryName(node.ProjectInstance.FullPath)!))),
                     Path.GetFileName(node.ProjectInstance.GetPropertyValue("TargetPath")), node.ProjectInstance.GetPropertyValue("OutputType") });
         var restoreRule = restore is null ? "" :
-            "    msbuild_graph_restore(\n        name = name + \"_restore\",\n        runner = \":\" + name + \"_runner\",\n        contract = \"" + ContractName + "\",\n        debug_binlog = debug_binlog,\n" +
+            "    msbuild_graph_restore(\n        name = name + \"_restore\",\n        runner = \":\" + name + \"_runner\",\n        contract = \"" + ContractName + "\",\n        optional_restore = True,\n        debug_binlog = debug_binlog,\n" +
             "        srcs = " + StarlarkLiteral.Serialize(restore.Inputs.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray()) + ",\n" +
             "        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n" +
             "        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(restore.Inputs) ?? []) + ",\n" +
@@ -731,7 +741,7 @@ internal static class GraphGenerator
                 var producer = WorkspaceView.Safe(project.ExpandString(source).Replace('\\', '/'));
                 var extension = Path.GetExtension(producer);
                 var parts = producer.Split('/');
-                var package = packageBuild && binding.PreparedRestore && parts.Length >= 5 && parts[0] == ".nuget" &&
+                var package = packageBuild && binding.PreparedRestore == true && parts.Length >= 5 && parts[0] == ".nuget" &&
                     packageIdentities.Contains(parts[1] + "/" + parts[2]) && File.Exists(Path.Combine(root, Path.ChangeExtension(producer, ".dll")));
                 var allowed = extension is ".dll" or ".pdb" or ".xml" &&
                     (package || Dependencies(node).Where(dependency => GraphProjectKind.HasAssembly(dependency.ProjectInstance)).Any(dependency =>
