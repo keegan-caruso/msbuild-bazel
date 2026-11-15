@@ -1,9 +1,11 @@
 # Support and limits
 
 The graph workflow with MSBuild is the sole backend.
-Pins: SDK **10.0.400**, Bazel **8.8.0 / 9.3.0**. Inputs, packages, tool layouts, generated files and output
-ownership must be explicit. Sync does not trace arbitrary task reads or acquire
-missing packages.
+Current baseline: SDK **10.0.400**, Bazel **9.3.2** only. Bazel 8.x is no longer supported.
+`USE_BAZEL_VERSION` overrides the repository `.bazelversion`. Historical
+qualification and timing pins below describe their original runs, not 9.3.2
+qualification. The release gates in [the work queue](../WORK_QUEUE.md) track current
+requalification; Linux checks are deferred pending the new build server.
 
 ## Qualified SDKs
 
