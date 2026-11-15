@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Execution;
 using Microsoft.Build.Graph;
@@ -239,12 +238,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         {
             // Transitive copy items may name an already composed dependency
             // layout (B/bin/C.dll), rather than C's original TargetPath.
-            var owners = closure.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
-                .Where(node => products(node).Contains(path, StringComparer.Ordinal) ||
-                new[] { "OutputPath", "IntermediateOutputPath" }.Select(node.ProjectInstance.GetPropertyValue)
-                    .Where(value => value.Length != 0).Any(value => path.StartsWith(
-                        Path.TrimEndingDirectorySeparator(Full(node.ProjectInstance, value)) + Path.DirectorySeparatorChar,
-                        StringComparison.Ordinal))).ToArray();
+            var owners = copyOwners.Owners(path).Where(closure.Contains).ToArray();
             if (owners.Length > 1)
             {
                 throw new InvalidDataException("Ambiguous resolved dependency output: " + path);
