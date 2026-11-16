@@ -18,7 +18,7 @@ bazel run //:sync -- --check
 ```
 
 The app prints `Hello from MSBuild and Bazel`. Bazel supplies the SDK; a host SDK
-installation is unnecessary. [global.json](global.json) pins 10.0.400 with roll-forward
+installation is unnecessary. [global.json](global.json) pins 11.0.100 with roll-forward
 disabled. [MODULE.bazel](MODULE.bazel) selects it:
 
 ```starlark
