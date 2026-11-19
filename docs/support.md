@@ -2,10 +2,6 @@
 
 The graph workflow with MSBuild is the sole backend.
 Current baseline: SDK **11.0.100**, Bazel **9.3.2** only. Bazel 8.x is no longer supported.
-`USE_BAZEL_VERSION` overrides the repository `.bazelversion`. Historical
-qualification and timing pins below describe their original runs, not 9.3.2
-qualification. The release gates in [the work queue](../WORK_QUEUE.md) track current
-remaining SDK and platform requalification; each result below retains its recorded scope.
 
 ## Qualified SDKs
 
