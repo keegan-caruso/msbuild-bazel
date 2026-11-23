@@ -11,6 +11,8 @@ Linux-specific qualification only; its availability has not been independently
 verified. Prepare bounded checks before using it and batch them to minimize cost.
 Do not launch qualification jobs until dispatched; preserve existing Linux evidence.
 
+## Direct smoke launcher (#215)
+
 ## Agreed release scope
 
 - Bazel 9.3.2 only initially; drop Bazel 8.x support and qualify later 9.x updates
