@@ -6,6 +6,8 @@ Authoritative work queue: update when assigning work, changing scope, finding bl
 
 All initial release qualification gates passed (latest `main` at `9377a27`; evidence in `docs/support.md`, and `.cache/qualified-artifacts/`). Each host retains only its primary checkout (Azure VM deallocated).
 
+**Open / deferred:**
+
 ## Agreed release scope
 
 - Bazel **9.3.2** only (8.x dropped; qualify later 9.x explicitly; keep historical measurement pins intact).
