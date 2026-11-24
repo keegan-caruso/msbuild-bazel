@@ -57,12 +57,12 @@ internal static class Program
                 NativeToolchain.Extract(Read<NativeToolchainRequest>(nativeExtraction));
                 return 0;
             }
-            if (args.Length >= 2 && args[0] == "run")
+            if (args.Length >= 2 && args[0] == "test-protocol")
             {
-                return ApplicationLaunch.Run(Read<Launch>(args[1]), args[2..]);
+                return TestProtocolLaunch.Run(Read<TestProtocolRequest>(args[1]), args[2..]);
             }
 
-            throw new ArgumentException("Expected layout/extract/native-toolchain/run request.json");
+            throw new ArgumentException("Expected layout/extract/native-toolchain/test-protocol request.json");
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
     }
