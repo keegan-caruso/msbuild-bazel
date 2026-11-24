@@ -1,7 +1,6 @@
 # Support and limits
 
-The graph workflow with MSBuild is the sole backend.
-Current baseline: SDK **11.0.100**, Bazel **9.3.2** only. Bazel 8.x is no longer supported.
+Graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.2** only (Bazel 8.x dropped).
 
 ## Qualified SDKs
 
@@ -16,9 +15,6 @@ Current baseline: SDK **11.0.100**, Bazel **9.3.2** only. Bazel 8.x is no longer
 
 ## Limits
 
-- Unknown SDKs/workloads and whole-repository runtime/native build parity are unqualified.
-- Custom task/analyzer/generator reads, package side effects and output ownership
-  require contracts. Build compiler selections do not qualify Pack/Publish changes.
-- Sandboxing and graph isolation are distinct. Build trusted projects; exports reject
-  links. HTTP publication has no atomic guarantee for divergent writers. Test sharding
-  is unsupported.
+- Unknown SDKs/workloads and whole-repo runtime/native parity are unqualified.
+- Custom task/analyzer/generator reads, package side effects, and output ownership require contracts; Build compiler selections do not qualify Pack/Publish.
+- Sandboxing ≠ graph isolation: build trusted projects; exports reject links; HTTP publication lacks atomic divergent-writer guarantees; test sharding unsupported.
