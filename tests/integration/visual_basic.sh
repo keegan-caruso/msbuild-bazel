@@ -18,7 +18,7 @@ msbuild_graph_test(name="test",graph=":graph",project="App/App.csproj")
 BUILD
 options=(--remote_cache= "--disk_cache=$scratch/action-cache")
 run() {
-    bazel run //:app "${options[@]}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
+    bazel run //:app "${options[@]}" "${@:3}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
     assert_contains "$TEST_TMPDIR/$1.log" "VB:$2"
 }
 run seed 1
