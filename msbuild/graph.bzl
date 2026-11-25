@@ -96,12 +96,15 @@ def _graph_action(ctx, prepare = False):
     for file in packages:
         args.add_all([file.path, ".package-source/" + file.basename])
     action_inputs = depset(ctx.files.srcs + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [ctx.file.contract, runner[0]], transitive = [tc.sdk] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
+    action_env = {}
+    if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild":
+        action_env["RULES_MSBUILD_GRAPH_BINLOG"] = "1"
     ctx.actions.run_shell(
         inputs = action_inputs,
         tools = [tc.dotnet],
         outputs = [output],
         arguments = [args],
-        env = {"RULES_MSBUILD_GRAPH_BINLOG": "1"} if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild" else {},
+        env = {} if prepare else action_env,
         command = """set -eu
     dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; mode="$8"; prepared="$9"
     if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
