@@ -161,7 +161,7 @@ _GRAPH_ATTRS = {
     "publish_outputs": attr.string_list_dict(),
     "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
     "optional_restore": attr.bool(default = False),
-    "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish"]),
+    "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }
 
 _msbuild_graph = rule(

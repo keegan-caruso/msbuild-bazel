@@ -87,7 +87,16 @@ internal static class GraphRunner
                 contract = prepared.Contract.ForTarget(target);
             }
         }
+        var designTime = target == "DesignTimeBuild";
+        if (designTime)
+        {
+            contract = DesignTimeBuild.Configure(contract);
+        }
         using var inputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, debugSourceRoot: options.DebugSourceRoot, links: links);
+        if (designTime)
+        {
+            return DesignTimeBuild.Run(inputs, root, report);
+        }
         if (args[0] is "build" or "action")
         {
             TemporaryOutputs temporaryOutputs;
