@@ -1,6 +1,6 @@
 # Support and limits
 
-Graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.2** only (Bazel 8.x dropped).
+Graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.3** only (Bazel 8.x dropped).
 
 ## Qualified SDKs
 
