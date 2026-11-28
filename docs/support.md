@@ -323,6 +323,18 @@ The fixture stages the SDK Build static-assets manifest from the graph workspace
 
 `//tests/integration:source_globs` passed both pins on macOS/Linux ARM64 (local/external-module compilation, body edits, pinned membership, undeclared cross-repo rejection). `//tests/integration:evaluation_worker` passed 8.8.0 / 9.3.0 on Linux ARM64 (reviewed body/API reuse, fresh state, eval-input/task changes, failure recovery; see [configuration](api.md#caching-and-workers) and [runtime timings](performance.md#reviewed-evaluation-reuse)).
 
+### Windows desktop
+
+Native Windows Server 2025 x64 (build **26100**), SDK **11.0.100** / desktop runtime **11.0.0** and Bazel **9.3.3** passed the [WPF/WinForms fixture](../tests/fixtures/windows-desktop/README.md) against [0585bf8](https://github.com/keegan-caruso/msbuild-bazel/commit/0585bf8f8b67433febcf02774a7fc61e3755326e) plus the test-only fixture. Three standard SDK projects use `UseWPF`, `UseWindowsForms` and a shared C# library. The declared Windows SDK archive supplies the WindowsDesktop SDK, reference pack and runtime; no desktop workload installation or host-path SDK repository is used.
+
+Public sync/check, generated `app_graph` Build and both `msbuild_graph_binary` launchers passed. WPF loaded compiled XAML and invoked its bound button event twice on an STA thread. WinForms created a form handle, processed messages and invoked its button event twice on an STA thread. After editing the shared C# library and WPF XAML, both apps produced the new expected output, BAML and library hashes changed, and sync `--check` passed. Execution logs confirmed both graph builds ran locally without a cache hit, with remote/disk caches disabled. Reproduce with the pinned native Bazelisk, Python and Git Bash prerequisites:
+
+```powershell
+& $env:RULES_MSBUILD_PYTHON tests/graph_build/windows_desktop.py C:\fresh-desktop-results
+```
+
+WPF `Page` inputs use the existing explicit sync item mapping shown in the fixture. This qualifies control creation, compiled XAML and event behavior under the caller's Windows desktop. Interactive rendering/input, designers, deployment/Publish, filesystem isolation, and ARM64 desktop execution remain unqualified. The public PE argument limitation described above is unchanged.
+
 ## Project qualification cache
 
 Configured-project keys use versioned structural records preserving ordinal property casing/values and separating embedded `;`, `=`, and `|`. Fingerprint epochs changed (old snapshots cold-miss). Qualification seed proofs are v2 (rerun sync to replace v1); retained Linux state v1 migrates cold (clears validated outputs, rewrites v2; other mismatches fail). Graph contract schemas are unchanged.
