@@ -1,0 +1,17 @@
+module(name = "windows_desktop_probe")
+
+bazel_dep(name = "rules_msbuild", version = "0.0.0")
+local_path_override(
+    module_name = "rules_msbuild",
+    path = "RULES_PATH",
+)
+
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.sdk(
+    name = "dotnet",
+    global_json = "//:global.json",
+    platforms = ["win-x64"],
+)
+use_repo(dotnet, "dotnet")
+
+register_toolchains("@dotnet//:all")
