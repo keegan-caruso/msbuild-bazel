@@ -343,3 +343,22 @@ bazel build //:graph --remote_cache=http://cache:9090 \
 Publication policy requires serialized publishing processes per shared endpoint/key namespace across all hosts/containers (a single host alone does not serialize processes; use separate read-only credentials where supported—the client flag is not access control). Concurrent identical writes keep complete content-addressed snapshots; serialized divergent outputs fail before replacing pointers. Ordinary Bazel HTTP AC lacks conditional-write atomicity, so racing divergent writers are unsupported (local locks or post-upload checks do not establish cross-machine atomicity). Failed uploads may leave unreferenced CAS blobs; action pointers publish only after all payloads and manifests complete.
 
 Cache recovery is neither remote execution nor proof of filesystem hermeticity.
+
+## Local Debug source paths and watch
+
+`app_graph(name = "graph", debug_source_root = "/absolute/checkout")` records an explicit local source directory in Debug PDBs. Regenerate older wrappers with `bazel run //:sync`. Configure sync with `configuration = "Debug"`; every configured project must remain Debug. Compilation still reads staged declared inputs. The directory is a metadata destination, not another input root. The default remains the portable `/_/workspace` mapping.
+
+This option supports ordinary fresh Build actions. Workers, filesystem-isolated modes, prepared Restore and other targets are rejected. Use the physical checkout path that watch evaluates (for example, `pwd -P`). The root must be absolute and cannot contain commas, equals signs, semicolons or newlines; spaces work. Both Bazel action identity and project-cache fingerprints include the mapping. Different checkout paths produce different PDBs. Coverage retains its portable-PDB workflow; combining coverage with this local debugging option is unqualified.
+
+The [watch fixture](../tests/graph_build/watch.py) provides a reproducible two-project development handoff on native macOS ARM64:
+
+```sh
+python3 tests/graph_build/watch.py /tmp/fresh-graph-watch
+bash /tmp/fresh-graph-watch/watch.sh
+# In another terminal, edit source workspace/Library/Value.cs inside that directory.
+# Ctrl+R in watch forces a graph rebuild and process restart; Ctrl+C stops watch.
+# Alternatively, restart automatically on each edit without applying deltas:
+bash /tmp/fresh-graph-watch/watch-restart.sh
+```
+
+Prerequisites are Python 3.9+, the pinned Bazelisk bootstrap, and network access for missing declared SDK archives. The fixture resolves `@dotnet//:dotnet` from its declared SDK, builds Debug outputs through the public graph, and copies its DLL/PDB/intermediate outputs into a mutable development tree. Its generated `watch.targets` disables SDK compiler execution and invokes the generated Python Bazel callback before an ordinary full build. SDK [`dotnet watch`](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-watch) supplies the managed hot-reload agent and deltas. The second script selects `--no-hot-reload`, rebuilding through the same callback and restarting after source edits. This is an explicit development handoff, not a separate compilation backend or a first-class watch rule. Keep its generated workspace and callback together; they contain local tool paths and are not source declarations to check in.

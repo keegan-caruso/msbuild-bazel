@@ -48,7 +48,7 @@ internal sealed class GraphInputs : IDisposable
     internal ProjectCollection Collection => collection;
     internal object? EvaluationProfile => evaluationProfile?.Report;
 
-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null)
+    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Files = new(root, sdkRoot);
@@ -102,7 +102,12 @@ internal sealed class GraphInputs : IDisposable
             {
                 throw new InvalidDataException("SDK host paths, PathMap and UseSharedCompilation are controlled by the graph runner");
             }
-            properties["PathMap"] = Files.Root + "=/_/workspace," + Files.Sdk + "=/_/sdk";
+            if (debugSourceRoot is not null && (!Path.IsPathFullyQualified(debugSourceRoot) || debugSourceRoot.IndexOfAny([',', '=', ';', '\r', '\n']) >= 0))
+            {
+                throw new InvalidDataException("Debug source root must be an absolute directory without PathMap separators");
+            }
+            var sourceDestination = debugSourceRoot is null ? "/_/workspace" : Path.TrimEndingDirectorySeparator(debugSourceRoot).Replace('\\', '/');
+            properties["PathMap"] = Files.Root + "=" + sourceDestination + "," + Files.Sdk + "=/_/sdk";
             properties["UseSharedCompilation"] = "false";
             properties["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props");
             evaluationContext = evaluation?.Context ?? EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
@@ -155,6 +160,10 @@ internal sealed class GraphInputs : IDisposable
                     }
                     return instance;
                 });
+        }
+        if (debugSourceRoot is not null && Graph.ProjectNodes.Any(node => !node.ProjectInstance.GetPropertyValue("Configuration").Equals("Debug", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidDataException("Debug source root requires Debug configuration for every graph node");
         }
         implementationReferenceNodes = new(() => GraphProjectKind.ImplementationReferenceNodes(Graph));
         if (evaluationProfile is not null)

@@ -50,6 +50,8 @@ def _graph_action(ctx, prepare = False):
     if len(runner) != 1:
         fail("runner must provide one graph runner payload")
     linux_stable_paths = stable_paths(ctx) if ctx.attr.automatic_stable_paths else ctx.attr.linux_stable_paths
+    if ctx.attr.debug_source_root and prepare:
+        fail("debug_source_root requires an ordinary fresh Build")
     if ctx.attr.windows_isolation and prepare:
         fail("Windows filesystem isolation does not support prepared Restore")
     if prepare and not linux_stable_paths and ctx.attr.optional_restore:
@@ -58,6 +60,8 @@ def _graph_action(ctx, prepare = False):
     prepared = ctx.attr.restore[MSBuildGraphRestoreInfo] if ctx.attr.restore else None
     if prepared and prepared.directory == None:
         prepared = None
+    if ctx.attr.debug_source_root and (prepare or prepared or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
+        fail("debug_source_root requires an ordinary fresh Build")
     if ctx.attr.windows_isolation and (linux_stable_paths or ctx.attr.linux_worker or prepared):
         fail("Windows filesystem isolation requires a fresh graph without Linux execution or prepared Restore")
     if prepare and prepared:
@@ -128,6 +132,8 @@ def _graph_action(ctx, prepare = False):
         worker_sources.append({"path": file.path, "destination": ".package-source/" + file.basename})
     action_inputs = depset(ctx.files.srcs + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [ctx.file.contract, runner[0], ctx.file._linux_stable_paths], transitive = [tc.sdk] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
     cache_env = {key: value for key, value in ctx.configuration.default_shell_env.items() if key.startswith("RULES_MSBUILD_PROJECT_CACHE_")}
+    if ctx.attr.debug_source_root:
+        cache_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
     if ctx.attr.macos_worker and cache_env.get("RULES_MSBUILD_PROJECT_CACHE_URL"):
         fail("macos_worker supports fresh local qualification; an external project cache is unsupported")
     if ctx.attr.macos_worker and (prepare or prepared or linux_stable_paths or linux_worker or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
@@ -250,6 +256,7 @@ _GRAPH_ATTRS = {
     "packages": attr.label_list(allow_files = [".nupkg"]),
     "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
     "source_root": attr.string(),
+    "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "project_outputs": attr.string_list_dict(),
     "publish_outputs": attr.string_list_dict(),
     "reuse_build_cache": attr.bool(default = False, doc = "Build first using project snapshots, then execute Pack/Publish with NoBuild=true. Review the two-phase semantics before opting in."),

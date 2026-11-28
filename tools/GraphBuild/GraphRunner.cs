@@ -101,7 +101,7 @@ internal static class GraphRunner
             }
             contract = DesignTimeBuild.Configure(contract);
         }
-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation);
+        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, debugSourceRoot: options.DebugSourceRoot);
         var inputs = initialInputs;
         if (designTime)
         {
@@ -188,7 +188,7 @@ internal static class GraphRunner
             using var targetInputs = options.ReuseBuildCache ? new GraphInputs(contract with
             {
                 Properties = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase) { ["NoBuild"] = "true" }
-            }, root, sdkRoot, restored: true, prepared: prepared, immutableSdkDigest: inputs.SdkDigest) : null;
+            }, root, sdkRoot, restored: true, prepared: prepared, immutableSdkDigest: inputs.SdkDigest, debugSourceRoot: options.DebugSourceRoot) : null;
             if (targetInputs is not null)
             {
                 if (!inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories).ToHashSet(StringComparer.Ordinal)
