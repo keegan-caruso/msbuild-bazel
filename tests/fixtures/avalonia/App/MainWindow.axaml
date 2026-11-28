@@ -1,0 +1,5 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Probe.MainWindow" Width="160" Height="80" ShowActivated="False">
+  <Button x:Name="Counter" Content="desktop-v1" Click="CountClick" />
+</Window>
