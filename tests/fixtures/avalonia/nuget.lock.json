@@ -1,0 +1,237 @@
+{
+  "generatedBy": "RulesMSBuild.NuGetUpdate",
+  "version": 1,
+  "sdkVersion": "11.0.100",
+  "projects": [
+    "App/App.csproj"
+  ],
+  "configuration": "Release",
+  "properties": {
+    "Configuration": "Release"
+  },
+  "entryProperties": {},
+  "configDigests": {
+    "NuGet.Config": "288E7EA6A4E6262902D19228109822B09383DFC751D9B182B4EB67B08089C3FC"
+  },
+  "lockFiles": [
+    "App/packages.lock.json"
+  ],
+  "packages": [
+    {
+      "id": "Avalonia.Angle.Windows.Natives",
+      "version": "2.1.27548.20260419",
+      "sha256": "76d67901097e9173d155efc4c2b7d2c8e3122f2c2e0415028eb0c88478a386f9",
+      "archiveSha512": "j3QyVAPEDkI4/jp3rEpbvi5Q4CwBRJLV0jO/QlRuDU8t7415herWcNxcjh7VZ6xTpTx4gZvz\u002BunnBe4h86PdyA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.angle.windows.natives/2.1.27548.20260419/avalonia.angle.windows.natives.2.1.27548.20260419.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.BuildServices",
+      "version": "12.0.0",
+      "sha256": "ec8c471009aa643d67975604d758ebc4db0fb3ba3d51d08cd2625c7e46dcafde",
+      "archiveSha512": "TlCc85skVX4ibhgfWCO97Mmki5J8FsSuluZwovhKedCKMtvE4haqKi7NASToVGa4tfVAqBNxNWymwG3FbUA6UA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.buildservices/12.0.0/avalonia.buildservices.12.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.Desktop",
+      "version": "12.2.0",
+      "sha256": "381805cba27ff17fd0632f8f12e3628601cbe7696f614cc2be8af0433bf7f7fc",
+      "archiveSha512": "oMC8BB\u002BN7Q155JvNOF5UxEdKvt5meENRoEaHmj\u002BdJYWKHxo4JX/B\u002BBsOgrGzydloadtwkRt8YLRfiEeAHRQADA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.desktop/12.2.0/avalonia.desktop.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.FreeDesktop.AtSpi",
+      "version": "12.2.0",
+      "sha256": "1ea8f162047ccc7222e73459dbdbaf493c743a7d6b0347d1df07151c3f96c118",
+      "archiveSha512": "Z8eAxhOBjpoebA87yu/cncAIFH246LszRNp/CJN\u002B5qMfowlRkhKv\u002Bvo0YeFVHPOgvO6YhStT3wiS5SEc79UbkQ==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.freedesktop.atspi/12.2.0/avalonia.freedesktop.atspi.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.FreeDesktop",
+      "version": "12.2.0",
+      "sha256": "24a831bfe5595f152bbce01d490bd274dc1754df9e8c58a89cd10ce28e960b32",
+      "archiveSha512": "t8QetAxVq57JuICyvL\u002BZ6WCp/O9jhGGvbJ0AcRNxpnIBqEDzktTXgA4WGDY0KguYbqnoxQzebHODYCW71\u002BqpxA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.freedesktop/12.2.0/avalonia.freedesktop.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.HarfBuzz",
+      "version": "12.2.0",
+      "sha256": "e7bbe69d823cc810574ae696ff00cee5b2228109e8685f32627433783c7970fa",
+      "archiveSha512": "tNGtcvUrJIOUgRGHf/7oDUVBFvt5N\u002BRD7YRNgxujwIVOmlQ92wxGn5FziBO6UdK\u002BApfqR9ldX3hFCzOwTfWi2Q==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.harfbuzz/12.2.0/avalonia.harfbuzz.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.Native",
+      "version": "12.2.0",
+      "sha256": "cde8dff7b0370af19a7f3232c7ba3e085487b977a97db952ff32dfb74259c8fe",
+      "archiveSha512": "PHCRaRw5bvja42Tmu5tVKUImUGbFiuXKBW/UDFyzuEGHA23cyQg4Tc4D6JkeD3F8jCb8X5nP6hIMiPS8AAqtQw==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.native/12.2.0/avalonia.native.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.Remote.Protocol",
+      "version": "12.2.0",
+      "sha256": "75157323a54fba079474d4aac70e19f162f9c6020ea673e44fd7a7c68af22f53",
+      "archiveSha512": "iKBJPBzRu1sS53/WvGuvyS3tXIWDi2pwnj99FvWrRwgECW9oCPXnPZtD29sZHRTHzOI\u002BLpoegD/NwiNqDa7Ayw==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.remote.protocol/12.2.0/avalonia.remote.protocol.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.Skia",
+      "version": "12.2.0",
+      "sha256": "9504320faee2cb384ed9bd7829df266e2eda15f75d6b7f417c90cd40a54a308a",
+      "archiveSha512": "CLXxvkXsTsGXgjzsm0QzTUdrSUVZ3aRLGJ2/035n\u002BkCAWwnEXj0gwxBzPdmb0t8zHBV6Heku1KsKnABe/ViIBg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.skia/12.2.0/avalonia.skia.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.Win32",
+      "version": "12.2.0",
+      "sha256": "9a537aa56e12a33b794d8d90eac2e265b8a550e8a96db147370a8e59e035dc09",
+      "archiveSha512": "y2A3WmVh4jfPLwS\u002BG/SGDsLUfT0pFSxX5a/ha4wlDl3lIMDzqFFFntF9kUydXBnA2mtlYsVljs\u002Be87DdAPGgRA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.win32/12.2.0/avalonia.win32.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia.X11",
+      "version": "12.2.0",
+      "sha256": "d4f5ea0f77ff7a2b1e5e25cc425052dc70782c4cff62b29706ab4fda3d47b9f4",
+      "archiveSha512": "qFUfTiLMOHrpfl2QJLsSegN8FF5U/5AUBUYSnD3Lv5mTIf5sb5PyIApNZDGNQHR4Knin2wYNAcI4YTPI0XQ/3g==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia.x11/12.2.0/avalonia.x11.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "Avalonia",
+      "version": "12.2.0",
+      "sha256": "96fa028b631d1fc9f64933be2c1995ff0c2407ddffd0e115ab4e7760d9b377bf",
+      "archiveSha512": "858vrFzxerrmvAPJWW1sRLStkuy5IJ3fyGPBlj9jI6qS309KPSYMT09yLPPjLAE5BNXRAGMJN/qP1ZilUqcgJg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/avalonia/12.2.0/avalonia.12.2.0.nupkg"
+      ]
+    },
+    {
+      "id": "HarfBuzzSharp.NativeAssets.Linux",
+      "version": "8.3.1.3",
+      "sha256": "7de58e9daffc9dcbe6aeaec2c670dccefd5f69c576a68655e51f8ec82b687295",
+      "archiveSha512": "xBOkJE8fzwyt3Y4Dn36WMkzuRewJcKriP8Mkv0CogIxfz54rOGvlqSD5XjfMLuA6aNPdcJL7kJHBVeUqcprI1w==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp.nativeassets.linux/8.3.1.3/harfbuzzsharp.nativeassets.linux.8.3.1.3.nupkg"
+      ]
+    },
+    {
+      "id": "HarfBuzzSharp.NativeAssets.macOS",
+      "version": "8.3.1.3",
+      "sha256": "e962ac27f8c5f691e7696710bda7b3739015e9f96edd7b0ec50b3b8b8046609b",
+      "archiveSha512": "ZCIuEE\u002BUXMKEwI/Zj\u002Bqk27NVuSmQ63eFjUF5q26hEtHmoScZgHXpJ0dFBE/UHpn2kcTGihON39Q4xevbsFcWAg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp.nativeassets.macos/8.3.1.3/harfbuzzsharp.nativeassets.macos.8.3.1.3.nupkg"
+      ]
+    },
+    {
+      "id": "HarfBuzzSharp.NativeAssets.WebAssembly",
+      "version": "8.3.1.3",
+      "sha256": "6ab06223cd9f5cf8c0a9fb6a9c6ed6737051cd9ebebca77b6f9f2f412589564d",
+      "archiveSha512": "p5kdyZPkLvLhB4XUEZPN1zHAPBNejbTAnLSTo9NkpjSgf0erA1y2OtpB5kP/CJzUYfGrWERAL0zTDuzTrWiyAA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp.nativeassets.webassembly/8.3.1.3/harfbuzzsharp.nativeassets.webassembly.8.3.1.3.nupkg"
+      ]
+    },
+    {
+      "id": "HarfBuzzSharp.NativeAssets.Win32",
+      "version": "8.3.1.3",
+      "sha256": "58d51098b595152c01293f71ed47614b3f53d8503bc226efc23b8f7b0ff7c943",
+      "archiveSha512": "FWqyRqea61CWcrEMEJofop5Zs60euXE6wzHi8RtrrEt6lry3Zaji2k0/WbtU1bZI6HCurk0iVDusoosXywRvzw==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp.nativeassets.win32/8.3.1.3/harfbuzzsharp.nativeassets.win32.8.3.1.3.nupkg"
+      ]
+    },
+    {
+      "id": "HarfBuzzSharp",
+      "version": "8.3.1.3",
+      "sha256": "ffe644863a4eb3c078b4c3f0def0f2b90a861991c9116bf2dd668a31a0f09ab5",
+      "archiveSha512": "hJOzboi\u002B7fyA4S8T47mG\u002Bx5VYMTI34bmcsHK0kpiP6Nq3JoagvVm/aN4T3otWJddECc\u002Bplt7yxGa/BJrEaRSyA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp/8.3.1.3/harfbuzzsharp.8.3.1.3.nupkg"
+      ]
+    },
+    {
+      "id": "MicroCom.Runtime",
+      "version": "0.11.7",
+      "sha256": "5b9c78efe19f4670c324e9df1201b6ef8dce34f30786f7d776578565b6b46ae4",
+      "archiveSha512": "nyV9fBugIHTZy77hY/W9r45ADqaccQZ76eorEozGzR52ZV0pgDi2IZw6DJgxtPb\u002BFOPHBEQPQvG5x7YKzVMY1Q==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/microcom.runtime/0.11.7/microcom.runtime.0.11.7.nupkg"
+      ]
+    },
+    {
+      "id": "SkiaSharp.NativeAssets.Linux",
+      "version": "3.119.4",
+      "sha256": "fae0554059b1107ef7888e46c20bdfb548401ef7a7a6f7391ad4fadc7432d50a",
+      "archiveSha512": "\u002BDnMNYJrhlrUUYBCehbi13l76DgZIzWq/PPc/aixEMoE188a6/XzAMStv4dUVGONR2/oxE6bMrOIViveDVWPcg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.linux/3.119.4/skiasharp.nativeassets.linux.3.119.4.nupkg"
+      ]
+    },
+    {
+      "id": "SkiaSharp.NativeAssets.macOS",
+      "version": "3.119.4",
+      "sha256": "f7f2f539ce5bba337aa4a8d6eac25caf58cbdd12edf3f32ddcc98294e730cf2c",
+      "archiveSha512": "UYhxM3U3o/ogRTDXAmW4/cyBvinejIhxtqIFJpgjcsxPVuIY5VLgxs83ePuOBfNBu7t/WehTF\u002Bw4EL5sdiBkDg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.macos/3.119.4/skiasharp.nativeassets.macos.3.119.4.nupkg"
+      ]
+    },
+    {
+      "id": "SkiaSharp.NativeAssets.WebAssembly",
+      "version": "3.119.4",
+      "sha256": "c4b7ec581b05169bf9420efd188322fb908ce980df720fffa32c0d941e58dc9d",
+      "archiveSha512": "cpCijt2WNGNa0JjPg5SY0a1dQ37zq2ayK29MsmFkA9Lj0Fe/DcPZZTvOQTO0mjOW9JPbTaNQ/4uMHBFd1W4oUQ==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.webassembly/3.119.4/skiasharp.nativeassets.webassembly.3.119.4.nupkg"
+      ]
+    },
+    {
+      "id": "SkiaSharp.NativeAssets.Win32",
+      "version": "3.119.4",
+      "sha256": "5a5698b1b4e1fdc9ffe9868df6874db5fa69f21a4de76ba71a01a542e9b43391",
+      "archiveSha512": "RFv9fJMFUi44URCmcqQ/Fay/s2tcmFxa9UDbU0\u002BZzrOn3fkzogWH7gUnsU7fGxnLmxZ\u002BeBvqJ1yis7d9mgJZzw==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.win32/3.119.4/skiasharp.nativeassets.win32.3.119.4.nupkg"
+      ]
+    },
+    {
+      "id": "SkiaSharp",
+      "version": "3.119.4",
+      "sha256": "e32a449d31945c0b9d169eb5bc676e1e3f589aab69888e49d703fdc1c384c176",
+      "archiveSha512": "cSkl\u002B6zfvTTF18Brzlsq4ZxQYtz0AAqlfsLERrS2zWgnxYFTAn4cYJDsJk8Jl7NH9EWZlciMIdsJTE2SQMqVpQ==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/skiasharp/3.119.4/skiasharp.3.119.4.nupkg"
+      ]
+    },
+    {
+      "id": "Tmds.DBus.Protocol",
+      "version": "0.94.1",
+      "sha256": "4f71d06ac40e725ffbcf1b79853dd93218695a84f23d36fafc85f477a4c9580f",
+      "archiveSha512": "l6HQm/Ny4TygH7dxUpTj9G9WoiIGCQuceI3zN2gXBrKhSz2Spb5Jlxb9pARJrSPbxySW65hIy9kq6u1XZGU5jA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/tmds.dbus.protocol/0.94.1/tmds.dbus.protocol.0.94.1.nupkg"
+      ]
+    }
+  ]
+}
