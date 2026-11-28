@@ -48,12 +48,16 @@ def _graph_action(ctx, prepare = False):
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
     if len(runner) != 1:
         fail("runner must provide one graph runner payload")
+    if ctx.attr.debug_source_root and prepare:
+        fail("debug_source_root requires an ordinary fresh Build")
     if prepare and tc.is_windows and ctx.attr.optional_restore:
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     output = ctx.actions.declare_directory(ctx.label.name + (".restore" if prepare else ".graph"))
     prepared = ctx.attr.restore[MSBuildGraphRestoreInfo] if ctx.attr.restore else None
     if prepared and prepared.directory == None:
         prepared = None
+    if ctx.attr.debug_source_root and (prepare or prepared or ctx.attr.target != "Build"):
+        fail("debug_source_root requires an ordinary fresh Build")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
@@ -105,6 +109,8 @@ def _graph_action(ctx, prepare = False):
     action_env = {}
     if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild":
         action_env["RULES_MSBUILD_GRAPH_BINLOG"] = "1"
+    if ctx.attr.debug_source_root:
+        action_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
     ctx.actions.run_shell(
         inputs = action_inputs,
         tools = [tc.dotnet],
@@ -188,6 +194,7 @@ _GRAPH_ATTRS = {
     "packages": attr.label_list(allow_files = [".nupkg"]),
     "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
     "source_root": attr.string(),
+    "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "project_outputs": attr.string_list_dict(),
     "publish_outputs": attr.string_list_dict(),
     "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
