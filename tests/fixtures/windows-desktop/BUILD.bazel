@@ -1,0 +1,10 @@
+load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+
+msbuild_sync(
+    name = "sync",
+    mappings = "mapping.json",
+    projects = [
+        "WpfApp/WpfApp.csproj",
+        "FormsApp/FormsApp.csproj",
+    ],
+)
