@@ -8,6 +8,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,7 +76,11 @@ class GraphEditorTests(unittest.TestCase):
                 'compile': ['Code.cs'], 'references': [], 'projectReferences': [], 'compilerArguments': arguments,
             }]}))
             output = root / 'editor'
-            exporter.export(report, workspace, SDK, output)
+            solution = exporter.export(report, workspace, SDK, output)
+            self.assertEqual(solution, output / 'graph.slnx')
+            xml = ET.parse(solution)
+            self.assertEqual([node.get('Name') for node in xml.findall('Configurations/BuildType')], ['Release'])
+            self.assertEqual([node.get('Path') for node in xml.findall('Project')], ['workspace/P/P.csproj'])
             environment = dict(os.environ, DOTNET_ROOT=str(SDK), DOTNET_CLI_USE_MSBUILD_SERVER='false',
                 MSBUILDUSESERVER='0', MSBUILDDISABLENODEREUSE='1', DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='false')
             result = subprocess.run([str(DOTNET), 'msbuild', str(output / 'workspace/P/P.csproj'),

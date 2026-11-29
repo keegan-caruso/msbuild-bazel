@@ -62,7 +62,8 @@ def main():
         settings = json.loads((snapshot / '.zed/settings.json').read_text())
         binary = settings['lsp']['csharp-ls']['binary']
         launch_arguments = binary['arguments']
-        assert launch_arguments[launch_arguments.index('--solution') + 1] == str(snapshot / 'graph.sln')
+        solution_name = 'graph.slnx' if (snapshot / 'graph.slnx').is_file() else 'graph.sln'
+        assert launch_arguments[launch_arguments.index('--solution') + 1] == str(snapshot / solution_name)
         requests, results, changes, clients, servers = wire(base / ('zed-' + phase + '-rpc.log'))
         assert all(request['params']['rootUri'] == snapshot.as_uri() for request in requests.values() if request['method'] == 'initialize')
         assert clients and all(c['name'] == 'Zed' and c['version'].split('+')[0] == pin['qualifiedVersion'] for c in clients)

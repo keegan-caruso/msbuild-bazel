@@ -11,10 +11,14 @@ parser.add_argument('--export', dest='snapshot', type=Path, required=True)
 parser.add_argument('--rpc-log', type=Path)
 args = parser.parse_args()
 sdk, server, snapshot = (path.resolve() for path in (args.sdk, args.server, args.snapshot))
-for path in [sdk / 'dotnet', sdk / 'sdk/11.0.100/MSBuild.dll', server, snapshot / 'graph.sln']:
+# Existing snapshots keep their original solution when configured after an upgrade.
+solution = snapshot / 'graph.slnx'
+if not solution.exists() and (snapshot / 'graph.sln').is_file():
+    solution = snapshot / 'graph.sln'
+for path in [sdk / 'dotnet', sdk / 'sdk/11.0.100/MSBuild.dll', server, solution]:
     if not path.is_file():
         parser.error('Missing input: ' + str(path))
-arguments = [str(sdk), str(server), '--solution', str(snapshot / 'graph.sln')]
+arguments = [str(sdk), str(server), '--solution', str(solution)]
 if args.rpc_log:
     arguments += ['--rpclog', str(args.rpc_log.resolve())]
 settings = {
