@@ -304,13 +304,6 @@ Avalonia Desktop **12.2.0** passed on native macOS ARM64 with SDK **11.0.100** a
 
 Web/Razor [graph controls](../tests/graph_build/web.py) cover compile/replay, Razor edits, and assembly attributes. `//tests/integration:sdk_web` passes cold on Ubuntu 26.04 ARM64 (SDK **11.0.100**, Bazel **9.3.2**, bundled ASP.NET without `runtime_host`; Build/test/Publish, compiled Razor + static assets; exact hashes + metadata except validated SDK `Last-Modified` timestamps; same cold check passes catalog with SDK **10.0.400**; 4-CPU / 6-GiB control, not general Blazor/Publish). Historical SDK **10.0.400** (8.8.0 / 9.3.0) also qualifies byte-exact HTTP action + forced project recovery (3 hits / 0 compilations, including timestamps).
 
-C# design-time Compile passed on macOS ARM64 / SDK **11.0.100** with three linked projects, including incomplete C# source. The consumer resolved framework references and staged sources from the Bazel report, matched project references to their configured outputs, and observed edited symbols and source membership without compiling a DLL. After a Release build of GraphBuild, run `python3 tests/graph_build/design_time.py --bazel` with `RULES_MSBUILD_DOTNET_ROOT` set.
-
-
-Watch and managed hot reload passed on native macOS ARM64 / SDK **11.0.100** / Bazel **9.3.3**, with a graph-built Debug console app and project-reference library. The declared SDK's watch agent applied an edited library method while PID, instance identity and increasing state stayed unchanged; all six staged/graph DLL and PDB hashes stayed identical and the graph callback did not run. Ctrl+R then rebuilt through the graph, changed disk artifacts and started a new PID with reset state. A separate `--no-hot-reload` run automatically rebuilt/restarted on a source edit and reported the new method result from changed disk products. Ordinary portable PDB paths did not produce a delta; the opt-in local Debug source mapping supplied matching document paths. Different mappings missed the local project cache before warming independently. Invalid roots and unsupported execution modes were rejected. Reproduce with [the local watch handoff](api.md#local-debug-source-paths-and-watch). This qualifies a C# method-body edit and explicit restart, not general rude edits, Razor/UI hot reload, IDE debugger integration, other hosts or coverage with local PDB paths.
-
-C# IDE integration passed on native macOS ARM64 / Bazel **9.3.3** / SDK **11.0.100** with Zed **1.28.1**, C# extension **1.3.0**, and unmodified **csharp-ls 0.29.0** (Roslyn **5.12.0**). The [editor snapshot example](../examples/graph-editor/README.md) exports graph compiler arguments, sources, references and edges into import-free static descriptors. Normal hover and Go to Definition followed cross-project symbols; a graph-only preprocessor edit changed `int` to `string` with identical C# source bytes, and an unsaved editor rename updated hover. No graph project DLL was compiled. The observed Zed session used a classic solution. The exporter now creates `graph.slnx`; SDK 11.0.100 validated the three Release project mappings and csharp-ls loaded both SLNX snapshots. The static project descriptors matched the observed editor session after staging-root normalization; separate real-server loads passed with a missing-import canary in copied authored props. Copies are independent and refresh is explicit. This qualifies those semantic operations, not arbitrary IDE features or other client versions.
-
 Blazor Server passed on native macOS ARM64 / SDK **11.0.100**. A Razor component rendered over HTTP, and an explicit SignalR `StartCircuit` invocation reached `CircuitHandler.OnCircuitOpenedAsync`. With outputs deleted, the graph plugin restored an identical app DLL (1 hit). A Razor edit rebuilt it (1 miss) and the new component rendered and opened a circuit. Run `python3 tests/graph_build/blazor.py` with `RULES_MSBUILD_DOTNET_ROOT` pointing to the pinned SDK after building ProjectSync and GraphBuild in Release. The fixture acquires the pinned static-assets package before offline Restore. Browser events, reconnect, WebAssembly, and Publish remain outside this control.
 
 Blazor WebAssembly passed on native macOS ARM64 / SDK **11.0.100** / Bazel **9.3.3**, using `Microsoft.NET.Sdk.BlazorWebAssembly` and 26 hash-locked official NuGet archives (including the **11.0.0** browser runtime). Public sync/check and sandboxed graph Build restored offline from the declared inventory. Headless Chrome **158.0.8127.38** executed the managed app, reported `ProcessArchitecture.Wasm`, and two mouse clicks advanced the Razor C# counter from 0 to 2. A Razor edit changed the managed DLL and rendered revision; the edited app passed the same browser check. Reproduce with Node **22+**, Chromium, and the pinned Bazelisk bootstrap:
@@ -339,6 +332,37 @@ Public sync/check, generated `app_graph` Build and both `msbuild_graph_binary` l
 ```
 
 WPF `Page` inputs use the existing explicit sync item mapping shown in the fixture. This qualifies control creation, compiled XAML and event behavior under the caller's Windows desktop. Interactive rendering/input, designers, deployment/Publish, filesystem isolation, and ARM64 desktop execution remain unqualified. The public PE argument limitation described above is unchanged.
+
+### Graph editor snapshots
+
+User setup and export procedure: [graph-editor snapshot workflow](../examples/graph-editor/README.md) (report contract: [`DesignTimeBuild`](api.md#build-and-artifacts)).
+
+- **Design-time Compile control:** On macOS ARM64 / SDK **11.0.100**, three linked projects (including incomplete C# source) passed `DesignTimeBuild`: the consumer resolved framework references and staged sources from `report.json`, matched project references to configured outputs, and observed edited symbols and source membership without compiling a DLL. After a Release build of GraphBuild, run `python3 tests/graph_build/design_time.py --bazel` with `RULES_MSBUILD_DOTNET_ROOT` set.
+- **Classic-solution interactive Zed run:** On native macOS ARM64 / Bazel **9.3.3** / SDK **11.0.100**, Zed **1.28.1** with C# extension **1.3.0** and unmodified **csharp-ls 0.29.0** (Roslyn **5.12.0**) loaded three graph-linked projects using the classic `graph.sln` format. Normal hover returned `int answer` and Go to Definition navigated across the project edge to the active declaration. Changing only a graph preprocessor symbol, resyncing, and exporting a fresh snapshot changed hover to `string answer` and selected the other declaration with identical authored C# bytes. An unsaved editor rename produced `string editedAnswer` while the copied disk file stayed unchanged. No graph project DLL was compiled.
+- **SLNX validation and server-load evidence:** The exporter now writes `graph.slnx`. On SDK **11.0.100**, MSBuild validated `graph.slnx` with all three projects selected for `Release|AnyCPU`, and `csharp-ls` loaded both the cold and edited SLNX snapshots. The static project descriptors matched the observed classic-solution editor session after staging-root normalization. A separate real-server canary load passed for both snapshots with a copied `Directory.Build.props` importing a nonexistent file, proving the static descriptors avoid authored project evaluation; that canary check is separate from the observed interactive GUI session.
+
+To prepare cold and edited snapshots for the same three-project producer (after building ProjectSync and GraphBuild in Release with explicit SDK/Bazel tool overrides):
+
+```sh
+python3 tests/graph_build/ide_client.py /tmp/fresh-ide-qualification
+python3 tests/graph_build/ide_client.py /tmp/fresh-ide-qualification --edited
+```
+
+Configure and open each snapshot using the [graph-editor snapshot workflow](../examples/graph-editor/README.md). Add `--rpc-log /path/to/log` to `configure_zed.py` to retain the server's official wire log. The receipt checker reads captured client traffic (sending no LSP requests) and checks hover, cross-project definition, unsaved edits, and the unmodified server archive against [client-pin.json](../examples/graph-editor/client-pin.json). These interactive checks are opt-in and outside unattended acceptance. Exporter unit controls run with:
+
+```sh
+python3 -m unittest discover -s tests/tooling -p test_graph_editor.py
+```
+
+Limits: snapshot copies are independent and refresh is explicit (no automatic refresh or writeback). Qualification covers these semantic operations, not arbitrary editor features, analyzers, designers, refactoring, Windows launchers, or other client/server versions.
+
+### Local Debug watch and hot reload
+
+User configuration and handoff procedure: [local Debug source paths and watch](api.md#local-debug-source-paths-and-watch).
+
+Watch and managed hot reload passed on native macOS ARM64 / SDK **11.0.100** / Bazel **9.3.3** with a graph-built Debug console app and project-reference library. The declared SDK's watch agent applied an edited library method while PID, instance identity, and increasing state stayed unchanged; all six staged/graph DLL and PDB hashes stayed identical and the graph callback did not run. `Ctrl+R` then rebuilt through the graph, changed disk artifacts, and started a new PID with reset state. A separate `--no-hot-reload` run automatically rebuilt and restarted on a source edit, reporting the new method result from changed disk products. Ordinary portable PDB paths did not produce a delta; the opt-in `debug_source_root` local Debug source mapping supplied matching document paths. Different mappings missed the local project cache before warming independently, and invalid roots and unsupported execution modes were rejected.
+
+Limits: qualifies a C# method-body edit and explicit restart on macOS ARM64, not general rude edits, Razor/UI hot reload, IDE debugger integration, other hosts, or coverage with local PDB paths.
 
 ## Project qualification cache
 
