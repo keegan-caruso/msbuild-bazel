@@ -10,7 +10,6 @@ import json
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
-import uuid
 import xml.etree.ElementTree as ET
 
 
@@ -94,28 +93,19 @@ def export(report, workspace, sdk, output):
         ET.SubElement(xml, 'Target', Name='GetTargetPath', Returns='$(TargetPath)')
         ET.indent(xml)
         path.write_bytes(ET.tostring(xml, encoding='utf-8', xml_declaration=True))
-    solution = ['Microsoft Visual Studio Solution File, Format Version 12.00', '# Visual Studio Version 17']
-    project_type = '{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}'
-    identifiers = []
-    for project in projects:
-        name = project['project']
-        identifier = '{' + str(uuid.uuid5(uuid.NAMESPACE_URL, name)).upper() + '}'
-        identifiers.append(identifier)
-        solution += [f'Project("{project_type}") = "{Path(name).stem}", "workspace/{name}", "{identifier}"', 'EndProject']
-    solution += ['Global', '\tGlobalSection(SolutionConfigurationPlatforms) = preSolution',
-                 f'\t\t{configuration}|Any CPU = {configuration}|Any CPU', '\tEndGlobalSection',
-                 '\tGlobalSection(ProjectConfigurationPlatforms) = postSolution']
-    for identifier in identifiers:
-        for key in ['ActiveCfg', 'Build.0']:
-            solution.append(f'\t\t{identifier}.{configuration}|Any CPU.{key} = {configuration}|Any CPU')
-    solution += ['\tEndGlobalSection', 'EndGlobal', '']
-    (output / 'graph.sln').write_text('\n'.join(solution))
+    solution = ET.Element('Solution')
+    ET.SubElement(ET.SubElement(solution, 'Configurations'), 'BuildType', Name=configuration)
+    for name in names:
+        ET.SubElement(solution, 'Project', Path='workspace/' + name)
+    ET.indent(solution)
+    solution_path = output / 'graph.slnx'
+    solution_path.write_bytes(ET.tostring(solution, encoding='utf-8') + b'\n')
     (output / 'design-time.json').write_bytes(report.read_bytes())
     files = {path.relative_to(output).as_posix(): digest(path) for path in output.rglob('*')
              if path.is_file() and path != marker and '.zed' not in path.relative_to(output).parts}
     marker.write_text(json.dumps({'version': 1, 'sourceReportSHA256': digest(report),
                                  'projects': [p['project'] for p in projects], 'files': files}, indent=2) + '\n')
-    return output / 'graph.sln'
+    return solution_path
 
 
 def main():
