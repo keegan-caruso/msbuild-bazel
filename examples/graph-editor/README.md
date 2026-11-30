@@ -5,7 +5,7 @@ This example exports a C# `DesignTimeBuild` report into a fresh, writable editor
 ## Prerequisites
 
 - Matching retained SDK **11.0.100**, Python 3, Zed and its [C# extension](https://zed.dev/docs/languages/csharp) (standard client adapter; no custom language server or client required).
-- macOS ARM64 for the provided `server.sh` wrapper (no native Windows server launcher).
+- The provided `server.sh` wrapper was tested on macOS ARM64.
 - The server archive pinned in [client-pin.json](client-pin.json): verify its SHA-256 and extract it into a tool directory. Its entry point is `tools/net11.0/any/CSharpLanguageServer.dll`.
 
 ## Export and open a snapshot
