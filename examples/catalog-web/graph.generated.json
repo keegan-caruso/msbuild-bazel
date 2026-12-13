@@ -173,6 +173,9 @@
             "Tests/packages.lock.json"
           ],
           "OutputFiles": [],
+          "PackOutputFiles": [
+            "Tests/bin/Release/Tests.1.0.0.nupkg"
+          ],
           "ReferenceBoundary": true,
           "ImplementationDependencies": [],
           "CompilerReference": null,

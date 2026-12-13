@@ -6,11 +6,11 @@ namespace RulesMSBuild.GraphBuild;
 // already validated by the child, keeping bytes and modes through same-volume moves.
 internal static class GraphPublication
 {
-    internal static void Publish(string contractPath, string staging, string output)
+    internal static void Publish(string contractPath, string staging, string output, string targetName)
     {
         var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
             ?? throw new InvalidDataException("Missing graph publication contract");
-        var projects = contract.Projects.Values;
+        var projects = contract.ForTarget(targetName).Projects.Values;
         var directories = projects.SelectMany(project => project.OutputDirectories
             .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.OutputDirectories)))
             .Distinct().OrderBy(path => path.Length).ThenBy(path => path, StringComparer.Ordinal).ToArray();

@@ -31,6 +31,8 @@ def main():
         generated = json.loads(contract.read_text())
         assert generated['Version'] == 2
         assert len(generated['Projects']) == 3
+        assert [path for path, project in generated['Projects'].items()
+                if any('PackOutputFiles' in config for config in project['Configurations'])] == ['P2/P2.csproj']
         assert str(root) not in contract.read_text()
         (root / 'P0/Extra.cs').write_text('public class Extra {}')
         assert 'stale' in run(*command, '--check', success=False).stderr

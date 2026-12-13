@@ -1,9 +1,9 @@
 using System.Text.Json;
 
-internal sealed record GraphOutputRequest(string Contract, string Workspace, string Path, string Output, bool Directory = false, bool BazelInputs = false, bool Restore = false);
+internal sealed record GraphOutputRequest(string Contract, string Workspace, string Path, string Output, bool Directory = false, bool BazelInputs = false, bool Restore = false, string Target = "Build");
 internal sealed record OutputContract(Dictionary<string, OutputDeclaration> Projects, RestoreOutputDeclaration? Restore = null);
 internal sealed record RestoreOutputDeclaration(string[] Outputs);
-internal sealed record OutputDeclaration(string[]? OutputDirectories = null, string[]? OutputFiles = null, OutputDeclaration[]? Configurations = null);
+internal sealed record OutputDeclaration(string[]? OutputDirectories = null, string[]? OutputFiles = null, OutputDeclaration[]? Configurations = null, string[]? PackOutputFiles = null, string? PublishDirectory = null);
 
 internal static class GraphOutputs
 {
@@ -12,9 +12,13 @@ internal static class GraphOutputs
         var path = Program.Safe(request.Path);
         var contract = JsonSerializer.Deserialize<OutputContract>(File.ReadAllText(request.Contract), Program.Json) ?? throw new InvalidDataException("Missing graph output contract");
         var declarations = contract.Projects.Values.SelectMany(project => new[] { project }.Concat(project.Configurations ?? [])).ToArray();
-        var directories = request.Restore ? [] : declarations.SelectMany(project => project.OutputDirectories ?? []).Select(Program.Safe).ToArray();
+        var directories = request.Restore ? [] : declarations.SelectMany(project => project.OutputDirectories ?? [])
+            .Concat(request.Target == "Publish" ? declarations.Select(project => project.PublishDirectory).OfType<string>() : [])
+            .Select(Program.Safe).ToArray();
         var files = (request.Restore ? contract.Restore?.Outputs ?? throw new InvalidDataException("Missing Restore output contract")
-            : declarations.SelectMany(project => project.OutputFiles ?? [])).Select(Program.Safe).ToHashSet(StringComparer.Ordinal);
+            : declarations.SelectMany(project => project.OutputFiles ?? [])
+                .Concat(request.Target == "Pack" ? declarations.SelectMany(project => project.PackOutputFiles ?? []) : []))
+            .Select(Program.Safe).ToHashSet(StringComparer.Ordinal);
         bool Owned(string relative) => files.Contains(relative) || directories.Any(directory => relative.StartsWith(directory + "/", StringComparison.Ordinal));
         bool Tree(string relative) => directories.Any(directory => relative == directory || relative.StartsWith(directory + "/", StringComparison.Ordinal) || directory.StartsWith(relative + "/", StringComparison.Ordinal)) ||
             files.Any(file => file.StartsWith(relative + "/", StringComparison.Ordinal));

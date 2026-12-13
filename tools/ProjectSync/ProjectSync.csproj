@@ -5,5 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Runfiles.cs" />
+    <Reference Include="NuGet.Build.Tasks.Pack" HintPath="$(RulesMSBuildEngineRoot)/NuGet.Build.Tasks.Pack.dll" Private="false" />
   </ItemGroup>
 </Project>

@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Sourced after edit controls. SDK defaults remain authored; Pack declares its files.
-python3 - <<'PY'
-import json
-from pathlib import Path
-p=Path('mappings.json');m=json.loads(p.read_text())
-m['projectDefaults']['outputFiles']=['$(MSBuildProjectDirectory)/bin/$(Configuration)/$(AssemblyName).1.0.0.nupkg']
-p.write_text(json.dumps(m)+'\n')
-PY
+# Use the same generated ownership for Build, Pack and Publish.
 sync_graph pack
 sed -i 's/linux_worker=True)/linux_worker=True, target="Pack")/' BUILD.bazel
 bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/pack.log" 2>&1 || { cat "$TEST_TMPDIR/pack.log" >&2; exit 1; }
@@ -40,9 +33,7 @@ bazel build //:library_package "${options[@]}" > "$TEST_TMPDIR/pack-replay.log" 
 assert_contains "$report" '"hits":3'
 read_compilation bazel-bin/graph.graph/report.binlog > "$TEST_TMPDIR/pack-replay-compiled.json"
 assert_contains "$TEST_TMPDIR/pack-replay-compiled.json" '[]'
-# Return to ordinary output ownership and publish/run/test the children.
-cp "$scratch/mappings.json" mappings.json
-sync_graph publish
+# Publish, run and test the children without changing the contract.
 sed -i 's/target="Pack", profile_build=True/target="Publish"/' BUILD.bazel
 run_app publish 1
 bazel test //:tests "${options[@]}" --nocache_test_results --test_output=errors > "$TEST_TMPDIR/publish-tests.log" 2>&1

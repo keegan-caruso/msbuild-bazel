@@ -197,7 +197,7 @@ internal static class GraphWorker
                 if (child.ExitCode == 0)
                 {
                     var publicationTimer = request.ProfileBuild ? Stopwatch.StartNew() : null;
-                    GraphPublication.Publish(contract, privateCopy ?? staging, output);
+                    GraphPublication.Publish(contract, privateCopy ?? staging, output, request.Target);
                     publicationSeconds = publicationTimer?.Elapsed.TotalSeconds ?? 0;
                 }
                 succeeded = child.ExitCode == 0;

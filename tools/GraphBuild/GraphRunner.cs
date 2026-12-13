@@ -65,7 +65,12 @@ internal static class GraphRunner
             throw new InvalidDataException("Entry properties require graph contract version 6, 7, 8, 9, 10, 11, 12 or 13");
         }
         RulesMSBuild.GraphEntryProperties.Validate(contract.Entries ?? [contract.Entry], contract.EntryProperties ?? [], (contract.ToolProperties ?? []).Keys);
+        var target = args[0] is "build" or "action" && args.Length > 5 ? args[5] : "Build";
         contract = GraphTools.Bind(contract, root, sdkRoot);
+        if (!options.ReuseBuildCache)
+        {
+            contract = contract.ForTarget(target);
+        }
         using var localState = localStatePath is null ? null : new LocalGraphState(localStatePath, contract, contractFiles);
         GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare");
         if (args[0] == "prepare")
@@ -92,7 +97,7 @@ internal static class GraphRunner
             }
         }
         restoreTimer.Stop();
-        var designTime = args[0] is "build" or "action" && args.Length > 5 && args[5] == "DesignTimeBuild";
+        var designTime = target == "DesignTimeBuild";
         if (designTime)
         {
             if (localState is not null || evaluation is not null)
@@ -109,7 +114,6 @@ internal static class GraphRunner
         }
         if (args[0] is "build" or "action")
         {
-            var target = args.Length > 5 ? args[5] : "Build";
             TemporaryOutputs temporaryOutputs;
             using (GraphProfile.Measure("temporaryOutputValidation"))
             {
@@ -185,14 +189,18 @@ internal static class GraphRunner
                 buildSeedHits = plugin.Hits;
                 buildSeedMisses = plugin.Misses;
             }
-            using var targetInputs = options.ReuseBuildCache ? new GraphInputs(contract with
+            using var targetInputs = options.ReuseBuildCache ? new GraphInputs(contract.ForTarget(target) with
             {
                 Properties = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase) { ["NoBuild"] = "true" }
             }, root, sdkRoot, restored: true, prepared: prepared, immutableSdkDigest: inputs.SdkDigest, debugSourceRoot: options.DebugSourceRoot) : null;
             if (targetInputs is not null)
             {
-                if (!inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories).ToHashSet(StringComparer.Ordinal)
-                    .SetEquals(targetInputs.Graph.ProjectNodes.SelectMany(targetInputs.OutputDirectories)))
+                var expected = inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories).ToHashSet(StringComparer.Ordinal);
+                if (target == "Publish")
+                {
+                    expected.UnionWith(inputs.PublishDirectories);
+                }
+                if (!expected.SetEquals(targetInputs.Graph.ProjectNodes.SelectMany(targetInputs.OutputDirectories)))
                 {
                     throw new InvalidDataException("Build cache handoff changes declared output directories with NoBuild=true");
                 }
@@ -224,6 +232,7 @@ internal static class GraphRunner
             var verificationTimer = System.Diagnostics.Stopwatch.StartNew();
             inputs.VerifyUnchangedInputs();
             var temporaryDirectoriesRemoved = temporaryOutputs.Discard(result);
+            inputs.VerifyPackagingOutputs(target);
             verificationTimer.Stop();
             var snapshotTimer = System.Diagnostics.Stopwatch.StartNew();
             if (!options.ReuseBuildCache)

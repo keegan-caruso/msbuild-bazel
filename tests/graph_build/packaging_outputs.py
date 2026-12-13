@@ -1,0 +1,88 @@
+"""Generated packaging targets own only their selected products, including on replay."""
+
+import json
+from pathlib import Path
+import shutil
+import tempfile
+from unittest.mock import patch
+
+from qualify import DOTNET, ENV, ROOT, RUNNER, SDK, run
+
+SYNC = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
+EXPORT = ROOT / 'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'
+
+
+def check(properties, target, products):
+    with tempfile.TemporaryDirectory(prefix='graph-packaging-') as temporary:
+        base = Path(temporary).resolve()
+        root = base / 'workspace'
+        library = root / 'Library'
+        library.mkdir(parents=True)
+        (library / 'Library.csproj').write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+            + properties + '</PropertyGroup></Project>')
+        (library / 'Code.cs').write_text('public class Library {}')
+        run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'Library/Library.csproj')
+        contract = root / 'graph.generated.json'
+        report = base / 'report.json'
+        request = base / 'export.json'
+        configuration = json.loads(contract.read_text())['Projects']['Library/Library.csproj']['Configurations'][0]
+        if target == 'Pack':
+            assert set(configuration['PackOutputFiles']) == set(products)
+            assert 'Library/bin/Release' not in configuration['OutputDirectories']
+        else:
+            assert configuration['PublishDirectory'] == 'dist'
+
+        def build(name, reuse=False, success=True):
+            for directory in (library / 'bin', library / 'obj', root / 'dist', root / 'packages'):
+                if directory.exists():
+                    shutil.rmtree(directory)
+            with patch.dict(ENV, RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE='1' if reuse else '0'):
+                result = run(DOTNET, RUNNER, 'action', root, contract, report, base / 'cache', name, success=success)
+            return json.loads(report.read_text()) if success else result.stderr
+
+        def export(product, name, success=True):
+            output = base / 'exports' / Path(product).name
+            output.unlink(missing_ok=True)
+            request.write_text(json.dumps(dict(contract=str(contract), workspace=str(root),
+                                               path=product, target=name, output=str(output))))
+            result = run(DOTNET, EXPORT, 'graph-output', request, success=success)
+            if success:
+                assert output.read_bytes() == (root / product).read_bytes()
+                return output.read_bytes()
+            assert 'Graph output is not declared' in result.stderr, result.stderr
+
+        assert build('Build')['misses'] == 1
+        assert not any((root / product).exists() for product in products)
+        assert build(target)['misses'] == 1
+        cold = {product: export(product, target) for product in products}
+        # Even when bytes exist, Build and sibling archives do not acquire ownership.
+        export(products[0], 'Build', success=False)
+        if target == 'Pack':
+            sibling = str(Path(products[0]).with_name('Unrelated.nupkg'))
+            (root / sibling).write_bytes(b'unrelated')
+            export(sibling, target, success=False)
+        replay = build(target)
+        assert (replay['hits'], replay['misses']) == (1, 0), replay
+        assert cold == {product: export(product, target) for product in products}
+        handoff = build(target, reuse=True)
+        assert (handoff['buildSeedHits'], handoff['buildSeedMisses']) == (1, 0), handoff
+        for product in products:
+            export(product, target)
+        if not properties or target == 'Publish':
+            # The handoff has no packaging plugin to catch a stale declaration.
+            declared = products[0] if target == 'Pack' else 'dist'
+            contract.write_text(contract.read_text().replace('"' + declared + '"', '"missing-product"'))
+            assert 'Missing SDK ' + target + ' output' in build(target, reuse=True, success=False)
+
+
+if __name__ == '__main__':
+    check('', 'Pack', ['Library/bin/Release/Library.1.0.0.nupkg'])
+    check('<PackageOutputPath>../packages/</PackageOutputPath><PackageId>Demo</PackageId>'
+          '<PackageVersion>1.2.3.0+build</PackageVersion><IncludeSymbols>true</IncludeSymbols>'
+          '<SymbolPackageFormat>snupkg</SymbolPackageFormat>', 'Pack',
+          ['packages/Demo.1.2.3.nupkg', 'packages/Demo.1.2.3.snupkg'])
+    check('<OutputFileNamesWithoutVersion>true</OutputFileNamesWithoutVersion><IncludeSymbols>true</IncludeSymbols>',
+          'Pack', ['Library/bin/Release/Library.nupkg', 'Library/bin/Release/Library.symbols.nupkg'])
+    check('<PublishDir>../dist/</PublishDir>', 'Publish', ['dist/Library.dll', 'dist/Library.deps.json'])
+    print('PASS: generated Pack, symbols and custom Publish export, clean replay and Build handoff')
