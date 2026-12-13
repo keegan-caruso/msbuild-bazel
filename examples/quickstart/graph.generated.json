@@ -35,6 +35,9 @@
             "App/Program.cs"
           ],
           "OutputFiles": [],
+          "PackOutputFiles": [
+            "App/bin/Release/App.1.0.0.nupkg"
+          ],
           "ReferenceBoundary": true,
           "ImplementationDependencies": [],
           "CompilerReference": null,
@@ -94,6 +97,9 @@
             "Tests/Tests.csproj"
           ],
           "OutputFiles": [],
+          "PackOutputFiles": [
+            "Tests/bin/Release/Tests.1.0.0.nupkg"
+          ],
           "ReferenceBoundary": true,
           "ImplementationDependencies": [],
           "CompilerReference": null,

@@ -158,6 +158,7 @@ internal static class GraphRunner
             new GraphVerification(inputs, temporaryOutputs).VerifyFreshBuild(result);
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
+                intermediates = GraphPublication.Intermediates(inputs, target),
                 externalProjects = contract.ExternalProjects?.Keys,
                 evaluatedProjects = inputs.Graph.ProjectNodes.Count,
                 ownedOnly = inputs.OwnedOnly,

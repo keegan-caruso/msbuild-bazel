@@ -381,6 +381,7 @@ internal static class GraphGenerator
             inputs.Values.SelectMany(paths => paths).Concat(shared), packageIdentities,
             node => inputs[ConfiguredProjectKey.Create(node.ProjectInstance)].Concat(shared), singleNode, inferReferences) : null;
         var resolved = qualification?.Selections;
+        var packaging = new PackagingOutputs(graph, Relative);
         var declarations = new SortedDictionary<string, object>(StringComparer.Ordinal);
         foreach (var group in graph.ProjectNodes.GroupBy(node => Relative(node.ProjectInstance.FullPath)))
         {
@@ -395,6 +396,8 @@ internal static class GraphGenerator
                 Inputs = inputs[ConfiguredProjectKey.Create(node.ProjectInstance)].Where(path => !compileGlobs[node].Any(pattern => GraphSourcePattern.Matches(pattern, path))).ToArray(),
                 CompileGlobs = compileGlobs[node],
                 OutputFiles = outputs[ConfiguredProjectKey.Create(node.ProjectInstance)],
+                PackOutputFiles = packaging.PackFiles(node, outputs[ConfiguredProjectKey.Create(node.ProjectInstance)]),
+                PublishDirectory = packaging.PublishDirectory(node),
                 ReferenceBoundary = CanUseReferenceBoundary(node),
                 ImplementationDependencies = implementationDependencies[node],
                 CompilerReference = CompilerReference(node),
@@ -496,6 +499,14 @@ internal static class GraphGenerator
         {
             foreach (var declaration in project["Configurations"]!.AsArray().Select(value => value!.AsObject()))
             {
+                if (declaration["PackOutputFiles"]!.AsArray().Count == 0)
+                {
+                    declaration.Remove("PackOutputFiles");
+                }
+                if (declaration["PublishDirectory"] is null)
+                {
+                    declaration.Remove("PublishDirectory");
+                }
                 if (declaration["CompileGlobs"]!.AsArray().Count == 0)
                 {
                     declaration.Remove("CompileGlobs");
@@ -527,7 +538,7 @@ internal static class GraphGenerator
             node.ProjectInstance.GetPropertyValue("TargetFramework").Length != 0 && node.ProjectInstance.GetPropertyValue("PublishDir").Length != 0)
             .OrderBy(node => ConfiguredProjectKey.Create(node.ProjectInstance), StringComparer.Ordinal).ToDictionary(
                 node => Relative(node.ProjectInstance.FullPath) + "|" + node.ProjectInstance.GetPropertyValue("TargetFramework"),
-                node => new[] { Relative(Path.TrimEndingDirectorySeparator(Path.GetFullPath(node.ProjectInstance.GetPropertyValue("PublishDir"), Path.GetDirectoryName(node.ProjectInstance.FullPath)!))),
+                node => new[] { Relative(PackagingOutputs.OutputDirectory(node.ProjectInstance, "PublishDir")),
                     Path.GetFileName(node.ProjectInstance.GetPropertyValue("TargetPath")), node.ProjectInstance.GetPropertyValue("OutputType") });
         var restoreRule = restore is null ? "" :
             "    msbuild_graph_restore(\n        name = name + \"_restore\",\n        runner = \":\" + name + \"_runner\",\n        contract = \"" + ContractName + "\",\n        optional_restore = True,\n        debug_binlog = debug_binlog,\n" +
@@ -747,7 +758,7 @@ internal static class GraphGenerator
             var directory = Path.GetDirectoryName(project.FullPath)!;
             var output = Path.GetDirectoryName(Path.GetFullPath(project.GetPropertyValue("TargetPath"), directory))!;
             var publish = project.GetPropertyValue("PublishDir");
-            var destinations = publish.Length == 0 ? new[] { output } : new[] { output, Path.GetFullPath(publish, directory) };
+            var destinations = publish.Length == 0 ? new[] { output } : new[] { output, PackagingOutputs.OutputDirectory(project, "PublishDir") };
             var binding = mappings.ForProject(Relative(project.FullPath), project.GetPropertyValue("TargetFramework"));
             foreach (var (destination, source) in binding.DependencyCopies)
             {

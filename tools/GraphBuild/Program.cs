@@ -1,9 +1,13 @@
 using RulesMSBuild.GraphBuild;
 
-if (args is ["publish", var contract, var staging, var output])
+if (args is ["publish", var contract, var staging, var output, var target, var retain, ..] && args.Length <= 7)
 {
-    GraphPublication.Publish(contract, staging, output);
+    GraphPublication.Publish(contract, staging, output, target, retain == "1", args.ElementAtOrDefault(6));
     return 0;
 }
 var result = GraphRunner.Run(args, GraphRunOptions.Read());
+if (result == 0 && args is ["action", _, var manifest, var report, var requested, "--publish", var destination, var keep, ..] && args.Length <= 9)
+{
+    GraphPublication.Publish(manifest, Path.GetDirectoryName(report)!, destination, requested, keep == "1", args.ElementAtOrDefault(8));
+}
 return result;
