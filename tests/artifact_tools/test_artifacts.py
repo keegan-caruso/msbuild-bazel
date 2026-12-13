@@ -401,6 +401,26 @@ os.chdir(tempfile.gettempdir())
         self.assertIn('not declared',self.invoke('graph-output',dict(request,path='source.txt'),success=False))
         self.assertIn('Missing graph output',self.invoke('graph-output',dict(request,path='out/missing'),success=False))
 
+    def test_graph_tree_respects_target_and_directory_boundaries(self):
+        workspace = self.root/'workspace'
+        (workspace/'out/publish/nested').mkdir(parents=True)
+        (workspace/'out/publish/nested/App.dll').write_bytes(b'app')
+        (workspace/'out/build.txt').write_text('build')
+        contract = self.root/'contract.json'
+        contract.write_text(json.dumps({'Projects': {'App': {
+            'OutputFiles': ['out/build.txt'],
+            'Configurations': [{'PublishDirectory': 'out/publish', 'PackOutputFiles': ['out/App.nupkg']}],
+        }}}))
+        output = self.root/'export'
+        request = dict(contract=str(contract), workspace=str(workspace), path='out',
+                       output=str(output), directory=True, target='Publish')
+        self.invoke('graph-output', request)
+        self.assertEqual((output/'publish/nested/App.dll').read_bytes(), b'app')
+        self.assertEqual((output/'build.txt').read_text(), 'build')
+        self.assertIn('not declared: out/publish', self.invoke('graph-output', dict(request, target='Pack'), success=False))
+        (workspace/'out/publish-extra').mkdir()
+        self.assertIn('not declared: out/publish-extra', self.invoke('graph-output', request, success=False))
+
     def test_graph_tree_ownership_and_link_rejection(self):
         workspace = self.root/'workspace'; workspace.mkdir()
         tree = workspace/'out'; tree.mkdir()
