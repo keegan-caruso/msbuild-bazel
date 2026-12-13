@@ -24,6 +24,7 @@ internal sealed class GraphInputs : IDisposable
     private readonly Dictionary<string, string[]> packagePathAliases;
     private readonly Dictionary<ProjectGraphNode, string> baseFingerprints;
     private readonly Dictionary<ProjectGraphNode, ProjectContract> projects = [];
+    private readonly List<ProjectConfiguration> packaging = [];
     private readonly Lazy<HashSet<ProjectGraphNode>> implementationReferenceNodes;
     internal double EvaluationSeconds
     {
@@ -262,6 +263,10 @@ internal sealed class GraphInputs : IDisposable
             throw new InvalidDataException("Expected exactly one configuration contract for " + ConfiguredProjectKey.Create(node.ProjectInstance) + "; matched " + matches.Length);
         }
         var selected = matches[0];
+        if (selected.PackOutputFiles is not null || selected.PublishDirectory is not null)
+        {
+            packaging.Add(selected);
+        }
         return new ProjectContract(project.Inputs.Concat(selected.Inputs).Distinct().ToArray(),
             selected.OutputDirectories, selected.ReferenceBoundary, selected.DependencyCopies, OutputFiles: selected.OutputFiles, ImplementationDependencies: selected.ImplementationDependencies, CompilerReference: selected.CompilerReference, CompilerReferences: selected.CompilerReferences, ReplayOmissions: selected.ReplayOmissions, CompilerReferencesComplete: selected.CompilerReferencesComplete, CompileGlobs: (project.CompileGlobs ?? []).Concat(selected.CompileGlobs ?? []).ToArray());
     }
@@ -304,6 +309,34 @@ internal sealed class GraphInputs : IDisposable
 
     internal string Relative(ProjectGraphNode node) => RelativePathComponents.LogicalRelative(Files.Root, node.ProjectInstance.FullPath);
     internal IEnumerable<string> OutputDirectories(ProjectGraphNode node) => For(node).OutputDirectories.Select(Files.Resolve);
+    internal IEnumerable<string> PublishDirectories => packaging.Select(configuration => configuration.PublishDirectory).OfType<string>().Select(Files.Resolve);
+
+    // Outer multi-targeting projects and NoBuild handoffs may bypass snapshot
+    // capture. Verify their products too, before reporting successful execution.
+    internal void VerifyPackagingOutputs(string target)
+    {
+        if (target == "Pack")
+        {
+            foreach (var file in packaging.SelectMany(configuration => configuration.PackOutputFiles ?? []))
+            {
+                if (!File.Exists(Files.Resolve(file)))
+                {
+                    throw new InvalidDataException("Missing SDK Pack output: " + file);
+                }
+            }
+        }
+        if (target == "Publish")
+        {
+            foreach (var directory in PublishDirectories)
+            {
+                if (!Directory.Exists(directory) || !Directory.EnumerateFileSystemEntries(directory).Any())
+                {
+                    throw new InvalidDataException("Missing SDK Publish output: " + directory);
+                }
+            }
+        }
+    }
+
     internal IEnumerable<string> DeclaredOutputFiles(ProjectGraphNode node) => (For(node).OutputFiles ?? []).Select(Files.Resolve);
     private IEnumerable<string> CompilerProducts(ProjectGraphNode node) =>
         new[] { "TargetPath", "TargetRefPath" }.Select(node.ProjectInstance.GetPropertyValue).Where(value => value.Length != 0)

@@ -36,6 +36,26 @@ class GraphSyncTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def test_pack_ownership_follows_configured_target_requests(self):
+        app = self.root / 'App.csproj'
+        app.write_text(self.project.replace('<TargetFramework>net11.0</TargetFramework>',
+                                            '<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>'))
+        self.sync()
+        projects = json.loads((self.root / 'graph.generated.json').read_text())['Projects']
+        owners = [c for c in projects['App.csproj']['Configurations'] if 'PackOutputFiles' in c]
+        self.assertEqual([c['Properties']['TargetFramework'] for c in owners], [''])
+        self.assertEqual(owners[0]['PackOutputFiles'], ['bin/Release/App.1.0.0.nupkg'])
+
+        app.write_text(self.project.replace('</PropertyGroup>', '<IsPackable>false</IsPackable></PropertyGroup>'))
+        self.sync()
+        self.assertNotIn('PackOutputFiles', (self.root / 'graph.generated.json').read_text())
+
+    def test_pack_paths_cannot_escape_workspace(self):
+        (self.root / 'App.csproj').write_text(self.project.replace(
+            '</PropertyGroup>', '<PackageOutputPath>../outside/</PackageOutputPath></PropertyGroup>'))
+        self.assertIn('safe relative input path', self.sync(success=False))
+        self.assertFalse((self.root / 'graph.generated.json').exists())
+
     def fsharp_project(self):
         (self.root / "Library.fsproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><TargetFramework>net11.0</TargetFramework><DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference></PropertyGroup>

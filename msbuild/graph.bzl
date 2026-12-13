@@ -8,7 +8,7 @@ load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
 load("//msbuild/private:test_options.bzl", _TEST_OPTIONS_ATTRS = "TEST_OPTIONS_ATTRS", _validate_test = "validate_test")
 
-MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its execution SDK.", fields = {"directory": "Graph output workspace", "contract": "Declared graph output ownership", "dotnet": "Execution host", "sdk": "Declared SDK files", "projects": "Configured project runtime outputs", "coverage_sources": "Declared workspace source paths mapped to Bazel files"})
+MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its execution SDK.", fields = {"target": "Requested MSBuild target", "directory": "Graph output workspace", "contract": "Declared graph output ownership", "dotnet": "Execution host", "sdk": "Declared SDK files", "projects": "Configured project runtime outputs", "coverage_sources": "Declared workspace source paths mapped to Bazel files"})
 
 def _safe_relative_path(path):
     return not path.startswith("/") and "\\" not in path and not any([part in ["", ".", ".."] for part in path.split("/")])
@@ -238,7 +238,7 @@ def _graph_action(ctx, prepare = False):
         )
     if prepare:
         return [DefaultInfo(files = depset([output])), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
-    return [DefaultInfo(files = depset([output])), OutputGroupInfo(runner = depset(runner)), MSBuildGraphInfo(directory = output, contract = ctx.file.contract, dotnet = tc.dotnet, sdk = tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else ctx.attr.project_outputs, coverage_sources = coverage_sources), coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], extensions = ["cs"])]
+    return [DefaultInfo(files = depset([output])), OutputGroupInfo(runner = depset(runner)), MSBuildGraphInfo(target = ctx.attr.target, directory = output, contract = ctx.file.contract, dotnet = tc.dotnet, sdk = tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else ctx.attr.project_outputs, coverage_sources = coverage_sources), coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], extensions = ["cs"])]
 
 def _graph(ctx):
     return _graph_action(ctx)
@@ -456,7 +456,7 @@ def _output(ctx):
     output = ctx.actions.declare_directory(ctx.label.name + "/" + path.rsplit("/", 1)[-1]) if ctx.attr.directory else ctx.actions.declare_file(ctx.label.name + "/" + path.rsplit("/", 1)[-1])
     tc = ctx.toolchains[_TOOLCHAIN]
     request = ctx.actions.declare_file(ctx.label.name + ".output.json")
-    ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": graph.directory.path + ("/prepared" if restore else "/workspace"), "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore}))
+    ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": graph.directory.path + ("/prepared" if restore else "/workspace"), "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
     ctx.actions.run(
         executable = tc.dotnet,
         arguments = [tc.runner.path, "graph-output", request.path],
