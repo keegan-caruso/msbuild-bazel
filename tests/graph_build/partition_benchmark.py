@@ -28,6 +28,10 @@ def prepare(root, shape, kib, plan, restricted, profile=None, *, executable=Fals
             'System.Console.WriteLine($"{Entry.Value()} {System.Environment.Version}");\n')
     mappings = {'projectDefaults': {'referenceBoundary': True,
                                     'properties': {'DisableTransitiveProjectReferences': 'true'}}}
+    if executable:
+        # The disposable output base can be inside a rules checkout. Its Git
+        # revision is not an input to the synthetic app or its portable PDBs.
+        mappings['projectDefaults']['properties']['EnableSourceControlManagerQueries'] = 'false'
     if ordinary_restore:
         mappings['projectDefaults']['properties']['RestoreUseStaticGraphEvaluation'] = 'false'
     if profile:
@@ -43,6 +47,10 @@ def prepare(root, shape, kib, plan, restricted, profile=None, *, executable=Fals
         groups[f'branch{i}'] = [f'Middle{i}/Middle{i}.csproj'] + [
             f'Leaf{j}/Leaf{j}.csproj' for j in range(first, first + count) if j != 0]
         first += count
+    if plan == 'paired':
+        for i in range(1, len(sizes), 2):
+            groups[f'branch{i - 1}'].extend(groups.pop(f'branch{i}'))
+        plan = 'manual'
     options = {'manual': 'partitions=' + json.dumps(groups), 'whole': 'split_outputs=True', 'plain': 'split_outputs=False',
                'auto': 'partitions="auto"'}[plan]
     platform = ''
@@ -69,13 +77,16 @@ def actions(profile, output, sdk_actions=None):
     for event in events:
         if event.get('cat') != 'action processing':
             continue
-        if sdk_actions is not None and event['name'].startswith(('SourceSdkLayout ', 'SourceSdkBuild ')):
+        if sdk_actions is not None and event['name'].startswith(('SourceSdkLayout ', 'SourceSdkBuild ', 'MSBuildSdkDigest ')):
             sdk_actions.append(event['name'])
         if not event['name'].startswith('MSBuildGraph '):
             continue
         directory = event['name'].split(' ', 1)[1].split('.graph/')[0].rsplit('/', 1)[-1]
         report = json.loads((output / (directory + '.graph/report.json')).read_text())
         yield {'target': directory, 'actionSeconds': event['dur'] / 1e6,
+               'operations': {key: value for key, value in (report.get('operations') or {}).items()
+                              if key in ('restoreEntry', 'staticGraphRestore', 'batchRestore', 'projectEvaluation',
+                                         'externalProjectLoad', 'partitionProjectLoad', 'projectLoad', 'sdkHash')},
                'externalCount': len(report['externalProjects'] or []),
                **{key: report[key] for key in ['compilerTasks', 'restoreSeconds', 'evaluationSeconds', 'executionSeconds']}}
 
@@ -85,7 +96,7 @@ def main():
     parser.add_argument('directory', type=Path, help='New disposable directory')
     parser.add_argument('--shape', choices=SHAPES, default='273')
     parser.add_argument('--kib', type=int, default=1024)
-    parser.add_argument('--plan', choices=['whole', 'manual', 'auto'], default='manual')
+    parser.add_argument('--plan', choices=['whole', 'manual', 'auto', 'paired'], default='manual')
     parser.add_argument('--profile', type=Path, help='Versioned partition profile for an automatic plan')
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--restricted', action='store_true')

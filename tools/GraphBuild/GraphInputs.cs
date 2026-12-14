@@ -118,6 +118,7 @@ internal sealed class GraphInputs : IDisposable
                 collection.RegisterLogger(evaluationProfile);
             }
         }
+        var allocatedBefore = GraphProfile.Enabled ? GC.GetTotalAllocatedBytes(precise: true) : 0;
         using (GraphProfile.Measure("projectEvaluation"))
         {
             GraphSolutions.Validate(Files.Root, contract.Entries ?? [contract.Entry], contract.Properties.Keys.Concat((contract.EntryProperties ?? []).Values.SelectMany(values => values.Keys)));
@@ -179,6 +180,10 @@ internal sealed class GraphInputs : IDisposable
                     }
                     return instance;
                 });
+        }
+        if (GraphProfile.Enabled)
+        {
+            GraphProfile.RecordBytes("projectEvaluation", GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore);
         }
         if (debugSourceRoot is not null && Graph.ProjectNodes.Any(node => !node.ProjectInstance.GetPropertyValue("Configuration").Equals("Debug", StringComparison.OrdinalIgnoreCase)))
         {

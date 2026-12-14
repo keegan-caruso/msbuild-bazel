@@ -1,6 +1,7 @@
 """Run the fan-out application using a Bazel-produced .NET 11 SDK layout."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -9,8 +10,10 @@ import shutil
 import subprocess
 import sys
 import time
+from threading import Event
 
 from fixture_host import ROOT, bazel_environment, bazel_startup
+from process_memory import sample_tree
 
 SOURCE = ROOT / 'tests/source_sdk'
 MAC_PIN = json.loads((ROOT / 'scripts/toolchains.json').read_text())['dotnet']['platforms']['osx-arm64']['sha256']
@@ -97,11 +100,22 @@ def measure(command, root):
     # would leak the largest earlier build into the following no-op.
     start = time.monotonic()
     with subprocess.Popen(command, cwd=root, env=bazel_environment()) as child:
-        _, status, usage = os.wait4(child.pid, 0)
+        memory = None
+        if sys.platform == 'linux':
+            done = Event()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                sampler = pool.submit(sample_tree, child.pid, done)
+                try:
+                    _, status, usage = os.wait4(child.pid, 0)
+                finally:
+                    done.set()
+                memory = sampler.result()
+        else:
+            _, status, usage = os.wait4(child.pid, 0)
         child.returncode = os.waitstatus_to_exitcode(status)
         if child.returncode:
             raise subprocess.CalledProcessError(child.returncode, command)
-    return time.monotonic() - start, usage.ru_maxrss * (1 if sys.platform == 'darwin' else 1024)
+    return time.monotonic() - start, usage.ru_maxrss * (1 if sys.platform == 'darwin' else 1024), memory
 
 
 def product_bytes(paths):
@@ -126,7 +140,7 @@ def main():
     inputs.add_argument('--archive', type=Path, help='Retained VMR or pinned macOS ARM64 SDK 11.0.100 gzip')
     parser.add_argument('--managed-only', action='store_true')
     parser.add_argument('--shape', choices=SHAPES, default='73')
-    parser.add_argument('--plan', choices=['plain', 'whole', 'auto', 'manual'], default='auto')
+    parser.add_argument('--plan', choices=['plain', 'whole', 'manual', 'auto', 'paired'], default='auto')
     parser.add_argument('--restricted', action='store_true')
     parser.add_argument('--ordinary-restore', action='store_true', help='Explicitly disable static graph Restore')
     parser.add_argument('--compact-jvm', action='store_true', help='Tune only this batch-mode benchmark JVM')
@@ -160,7 +174,7 @@ def main():
             assert old in text
             source.write_text(text.replace(old, new, 1))
         profile = base / (case + '.profile.gz')
-        elapsed, peak = measure(command + ['--profile=' + str(profile)], root)
+        elapsed, peak, memory = measure(command + ['--profile=' + str(profile)], root)
         output = root / 'bazel-bin'
         sdk_actions = []
         records = list(actions(profile, output, sdk_actions))
@@ -185,7 +199,7 @@ def main():
         assert len(hashes) == 2 * len(graph['projects']) + 2
         if args.compare:
             assert hashes == json.loads((args.compare / (case + '.json')).read_text())['hashes'], case
-        summary = dict(case=case, seconds=elapsed, maxRssBytes=peak, tasks=tasks, output=value,
+        summary = dict(case=case, seconds=elapsed, maxRssBytes=peak, processTree=memory, tasks=tasks, output=value,
                        sdkBytes=product_bytes([sdk]), graphBytes=product_bytes(output.glob('grouped*.graph')),
                        layoutBytes=product_bytes([layout]), sdkActions=sdk_actions)
         (base / (case + '.json')).write_text(json.dumps(dict(summary, hashes=hashes, actions=records), sort_keys=True))

@@ -148,6 +148,8 @@ python3 tests/graph_build/sdk_benchmark.py "$work/large" \
   --source-workspace "$work/workspace" --plan auto
 ```
 
+On Linux, each case records `processTree.peakSummedRssBytes`, the simultaneous breakdown in `bytesByRoleAtPeak`, and each role's independent maximum in `peakBytesByRole`. Start with the largest role at the concurrent peak. The seed can include SDK production. Use the archive control to isolate consumer memory. Shared pages can count more than once.
+
 Use a fresh output directory per run. To exercise only the compiler and app with the retained, SHA-256-pinned VMR archive, replace `--source-workspace "$work/workspace"` with `--archive "$sdk_archive" --managed-only`. This skips source production. Keep local outputs materialized so the probe can execute the app.
 
 ### Smaller transfers
