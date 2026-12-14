@@ -79,6 +79,10 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 {
                     start.ArgumentList.Add(argument);
                 }
+                if (singleNode)
+                {
+                    start.ArgumentList.Add("-m:1");
+                }
                 if (roots.Length == 1)
                 {
                     foreach (var (key, value) in RestoreProperties(roots[0]))

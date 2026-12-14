@@ -25,3 +25,5 @@ use_repo(
     "bazel_binaries_bazelisk",
     "build_bazel_bazel_.bazelversion",
 )
+
+register_toolchains("//msbuild:restricted_ipc_toolchain")

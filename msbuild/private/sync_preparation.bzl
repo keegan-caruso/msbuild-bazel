@@ -1,5 +1,6 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
+load(":defaults.bzl", "SINGLE_NODE_ENV", "single_node")
 load(":paths.bzl", "quote", "runfile")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
 
@@ -48,6 +49,8 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files):
     for path in ctx.attr.package_inputs:
         flags.extend(["--package-input", path])
     environment = {}
+    if single_node(ctx):
+        environment[SINGLE_NODE_ENV] = "1"
     command = """set -eu
 base="$PWD"
 dotnet="$base/$1"; runner="$base/$2/ProjectSync.dll"; stage="$base/$3"; output="$base/$4"

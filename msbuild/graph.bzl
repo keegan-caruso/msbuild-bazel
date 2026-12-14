@@ -1,5 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
+load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "single_node")
 load("//msbuild/private:external_projects.bzl", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
 load("//msbuild/private:partitions.bzl", "partition_targets")
@@ -146,9 +147,13 @@ def _graph_action(ctx, prepare = False):
     action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [contract, runner[0]], transitive = [tc.sdk] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
+
     action_env = {}
     if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild":
         action_env["RULES_MSBUILD_GRAPH_BINLOG"] = "1"
+    restricted = single_node(ctx)
+    if restricted:
+        action_env[SINGLE_NODE_ENV] = "1"
     if ctx.attr.debug_source_root:
         action_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
     ctx.actions.run_shell(
@@ -156,7 +161,7 @@ def _graph_action(ctx, prepare = False):
         tools = [tc.dotnet],
         outputs = outputs,
         arguments = [args],
-        env = {} if prepare else action_env,
+        env = action_env,
         command = """set -eu
     dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; mode="$8"; prepared="$9"; retain="${11}"
     if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
@@ -186,6 +191,7 @@ def _graph_action(ctx, prepare = False):
         fi
     done
     export DOTNET_ROOT="$(dirname "$dotnet")" DOTNET_CLI_HOME="$scratch" HOME="$scratch"
+    if test "${RULES_MSBUILD_GRAPH_SINGLE_NODE:-}" = 1; then export TMPDIR="$scratch"; fi
     export PATH="$DOTNET_ROOT:/usr/bin:/bin"
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1
     export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
@@ -273,13 +279,13 @@ _GRAPH_ATTRS = {
 _msbuild_graph = rule(
     implementation = _graph,
     attrs = _GRAPH_ATTRS,
-    toolchains = ["//msbuild:toolchain_type"],
+    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
     implementation = _restore,
     attrs = _GRAPH_ATTRS,
-    toolchains = ["//msbuild:toolchain_type"],
+    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):

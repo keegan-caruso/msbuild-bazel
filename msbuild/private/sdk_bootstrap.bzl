@@ -22,7 +22,9 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         private_home: Set HOME to the action's scratch directory.
         path_map: Preserve portable debug symbols with mapped source paths.
     """
-    home = 'export HOME="$native_scratch"' if private_home else ""
+
+    # NuGet's first-run mutex needs a writable temp directory even with a private HOME.
+    home = 'export HOME="$native_scratch" TMPDIR="$native_scratch"' if private_home else ""
     if path_map:
         setup = 'repository="$(native_path "$(dirname "$(dirname "$(dirname "$project")")")")"'
         debug = '-p:PathMap="$repository=/_/rules_msbuild%2C$native_scratch=/_/bootstrap"'

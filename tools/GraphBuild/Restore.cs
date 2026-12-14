@@ -4,7 +4,7 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class Restore
 {
-    internal static GraphContract Run(GraphContract contract, string root, string sdkRoot)
+    internal static GraphContract Run(GraphContract contract, string root, string sdkRoot, bool singleNode)
     {
         var owned = new[] { "NetCoreSdkRoot", "NETCoreSdkBundledVersionsProps", "DOTNET_HOST_PATH", "RestoreSources", "RestoreConfigFile", "RestorePackagesPath", "RestoreFallbackFolders", "RestoreAdditionalProjectSources", "RestoreAdditionalProjectFallbackFolders" };
         if (contract.Properties.Keys.Any(key => owned.Contains(key, StringComparer.OrdinalIgnoreCase)))
@@ -49,6 +49,10 @@ internal static class Restore
                 GraphSolutions.IsSolution(entry) && contract.SharedInputs.Any(NuGetLocks.IsLockFile))
             {
                 process.ArgumentList.Add("-p:RestoreLockedMode=true");
+            }
+            if (singleNode)
+            {
+                process.ArgumentList.Add("-m:1");
             }
             if (staticGraph)
             {
