@@ -32,8 +32,9 @@ def declare_artifacts(ctx, prefix, selection):
     copies = selection.copies if selection else ctx.attr.runtime_copies
     outputs = selection.outputs if selection else ctx.attr.project_outputs
     projects = {}
+    references = {}
     for key, values in sorted(outputs.items()):
-        directory, assembly, _kind = values
+        directory, assembly, kind = values
         directory = _safe(directory)
         if directory in trees or "/" in assembly:
             fail("Expected a unique project directory and an assembly name: " + key)
@@ -49,7 +50,10 @@ def declare_artifacts(ctx, prefix, selection):
         if symbols:
             producers[symbols] = files[symbols]
         trees[directory] = ctx.actions.declare_directory(prefix + "extras/" + directory)
+        if selection and ctx.attr.reference_inputs and kind == "Library" and ctx.attr.project_references[key.split("|")[0]]:
+            references[implementation] = ctx.actions.declare_file(prefix + "references/" + implementation + ".json")
         projects[key] = struct(
+            dependencies = references.get(implementation),
             implementation = files[implementation],
             reference = files.get(reference),
             symbols = files.get(symbols),
@@ -87,9 +91,9 @@ def declare_artifacts(ctx, prefix, selection):
             runtime[directory].append((file, file.basename, index))
 
     plan = ctx.actions.declare_file(ctx.label.name + ".publication.json")
-    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": copies}))
+    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": copies, "References": references.keys()}))
     other = [ctx.actions.declare_directory(prefix + "other")]
-    return struct(plan = plan, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, other = other, outputs = files.values() + trees.values() + other + indexes.values())
+    return struct(plan = plan, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, other = other, outputs = files.values() + trees.values() + other + indexes.values() + references.values())
 
 def merge_artifacts(parts):
     """Expose split products from all partitions without copying any files.

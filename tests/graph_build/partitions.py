@@ -11,10 +11,15 @@ from fixture_host import bazel_environment, bazel_startup
 from qualify import DOTNET, SDK, run
 
 
-def check(base, shared=False):
+def check(base, shared=False, reference_inputs=False):
     root = base / 'workspace'
     fixture(root)
-    run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj')
+    flags = []
+    if reference_inputs:
+        (root / 'mappings.json').write_text(json.dumps({'projectDefaults': {'properties': {
+            'DisableTransitiveProjectReferences': 'true'}}}))
+        flags = ['--mappings', 'mappings.json']
+    run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj', *flags)
     startup = bazel_startup('--batch', '--output_base=' + str(base / 'bazel'))
     output = root / 'bazel-bin'
     app, left, right, leaf = [f'{name}/{name}.csproj' for name in ['App', 'Left', 'Right', 'Leaf']]
@@ -58,6 +63,10 @@ def check(base, shared=False):
             if shared:
                 assert report['evaluatedProjects'] == report['compilerTasks'], report
                 assert report['ownedOnly'] == bool(report['externalProjects']), report
+            if reference_inputs and target == 'grouped__app':
+                inputs = [item['path'] for item in record['inputs'] if 'grouped__middle.graph/' in item['path']]
+                assert any('/references/' in path for path in inputs), inputs
+                assert all('/references/' in path or '/ref/' in path for path in inputs), inputs
             actual[target.removeprefix('grouped__')] = report['compilerTasks']
         assert restores == int(shared and name in ('seed', 'definition')), (name, restores)
         assert actual == counts, (name, actual, counts)
@@ -66,6 +75,18 @@ def check(base, shared=False):
     declare(groups)
     all_groups = {'app': 1, 'middle': 2, 'shared': 1}
     build('seed', 2, all_groups)
+    if reference_inputs:
+        source = root / 'Left/Code.cs'
+        source.write_text(source.read_text().replace('=> Leaf.Value()', '=> 1 + Leaf.Value()'))
+        build('middle-body', 3, {'middle': 2})
+        source.write_text(source.read_text().replace('{ public', '{ public const int NewValue = 42; public'))
+        build('middle-api', 3, {'middle': 2, 'app': 1})
+        # A now-unused private dependency must disappear from the app manifest.
+        for name in ('Left', 'Right'):
+            source = root / name / 'Code.cs'
+            source.write_text(source.read_text().replace('Leaf.Value()', '2'))
+        build('removed-dependency', 5, {'middle': 2, 'app': 1})
+        return
     declare({'shared': [leaf], 'middle': [right, left], 'app': [app]})
     build('reordered', 2, {})
     source = root / 'Leaf/Code.cs'
@@ -146,8 +167,9 @@ def check_restore(base):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--shared', action='store_true')
+    parser.add_argument('--reference-inputs', action='store_true')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='explicit-partitions-') as temporary:
-        check(Path(temporary).resolve(), args.shared)
-        if not args.shared:
+        check(Path(temporary).resolve(), args.shared or args.reference_inputs, args.reference_inputs)
+        if not (args.shared or args.reference_inputs):
             check_restore(Path(temporary).resolve())

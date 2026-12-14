@@ -161,6 +161,12 @@ With synchronized reference metadata, the same diamond evaluated just one app pr
 
 A separate 73-project run used the archive-backed SDK fixture at `f817ac3`, automatic partitions, restricted IPC, two jobs, a managed SDK layout and `share_restore = True`. The one restore action took 3.79 s on the first build. The no-op and three source edits executed zero restore actions. All 148 runtime files matched the retained reference hashes in each case. Local checks used a pinned offline archive and verified successful Bazel completion and output contents before a host restriction on JVM shutdown (`sysctl`, exit 37). These runs do not qualify remote reuse or other platforms.
 
+### Intermediate implementation edits
+
+Run `python3 tests/graph_build/partitions.py --reference-inputs` for the diamond control with transitive project references disabled. It checks the entry action's declared inputs, compares runtime and workspace bytes with a whole build, and exercises a middle body edit, a public API edit, and removal of a private dependency.
+
+In the 73-project fixture above, changing the constant in `Middle0.Value()` from 1 to 2 after the leaf edits rebuilt its eight-project group. The entry stayed cached and the app result changed from 89 to 90. Only `Middle0.dll` and `Middle0.pdb` changed among 148 files. Adding a public constant rebuilt the group and entry (nine compiler tasks). The five standard cases matched every saved layout hash. In single clean runs, the entry action took 5.16 s with shared restore alone and 3.12 s with owned evaluation and reference inputs. Total Bazel elapsed time was 46.75 s and 46.36 s respectively. These are single observations from the restricted local host.
+
 ### Restore and evaluation across partitions
 
 We repeated the width-16 experiment above with [the original partitions implementation](https://github.com/keegan-caruso/msbuild-bazel/commit/c85654e842c5aeb5d9b69d66d9030ce7a6c6eb5a) as the baseline. The optimized runner uses static graph Restore for eligible closures and evaluates fresh external projects directly into MSBuild `ProjectInstance` objects. The entry still reads all 272 external definitions. On the entry edit, Restore fell from 12.37 to 6.82 s and evaluation from 6.53 to 5.26 s.

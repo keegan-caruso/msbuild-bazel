@@ -48,7 +48,7 @@ internal static class GraphPublication
 
     private sealed record Report(IntermediateOutput[]? intermediates);
 
-    private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null);
+    private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null);
 
     internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null)
     {
@@ -132,6 +132,16 @@ internal static class GraphPublication
                     throw new InvalidDataException("Missing declared assembly product, rerun sync: " + file);
                 }
                 MoveFile(products, artifacts, file);
+            }
+            foreach (var implementation in plan.References ?? [])
+            {
+                if (!plan.Files.Contains(implementation) || !implementation.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("Undeclared assembly reference source: " + implementation);
+                }
+                var destination = new ContractFiles(Path.Combine(output, "references"), output).Resolve(implementation + ".json");
+                var candidates = plan.Copies?.GetValueOrDefault(Path.GetDirectoryName(implementation)!) ?? [];
+                PartitionReferences.WriteDependencies(artifacts.Resolve(implementation), candidates, destination);
             }
             foreach (var directory in plan.Directories)
             {

@@ -49,7 +49,7 @@ def select_projects(ctx, graphs, runner, tc):
                 continue
             if path in entries:
                 fail("Cannot use an external project as an entry: " + path)
-            if path in external and product.implementation != external[path].implementation:
+            if path in external and product.runtime.implementation != external[path].runtime.implementation:
                 fail("Multiple producers for external project: " + path)
             external[path] = product
             if product.key in graph.projects:
@@ -57,6 +57,14 @@ def select_projects(ctx, graphs, runner, tc):
         if not used:
             fail("External graph has no owned project reachable from this selection")
 
+    # A single downstream consumer can reconstruct indirect runtime edges
+    # for a two-level fan-out from its producers' assembly reference tables.
+    # Keep SDK probing for mixed ownership or deeper closures.
+    indirect = ctx.attr.reference_inputs and len(reachable) == len(external) + 1 and all([
+        not ctx.attr.project_references[child]
+        for path in external
+        for child in ctx.attr.project_references[path]
+    ])
     outputs = {}
     bindings = {}
     compiler_inputs = {}
@@ -79,18 +87,24 @@ def select_projects(ctx, graphs, runner, tc):
         resolve = ctx.attr.resolve_external_dependencies and bool(ctx.attr.project_references[project])
         bindings[project] = {"Framework": framework, "Implementation": implementation, "Reference": reference, "Symbols": symbols, "ResolveDependencies": resolve}
         staged = ".graph-refs/" + implementation
-        if resolve:
-            if not product.index:
+        if resolve and indirect:
+            if not product.compile.reference or not product.compile.dependencies:
+                fail("Missing partition reference products: " + key)
+            bindings[project]["ReferenceOnly"] = True
+            compiler_inputs[staged] = product.compile.reference
+            compiler_inputs[staged + ".references.json"] = product.compile.dependencies
+        elif resolve:
+            if not product.runtime.index:
                 fail("Missing copy index for external assembly resolution: " + key)
-            compiler_inputs[staged] = product.implementation
-            compiler_inputs[staged + ".copies.json"] = product.index
-            if product.reference:
-                compiler_inputs[".graph-refs/" + reference] = product.reference
+            compiler_inputs[staged] = product.runtime.implementation
+            compiler_inputs[staged + ".copies.json"] = product.runtime.index
+            if product.compile.reference:
+                compiler_inputs[".graph-refs/" + reference] = product.compile.reference
         else:
-            compiler_inputs[staged] = product.reference or product.implementation
-        runtime_files[implementation] = product.implementation
-        if product.symbols:
-            runtime_files[symbols] = product.symbols
+            compiler_inputs[staged] = product.compile.reference or product.runtime.implementation
+        runtime_files[implementation] = product.runtime.implementation
+        if product.runtime.symbols:
+            runtime_files[symbols] = product.runtime.symbols
 
     if len(outputs) + len(bindings) != len(reachable):
         fail("Expected a single synchronized configuration per selected project")
@@ -136,5 +150,13 @@ def project_boundary(ctx, selection, artifacts):
         return None
     products = dict(selection.external)
     for key, product in artifacts.projects.items():
-        products[key.split("|")[0]] = struct(key = key, reference = product.reference, implementation = product.implementation, symbols = product.symbols, index = artifacts.indexes.get(selection.outputs[key][0]))
+        products[key.split("|")[0]] = struct(
+            key = key,
+            compile = struct(reference = product.reference, dependencies = product.dependencies),
+            runtime = struct(
+                implementation = product.implementation,
+                symbols = product.symbols,
+                index = artifacts.indexes.get(selection.outputs[key][0]),
+            ),
+        )
     return struct(contract = ctx.file.contract, products = products)
