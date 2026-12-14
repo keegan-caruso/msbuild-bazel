@@ -392,6 +392,27 @@ msbuild_graph_test(
 
 The referenced graph, runner, framework adapter and locked packages must already be declared; this snippet is the coverage configuration, not a standalone workspace. Qualified packages are `coverlet.MTP` **10.1.1** and `coverlet.collector` **6.0.4**. Instrumentation affects private test copies. The collector is searched in place so its bundled platform DLLs cannot overwrite the framework adapter/runtime. Ordinary `bazel test` does not enable instrumentation. Coverage exports only declared C# source mappings from graph `srcs` and individual-file `input_paths`, replacing controlled PDB workspace paths with Bazel source paths in `COVERAGE_OUTPUT_FILE`. Use graph labels when setting Bazel’s `--instrumentation_filter`. The combined LCOV report is `bazel-out/_coverage/_coverage_report.dat`. Test sharding and coverage can be used together; empty shards emit empty coverage files. Empty validated result sets may emit empty coverage; every nonempty result set requires mapped instrumented lines, including when `allow_empty_tests = True`. Coverage for F# and source-directory inputs remains unqualified.
 
+## Restricted execution platforms
+
+If an executor blocks local MSBuild worker pipes, declare `@rules_msbuild//msbuild:restricted_ipc` on its **execution platform**. For a local sandbox, add `bazel_dep(name = "platforms", version = "1.0.0")` to your module and put this in the root BUILD file.
+
+```starlark
+platform(
+    name = "restricted",
+    parents = ["@platforms//host"],
+    constraint_values = ["@rules_msbuild//msbuild:restricted_ipc"],
+)
+```
+
+```sh
+bazel run --extra_execution_platforms=//:restricted //:sync
+bazel build --extra_execution_platforms=//:restricted //:graph
+```
+
+An optional toolchain selects one MSBuild node for each Restore (`-m:1`), reference qualification and graph build on that platform. Independent Bazel actions can still run in parallel. Linux workers skip retained evaluation because it requires an out-of-process node. The restriction leaves the SDK's static graph Restore decision independent of node count.
+
+To try the same mode without defining a platform, use `--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1`. Direct ProjectSync and GraphBuild invocations accept the same environment variable. Regular executors keep their existing defaults. No change to the project files or synchronized contract is required.
+
 ## Caching and workers
 
 Bazel caches unchanged graph actions; changed graphs need a Linux persistent worker or HTTP project cache (fresh local actions start empty). Stable paths default on only on the declared qualified execution platform above (portable platforms use ordinary actions). Closed bundled `Microsoft.NET.Sdk` graphs without package tasks, custom documents, or dynamic Compile globs infer a conservative Restore contract keying all declared source bytes (`preparedRestore: false` disables globally or per project; custom Restore hooks/outputs need explicit contracts). Generated Restore actions fall back to ordinary Restore on portable platforms or with `linux_stable_paths = False`.

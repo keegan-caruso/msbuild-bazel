@@ -1,4 +1,4 @@
-load("//msbuild/private:defaults.bzl", "stable_paths_capability")
+load("//msbuild/private:defaults.bzl", "restricted_ipc_capability", "stable_paths_capability")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -66,4 +66,23 @@ toolchain(
     ],
     toolchain = ":stable_paths_capability",
     toolchain_type = ":stable_paths_toolchain_type",
+)
+
+# Some sandboxes allow new processes but forbid MSBuild worker pipes.
+constraint_setting(name = "msbuild_ipc")
+
+constraint_value(
+    name = "restricted_ipc",
+    constraint_setting = ":msbuild_ipc",
+)
+
+toolchain_type(name = "restricted_ipc_toolchain_type")
+
+restricted_ipc_capability(name = "restricted_ipc_capability")
+
+toolchain(
+    name = "restricted_ipc_toolchain",
+    exec_compatible_with = [":restricted_ipc"],
+    toolchain = ":restricted_ipc_capability",
+    toolchain_type = ":restricted_ipc_toolchain_type",
 )

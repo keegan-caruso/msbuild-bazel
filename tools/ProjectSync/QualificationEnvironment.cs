@@ -8,13 +8,17 @@ namespace RulesMSBuild.ProjectSync;
 // Share their byte identity between Restore and compiler qualification keys.
 internal sealed record QualificationEnvironment(string Identity)
 {
-    internal static QualificationEnvironment Create(string sdk)
+    internal static QualificationEnvironment Create(string sdk, bool singleNode)
     {
         using var profile = SyncProfile.Measure("qualification-environment");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Add("qualification-environment-v1");
         Add(System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier);
         Add(Math.Clamp(Environment.ProcessorCount, 1, 4).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (singleNode)
+        {
+            Add("single-node");
+        }
         Add(SnapshotPayloads.Digest(typeof(QualificationEnvironment).Assembly.Location));
         foreach (var path in new[] { "/etc/os-release", "/usr/bin/bwrap", "/bin/sh" })
         {

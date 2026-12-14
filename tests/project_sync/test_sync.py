@@ -27,8 +27,8 @@ class GraphSyncTests(unittest.TestCase):
         (self.root / "App.csproj").write_text(self.project)
         (self.root / "Program.cs").write_text('System.Console.WriteLine(1);')
 
-    def sync(self, mappings=None, flags=(), success=True):
-        args = [str(DOTNET), str(RUNNER), str(self.root), str(SDK / "sdk/11.0.100"), "App.csproj"]
+    def sync(self, mappings=None, flags=(), success=True, entry="App.csproj"):
+        args = [str(DOTNET), str(RUNNER), str(self.root), str(SDK / "sdk/11.0.100"), entry]
         if mappings is not None:
             (self.root / "mappings.json").write_text(mappings if isinstance(mappings, str) else json.dumps(mappings))
             args += ["--mappings", "mappings.json"]
@@ -165,6 +165,33 @@ class GraphSyncTests(unittest.TestCase):
             'targets': ['CheckServerIsolation'], 'tasks': [], 'inputs': []}}}}
         with patch.dict(os.environ, {'DOTNET_CLI_USE_MSBUILD_SERVER': 'true', 'MSBUILDUSESERVER': '1'}):
             self.sync(mapping, flags=['--package-build'])
+
+    def test_single_node_restore_and_qualification(self):
+        hook = """<Target Name="CheckNodes" BeforeTargets="Restore;CoreCompile">
+          <Error Condition="'$(MSBuildNodeCount)' != '1'" Text="Expected a single MSBuild node" />
+          <Error Condition="'$(RULES_MSBUILD_GRAPH_SINGLE_NODE)' != ''" Text="Runner option leaked into evaluation" />
+        </Target>"""
+        project = self.project.replace('</Project>', hook + '</Project>')
+        app = self.root / 'App'
+        app.mkdir()
+        (self.root / 'App.csproj').unlink()
+        (self.root / 'Program.cs').rename(app / 'Program.cs')
+        (app / 'App.csproj').write_text(project)
+        mapping = {'projectDefaults': {'preparedRestore': True, 'documents': {'App/App.csproj': {
+            'sha256': hashlib.sha256(project.encode()).hexdigest(),
+            'targets': ['CheckNodes'], 'tasks': [], 'inputs': []}}}}
+        with patch.dict(os.environ, {'DOTNET_PROCESSOR_COUNT': '4', 'RULES_MSBUILD_GRAPH_SINGLE_NODE': '1'}):
+            self.sync(mapping, flags=['--package-build', '--resolve-references'], entry='App/App.csproj')
+            runner = ROOT / 'tools/GraphBuild/bin/Release/net11.0/GraphBuild.dll'
+            for mode in ['prepare', 'action']:
+                with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                    base = Path(directory)
+                    workspace = base / 'workspace'
+                    shutil.copytree(app, workspace / 'App')
+                    result = subprocess.run([DOTNET, runner, mode, workspace, self.root / 'graph.generated.json',
+                        base / 'report.json', base / 'output'], env=dict(os.environ, DOTNET_ROOT=str(SDK)),
+                        capture_output=True, text=True, timeout=90)
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_project_cache_read_only_mode_is_validated_and_hidden(self):
         (self.root / "App.csproj").write_text(self.project.replace('</Project>',

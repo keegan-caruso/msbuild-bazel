@@ -1,6 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
-load("//msbuild/private:defaults.bzl", "STABLE_PATHS_TOOLCHAIN", "stable_paths")
+load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "single_node", "stable_paths")
 load("//msbuild/private:external_projects.bzl", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
 load("//msbuild/private:partitions.bzl", "partition_targets")
@@ -172,10 +172,15 @@ def _graph_action(ctx, prepare = False):
     action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [contract, runner[0], ctx.file._linux_stable_paths], transitive = [tc.sdk] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
-    cache_env = {key: value for key, value in ctx.configuration.default_shell_env.items() if key.startswith("RULES_MSBUILD_PROJECT_CACHE_")}
+
+    # Offline preparation never reads or publishes project snapshots.
+    action_env = {} if prepare else {key: value for key, value in ctx.configuration.default_shell_env.items() if key.startswith("RULES_MSBUILD_PROJECT_CACHE_")}
+    restricted = single_node(ctx)
+    if restricted:
+        action_env[SINGLE_NODE_ENV] = "1"
     if ctx.attr.debug_source_root:
-        cache_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
-    if ctx.attr.macos_worker and cache_env.get("RULES_MSBUILD_PROJECT_CACHE_URL"):
+        action_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
+    if ctx.attr.macos_worker and action_env.get("RULES_MSBUILD_PROJECT_CACHE_URL"):
         fail("macos_worker supports fresh local qualification; an external project cache is unsupported")
     if ctx.attr.macos_worker and (prepare or prepared or linux_stable_paths or linux_worker or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
         fail("macos_worker requires an ordinary Build with fresh Restore on native macOS")
@@ -191,7 +196,8 @@ def _graph_action(ctx, prepare = False):
             "prepared": prepared.directory.path if prepared else None,
             "sources": worker_sources,
             "profileBuild": ctx.attr.profile_build,
-            "evaluationCacheMb": ctx.attr.evaluation_cache_mb,
+            # Retained evaluation requires an out-of-process build node.
+            "evaluationCacheMb": 0 if restricted else ctx.attr.evaluation_cache_mb,
         }))
         launcher = ctx.actions.declare_file(ctx.label.name + ".graph-worker.sh")
         ctx.actions.write(launcher, "#!/usr/bin/env bash\nset -eu\nexec \"$PWD/%s\" exec \"$PWD/%s/GraphBuild.dll\" worker \"$PWD/%s\" %s \"$@\"\n" % (tc.dotnet.path, runner[0].path, worker_sandbox.path, ctx.attr.worker_cache_mb), is_executable = True)
@@ -205,20 +211,19 @@ def _graph_action(ctx, prepare = False):
             inputs = depset([request], transitive = [action_inputs]),
             tools = depset([tc.dotnet, runner[0], worker_sandbox], transitive = [tc.sdk]),
             outputs = outputs,
-            env = cache_env,
+            env = action_env,
             execution_requirements = {"supports-workers": "1", "requires-worker-protocol": "json", "supports-worker-cancellation": "1"},
             mnemonic = "MSBuildGraph",
         )
     else:
         if ctx.attr.reuse_build_cache:
-            cache_env["RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE"] = "1"
+            action_env["RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE"] = "1"
         ctx.actions.run_shell(
             inputs = action_inputs,
             tools = [tc.dotnet],
             outputs = outputs,
             arguments = [args],
-            # Offline preparation never reads or publishes project snapshots.
-            env = {} if prepare else cache_env,
+            env = action_env,
             command = """set -eu
     dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; isolated="$6"; sandbox="$PWD/$7"; mode="$8"; prepared="$9"; profile="${10}"; windows_isolated="${11}"; retain="${12}"
     if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
@@ -248,6 +253,7 @@ def _graph_action(ctx, prepare = False):
         fi
     done
     export DOTNET_ROOT="$(dirname "$dotnet")" DOTNET_CLI_HOME="$scratch" HOME="$scratch"
+    if test "${RULES_MSBUILD_GRAPH_SINGLE_NODE:-}" = 1; then export TMPDIR="$scratch"; fi
     export PATH="$DOTNET_ROOT:/usr/bin:/bin"
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1
     export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
@@ -352,13 +358,13 @@ _GRAPH_ATTRS = {
 _msbuild_graph = rule(
     implementation = _graph,
     attrs = _GRAPH_ATTRS,
-    toolchains = ["//msbuild:toolchain_type", config_common.toolchain_type(STABLE_PATHS_TOOLCHAIN, mandatory = False)],
+    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
     implementation = _restore,
     attrs = _GRAPH_ATTRS,
-    toolchains = ["//msbuild:toolchain_type", config_common.toolchain_type(STABLE_PATHS_TOOLCHAIN, mandatory = False)],
+    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):

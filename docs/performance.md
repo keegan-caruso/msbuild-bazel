@@ -171,6 +171,21 @@ To reproduce, generate and sync a fresh width-16 fixture in each checkout. Build
 
 **Threshold.** We also timed just `dotnet restore` in fresh workspaces with an empty local source, SDK 11.0.100, Release, audit off and transitive project references disabled. We toggled `-p:RestoreUseStaticGraphEvaluation=true` in alternating order, twice per mode. Static evaluation added about 0.12 s at one project, broke even near nine, saved 0.02–0.07 s at 17 and saved about a second at 73. Assets, dependency specs and generated NuGet props and targets matched after normalizing workspace paths. In the 32-project diamond test with transitive references enabled, static Restore took 1.19–1.22 s versus 1.24–1.59 s for ordinary Restore. The [32-project cutoff](api.md#explicit-partitions) is a conservative heuristic for these workloads.
 
+### Restricted execution platforms
+
+We ran the [width-16 workload](#explicit-partitions) on macOS ARM64 with local MSBuild worker pipes blocked. The [previous workaround](https://github.com/keegan-caruso/msbuild-bazel/commit/2b6697a48eb790a780869686006fb3b069b407b9) set `DOTNET_PROCESSOR_COUNT=1` and used one Build node. The [restricted platform](api.md#restricted-execution-platforms) limits MSBuild nodes while leaving the processor count available to .NET.
+
+| 273 projects, 18 partitions | One-CPU workaround | Restricted platform | Compiler tasks |
+| --- | ---: | ---: | ---: |
+| Entry body | 27.229 s | 22.638 s | 1 |
+| Middle0 body | 39.303 s | 34.473 s | 17 |
+| Shared Leaf0 body | 7.240 s | 6.889 s | 1 |
+| **Three edits** | **73.772 s** | **64.000 s** | **19** |
+
+These are single sequential runs with SDK 11.0.100 and Bazel 9.3.3 in batch mode with two jobs. The 13.2% reduction compares two ways to run in the sandbox. Unrestricted multi-node MSBuild was unavailable. All 547 layout paths and SHA-256 hashes matched on the seed and each edit. The seed trace showed concurrent branch actions. Entry Restore took 4.29 s and evaluation took 3.75 s.
+
+To reproduce, add the restricted platform to the width-16 fixture and pass `--extra_execution_platforms=//:restricted --profile=profile.gz` to each build, saving a separate profile per edit. Leave `DOTNET_PROCESSOR_COUNT` unset. Check the overlapping `MSBuildGraph` events and compare the files in `bazel-bin/result.layout`.
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.

@@ -108,7 +108,7 @@ internal static class QualificationSandbox
             {
                 Args("--setenv", key, value);
             }
-            foreach (var name in new[] { "RULES_MSBUILD_SYNC_PROFILE", "RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN", "DOTNET_PROCESSOR_COUNT" })
+            foreach (var name in new[] { "RULES_MSBUILD_SYNC_PROFILE", "RULES_MSBUILD_GRAPH_SINGLE_NODE", "RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN", "DOTNET_PROCESSOR_COUNT" })
             {
                 if ((!seed || name != "DOTNET_PROCESSOR_COUNT") && Environment.GetEnvironmentVariable(name) is { } value)
                 {
