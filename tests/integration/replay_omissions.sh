@@ -9,7 +9,7 @@ bazel run //:sync > "$TEST_TMPDIR/sync.log" 2>&1 || { cat "$TEST_TMPDIR/sync.log
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-app_graph(name="graph", linux_worker=True, linux_stable_paths=True, profile_build=True)
+app_graph(name="graph", linux_worker=True, linux_stable_paths=True, profile_build=True, retain_intermediates=True)
 msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1)
@@ -33,8 +33,8 @@ JSON
 bazel run //:sync > "$TEST_TMPDIR/omissions-sync.log" 2>&1 || { cat "$TEST_TMPDIR/omissions-sync.log" >&2; exit 1; }
 run omitted-seed 1
 for i in 0 1 2; do
-    [[ ! -e bazel-bin/graph.graph/workspace/P$i/obj/Release/net10.0/P$i.dll ]]
-    [[ ! -e bazel-bin/graph.graph/workspace/P$i/obj/Release/net10.0/P$i.pdb ]]
+    [[ ! -e bazel-bin/graph.graph/intermediates/P$i/obj/Release/net10.0/P$i.dll ]]
+    [[ ! -e bazel-bin/graph.graph/intermediates/P$i/obj/Release/net10.0/P$i.pdb ]]
 done
 products > "$TEST_TMPDIR/omitted.sha256"
 cmp "$TEST_TMPDIR/baseline.sha256" "$TEST_TMPDIR/omitted.sha256"

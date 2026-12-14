@@ -90,24 +90,10 @@ class Proxy(BaseHTTPRequestHandler):
 
 
 
-# MSBuild's AssemblyReference caches contain transient local resolution state;
-# GraphCache.CapturedFiles intentionally does not publish them.
-PROJECT_OMISSIONS = {
-    'workspace/App/obj/Release/net11.0/App.csproj.AssemblyReference.cache',
-    'workspace/Tests/obj/Release/net11.0/Tests.csproj.AssemblyReference.cache',
-}
-
-
-def compare_outputs(seed, recovered, project_replay):
-    if project_replay:
-        if set(seed) - set(recovered) != PROJECT_OMISSIONS or PROJECT_OMISSIONS & set(recovered):
-            raise AssertionError('Project replay must omit exactly its two transient AssemblyReference caches')
-        expected = {k: v for k, v in seed.items() if k not in PROJECT_OMISSIONS}
-    else:
-        expected = seed
-    if expected != recovered:
-        raise AssertionError('Graph output bytes/modes differ')
-    return len(expected)
+def compare_outputs(seed, recovered):
+    if seed != recovered:
+        raise AssertionError('Graph product bytes/modes differ')
+    return len(seed)
 
 
 def workload_identity(report, graph):
@@ -227,8 +213,7 @@ def main():
             raise AssertionError('Forced test did not execute')
         graph_root = workspace / 'bazel-bin/graph.graph'
         report['graphReport'] = json.loads((graph_root / 'report.json').read_text())
-        report['tree'] = {k: v for k, v in tree(graph_root).items()
-                          if k != 'report.json' and not k.endswith('.binlog')}
+        report['tree'] = tree(graph_root / 'workspace')
         report['workloadSha256'] = workload_identity(report, graph[0])
         report['graphActions'] = len(graph)
         report['graphHits'] = sum(bool(r.get('cacheHit')) for r in graph)
@@ -254,8 +239,8 @@ def main():
             report['seedFixtureSha256'] = seed['fixtureSha256']
             if report['workloadSha256'] != report['seedWorkloadSha256']:
                 raise AssertionError('Declared graph workload differs from frozen seed')
-            report['outputEntriesCompared'] = compare_outputs(seed['tree'], report['tree'], args.phase == 'project')
-            report['parityOmissions'] = sorted(PROJECT_OMISSIONS) if args.phase == 'project' else []
+            report['outputEntriesCompared'] = compare_outputs(seed['tree'], report['tree'])
+            report['parityOmissions'] = []
             report['outputTreesMatch'] = True
     finally:
         subprocess.run(base + ['shutdown'], cwd=workspace, env=env, capture_output=True, timeout=60, check=True)

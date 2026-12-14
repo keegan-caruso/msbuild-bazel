@@ -112,7 +112,7 @@ while (true)
     def graph_declaration(root, **options):
         fields = ','.join(key + '=' + (str(value) if isinstance(value, bool) else json.dumps(value)) for key, value in options.items())
         build.write_text(authored + 'load(":graph.generated.bzl","app_graph")\n'
-                         + 'app_graph(name="graph",debug_source_root=' + json.dumps(root)
+                         + 'app_graph(name="graph",retain_intermediates=True,debug_source_root=' + json.dumps(root)
                          + (',' + fields if fields else '') + ')\n')
 
     try:
@@ -150,13 +150,16 @@ base = Path(__file__).resolve().parent
 config = json.loads((base / 'watch-config.json').read_text())
 workspace = Path(config['workspace'])
 env = dict(os.environ, **config['environment']); env.pop('BASH_ENV', None)
-subprocess.run(config['startup'] + ['build', '//:graph', '--jobs=2'], cwd=workspace,
+subprocess.run(config['startup'] + ['build', '//:graph', '--output_groups=+intermediates', '--jobs=2'], cwd=workspace,
                env=env, stdin=subprocess.DEVNULL, check=True, timeout=600)
 graph = workspace / 'bazel-bin/graph.graph/workspace'
 for project in ('Library', 'App'):
     for directory in ('bin/Debug/net11.0', 'obj/Debug/net11.0'):
         destination = workspace / project / directory
-        shutil.copytree(graph / project / directory, destination, dirs_exist_ok=True)
+        if directory.startswith('obj/'):
+            shutil.copytree(graph.parent / 'intermediates' / project / directory, destination, dirs_exist_ok=True)
+        if (graph / project / directory).is_dir():
+            shutil.copytree(graph / project / directory, destination, dirs_exist_ok=True)
         # Only mutable copies are changed; Bazel outputs stay untouched.
         for path in [destination, *destination.rglob('*')]:
             path.chmod(stat.S_IMODE(path.stat().st_mode) | stat.S_IWUSR | (stat.S_IXUSR if path.is_dir() else 0))
@@ -280,14 +283,16 @@ with (base / 'handoffs.jsonl').open('a') as log:
         runner = Path(execution_root) / runner_file / 'GraphBuild.dll'
         cache_workspace = base / 'cache workspace'
         import shutil
-        shutil.copytree(graph, cache_workspace)
-        for path in [cache_workspace, *cache_workspace.rglob('*')]:
-            path.chmod(stat.S_IMODE(path.stat().st_mode) | stat.S_IWUSR | (stat.S_IXUSR if path.is_dir() else 0))
+        cache_workspace.mkdir()
+        shutil.copy(workspace / 'global.json', cache_workspace)
+        for project in ('Library', 'App'):
+            shutil.copytree(workspace / project, cache_workspace / project, ignore=shutil.ignore_patterns('bin', 'obj'))
         cache_results = []
         for index, mapping in enumerate((str(workspace), str(workspace), str(base / 'another source directory'), str(base / 'another source directory'))):
             for project in ('Library', 'App'):
                 for directory in ('bin', 'obj'):
-                    shutil.rmtree(cache_workspace / project / directory, ignore_errors=False)
+                    if (cache_workspace / project / directory).exists():
+                        shutil.rmtree(cache_workspace / project / directory)
             env['RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT'] = mapping
             cache_report = base / ('cache-' + str(index) + '.json')
             run('cache-' + str(index), [sdk / 'dotnet', runner, 'action', cache_workspace,

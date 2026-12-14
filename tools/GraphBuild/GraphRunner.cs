@@ -244,6 +244,7 @@ internal static class GraphRunner
             localState?.Complete();
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
+                intermediates = GraphPublication.Intermediates(inputs, target),
                 materialization = materializer.Report,
                 operations = GraphProfile.Report,
                 evaluationProfile = inputs.EvaluationProfile,

@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from fixture_host import temporary_directory, bazel_environment, bazel_startup, sdk_declaration
+from fixture_host import temporary_directory, bazel_environment, bazel_startup, sdk_declaration, stage_tool_replay
 from qualify import DOTNET, ROOT, RUNNER, run
 
 
@@ -64,13 +64,10 @@ def main():
             (root / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph"' + graph_options + ')\nmsbuild_graph_binary(name="app",graph=":graph",project="App/App.csproj")\n')
             assert '41' in bazel('run', '//:app').splitlines()
             replay = base / 'replay'
+            bazel('build', '//:layout')
             output = subprocess.check_output(prefix + ['info', 'bazel-bin'], cwd=root, env=bazel_environment(), text=True)
-            shutil.copytree(Path(output.strip()) / 'graph.graph/workspace', replay)
-            # Include the root so Restore can create its temporary NuGet.Config;
-            # Bazel makes outputs read-only. Preserve executable bits throughout.
-            replay.chmod(replay.stat().st_mode | 0o200)
-            for file in replay.rglob('*'):
-                file.chmod(file.stat().st_mode | 0o200)
+            stage_tool_replay(root, replay, Path(output.strip()) / 'layout.layout')
+
             def build(value, hits):
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(replay / 'App' / folder, ignore_errors=True)

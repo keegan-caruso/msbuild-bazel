@@ -203,7 +203,7 @@ def main():
         (workspace / 'MODULE.bazel').write_text(module + inventory)
         # Update belongs in the retained full source, not this pruned consumer.
         budget = ',evaluation_cache_mb=' + str(args.evaluation_cache_mb) if args.evaluation_cache_mb != 512 else ''
-        (workspace / 'BUILD.bazel').write_text('alias(name="packages",actual="@nuget//:packages")\nload(":graph.generated.bzl","app_graph")\napp_graph(name="graph",linux_stable_paths=True,linux_worker=True' + budget + ')\n'
+        (workspace / 'BUILD.bazel').write_text('alias(name="packages",actual="@nuget//:packages")\nload(":graph.generated.bzl","app_graph")\napp_graph(name="graph",linux_stable_paths=True,linux_worker=True,retain_intermediates=True' + budget + ')\n'
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_output")\n'
             'msbuild_graph_output(name="pipelines_assembly",graph=":graph",path="artifacts/bin/System.IO.Pipelines/Release/net10.0/System.IO.Pipelines.dll",visibility=["//visibility:public"])\n')
         manifest = json.loads((source / 'nuget.lock.json').read_text())

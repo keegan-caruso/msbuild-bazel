@@ -74,7 +74,7 @@ freeze_restore_profile
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-app_graph(name="graph",linux_worker=True,linux_stable_paths=True,profile_build=True)
+app_graph(name="graph",linux_worker=True,linux_stable_paths=True,profile_build=True, retain_intermediates=True)
 msbuild_graph_binary(name="app",graph=":graph",project="src/App/App.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --disk_cache= --remote_cache=)
@@ -94,14 +94,15 @@ products() {
     python3 - <<'PY3'
 import hashlib,json
 from pathlib import Path
-root=Path('bazel-bin/graph.graph/workspace');c=json.load(open('graph.generated.json'))
+graph=Path('bazel-bin/graph.graph');c=json.load(open('graph.generated.json'))
 variants=[v for p in c['Projects'].values() for v in p.get('Configurations') or [p]]
-files={p for v in variants for d in v['OutputDirectories'] for p in (root/d).rglob('*') if p.is_file() and (p.suffix in ['.dll','.pdb'] or p.name=='proof.txt')}
-for p in sorted(files):print(hashlib.sha256(p.read_bytes()).hexdigest(),str(p.relative_to(root)))
+for root in (graph/'workspace', graph/'intermediates'):
+    files={p for v in variants for d in v['OutputDirectories'] for p in (root/d).rglob('*') if p.is_file() and (p.suffix in ['.dll','.pdb'] or p.name=='proof.txt')}
+    for p in sorted(files):print(hashlib.sha256(p.read_bytes()).hexdigest(),str(p.relative_to(graph)))
 PY3
 }
 run seed 1 5 0 3
-[[ "$(cat bazel-bin/graph.graph/workspace/src/Library/obj/Release/net10.0/worker-environment.txt)" == /__rules_msbuild_graph/scratch/.local/share ]]
+[[ "$(cat bazel-bin/graph.graph/intermediates/src/Library/obj/Release/net10.0/worker-environment.txt)" == /__rules_msbuild_graph/scratch/.local/share ]]
 sed -i 's/profile_build=True/profile_build=False/' BUILD.bazel
 run reused 1 0 3 0
 sed -i 's/=> 1/=> 2/' src/Library/Code.cs
@@ -117,11 +118,11 @@ cmp "$TEST_TMPDIR/api.sha256" "$TEST_TMPDIR/fresh.sha256"
 sed -i 's/linux_worker=False/linux_worker=True/' BUILD.bazel
 printf 'second' > evaluation.txt
 run evaluation-read 2 5 0 3
-[[ "$(cat bazel-bin/graph.graph/workspace/src/Library/obj/Release/net10.0/proof.txt)" == v1:second ]]
+[[ "$(cat bazel-bin/graph.graph/intermediates/src/Library/obj/Release/net10.0/proof.txt)" == v1:second ]]
 sed -i 's/v1:/v2:/' "$scratch/task/Task.cs"
 task_build
 run changed-task 2 5 0 3
-[[ "$(cat bazel-bin/graph.graph/workspace/src/Library/obj/Release/net10.0/proof.txt)" == v2:second ]]
+[[ "$(cat bazel-bin/graph.graph/intermediates/src/Library/obj/Release/net10.0/proof.txt)" == v2:second ]]
 cp src/Library/Code.cs "$TEST_TMPDIR/good.cs"
 printf 'not C sharp' > src/Library/Code.cs
 if bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then echo 'Invalid source unexpectedly built' >&2; exit 1; fi

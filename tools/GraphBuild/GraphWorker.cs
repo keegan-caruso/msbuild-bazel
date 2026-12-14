@@ -9,7 +9,7 @@ namespace RulesMSBuild.GraphBuild;
 internal static class GraphWorker
 {
     private sealed record Source(string Path, string Destination);
-    private sealed record Request(string Contract, string Output, string Target, string? Prepared, Source[] Sources, bool ProfileBuild = false, int EvaluationCacheMb = 512);
+    private sealed record Request(string Contract, string Output, string Target, string? Prepared, Source[] Sources, bool ProfileBuild = false, int EvaluationCacheMb = 512, bool RetainIntermediates = false);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal static async Task<int> Run(string[] args)
@@ -95,7 +95,11 @@ internal static class GraphWorker
             {
                 throw new InvalidDataException("Graph output overlaps worker inputs");
             }
-            if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
+            // Bazel may pre-create the declared output trees in a fresh sandbox.
+            if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any(path =>
+                Path.GetFileName(path) is not ("workspace" or "intermediates") ||
+                File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint) ||
+                !Directory.Exists(path) || Directory.EnumerateFileSystemEntries(path).Any()))
             {
                 throw new InvalidDataException("Graph worker requires fresh action outputs");
             }
@@ -197,7 +201,7 @@ internal static class GraphWorker
                 if (child.ExitCode == 0)
                 {
                     var publicationTimer = request.ProfileBuild ? Stopwatch.StartNew() : null;
-                    GraphPublication.Publish(contract, privateCopy ?? staging, output, request.Target);
+                    GraphPublication.Publish(contract, privateCopy ?? staging, output, request.Target, request.RetainIntermediates);
                     publicationSeconds = publicationTimer?.Elapsed.TotalSeconds ?? 0;
                 }
                 succeeded = child.ExitCode == 0;

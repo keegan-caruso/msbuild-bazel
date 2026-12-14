@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 from qualify import DOTNET, ROOT, RUNNER, run
-from fixture_host import temporary_directory, bazel_environment, bazel_startup, sdk_declaration
+from fixture_host import temporary_directory, bazel_environment, bazel_startup, sdk_declaration, stage_tool_replay
 
 
 def main():
@@ -91,12 +91,10 @@ public class Generate : ITask {
             put('BUILD.bazel', authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph"' + graph_options + ')\nmsbuild_graph_binary(name="app",graph=":graph",project="App/App.csproj")\n')
             assert '41' in bazel('run', '//:app').splitlines()
             replay = base / 'replay'
-            shutil.copytree(root / 'bazel-bin/graph.graph/workspace', replay)
-            # Bazel makes the output tree read-only, including its root. Offline
-            # Restore creates a temporary root NuGet.Config as well as subtrees.
-            replay.chmod(0o755)
-            for file in replay.rglob('*'):
-                file.chmod(0o755 if file.is_dir() else 0o644)
+            bazel('build', '//:task_layout')
+            runtime = root / 'bazel-bin/task_layout.layout'
+            stage_tool_replay(root, replay, runtime)
+
             def replay_build(value, hits):
                 for name in ['bin', 'obj']:
                     shutil.rmtree(replay / 'App' / name, ignore_errors=True)
@@ -108,16 +106,17 @@ public class Generate : ITask {
             replay_build(41, 1)
             put('Helper/Code.cs', 'public static class Helper { public static int Value() => Number.Value+1; }')
             assert '42' in bazel('run', '//:app').splitlines()
-            shutil.copy(root / 'bazel-bin/graph.graph/workspace/.graph-tools/0/Helper.dll', replay / '.graph-tools/0/Helper.dll')
+            bazel('build', '//:task_layout')
+            shutil.copy(runtime / 'Helper.dll', replay / '.graph-tools/0/Helper.dll')
             replay_build(42, 0)
             replay_build(42, 1)
             put('delta.txt', '2')
             data_result = bazel('run', '//:app')
-            assert '43' in data_result.splitlines(), data_result + '\n' + (root / 'bazel-bin/graph.graph/report.json').read_text() + '\ndata=' + (root / 'bazel-bin/graph.graph/workspace/.graph-tools/0/delta.txt').read_text()
+            bazel('build', '//:task_layout')
+            assert '43' in data_result.splitlines(), data_result + '\n' + (root / 'bazel-bin/graph.graph/report.json').read_text() + '\ndata=' + (runtime / 'delta.txt').read_text()
             (replay / '.graph-tools/0/delta.txt').write_text('2')
             replay_build(43, 0)
             bazel('run', '//:sync', '--', '--check')
-            runtime = root / 'bazel-bin/graph.graph/workspace/.graph-tools/0'
             assert all((runtime / name).is_file() for name in ['Tasks.dll', 'Helper.dll', 'Number.dll', 'delta.txt'])
             current_build = (root / 'BUILD.bazel').read_text()
             put('BUILD.bazel', current_build.replace('property_name="TaskLocation"', 'property_name="ChangedLocation"'))

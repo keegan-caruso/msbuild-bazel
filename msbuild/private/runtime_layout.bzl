@@ -28,7 +28,7 @@ def _runtime_layout(ctx):
             fail("Duplicate runtime assembly: " + assembly)
         project, framework = key.rsplit("|", 1)
         managed[assembly] = {"project": project, "framework": framework, "path": _safe(directory) + "/" + _safe(assembly)}
-        selections.append(("workspace/" + directory + "/", assembly))
+        selections.append((directory + "/", assembly))
 
     def entries(file, expander):
         by_prefix = {prefix: [] for prefix, _ in selections}

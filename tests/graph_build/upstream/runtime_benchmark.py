@@ -111,8 +111,6 @@ def main():
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
     dotnet = str(sdk / 'dotnet')
     variants = [v for p in contract['Projects'].values() for v in p.get('Configurations') or [p]]
-    directories = {p for v in variants for p in v['OutputDirectories']}
-    files = {p for v in variants for p in v.get('OutputFiles', [])}
     compiled = sum(bool(v['OutputDirectories'] or v.get('OutputFiles')) for v in variants)
     declared = set(contract['SharedInputs']) | {p for v in variants for p in v['Inputs']}
     if args.slice in ['collections', 'loaded-common', 'runtime-suites']:
@@ -325,18 +323,12 @@ def main():
         assert action.count('        srcs = [') == 1
         return prefix + '    msbuild_graph(\n' + action.replace('        srcs = [', '        srcs = [' + json.dumps(name) + ',', 1)
 
-    def snapshot(workspace):
-        paths = {workspace / p for p in files} | {p for d in directories for p in (workspace / d).rglob('*')}
-        return {str(p.relative_to(workspace)): {'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'mode': p.stat().st_mode & 0o777}
-                for p in paths if p.is_file() and p.suffix in ['.dll', '.pdb', '.resources']
-                and not (str(p.relative_to(workspace)).startswith('artifacts/obj/') and '/PreTrim/' in str(p.relative_to(workspace)))}
-
-    from runtime_full_source import replay_omissions
+    from runtime_full_source import capture_compiled_products, replay_omissions
     omitted = replay_omissions(contract) if args.replay_omissions else set()
     assert not {mutation['implDll'], mutation['refDll']} & omitted, 'Edit controls are required products'
 
     def compare():
-        actual, expected = snapshot(root / 'bazel-bin/graph.graph/workspace'), snapshot(raw)
+        actual, expected = capture_compiled_products(root / 'bazel-bin/graph.graph/workspace', contract), capture_compiled_products(raw, contract)
         if omitted:
             assert not omitted & actual.keys(), 'Optional intermediates were published'
             assert omitted <= expected.keys(), 'Candidate must be observed in the complete raw control'

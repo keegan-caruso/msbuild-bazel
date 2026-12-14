@@ -4,6 +4,7 @@ import json
 import ntpath
 import os
 import platform
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -61,6 +62,17 @@ def assert_no_host_paths(value, *roots):
             for prefix in prefixes:
                 assert (prefix.casefold() not in text.casefold() if WINDOWS else prefix not in text), item
     inspect(value)
+
+
+def stage_tool_replay(workspace, replay, layout):
+    """Recreate the fixture's declared inputs without reading private graph staging."""
+    shutil.copytree(workspace / 'App', replay / 'App', ignore=shutil.ignore_patterns('bin', 'obj'))
+    shutil.copy(workspace / 'global.json', replay)
+    bindings = json.loads((workspace / 'graph.generated.json').read_text())['ToolProperties']
+    shutil.copytree(layout, replay / '.graph-tools/0')
+    (replay / '.graph-tools/bindings.json').write_text(json.dumps(bindings))
+    for path in (replay / '.graph-tools').rglob('*'):
+        path.chmod(path.stat().st_mode | 0o200)
 
 
 def _cleanup_path(path):

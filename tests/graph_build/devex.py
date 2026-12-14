@@ -104,7 +104,7 @@ def main():
             assert '11' in bazel('run', '//:other').splitlines()
             output = workspace / 'bazel-bin/graph.graph/workspace'
             for project, version in [('App', '2.0.0'), ('Other', '1.0.0')]:
-                assets = json.loads((output / project / 'obj/project.assets.json').read_text())['libraries']
+                assets = json.loads((output / project / 'bin/Debug/net11.0' / (project + '.deps.json')).read_text())['libraries']
                 assert 'Api/' + version in assets and 'Core/' + version in assets, assets
             project = other / 'Other.csproj'
             project.write_text(project.read_text().replace('Version="1.0.0"', 'Version="2.0.0"'))

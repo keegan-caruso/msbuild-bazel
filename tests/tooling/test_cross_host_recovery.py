@@ -16,7 +16,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 
-from cross_host_recovery import Proxy, PROJECT_OMISSIONS, compare_outputs, seed_workload_identity, workload_identity
+from cross_host_recovery import Proxy, compare_outputs, seed_workload_identity, workload_identity
 from linux_action_recovery import Cache
 if os.name != 'nt':
     from private_http_cache import Forward, UnixServer
@@ -150,17 +150,15 @@ class ProxyTests(unittest.TestCase):
             response.read()
             connection.close()
 
-    def test_exact_replay_omissions_and_modes(self):
+    def test_exact_product_parity_and_modes(self):
         artifact = {'app.dll': {'sha256': 'bytes', 'mode': 0o555}}
-        seed = dict(artifact, **{path: {'sha256': 'transient', 'mode': 0o555} for path in PROJECT_OMISSIONS})
-        self.assertEqual(compare_outputs(seed, seed, False), 3)
-        self.assertEqual(compare_outputs(seed, artifact, True), 1)
+        self.assertEqual(compare_outputs(artifact, artifact), 1)
         with self.assertRaises(AssertionError):
-            compare_outputs(seed, artifact, False)
+            compare_outputs(artifact, {})
         with self.assertRaises(AssertionError):
-            compare_outputs(seed, {}, True)
+            compare_outputs(artifact, {'app.dll': {'sha256': 'bytes', 'mode': 0o444}})
         with self.assertRaises(AssertionError):
-            compare_outputs(seed, {'app.dll': {'sha256': 'bytes', 'mode': 0o444}}, True)
+            compare_outputs(artifact, {'app.dll': {'sha256': 'different', 'mode': 0o555}})
 
     def test_compact_seed_handoff_and_legacy_log(self):
         with tempfile.TemporaryDirectory() as folder:

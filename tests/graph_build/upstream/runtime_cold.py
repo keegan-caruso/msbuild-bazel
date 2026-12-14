@@ -116,11 +116,7 @@ def main():
                 raise subprocess.CalledProcessError(process.returncode, command)
         return elapsed
 
-    def capture(workspace):
-        paths = {workspace / path for path in files} | {p for directory in directories for p in (workspace / directory).rglob('*')}
-        return {str(p.relative_to(workspace)): {'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'mode': p.stat().st_mode & 0o777}
-                for p in paths if p.is_file() and p.suffix in ['.dll', '.pdb', '.resources']
-                and not (str(p.relative_to(workspace)).startswith('artifacts/obj/') and '/PreTrim/' in str(p.relative_to(workspace)))}
+    from runtime_full_source import capture_compiled_products
 
     diagnostic = raw / '.qualification'
     def raw_build():
@@ -187,8 +183,8 @@ def main():
             shutil.copyfile(diagnostic / 'cold.binlog', destination / 'raw.binlog')
         else:
             assert report['operations'] is None and 'worker' not in report
-        outputs = capture(root / 'bazel-bin/graph.graph/workspace')
-        raw_outputs = capture(raw)
+        outputs = capture_compiled_products(root / 'bazel-bin/graph.graph/workspace', contract)
+        raw_outputs = capture_compiled_products(raw, contract)
         assert len(outputs) == len(raw_outputs) == next(iter(compared_counts)), 'Cold product scope changed'
         assert outputs and {p: v['sha256'] for p, v in outputs.items()} == {p: v['sha256'] for p, v in raw_outputs.items()}, 'Cold byte parity failed'
         modes = dict(graph=dict(Counter(oct(v['mode']) for v in outputs.values())), raw=dict(Counter(oct(v['mode']) for v in raw_outputs.values())))
