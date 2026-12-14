@@ -22,6 +22,13 @@ internal static class GraphRunner
         var readOnlyPackages = options.ReadOnlyPackages;
         var profile = options.Profile;
         var copyMode = options.CopyMode;
+        var bazelCacheOnly = sandboxReferences is not null && sdkDigest is null;
+        if (bazelCacheOnly && (options.PartitionAssets is null || remoteUrl is not null || localStatePath is not null ||
+            preparedPath is not null || evaluation is not null || options.ReuseBuildCache || args[0] != "action" ||
+            args.Length != 6 || args[5] != "Build"))
+        {
+            throw new InvalidDataException("Bazel-only caching requires a fresh direct partition Build with shared restore");
+        }
         if (localStatePath is not null && args[0] is not ("build" or "action"))
         {
             throw new InvalidDataException("Retained state supports build/action only");
@@ -117,7 +124,11 @@ internal static class GraphRunner
             }
             contract = DesignTimeBuild.Configure(contract);
         }
-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links);
+        // Replay omissions are validated against actual requested targets by
+        // the plugin. Keep that path for contracts which opt into them.
+        bazelCacheOnly &= !contract.Projects.Values.Any(project => project.ReplayOmissions is { Length: > 0 } ||
+            project.Configurations?.Any(config => config.ReplayOmissions is { Length: > 0 }) == true);
+        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
         var inputs = initialInputs;
         if (designTime)
         {
@@ -175,7 +186,7 @@ internal static class GraphRunner
                 MaxNodeCount = options.SingleNode ? 1 : 4,
                 EnableNodeReuse = false,
                 DisableInProcNode = evaluation is not null,
-                ProjectCacheDescriptor = ProjectCacheDescriptor.FromInstance(plugin),
+                ProjectCacheDescriptor = bazelCacheOnly ? null : ProjectCacheDescriptor.FromInstance(plugin),
                 Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)],
             };
             if (buildEvaluation is not null)
@@ -269,9 +280,13 @@ internal static class GraphRunner
             inputs.VerifyUnchangedInputs();
             var temporaryDirectoriesRemoved = temporaryOutputs.Discard(result);
             inputs.VerifyPackagingOutputs(target);
+            if (bazelCacheOnly)
+            {
+                plugin.VerifyFreshBuild(result);
+            }
             verificationTimer.Stop();
             var snapshotTimer = System.Diagnostics.Stopwatch.StartNew();
-            if (!options.ReuseBuildCache)
+            if (!options.ReuseBuildCache && !bazelCacheOnly)
             {
                 await plugin.SaveAsync(result);
                 plugin.DiscardReplayOmissions();
@@ -298,7 +313,8 @@ internal static class GraphRunner
                 executionSeconds,
                 verificationSeconds = verificationTimer.Elapsed.TotalSeconds,
                 temporaryDirectoriesRemoved,
-                snapshotSeconds = snapshotTimer.Elapsed.TotalSeconds,
+                bazelCacheOnly,
+                snapshotSeconds = bazelCacheOnly ? 0 : snapshotTimer.Elapsed.TotalSeconds,
                 buildSeedHits,
                 buildSeedMisses,
                 hits = options.ReuseBuildCache ? 0 : plugin.Hits,

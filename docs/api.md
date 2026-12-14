@@ -294,6 +294,11 @@ With `profile_build = True`, the group report distinguishes `staticGraphRestore`
 For trusted plain C# partitions on a local Mac, regenerate the graph and set `sandbox_inputs = True` on the partitioned `app_graph` call. Bazel runs GraphBuild directly. MSBuild reads the declared source files through Bazel's input links and writes `bin`, `obj` and NuGet state in the disposable action directory. The runner copies generated cross-partition references to their expected paths. The report's `sandboxInputCount` counts direct source reads by path per action.
 
 Combine with `share_restore = True` to reuse one staged restore across consumers reading sources directly.
+For these fresh actions Bazel owns reuse. The runner reports `bazelCacheOnly = true`,
+checks source digests, compiler references, declared products and copy ownership,
+and skips project fingerprints and snapshot storage. Contracts with replay
+omissions keep the plugin for target-result validation. Unsplit graphs, workers,
+retained state and remote project caches retain their existing paths.
 
 This experiment requires a local symlink sandbox under the default Bazel output base, a fresh Build, one project directory per top-level folder, standard `bin` and `obj` paths and a synchronized graph eligible for batched Restore. The only supported shared input is `global.json`. Use ordinary staging for custom targets, generated sources, remapped inputs, stable paths, workers, external project caches, remote execution or Windows. The option rejects unsupported layouts. An automatic plan that stays whole also needs ordinary staging.
 

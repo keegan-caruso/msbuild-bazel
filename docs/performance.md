@@ -576,7 +576,39 @@ On Linux the benchmark also samples the batch process and visible descendants fr
 
 ### SDK input selection
 
-The combined 73-project check below passed with the managed toolchain inputs (35.84 s clean, one SDK digest). To check invalidation, add a generated file under `layout/packs/Probe.ILCompiler/` to the produced SDK files, request its target alongside the application and change only the generator content. Both local builds executed the changed generator without a single MSBuild action. This measures action reuse. The archive extraction itself still produces the original tree. Run `python3 -m unittest discover -s tests/sdk_repository -p test_sdk_components.py` for per-file and opaque-tree controls.
+Before removing disposable snapshots, the combined 73-project check below passed with the managed toolchain inputs (35.84 s clean, one SDK digest). To check invalidation, add a generated file under `layout/packs/Probe.ILCompiler/` to the produced SDK files, request its target alongside the application and change only the generator content. Both local builds executed the changed generator without a single MSBuild action. This measures action reuse. The archive extraction itself still produces the original tree. Run `python3 -m unittest discover -s tests/sdk_repository -p test_sdk_components.py` for per-file and opaque-tree controls.
+
+### Cache ownership in direct partitions
+
+The same macOS ARM64 archive benchmark with `--sandbox-inputs --share-restore
+--managed-only --restricted --plan auto` now skips project snapshots and the
+SDK digest action. The SDK files remain declared Bazel inputs. These single
+Bazel elapsed times use two jobs and the batch observer described above.
+
+| 73 projects | With snapshots | Bazel only | Compiler tasks |
+|---|---:|---:|---:|
+| Clean | 35.844 s | 34.550 s | 73 |
+| No-op | 2.289 s | 2.319 s | 0 |
+| Branch body | 7.303 s | 7.085 s | 8 |
+| Shared body | 3.626 s | 3.583 s | 1 |
+| Branch API | 8.477 s | 8.105 s | 9 |
+| Total | 57.539 s | 55.642 s | 91 |
+
+All 148 runtime file hashes matched after every step. The clean layout
+remained 68,704,767 bytes. The largest batch-process RSS observation across
+the five cases went from 406,208,512 to 392,413,184 bytes. This excludes
+concurrent child memory.
+
+A separate instrumented rebuild of the final edit recompiled all 73 projects
+in both versions and matched the edited layout hashes. Immediately before
+report serialization, sum `GC.GetTotalAllocatedBytes(precise: true)` and the
+file lengths under the scratch cache's `.cas` directory across the ten fresh
+GraphBuild processes. Managed allocations went from 1,410,171,048 to
+1,309,943,456 bytes. Temporary content payloads went from 70,283,976 bytes
+to zero, with no cache directories created. This excludes hard-linked
+snapshot views and manifests. The control had 73 misses and zero hits.
+Instrumented elapsed time varied in the opposite direction (33.47 to
+34.53 s), so treat wall-time differences as provisional.
 
 ### Direct reads in the Bazel sandbox
 

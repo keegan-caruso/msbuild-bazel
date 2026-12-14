@@ -35,6 +35,15 @@ def check(base):
                 assert not (directory / private).exists(), private
         assert (outer / path).read_text() == '<Project />'
 
+    for settings in [{}, {'RULES_MSBUILD_GRAPH_LOCAL_STATE': str(base / 'state')},
+                     {'RULES_MSBUILD_PROJECT_CACHE_URL': 'http://localhost:1'},
+                     {'RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE': '1'}]:
+        env = dict(ENV, **settings)
+        if settings:
+            env['RULES_MSBUILD_PARTITION_ASSETS'] = str(base / 'assets')
+        result = subprocess.run([DOTNET, RUNNER, 'sandbox-action', SDK, manifest, base / 'out', base / 'plan', '-'],
+                                cwd=root, env=env, text=True, capture_output=True)
+        assert result.returncode and 'Bazel-only caching requires' in result.stderr, result.stderr
     rejected('requires a local Bazel sandbox', outer)
     rejected('Unexpected sandbox reference', root, 'bazel-out/unexpected', '.graph-refs/App.dll')
     contract['BatchRestoreEligible'] = False
