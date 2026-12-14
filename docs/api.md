@@ -445,6 +445,16 @@ For source-runtime builds: export a reference tree via `msbuild_graph_output`, b
 
 Supports `data_paths`, `env`, `test_working_directory`, `test_output_dirs`, `test_settings`/`test_settings_output`, and `--test_filter` (MTP supports `test_filter_argument`). Empty selections fail unless `allow_empty_tests` is set. MTP/VSTest collect TRX and emit Bazel XML; failures, crashes, timeouts, and missing/malformed results fail. Sharding unsupported. See [test attributes](../msbuild/private/test_options.bzl).
 
+For read-only POSIX apps and executable tests, set `native_runfiles = True` on
+`msbuild_graph_binary` or `msbuild_graph_test` with a split Build graph, a
+framework-dependent DLL, `UseAppHost=false`, and a dotnet host without custom
+environment. Bazel links dependencies and `data_paths` beside the entry DLL.
+The app runs there and must keep writes outside its runtime. Test restrictions
+match direct smoke below except that data paths are supported. Leave this off
+for Windows, dynamic copy-local selection, additional SDK output files, MTP,
+VSTest or writable layouts. Unexpected extra files or a partial copy index
+fail the build to prevent incomplete or stale probing.
+
 Binaries and executable tests run their selected runtime directly (staging app + data in a private writable dir by default); MTP/VSTest use a managed adapter. For read-only executable smoke tests, `direct_executable_smoke = True` on `msbuild_graph_test` runs the DLL in place (args/exit pass through; must run from Bazel test working dir without a writable copy beside the DLL; requires `executable`, exit 0, dotnet host, and no custom host env, settings, adapters, data paths, custom test dirs, filtering, or sharding).
 
 For MTP and VSTest tests, set Bazel's `shard_count` on `msbuild_graph_test`. Each shard discovers the filtered suite, deterministically selects a subset and executes only that subset. MTP requires version **2.3 or later**, structured JSON discovery and framework support for UID filters; it partitions stable display names, keeping duplicate names together. VSTest partitions fully qualified names case-insensitively, keeping parameterized cases with the same name together. Test identities must remain stable across processes. If a VSTest filter resolves no identities during discovery (for example, a runtime-only data-row display name), shard 0 runs the original filter once and other shards return empty results. This preserves filtering and the ordinary zero-test policy while giving up parallelism for that run. Empty partitions succeed; an empty discovered suite still follows `allow_empty_tests`. Executable tests remain unsharded.

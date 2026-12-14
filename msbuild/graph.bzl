@@ -579,6 +579,75 @@ def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
     )
     return output
 
+def _native_runtime(ctx, graph, directory, assembly, data):
+    if ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]):
+        fail("native_runfiles requires a POSIX target")
+    if not assembly.endswith(".dll") or not graph.artifacts or directory not in graph.artifacts.runtime:
+        fail("native_runfiles requires a split Build graph and a .dll entry assembly")
+    files = {}
+    copies = []
+    tree = None
+    index = None
+    for file, path, selected in graph.artifacts.runtime[directory]:
+        if not path:
+            tree = file
+            continue
+        files[path] = file
+        if selected:
+            index = selected
+            copies.append(path)
+    if assembly not in files:
+        fail("Entry assembly is not a declared split output: " + assembly)
+
+    # Tree children have no individual File at analysis time. Only expose the
+    # two manifests, and reject any layout that needs dynamic copy selection.
+    stem = assembly.removesuffix(".dll")
+    metadata = [ctx.actions.declare_file(ctx.label.name + ".app/" + stem + suffix) for suffix in [".deps.json", ".runtimeconfig.json"]]
+
+    # dotnet canonicalizes the entry point before probing for its siblings.
+    # Keep just this assembly and its manifests physical. Bazel links the rest.
+    entry = ctx.actions.declare_file(ctx.label.name + ".app/" + assembly)
+    original = files.pop(assembly)
+    ctx.actions.run_shell(
+        inputs = [tree, original] + ([index] if index else []),
+        outputs = metadata + [entry],
+        arguments = [tree.path, index.path if index else "", json.encode(sorted(copies))] + [f.path for f in metadata] + [original.path, entry.path],
+        mnemonic = "MSBuildRunfilesMetadata",
+        command = """
+set -eu
+unsupported() { echo "Dynamic runtime layout requires native_runfiles = False" >&2; exit 1; }
+if [[ -n "$2" && "$(<"$2")" != "$3" ]]; then unsupported; fi
+shopt -s nullglob dotglob
+entries=("$1"/*)
+[[ ${#entries[@]} = 2 ]] || unsupported
+for output in "$4" "$5"; do
+    source="$1/${output##*/}"
+    [[ -f "$source" ]] || unsupported
+done
+cp "$1/${4##*/}" "$1/${5##*/}" "$6" "${7%/*}/"
+""",
+    )
+    files[assembly] = entry
+    for f in metadata:
+        files[f.basename] = f
+    for row in data.to_list():
+        if not _safe_relative_path(row.destination) or row.destination in files:
+            fail("Unsafe or conflicting runfile: " + row.destination)
+        files[row.destination] = row.file
+    for path in files:
+        parts = path.split("/")
+        for i in range(1, len(parts)):
+            if "/".join(parts[:i]) in files:
+                fail("Conflicting runfile: " + path)
+    links = {}
+    for path, source in files.items():
+        if source in metadata or source == entry:
+            continue
+        link = ctx.actions.declare_file(ctx.label.name + ".app/" + path)
+        ctx.actions.symlink(output = link, target_file = source)
+        links[path] = link
+    return files | links
+
 def _runtime(ctx, test = False):
     graph = ctx.attr.graph[MSBuildGraphInfo]
     assembly = ctx.attr.assembly
@@ -595,7 +664,6 @@ def _runtime(ctx, test = False):
     for path in [directory, assembly]:
         if not _safe_relative_path(path):
             fail("Runtime outputs must be safe workspace-relative paths")
-    output = _copy_project_output(ctx, graph, directory, assembly, ".runtime", "MSBuildGraphRuntime")
     if test and ctx.attr.direct_executable_smoke:
         if ctx.attr.test_protocol != "executable":
             fail("direct_executable_smoke requires the executable test protocol")
@@ -605,6 +673,12 @@ def _runtime(ctx, test = False):
         if len(target[DefaultInfo].files.to_list()) != 1 or target[DefaultInfo].files.to_list()[0].is_directory:
             fail("data_paths requires one file per label")
     data = depset([struct(file = target[DefaultInfo].files.to_list()[0], destination = path) for target, path in ctx.attr.data_paths.items()])
+    if ctx.attr.native_runfiles:
+        if test and (ctx.attr.test_protocol != "executable" or ctx.attr.direct_executable_smoke):
+            fail("native_runfiles requires an executable test without direct_executable_smoke")
+        files = _native_runtime(ctx, graph, directory, assembly, data)
+        return _create_executable_launcher(ctx, assembly, None, data, test, app_files = files)
+    output = _copy_project_output(ctx, graph, directory, assembly, ".runtime", "MSBuildGraphRuntime")
     if not test or ctx.attr.test_protocol == "executable":
         return _create_executable_launcher(ctx, assembly.removesuffix(".dll") + ".dll", output, data, test)
     return _create_test_protocol_launcher(ctx, ctx.toolchains[_TOOLCHAIN], assembly.removesuffix(".dll"), output, data, graph.coverage_sources)
@@ -616,6 +690,7 @@ def _test(ctx):
     return _runtime(ctx, test = True) + [coverage_common.instrumented_files_info(ctx, dependency_attributes = ["graph"])]
 
 _RUNTIME_ATTRS = {
+    "native_runfiles": attr.bool(doc = "Use a read-only POSIX split runtime in Bazel runfiles."),
     "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
     "project": attr.string(),
     "framework": attr.string(),
