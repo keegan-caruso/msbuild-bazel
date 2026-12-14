@@ -7,6 +7,12 @@ def _safe(path):
         fail("Expected a workspace-relative graph product: " + path)
     return path
 
+def _check_directories(trees):
+    for directory in trees:
+        parts = directory.split("/")
+        if any(["/".join(parts[:i]) in trees for i in range(1, len(parts))]):
+            fail("Nested project output directories require unsplit publication: " + directory)
+
 def declare_artifacts(ctx, prefix, selection):
     """Declare Build outputs for a single graph action.
 
@@ -49,10 +55,7 @@ def declare_artifacts(ctx, prefix, selection):
             symbols = files.get(symbols),
             extras = trees[directory],
         )
-    for directory in trees:
-        parts = directory.split("/")
-        if any(["/".join(parts[:i]) in trees for i in range(1, len(parts))]):
-            fail("Nested project output directories require unsplit publication: " + directory)
+    _check_directories(trees)
 
     # Index by logical path so even an SDK reference placed under bin/ref
     # survives a request for the complete runtime directory.
@@ -85,8 +88,37 @@ def declare_artifacts(ctx, prefix, selection):
 
     plan = ctx.actions.declare_file(ctx.label.name + ".publication.json")
     ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": copies}))
-    trees[""] = ctx.actions.declare_directory(prefix + "other")
-    return struct(plan = plan, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, outputs = files.values() + trees.values() + indexes.values())
+    other = [ctx.actions.declare_directory(prefix + "other")]
+    return struct(plan = plan, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, other = other, outputs = files.values() + trees.values() + other + indexes.values())
+
+def merge_artifacts(parts):
+    """Expose split products from all partitions without copying any files.
+
+    Args:
+      parts: Split artifact providers, one per partition.
+
+    Returns:
+      A combined view keyed by the original logical paths.
+    """
+    files = {}
+    trees = {}
+    projects = {}
+    runtime = {}
+    indexes = {}
+    for part in parts:
+        for path, file in part.files.items():
+            if path in files:
+                fail("Duplicate configured product: " + path)
+            files[path] = file
+        for directory, tree in part.trees.items():
+            if directory in trees:
+                fail("Duplicate partition output directory: " + directory)
+            trees[directory] = tree
+        projects.update(part.projects)
+        runtime.update(part.runtime)
+        indexes.update(part.indexes)
+    _check_directories(trees)
+    return struct(files = files, trees = trees, other = [tree for part in parts for tree in part.other], projects = projects, runtime = runtime, indexes = indexes)
 
 def runtime_inputs(artifacts, directory, destination):
     """Select only files that belong in this configured runtime directory.
@@ -171,6 +203,7 @@ def compose_workspace(ctx, output, artifacts):
     """
     inputs = [(file, path, None) for path, file in artifacts.files.items()]
     inputs.extend([(tree, path, None) for path, tree in artifacts.trees.items()])
+    inputs.extend([(tree, "", None) for tree in artifacts.other])
     for directory, entries in artifacts.runtime.items():
         inputs.extend([(file, directory + "/" + name, index) for file, name, index in entries if index])
     compose_artifacts(ctx, output, inputs, "MSBuildGraphWorkspace")

@@ -51,6 +51,15 @@ def hashes(directory):
             for file in directory.rglob('*') if file.is_file()}
 
 
+def execution_records(trace):
+    text = trace.read_text().lstrip()
+    decoder = json.JSONDecoder()
+    while text:
+        record, end = decoder.raw_decode(text)
+        yield record
+        text = text[end:].lstrip()
+
+
 def check(base):
     root = base / 'workspace'
     fixture(root)
@@ -72,10 +81,7 @@ def check(base):
         assert hashes(output / 'control.layout') == hashes(output / 'delivery.layout'), name
         assert run(DOTNET, output / 'delivery.layout/App.dll').stdout.strip() == str(expected)
         actions = set()
-        text = trace.read_text().lstrip()
-        while text:
-            record, end = json.JSONDecoder().raw_decode(text)
-            text = text[end:].lstrip()
+        for record in execution_records(trace):
             if record['mnemonic'] != 'MSBuildGraph' or record.get('cacheHit'):
                 continue
             graph = record['listedOutputs'][0].split('.graph/')[0].rsplit('/', 1)[-1]

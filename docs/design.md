@@ -1,6 +1,8 @@
 # Design
 
-Builds a selected project graph in one Bazel action using the MSBuild project-cache plugin (sole compilation backend). MSBuild retains SDK targets, configuration, and scheduling; shared evaluation avoids a process per project.
+MSBuild and its project-cache plugin build each selected graph. MSBuild retains SDK targets, configuration and scheduling within a graph. Shared evaluation avoids a process per project.
+
+A graph builds in one Bazel action by default. With [explicit partitions](api.md#explicit-partitions), each group owns a disjoint set of synchronized projects. The macro derives local entry projects and producer labels from the reference graph and checks that grouping preserves acyclic dependencies. Each group uses the same runner and publishes its own configured products. The original graph target forwards those files to consumers, with a separate on-demand action to compose the complete workspace.
 
 ## Ownership
 

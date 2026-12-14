@@ -113,6 +113,46 @@ msbuild_graph_layout(name = "launch", graph = ":top", project = "Entry/Entry.csp
 
 In the generated workspace use the [batch command](#reproduce-the-large-graph) with `--output_groups=+diagnostics` and separate profiles for `//:whole //:control` and `//:shared //:branches //:top //:launch`. Warm both, then repeat both after each cumulative edit and run `diff -rq bazel-bin/control.layout bazel-bin/launch.layout`. The separate four-project test, `python3 tests/graph_build/external_projects.py`, also verified executable output, public API invalidation, a shared dependency and fallback when reference assemblies are disabled.
 
+### Explicit partitions
+
+On the [73-project graph](#external-project-dependencies), we compared the three manually wired targets with [ten explicit partitions](api.md#explicit-partitions). Both used the same synchronized contract and disabled transitive project references. The ten groups kept the entry and shared leaf separate and gave each middle project and its private leaves their own group.
+
+| Case | Three graphs | Ten partitions | Projects compiled, three / ten |
+| --- | ---: | ---: | ---: |
+| Initial build | 69.116 s | 52.145 s | 73 / 73 |
+| Entry body | 13.055 s | 12.834 s | 1 / 1 |
+| Middle0 body | 61.914 s | 19.203 s | 72 / 9 |
+| Shared Leaf0 body | 5.764 s | 5.915 s | 1 / 1 |
+| **Three edits** | **80.733 s** | **37.952 s** | **74 / 11** |
+
+All 147 layout files matched byte for byte after the initial build and each edit. The middle edit compiled one eight-project branch and the entry project. The shared leaf's reference assembly stayed stable, so only its partition compiled. Repeating the final build ran zero graph actions. The top and leaf differences are small relative to the uncertainty of a single run.
+
+These are single, sequential Bazel elapsed times including layout, using the Mac settings and sandbox accommodations above. We alternated the order of the two builds across edits. Initial builds include tool bootstrap (three runners versus one shared runner), share cached SDK inputs and are excluded from the edit total.
+
+At width 16 we ran 273 projects in 18 partitions (2,169 inputs, 1,638 C# files, 256 MiB of embedded resources). The initial build took 147.267 s. Entry, Middle0 and shared Leaf0 edits took 34.012 s, 46.329 s and 6.737 s, compiling 1, 17 and 1 projects respectively. Each layout's 546 DLLs and PDBs matched their producer files by SHA-256. Only the edited DLL and PDB changed per edit. This was a scale check without a separate baseline.
+
+The entry action still loads the definitions of all 272 dependencies for SDK resolution. On the entry edit its runner reported 12.37 s for Restore and 6.53 s for evaluation, despite invoking the compiler only once.
+
+**Reproduction.** Add the following to the [external dependency fixture](#external-project-dependencies). Build `//:grouped //:result` and `//:shared //:branches //:top //:launch` separately with the same batch settings and diagnostics. Compare `bazel-bin/result.layout` with `bazel-bin/launch.layout` at each step. For the larger case, change the generator width and all three occurrences of `8` below to `16` and build only `//:grouped //:result`.
+
+```starlark
+app_graph(
+    name = "grouped",
+    partitions = {
+        "entry": ["Entry/Entry.csproj"],
+        "shared": ["Leaf0/Leaf0.csproj"],
+    } | {
+        "branch%d" % i: ["Middle%d/Middle%d.csproj" % (i, i)] + [
+            "Leaf%d/Leaf%d.csproj" % (j, j) for j in range(i * 8, (i + 1) * 8) if j != 0
+        ]
+        for i in range(8)
+    },
+)
+msbuild_graph_layout(name = "result", graph = ":grouped", project = "Entry/Entry.csproj")
+```
+
+Run `python3 tests/graph_build/partitions.py` after building ProjectSync to check a four-project diamond against a single graph. This compares executable output, runtime layouts and full workspaces, verifies that reordering is a no-op and tests project moves, body and API changes, invalid ownership and cycles.
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.
