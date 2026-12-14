@@ -977,3 +977,13 @@ and 15–17 ms per metadata action. These are individual action durations,
 excluding symlink creation, runfiles, shared host and filesystem overhead.
 The benchmark builds the reference layout too, so these numbers do not
 measure an end-to-end speedup.
+
+### Source SDK component invalidation
+
+The opt-in .NET 11 component generator is described in
+[the Linux ARM64 guide](../tests/source_sdk/LINUX_ARM64_11.md#experimental-component-producer).
+A macOS Bazel fixture with a deterministic substitute controller ran four
+component actions on a cold build, zero on a no-op and two after a left-branch
+implementation edit. Only the left branch and SDK reran. A fresh output base
+ran all four and reproduced the edited fixture digest. This measures scheduling
+and isolation only. It supplies no Linux VMR timings or SDK equivalence claim.

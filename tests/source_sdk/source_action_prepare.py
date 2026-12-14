@@ -82,7 +82,7 @@ def bootstrap_inventory_digest(path):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=None, *, zstd=False, smoke_runtime="stripped", managed_only=False):
+def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=None, *, zstd=False, smoke_runtime="stripped", managed_only=False, components=None):
     configuration = platform_configuration(architecture)
     sdk_version = pin["releaseManifest"]["sdkVersion"] if pin else "10.0.100"
     runtime_version = pin["releaseManifest"]["runtimeVersion"] if pin else "10.0.0"
@@ -152,11 +152,18 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
         full_layout = ('sdk_layout(name="full_layout",archive=":sdk",split_frameworks=True' + pack_layout + ')\n'
                        'filegroup(name="full_dotnet",srcs=[":full_layout"],output_group="dotnet")\n')
         full_dotnet, full_files = ":full_dotnet", ":full_layout"
+    if components is not None and (not direct_smoke or 'sdk' not in components):
+        raise ValueError("Component graph requires the ARM64 SDK 11 pin and SDK closure")
+    producer = 'source_sdk(name="sdk",'
+    producer_load = 'load(":source_action.bzl","source_sdk","sdk_layout")'
+    if components is not None:
+        producer = 'sdk_components(name="sdk",graph=' + json.dumps(components) + ','
+        producer_load = 'load(":source_action.bzl","sdk_layout")\nload(":component_action.bzl","sdk_components")'
     (w / 'BUILD.bazel').write_text(textwrap.dedent('''\
-    load(":source_action.bzl","source_sdk","sdk_layout")
+    %s
     load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")%s
     load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph", "msbuild_graph_runner", "msbuild_graph_test")
-    source_sdk(name="sdk",%sdriver_sdk="@controller//:sdk_host",driver_project="Driver.csproj",driver_source="Driver.cs",sandbox="bwrap",native_tools="native.tar",sources="sources.tar",bootstrap="bootstrap.tar",exec_compatible_with=["@platforms//os:linux","@platforms//cpu:%s"])
+    %s%sdriver_sdk="@controller//:sdk_host",driver_project="Driver.csproj",driver_source="Driver.cs",sandbox="bwrap",native_tools="native.tar",%sbootstrap="bootstrap.tar",exec_compatible_with=["@platforms//os:linux","@platforms//cpu:%s"])
     filegroup(name="evidence",srcs=[":sdk"],output_group="evidence")
     filegroup(name="driver",srcs=[":sdk"],output_group="driver")
     sdk_layout(name="layout",archive=":sdk"%s%s)%s
@@ -165,7 +172,8 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
     %smsbuild_graph_runner(name="runner")
     msbuild_graph(name="graph",runner=":runner",contract="app-contract.json",srcs=["App.csproj","App.cs"],project_outputs={"App.csproj|%s":["bin/Release/%s","App.dll","Exe"]})
     msbuild_graph_test(name="smoke",graph=":graph",project="App.csproj"%s)
-    ''') % (runtime_load, 'system_bwrap=True,' if system_bwrap else '', configuration['cpu'],
+    ''') % (producer_load, runtime_load, producer, 'system_bwrap=True,' if system_bwrap else '',
+           'sources="sources.tar",' if components is None else '', configuration['cpu'],
            ',split_frameworks=True' if direct_smoke else '', pack_layout + (',managed_only=True' if managed_only else ''),
            core_runtime, full_layout, full_dotnet, full_files, sdk_version, runtime_version,
            configuration['rid'], managed_sdk, framework, framework,

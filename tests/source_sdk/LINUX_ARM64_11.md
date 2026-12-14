@@ -163,3 +163,34 @@ bash "$rules/scripts/bazel-launcher.sh" build //:sdk_zstd //:sdk_zstd_provenance
 ```
 
 Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` records SHA-256 for the original gzip archive, the tar stream, and the zstd archive. Configure `dotnet.sdk_archive` with `type = "tar.zst"` and the zstd digest in Bazel SRI form. `//:layout_zstd` extracts the archive as a Bazel output. [SDK archive configuration](../../docs/api.md)
+
+## Experimental component producer
+
+Keep the prepared workspace above. With the same bootstrap checkout, generate
+an alternative workspace and select any `//:component_<repository>` from
+`evaluated-graph.json` or build the complete SDK and its consumer.
+
+```bash
+python3 "$rules/tests/source_sdk/component_sdk11.py" "$work/workspace" "$PWD/vmr" "$work/components"
+(
+  cd "$work/components"
+  bash "$rules/scripts/bazel-launcher.sh" --batch --output_base="$work/component-base" \
+    --ignore_all_rc_files test //:smoke --jobs=1 --test_output=all \
+    --execution_log_json_file="$work/components.execution.json"
+)
+python3 "$rules/tests/source_sdk/compare_payloads.py" \
+  "$work/workspace/bazel-bin/sdk.generated/sdk.tar.gz" \
+  "$work/components/bazel-bin/sdk.generated/sdk.tar.gz" "$work/payloads.json"
+```
+
+Build `//:sdk` explicitly in both workspaces if only the execution configuration
+was built. Inspect the payload report for added, changed and removed files.
+Run the SDK benchmark with `--source-workspace "$work/components"` and
+`--compare` pointing to the coarse producer benchmark. Edit one repository
+body inside its disposable component tar and repeat with the same Bazel
+output base. Check executed actions against the evaluated reverse dependencies.
+Shared definitions and bootstrap edits can invalidate multiple branches.
+
+Only the generated action graph has been exercised with a fixture controller.
+Real SDK payload equivalence, upstream component handoffs and Linux consumer
+execution still require qualification. The coarse producer remains the default.

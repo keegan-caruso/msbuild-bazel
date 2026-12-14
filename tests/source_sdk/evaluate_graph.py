@@ -22,16 +22,22 @@ def main():
     args = parser.parse_args()
     source = args.source.resolve()
     pin = json.loads(Path(__file__).with_name('pin.json').read_text())
+    report = evaluate(source, pin, args.shared_components, args.build_pass)
+    args.output.write_text(json.dumps(report, indent=2) + '\n')
+    print('SDK component order:', ', '.join(report['sdkDependencyOrder']))
+
+
+def evaluate(source, pin, shared_components='true', build_pass=None):
     definitions = inventory(source, pin)
     properties = {
         'DotNetBuildSourceOnly': 'true',
-        'DotNetBuildSharedComponents': args.shared_components,
+        'DotNetBuildSharedComponents': shared_components,
         'TargetArchitecture': pin['configuration']['architecture'],
         'Configuration': pin['configuration']['configuration'],
         'OfficialBuildId': pin['releaseManifest']['officialBuildId'],
     }
-    if args.build_pass:
-        properties['DotNetBuildPass'] = args.build_pass
+    if build_pass:
+        properties['DotNetBuildPass'] = build_pass
     environment = dict(os.environ, DOTNET_PROCESSOR_COUNT='2',
                        DOTNET_CLI_TELEMETRY_OPTOUT='1', NUGET_PACKAGES=str(source / '.packages'))
     nodes = {}
@@ -66,8 +72,7 @@ def main():
     report = {'schemaVersion': 1, 'sourceRevision': pin['sourceRevision'],
               'globalProperties': properties, 'sdkDependencyOrder': order, 'nodes': nodes,
               'status': 'evaluated repository references; target-time outputs and hermetic closure not qualified'}
-    args.output.write_text(json.dumps(report, indent=2) + '\n')
-    print('SDK component order:', ', '.join(order))
+    return report
 
 
 if __name__ == '__main__':

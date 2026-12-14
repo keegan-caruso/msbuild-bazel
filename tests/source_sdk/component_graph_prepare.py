@@ -69,9 +69,15 @@ def expanded_sdk_graph(previous, current):
     return previous == stripped
 
 
-def script(component, dependencies, built_sdks):
+def script(component, dependencies, built_sdks, *, sdk11=False):
     projects = ';'.join('/source/repo-projects/' + name + '.proj' for name in dependencies)
     common = '--configuration Release --arch arm64 --official-build-id 20251023.11 --branding rtm /p:Publish=false --source-repository https://github.com/dotnet/dotnet --source-version b0f34d51fccc69fd334253924abd8d6853fad7aa'
+    if sdk11:
+        pin = json.loads(Path(__file__).with_name('pin-linux-arm64-11.json').read_text())
+        common = ('--configuration Release --arch arm64 --official-build-id ' +
+                  pin['releaseManifest']['officialBuildId'] +
+                  ' /p:Publish=false --source-repository ' + pin['sourceRepository'] +
+                  ' --source-version ' + pin['sourceRevision'])
     extraction = ''
     if dependencies:
         extraction = f'''cat > extract-dependency-tools.proj <<'XML'
@@ -84,6 +90,9 @@ XML
 '''
     patch = 'patch -p1 < identitymodel.patch' if component == 'source-build-reference-packages' else ''
     sdk_patch = 'patch -p1 < .qualification/sdk-redist-razor-reference.patch\n' if component == 'sdk' else ''
+    if sdk11:
+        patch = 'export TAR_OPTIONS=--no-same-owner'
+        sdk_patch = ''
     if any(not re.fullmatch(r'[A-Za-z0-9_.-]+', sdk) for sdk in built_sdks):
         raise ValueError('Invalid built SDK package identity: ' + component)
     extra_trees = ['artifacts/source-built-sdks/' + sdk for sdk in built_sdks]
@@ -94,6 +103,14 @@ XML
     # netstandard2.1 build where the target is absent. Its upstream --ci mode
     # disables only that local translation-file update for this release build.
     component_mode = '--ci ' if component == 'fsharp' else ''
+    product = f"python3 .qualification/component_outputs.py /source {component} result/component.tar {extra}"
+    evidence = f"result/component.json artifacts/log artifacts/obj/manifests/Release/{component}"
+    if sdk11 and component == 'sdk':
+        evidence = "result/sdk.sha256 artifacts/log"
+        product = """mapfile -t archives < <(find artifacts/assets/Release/Sdk -name 'dotnet-sdk-*.tar.gz')
+test "${#archives[@]}" = 1
+mv "${archives[0]}" result/sdk.tar.gz
+sha256sum result/sdk.tar.gz > result/sdk.sha256"""
     return f'''set -euo pipefail
 export DOTNET_PROCESSOR_COUNT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false NuGetAudit=false
 {patch}
@@ -103,8 +120,8 @@ if [ -d /tmp/component-inputs ]; then cp -a /tmp/component-inputs/. /source/; fi
 {extraction}
 /usr/bin/time -v -o build.time ./build.sh -sb {component_mode}--projects /source/repo-projects/{component}.proj {common} /p:BuildProjectReferences=false /p:BuildInParallel=false > build.log 2>&1 || {{ tail -120 build.log; exit 1; }}
 mkdir result
-python3 .qualification/component_outputs.py /source {component} result/component.tar {extra}
-tar -cf result.tar *.log build.time result/component.json artifacts/log artifacts/obj/manifests/Release/{component}
+{product}
+tar -cf result.tar *.log build.time {evidence}
 '''
 
 

@@ -81,7 +81,14 @@ def source_sdk(root, seed):
     module = (seed / 'MODULE.bazel').read_text()
     if 'path=' + json.dumps(str(ROOT)) + ')' not in module:
         raise ValueError('Prepare the producer from the same rules checkout')
-    for name in ['native.tar', 'sources.tar', 'bootstrap.tar', 'bwrap', 'Driver.csproj', 'Driver.cs',
+    sources = ['sources.tar']
+    if 'components' in acquisition:
+        sources = ['component_action.bzl']
+        for repo in acquisition['components']:
+            if not repo or Path(repo).name != repo or '\\' in repo:
+                raise ValueError('Unsafe SDK component name')
+            sources.extend(['component_' + repo + suffix for suffix in ('.sh', '.tar')])
+    for name in [*sources, 'native.tar', 'bootstrap.tar', 'bwrap', 'Driver.csproj', 'Driver.cs',
                  'source_action.bzl', 'runtime_strip.bzl', 'runtime_pack.bzl', 'App.csproj', 'App.cs',
                  'app-contract.json', 'sdk_zstd.py', 'MODULE.bazel.lock']:
         if name in ('MODULE.bazel.lock', 'sdk_zstd.py'):
@@ -216,7 +223,8 @@ def main():
             assert tasks == len(graph['projects']), records
             assert any(name.startswith('SourceSdkLayout ') for name in sdk_actions), sdk_actions
             if args.source_workspace:
-                assert any(name.startswith('SourceSdkBuild ') for name in sdk_actions), sdk_actions
+                producer = 'SourceComponentBuild ' if 'components' in graph['sdk'] else 'SourceSdkBuild '
+                assert any(name.startswith(producer) for name in sdk_actions), sdk_actions
         elif case == 'noop':
             assert not records, records
         else:
