@@ -170,6 +170,8 @@ def _graph_action(ctx, prepare = False):
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
+    use_restore_inputs = ctx.attr.sandbox_inputs and shared and not prepare
+
     action_env = {}
     if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild":
         action_env["RULES_MSBUILD_GRAPH_BINLOG"] = "1"
