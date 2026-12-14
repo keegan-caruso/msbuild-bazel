@@ -8,7 +8,7 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class GraphRunner
 {
-    internal static async Task<int> Run(string[] args, GraphRunOptions options, EvaluationSession? evaluation = null)
+    internal static async Task<int> Run(string[] args, GraphRunOptions options, EvaluationSession? evaluation = null, string? sdkDigest = null)
     {
         if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare"))
         {
@@ -106,7 +106,7 @@ internal static class GraphRunner
             }
             contract = DesignTimeBuild.Configure(contract);
         }
-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, debugSourceRoot: options.DebugSourceRoot);
+        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot);
         var inputs = initialInputs;
         if (designTime)
         {

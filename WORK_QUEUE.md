@@ -7,6 +7,7 @@ Authoritative work queue: update when assigning work, changing scope, finding bl
 All initial release qualification gates passed (latest `main` at `9377a27`; evidence in `docs/support.md`, `docs/performance.md`, and `.cache/qualified-artifacts/`). Each host retains only its primary checkout (Azure VM deallocated).
 
 **Open / deferred:**
+- Blocked on the deallocated Ubuntu ARM64 VM. Run the [73-project SDK benchmark](tests/source_sdk/LINUX_ARM64_11.md#larger-end-to-end-test) and identify the largest concurrent RSS contributors. [Mac results and Linux sampling method](docs/performance.md#partition-costs-with-a-produced-sdk) are recorded.
 - Full Linux cross-host graph and source-runtime recovery remain open (native cross-host tiny-action reuse and same-host Linux whole-action recovery pass).
 - Historical SDK 10.0.100 archive metadata in `tests/source_sdk/pin.json` (`qualifiedSdkBundle`) remains read-only historical context; the Ubuntu 22.04 manual CI workflow and LLVM 14 NativeAOT catalog were removed.
 

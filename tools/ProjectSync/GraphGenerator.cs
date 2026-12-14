@@ -110,7 +110,9 @@ internal static class GraphGenerator
                 });
                 // ProjectGraph may load several definitions concurrently. An authored
                 // Restore choice or a different SDK disables inference for the graph.
-                if (project.Xml.Sdk != "Microsoft.NET.Sdk" || project.GetProperty("RestoreUseStaticGraphEvaluation") is not null ||
+                if (project.Xml.Sdk != "Microsoft.NET.Sdk" ||
+                    project.GetProperty("RestoreUseStaticGraphEvaluation") is { } setting &&
+                        !(setting.IsGlobalProperty && setting.EvaluatedValue.Equals("false", StringComparison.OrdinalIgnoreCase)) ||
                     project.Xml.Properties.Any(property => property.Name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)) ||
                     project.GetItems("PackageReference").Count != 0)
                 {
@@ -704,10 +706,21 @@ internal static class GraphGenerator
         {
             // The runner decides whether the selected closure is large enough.
             // Extra definitions include imported props/targets and NuGet locks.
-            if (standardSdkRestore && customRestoreDocuments.IsEmpty && definitions.Count == declarations.Count &&
-                !properties.Keys.Any(key => key.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)))
+            if (standardSdkRestore && customRestoreDocuments.IsEmpty && definitions.Count == declarations.Count)
             {
-                contractData["StaticGraphRestoreEligible"] = true;
+                // Explicitly disabling static Restore still permits one ordinary
+                // NuGet walk over sibling roots with identical global properties.
+                var restoreSettings = properties.Where(pair => pair.Key.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (restoreSettings.Length == 0)
+                {
+                    contractData["StaticGraphRestoreEligible"] = true;
+                }
+                if (restoreSettings.Length == 0 || restoreSettings is [var setting] &&
+                    setting.Key.Equals("RestoreUseStaticGraphEvaluation", StringComparison.OrdinalIgnoreCase) &&
+                    setting.Value.Equals("false", StringComparison.OrdinalIgnoreCase))
+                {
+                    contractData["BatchRestoreEligible"] = true;
+                }
             }
             var projectInputs = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
             var projectReferences = new SortedDictionary<string, string[]>(StringComparer.Ordinal);

@@ -491,10 +491,10 @@ bash scripts/dotnet.sh build tools/ProjectSync -c Release
 work=$(mktemp -d)
 python3 tests/graph_build/sdk_benchmark.py "$work/plain" --archive "$archive" --plan plain
 python3 tests/graph_build/sdk_benchmark.py "$work/tuned" --archive "$archive" --plan auto \
-  --managed-only --compact-jvm --compare "$work/plain"
+  --managed-only --compare "$work/plain"
 ```
 
-Each invocation starts with a fresh Bazel output base. JSON results include wall time for the batch build, the maximum resident set from `wait4` (largest individual process, excluding concurrent totals), SDK actions, per-partition timings, compiler counts, graph product bytes excluding diagnostics, and runnable layout bytes. Sizes count each file path once and symlinks by link length. Sync, input acquisition, hashing and app execution fall outside the build timer. The optional batch JVM uses tier 1 compilation, serial GC and a 384 MiB heap limit. Production defaults are unchanged.
+Each invocation starts with a fresh Bazel output base. JSON results include wall time for the batch build, the maximum resident set from `wait4` (largest individual process, excluding concurrent totals), SDK actions, per-partition timings, compiler counts, graph product bytes excluding diagnostics, and runnable layout bytes. Sizes count each file path once and symlinks by link length. Sync, input acquisition, hashing and app execution fall outside the build timer. Add `--compact-jvm` to reproduce the historical tuned column below. The optional batch JVM uses tier 1 compilation, serial GC and a 384 MiB heap limit. Production defaults are unchanged.
 
 ### SDK consumer measurements
 
@@ -515,6 +515,50 @@ The clean graph products fell from 204.22 to 66.17 MiB. The 65.59 MiB clean runn
 On the same warmed partitioned workspace, a no-op took 5.92 s with default JVM settings and 7.45 s with the compact JVM. Reducing the maximum heap to 192 MiB with a 32 MiB initial heap took 7.61 s. Each peaked at approximately 427 MiB RSS. Keep default JVM settings for this workload.
 
 Static graph Restore failed with `CSSM_ModuleLoad` in the macOS sandbox. The successful pair used ordinary Restore. Bazel reported success before JVM shutdown failed on a denied `sysctl` (exit 37). These measurements used a local observer to inspect successful build reports, profiles and executable outputs despite that shutdown failure. The benchmark propagates nonzero exits.
+
+### Partition costs with a produced SDK
+
+Keep automatic partitioning for mixed edits. The paired plan groups two adjacent branches per action. It wins on a clean build and reduces allocation volume, but a private body edit recompiles 17 projects instead of eight. Pairing is an explicit benchmark option.
+
+The control is local revision `9e11e72` (rules from `30734d1` with the benchmark and counters) with automatic partitioning. All three runs used the same pinned macOS ARM64 release archive, managed SDK layout, default JVM settings, Bazel 9.3.3, two jobs and restricted single-node actions. These measure archive extraction and consumption. Linux VMR compilation is outside this comparison.
+
+| Build | Control (s) | Automatic (s) | Paired (s) |
+| --- | ---: | ---: | ---: |
+| Clean | 55.14 | 48.16 | 45.70 |
+| No-op | 5.62 | 5.59 | 5.78 |
+| Private body | 12.93 | 11.86 | 16.39 |
+| Shared body | 9.68 | 7.75 | 7.60 |
+| Private API | 22.91 | 18.65 | 24.00 |
+| **Total** | **106.28** | **92.01** | **99.46** |
+
+The automatic sequence took 13.4% less time. Each column is one sequence with a fresh output base, so small differences need more samples. All 148 files matched the fresh control by SHA-256 after every step. Clean graph products stayed at 66.11 MiB and the executable layout at 65.52 MiB. The same macOS shutdown restriction and local observer applied here.
+
+The fixture disables `EnableSourceControlManagerQueries` because the SDK otherwise embeds the enclosing checkout's revision when the output base is inside a Git worktree. The control uses the same updated fixture and allocation counter on the original rules. Generate a fresh control when comparing with older results.
+
+| Clean build measurement | Control | Automatic | Paired |
+| --- | ---: | ---: | ---: |
+| SDK tree hashes | 10 | 1 | 1 |
+| Restore invocations | 10 | 10 | 6 |
+| Summed Restore time (s) | 11.73 | 12.28 | 9.30 |
+| Owned / external project loads | 73 / 80 | 73 / 80 | 73 / 76 |
+| Summed evaluation time (s) | 3.55 | 3.62 | 2.77 |
+| Managed allocations during graph construction (MiB) | 745.39 | 713.11 | 639.32 |
+| Largest process RSS (MiB) | 427.2 | 427.5 | 427.1 |
+
+Action times overlap. SDK hashing took 9.92 s summed over the control partitions. The automatic plan shared one 0.97 s digest action and reused its result on all edits. This requires the same declared runner and SDK for ordinary, non-isolated selected actions. Other paths still compute or verify their own SDK identity. Direct evaluation avoids creating a mutable project for every owned node. Four paired groups each used one NuGet walk for both roots. Lower allocation volume did not translate into a measurable peak RSS reduction.
+
+To repeat, run the first command in the control checkout and the others with the updated rules. Build ProjectSync in each checkout and keep the same absolute archive and results paths.
+
+```sh
+python3 tests/graph_build/sdk_benchmark.py "$work/control" --archive "$archive" \
+  --managed-only --restricted --ordinary-restore --plan auto
+for plan in auto paired; do
+  python3 tests/graph_build/sdk_benchmark.py "$work/$plan" --archive "$archive" \
+    --managed-only --restricted --ordinary-restore --plan "$plan" --compare "$work/control"
+done
+```
+
+On Linux the benchmark also samples the batch process and visible descendants from `/proc` at roughly 100 ms intervals. `processTree.bytesByRoleAtPeak` breaks down the highest concurrent RSS sample. Independent per-role maxima can occur at different times. Shared mappings can be counted repeatedly and brief processes can escape sampling. The [Linux producer recipe](../tests/source_sdk/LINUX_ARM64_11.md#larger-end-to-end-test) covers the full graph. No live Linux measurement was available for this change. In the older [Ubuntu SDK 10 trial](#source-sdk-production-and-recovery), archived guest samples peaked at 6,074 MiB across 25 processes during production and 740 MiB across 13 processes in the consumer guest. Those samples lack per-role attribution and cover a different workload.
 
 ### Retained VMR archive extraction
 

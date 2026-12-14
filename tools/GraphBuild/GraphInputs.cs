@@ -137,11 +137,11 @@ internal sealed class GraphInputs : IDisposable
                     };
                     ProjectInstance instance;
                     IEnumerable<string> imported;
-                    if (external && evaluation is null && evaluationProfile is null)
+                    if (contract.ExternalProjects is not null && evaluation is null && evaluationProfile is null)
                     {
-                        // External projects only supply SDK reference metadata. Evaluate
-                        // directly into the build instance without a second mutable model.
-                        using var load = GraphProfile.Measure("externalProjectLoad");
+                        // Fresh C# selections need only the build instance. Retained
+                        // evaluations and detailed profiling still use the mutable model.
+                        using var load = GraphProfile.Measure(external ? "externalProjectLoad" : "partitionProjectLoad");
                         instance = ProjectInstance.FromFile(path, options);
                         AnalyzerConfigs.Bound(instance, Files.Root, Files.Sdk);
                         imported = instance.ImportPaths;

@@ -27,7 +27,21 @@ internal static class Restore
         var staticGraph = contract.StaticGraphRestoreEligible && contract.ExternalProjects is { Count: > 0 } &&
             contract.Projects.Count >= 32 && contract.Entries is { Length: 1 } &&
             !contract.Properties.Keys.Contains("RestoreUseStaticGraphEvaluation", StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in contract.Entries ?? [contract.Entry])
+        var entries = contract.Entries ?? [contract.Entry];
+        // NuGet accepts a list of entry projects. Only combine plain selected
+        // roots with identical globals and no custom Restore or lock files.
+        string? batch = null;
+        if (contract.BatchRestoreEligible && contract.ExternalProjects is not null && entries.Length > 1 &&
+            contract.EntryProperties is not { Count: > 0 } && !OperatingSystem.IsWindows())
+        {
+            var paths = entries.Select(entry => Path.Combine(root, entry)).ToArray();
+            if (paths.All(path => path.IndexOfAny([';', '"', '%', '$', '@', '*', '?', '\r', '\n']) < 0) &&
+                paths.Sum(path => path.Length + 1) < 16000 && !paths.Any(path => File.Exists(NuGetLocks.ForProject(path))))
+            {
+                batch = string.Join(';', paths);
+            }
+        }
+        foreach (var entry in batch is null ? entries : [entries[0]])
         {
             var process = new ProcessStartInfo(Path.Combine(sdkRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
             {
@@ -58,7 +72,11 @@ internal static class Restore
             {
                 process.ArgumentList.Add("-p:RestoreUseStaticGraphEvaluation=true");
             }
-            using var timing = GraphProfile.Measure(staticGraph ? "staticGraphRestore" : "restoreEntry");
+            if (batch is not null)
+            {
+                process.ArgumentList.Add($"-p:RestoreGraphProjectInput=\"{batch}\"");
+            }
+            using var timing = GraphProfile.Measure(batch is not null ? "batchRestore" : staticGraph ? "staticGraphRestore" : "restoreEntry");
             using var child = Process.Start(process) ?? throw new InvalidOperationException("Could not start Restore");
             child.WaitForExit();
             if (child.ExitCode != 0)

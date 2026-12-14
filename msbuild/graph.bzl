@@ -25,6 +25,8 @@ def _project_key(graph, project, framework):
 def _project_output(graph, project, framework):
     return graph.projects[_project_key(graph, project, framework)]
 
+_RunnerSdkInfo = provider("The runner toolchain and its optional shared SDK fingerprint.", fields = ["dotnet", "files", "digest"])
+
 def _runner(ctx):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
     output = ctx.actions.declare_directory(ctx.label.name + ".runner")
@@ -37,7 +39,18 @@ def _runner(ctx):
         "MSBuildGraphBootstrap",
         path_map = True,
     )
-    return [DefaultInfo(files = depset([output]))]
+
+    # Only selected ordinary actions request this output. Hash the immutable
+    # toolchain once across sibling partitions and cache it with Bazel.
+    digest = ctx.actions.declare_file(ctx.label.name + ".sdk.sha256")
+    ctx.actions.run(
+        executable = tc.dotnet,
+        arguments = ["exec", output.path + "/GraphBuild.dll", "sdk-digest", tc.dotnet.dirname, digest.path],
+        inputs = depset([output], transitive = [tc.sdk]),
+        outputs = [digest],
+        mnemonic = "MSBuildSdkDigest",
+    )
+    return [DefaultInfo(files = depset([output])), _RunnerSdkInfo(dotnet = tc.dotnet, files = tc.sdk, digest = digest)]
 
 msbuild_graph_runner = rule(
     implementation = _runner,
@@ -111,11 +124,16 @@ def _graph_action(ctx, prepare = False):
     if ctx.attr.reuse_build_cache and (prepare or ctx.attr.target not in ["Pack", "Publish"] or ctx.attr.linux_worker):
         fail("reuse_build_cache requires a fresh Pack or Publish action")
     linux_worker = ctx.attr.linux_worker or (ctx.attr.automatic_worker and not prepare and ctx.attr.target == "Build" and linux_stable_paths and stable_paths(ctx))
+    sdk_digest = None
+    if selection and not (linux_worker or ctx.attr.macos_worker or linux_stable_paths or ctx.attr.windows_isolation) and _RunnerSdkInfo in ctx.attr.runner:
+        sdk = ctx.attr.runner[_RunnerSdkInfo]
+        if sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list()):
+            sdk_digest = sdk.digest
     worker_sources = []
     coverage_sources = {}
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
     args = ctx.actions.args()
-    args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path, "prepare" if prepare else "action", prepared.directory.path if prepared else "-", "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
+    args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path, "prepare" if prepare else "action", prepared.directory.path if prepared else "-", "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-", sdk_digest.path if sdk_digest else "-"])
     sources = []
     if selection:
         for destination, artifact in selection.compiler_inputs.items():
@@ -173,6 +191,9 @@ def _graph_action(ctx, prepare = False):
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
+    if sdk_digest:
+        action_inputs = depset([sdk_digest], transitive = [action_inputs])
+
     # Offline preparation never reads or publishes project snapshots.
     action_env = {} if prepare else {key: value for key, value in ctx.configuration.default_shell_env.items() if key.startswith("RULES_MSBUILD_PROJECT_CACHE_")}
     restricted = single_node(ctx)
@@ -229,7 +250,8 @@ def _graph_action(ctx, prepare = False):
     if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
     plan="${13}"
     if test "$plan" != -; then plan="$PWD/$plan"; fi
-    shift 13
+    sdk_digest="${14}"
+    shift 14
     scratch=$(mktemp -d)
     staging=""
     trap 'rm -rf "$scratch"; if test -n "$staging"; then rm -rf "$staging"; fi' EXIT
@@ -244,7 +266,11 @@ def _graph_action(ctx, prepare = False):
     while test "$#" -gt 0; do
         source="$PWD/$1"; relative="$2"; shift 2
         test ! -e "$workspace/$relative"
-        mkdir -p "$workspace/$(dirname "$relative")"
+        # Most adjacent sources share a parent. Avoid forking dirname and
+        # mkdir for each individual file.
+        case "$relative" in
+            */*) parent="$workspace/${relative%/*}"; test -d "$parent" || mkdir -p "$parent" ;;
+        esac
         if test -d "$source"; then
             mkdir -p "$workspace/$relative"
             cp -pRL "$source/." "$workspace/$relative/"
@@ -291,6 +317,9 @@ def _graph_action(ctx, prepare = False):
         # Ordinary builds publish in-process after MSBuild releases the workspace.
         set --
         if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
+        if test "$sdk_digest" != -; then
+            set -- "$@" --sdk-digest "$(native_path "$PWD/$sdk_digest")"
+        fi
         "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$(native_path "$scratch/cache")" "$target" "$@"
         exit 0
     fi

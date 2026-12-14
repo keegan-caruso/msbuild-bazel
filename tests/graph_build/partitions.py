@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from external_projects import SYNC, execution_records, fixture, hashes
@@ -24,7 +25,7 @@ def check(base):
             'load(":graph.generated.bzl", "app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout", "msbuild_graph_output")\n'
             'app_graph(name="whole", split_outputs=True)\n'
-            f'app_graph(name="grouped", partitions={json.dumps(parts)}, {options})\n'
+            f'app_graph(name="grouped", partitions={json.dumps(parts)}, profile_build=True, {options})\n'
             'msbuild_graph_layout(name="control", graph=":whole", project="App/App.csproj")\n'
             'msbuild_graph_layout(name="delivery", graph=":grouped", project="App/App.csproj")\n'
             'msbuild_graph_output(name="api", graph=":grouped", project="Leaf/Leaf.csproj", artifact="reference")\n')
@@ -39,7 +40,10 @@ def check(base):
             assert files and files == hashes(output / control), (name, actual)
         assert run(DOTNET, output / 'delivery.layout/App.dll').stdout.strip() == str(expected)
         actual = {}
+        digest_actions = 0
         for record in execution_records(trace):
+            if record['mnemonic'] == 'MSBuildSdkDigest' and not record.get('cacheHit'):
+                digest_actions += 1
             if record['mnemonic'] != 'MSBuildGraph' or record.get('cacheHit'):
                 continue
             target = record['listedOutputs'][0].split('.graph/')[0].rsplit('/', 1)[-1]
@@ -47,7 +51,14 @@ def check(base):
                 continue
             assert target.startswith('grouped__'), target
             report = json.loads((output / (target + '.graph/report.json')).read_text())
+            if name == 'seed' and target == 'grouped__middle' and sys.platform != 'win32':
+                operations = report['operations']
+                assert operations['batchRestore']['calls'] == 1 and 'restoreEntry' not in operations
+                assert operations['partitionProjectLoad']['calls'] == 2
+                assert operations['externalProjectLoad']['calls'] == 1
             actual[target.removeprefix('grouped__')] = report['compilerTasks']
+        if sys.platform == 'darwin':
+            assert digest_actions == int(name == 'seed'), (name, digest_actions)
         assert actual == counts, (name, actual, counts)
         print('PASS', name, actual, flush=True)
 

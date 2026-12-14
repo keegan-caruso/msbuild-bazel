@@ -46,7 +46,22 @@ if (args.Length > 0 && args[0] == "engine")
 {
     return await GraphEngine.Run(args[1..], GraphRunOptions.Read());
 }
-var result = await GraphRunner.Run(args, GraphRunOptions.Read());
+if (args is ["sdk-digest", var sdkRoot, var digestOutput])
+{
+    File.WriteAllText(digestOutput, ContractFiles.TreeDigest(Path.GetFullPath(sdkRoot), 2));
+    return 0;
+}
+string? sdkDigest = null;
+if (args is ["action", _, _, _, _, "Build", "--publish", _, _, _, "--sdk-digest", var digestFile])
+{
+    sdkDigest = File.ReadAllText(digestFile);
+    if (sdkDigest.Length != 64 || !sdkDigest.All(char.IsAsciiHexDigitLower))
+    {
+        throw new InvalidDataException("Expected a SHA-256 SDK digest");
+    }
+    args = args[..^2];
+}
+var result = await GraphRunner.Run(args, GraphRunOptions.Read(), sdkDigest: sdkDigest);
 if (result == 0 && args is ["action", _, var manifest, var report, _, var requested, "--publish", var destination, var keep, ..] && args.Length <= 10)
 {
     GraphPublication.Publish(manifest, Path.GetDirectoryName(report)!, destination, requested, keep == "1", args.ElementAtOrDefault(9));
