@@ -43,7 +43,7 @@ def prepare(root, shape, kib, plan, restricted):
     (root / 'BUILD.bazel').write_text(
         'load(":graph.generated.bzl", "app_graph")\n'
         'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")\n'
-        f'app_graph(name="grouped", {options})\n'
+        f'app_graph(name="grouped", profile_build=True, {options})\n'
         'msbuild_graph_layout(name="result",graph=":grouped",project="Entry/Entry.csproj")\n' + platform)
     return json.loads(report)
 
