@@ -1237,6 +1237,8 @@ class GraphSyncTests(unittest.TestCase):
         def field(name):
             return json.loads(declaration.split('        ' + name + ' = ')[1].split(' if entry_projects')[0])
 
+        self.assertIn('partitions = None', declaration)
+        self.assertIn('partitions = partitions,', declaration)
         self.assertEqual(field('project_definitions'), ['App.csproj', 'Library/Library.csproj'])
         self.assertEqual(field('project_references'), {'App.csproj': ['Library/Library.csproj'], 'Library/Library.csproj': []})
         self.assertIn('Library/Code.cs', field('project_inputs')['Library/Library.csproj'])
@@ -1245,6 +1247,7 @@ class GraphSyncTests(unittest.TestCase):
         self.sync(flags=['--check'])
         self.sync({'projects': {'App.csproj': {'referenceBoundary': False}}})
         self.assertNotIn('external_projects = ', (self.root / 'graph.generated.bzl').read_text())
+        self.assertNotIn('partitions = ', (self.root / 'graph.generated.bzl').read_text())
 
     def test_runtime_copies_require_a_declared_product(self):
         library = self.root / 'Library'

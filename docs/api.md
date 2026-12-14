@@ -255,6 +255,26 @@ All targets must share the synchronized contract and SDK. Two paths through a di
 
 This option covers plain SDK C# Build graphs with explicit source files, a single configuration per project path, fresh Restore and standard library references. Use the whole graph for solutions, multi-targeting, packages, analyzer project references, custom reference metadata or outputs, prepared Restore, retained intermediates and build-cache reuse. ProjectSync omits the selection parameters for ineligible graph shapes. Unsupported bindings detected during analysis or execution fail the build.
 
+### Explicit partitions
+
+To keep one graph label while splitting compilation across Bazel actions, regenerate with `bazel run //:sync` and assign every synchronized project to one named group. In the quickstart, replace `app_graph(name = "graph")` with this call.
+
+```starlark
+app_graph(
+    name = "graph",
+    partitions = {
+        "library": ["Library/Library.csproj"],
+        "apps": ["App/App.csproj", "Tests/Tests.csproj"],
+    },
+)
+```
+
+Existing binaries, tests, layouts and assembly exports keep using `:graph`. To build a single group, use `bazel build //:graph__library`. The target name is the graph name, two underscores and the group name. Each group publishes split outputs and writes its own report under `NAME__GROUP.graph/` with `--output_groups=+diagnostics`. Request `--output_groups=+workspace` on `:graph` to reconstruct the full product tree. The default graph outputs point directly to each group's files.
+
+Choose names using letters, digits, underscores and hyphens. Assign each project path exactly once, including shared libraries. The rules derive entries and cross-group edges from synchronized project references. An empty group, unknown project, missing or duplicate owner, or cycle between groups fails during loading. For example, if A references B and B references C, grouping A and C together while leaving B separate would produce a cycle.
+
+Partitions use the [external project dependency](#external-project-dependencies) requirements and enable split outputs automatically. Omit `entry_projects` and `external_projects`. A grouping change alone needs no sync. Keeping a frequently edited branch separate can reduce its rebuild cost, while each extra group adds Restore and evaluation work. See [measured results](performance.md#explicit-partitions).
+
 ### NuGet updates
 
 ```starlark

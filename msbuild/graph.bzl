@@ -2,7 +2,8 @@
 
 load("//msbuild/private:defaults.bzl", "STABLE_PATHS_TOOLCHAIN", "stable_paths")
 load("//msbuild/private:external_projects.bzl", "project_boundary", "select_projects")
-load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "runtime_inputs")
+load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
+load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load("//msbuild/private:project_launch.bzl", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "MSBuildPackageLockInfo", "MSBuildRuntimeInfo")
@@ -360,11 +361,89 @@ _msbuild_graph_restore = rule(
     toolchains = ["//msbuild:toolchain_type", config_common.toolchain_type(STABLE_PATHS_TOOLCHAIN, mandatory = False)],
 )
 
-def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, **kwargs):
-    """Build with stable paths and workers on a declared qualified execution platform."""
+def _partitioned_graph_impl(ctx):
+    parts = ctx.attr.parts
+    graphs = [part[MSBuildGraphInfo] for part in parts]
+    projects = {}
+    coverage_sources = {}
+    for graph in graphs:
+        if graph.boundary.contract != ctx.file.contract or graph.dotnet != graphs[0].dotnet:
+            fail("Partitions must share a synchronized contract and SDK")
+        projects.update(graph.projects)
+        coverage_sources.update(graph.coverage_sources)
+    if projects != ctx.attr.project_outputs:
+        fail("Partition outputs do not cover the synchronized graph")
+
+    # Forward the original files. Only an explicit request for the workspace
+    # should depend on every project through a composition action.
+    artifacts = merge_artifacts([graph.artifacts for graph in graphs])
+    workspace = ctx.actions.declare_directory(ctx.label.name + ".graph/workspace")
+    compose_workspace(ctx, workspace, artifacts)
+    return [
+        DefaultInfo(files = depset(transitive = [part[DefaultInfo].files for part in parts])),
+        OutputGroupInfo(
+            runner = parts[0][OutputGroupInfo].runner,
+            workspace = depset([workspace]),
+            diagnostics = depset(transitive = [part[OutputGroupInfo].diagnostics for part in parts]),
+            intermediates = depset(),
+        ),
+        MSBuildGraphInfo(
+            target = "Build",
+            directory = workspace,
+            boundary = None,
+            artifacts = artifacts,
+            intermediates = None,
+            contract = ctx.file.contract,
+            dotnet = graphs[0].dotnet,
+            sdk = graphs[0].sdk,
+            projects = projects,
+            coverage_sources = coverage_sources,
+        ),
+        coverage_common.instrumented_files_info(ctx, dependency_attributes = ["parts"]),
+    ]
+
+_partitioned_graph = rule(
+    implementation = _partitioned_graph_impl,
+    attrs = {
+        "parts": attr.label_list(providers = [MSBuildGraphInfo], allow_empty = False),
+        "contract": attr.label(allow_single_file = True, mandatory = True),
+        "project_outputs": attr.string_list_dict(mandatory = True),
+    },
+    toolchains = [_TOOLCHAIN],
+)
+
+def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, partitions = None, **kwargs):
+    """Build one graph or a set of named partitions sharing one runner.
+
+    Args:
+      name: Graph target exposed to consumers.
+      linux_stable_paths: Override the toolchain's stable path selection.
+      linux_worker: Override automatic Linux worker selection.
+      partitions: Optional mapping of names to synchronized project paths.
+      **kwargs: Graph configuration and inputs supplied by ProjectSync.
+    """
     if kwargs.get("macos_worker", False):
         kwargs["exec_compatible_with"] = kwargs.get("exec_compatible_with", []) + [Label("@platforms//os:macos"), Label("@platforms//cpu:aarch64")]
-    _msbuild_graph(name = name, linux_worker = linux_worker if linux_worker != None else False, automatic_worker = linux_worker == None, linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False, automatic_stable_paths = linux_stable_paths == None, **kwargs)
+    kwargs.update(
+        linux_worker = linux_worker if linux_worker != None else False,
+        automatic_worker = linux_worker == None,
+        linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False,
+        automatic_stable_paths = linux_stable_paths == None,
+    )
+    if partitions == None:
+        _msbuild_graph(name = name, **kwargs)
+        return
+
+    targets = partition_targets(name, partitions, kwargs)
+    for target, selection in targets.items():
+        _msbuild_graph(name = target, **(kwargs | selection))
+    _partitioned_graph(
+        name = name,
+        parts = [":" + target for target in targets],
+        contract = kwargs["contract"],
+        project_outputs = kwargs["project_outputs"],
+        **{key: kwargs[key] for key in ["tags", "visibility", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
+    )
 
 def msbuild_graph_restore(name, linux_stable_paths = None, **kwargs):
     """Prepare Restore; generated optional Restore falls back on portable platforms."""

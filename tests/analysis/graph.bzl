@@ -98,6 +98,26 @@ def _external_projects(env, targets):
     env.expect.that_collection(paths(action(targets.producer, "MSBuildGraph").inputs)).not_contains(base + "Source.cs")
     env.expect.that_collection(paths(action(targets.fallback, "MSBuildGraph").inputs)).contains(base + "impl_producer.graph/files/lib/Library.dll")
 
+def _partitions(env, targets):
+    prefix = "tests/analysis/grouped__"
+    lib = prefix + "lib.graph/files/obj/ref/Library.dll"
+    impl = prefix + "lib.graph/files/lib/Library.dll"
+    app = prefix + "app.graph/files/app/App.dll"
+    graph = targets.graph
+    env.expect.that_collection(paths(graph[DefaultInfo].files)).contains_exactly(paths(targets.app[DefaultInfo].files) + paths(targets.lib[DefaultInfo].files))
+    env.expect.that_collection(paths(graph[OutputGroupInfo].diagnostics)).contains_exactly([prefix + group + ".graph/report.json" for group in ["app", "lib"]])
+    env.expect.that_collection(paths(graph[OutputGroupInfo].runner)).contains_exactly(["tests/analysis/Runner.dll"])
+    env.expect.that_collection(paths(targets.reference[DefaultInfo].files)).contains_exactly([lib])
+    env.expect.that_collection(paths(action(targets.app, "MSBuildGraph").inputs)).contains(lib)
+    env.expect.that_collection(paths(action(targets.app, "MSBuildGraph").inputs)).not_contains(impl)
+    env.expect.that_collection(paths(action(targets.lib, "MSBuildGraph").inputs)).not_contains("tests/analysis/Source.cs")
+    runtime = paths(action(targets.launch, "MSBuildGraphRuntime").inputs)
+    env.expect.that_collection(runtime).contains_at_least([impl, app])
+    env.expect.that_collection(runtime).not_contains(lib)
+    env.expect.that_collection(runtime).not_contains("tests/analysis/grouped.graph/workspace")
+    workspace = action(graph, "MSBuildGraphWorkspace")
+    env.expect.that_collection(paths(workspace.inputs)).contains_at_least([impl, lib, app, prefix + "app.graph/other", prefix + "lib.graph/other"])
+
 def _launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
@@ -261,6 +281,17 @@ def graph_tests(name):
         project_references = {"App.csproj": ["Library.csproj"], "Library.csproj": []},
         runtime_copies = {"app": ["lib/Library.dll", "lib/Library.pdb"]},
     )
+    groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
+    msbuild_graph(name = "grouped", partitions = groups, **dict(boundary, split_outputs = False))
+    msbuild_graph_output(name = "grouped_ref", project = "Library.csproj", graph = ":grouped", artifact = "reference", tags = ["manual"])
+    msbuild_graph_binary(name = "grouped_app", project = "App.csproj", graph = ":grouped", tags = ["manual"])
+    analysis_test(name = name + "_partitions", targets = {"graph": ":grouped", "app": ":grouped__app", "lib": ":grouped__lib", "reference": ":grouped_ref", "launch": ":grouped_app"}, impl = _partitions)
+    msbuild_graph(
+        name = "nested_partitions",
+        partitions = groups,
+        **dict(boundary, project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Library.csproj|net10.0": ["app/sub", "Library.dll", "Library"]}, runtime_copies = {})
+    )
+    failure_test(name + "_nested_partitions", ":nested_partitions", "Nested project output directories")
     for prefix, attributes in [("", boundary), ("impl_", dict(boundary, project_artifacts = {"Library.csproj|net10.0": ["", "lib/Library.pdb"]}))]:
         msbuild_graph(name = prefix + "producer", entry_projects = ["Library.csproj"], **attributes)
         msbuild_graph(name = prefix + "consumer", entry_projects = ["App.csproj"], external_projects = [":" + prefix + "producer"], **attributes)
