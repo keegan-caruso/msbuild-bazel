@@ -64,6 +64,17 @@ class SdkBenchmarkTests(unittest.TestCase):
         if sys.platform == 'darwin':
             self.assertIsNone(memory)
 
+    def test_compiler_memory_includes_apphosts_and_managed_servers(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for command in [b'/sdk/csc', b'/sdk/vbc', b'/sdk/VBCSCompiler',
+                            b'dotnet\0exec\0/sdk/VBCSCompiler.dll']:
+                with self.subTest(command=command):
+                    (directory / 'cmdline').write_bytes(command + b'\0')
+                    self.assertEqual(process_memory.role(directory), 'compiler')
+            (directory / 'cmdline').write_bytes(b'/bin/cp\0/sdk/csc\0/out/csc\0')
+            self.assertEqual(process_memory.role(directory), 'other')
+
     def test_rss_tree_tracks_only_descendants_including_nested_workers(self):
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)

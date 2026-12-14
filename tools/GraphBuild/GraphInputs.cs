@@ -57,7 +57,7 @@ internal sealed class GraphInputs : IDisposable
         contract = CompileGlobInputs.Expand(contract, Files);
         this.contract = contract;
         Dictionary<string, string>? verifiedInputs = null;
-        // Only same-action handoffs may reuse an already verified immutable SDK.
+        // Reuse a digest from this action or a Bazel input bound to the same SDK.
         string? verifiedSdk = immutableSdkDigest;
         if (evaluation is not null)
         {

@@ -558,11 +558,26 @@ for plan in auto paired; do
 done
 ```
 
-On Linux the benchmark also samples the batch process and visible descendants from `/proc` at roughly 100 ms intervals. `processTree.bytesByRoleAtPeak` breaks down the highest concurrent RSS sample. Independent per-role maxima can occur at different times. Shared mappings can be counted repeatedly and brief processes can escape sampling. The [Linux producer recipe](../tests/source_sdk/LINUX_ARM64_11.md#larger-end-to-end-test) covers the full graph. No live Linux measurement was available for this change. In the older [Ubuntu SDK 10 trial](#source-sdk-production-and-recovery), archived guest samples peaked at 6,074 MiB across 25 processes during production and 740 MiB across 13 processes in the consumer guest. Those samples lack per-role attribution and cover a different workload.
+### Linux ARM64 consumer memory
+
+The 73-project application ran in Ubuntu 26.04.1 ARM64 with four CPUs, 6 GiB of RAM, Bazel 9.3.3 and two jobs. The build extracted the managed files from the [retained source-built SDK 11.0.100 archive](#retained-vmr-archive-extraction). This measures SDK consumption only.
+
+All 148 runtime files matched the pre-optimization control (`5b94e95`, equivalent to `9e11e72`) by SHA-256 after each of five builds. Compiler counts were 73, 0, 8, 1 and 9. The optimized run computed one SDK digest on the clean build and reused it on every edit. Clean graph construction allocated 630 MiB across ten actions, down from 673 MiB. Peak summed RSS was similar at 2,122 MiB versus 2,112 MiB in the control.
+
+The optimized sequence took 71.16 s and the control took 76.96 s, each with a fresh output base. An earlier optimized run under different host load took 86.10 s. These single runs establish output parity and do not establish a repeatable speedup.
+
+The clean build peaked at **2,122 MiB of summed RSS** across 23 processes. Compilers accounted for 863 MiB, MSBuild and other .NET hosts for 639 MiB, Bazel for 319 MiB and GraphBuild for 300 MiB. The sampler recognizes compiler apphosts and DLLs launched by `dotnet`. It reads the batch process and visible descendants from `/proc` about every 100 ms. Shared mappings can count more than once, and short-lived processes can escape sampling. Use `processTree.bytesByRoleAtPeak` for simultaneous contributions. Individual role maxima can occur at different times.
+
+Build ProjectSync as [above](#sdk-as-a-build-input). Set `archive` to the verified gzip file and use a fresh results directory. Run the same command in the control checkout with a different output directory and append `--compare "$work/linux"` to verify all five layouts.
+
+```sh
+python3 tests/graph_build/sdk_benchmark.py "$work/linux" --archive "$archive" \
+  --managed-only --plan auto --bazel-option=--worker_max_instances=MSBuildGraph=1
+```
 
 ### Retained VMR archive extraction
 
-On macOS, the actual layout command unpacked the pinned Linux ARM64 source-built SDK archive (SHA-256 `993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85`). Managed extraction reduced 6,622 files to 5,514 and 1,111.85 MiB to 670.31 MiB (39.7%). All remaining paths, file hashes, modes and 332 symlink targets matched the full extraction. Counting symlinks as copies of their targets gives 1,325.12 → 883.59 MiB. The gzip archive remains 411,487,487 bytes. One local pair took 3.89 → 4.34 s, so the demonstrated benefit is smaller outputs. Linux source production and app execution with this archive were not rerun.
+On macOS, the actual layout command unpacked the pinned Linux ARM64 source-built SDK archive (SHA-256 `993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85`). Managed extraction reduced 6,622 files to 5,514 and 1,111.85 MiB to 670.31 MiB (39.7%). All remaining paths, file hashes, modes and 332 symlink targets matched the full extraction. Counting symlinks as copies of their targets gives 1,325.12 → 883.59 MiB. The gzip archive remains 411,487,487 bytes. One local pair took 3.89 → 4.34 s, so the demonstrated benefit is smaller outputs. The [Linux consumer run](#linux-arm64-consumer-memory) used this archive without rebuilding the SDK.
 
 ## Source SDK production and recovery
 

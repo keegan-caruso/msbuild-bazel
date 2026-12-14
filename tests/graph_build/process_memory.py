@@ -12,7 +12,10 @@ def role(directory):
     except OSError:
         return 'other'
     names = {arg.rsplit(b'/', 1)[-1].lower() for arg in args if not arg.startswith(b'-')}
-    if names.intersection({b'csc.dll', b'vbc.dll', b'vbcsccompiler.dll'}):
+    # The SDK can launch a compiler apphost directly or run its DLL via dotnet.
+    executable = args[0].rsplit(b'/', 1)[-1].lower()
+    if executable in (b'csc', b'vbc', b'vbcscompiler') or (
+            executable == b'dotnet' and names.intersection({b'csc.dll', b'vbc.dll', b'vbcscompiler.dll'})):
         return 'compiler'
     if b'graphbuild.dll' in names:
         return 'graph'
