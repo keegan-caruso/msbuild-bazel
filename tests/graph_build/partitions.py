@@ -55,6 +55,9 @@ def check(base, shared=False):
             assert target.startswith('grouped__'), target
             report = json.loads((output / (target + '.graph/report.json')).read_text())
             assert report['partitionRestore'] == shared
+            if shared:
+                assert report['evaluatedProjects'] == report['compilerTasks'], report
+                assert report['ownedOnly'] == bool(report['externalProjects']), report
             actual[target.removeprefix('grouped__')] = report['compilerTasks']
         assert restores == int(shared and name in ('seed', 'definition')), (name, restores)
         assert actual == counts, (name, actual, counts)

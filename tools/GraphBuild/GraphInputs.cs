@@ -47,6 +47,7 @@ internal sealed class GraphInputs : IDisposable
         get;
     }
     internal ProjectCollection Collection => collection;
+    internal bool OwnedOnly => contract.OwnedOnly;
     internal object? EvaluationProfile => evaluationProfile?.Report;
 
     internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null)
@@ -163,6 +164,10 @@ internal sealed class GraphInputs : IDisposable
                             }
                         }
                         imported = project.Imports.Select(import => import.ImportedProject.FullPath);
+                    }
+                    if (OwnedOnly)
+                    {
+                        PartitionReferences.Bind(instance, contract, Files);
                     }
                     if (external)
                     {
@@ -416,8 +421,9 @@ internal sealed class GraphInputs : IDisposable
 
     internal string DependencyFingerprint(ProjectGraphNode node) => dependencyFingerprints[node];
 
-    internal bool IsDeclaredPackageInput(string path) =>
-        path.StartsWith(Path.Combine(Files.Root, ".nuget") + Path.DirectorySeparatorChar, StringComparison.Ordinal) && sharedPaths.Contains(path);
+    internal bool IsDeclaredCopyInput(string path) =>
+        sharedPaths.Contains(path) && (path.StartsWith(Path.Combine(Files.Root, ".nuget") + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            OwnedOnly && path.StartsWith(Path.Combine(Files.Root, ".graph-refs") + Path.DirectorySeparatorChar, StringComparison.Ordinal));
 
     private void ComputeFingerprints(ProjectGraphNode node)
     {

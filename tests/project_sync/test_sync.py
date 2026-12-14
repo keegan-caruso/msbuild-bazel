@@ -1263,6 +1263,15 @@ class GraphSyncTests(unittest.TestCase):
             return json.loads((self.root / 'graph.generated.json').read_text()).get('StaticGraphRestoreEligible', False)
 
         self.assertTrue(eligible())
+        contract = self.root / 'graph.generated.json'
+        self.assertEqual(json.loads(contract.read_text())['PartitionReferences'],
+                         {'App.csproj': ['Library/Library.csproj'], 'Library/Library.csproj': []})
+        app = self.root / 'App.csproj'
+        original = app.read_text()
+        app.write_text(original.replace('<ProjectReference ', '<ProjectReference Private="true" '))
+        self.assertTrue(eligible())
+        self.assertNotIn('PartitionReferences', json.loads(contract.read_text()))
+        app.write_text(original)
         self.assertFalse(eligible({'projectDefaults': {'properties': {'RestoreUseStaticGraphEvaluation': 'false'}}}))
         self.assertFalse(eligible({'projects': {'App.csproj': {'referenceBoundary': False}}}))
         project.write_text(xml.replace('</PropertyGroup>',

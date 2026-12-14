@@ -70,6 +70,7 @@ internal static class GraphGenerator
         var definitions = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var customRestoreDocuments = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var standardSdkRestore = true;
+        var plainReferences = true;
         if (solution)
         {
             definitions.TryAdd(entries[0], 0);
@@ -115,6 +116,10 @@ internal static class GraphGenerator
                     project.GetItems("PackageReference").Count != 0)
                 {
                     Volatile.Write(ref standardSdkRestore, false);
+                }
+                if (project.Xml.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) && item.Metadata.Count != 0))
+                {
+                    Volatile.Write(ref plainReferences, false);
                 }
                 var sdkNames = project.Xml.Sdk.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Concat(project.Xml.Children.OfType<Microsoft.Build.Construction.ProjectSdkElement>().Select(reference => reference.Name))
@@ -719,6 +724,16 @@ internal static class GraphGenerator
                     .Order(StringComparer.Ordinal).ToArray());
             }
             selectionParameters = ", entry_projects = [], external_projects = [], partitions = None, share_restore = False";
+            // ProjectGraph has already expanded SDK transitive references.
+            // Preserve that exact closure only where all edges use the default protocol.
+            if (plainReferences && contractData["StaticGraphRestoreEligible"] is not null &&
+                graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1 &&
+                graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
+                !properties.Any(pair => pair.Key.Equals("DisableTransitiveProjectReferences", StringComparison.OrdinalIgnoreCase) &&
+                    !pair.Value.Equals("true", StringComparison.OrdinalIgnoreCase)))
+            {
+                contractData["PartitionReferences"] = JsonSerializer.SerializeToNode(projectReferences);
+            }
             var resolveDependencies = graph.ProjectNodes.Any(node =>
                 node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
             if (view?.DefaultPackageLock is null && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
