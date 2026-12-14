@@ -50,6 +50,26 @@ def _split_outputs(env, target):
     env.expect.that_collection(paths(action(target, "MSBuildGraphWorkspace").inputs)).contains_at_least(products)
     env.expect.that_collection(paths(target[OutputGroupInfo].workspace)).contains_exactly([root + "workspace"])
 
+def _artifact_consumers(env, targets):
+    root = "tests/analysis/selected.graph/"
+    dll = root + "files/app/App.dll"
+    pdb = root + "files/app/App.pdb"
+    ref = root + "files/obj/ref/App.dll"
+    env.expect.that_collection(paths(targets.reference[DefaultInfo].files)).contains_exactly([ref])
+    env.expect.that_collection(paths(targets.implementation[DefaultInfo].files)).contains_exactly([dll])
+    env.expect.that_collection(paths(targets.symbols[DefaultInfo].files)).contains_exactly([pdb])
+    for target, mnemonic in [
+        (targets.file, "MSBuildGraphOutput"),
+        (targets.app, "MSBuildGraphRuntime"),
+        (targets.test, "MSBuildGraphRuntime"),
+        (targets.layout, "MSBuildGraphLayout"),
+        (targets.combined, "MSBuildGraphLayout"),
+        (targets.directory, "MSBuildGraphOutput"),
+    ]:
+        inputs = [path for path in paths(action(target, mnemonic).inputs) if path.startswith(root)]
+        expected = [ref] if target == targets.file else [dll, pdb, root + "extras/app"]
+        env.expect.that_collection(inputs).contains_exactly(expected)
+
 def _launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
@@ -169,6 +189,27 @@ def graph_tests(name):
         **common
     )
     analysis_test(name = name + "_split_outputs", target = ":split", impl = _split_outputs)
+    msbuild_graph(
+        name = "selected",
+        split_outputs = True,
+        project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Sibling.csproj|net10.0": ["sibling", "Sibling.dll", "Library"]},
+        project_artifacts = {"App.csproj|net10.0": ["obj/ref/App.dll", "app/App.pdb"]},
+        **common
+    )
+    selected = {"graph": ":selected", "tags": ["manual"]}
+    for artifact in ["implementation", "reference", "symbols"]:
+        msbuild_graph_output(name = "artifact_" + artifact, project = "App.csproj", artifact = artifact, **selected)
+    msbuild_graph_output(name = "artifact_file", path = "obj/ref/App.dll", **selected)
+    msbuild_graph_output(name = "artifact_directory", path = "app", directory = True, **selected)
+    msbuild_graph_layout(name = "artifact_layout", project = "App.csproj", **selected)
+    msbuild_graph_layouts(name = "artifact_combined", projects = {"App.csproj|net10.0": "dest"}, **selected)
+    msbuild_graph_binary(name = "artifact_app", project = "App.csproj", **selected)
+    msbuild_graph_test(name = "artifact_test", project = "App.csproj", **selected)
+    analysis_test(name = name + "_artifact_consumers", targets = {kind: ":artifact_" + kind for kind in ["reference", "implementation", "symbols", "file", "directory", "app", "test", "layout", "combined"]}, impl = _artifact_consumers)
+    msbuild_graph_output(name = "absent_ref", project = "Sibling.csproj", artifact = "reference", **selected)
+    failure_test(name + "_absent_ref", ":absent_ref", "Missing reference")
+    msbuild_graph_output(name = "mixed_selection", path = "app/App.dll", project = "App.csproj", **selected)
+    failure_test(name + "_mixed_selection", ":mixed_selection", "Project artifact selection requires")
     msbuild_graph(name = "nested_outputs", split_outputs = True, project_outputs = {"A|net10.0": ["bin", "A.dll", "Exe"], "B|net10.0": ["bin/b", "B.dll", "Library"]}, **common)
     failure_test(name + "_nested_outputs", ":nested_outputs", "Nested project output directories")
     msbuild_graph(name = "diagnostic", profile_build = True, retain_intermediates = True, **common)

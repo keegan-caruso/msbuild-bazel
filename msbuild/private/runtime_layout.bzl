@@ -1,6 +1,7 @@
 """Compose a shared framework from declared graph and native outputs."""
 
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
+load(":graph_artifacts.bzl", "layout_args", "runtime_inputs")
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":providers.bzl", "MSBuildLayoutInfo")
 
@@ -48,10 +49,17 @@ def _runtime_layout(ctx):
                     result.append(json.encode({"source": child.path, "path": shared + "/" + relative[len(prefix):]}))
         return result
 
-    args = ctx.actions.args()
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("multiline")
-    args.add_all([graph.directory], map_each = entries, expand_directories = False, allow_closure = True)
+    if graph.artifacts:
+        selected = []
+        for prefix, _assembly in selections:
+            selected.extend(runtime_inputs(graph.artifacts, prefix[:-1], shared))
+        args, products = layout_args(ctx, selected)
+    else:
+        products = [graph.directory]
+        args = ctx.actions.args()
+        args.use_param_file("@%s", use_always = True)
+        args.set_param_file_format("multiline")
+        args.add_all(products, map_each = entries, expand_directories = False, allow_closure = True)
     native = {}
     destinations = {}
     for target, path in ctx.attr.native.items():
@@ -93,7 +101,7 @@ def _runtime_layout(ctx):
     ctx.actions.run(
         executable = tc.dotnet,
         arguments = [tc.runner.path, "runtime-layout", request.path, args],
-        inputs = depset([graph.directory, graph.contract, request, tc.runner] + ctx.files.native + ctx.files.data, transitive = [tc.runtime, tc.runner_support]),
+        inputs = depset(products + [graph.contract, request, tc.runner] + ctx.files.native + ctx.files.data, transitive = [tc.runtime, tc.runner_support]),
         outputs = [output],
         mnemonic = "MSBuildRuntimeLayout",
     )

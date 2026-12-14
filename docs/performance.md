@@ -25,6 +25,17 @@ A one-project control (four inputs, 560 bytes, one DLL export) used six pairs pe
 
 Pass `--split` to the generator below. The same 73-project macOS setup produced 219 individual assembly, reference and symbol outputs plus the remaining project trees. All 578 paths and SHA-256 hashes matched the unsplit Build after requesting the compatibility workspace. A quickstart body edit preserved the library reference hash, and adding a public method changed it. Compare within one source revision. In this environment the SDK embedded the enclosing checkout's Git revision in AssemblyInformationalVersion, changing DLLs and PDBs across commits. Keep tool bootstrap and optional workspace reconstruction separate from incremental measurements.
 
+With scoped consumers, the execution log showed one graph input per DLL export (previously 578) and no workspace composition. The same two exports requested Entry and the unrelated Leaf63. Single observations on the same fixture follow. The graph still built all 73 projects on each invocation.
+
+| Case | Bazel elapsed | Graph action | DLL exports executed |
+| --- | ---: | ---: | --- |
+| Seed | 49.528 s | 45.794 s | Entry and Leaf63 |
+| Entry body | 49.217 s | 45.608 s | Entry |
+| Middle0 body | 49.689 s | 46.170 s | Neither |
+| Shared Leaf0 body | 53.821 s | 49.569 s | Neither |
+
+In quickstart, a library body edit reran the implementation export and application layout. The reference export and application assembly export stayed cached. The composed application printed the new message.
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.
