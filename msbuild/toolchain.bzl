@@ -1,20 +1,17 @@
 """Explicit MSBuild execution toolchain."""
 
-def _toolchain(ctx):
-    # Runtime-only runner operations do not execute MSBuild. Keep the host and
-    # CoreCLR runtime. A generated shared/ directory may group frameworks together.
-    # Compilation still receives the complete SDK below.
-    sdk_root = ctx.executable.dotnet.dirname + "/"
-    for file in ctx.files.sdk:
-        if not file.path.startswith(sdk_root):
-            fail("SDK artifacts must be rooted beside dotnet: " + file.path)
-    runtime = depset([file for file in ctx.attr.sdk[DefaultInfo].files.to_list() if file == ctx.executable.dotnet or file.path == sdk_root + "host" or file.path.startswith(sdk_root + "host/") or file.path == sdk_root + "shared" or file.path == sdk_root + "shared/Microsoft.NETCore.App" or file.path.startswith(sdk_root + "shared/Microsoft.NETCore.App/")])
+load("//msbuild/private:sdk_components.bzl", "sdk_components")
 
+def _toolchain(ctx):
+    sdk = sdk_components(ctx.executable.dotnet, ctx.files.sdk, ctx.attr.sdk_version)
     return [platform_common.ToolchainInfo(
         dotnet = ctx.executable.dotnet,
         is_windows = ctx.attr.runtime_identifier.startswith("win-") if ctx.attr.runtime_identifier else ctx.executable.dotnet.extension == "exe",
         sdk = ctx.attr.sdk[DefaultInfo].files,
-        runtime = runtime,
+        runtime = sdk.runtime,
+        components = sdk.parts,
+        managed = sdk.managed,
+        restore = sdk.restore,
         runner = ctx.file.runner,
         runner_support = depset(ctx.files.runner_support),
         sdk_version = ctx.attr.sdk_version,

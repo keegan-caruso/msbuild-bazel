@@ -25,7 +25,7 @@ def _project_key(graph, project, framework):
 def _project_output(graph, project, framework):
     return graph.projects[_project_key(graph, project, framework)]
 
-_RunnerSdkInfo = provider("The runner toolchain and its optional shared SDK fingerprint.", fields = ["dotnet", "files", "digest"])
+_RunnerSdkInfo = provider("The runner toolchain and its optional shared SDK fingerprint.", fields = ["dotnet", "files", "digest", "managed_digest"])
 
 def _runner(ctx):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
@@ -34,7 +34,7 @@ def _runner(ctx):
         ctx,
         tc.dotnet,
         ctx.file._project,
-        depset(ctx.files._sources, transitive = [tc.sdk]),
+        depset(ctx.files._sources, transitive = [tc.managed]),
         [output],
         "MSBuildGraphBootstrap",
         path_map = True,
@@ -42,15 +42,23 @@ def _runner(ctx):
 
     # Only selected ordinary actions request this output. Hash the immutable
     # toolchain once across sibling partitions and cache it with Bazel.
-    digest = ctx.actions.declare_file(ctx.label.name + ".sdk.sha256")
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = ["exec", output.path + "/GraphBuild.dll", "sdk-digest", tc.dotnet.dirname, digest.path],
-        inputs = depset([output], transitive = [tc.sdk]),
-        outputs = [digest],
-        mnemonic = "MSBuildSdkDigest",
-    )
-    return [DefaultInfo(files = depset([output])), _RunnerSdkInfo(dotnet = tc.dotnet, files = tc.sdk, digest = digest)]
+    def fingerprint(suffix, files):
+        digest = ctx.actions.declare_file(ctx.label.name + suffix)
+        ctx.actions.run(
+            executable = tc.dotnet,
+            arguments = ["exec", output.path + "/GraphBuild.dll", "sdk-digest", tc.dotnet.dirname, digest.path],
+            inputs = depset([output], transitive = [files]),
+            outputs = [digest],
+            mnemonic = "MSBuildSdkDigest",
+        )
+        return digest
+
+    return [DefaultInfo(files = depset([output])), _RunnerSdkInfo(
+        dotnet = tc.dotnet,
+        files = tc.sdk,
+        digest = fingerprint(".sdk.sha256", tc.sdk),
+        managed_digest = fingerprint(".managed.sha256", tc.managed),
+    )]
 
 msbuild_graph_runner = rule(
     implementation = _runner,
@@ -134,7 +142,7 @@ def _graph_action(ctx, prepare = False):
     if selection and not (linux_worker or ctx.attr.macos_worker or linux_stable_paths or ctx.attr.windows_isolation) and _RunnerSdkInfo in ctx.attr.runner:
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         if sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list()):
-            sdk_digest = sdk.digest
+            sdk_digest = sdk.managed_digest if shared else sdk.digest
     worker_sources = []
     coverage_sources = {}
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
@@ -198,7 +206,10 @@ def _graph_action(ctx, prepare = False):
     for file in packages:
         args.add_all([file.path, ".package-source/" + file.basename])
         worker_sources.append({"path": file.path, "destination": ".package-source/" + file.basename})
-    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [contract, runner[0], ctx.file._linux_stable_paths], transitive = [tc.sdk] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
+
+    # Only synchronized plain shared-restore graphs have a known C# closure.
+    sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
+    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [contract, runner[0], ctx.file._linux_stable_paths], transitive = [sdk_inputs] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 

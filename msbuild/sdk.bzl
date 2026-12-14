@@ -27,6 +27,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         name = name + "_runner_payload",
         dotnet = dotnet,
         sdk = ":" + name + "_files",
+        sdk_version = sdk_version,
         project = Label("//tools/ArtifactTools:ArtifactTools.csproj"),
         sources = Label("//tools/ArtifactTools:sources"),
         **common

@@ -19,6 +19,10 @@ git_override(
 
 API, contracts, runner, and project-cache format may change between commits (no cross-revision compatibility guarantee; Bazel action keys and project-cache fingerprints do not guarantee every revision change invalidates every entry). Until a compatibility policy exists, use separate action and project-cache namespaces/endpoints per reviewed rules revision and keep the old namespace for rollback (operational recommendation, not automatic enforcement). Keep SDK, Bazel, and package pins with each reviewed consumer state.
 
+## SDK action inputs
+
+The execution toolchain exposes `components.host`, `runtime`, `compiler`, `targets`, `nuget`, `packs`, `optional` and `other` as file sets. `tc.runtime` combines the host and CoreCLR. Managed tool bootstraps and shared-restore C# builds use `tc.managed`, excluding separately declared F#, NativeAOT compiler packs and templates. Shared restore also omits independently declared Roslyn `bincore` files. A whole directory artifact remains indivisible. Keep SDK targets and their symlink destinations together. General builds continue to use `tc.sdk`.
+
 ## Sync
 
 ```starlark
