@@ -29,7 +29,7 @@ internal static class Program
             }
             if (args.Length < 3)
             {
-                throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.fsproj|project.ilproj|dirs.proj>... [--check] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json] [--qualification-cache DIR [--qualification-cache-url URL] [--qualification-cache-read-only]]");
+                throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.fsproj|project.ilproj|dirs.proj>... [--check] [--partition-report] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json] [--qualification-cache DIR [--qualification-cache-url URL] [--qualification-cache-read-only]]");
             }
             using var profile = SyncProfile.Measure("sync-total");
             using var sdkDirectory = new SdkDirectory(OperatingSystem.IsWindows() ? args[1] : WorkspaceView.PhysicalPath(args[1]));
@@ -42,6 +42,7 @@ internal static class Program
             var projects = new List<string>();
             string? mappings = null;
             var check = false;
+            var partitionReport = false;
             var packageBuild = false;
             var resolveReferences = false;
             var qualificationReadOnly = RulesMSBuild.ProjectCache.ProjectCachePolicy.ReadOnly(
@@ -60,6 +61,10 @@ internal static class Program
                 if (args[i] == "--check")
                 {
                     check = true;
+                }
+                else if (args[i] == "--partition-report")
+                {
+                    partitionReport = true;
                 }
                 else if (args[i] == "--package-build")
                 {
@@ -192,7 +197,7 @@ internal static class Program
             }
             GraphGenerator.Run(view.Root, sdk, projects.ToArray(), check, root, configuration, framework, view, packageBuild, packageInputs.ToArray(), new GraphMappings(mappings), resolveReferences,
                 qualificationDirectory is null ? null : new QualificationOptions(qualificationDirectory, qualificationUrl, graphRunner, bearerToken, qualificationReadOnly),
-                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput, singleNode: singleNode);
+                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput, singleNode: singleNode, partitionReport: partitionReport);
             return 0;
         }
         catch (Exception error)

@@ -9,7 +9,7 @@ import shutil
 from fixture_host import ROOT, sdk_declaration
 
 
-def generate(root, width, kib, rules, split=False, keep_copies=False):
+def generate(root, width, kib, rules, split=False, keep_copies=False, branch_sizes=None):
     root.mkdir(parents=True, exist_ok=False)
     shutil.copy(ROOT / 'global.json', root / 'global.json')
     projects = {}
@@ -41,13 +41,18 @@ def generate(root, width, kib, rules, split=False, keep_copies=False):
             },
         }
 
-    leaves = [f'Leaf{i}' for i in range(width * width)]
+    sizes = branch_sizes if branch_sizes is not None else [width] * width
+    if len(sizes) != width or min(sizes) < 1:
+        raise ValueError("Each branch requires a positive leaf count")
+    leaves = [f'Leaf{i}' for i in range(sum(sizes))]
     for leaf in leaves:
         project(leaf, [], resource=True)
     middle = [f'Middle{i}' for i in range(width)]
+    first = 0
     for i, name in enumerate(middle):
         # Leaf0 is shared across all branches.
-        project(name, (['Leaf0'] if i else []) + leaves[i * width:(i + 1) * width])
+        project(name, (['Leaf0'] if i else []) + leaves[first:first + sizes[i]])
+        first += sizes[i]
     project('Entry', middle)
     contract = dict(Version=1, Entry='Entry/Entry.csproj', SdkVersion='11.0.100',
                     Properties=dict(Configuration='Release', DisableTransitiveProjectReferences='true'),
