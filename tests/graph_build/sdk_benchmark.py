@@ -153,6 +153,7 @@ def main():
     parser.add_argument('--plan', choices=['plain', 'whole', 'manual', 'auto', 'paired'], default='auto')
     parser.add_argument('--sandbox-inputs', action='store_true', help='Read declared project files directly in a local Bazel sandbox')
     parser.add_argument('--restricted', action='store_true')
+    parser.add_argument('--native-runfiles', action='store_true', help='Check the read-only split binary and executable test')
     parser.add_argument('--share-restore', action='store_true', help='Share restore across eligible POSIX partitions')
     parser.add_argument('--ordinary-restore', action='store_true', help='Explicitly disable static graph Restore')
     parser.add_argument('--compact-jvm', action='store_true', help='Tune only this batch-mode benchmark JVM')
@@ -180,6 +181,14 @@ def main():
         command.extend(['--host_jvm_args=-XX:TieredStopAtLevel=1', '--host_jvm_args=-XX:+UseSerialGC',
                         '--host_jvm_args=-Xmx384m'])
     command.extend(['build', '//:grouped', '//:result', '--output_groups=+diagnostics', '--jobs=2', *args.bazel_option])
+    if args.native_runfiles:
+        (root / 'message.txt').write_text('content')
+        with (root / 'BUILD.bazel').open('a') as build:
+            build.write('\nload("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary","msbuild_graph_test")\n')
+            for kind in ['binary', 'test']:
+                build.write(f'msbuild_graph_{kind}(name="native_{kind}",graph=":grouped",project="Entry/Entry.csproj",'
+                            'native_runfiles=True,data_paths={"message.txt":"data/message.txt"})\n')
+                command.append('//:native_' + kind)
     if args.restricted:
         command.append('--extra_execution_platforms=//:restricted')
     for case, expected in cases(SHAPES[args.shape]):
@@ -219,6 +228,14 @@ def main():
         assert value == f'{expected} 11.0.0', (case, value)
         hashes = {file.name: digest(file) for file in layout.iterdir()}
         assert len(hashes) == 2 * len(graph['projects']) + 2
+        if args.native_runfiles:
+            for target in ['native_binary', 'native_test']:
+                app = output / (target + '.runfiles') / '_main' / (target + '.app')
+                assert not (output / (target + '.runtime')).exists()
+                assert (output / (target + '.app/Leaf0.dll')).is_symlink()
+                assert (app / 'data/message.txt').read_text() == 'content'
+                assert all((app / name).is_symlink() and digest(app / name) == sha for name, sha in hashes.items())
+                assert subprocess.check_output([output / target], cwd=root, text=True).strip() == value
         if args.compare:
             assert hashes == json.loads((args.compare / (case + '.json')).read_text())['hashes'], case
         summary = dict(case=case, seconds=elapsed, maxRssBytes=peak, processTree=memory, tasks=tasks, output=value,

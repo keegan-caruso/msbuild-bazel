@@ -963,3 +963,17 @@ Whole Bazel invocations (not HTTP latency; p95 = max of 5; initial Publish **8.2
 ```sh
 python3 benchmarks/sustained.py OUTPUT --revision RULES_COMMIT --samples 5
 ```
+
+### Split graph runfiles
+
+Add `--native-runfiles` to the 73-project SDK benchmark with `--plan auto
+--sandbox-inputs --share-restore --managed-only`. It builds both launchers
+and the reference layout, runs both, and compares every runtime file across
+the seed, no-op and three edits. On macOS ARM64 with the pinned .NET 11
+archive the seed layout materialized 68,704,767 bytes in 148 files. Each
+read-only app staged 33,195 regular-file bytes (entry DLL and two manifests)
+plus Bazel symlinks. The seed profile recorded 173 ms for layout composition
+and 15–17 ms per metadata action. These are individual action durations,
+excluding symlink creation, runfiles, shared host and filesystem overhead.
+The benchmark builds the reference layout too, so these numbers do not
+measure an end-to-end speedup.
