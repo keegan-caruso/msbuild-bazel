@@ -39,6 +39,17 @@ def _publication(env, targets):
     env.expect.that_collection(inputs).not_contains(root + "workspace")
     env.expect.that_collection(inputs).not_contains(root + "report.json")
 
+def _split_outputs(env, target):
+    root = "tests/analysis/split.graph/"
+    files = [root + "files/" + path for path in ["bin/App.dll", "bin/App.pdb", "obj/ref/App.dll"]]
+    products = files + [root + "extras/bin", root + "other"]
+    env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly(products)
+    build = action(target, "MSBuildGraph")
+    env.expect.that_collection(paths(build.outputs)).contains_exactly(products + [root + "report.json"])
+    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/split.publication.json")
+    env.expect.that_collection(paths(action(target, "MSBuildGraphWorkspace").inputs)).contains_at_least(products)
+    env.expect.that_collection(paths(target[OutputGroupInfo].workspace)).contains_exactly([root + "workspace"])
+
 def _launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
@@ -150,6 +161,16 @@ def graph_tests(name):
         msbuild_graph_layouts(name = case, graph = ":graph", tags = ["manual"], **attrs)
         failure_test(name + "_" + case, ":" + case, message)
     msbuild_graph_output(name = "file", graph = ":graph", path = "bin/Release/net10.0/App.dll", tags = ["manual"])
+    msbuild_graph(
+        name = "split",
+        split_outputs = True,
+        project_outputs = {"App.csproj|net10.0": ["bin", "App.dll", "Exe"]},
+        project_artifacts = {"App.csproj|net10.0": ["obj/ref/App.dll", "bin/App.pdb"]},
+        **common
+    )
+    analysis_test(name = name + "_split_outputs", target = ":split", impl = _split_outputs)
+    msbuild_graph(name = "nested_outputs", split_outputs = True, project_outputs = {"A|net10.0": ["bin", "A.dll", "Exe"], "B|net10.0": ["bin/b", "B.dll", "Library"]}, **common)
+    failure_test(name + "_nested_outputs", ":nested_outputs", "Nested project output directories")
     msbuild_graph(name = "diagnostic", profile_build = True, retain_intermediates = True, **common)
     msbuild_graph_output(name = "intermediate", graph = ":diagnostic", intermediate = True, path = "obj/Generated.cs", tags = ["manual"])
     analysis_test(name = name + "_publication", targets = {"graph": ":graph", "file": ":file", "app": ":app", "diagnostic": ":diagnostic", "intermediate": ":intermediate"}, impl = _publication)

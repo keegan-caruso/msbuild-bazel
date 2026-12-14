@@ -44,12 +44,15 @@ internal static class GraphPublication
 
     private sealed record Report(IntermediateOutput[]? intermediates);
 
-    internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates)
+    private sealed record Plan(string[] Files, string[] Directories);
+
+    internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null)
     {
         var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
             ?? throw new InvalidDataException("Missing graph publication contract");
         var source = new ContractFiles(Path.Combine(staging, "workspace"), staging);
-        var products = new ContractFiles(Path.Combine(output, "workspace"), output);
+        var split = planPath is not (null or "-");
+        var products = new ContractFiles(Path.Combine(output, split ? "other" : "workspace"), output);
         Directory.CreateDirectory(products.Root);
         var directories = new HashSet<string>(StringComparer.Ordinal);
         var files = new HashSet<string>(StringComparer.Ordinal);
@@ -97,6 +100,38 @@ internal static class GraphPublication
         foreach (var file in files)
         {
             MoveFile(source, products, file);
+        }
+        if (split)
+        {
+            if (targetName != "Build")
+            {
+                throw new InvalidDataException("Split outputs require Build");
+            }
+            // Partition only the products already selected by the ownership contract.
+            // A stale plan cannot promote staged inputs or private intermediates.
+            var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(planPath!))
+                ?? throw new InvalidDataException("Missing artifact publication plan");
+            var artifacts = new ContractFiles(Path.Combine(output, "files"), output);
+            var extras = new ContractFiles(Path.Combine(output, "extras"), output);
+            foreach (var file in plan.Files)
+            {
+                if (!File.Exists(products.Resolve(file)))
+                {
+                    throw new InvalidDataException("Missing declared assembly product, rerun sync: " + file);
+                }
+                MoveFile(products, artifacts, file);
+            }
+            foreach (var directory in plan.Directories)
+            {
+                var destination = extras.Resolve(directory);
+                // Bazel may have pre-created this empty tree artifact.
+                if (Directory.Exists(destination))
+                {
+                    Directory.Delete(destination);
+                }
+                MoveDirectory(products, extras, directory);
+                Directory.CreateDirectory(destination);
+            }
         }
         if (retainIntermediates)
         {

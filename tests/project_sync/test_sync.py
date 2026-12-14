@@ -1210,6 +1210,18 @@ class GraphSyncTests(unittest.TestCase):
             contract = json.loads((self.root / 'graph.generated.json').read_text())
             self.assertTrue(contract['Projects']['App.csproj']['Configurations'][0]['CompilerReferencesComplete'])
 
+    def test_optional_assembly_products(self):
+        for properties, reference, symbols in [
+            ('', 'obj/Release/net11.0/ref/App.dll', 'bin/Release/net11.0/App.pdb'),
+            ('<ProduceReferenceAssembly>false</ProduceReferenceAssembly><DebugType>embedded</DebugType>', '', ''),
+            ('<DebugType>none</DebugType>', 'obj/Release/net11.0/ref/App.dll', ''),
+        ]:
+            (self.root / 'App.csproj').write_text(self.project.replace('</PropertyGroup>', properties + '</PropertyGroup>'))
+            self.sync()
+            declaration = (self.root / 'graph.generated.bzl').read_text()
+            line = next(line for line in declaration.splitlines() if 'project_artifacts = ' in line)
+            self.assertEqual(json.loads(line.split(' = ')[1].rstrip(','))['App.csproj|net11.0'], [reference, symbols])
+
     def test_serial_and_parallel_qualification_preserve_selected_artifacts(self):
         references = []
         for name, properties in [('First', '<ProduceReferenceAssembly>false</ProduceReferenceAssembly>'),

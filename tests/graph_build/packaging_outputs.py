@@ -45,6 +45,38 @@ def check_isolated_publication():
         assert (staging / 'workspace/App.csproj').is_file()
 
 
+def check_split_publication():
+    with tempfile.TemporaryDirectory(prefix='graph-split-') as temporary:
+        base = Path(temporary).resolve()
+        manifest = base / 'contract.json'
+        manifest.write_text(json.dumps(dict(Version=1, Entry='App.csproj', SdkVersion='11.0.100',
+                                            Properties={}, SharedInputs=[], Projects={'App.csproj': dict(
+                                                Inputs=['Code.cs'], OutputDirectories=['bin', 'obj'])})))
+        plan = base / 'plan.json'
+        files = ['bin/App.dll', 'bin/App.pdb', 'obj/ref/App.dll']
+        for case, selection in [('stale', files + ['Code.cs']), ('split', files)]:
+            staging = base / case
+            output = staging / 'published'
+            for relative in files + ['bin/data/config.json', 'obj/cache', 'Code.cs']:
+                path = staging / 'workspace' / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(relative)
+            (staging / 'report.json').write_text(json.dumps(dict(intermediates=[
+                dict(Directory='obj', Reference='obj/ref/App.dll')])))
+            (output / 'extras/bin').mkdir(parents=True)
+            plan.write_text(json.dumps(dict(Files=selection, Directories=['bin'])))
+            result = run(DOTNET, RUNNER, 'publish', manifest, staging, output, 'Build', '0', plan, success=case == 'split')
+            if case == 'stale':
+                assert 'Missing declared assembly product' in result.stderr
+                assert not (output / 'files/Code.cs').exists()
+                continue
+            for relative in files:
+                assert (output / 'files' / relative).read_text() == relative
+            assert (output / 'extras/bin/data/config.json').read_text() == 'bin/data/config.json'
+            assert not any(p.is_file() for p in (output / 'other').rglob('*'))
+            assert not (output / 'extras/bin/App.dll').exists()
+
+
 def check(properties, target, products):
     with tempfile.TemporaryDirectory(prefix='graph-packaging-') as temporary:
         base = Path(temporary).resolve()
@@ -118,6 +150,7 @@ def check(properties, target, products):
 
 if __name__ == '__main__':
     check_isolated_publication()
+    check_split_publication()
     check('', 'Pack', ['Library/bin/Release/Library.1.0.0.nupkg'])
     check('<PackageOutputPath>../packages/</PackageOutputPath><PackageId>Demo</PackageId>'
           '<PackageVersion>1.2.3.0+build</PackageVersion><IncludeSymbols>true</IncludeSymbols>'

@@ -612,6 +612,32 @@ internal static class GraphGenerator
             node => Relative(node.ProjectInstance.FullPath) + "|" + node.ProjectInstance.GetPropertyValue("TargetFramework"),
             node => new[] { Relative(Path.GetDirectoryName(node.ProjectInstance.GetPropertyValue("TargetPath"))!),
                 Path.GetFileName(node.ProjectInstance.GetPropertyValue("TargetPath")), node.ProjectInstance.GetPropertyValue("OutputType") });
+        // Optional SDK products have to be declared before the Bazel action runs.
+        // Keep the same configured keys and ambiguity checks as runtimeOutputs.
+        var artifacts = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var node in graph.ProjectNodes)
+        {
+            var project = node.ProjectInstance;
+            var artifactFramework = project.GetPropertyValue("TargetFramework");
+            if (!GraphProjectKind.HasAssembly(project) || artifactFramework.Length == 0)
+            {
+                continue;
+            }
+            var directory = Path.GetDirectoryName(project.FullPath)!;
+            var assembly = Path.GetFullPath(project.GetPropertyValue("TargetPath"), directory);
+            var reference = project.GetPropertyValue("TargetRefPath");
+            if (reference.Length == 0 && project.GetPropertyValue("ProduceReferenceAssembly").Equals("true", StringComparison.OrdinalIgnoreCase))
+            {
+                reference = Path.Combine(project.GetPropertyValue("IntermediateOutputPath"), "ref", Path.GetFileName(assembly));
+            }
+            var symbols = project.GetPropertyValue("_DebugSymbolsProduced").Equals("true", StringComparison.OrdinalIgnoreCase) &&
+                project.GetPropertyValue("PdbFile").Length == 0 &&
+                !project.GetPropertyValue("CopyOutputSymbolsToOutputDirectory").Equals("false", StringComparison.OrdinalIgnoreCase);
+            artifacts.Add(Relative(project.FullPath) + "|" + artifactFramework, [
+                reference.Length == 0 ? "" : Relative(Path.GetFullPath(reference.Replace('\\', '/'), directory)),
+                symbols ? Relative(Path.ChangeExtension(assembly, ".pdb")) : ""
+            ]);
+        }
         var publishOutputs = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) &&
             node.ProjectInstance.GetPropertyValue("TargetFramework").Length != 0 && node.ProjectInstance.GetPropertyValue("PublishDir").Length != 0)
             .OrderBy(node => ConfiguredProjectKey.Create(node.ProjectInstance), StringComparer.Ordinal).ToDictionary(
@@ -625,10 +651,10 @@ internal static class GraphGenerator
             "        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(restore.Inputs) ?? []) + ",\n" +
             (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
         var text = Header + "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_graph\", \"msbuild_graph_runner\"" + (restore is null ? "" : ", \"msbuild_graph_restore\"") + ")\n" + sourceGlobs.Load + "\n" +
-            "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", linux_worker = None, worker_cache_mb = 4096, evaluation_cache_mb = 512, profile_build = False, reuse_build_cache = False, windows_isolation = False, macos_worker = False, debug_source_root = \"\", retain_intermediates = False):\n    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
-            "    msbuild_graph_runner(name = name + \"_runner\")\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        linux_stable_paths = linux_stable_paths,\n        linux_worker = linux_worker,\n        windows_isolation = windows_isolation,\n        macos_worker = macos_worker,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        worker_cache_mb = worker_cache_mb,\n        evaluation_cache_mb = evaluation_cache_mb,\n        profile_build = profile_build,\n        target = target,\n        reuse_build_cache = reuse_build_cache,\n        runner = \":\" + name + \"_runner\",\n" +
+            "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", linux_worker = None, worker_cache_mb = 4096, evaluation_cache_mb = 512, profile_build = False, reuse_build_cache = False, windows_isolation = False, macos_worker = False, debug_source_root = \"\", retain_intermediates = False, split_outputs = False):\n    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
+            "    msbuild_graph_runner(name = name + \"_runner\")\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        linux_stable_paths = linux_stable_paths,\n        linux_worker = linux_worker,\n        windows_isolation = windows_isolation,\n        macos_worker = macos_worker,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        split_outputs = split_outputs,\n        worker_cache_mb = worker_cache_mb,\n        evaluation_cache_mb = evaluation_cache_mb,\n        profile_build = profile_build,\n        target = target,\n        reuse_build_cache = reuse_build_cache,\n        runner = \":\" + name + \"_runner\",\n" +
             (restore is null ? "" : "        restore = \":\" + name + \"_restore\",\n") +
-            "        contract = \"" + ContractName + "\",\n        srcs = " + sourceGlobs.Expression + ",\n        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(sources.Concat(inputDirectories)) ?? []) + ",\n        project_outputs = " + StarlarkLiteral.Serialize(runtimeOutputs) + ",\n        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" + (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
+            "        contract = \"" + ContractName + "\",\n        srcs = " + sourceGlobs.Expression + ",\n        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(sources.Concat(inputDirectories)) ?? []) + ",\n        project_outputs = " + StarlarkLiteral.Serialize(runtimeOutputs) + ",\n        project_artifacts = " + StarlarkLiteral.Serialize(artifacts) + ",\n        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" + (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
         if (qualification?.Seed is not null)
         {
             QualificationSeed.Publish(qualification.Seed, root, sdkRoot, contract, qualificationCache!);

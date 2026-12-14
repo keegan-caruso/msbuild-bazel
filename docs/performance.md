@@ -21,6 +21,10 @@ All 578 product paths and SHA-256 hashes matched across versions at each step. T
 
 A one-project control (four inputs, 560 bytes, one DLL export) used six pairs per case. Median elapsed time was 5.733 → 5.521 s for forced unchanged builds and 5.515 → 5.608 s for edits. The export ran 6 → 0 times unchanged and 6 → 6 times edited.
 
+### Opt-in assembly publication
+
+Pass `--split` to the generator below. The same 73-project macOS setup produced 219 individual assembly, reference and symbol outputs plus the remaining project trees. All 578 paths and SHA-256 hashes matched the unsplit Build after requesting the compatibility workspace. A quickstart body edit preserved the library reference hash, and adding a public method changed it. Compare within one source revision. In this environment the SDK embedded the enclosing checkout's Git revision in AssemblyInformationalVersion, changing DLLs and PDBs across commits. Keep tool bootstrap and optional workspace reconstruction separate from incremental measurements.
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.

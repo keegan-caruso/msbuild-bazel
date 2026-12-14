@@ -9,7 +9,7 @@ import shutil
 from fixture_host import ROOT, sdk_declaration
 
 
-def generate(root, width, kib, rules):
+def generate(root, width, kib, rules, split=False):
     root.mkdir(parents=True, exist_ok=False)
     shutil.copy(ROOT / 'global.json', root / 'global.json')
     projects = {}
@@ -53,11 +53,21 @@ def generate(root, width, kib, rules):
                     Properties=dict(Configuration='Release', DisableTransitiveProjectReferences='true'),
                     SharedInputs=['global.json'], Projects=projects)
     (root / 'contract.json').write_text(json.dumps(contract, sort_keys=True))
+    options = ''
+    if split:
+        outputs, artifacts = {}, {}
+        for project_path in projects:
+            name = Path(project_path).stem
+            key = project_path + '|net11.0'
+            directory = name + '/bin/Release/net11.0'
+            outputs[key] = [directory, name + '.dll', 'Library']
+            artifacts[key] = [f'{name}/obj/Release/net11.0/ref/{name}.dll', f'{directory}/{name}.pdb']
+        options = f'split_outputs=True,project_outputs={json.dumps(outputs)},project_artifacts={json.dumps(artifacts)},'
     (root / 'BUILD.bazel').write_text(
         'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_output", "msbuild_graph_runner")\n'
         'msbuild_graph_runner(name="runner")\n'
         'msbuild_graph(name="graph",runner=":runner",contract="contract.json",'
-        'srcs=glob(["*/*.cs","*/*.csproj","*/*.bin"])+["global.json"])\n'
+        + options + 'srcs=glob(["*/*.cs","*/*.csproj","*/*.bin"])+["global.json"])\n'
         'msbuild_graph_output(name="entry",graph=":graph",path="Entry/bin/Release/net11.0/Entry.dll")\n'
         f'msbuild_graph_output(name="sibling",graph=":graph",path="{leaves[-1]}/bin/Release/net11.0/{leaves[-1]}.dll")\n')
     inputs = [p for p in root.rglob('*') if p.is_file() and p.name != 'BUILD.bazel']
@@ -77,7 +87,8 @@ if __name__ == '__main__':
     parser.add_argument('--rules', type=Path, default=ROOT, help='rules checkout to benchmark')
     parser.add_argument('--width', type=int, default=8)
     parser.add_argument('--kib', type=int, default=1024, help='KiB embedded per leaf')
+    parser.add_argument('--split', action='store_true', help='declare separately tracked assembly products')
     options = parser.parse_args()
     if options.width < 2 or options.kib < 0:
         parser.error('width must be at least 2 and kib must be nonnegative')
-    generate(options.root, options.width, options.kib, options.rules)
+    generate(options.root, options.width, options.kib, options.rules, options.split)

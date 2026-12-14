@@ -169,6 +169,12 @@ Build, Pack and Publish expose their products under `bazel-bin/NAME.graph/worksp
 
 Request `--output_groups=+diagnostics` for `NAME.graph/report.json` and, with `profile_build = True`, `report.binlog`. To inspect SDK intermediate files, set `retain_intermediates = True` on the graph and request `--output_groups=+intermediates`. This preserves the remaining files from owned `IntermediateOutputPath` directories under `NAME.graph/intermediates`. Export an individual file from that tree with `msbuild_graph_output(..., intermediate = True)`. Regenerate older wrappers with `bazel run //:sync` to use the option. Product exports and layouts consume only the product tree. A change anywhere in that tree can still invalidate all its consumers.
 
+### Configured assembly outputs
+
+Regenerate with `bazel run //:sync` and set `app_graph(name = "graph", split_outputs = True)` for Build. The single MSBuild action declares implementation assemblies, SDK reference assemblies and separate debug symbols as individual files under `graph.graph/files/`. Optional files are absent when disabled. Other files from each configured output directory live under `extras/`, with remaining owned products under `other/`. These are the default outputs. Use `--output_groups=+workspace` or `MSBuildGraphInfo.directory` to reconstruct the complete product tree on demand.
+
+`MSBuildGraphInfo.artifacts.projects` maps generated project/framework keys to `implementation`, optional `reference` and `symbols`, and `extras`. The provider's `artifacts` field is `None` on ordinary graphs. Split publication needs unique, non-nested output directories. Use ordinary publication for custom configurations that do not produce the declared SDK files, or for Pack, Publish and DesignTimeBuild. Compilation inside the graph still uses MSBuild's selected references.
+
 Graph and Restore targets expose their exec-configured tool in the `runner` output group (`bazel build TARGET --output_groups=+runner`).
 
 `msbuild_native_toolchain_packages` assembles SHA-256-locked `.deb` inputs into a tool tree (using qualified Ubuntu host `dpkg-deb`). Pass a sorted `manifest` for exact file selection, or omit to retain files under `usr` and `etc` (`exclude_prefixes` supported while keeping copyright notices). `symlinks` declares post-install aliases without running package scripts; `archive = True` also emits a deterministic link-preserving USTAR tar in the `archive` output group. Missing files, dangling/escaping links, and path conflicts fail.
