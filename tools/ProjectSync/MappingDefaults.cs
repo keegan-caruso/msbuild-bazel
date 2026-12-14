@@ -28,7 +28,7 @@ internal static class MappingDefaults
         }
         foreach (var (name, _) in root)
         {
-            if (name is not ("projectDefaults" or "projects" or "entryProperties"))
+            if (name is not ("projectDefaults" or "projects" or "entryProperties" or "partitioning"))
             {
                 throw new InvalidDataException("Graph mappings do not support section: " + name);
             }
@@ -38,6 +38,32 @@ internal static class MappingDefaults
             throw new InvalidDataException("Expected mapping objects");
         }
         Members(root, "mappings");
+        if (root.TryGetPropertyValue("partitioning", out var partitioning))
+        {
+            if (partitioning is not JsonObject options)
+            {
+                throw new InvalidDataException("Expected a partitioning object");
+            }
+            Members(options, "partitioning");
+            if (options.Any(p => p.Key.Equals("profile", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (Member(options, "profile") is not JsonObject profile)
+                {
+                    throw new InvalidDataException("Expected a partition profile object");
+                }
+                Members(profile, "partitioning.profile");
+                if (Member(profile, "projects") is JsonObject weights)
+                {
+                    foreach (var (path, weight) in weights)
+                    {
+                        if (weight is JsonObject project)
+                        {
+                            Members(project, path);
+                        }
+                    }
+                }
+            }
+        }
         var defaultsNode = Member(root, "projectDefaults");
         if (root.Any(p => p.Key.Equals("projectDefaults", StringComparison.OrdinalIgnoreCase)) && defaultsNode is not JsonObject)
         {

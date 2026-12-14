@@ -35,6 +35,11 @@ internal sealed class ProjectBinding
 
 internal sealed class Mappings
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PartitionOptions? Partitioning
+    {
+        get; init;
+    }
     public ProjectBinding ProjectDefaults { get; set; } = new();
     public Dictionary<string, Dictionary<string, string>> EntryProperties { get; set; } = [];
     public Dictionary<string, ProjectBinding> Projects { get; set; } = [];
