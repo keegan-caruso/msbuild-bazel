@@ -21,6 +21,7 @@ def declare_artifacts(ctx, prefix):
         fail("split_outputs requires Build with configured project_outputs")
     files = {}
     trees = {}
+    producers = {}
     projects = {}
     for key, values in sorted(ctx.attr.project_outputs.items()):
         directory, assembly, _kind = values
@@ -35,6 +36,9 @@ def declare_artifacts(ctx, prefix):
             if path in files:
                 fail("Duplicate configured product: " + path)
             files[path] = ctx.actions.declare_file(prefix + "files/" + _safe(path))
+        producers[implementation] = files[implementation]
+        if symbols:
+            producers[symbols] = files[symbols]
         trees[directory] = ctx.actions.declare_directory(prefix + "extras/" + directory)
         projects[key] = struct(
             implementation = files[implementation],
@@ -49,18 +53,37 @@ def declare_artifacts(ctx, prefix):
 
     # Index by logical path so even an SDK reference placed under bin/ref
     # survives a request for the complete runtime directory.
-    runtime = {directory: [(tree, "")] for directory, tree in trees.items()}
+    runtime = {directory: [(tree, "", None)] for directory, tree in trees.items()}
     for path, file in files.items():
         components = path.split("/")
         for end in range(1, len(components)):
             directory = "/".join(components[:end])
             if directory in runtime:
-                runtime[directory].append((file, "/".join(components[end:])))
+                runtime[directory].append((file, "/".join(components[end:]), None))
                 break
+
+    # The SDK may omit a copy or change its bytes. The small per-directory
+    # index selects which declared inputs actually replace copy-local files.
+    indexes = []
+    for directory, sources in ctx.attr.runtime_copies.items():
+        if directory not in runtime or not sources:
+            fail("Invalid runtime copy directory: " + directory)
+        index = ctx.actions.declare_file(prefix + "copies/" + directory + ".json")
+        indexes.append(index)
+        seen = {}
+        for source in sources:
+            if source not in producers:
+                fail("Expected a declared implementation or symbol file: " + source)
+            file = producers[source]
+            if file.basename in seen or directory + "/" + file.basename in files:
+                fail("Conflicting runtime copy: " + directory + "/" + file.basename)
+            seen[file.basename] = True
+            runtime[directory].append((file, file.basename, index))
+
     plan = ctx.actions.declare_file(ctx.label.name + ".publication.json")
-    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys()}))
+    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": ctx.attr.runtime_copies}))
     trees[""] = ctx.actions.declare_directory(prefix + "other")
-    return struct(plan = plan, runtime = runtime, projects = projects, files = files, trees = trees, outputs = files.values() + trees.values())
+    return struct(plan = plan, runtime = runtime, projects = projects, files = files, trees = trees, outputs = files.values() + trees.values() + indexes)
 
 def runtime_inputs(artifacts, directory, destination):
     """Select only files that belong in this configured runtime directory.
@@ -71,42 +94,48 @@ def runtime_inputs(artifacts, directory, destination):
       destination: Layout prefix, or "." for the root.
 
     Returns:
-      Source and destination pairs.
+      Source, destination and optional runtime copy index for each input.
     """
     prefix = "" if destination == "." else destination
-    return [(file, prefix + "/" + path if prefix and path else prefix or path) for file, path in artifacts.runtime[directory]]
+    return [(file, prefix + "/" + path if prefix and path else prefix or path, index) for file, path, index in artifacts.runtime[directory]]
 
 def layout_args(ctx, inputs):
     """Expand just the selected trees into the ArtifactTools manifest.
 
     Args:
       ctx: Consumer rule context.
-      inputs: Pairs of artifact and destination.
+      inputs: Source, destination and optional runtime copy index tuples.
 
     Returns:
       Arguments and the corresponding Bazel inputs.
     """
     destinations = {}
-    for file, destination in inputs:
-        destinations.setdefault(file, []).append(destination)
+    indexes = {}
+    for file, destination, index in inputs:
+        if index:
+            indexes[index] = True
+        destinations.setdefault(file, []).append((destination, index))
 
     def entries(file, expander):
         result = []
-        for destination in destinations[file]:
+        for destination, index in destinations[file]:
             if file.is_directory:
                 prefix = destination + "/" if destination else ""
                 for child in expander.expand(file):
                     relative = child.path[len(file.path) + 1:]
                     result.append(json.encode({"source": child.path, "path": prefix + relative}))
             else:
-                result.append(json.encode({"source": file.path, "path": destination}))
+                entry = {"source": file.path, "path": destination}
+                if index:
+                    entry["copies"] = index.path
+                result.append(json.encode(entry))
         return result
 
     args = ctx.actions.args()
     args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
     args.add_all(destinations.keys(), map_each = entries, expand_directories = False, allow_closure = True)
-    return args, destinations.keys()
+    return args, destinations.keys() + indexes.keys()
 
 def compose_artifacts(ctx, output, inputs, mnemonic):
     """Materialize selected products in one action.
@@ -114,7 +143,7 @@ def compose_artifacts(ctx, output, inputs, mnemonic):
     Args:
       ctx: Consumer rule context.
       output: Declared layout tree.
-      inputs: Pairs of source artifact and relative destination.
+      inputs: Source, destination and optional runtime copy index tuples.
       mnemonic: Bazel action mnemonic.
     """
     request = ctx.actions.declare_file(ctx.label.name + ".composition.json")
@@ -130,6 +159,15 @@ def compose_artifacts(ctx, output, inputs, mnemonic):
     )
 
 def compose_workspace(ctx, output, artifacts):
-    inputs = [(file, path) for path, file in artifacts.files.items()]
-    inputs.extend([(tree, path) for path, tree in artifacts.trees.items()])
+    """Rebuild the logical product tree including verified copy-local files.
+
+    Args:
+      ctx: Graph rule context.
+      output: Compatibility workspace tree.
+      artifacts: Configured graph products.
+    """
+    inputs = [(file, path, None) for path, file in artifacts.files.items()]
+    inputs.extend([(tree, path, None) for path, tree in artifacts.trees.items()])
+    for directory, entries in artifacts.runtime.items():
+        inputs.extend([(file, directory + "/" + name, index) for file, name, index in entries if index])
     compose_artifacts(ctx, output, inputs, "MSBuildGraphWorkspace")

@@ -406,6 +406,7 @@ internal static class GraphGenerator
         var resolved = qualification?.Selections;
         var packaging = new PackagingOutputs(graph, Relative);
         var declarations = new SortedDictionary<string, object>(StringComparer.Ordinal);
+        var dependencyCopies = new List<KeyValuePair<string, string>>();
         foreach (var group in graph.ProjectNodes.GroupBy(node => Relative(node.ProjectInstance.FullPath)))
         {
             // Including the union makes an absent global property explicit. This
@@ -441,6 +442,10 @@ internal static class GraphGenerator
                         return Relative(Path.TrimEndingDirectorySeparator(Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!)));
                     }).Distinct().ToArray()
             }).ToArray();
+            foreach (var configured in configurations)
+            {
+                dependencyCopies.AddRange(configured.DependencyCopies);
+            }
             declarations.Add(group.Key, new
             {
                 Inputs = Array.Empty<string>(),
@@ -638,6 +643,35 @@ internal static class GraphGenerator
                 symbols ? Relative(Path.ChangeExtension(assembly, ".pdb")) : ""
             ]);
         }
+        // Only direct copies of declared products can be reconstructed from Bazel
+        // inputs. Leave publish subdirectories, XML and custom outputs untouched.
+        var runtimeDirectories = new HashSet<string>(StringComparer.Ordinal);
+        var products = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (key, value) in runtimeOutputs)
+        {
+            runtimeDirectories.Add(value[0]);
+            products.Add(value[0] + "/" + value[1]);
+            if (artifacts[key][1].Length != 0)
+            {
+                products.Add(artifacts[key][1]);
+            }
+        }
+        var runtimeCopies = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        foreach (var (destination, source) in dependencyCopies)
+        {
+            var slash = destination.LastIndexOf('/');
+            if (slash < 0 || !products.Contains(source) || products.Contains(destination) ||
+                destination[(slash + 1)..] != Path.GetFileName(source) || !runtimeDirectories.Contains(destination[..slash]))
+            {
+                continue;
+            }
+            var directory = destination[..slash];
+            if (!runtimeCopies.TryGetValue(directory, out var sourcesToCopy))
+            {
+                runtimeCopies.Add(directory, sourcesToCopy = new(StringComparer.Ordinal));
+            }
+            sourcesToCopy.Add(source);
+        }
         var publishOutputs = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) &&
             node.ProjectInstance.GetPropertyValue("TargetFramework").Length != 0 && node.ProjectInstance.GetPropertyValue("PublishDir").Length != 0)
             .OrderBy(node => ConfiguredProjectKey.Create(node.ProjectInstance), StringComparer.Ordinal).ToDictionary(
@@ -654,7 +688,7 @@ internal static class GraphGenerator
             "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", linux_worker = None, worker_cache_mb = 4096, evaluation_cache_mb = 512, profile_build = False, reuse_build_cache = False, windows_isolation = False, macos_worker = False, debug_source_root = \"\", retain_intermediates = False, split_outputs = False):\n    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
             "    msbuild_graph_runner(name = name + \"_runner\")\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        linux_stable_paths = linux_stable_paths,\n        linux_worker = linux_worker,\n        windows_isolation = windows_isolation,\n        macos_worker = macos_worker,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        split_outputs = split_outputs,\n        worker_cache_mb = worker_cache_mb,\n        evaluation_cache_mb = evaluation_cache_mb,\n        profile_build = profile_build,\n        target = target,\n        reuse_build_cache = reuse_build_cache,\n        runner = \":\" + name + \"_runner\",\n" +
             (restore is null ? "" : "        restore = \":\" + name + \"_restore\",\n") +
-            "        contract = \"" + ContractName + "\",\n        srcs = " + sourceGlobs.Expression + ",\n        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(sources.Concat(inputDirectories)) ?? []) + ",\n        project_outputs = " + StarlarkLiteral.Serialize(runtimeOutputs) + ",\n        project_artifacts = " + StarlarkLiteral.Serialize(artifacts) + ",\n        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" + (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
+            "        contract = \"" + ContractName + "\",\n        srcs = " + sourceGlobs.Expression + ",\n        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(sources.Concat(inputDirectories)) ?? []) + ",\n        project_outputs = " + StarlarkLiteral.Serialize(runtimeOutputs) + ",\n        project_artifacts = " + StarlarkLiteral.Serialize(artifacts) + ",\n        runtime_copies = " + StarlarkLiteral.Serialize(runtimeCopies) + ",\n        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" + (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
         if (qualification?.Seed is not null)
         {
             QualificationSeed.Publish(qualification.Seed, root, sdkRoot, contract, qualificationCache!);

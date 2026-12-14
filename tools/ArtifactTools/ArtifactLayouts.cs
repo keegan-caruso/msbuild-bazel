@@ -1,7 +1,7 @@
 using System.Text.Json;
 
 internal sealed record LayoutRequest(string Output);
-internal sealed record LayoutEntry(string Source, string Path, bool Directory = false);
+internal sealed record LayoutEntry(string Source, string Path, bool Directory = false, string? Copies = null);
 internal sealed record RuntimeHost(string Directory, string EntryPoint, string LaunchMode = "dotnet", string RuntimeIdentifier = "", string Version = "", Dictionary<string, string>? Environment = null);
 
 internal static class ArtifactLayouts
@@ -9,9 +9,23 @@ internal static class ArtifactLayouts
     internal static void Compose(LayoutRequest request, string manifest)
     {
         Directory.CreateDirectory(request.Output);
+        var indexes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var line in File.ReadLines(manifest))
         {
             var input = JsonSerializer.Deserialize<LayoutEntry>(line, Program.Json)!;
+            if (input.Copies is { } index)
+            {
+                if (!indexes.TryGetValue(index, out var names))
+                {
+                    names = JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(index))
+                        ?? throw new InvalidDataException("Missing runtime copy index");
+                    indexes.Add(index, names);
+                }
+                if (!names.Contains(Path.GetFileName(input.Path)))
+                {
+                    continue;
+                }
+            }
             var destination = input.Directory && input.Path == "." ? request.Output : Path.Combine(request.Output, Program.Safe(input.Path));
             if (input.Directory)
             {

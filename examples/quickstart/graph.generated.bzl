@@ -26,5 +26,6 @@ def app_graph(name = "app", linux_stable_paths = None, target = "Build", linux_w
         input_paths = {},
         project_outputs = {"App/App.csproj|net11.0":["App/bin/Release/net11.0","App.dll","Exe"],"Library/Library.csproj|net11.0":["Library/bin/Release/net11.0","Library.dll","Library"],"Tests/Tests.csproj|net11.0":["Tests/bin/Release/net11.0","Tests.dll","Exe"]},
         project_artifacts = {"App/App.csproj|net11.0":["App/obj/Release/net11.0/ref/App.dll","App/bin/Release/net11.0/App.pdb"],"Library/Library.csproj|net11.0":["Library/obj/Release/net11.0/ref/Library.dll","Library/bin/Release/net11.0/Library.pdb"],"Tests/Tests.csproj|net11.0":["Tests/obj/Release/net11.0/ref/Tests.dll","Tests/bin/Release/net11.0/Tests.pdb"]},
+        runtime_copies = {"App/bin/Release/net11.0":["Library/bin/Release/net11.0/Library.dll","Library/bin/Release/net11.0/Library.pdb"],"Tests/bin/Release/net11.0":["Library/bin/Release/net11.0/Library.dll","Library/bin/Release/net11.0/Library.pdb"]},
         publish_outputs = {"App/App.csproj|net11.0":["App/bin/Release/net11.0/publish","App.dll","Exe"],"Library/Library.csproj|net11.0":["Library/bin/Release/net11.0/publish","Library.dll","Library"],"Tests/Tests.csproj|net11.0":["Tests/bin/Release/net11.0/publish","Tests.dll","Exe"]},
     )
