@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using Microsoft.Build.Execution;
 
@@ -5,6 +8,21 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class PartitionReferences
 {
+    // Implementation IL can mention libraries absent from the public surface.
+    // Persist assembly names in metadata order so a body edit that keeps the
+    // same dependencies leaves the consumer action and its deps.json stable.
+    internal static void WriteDependencies(string assembly, string[] candidates, string destination)
+    {
+        using var image = new PEReader(File.OpenRead(assembly));
+        var metadata = image.GetMetadataReader();
+        var projects = candidates.Where(path => path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            .Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = metadata.AssemblyReferences.Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name))
+            .Where(projects.Contains);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.WriteAllText(destination, JsonSerializer.Serialize(names));
+    }
+
     internal static GraphContract Prepare(GraphContract contract)
     {
         if (contract.PartitionReferences is not { } edges || contract.ExternalProjects is not { Count: > 0 } external)
@@ -53,6 +71,7 @@ internal static class PartitionReferences
         var external = contract.ExternalProjects!;
         var edges = contract.PartitionReferences![path];
         var local = new HashSet<string>(StringComparer.Ordinal);
+        var direct = new List<string>();
         foreach (var item in project.GetItems("ProjectReference").ToArray())
         {
             var child = RelativePathComponents.LogicalRelative(files.Root, item.GetMetadataValue("FullPath"));
@@ -62,6 +81,7 @@ internal static class PartitionReferences
             }
             if (external.ContainsKey(child))
             {
+                direct.Add(child);
                 project.RemoveItem(item);
             }
             else
@@ -74,6 +94,10 @@ internal static class PartitionReferences
         if (!project.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase))
         {
             project.SetProperty("DisableTransitiveProjectReferences", "true");
+        }
+        if (direct.Any(child => external[child].ReferenceOnly))
+        {
+            BindRuntimeDependencies(project, files, contract, direct);
         }
         foreach (var child in edges)
         {
@@ -103,6 +127,47 @@ internal static class PartitionReferences
         }
     }
 
+    private static void BindRuntimeDependencies(ProjectInstance project, ContractFiles files, GraphContract contract, List<string> direct)
+    {
+        var external = contract.ExternalProjects!;
+        var seen = direct.ToHashSet(StringComparer.Ordinal);
+        foreach (var path in direct)
+        {
+            var product = external[path];
+            if (!product.ReferenceOnly)
+            {
+                continue;
+            }
+            var candidates = contract.PartitionReferences![path].ToDictionary(
+                child => Path.GetFileNameWithoutExtension(external[child].Implementation), StringComparer.OrdinalIgnoreCase);
+            var names = JsonSerializer.Deserialize<string[]>(File.ReadAllText(files.Resolve(product.DependenciesPath)))
+                ?? throw new InvalidDataException("Missing assembly references: " + path);
+            foreach (var name in names)
+            {
+                if (!candidates.TryGetValue(name, out var child) || !seen.Add(child))
+                {
+                    continue;
+                }
+                if (contract.PartitionReferences[child].Length != 0 || external[child].Reference.Length == 0)
+                {
+                    throw new InvalidDataException("Expected a leaf reference assembly: " + child);
+                }
+                var dll = files.Resolve(external[child].InputPath);
+                var identity = AssemblyName.GetAssemblyName(dll);
+                var metadata = new Dictionary<string, string>
+                {
+                    ["CopyLocal"] = "true",
+                    ["FusionName"] = identity.FullName,
+                    ["Version"] = identity.Version!.ToString(),
+                };
+                // Preserve SDK runtime resolution without making an indirect
+                // reference visible to the C# compiler.
+                project.AddItem("ReferenceDependencyPaths", dll, metadata);
+                project.AddItem("ReferenceCopyLocalPaths", dll, metadata);
+            }
+        }
+    }
+
     internal static void Stage(GraphInputs inputs, GraphContract contract, Dictionary<string, ExternalProject> external)
     {
         if (inputs.Graph.ProjectNodes.Count + external.Count != contract.Projects.Count || inputs.Graph.ProjectNodes.Any(inputs.IsExternal))
@@ -112,7 +177,7 @@ internal static class PartitionReferences
         var products = external.Values.ToDictionary(binding => binding.Implementation, StringComparer.Ordinal);
         foreach (var (path, binding) in external)
         {
-            if (!binding.ResolveDependencies)
+            if (!binding.ResolveDependencies || binding.ReferenceOnly)
             {
                 continue;
             }

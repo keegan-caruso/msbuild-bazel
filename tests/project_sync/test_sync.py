@@ -1272,6 +1272,15 @@ class GraphSyncTests(unittest.TestCase):
         self.assertTrue(eligible())
         self.assertNotIn('PartitionReferences', json.loads(contract.read_text()))
         app.write_text(original)
+        settings = {'projectDefaults': {'properties': {'DisableTransitiveProjectReferences': 'true'}}}
+        self.assertTrue(eligible(settings))
+        wrapper = self.root / 'graph.generated.bzl'
+        self.assertIn('reference_inputs = share_restore', wrapper.read_text())
+        project.write_text(xml.replace('</PropertyGroup>',
+            '<ProduceReferenceAssembly>false</ProduceReferenceAssembly></PropertyGroup>'))
+        self.assertTrue(eligible(settings))
+        self.assertNotIn('reference_inputs = share_restore', wrapper.read_text())
+        project.write_text(xml)
         self.assertFalse(eligible({'projectDefaults': {'properties': {'RestoreUseStaticGraphEvaluation': 'false'}}}))
         self.assertFalse(eligible({'projects': {'App.csproj': {'referenceBoundary': False}}}))
         project.write_text(xml.replace('</PropertyGroup>',

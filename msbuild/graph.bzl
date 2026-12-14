@@ -354,6 +354,7 @@ _GRAPH_ATTRS = {
     "project_references": attr.string_list_dict(),
     "project_definitions": attr.string_list(),
     "resolve_external_dependencies": attr.bool(),
+    "reference_inputs": attr.bool(),
     "project_outputs": attr.string_list_dict(),
     "runtime_copies": attr.string_list_dict(doc = "Possible copy-local products per configured runtime directory."),
     "project_artifacts": attr.string_list_dict(doc = "Reference and symbol paths per configured project, empty when absent."),

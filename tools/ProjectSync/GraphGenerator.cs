@@ -750,7 +750,12 @@ internal static class GraphGenerator
                         sources.Length, bytes, Dependencies(node).Count());
                 }));
             }
-            selectionArguments = "        share_restore = share_restore,\n" + (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
+            var referenceInputs = contractData["PartitionReferences"] is not null &&
+                runtimeOutputs.Values.Select(value => value[1]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == runtimeOutputs.Count &&
+                artifacts.Values.All(value => value[0].Length != 0) &&
+                graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
+            selectionArguments = (referenceInputs ? "        reference_inputs = share_restore,\n" : "") +
+                "        share_restore = share_restore,\n" + (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
                 "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n" +
                 "        project_inputs = " + StarlarkLiteral.Serialize(projectInputs) + " if entry_projects or partitions != None else {},\n" +
                 "        project_references = " + StarlarkLiteral.Serialize(projectReferences) + " if entry_projects or partitions != None else {},\n" +
