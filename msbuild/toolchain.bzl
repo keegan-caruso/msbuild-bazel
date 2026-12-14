@@ -12,6 +12,7 @@ def _toolchain(ctx):
 
     return [platform_common.ToolchainInfo(
         dotnet = ctx.executable.dotnet,
+        is_windows = ctx.attr.runtime_identifier.startswith("win-") if ctx.attr.runtime_identifier else ctx.executable.dotnet.extension == "exe",
         sdk = ctx.attr.sdk[DefaultInfo].files,
         runtime = runtime,
         runner = ctx.file.runner,
@@ -26,6 +27,7 @@ msbuild_toolchain = rule(
         "sdk": attr.label(mandatory = True, cfg = "exec"),
         "runner": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
         "runner_support": attr.label_list(allow_files = True, cfg = "exec"),
+        "runtime_identifier": attr.string(),
         "sdk_version": attr.string(default = "11.0.100"),
     },
 )

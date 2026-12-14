@@ -37,15 +37,15 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
             ctx = SimpleNamespace(actions=SimpleNamespace(run_shell=lambda **kw: captured.update(kw)))
             project = 'repository with spaces/tools/Tool/Tool.csproj'
             output = SimpleNamespace(path='output with spaces/tool.dll', dirname='output with spaces', is_directory=False)
-            namespace['bootstrap_project'](ctx, SimpleNamespace(path=str(dotnet.relative_to(folder))),
+            namespace['bootstrap_project'](ctx, SimpleNamespace(path=str(dotnet.relative_to(folder)), extension='exe' if windows else ''),
                 SimpleNamespace(path=project), [], [output], 'TestBootstrap', private_home=not path_map, path_map=path_map)
             prefix = ''
             if windows:
-                prefix = '''uname() { printf '%s\\n' MINGW64_NT; }
-cygpath() { test "$1" = -am; printf 'C:/mapped%s\\n' "$2"; }
+                prefix = '''cygpath() { test "$1" = -am; printf 'C:/mapped%s\\n' "$2"; }
 '''
             receipt = folder / 'receipt.json'
-            environment = dict(os.environ, RECEIPT=str(receipt))
+            self.assertNotIn('uname', captured['command'])
+            environment = dict(os.environ, RECEIPT=str(receipt), **captured['env'])
             environment.pop('MSYS2_ARG_CONV_EXCL', None)
             subprocess.run(['bash', '-c', prefix + captured['command'], '--', *captured['arguments']],
                            cwd=folder, env=environment, check=True, capture_output=True, text=True, timeout=30)

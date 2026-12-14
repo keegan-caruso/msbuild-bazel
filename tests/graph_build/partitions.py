@@ -1,5 +1,6 @@
 """Validate partition ownership and invalidation against a whole SDK graph."""
 
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ from fixture_host import bazel_environment, bazel_startup
 from qualify import DOTNET, SDK, run
 
 
-def check(base):
+def check(base, shared=False):
     root = base / 'workspace'
     fixture(root)
     run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj')
@@ -20,6 +21,8 @@ def check(base):
     groups = {'app': [app], 'middle': [left, right], 'shared': [leaf]}
 
     def declare(parts, options=''):
+        if shared:
+            options = 'share_restore=True, linux_stable_paths=False, linux_worker=False, ' + options
         (root / 'BUILD.bazel').write_text(
             'load(":graph.generated.bzl", "app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout", "msbuild_graph_output")\n'
@@ -39,7 +42,11 @@ def check(base):
             assert files and files == hashes(output / control), (name, actual)
         assert run(DOTNET, output / 'delivery.layout/App.dll').stdout.strip() == str(expected)
         actual = {}
+        restores = 0
         for record in execution_records(trace):
+            if record['mnemonic'] == 'MSBuildGraphRestore' and not record.get('cacheHit'):
+                restores += 1
+                assert not any(item['path'].endswith('.cs') for item in record['inputs'])
             if record['mnemonic'] != 'MSBuildGraph' or record.get('cacheHit'):
                 continue
             target = record['listedOutputs'][0].split('.graph/')[0].rsplit('/', 1)[-1]
@@ -47,7 +54,9 @@ def check(base):
                 continue
             assert target.startswith('grouped__'), target
             report = json.loads((output / (target + '.graph/report.json')).read_text())
+            assert report['partitionRestore'] == shared
             actual[target.removeprefix('grouped__')] = report['compilerTasks']
+        assert restores == int(shared and name in ('seed', 'definition')), (name, restores)
         assert actual == counts, (name, actual, counts)
         print('PASS', name, actual, flush=True)
 
@@ -66,6 +75,13 @@ def check(base):
     build('regroup', 4, {'app': 2, 'middle': 1})
     selection = json.loads((output / 'grouped__app.selection.json').read_text())
     assert selection['Entries'] == [app], selection
+
+    if shared:
+        project = root / leaf
+        project.write_text(project.read_text().replace('</Project>', '<!-- definition edit --></Project>'))
+        run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', app)
+        build('definition', 4, {'app': 2, 'middle': 1, 'shared': 1})
+        return
 
     for parts, options, message in [
         ({}, '', 'partitions must map'),
@@ -125,6 +141,10 @@ def check_restore(base):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--shared', action='store_true')
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='explicit-partitions-') as temporary:
-        check(Path(temporary).resolve())
-        check_restore(Path(temporary).resolve())
+        check(Path(temporary).resolve(), args.shared)
+        if not args.shared:
+            check_restore(Path(temporary).resolve())

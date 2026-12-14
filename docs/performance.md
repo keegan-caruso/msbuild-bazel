@@ -153,6 +153,12 @@ msbuild_graph_layout(name = "result", graph = ":grouped", project = "Entry/Entry
 
 Run `python3 tests/graph_build/partitions.py` after building ProjectSync to check a four-project diamond against a single graph. This compares executable output, runtime layouts and full workspaces, verifies that reordering is a no-op and tests project moves, body and API changes, invalid ownership and cycles.
 
+### Shared partition restore
+
+Run `python3 tests/graph_build/partitions.py --shared` after building ProjectSync in Release. On macOS ARM64 with SDK 11.0.100 and Bazel 9.3.3, the three-group diamond used one restore on the first build. Source body and API edits reused it. The test compares the complete workspace and runnable layout to an unpartitioned build.
+
+A separate 73-project run used the archive-backed SDK fixture at `f817ac3`, automatic partitions, restricted IPC, two jobs, a managed SDK layout and `share_restore = True`. The one restore action took 3.79 s on the first build. The no-op and three source edits executed zero restore actions. All 148 runtime files matched the retained reference hashes in each case. Local checks used a pinned offline archive and verified successful Bazel completion and output contents before a host restriction on JVM shutdown (`sysctl`, exit 37). These runs do not qualify remote reuse or other platforms.
+
 ### Restore and evaluation across partitions
 
 We repeated the width-16 experiment above with [the original partitions implementation](https://github.com/keegan-caruso/msbuild-bazel/commit/c85654e842c5aeb5d9b69d66d9030ce7a6c6eb5a) as the baseline. The optimized runner uses static graph Restore for eligible closures and evaluates fresh external projects directly into MSBuild `ProjectInstance` objects. The entry still reads all 272 external definitions. On the entry edit, Restore fell from 12.37 to 6.82 s and evaluation from 6.53 to 5.26 s.

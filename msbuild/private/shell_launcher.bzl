@@ -55,14 +55,15 @@ def shell_runfiles(ctx, files = [], transitive_files = None):
 
 def write_shell_script(ctx, output, script):
     """Initialize the pinned runfiles library before the generated script body."""
-    ctx.actions.write(output, "#!/usr/bin/env bash\n" + _shell_prelude() + script.removeprefix("#!/usr/bin/env bash\n"), is_executable = True)
+    platform = "windows" if ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]) else "posix"
+    ctx.actions.write(output, "#!/usr/bin/env bash\nreadonly rules_msbuild_platform=" + platform + "\n" + _shell_prelude() + script.removeprefix("#!/usr/bin/env bash\n"), is_executable = True)
 
 def _shell_prelude():
     return """set -uo pipefail
 set +e
 if [[ -z "${RUNFILES_DIR:-}" && -n "${TEST_SRCDIR:-}" ]]; then export RUNFILES_DIR="$TEST_SRCDIR"; fi
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*)
+case "$rules_msbuild_platform" in
+    windows)
         export MSYS2_ARG_CONV_EXCL='*'
         if [[ -n "${RUNFILES_DIR:-}" ]]; then export RUNFILES_DIR="$(cygpath -au "$RUNFILES_DIR")"; fi
         if [[ -n "${RUNFILES_MANIFEST_FILE:-}" ]]; then export RUNFILES_MANIFEST_FILE="$(cygpath -au "$RUNFILES_MANIFEST_FILE")"; fi
@@ -86,8 +87,8 @@ _rules_msbuild_source_manifest_library() {
             continue
         fi
         [[ -f "$value" ]] || return 1
-        case "$(uname -s)" in
-            MINGW*|MSYS*|CYGWIN*) RUNFILES_MANIFEST_FILE="$(cygpath -au "$1")" ;;
+        case "$rules_msbuild_platform" in
+            windows) RUNFILES_MANIFEST_FILE="$(cygpath -au "$1")" ;;
             *)
                 RUNFILES_MANIFEST_FILE="$1"
                 [[ "$RUNFILES_MANIFEST_FILE" = /* ]] || RUNFILES_MANIFEST_FILE="$PWD/$RUNFILES_MANIFEST_FILE"
@@ -110,8 +111,8 @@ unset _rules_msbuild_library_key
 set -e
 runfiles_export_envvars
 native_path() {
-    case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*) cygpath -am "$1" ;;
+    case "$rules_msbuild_platform" in
+        windows) cygpath -am "$1" ;;
         *) printf '%s\\n' "$1" ;;
     esac
 }
@@ -124,13 +125,13 @@ resolve_runfile() {
     RULES_MSBUILD_RESOLVED_RUNFILE="${RULES_MSBUILD_RESOLVED_RUNFILE%x}"
     RULES_MSBUILD_RESOLVED_RUNFILE="${RULES_MSBUILD_RESOLVED_RUNFILE%$'\\n'}"
     [[ -n "$RULES_MSBUILD_RESOLVED_RUNFILE" ]] || { echo "msbuild launcher: missing runfile: $1" >&2; return 1; }
-    case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*) ;;
+    case "$rules_msbuild_platform" in
+        windows) ;;
         *) [[ "$RULES_MSBUILD_RESOLVED_RUNFILE" = /* ]] || RULES_MSBUILD_RESOLVED_RUNFILE="$PWD/$RULES_MSBUILD_RESOLVED_RUNFILE" ;;
     esac
     RULES_MSBUILD_NATIVE_RUNFILE="$RULES_MSBUILD_RESOLVED_RUNFILE"
-    case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*)
+    case "$rules_msbuild_platform" in
+        windows)
             RULES_MSBUILD_NATIVE_RUNFILE="$(cygpath -am "$RULES_MSBUILD_RESOLVED_RUNFILE")"
             RULES_MSBUILD_RESOLVED_RUNFILE="$(cygpath -au "$RULES_MSBUILD_RESOLVED_RUNFILE")"
             ;;
@@ -146,5 +147,5 @@ else
     echo 'msbuild launcher: missing runfiles directory or manifest' >&2
     exit 1
 fi
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) runfiles_context="$(native_path "$runfiles_context")" ;; esac
+case "$rules_msbuild_platform" in windows) runfiles_context="$(native_path "$runfiles_context")" ;; esac
 """

@@ -10,7 +10,7 @@ internal static class GraphRunner
 {
     internal static async Task<int> Run(string[] args, GraphRunOptions options, EvaluationSession? evaluation = null)
     {
-        if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare"))
+        if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare" or "partition-restore"))
         {
             Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT CACHE [TARGET] [no-read]");
             return 2;
@@ -72,7 +72,12 @@ internal static class GraphRunner
             contract = contract.ForTarget(target);
         }
         using var localState = localStatePath is null ? null : new LocalGraphState(localStatePath, contract, contractFiles);
-        GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare");
+        GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare" or "partition-restore");
+        if (args[0] == "partition-restore")
+        {
+            PartitionRestore.Create(contract, root, sdkRoot, cache ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode);
+            return 0;
+        }
         if (args[0] == "prepare")
         {
             PreparedRestore.Create(contract, root, sdkRoot, cache ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode);
@@ -86,7 +91,11 @@ internal static class GraphRunner
         var restoreTimer = System.Diagnostics.Stopwatch.StartNew();
         if (args[0] == "action")
         {
-            if (preparedPath is null)
+            if (options.PartitionAssets is { } assets)
+            {
+                PartitionRestore.Apply(contract, root, sdkRoot, assets);
+            }
+            else if (preparedPath is null)
             {
                 contract = Restore.Run(contract, root, sdkRoot, options.SingleNode);
             }
@@ -271,6 +280,7 @@ internal static class GraphRunner
                 remote = remote?.Report,
                 restoreSeconds = restoreTimer.Elapsed.TotalSeconds,
                 preparedRestore = prepared is not null,
+                partitionRestore = options.PartitionAssets is not null,
                 readOnlyPreparedPackages = prepared?.ReadOnlyPackages == true,
                 retainedState = localState?.Reusable ?? false,
                 executionSeconds,
