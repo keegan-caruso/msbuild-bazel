@@ -616,6 +616,7 @@ internal static class GraphGenerator
             (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
         // Only a single configured SDK project per path can be selected by
         // path alone. Keep the original source expression for ordinary builds.
+        PartitionGraph? partitionGraph = null;
         var selectionParameters = "";
         var selectionArguments = "";
         if (!packageBuild && !solution && restore is null && mappings.EntryProperties.Count == 0 && declarations.Count > 1 &&
@@ -642,6 +643,20 @@ internal static class GraphGenerator
             selectionParameters = ", entry_projects = [], external_projects = [], partitions = None";
             var resolveDependencies = graph.ProjectNodes.Any(node =>
                 node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
+            if (partitionReport)
+            {
+                partitionGraph = new PartitionGraph(graph.ProjectNodes.Select(node =>
+                {
+                    var project = node.ProjectInstance;
+                    var path = Relative(project.FullPath);
+                    var key = path + "|" + project.GetPropertyValue("TargetFramework");
+                    var sources = projectInputs[path].Where(compilerSources.ContainsKey).ToArray();
+                    var bytes = sources.Sum(source => new FileInfo(Path.Combine(root, source)).Length);
+                    return new PartitionProject(path, projectReferences[path], runtimeOutputs[key][2] == "Library",
+                        artifacts[key][0].Length == 0 || (resolveDependencies && projectReferences[path].Length > 0),
+                        sources.Length, bytes, Dependencies(node).Count());
+                }));
+            }
             selectionArguments = (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
                 "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n" +
                 "        project_inputs = " + StarlarkLiteral.Serialize(projectInputs) + " if entry_projects or partitions != None else {},\n" +
@@ -655,6 +670,10 @@ internal static class GraphGenerator
             "        contract = \"" + ContractName + "\",\n        srcs = " + sourceGlobs.Expression + ",\n        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(sources.Concat(inputDirectories)) ?? []) + ",\n        project_outputs = " + StarlarkLiteral.Serialize(runtimeOutputs) + ",\n        project_artifacts = " + StarlarkLiteral.Serialize(artifacts) + ",\n        runtime_copies = " + StarlarkLiteral.Serialize(runtimeCopies) + ",\n        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" + (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
         var contract = contractData.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
         Publish(publicationRoot ?? outputRoot, check, contract, text);
+        if (partitionReport)
+        {
+            PartitionGraph.Report(partitionGraph);
+        }
 
         IEnumerable<ProjectGraphNode> Dependencies(ProjectGraphNode node)
         {
