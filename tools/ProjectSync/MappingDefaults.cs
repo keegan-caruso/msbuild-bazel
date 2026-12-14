@@ -46,6 +46,24 @@ internal static class MappingDefaults
                 throw new InvalidDataException("Expected a partitioning object");
             }
             Members(options, "partitioning");
+            if (options.Any(p => p.Key.Equals("profile", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (Member(options, "profile") is not JsonObject profile)
+                {
+                    throw new InvalidDataException("Expected a partition profile object");
+                }
+                Members(profile, "partitioning.profile");
+                if (Member(profile, "projects") is JsonObject weights)
+                {
+                    foreach (var (path, weight) in weights)
+                    {
+                        if (weight is JsonObject project)
+                        {
+                            Members(project, path);
+                        }
+                    }
+                }
+            }
         }
         var defaultsNode = Member(root, "projectDefaults");
         if (root.Any(p => p.Key.Equals("projectDefaults", StringComparison.OrdinalIgnoreCase)) && defaultsNode is not JsonObject)

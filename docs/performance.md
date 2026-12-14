@@ -215,6 +215,37 @@ The planner adds 420 units per action and nine per reachable external project, c
 
 With SDK 11.0.100, `--kib 1` and the default settings, sync chose the whole graph for 17 projects, 10 groups for 73, 18 for both 273-project shapes and 34 for 1,057. These are planning checks only. In the separate 17-project run with 1 MiB per leaf, all 35 runtime files matched between six manual groups and the whole graph at every step. Initial wall times were 24.4 s and 19.0 s respectively, including Bazel startup. The manual run collected compiler counts through the external project path, the whole build used explicit profiling.
 
+### Automatic partition measurements
+
+On the [273-project workload](#partition-workload-and-graph-report), automatic planning reproduced all 18 manual groups. With 21-character generated names a clean run took 146.54 s against 135.30 s manually. Shortening the names to nine characters on this fixture brought the clean build to 135.74 s. Entry Restore plus evaluation dropped from 13.19 s to 8.28 s. The names appear in paths used by MSBuild. Longer prefixes and different filesystems may behave differently.
+
+For the profile we used the 18 graph actions from the 146.54 s automatic clean run, with 2,556 ms for setup and 68 ms per external project. We assigned 5,000 body edits and one API edit to Leaf1 and left every other project at nine and one. That synthetic workload favors one private library. The planner placed it in a nineteenth group.
+
+| Case | Automatic seconds | Profiled seconds | Compiler tasks, auto / profiled |
+| --- | ---: | ---: | ---: |
+| Clean build | 135.74 | 138.55 | 273 / 273 |
+| No-op | 3.36 | 3.48 | 0 / 0 |
+| Private leaf body | 16.04 | 6.74 | 16 / 1 |
+| Private leaf API | 34.83 | 36.82 | 17 / 17 |
+| Entry body | 22.38 | 22.53 | 1 / 1 |
+| Middle body | 34.31 | 33.67 | 17 / 16 |
+| Shared leaf body | 6.78 | 6.87 | 1 / 1 |
+
+These are single Bazel elapsed times on macOS ARM64, Bazel 9.3.3 in batch mode, restricted IPC, two jobs, SDK 11.0.100, with fresh output directories and cached downloads. Both used compact target names. We built the aggregate, diagnostics and entry layout, recording the Bazel profile and execution log without binary logs. Edits were cumulative in table order. All 547 layout files matched the manual control after each step. The sum of the seven builds fell from 253.43 s to 248.66 s (1.9%). Isolating the private leaf saved 58% on its body edit. Its API change reached the same projects and required one extra graph action (+5.7%).
+
+### Calibrating a partition profile
+
+Run the [benchmark](#partition-workload-and-graph-report) with `--plan auto` or `--plan manual` in a new directory. Example for the 273-project shape on a host with normal worker IPC follows. Add `--restricted` to both benchmark commands on a restricted host.
+
+```sh
+python3 tests/graph_build/partition_benchmark.py /tmp/training --shape 273 --plan auto
+printf '%s\n' '{"Leaf1/Leaf1.csproj":{"bodyEdits":5000,"apiEdits":1}}' > /tmp/edits.json
+python3 tests/graph_build/partition_profile.py /tmp/training --edits /tmp/edits.json > /tmp/profile.json
+python3 tests/graph_build/partition_benchmark.py /tmp/guided --shape 273 --plan auto --profile /tmp/profile.json --compare /tmp/training
+```
+
+The helper requires complete action counts and groups that differ by at least eight external projects. It divides median group execution time evenly across members. It estimates fixed setup using groups with the fewest external inputs and staging from the change in overhead at larger closures. Costs are rounded to milliseconds. Per-project costs within a group are approximations. Supply representative edit frequencies separately. The fixture uses a fixed edit order for correctness checks. Review the resulting JSON before using it as the [profile mapping](api.md#profile-guided-planning).
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.

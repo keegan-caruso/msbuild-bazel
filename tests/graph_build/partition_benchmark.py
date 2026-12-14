@@ -17,11 +17,13 @@ SHAPES = {'17': [3] * 4, '73': [8] * 8, '273': [16] * 16, '1057': [32] * 32,
 EDITS = ['Entry', 'Middle0', 'Leaf0', 'Leaf1']
 
 
-def prepare(root, shape, kib, plan, restricted):
+def prepare(root, shape, kib, plan, restricted, profile=None):
     sizes = SHAPES[shape]
     generate(root, len(sizes), kib, ROOT, branch_sizes=sizes)
     mappings = {'projectDefaults': {'referenceBoundary': True,
                                     'properties': {'DisableTransitiveProjectReferences': 'true'}}}
+    if profile:
+        mappings['partitioning'] = {'profile': json.loads(profile.read_text())}
     (root / 'mappings.json').write_text(json.dumps(mappings))
     sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
     result = run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'Entry/Entry.csproj',
@@ -46,7 +48,11 @@ def prepare(root, shape, kib, plan, restricted):
         'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")\n'
         f'app_graph(name="grouped", profile_build=True, {options})\n'
         'msbuild_graph_layout(name="result",graph=":grouped",project="Entry/Entry.csproj")\n' + platform)
-    return json.loads(report)
+    graph = json.loads(report)
+    owners = {'manual': groups, 'auto': graph['plan']['groups'], 'whole': None}[plan]
+    graph['benchmarkGroups'] = ({'grouped__' + name: paths for name, paths in owners.items()} if owners else
+                                {'grouped': [project['path'] for project in graph['projects']]})
+    return graph
 
 
 def actions(profile, output):
@@ -58,6 +64,7 @@ def actions(profile, output):
         directory = event['name'].split(' ', 1)[1].split('.graph/')[0].rsplit('/', 1)[-1]
         report = json.loads((output / (directory + '.graph/report.json')).read_text())
         yield {'target': directory, 'actionSeconds': event['dur'] / 1e6,
+               'externalCount': len(report['externalProjects'] or []),
                **{key: report[key] for key in ['compilerTasks', 'restoreSeconds', 'evaluationSeconds', 'executionSeconds']}}
 
 
@@ -67,16 +74,19 @@ def main():
     parser.add_argument('--shape', choices=SHAPES, default='273')
     parser.add_argument('--kib', type=int, default=1024)
     parser.add_argument('--plan', choices=['whole', 'manual', 'auto'], default='manual')
+    parser.add_argument('--profile', type=Path, help='Versioned partition profile for an automatic plan')
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--restricted', action='store_true')
     parser.add_argument('--compare', type=Path, help='Earlier run of the same shape for byte comparison')
     args = parser.parse_args()
     if args.kib < 0 or args.jobs < 1:
         parser.error('--kib must be nonnegative and --jobs must be positive')
+    if args.profile and args.plan != 'auto':
+        parser.error('--profile requires --plan auto')
     base = args.directory.resolve()
     base.mkdir(parents=True)
     root = base / 'workspace'
-    graph = prepare(root, args.shape, args.kib, args.plan, args.restricted)
+    graph = prepare(root, args.shape, args.kib, args.plan, args.restricted, args.profile)
     (base / 'graph.json').write_text(json.dumps(graph, indent=2))
     startup = bazel_startup('--batch', '--output_base=' + str(base / 'bazel'))
     command = startup + ['build', '//:grouped', '//:result', '--output_groups=+diagnostics', f'--jobs={args.jobs}']
