@@ -134,6 +134,22 @@ bash "$rules/scripts/bazel-launcher.sh" build //:YOUR_NATIVE_AOT_GRAPH \
 
 `YOUR_NATIVE_AOT_GRAPH` is an authored graph with `PublishAot=true` and declared native compiler inputs (not in the smoke fixture). Switching toolchains changes compiler inputs without rebuilding the SDK archive; extraction verifies the exact pinned pack inventory.
 
+Pass `--managed-only` to `source_action_prepare.py` to skip writing those four payloads during extraction. The layout still checks their directory entries. The archive stays complete, and selecting `//:produced_registered` requests a separate full extraction. Workloads that routinely need both should keep the default shared layout.
+
+### Larger end-to-end test
+
+After preparation, use the same rules checkout and its pinned controller tools. The [application benchmark](../../docs/performance.md#sdk-as-a-build-input) adds 73 projects to a disposable workspace, links the declared producer inputs and registers the generated toolchains. Keep the prepared directory available throughout. The application build depends on `//:sdk` through `//:layout`. A fresh action cache can therefore trigger the entire offline source build. ProjectSync runs separately with the pinned local SDK.
+
+```bash
+cd "$rules"
+export RULES_MSBUILD_DOTNET_ROOT="$rules/.tools/dotnet"
+bash scripts/dotnet.sh build tools/ProjectSync -c Release
+python3 tests/graph_build/sdk_benchmark.py "$work/large" \
+  --source-workspace "$work/workspace" --plan auto
+```
+
+Use a fresh output directory per run. To exercise only the compiler and app with the retained, SHA-256-pinned VMR archive, replace `--source-workspace "$work/workspace"` with `--archive "$sdk_archive" --managed-only`. This skips source production. Keep local outputs materialized so the probe can execute the app.
+
 ### Smaller transfers
 
 For remote-cache smoke recovery, pass `--smoke-runtime=packed` when preparing the producer workspace. Bazel stages a zstd archive and launcher. Each test invocation unpacks the Core runtime under `TEST_TMPDIR` and launches its own host. The default `stripped` mode uses the expanded tree directly. Packing and launching require Python 3.14 with zstd support in the qualified guest. See the [paired staging measurements](../../docs/performance.md#packed-runtime-recovery).

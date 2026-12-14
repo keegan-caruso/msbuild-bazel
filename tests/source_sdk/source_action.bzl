@@ -126,20 +126,33 @@ def _sdk_layout(ctx):
     directories = [ctx.actions.declare_directory(ctx.label.name + "/" + name) for name in directory_names]
     omitted = ["packs/" + name for name in ctx.attr.native_aot_packs]
     if sdk_version:
-        omitted += [sdk_root + "DotnetTools", sdk_root + "FSharp"]
+        omitted.append(sdk_root + "FSharp")
+        if not ctx.attr.keep_dotnet_tools:
+            omitted.append(sdk_root + "DotnetTools")
+
+    # The managed output group alone still makes tar expand every directory.
+    # Exclude contents only, keeping the original top-level inventory checks.
+    exclusions = []
+    if ctx.attr.managed_only:
+        if not sdk_version:
+            fail("managed_only requires the pinned SDK inventory")
+        exclusions = ["--exclude=" + path + "/?*" for path in omitted]
     managed_directories = [directory for name, directory in zip(directory_names, directories) if name not in omitted]
     host = directories[0]
     frameworks = directories[1:1 + len(shared)]
     ctx.actions.run_shell(
         inputs = [ctx.file.archive] + ctx.files.packages,
         outputs = files + directories,
-        arguments = [ctx.file.archive.path, dotnet.dirname, "split" if ctx.attr.split_frameworks else "full", " ".join(pack_names), sdk_version, " ".join(sdk_files), " ".join(sdk_directories)] + [value for package, destination in ctx.attr.packages.items() for value in [package.files.to_list()[0].path, destination]],
+        arguments = [ctx.file.archive.path, dotnet.dirname, "split" if ctx.attr.split_frameworks else "full", " ".join(pack_names), sdk_version, " ".join(sdk_files), " ".join(sdk_directories), " ".join(exclusions)] + [value for package, destination in ctx.attr.packages.items() for value in [package.files.to_list()[0].path, destination]],
         command = """set -euo pipefail
 archive="$1"; root="$2"; framework_mode="$3"; declared_packs="$4"; sdk_version="$5"; sdk_files="$6"; sdk_directories="$7"; shift 7
+# Only validated path components occur in these patterns. Never glob them in the shell.
+read -r -a tar_options <<< "--no-same-owner $1"
+shift
 mkdir -p "$root"
 case "$archive" in
-    *.tar.zst) python3 -c 'from compression import zstd; import shutil, sys; shutil.copyfileobj(zstd.open(sys.argv[1], "rb"), sys.stdout.buffer)' "$archive" | tar --no-same-owner -xf - -C "$root" ;;
-    *) tar --no-same-owner -xzf "$archive" -C "$root" ;;
+    *.tar.zst) python3 -c 'from compression import zstd; import shutil, sys; shutil.copyfileobj(zstd.open(sys.argv[1], "rb"), sys.stdout.buffer)' "$archive" | tar "${tar_options[@]}" -xf - -C "$root" ;;
+    *) tar "${tar_options[@]}" -xzf "$archive" -C "$root" ;;
 esac
 for directory in host shared sdk packs sdk-manifests templates library-packs metadata; do mkdir -p "$root/$directory"; done
 while test "$#" -gt 0; do
@@ -190,6 +203,8 @@ sdk_layout = rule(
         "split_frameworks": attr.bool(),
         "pack_names": attr.string_list(doc = "Exact pack directory inventory. Empty preserves the complete packs tree."),
         "native_aot_packs": attr.string_list(doc = "Pack directories omitted from the managed output group."),
+        "keep_dotnet_tools": attr.bool(doc = "Retain DotnetTools for archives with Roslyn or SDK links into it."),
+        "managed_only": attr.bool(doc = "Skip optional compiler and NativeAOT payloads during extraction."),
         "sdk_version": attr.string(doc = "Version directory for the pinned SDK inventory."),
         "sdk_files": attr.string_list(doc = "Regular files directly under the SDK version directory."),
         "sdk_directories": attr.string_list(doc = "Directories directly under the SDK version directory."),

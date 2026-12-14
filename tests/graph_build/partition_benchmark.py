@@ -17,11 +17,19 @@ SHAPES = {'17': [3] * 4, '73': [8] * 8, '273': [16] * 16, '1057': [32] * 32,
 EDITS = ['Entry', 'Middle0', 'Leaf0', 'Leaf1']
 
 
-def prepare(root, shape, kib, plan, restricted, profile=None):
+def prepare(root, shape, kib, plan, restricted, profile=None, *, executable=False, ordinary_restore=False):
     sizes = SHAPES[shape]
     generate(root, len(sizes), kib, ROOT, branch_sizes=sizes)
+    if executable:
+        project = root / 'Entry/Entry.csproj'
+        project.write_text(project.read_text().replace(
+            '<PropertyGroup>', '<PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost>'))
+        (root / 'Entry/Program.cs').write_text(
+            'System.Console.WriteLine($"{Entry.Value()} {System.Environment.Version}");\n')
     mappings = {'projectDefaults': {'referenceBoundary': True,
                                     'properties': {'DisableTransitiveProjectReferences': 'true'}}}
+    if ordinary_restore:
+        mappings['projectDefaults']['properties']['RestoreUseStaticGraphEvaluation'] = 'false'
     if profile:
         mappings['partitioning'] = {'profile': json.loads(profile.read_text())}
     (root / 'mappings.json').write_text(json.dumps(mappings))
@@ -35,7 +43,7 @@ def prepare(root, shape, kib, plan, restricted, profile=None):
         groups[f'branch{i}'] = [f'Middle{i}/Middle{i}.csproj'] + [
             f'Leaf{j}/Leaf{j}.csproj' for j in range(first, first + count) if j != 0]
         first += count
-    options = {'manual': 'partitions=' + json.dumps(groups), 'whole': 'split_outputs=True',
+    options = {'manual': 'partitions=' + json.dumps(groups), 'whole': 'split_outputs=True', 'plain': 'split_outputs=False',
                'auto': 'partitions="auto"'}[plan]
     platform = ''
     if restricted:
@@ -49,17 +57,21 @@ def prepare(root, shape, kib, plan, restricted, profile=None):
         f'app_graph(name="grouped", profile_build=True, {options})\n'
         'msbuild_graph_layout(name="result",graph=":grouped",project="Entry/Entry.csproj")\n' + platform)
     graph = json.loads(report)
-    owners = {'manual': groups, 'auto': graph['plan']['groups'], 'whole': None}[plan]
+    owners = {'manual': groups, 'auto': graph['plan']['groups'], 'whole': None, 'plain': None}[plan]
     graph['benchmarkGroups'] = ({'grouped__' + name: paths for name, paths in owners.items()} if owners else
                                 {'grouped': [project['path'] for project in graph['projects']]})
     return graph
 
 
-def actions(profile, output):
+def actions(profile, output, sdk_actions=None):
     with gzip.open(profile) as stream:
         events = json.load(stream)['traceEvents']
     for event in events:
-        if event.get('cat') != 'action processing' or not event['name'].startswith('MSBuildGraph '):
+        if event.get('cat') != 'action processing':
+            continue
+        if sdk_actions is not None and event['name'].startswith(('SourceSdkLayout ', 'SourceSdkBuild ')):
+            sdk_actions.append(event['name'])
+        if not event['name'].startswith('MSBuildGraph '):
             continue
         directory = event['name'].split(' ', 1)[1].split('.graph/')[0].rsplit('/', 1)[-1]
         report = json.loads((output / (directory + '.graph/report.json')).read_text())

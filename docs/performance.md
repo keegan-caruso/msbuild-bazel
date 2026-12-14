@@ -479,6 +479,47 @@ Stopped-producer relocated Linux ARM64 recovery: **5.41 s** cached Restore + gra
 
 Reproduce: [preparation](../tests/graph_build/upstream/runtime_downloaded_prepare.py) (`SOURCE_ARCHIVE OUTPUT`), [benchmark](../tests/graph_build/upstream/runtime_benchmark.py) (`OUTPUT/workspace RESULTS --output-base=FRESH_BASE --slice=loaded-common --samples=3 --memory-gib=6 --cold-build --trim-between-rows`), [complete remote](../tests/graph_build/upstream/runtime_complete_remote.py) (`--phase=producer --cache-url=URL`, relocate, stop producer, `--phase=consumer --seed-evidence=SEED_JSON`), and [consumer smoke](../tests/graph_build/upstream/runtime_downloaded_smoke.py) (`RUNTIME_WORKSPACE FRESH_APP --cache-url=URL`).
 
+## SDK as a build input
+
+The [SDK application benchmark](../tests/graph_build/sdk_benchmark.py) exercises 64 leaf libraries with 1 MiB embedded resources, eight middle libraries and one executable. Each middle library references Leaf0. Only Middle0 references Leaf1. The app reports 80 initially, 81 after editing Leaf1 and 89 after editing Leaf0. Adding a public constant to Leaf1 leaves the answer at 89. Every run checks the runtime version, number of compiler tasks on the initial build, no-op reuse, and absence of further SDK actions. `--compare` checks all 148 runtime files by name and SHA-256 for each case.
+
+For a real source producer, see the [Linux ARM64 recipe](../tests/source_sdk/LINUX_ARM64_11.md#larger-end-to-end-test). For a repeatable consumer control, set `archive` to the pinned SDK 11.0.100 macOS ARM64 gzip or the retained Linux ARM64 VMR gzip on the corresponding host. Use the repository SDK for ProjectSync. Add `--restricted` on both calls when MSBuild worker IPC is unavailable. Use `--ordinary-restore` on both calls to disable automatic static graph Restore.
+
+```sh
+export RULES_MSBUILD_DOTNET_ROOT="$PWD/.tools/dotnet"
+bash scripts/dotnet.sh build tools/ProjectSync -c Release
+work=$(mktemp -d)
+python3 tests/graph_build/sdk_benchmark.py "$work/plain" --archive "$archive" --plan plain
+python3 tests/graph_build/sdk_benchmark.py "$work/tuned" --archive "$archive" --plan auto \
+  --managed-only --compact-jvm --compare "$work/plain"
+```
+
+Each invocation starts with a fresh Bazel output base. JSON results include wall time for the batch build, the maximum resident set from `wait4` (largest individual process, excluding concurrent totals), SDK actions, per-partition timings, compiler counts, graph product bytes excluding diagnostics, and runnable layout bytes. Sizes count each file path once and symlinks by link length. Sync, input acquisition, hashing and app execution fall outside the build timer. The optional batch JVM uses tier 1 compilation, serial GC and a 384 MiB heap limit. Production defaults are unchanged.
+
+### SDK consumer measurements
+
+macOS ARM64, SDK 11.0.100 from the pinned release archive, Bazel 9.3.3 in batch mode, two jobs, one MSBuild node per action, and ordinary Restore (`--restricted --ordinary-restore`). This compares two configurations of the rules through #288. Plain uses one graph and a full SDK. Tuned uses ten automatic partitions, split products, managed extraction and the compact batch JVM. Each column is one sequence with cumulative edits. The tuned run came first.
+
+| Build | Plain (s) | Tuned (s) | Compiler tasks |
+| --- | ---: | ---: | ---: |
+| Clean | 55.81 | 70.25 | 73 → 73 |
+| No-op | 5.38 | 7.51 | 0 → 0 |
+| Private body | 51.12 | 14.52 | 73 → 8 |
+| Shared body | 50.54 | 10.57 | 73 → 1 |
+| Private API | 50.66 | 23.11 | 73 → 9 |
+
+The five invocations took 213.52 → 125.96 s (41.0% less). The tuned configuration cost more on clean builds and no-ops. The private body edit alone recovered that cost. Peak RSS was effectively flat at 427.5 → 427.4 MiB. The two configurations differ in several ways, so these timings cannot isolate the effect of each option. An earlier control under different host load took 119.68 s clean. Use the compiler counts and file sizes as the more repeatable evidence.
+
+The clean graph products fell from 204.22 to 66.17 MiB. The 65.59 MiB clean runnable layout matched in both configurations, including every hash after each edit. Each profile showed one SDK extraction in the initial build and none on subsequent builds. On macOS the expanded SDK shrank from 547.76 to 481.74 MiB by skipping F#. Roslyn and SDK targets require 64 symlinks into `DotnetTools`, so this archive retains those tools.
+
+On the same warmed partitioned workspace, a no-op took 5.92 s with default JVM settings and 7.45 s with the compact JVM. Reducing the maximum heap to 192 MiB with a 32 MiB initial heap took 7.61 s. Each peaked at approximately 427 MiB RSS. Keep default JVM settings for this workload.
+
+Static graph Restore failed with `CSSM_ModuleLoad` in the macOS sandbox. The successful pair used ordinary Restore. Bazel reported success before JVM shutdown failed on a denied `sysctl` (exit 37). These measurements used a local observer to inspect successful build reports, profiles and executable outputs despite that shutdown failure. The benchmark propagates nonzero exits.
+
+### Retained VMR archive extraction
+
+On macOS, the actual layout command unpacked the pinned Linux ARM64 source-built SDK archive (SHA-256 `993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85`). Managed extraction reduced 6,622 files to 5,514 and 1,111.85 MiB to 670.31 MiB (39.7%). All remaining paths, file hashes, modes and 332 symlink targets matched the full extraction. Counting symlinks as copies of their targets gives 1,325.12 → 883.59 MiB. The gzip archive remains 411,487,487 bytes. One local pair took 3.89 → 4.34 s, so the demonstrated benefit is smaller outputs. Linux source production and app execution with this archive were not rerun.
+
 ## Source SDK production and recovery
 
 Single native Ubuntu 26.04 ARM64 / LLVM 18.1.8 trial (Bazel **9.3.2**) rebuilt VMR `b0f34d51fccc69fd334253924abd8d6853fad7aa` with [rules `4158b03`](https://github.com/keegan-caruso/msbuild-bazel/tree/4158b034e2917990287753f5b2805b6f47b27318). Separate declared inputs: controller SDK **10.0.400**, upstream SDK **10.0.100-rc.2.25502.107**, `Private.SourceBuilt.Artifacts.Bootstrap.tar.gz` (`47f6aea3a4688d24bcb5aee0b8b394398ae8bd7244c8ccabe938bb5dd2a19487`), generated `bootstrap.tar` (`974ca15d1498735faa9ef3fa72d85898358bbded97e68b87d1c5aa142c7078a1`), and sealed-root native archive (`1854d067717cba3afe85c01e166e2a2c7d95c4dafea89e172b69da8b536c874a`; upstream logs selected Clang 18.1.8). Config: 4 CPUs / 8 GiB, 1 Bazel job, `DOTNET_PROCESSOR_COUNT=2`, `BuildInParallel=false`.
