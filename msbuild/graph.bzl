@@ -1,5 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
+load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load("//msbuild/private:project_launch.bzl", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "MSBuildPackageLockInfo", "MSBuildRuntimeInfo")
@@ -7,7 +8,7 @@ load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
 load("//msbuild/private:test_options.bzl", _TEST_OPTIONS_ATTRS = "TEST_OPTIONS_ATTRS", _validate_test = "validate_test")
 
-MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its execution SDK.", fields = {"target": "Requested MSBuild target", "directory": "Graph output workspace", "contract": "Declared graph output ownership", "dotnet": "Execution host", "sdk": "Declared SDK files", "projects": "Configured project runtime outputs", "coverage_sources": "Declared workspace source paths mapped to Bazel files"})
+MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its execution SDK.", fields = {"target": "Requested MSBuild target", "directory": "Published products rooted at workspace-relative paths", "artifacts": "Optional configured Build artifacts and logical paths", "intermediates": "Optional SDK intermediate tree", "contract": "Declared graph output ownership", "dotnet": "Execution host", "sdk": "Declared SDK files", "projects": "Configured project runtime outputs", "coverage_sources": "Declared workspace source paths mapped to Bazel files"})
 
 def _safe_relative_path(path):
     return not path.startswith("/") and "\\" not in path and not any([part in ["", ".", ".."] for part in path.split("/")])
@@ -52,7 +53,27 @@ def _graph_action(ctx, prepare = False):
         fail("debug_source_root requires an ordinary fresh Build")
     if prepare and tc.is_windows and ctx.attr.optional_restore:
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
-    output = ctx.actions.declare_directory(ctx.label.name + (".restore" if prepare else ".graph"))
+    design_time = ctx.attr.target == "DesignTimeBuild"
+    artifacts = None
+    diagnostics = []
+    intermediates = None
+    if prepare:
+        output = ctx.actions.declare_directory(ctx.label.name + ".restore")
+        root = output.path
+        outputs = [output]
+    else:
+        prefix = ctx.label.name + ".graph/"
+        output = ctx.actions.declare_directory(prefix + "workspace")
+        root = output.dirname
+        diagnostics.append(ctx.actions.declare_file(prefix + "report.json"))
+        if ctx.attr.debug_binlog and not design_time:
+            diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
+        if ctx.attr.retain_intermediates and not design_time:
+            intermediates = ctx.actions.declare_directory(prefix + "intermediates")
+        if ctx.attr.split_outputs:
+            artifacts = declare_artifacts(ctx, prefix)
+            compose_workspace(ctx, output, artifacts)
+        outputs = (artifacts.outputs if artifacts else [output]) + diagnostics + ([intermediates] if intermediates else [])
     prepared = ctx.attr.restore[MSBuildGraphRestoreInfo] if ctx.attr.restore else None
     if prepared and prepared.directory == None:
         prepared = None
@@ -65,7 +86,7 @@ def _graph_action(ctx, prepare = False):
     coverage_sources = {}
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
     args = ctx.actions.args()
-    args.add_all([tc.dotnet.path, runner[0].path, output.path, ctx.file.contract.path, ctx.attr.target, "0", "-", "prepare" if prepare else "action", prepared.directory.path if prepared else "-", "0"])
+    args.add_all([tc.dotnet.path, runner[0].path, root, ctx.file.contract.path, ctx.attr.target, "0", "-", "prepare" if prepare else "action", prepared.directory.path if prepared else "-", "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
     for file in ctx.files.srcs:
         if file.owner.repo_name != ctx.label.repo_name:
             fail("Graph sources from other repositories require input_paths: " + file.short_path)
@@ -106,6 +127,8 @@ def _graph_action(ctx, prepare = False):
     for file in packages:
         args.add_all([file.path, ".package-source/" + file.basename])
     action_inputs = depset(ctx.files.srcs + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [ctx.file.contract, runner[0]], transitive = [tc.sdk] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
+    if artifacts:
+        action_inputs = depset([artifacts.plan], transitive = [action_inputs])
     action_env = {}
     if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild":
         action_env["RULES_MSBUILD_GRAPH_BINLOG"] = "1"
@@ -114,16 +137,25 @@ def _graph_action(ctx, prepare = False):
     ctx.actions.run_shell(
         inputs = action_inputs,
         tools = [tc.dotnet],
-        outputs = [output],
+        outputs = outputs,
         arguments = [args],
         env = {} if prepare else action_env,
         command = """set -eu
-    dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; mode="$8"; prepared="$9"
+    dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; mode="$8"; prepared="$9"; retain="${11}"
     if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
-    shift 10
+    plan="${12}"
+    if test "$plan" != -; then plan="$PWD/$plan"; fi
+    shift 12
     scratch=$(mktemp -d)
-    trap 'rm -rf "$scratch"' EXIT
-    workspace="$output/workspace"
+    staging=""
+    trap 'rm -rf "$scratch"; if test -n "$staging"; then rm -rf "$staging"; fi' EXIT
+    if test "$mode" = action && test "$target" != DesignTimeBuild; then
+        # Keep private staging on the output volume for same-volume publication.
+        mkdir -p "$output"
+        staging=$(mktemp -d "$output/.stage.XXXXXXXX")
+    fi
+    build_root="${staging:-$output}"
+    workspace="$build_root/workspace"
     mkdir -p "$workspace"
     while test "$#" -gt 0; do
         source="$PWD/$1"; relative="$2"; shift 2
@@ -142,6 +174,7 @@ def _graph_action(ctx, prepare = False):
     export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
     export MSBUILDDISABLENODEREUSE=1
     native_path() {
+        if test "$1" = -; then echo -; return; fi
         case "$(uname -s)" in
             MINGW*|MSYS*|CYGWIN*) cygpath -am "$1" ;;
             *) printf '%s\\n' "$1" ;;
@@ -170,13 +203,21 @@ def _graph_action(ctx, prepare = False):
     elif test "$prepared" != - && test "${RULES_MSBUILD_PARTITION_RESTORE:-}" != apply; then
         export RULES_MSBUILD_GRAPH_PREPARED_RESTORE="$prepared/prepared"
     fi
-    "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$output/report.json")" "$target"
+    # Ordinary builds publish in-process after MSBuild releases the workspace.
+    set --
+    if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
+    "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
     """,
         mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
     )
     if prepare:
         return [DefaultInfo(files = depset([output])), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
-    return [DefaultInfo(files = depset([output])), OutputGroupInfo(runner = depset(runner)), MSBuildGraphInfo(target = ctx.attr.target, directory = output, contract = ctx.file.contract, dotnet = tc.dotnet, sdk = tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else ctx.attr.project_outputs, coverage_sources = coverage_sources), coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], extensions = ["cs"])]
+    return [
+        DefaultInfo(files = depset(artifacts.outputs if artifacts else (outputs if design_time else [output]))),
+        OutputGroupInfo(runner = depset(runner), workspace = depset([output]), diagnostics = depset(diagnostics), intermediates = depset([intermediates] if intermediates else [])),
+        MSBuildGraphInfo(target = ctx.attr.target, directory = output, artifacts = artifacts, intermediates = intermediates, contract = ctx.file.contract, dotnet = tc.dotnet, sdk = tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else ctx.attr.project_outputs, coverage_sources = coverage_sources),
+        coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], extensions = ["cs"]),
+    ]
 
 def _graph(ctx):
     return _graph_action(ctx)
@@ -196,7 +237,10 @@ _GRAPH_ATTRS = {
     "source_root": attr.string(),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "project_outputs": attr.string_list_dict(),
+    "project_artifacts": attr.string_list_dict(doc = "Reference and symbol paths per configured project, empty when absent."),
+    "split_outputs": attr.bool(doc = "Publish Build assemblies separately and compose the full workspace on request."),
     "publish_outputs": attr.string_list_dict(),
+    "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
     "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
     "optional_restore": attr.bool(default = False),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
@@ -227,7 +271,7 @@ def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
     ctx.actions.run_shell(
         inputs = [graph.directory],
         outputs = [output],
-        arguments = [graph.directory.path + "/workspace/" + directory, output.path, assembly],
+        arguments = [graph.directory.path + "/" + directory, output.path, assembly],
         command = 'set -eu; test -f "$1/$3"; mkdir -p "$2"; cp -pRL "$1/." "$2/"',
         mnemonic = mnemonic,
     )
@@ -315,7 +359,7 @@ def _combined_layout(ctx):
                 fail("Graph layout requires safe workspace-relative outputs")
         if destination != "." and not _safe_relative_path(destination):
             fail("Graph layout destination must be a safe relative path")
-        selections.append(("workspace/" + directory + "/", assembly, destination))
+        selections.append((directory + "/", assembly, destination))
 
     # Expand the declared graph tree once. One action avoids rebuilding a full
     # input sandbox for each selected project; the manifest retains file paths.
@@ -375,17 +419,22 @@ def _output(ctx):
     graph = ctx.attr.graph[MSBuildGraphRestoreInfo] if restore else ctx.attr.graph[MSBuildGraphInfo]
     if graph.directory == None:
         fail("Cannot export an optional Restore artifact on a portable execution platform")
+    tree = graph.directory
+    if ctx.attr.intermediate:
+        if restore or not graph.intermediates:
+            fail("Intermediate exports require retain_intermediates = True on a Build, Pack or Publish graph")
+        tree = graph.intermediates
     path = ctx.attr.path
     if not _safe_relative_path(path):
         fail("Graph output requires a safe workspace-relative path")
     output = ctx.actions.declare_directory(ctx.label.name + "/" + path.rsplit("/", 1)[-1]) if ctx.attr.directory else ctx.actions.declare_file(ctx.label.name + "/" + path.rsplit("/", 1)[-1])
     tc = ctx.toolchains[_TOOLCHAIN]
     request = ctx.actions.declare_file(ctx.label.name + ".output.json")
-    ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": graph.directory.path + ("/prepared" if restore else "/workspace"), "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
+    ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": tree.path + ("/prepared" if restore else ""), "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
     ctx.actions.run(
         executable = tc.dotnet,
         arguments = [tc.runner.path, "graph-output", request.path],
-        inputs = depset([graph.directory, graph.contract, request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
+        inputs = depset([tree, graph.contract, request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
         outputs = [output],
         mnemonic = "MSBuildGraphOutput",
     )
@@ -397,6 +446,7 @@ msbuild_graph_output = rule(
         "graph": attr.label(providers = [[MSBuildGraphInfo], [MSBuildGraphRestoreInfo]], mandatory = True),
         "path": attr.string(mandatory = True, doc = "File or tree covered by contract-declared output ownership."),
         "directory": attr.bool(default = False, doc = "Export a complete owned directory as a Bazel tree artifact."),
+        "intermediate": attr.bool(default = False, doc = "Read SDK intermediate files instead of published products."),
     },
     toolchains = [_TOOLCHAIN],
 )

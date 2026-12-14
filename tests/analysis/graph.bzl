@@ -18,6 +18,35 @@ def _inputs(env, targets):
     env.expect.that_str(targets.tool[MSBuildToolInfo].entry_point).equals("Tasks.dll")
     env.expect.that_str(targets.tool[MSBuildToolInfo].directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
 
+def _publication(env, targets):
+    products = "tests/analysis/graph.graph/workspace"
+    report = "tests/analysis/graph.graph/report.json"
+    env.expect.that_collection(paths(targets.graph[DefaultInfo].files)).contains_exactly([products])
+    env.expect.that_collection(paths(targets.graph[OutputGroupInfo].diagnostics)).contains_exactly([report])
+    env.expect.that_collection(paths(action(targets.graph, "MSBuildGraph").outputs)).contains_exactly([products, report])
+    for target, mnemonic in [(targets.file, "MSBuildGraphOutput"), (targets.app, "MSBuildGraphRuntime")]:
+        inputs = paths(action(target, mnemonic).inputs)
+        env.expect.that_collection(inputs).contains(products)
+        env.expect.that_collection(inputs).not_contains(report)
+    root = "tests/analysis/diagnostic.graph/"
+    env.expect.that_collection(paths(targets.diagnostic[OutputGroupInfo].diagnostics)).contains_exactly([root + "report.json", root + "report.binlog"])
+    env.expect.that_collection(paths(targets.diagnostic[OutputGroupInfo].intermediates)).contains_exactly([root + "intermediates"])
+    inputs = paths(action(targets.intermediate, "MSBuildGraphOutput").inputs)
+    env.expect.that_collection(inputs).contains(root + "intermediates")
+    env.expect.that_collection(inputs).not_contains(root + "workspace")
+    env.expect.that_collection(inputs).not_contains(root + "report.json")
+
+def _split_outputs(env, target):
+    root = "tests/analysis/split.graph/"
+    files = [root + "files/" + path for path in ["bin/App.dll", "bin/App.pdb", "obj/ref/App.dll"]]
+    products = files + [root + "extras/bin", root + "other"]
+    env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly(products)
+    build = action(target, "MSBuildGraph")
+    env.expect.that_collection(paths(build.outputs)).contains_exactly(products + [root + "report.json"])
+    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/split.publication.json")
+    env.expect.that_collection(paths(action(target, "MSBuildGraphWorkspace").inputs)).contains_at_least(products)
+    env.expect.that_collection(paths(target[OutputGroupInfo].workspace)).contains_exactly([root + "workspace"])
+
 def _launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
@@ -35,7 +64,7 @@ def _direct_launch(env, targets):
 
 def _combined_layout(env, target):
     layout = action(target, "MSBuildGraphLayout")
-    env.expect.that_collection(paths(layout.inputs)).contains("tests/analysis/graph.graph")
+    env.expect.that_collection(paths(layout.inputs)).contains("tests/analysis/graph.graph/workspace")
     env.expect.that_bool(request(target, ".layout.json")["output"].endswith("combined_export.layout")).equals(True)
 
 def _selected_layout(env, target):
@@ -44,7 +73,7 @@ def _selected_layout(env, target):
 
 def _runtime_layout(env, target):
     layout = action(target, "MSBuildRuntimeLayout")
-    env.expect.that_collection(paths(layout.inputs)).contains_at_least(["tests/analysis/framework_graph.graph", "tests/analysis/contract.json", "tests/analysis/dotnet"])
+    env.expect.that_collection(paths(layout.inputs)).contains_at_least(["tests/analysis/framework_graph.graph/workspace", "tests/analysis/contract.json", "tests/analysis/dotnet"])
     data = request(target, ".runtime-layout.json")
     env.expect.that_str(data["managed"]["App.dll"]["path"]).equals("bin/Release/net10.0/App.dll")
     env.expect.that_str(data["native"]["dotnet"]["path"]).equals("dotnet")
@@ -128,6 +157,21 @@ def graph_tests(name):
         msbuild_graph_layouts(name = case, graph = ":graph", tags = ["manual"], **attrs)
         failure_test(name + "_" + case, ":" + case, message)
     msbuild_graph_output(name = "file", graph = ":graph", path = "bin/Release/net10.0/App.dll", tags = ["manual"])
+    msbuild_graph(
+        name = "split",
+        split_outputs = True,
+        project_outputs = {"App.csproj|net10.0": ["bin", "App.dll", "Exe"]},
+        project_artifacts = {"App.csproj|net10.0": ["obj/ref/App.dll", "bin/App.pdb"]},
+        **common
+    )
+    analysis_test(name = name + "_split_outputs", target = ":split", impl = _split_outputs)
+    msbuild_graph(name = "nested_outputs", split_outputs = True, project_outputs = {"A|net10.0": ["bin", "A.dll", "Exe"], "B|net10.0": ["bin/b", "B.dll", "Library"]}, **common)
+    failure_test(name + "_nested_outputs", ":nested_outputs", "Nested project output directories")
+    msbuild_graph(name = "diagnostic", debug_binlog = True, retain_intermediates = True, **common)
+    msbuild_graph_output(name = "intermediate", graph = ":diagnostic", intermediate = True, path = "obj/Generated.cs", tags = ["manual"])
+    analysis_test(name = name + "_publication", targets = {"graph": ":graph", "file": ":file", "app": ":app", "diagnostic": ":diagnostic", "intermediate": ":intermediate"}, impl = _publication)
+    msbuild_graph_output(name = "no_intermediates", graph = ":graph", intermediate = True, path = "obj/Generated.cs", tags = ["manual"])
+    failure_test(name + "_no_intermediates", ":no_intermediates", "Intermediate exports require retain_intermediates")
     for case, attrs, message in [
         ("source_root", {"source_root": "other"}, "Graph source is outside source_root"),
         ("input_escape", {"input_paths": {"payload.txt": "../outside"}}, "Graph input_paths requires safe"),
