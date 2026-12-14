@@ -1,7 +1,7 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
 load("//msbuild/private:defaults.bzl", "STABLE_PATHS_TOOLCHAIN", "stable_paths")
-load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts")
+load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "runtime_inputs")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load("//msbuild/private:project_launch.bzl", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "MSBuildPackageLockInfo", "MSBuildRuntimeInfo")
@@ -14,11 +14,14 @@ MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its executio
 def _safe_relative_path(path):
     return not path.startswith("/") and "\\" not in path and not any([part in ["", ".", ".."] for part in path.split("/")])
 
-def _project_output(graph, project, framework):
-    candidates = [value for key, value in graph.projects.items() if key.split("|")[0] == project and (not framework or key.split("|")[1] == framework)]
+def _project_key(graph, project, framework):
+    candidates = [key for key in graph.projects if key.split("|")[0] == project and (not framework or key.split("|")[1] == framework)]
     if len(candidates) != 1:
         fail("Select one generated project/framework with project and framework: " + project)
     return candidates[0]
+
+def _project_output(graph, project, framework):
+    return graph.projects[_project_key(graph, project, framework)]
 
 def _runner(ctx):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
@@ -348,6 +351,9 @@ def msbuild_graph_restore(name, linux_stable_paths = None, **kwargs):
 
 def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
     output = ctx.actions.declare_directory(ctx.label.name + suffix)
+    if graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files:
+        compose_artifacts(ctx, output, runtime_inputs(graph.artifacts, directory, "."), mnemonic)
+        return output
     ctx.actions.run_shell(
         inputs = [graph.directory],
         outputs = [output],
@@ -406,7 +412,7 @@ msbuild_graph_binary = rule(
     implementation = _runtime,
     attrs = _RUNTIME_ATTRS,
     executable = True,
-    toolchains = [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
 )
 
 msbuild_graph_test = rule(
@@ -440,6 +446,14 @@ def _combined_layout(ctx):
         if destination != "." and not _safe_relative_path(destination):
             fail("Graph layout destination must be a safe relative path")
         selections.append((directory + "/", assembly, destination))
+
+    if graph.artifacts:
+        output = ctx.actions.declare_directory(ctx.label.name + ".layout")
+        selected = []
+        for prefix, _assembly, destination in selections:
+            selected.extend(runtime_inputs(graph.artifacts, prefix[:-1], destination))
+        compose_artifacts(ctx, output, selected, "MSBuildGraphLayout")
+        return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
 
     # Expand the declared graph tree once. One action avoids rebuilding a full
     # input sandbox for each selected project; the manifest retains file paths.
@@ -478,6 +492,7 @@ def _combined_layout(ctx):
 
 msbuild_graph_layout = rule(
     implementation = _layout,
+    toolchains = [_TOOLCHAIN],
     attrs = {
         "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
         "project": attr.string(mandatory = True),
@@ -505,12 +520,30 @@ def _output(ctx):
             fail("Intermediate exports require retain_intermediates = True on a Build, Pack or Publish graph")
         tree = graph.intermediates
     path = ctx.attr.path
+    artifacts = graph.artifacts if not restore and not ctx.attr.intermediate else None
+    if ctx.attr.project:
+        if path or ctx.attr.directory or not artifacts:
+            fail("Project artifact selection requires split_outputs and no path, directory or intermediate")
+        key = _project_key(graph, ctx.attr.project, ctx.attr.framework)
+        file = getattr(artifacts.projects[key], ctx.attr.artifact or "implementation")
+        if not file:
+            fail("Missing " + ctx.attr.artifact + " for " + key)
+        return [DefaultInfo(files = depset([file]))]
+    if ctx.attr.artifact or ctx.attr.framework:
+        fail("Specify project to select an assembly artifact")
     if not _safe_relative_path(path):
         fail("Graph output requires a safe workspace-relative path")
     output = ctx.actions.declare_directory(ctx.label.name + "/" + path.rsplit("/", 1)[-1]) if ctx.attr.directory else ctx.actions.declare_file(ctx.label.name + "/" + path.rsplit("/", 1)[-1])
     tc = ctx.toolchains[_TOOLCHAIN]
+    if artifacts and ctx.attr.directory and path in artifacts.runtime:
+        compose_artifacts(ctx, output, runtime_inputs(artifacts, path, "."), "MSBuildGraphOutput")
+        return [DefaultInfo(files = depset([output]))]
+    workspace = tree.path + ("/prepared" if restore else "")
+    if artifacts and not ctx.attr.directory and path in artifacts.files:
+        tree = artifacts.files[path]
+        workspace = tree.path.removesuffix("/" + path)
     request = ctx.actions.declare_file(ctx.label.name + ".output.json")
-    ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": tree.path + ("/prepared" if restore else ""), "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
+    ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": workspace, "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
     ctx.actions.run(
         executable = tc.dotnet,
         arguments = [tc.runner.path, "graph-output", request.path],
@@ -524,7 +557,10 @@ msbuild_graph_output = rule(
     implementation = _output,
     attrs = {
         "graph": attr.label(providers = [[MSBuildGraphInfo], [MSBuildGraphRestoreInfo]], mandatory = True),
-        "path": attr.string(mandatory = True, doc = "File or tree covered by contract-declared output ownership."),
+        "path": attr.string(doc = "File or tree covered by contract-declared output ownership."),
+        "project": attr.string(doc = "Select an individual configured Build product directly."),
+        "framework": attr.string(),
+        "artifact": attr.string(values = ["", "implementation", "reference", "symbols"]),
         "directory": attr.bool(default = False, doc = "Export a complete owned directory as a Bazel tree artifact."),
         "intermediate": attr.bool(default = False, doc = "Read SDK intermediate files instead of published products."),
     },

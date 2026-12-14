@@ -175,6 +175,24 @@ Regenerate with `bazel run //:sync` and set `app_graph(name = "graph", split_out
 
 `MSBuildGraphInfo.artifacts.projects` maps generated project/framework keys to `implementation`, optional `reference` and `symbols`, and `extras`. The provider's `artifacts` field is `None` on ordinary graphs. Split publication needs unique, non-nested output directories. Use ordinary publication for custom configurations that do not produce the declared SDK files, or for Pack, Publish and DesignTimeBuild. Compilation inside the graph still uses MSBuild's selected references.
 
+Use `msbuild_graph_output` to expose an individual artifact without an extraction action. The target returns the original file at its graph path. Choose `implementation` (default), `reference` or `symbols`. Set `framework` for a multi-targeted project. A missing reference fails analysis. Use the implementation explicitly when that is the compiler's selected input, or for executable tools and analyzers.
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_output")
+load(":graph.generated.bzl", "app_graph")
+
+app_graph(name = "graph", split_outputs = True)
+msbuild_graph_output(
+    name = "library_ref",
+    graph = ":graph",
+    project = "Library/Library.csproj",
+    framework = "net11.0",
+    artifact = "reference",
+)
+```
+
+Existing path exports keep their output locations. A declared assembly path consumes just that product from the graph. Runtime and layout rules select the configured output directories they need, including copy-local dependencies. Arbitrary paths use the compatibility workspace when the selection cannot be narrowed. These changes affect downstream actions. MSBuild still resolves compiler inputs and schedules projects within the graph.
+
 Graph and Restore targets expose their exec-configured tool in the `runner` output group (`bazel build TARGET --output_groups=+runner`).
 
 `msbuild_native_toolchain_packages` assembles SHA-256-locked `.deb` inputs into a tool tree (using qualified Ubuntu host `dpkg-deb`). Pass a sorted `manifest` for exact file selection, or omit to retain files under `usr` and `etc` (`exclude_prefixes` supported while keeping copyright notices). `symlinks` declares post-install aliases without running package scripts; `archive = True` also emits a deterministic link-preserving USTAR tar in the `archive` output group. Missing files, dangling/escaping links, and path conflicts fail.
