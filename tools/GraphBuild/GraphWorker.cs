@@ -9,7 +9,7 @@ namespace RulesMSBuild.GraphBuild;
 internal static class GraphWorker
 {
     private sealed record Source(string Path, string Destination);
-    private sealed record Request(string Contract, string Output, string Target, string? Prepared, Source[] Sources, bool ProfileBuild = false, int EvaluationCacheMb = 512);
+    private sealed record Request(string Contract, string Output, string Target, string? Prepared, Source[] Sources, bool ProfileBuild = false, int EvaluationCacheMb = 512, bool RetainIntermediates = false, string? PublicationPlan = null);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal static async Task<int> Run(string[] args)
@@ -90,12 +90,20 @@ internal static class GraphWorker
             var succeeded = false;
             var contract = InputPath(request.Contract);
             var prepared = request.Prepared is null ? "-" : InputPath(request.Prepared);
+            var plan = request.PublicationPlan is null ? null : InputPath(request.PublicationPlan);
             var output = Path.Combine(execroot, Safe(request.Output));
             if (declared is not null && declared.Any(input => input == request.Output || input.StartsWith(request.Output + "/", StringComparison.Ordinal) || request.Output.StartsWith(input + "/", StringComparison.Ordinal)))
             {
                 throw new InvalidDataException("Graph output overlaps worker inputs");
             }
-            if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
+            // Bazel may pre-create the declared output trees in a fresh sandbox.
+            static bool EmptyTree(string path) =>
+                Directory.Exists(path) && !File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint) &&
+                Directory.EnumerateFileSystemEntries(path).All(EmptyTree);
+
+            if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any(path =>
+                !EmptyTree(path) || (Path.GetFileName(path) != "intermediates" &&
+                    (plan is null ? Path.GetFileName(path) != "workspace" : Path.GetFileName(path) is not ("files" or "extras" or "other")))))
             {
                 throw new InvalidDataException("Graph worker requires fresh action outputs");
             }
@@ -197,7 +205,7 @@ internal static class GraphWorker
                 if (child.ExitCode == 0)
                 {
                     var publicationTimer = request.ProfileBuild ? Stopwatch.StartNew() : null;
-                    GraphPublication.Publish(contract, privateCopy ?? staging, output, request.Target);
+                    GraphPublication.Publish(contract, privateCopy ?? staging, output, request.Target, request.RetainIntermediates, plan);
                     publicationSeconds = publicationTimer?.Elapsed.TotalSeconds ?? 0;
                 }
                 succeeded = child.ExitCode == 0;

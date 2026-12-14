@@ -18,6 +18,7 @@ import uuid
 
 from runtime_benchmark import IMPLEMENTATION, REFERENCE, IMPL_DLL, REF_DLL, expand_raw_packages
 from runtime_root_properties import root_properties
+from runtime_qualify import capture_outputs
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -151,11 +152,7 @@ def main():
 
     def capture():
         artifact = root / 'bazel-bin/graph.graph'
-        workspace = artifact / 'workspace'
-        paths = {workspace / p for p in files} | {p for d in directories for p in (workspace / d).rglob('*')}
-        outputs = {str(p.relative_to(workspace)): {'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'mode': p.stat().st_mode & 0o777}
-                   for p in paths if p.is_file() and not p.name.endswith('.AssemblyReference.cache')
-                   and (str(p.relative_to(workspace)) not in states or str(p.relative_to(workspace)) in files)}
+        outputs = capture_outputs(artifact, directories, files, states)
         report = json.loads((artifact / 'report.json').read_text())
         runners = list((output_base / 'execroot/_main/bazel-out').glob('*-exec*/bin/graph_runner.runner/GraphBuild.dll'))
         assert len(runners) == 1, runners

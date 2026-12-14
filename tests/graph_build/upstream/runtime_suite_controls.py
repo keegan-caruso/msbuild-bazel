@@ -5,7 +5,6 @@ Build. Runs include diagnostics and are correctness controls, not scored timing.
 """
 import argparse
 from collections import Counter
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +15,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 from runtime_full_source import capture_compiled_products, validate_raw_contract
+from runtime_qualify import capture_outputs
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tests/runtime'))
@@ -90,10 +90,7 @@ def main():
     def capture():
         workspace = root / 'bazel-bin/graph.graph/workspace'
         assert all((workspace / path).is_file() for path in files), 'Missing declared shared output'
-        paths = {workspace / path for path in files} | {p for d in directories for p in (workspace / d).rglob('*')}
-        return {str(p.relative_to(workspace)): dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(), mode=p.stat().st_mode & 0o777)
-                for p in paths if p.is_file() and not p.name.endswith('.AssemblyReference.cache')
-                and (str(p.relative_to(workspace)) not in states or str(p.relative_to(workspace)) in files)}
+        return capture_outputs(workspace.parent, directories, files, states)
     def compare():
         graph_products = capture_compiled_products(root / 'bazel-bin/graph.graph/workspace', contract)
         raw_products = capture_compiled_products(raw, contract)

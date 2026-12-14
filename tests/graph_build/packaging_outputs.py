@@ -12,6 +12,71 @@ SYNC = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
 EXPORT = ROOT / 'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'
 
 
+def check_isolated_publication():
+    # The isolated launcher publishes after the child exits. Only evaluated
+    # intermediate roots may be split, regardless of their directory names.
+    with tempfile.TemporaryDirectory(prefix='graph-publication-') as temporary:
+        base = Path(temporary).resolve()
+        manifest = base / 'contract.json'
+        manifest.write_text(json.dumps(dict(Version=1, Entry='App.csproj', SdkVersion='11.0.100',
+                                            Properties={}, SharedInputs=[], Projects={'App.csproj': dict(
+                                                Inputs=['App.csproj'], OutputDirectories=['build/tmp', 'obj/product'],
+                                                OutputFiles=['build/tmp/explicit.txt'])})))
+        staging = base / 'staging'
+        output = base / 'published'
+        products = {'obj/product/App.dll', 'build/tmp/ref/App.dll', 'build/tmp/dist/App.dll', 'build/tmp/explicit.txt'}
+        for relative in products | {'App.csproj', 'build/tmp/state.cache'}:
+            path = staging / 'workspace' / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(relative)
+        report = staging / 'report.json'
+        report.write_text(json.dumps(dict(intermediates=[dict(Directory='undeclared')])))
+        failure = run(DOTNET, RUNNER, 'publish', manifest, staging, output, 'Publish', '1', success=False)
+        assert 'Undeclared graph intermediate directory' in failure.stderr
+        report.write_text(json.dumps(dict(intermediates=[dict(Directory='build/tmp', Reference='build/tmp/ref/App.dll',
+                                                               PublishDirectory='build/tmp/dist')])))
+        run(DOTNET, RUNNER, 'publish', manifest, staging, output, 'Publish', '1')
+        for name, expected in [('workspace', products), ('intermediates', {'build/tmp/state.cache'})]:
+            tree = output / name
+            assert {p.relative_to(tree).as_posix() for p in tree.rglob('*') if p.is_file()} == expected
+            for relative in expected:
+                assert (tree / relative).read_text() == relative
+        assert (output / 'report.json').is_file()
+        assert (staging / 'workspace/App.csproj').is_file()
+
+
+def check_split_publication():
+    with tempfile.TemporaryDirectory(prefix='graph-split-') as temporary:
+        base = Path(temporary).resolve()
+        manifest = base / 'contract.json'
+        manifest.write_text(json.dumps(dict(Version=1, Entry='App.csproj', SdkVersion='11.0.100',
+                                            Properties={}, SharedInputs=[], Projects={'App.csproj': dict(
+                                                Inputs=['Code.cs'], OutputDirectories=['bin', 'obj'])})))
+        plan = base / 'plan.json'
+        files = ['bin/App.dll', 'bin/App.pdb', 'obj/ref/App.dll']
+        for case, selection in [('stale', files + ['Code.cs']), ('split', files)]:
+            staging = base / case
+            output = staging / 'published'
+            for relative in files + ['bin/data/config.json', 'obj/cache', 'Code.cs']:
+                path = staging / 'workspace' / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(relative)
+            (staging / 'report.json').write_text(json.dumps(dict(intermediates=[
+                dict(Directory='obj', Reference='obj/ref/App.dll')])))
+            (output / 'extras/bin').mkdir(parents=True)
+            plan.write_text(json.dumps(dict(Files=selection, Directories=['bin'])))
+            result = run(DOTNET, RUNNER, 'publish', manifest, staging, output, 'Build', '0', plan, success=case == 'split')
+            if case == 'stale':
+                assert 'Missing declared assembly product' in result.stderr
+                assert not (output / 'files/Code.cs').exists()
+                continue
+            for relative in files:
+                assert (output / 'files' / relative).read_text() == relative
+            assert (output / 'extras/bin/data/config.json').read_text() == 'bin/data/config.json'
+            assert not any(p.is_file() for p in (output / 'other').rglob('*'))
+            assert not (output / 'extras/bin/App.dll').exists()
+
+
 def check(properties, target, products):
     with tempfile.TemporaryDirectory(prefix='graph-packaging-') as temporary:
         base = Path(temporary).resolve()
@@ -24,7 +89,8 @@ def check(properties, target, products):
         (library / 'Code.cs').write_text('public class Library {}')
         run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'Library/Library.csproj')
         contract = root / 'graph.generated.json'
-        report = base / 'report.json'
+        published = base / 'published'
+        report = published / 'report.json'
         request = base / 'export.json'
         configuration = json.loads(contract.read_text())['Projects']['Library/Library.csproj']['Configurations'][0]
         if target == 'Pack':
@@ -34,33 +100,39 @@ def check(properties, target, products):
             assert configuration['PublishDirectory'] == 'dist'
 
         def build(name, reuse=False, success=True):
-            for directory in (library / 'bin', library / 'obj', root / 'dist', root / 'packages'):
+            for directory in (library / 'bin', library / 'obj', root / 'dist', root / 'packages', published):
                 if directory.exists():
                     shutil.rmtree(directory)
             with patch.dict(ENV, RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE='1' if reuse else '0'):
-                result = run(DOTNET, RUNNER, 'action', root, contract, report, base / 'cache', name, success=success)
+                result = run(DOTNET, RUNNER, 'action', root, contract, base / 'report.json', base / 'cache', name,
+                             '--publish', published, '0', success=success)
             return json.loads(report.read_text()) if success else result.stderr
 
         def export(product, name, success=True):
             output = base / 'exports' / Path(product).name
             output.unlink(missing_ok=True)
-            request.write_text(json.dumps(dict(contract=str(contract), workspace=str(root),
+            request.write_text(json.dumps(dict(contract=str(contract), workspace=str(published / 'workspace'),
                                                path=product, target=name, output=str(output))))
             result = run(DOTNET, EXPORT, 'graph-output', request, success=success)
             if success:
-                assert output.read_bytes() == (root / product).read_bytes()
+                assert output.read_bytes() == (published / 'workspace' / product).read_bytes()
                 return output.read_bytes()
             assert 'Graph output is not declared' in result.stderr, result.stderr
 
         assert build('Build')['misses'] == 1
-        assert not any((root / product).exists() for product in products)
+        workspace = published / 'workspace'
+        assert (workspace / 'Library/obj/Release/net11.0/ref/Library.dll').is_file()
+        assert not (workspace / 'Library/Library.csproj').exists()
+        assert not (workspace / 'Library/obj/project.assets.json').exists()
+        assert not (published / 'intermediates').exists()
+        assert not any((published / 'workspace' / product).exists() for product in products)
         assert build(target)['misses'] == 1
         cold = {product: export(product, target) for product in products}
         # Even when bytes exist, Build and sibling archives do not acquire ownership.
         export(products[0], 'Build', success=False)
         if target == 'Pack':
             sibling = str(Path(products[0]).with_name('Unrelated.nupkg'))
-            (root / sibling).write_bytes(b'unrelated')
+            (published / 'workspace' / sibling).write_bytes(b'unrelated')
             export(sibling, target, success=False)
         replay = build(target)
         assert (replay['hits'], replay['misses']) == (1, 0), replay
@@ -77,6 +149,8 @@ def check(properties, target, products):
 
 
 if __name__ == '__main__':
+    check_isolated_publication()
+    check_split_publication()
     check('', 'Pack', ['Library/bin/Release/Library.1.0.0.nupkg'])
     check('<PackageOutputPath>../packages/</PackageOutputPath><PackageId>Demo</PackageId>'
           '<PackageVersion>1.2.3.0+build</PackageVersion><IncludeSymbols>true</IncludeSymbols>'

@@ -21,8 +21,15 @@ def selected(mnemonic):
 restore, graph = selected('MSBuildGraphRestore'), selected('MSBuildGraph')
 report = json.loads(Path('bazel-bin/graph.graph/report.json').read_text())
 artifact = Path('bazel-bin/graph.graph/workspace')
-files = {str(p.relative_to(artifact)): {'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'mode': p.stat().st_mode & 0o777}
-         for p in sorted(artifact.rglob('*')) if p.is_file() and not p.name.endswith('.AssemblyReference.cache')}
+intermediates = artifact.parent / 'intermediates'
+files = {}
+for tree in (artifact, intermediates):
+    for path in tree.rglob('*'):
+        if not path.is_file() or path.name.endswith('.AssemblyReference.cache'):
+            continue
+        relative = str(path.relative_to(tree))
+        assert relative not in files, relative
+        files[relative] = {'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'mode': path.stat().st_mode & 0o777}
 contract = json.loads(Path('graph.generated.json').read_text())
 omitted = sorted({path for project in contract['Projects'].values()
                   for variant in project.get('Configurations') or [project]
@@ -32,7 +39,7 @@ if os.environ.get('COMPLETE_REPLAY_OMISSIONS') == '1':
 assert not set(omitted) & files.keys(), 'Optional intermediates were published'
 assert report['preparedRestore'] and files
 for project in ['src/Library', 'src/App', 'tests/Tests']:
-    assert (artifact / project / 'obj/Release/net10.0/import-state.txt').read_text().strip() == 'True', 'Authored import-list entry was lost'
+    assert (intermediates / project / 'obj/Release/net10.0/import-state.txt').read_text().strip() == 'True', 'Authored import-list entry was lost'
 assert any(not row.get('cacheHit') for row in selected('TestRunner')), 'Tests must execute afresh'
 if phase == 'producer':
     assert len(restore) == len(graph) == 1 and not restore[0].get('cacheHit') and not graph[0].get('cacheHit'), [(r.get('mnemonic'), r.get('cacheHit'), r.get('runner')) for r in restore + graph]

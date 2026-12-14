@@ -2,50 +2,144 @@ using System.Text.Json;
 
 namespace RulesMSBuild.GraphBuild;
 
-// A graph's staged inputs are private scratch. Publish only the output ownership
-// already validated by the child, keeping bytes and modes through same-volume moves.
+// Only the evaluated project knows which owned directory is IntermediateOutputPath.
+// Send workspace-relative hints across the sandbox boundary. They can partition
+// contract-owned outputs, never authorize additional paths from the staging tree.
+internal sealed record IntermediateOutput(string Directory, string? Reference, string? PublishDirectory);
+
 internal static class GraphPublication
 {
-    internal static void Publish(string contractPath, string staging, string output, string targetName)
+    internal static IEnumerable<IntermediateOutput> Intermediates(GraphInputs inputs, string target)
+    {
+        foreach (var node in inputs.Graph.ProjectNodes)
+        {
+            var project = node.ProjectInstance;
+            var projectRoot = Path.GetDirectoryName(project.FullPath)!;
+            string? Relative(string name)
+            {
+                var value = project.GetPropertyValue(name);
+                if (value.Length == 0)
+                {
+                    return null;
+                }
+                var full = Path.GetFullPath(value.Replace('\\', '/'), projectRoot);
+                return RelativePathComponents.LogicalRelative(inputs.Files.Root, Path.TrimEndingDirectorySeparator(full));
+            }
+
+            var intermediate = Relative("IntermediateOutputPath");
+            var publish = target == "Publish" ? Relative("PublishDir") : null;
+            if (intermediate is null || intermediate == Relative("OutputPath") || intermediate == publish ||
+                !inputs.For(node).OutputDirectories.Contains(intermediate, StringComparer.Ordinal))
+            {
+                continue;
+            }
+            var reference = Relative("TargetRefPath");
+            if (reference is null && Relative("TargetPath") is { } assembly)
+            {
+                reference = intermediate + "/ref/" + Path.GetFileName(assembly);
+            }
+            yield return new(intermediate, reference, publish);
+        }
+    }
+
+    private sealed record Report(IntermediateOutput[]? intermediates);
+
+    private sealed record Plan(string[] Files, string[] Directories);
+
+    internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null)
     {
         var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
             ?? throw new InvalidDataException("Missing graph publication contract");
-        var projects = contract.ForTarget(targetName).Projects.Values;
-        var directories = projects.SelectMany(project => project.OutputDirectories
-            .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.OutputDirectories)))
-            .Distinct().OrderBy(path => path.Length).ThenBy(path => path, StringComparer.Ordinal).ToArray();
-        var roots = new List<string>();
-        foreach (var directory in directories)
-        {
-            if (!roots.Any(parent => directory.StartsWith(parent + "/", StringComparison.Ordinal)))
-            {
-                roots.Add(directory);
-            }
-        }
-        var files = projects.SelectMany(project => (project.OutputFiles ?? [])
-            .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.OutputFiles ?? [])))
-            .Distinct().Where(path => !roots.Any(directory => path.StartsWith(directory + "/", StringComparison.Ordinal))).ToArray();
         var source = new ContractFiles(Path.Combine(staging, "workspace"), staging);
-        var destination = new ContractFiles(Path.Combine(output, "workspace"), output);
-        Directory.CreateDirectory(destination.Root);
-        foreach (var relative in roots)
+        var split = planPath is not (null or "-");
+        var products = new ContractFiles(Path.Combine(output, split ? "other" : "workspace"), output);
+        Directory.CreateDirectory(products.Root);
+        var directories = new HashSet<string>(StringComparer.Ordinal);
+        var files = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var project in contract.ForTarget(targetName).Projects.Values)
         {
-            var path = source.Resolve(relative);
-            if (Directory.Exists(path))
+            directories.UnionWith(project.OutputDirectories);
+            files.UnionWith(project.OutputFiles ?? []);
+            foreach (var configuration in project.Configurations ?? [])
             {
-                var target = destination.Resolve(relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                Directory.Move(path, target);
+                directories.UnionWith(configuration.OutputDirectories);
+                files.UnionWith(configuration.OutputFiles ?? []);
             }
         }
-        foreach (var relative in files)
+
+        var reportPath = Path.Combine(staging, "report.json");
+        var report = JsonSerializer.Deserialize<Report>(File.ReadAllText(reportPath))
+            ?? throw new InvalidDataException("Missing graph publication report");
+        var intermediateRoots = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in report.intermediates ?? [])
         {
-            var path = source.Resolve(relative);
-            if (File.Exists(path))
+            if (!directories.Contains(item.Directory))
             {
-                var target = destination.Resolve(relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Move(path, target);
+                throw new InvalidDataException("Undeclared graph intermediate directory: " + item.Directory);
+            }
+            intermediateRoots.Add(item.Directory);
+            // Reference assemblies and nested PublishDir are still products.
+            var prefix = item.Directory + "/";
+            if (item.PublishDirectory?.StartsWith(prefix, StringComparison.Ordinal) == true)
+            {
+                directories.Add(item.PublishDirectory);
+            }
+            if (item.Reference?.StartsWith(prefix, StringComparison.Ordinal) == true)
+            {
+                files.Add(item.Reference);
+            }
+        }
+
+        // Publish nested products and explicit files (including Pack archives)
+        // before discarding or separately retaining the rest of the intermediates.
+        directories.ExceptWith(intermediateRoots);
+        foreach (var directory in directories.OrderBy(path => path.Length))
+        {
+            MoveDirectory(source, products, directory);
+        }
+        foreach (var file in files)
+        {
+            MoveFile(source, products, file);
+        }
+        if (split)
+        {
+            if (targetName != "Build")
+            {
+                throw new InvalidDataException("Split outputs require Build");
+            }
+            // Partition only the products already selected by the ownership contract.
+            // A stale plan cannot promote staged inputs or private intermediates.
+            var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(planPath!))
+                ?? throw new InvalidDataException("Missing artifact publication plan");
+            var artifacts = new ContractFiles(Path.Combine(output, "files"), output);
+            var extras = new ContractFiles(Path.Combine(output, "extras"), output);
+            foreach (var file in plan.Files)
+            {
+                if (!File.Exists(products.Resolve(file)))
+                {
+                    throw new InvalidDataException("Missing declared assembly product, rerun sync: " + file);
+                }
+                MoveFile(products, artifacts, file);
+            }
+            foreach (var directory in plan.Directories)
+            {
+                var destination = extras.Resolve(directory);
+                // Bazel may have pre-created this empty tree artifact.
+                if (Directory.Exists(destination))
+                {
+                    Directory.Delete(destination);
+                }
+                MoveDirectory(products, extras, directory);
+                Directory.CreateDirectory(destination);
+            }
+        }
+        if (retainIntermediates)
+        {
+            var intermediates = new ContractFiles(Path.Combine(output, "intermediates"), output);
+            Directory.CreateDirectory(intermediates.Root);
+            foreach (var directory in intermediateRoots)
+            {
+                MoveDirectory(source, intermediates, directory);
             }
         }
         foreach (var name in new[] { "report.json", "report.binlog" })
@@ -55,6 +149,28 @@ internal static class GraphPublication
             {
                 File.Move(path, Path.Combine(output, name));
             }
+        }
+    }
+
+    private static void MoveDirectory(ContractFiles source, ContractFiles destination, string relative)
+    {
+        var path = source.Resolve(relative);
+        if (Directory.Exists(path))
+        {
+            var target = destination.Resolve(relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Directory.Move(path, target);
+        }
+    }
+
+    private static void MoveFile(ContractFiles source, ContractFiles destination, string relative)
+    {
+        var path = source.Resolve(relative);
+        if (File.Exists(path))
+        {
+            var target = destination.Resolve(relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Move(path, target);
         }
     }
 }

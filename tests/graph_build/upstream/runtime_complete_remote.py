@@ -13,6 +13,8 @@ import subprocess
 import time
 import uuid
 
+from runtime_qualify import capture_outputs
+
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -103,11 +105,7 @@ def main():
 
     def capture():
         artifact = root / 'bazel-bin/graph.graph'
-        workspace = artifact / 'workspace'
-        paths = {workspace / path for path in outputs} | {path for directory in directories for path in (workspace / directory).rglob('*')}
-        files = {str(path.relative_to(workspace)): dict(sha256=hashlib.sha256(path.read_bytes()).hexdigest(), mode=path.stat().st_mode & 0o777)
-                 for path in paths if path.is_file() and not path.name.endswith('.AssemblyReference.cache')
-                 and (str(path.relative_to(workspace)) not in disposable or str(path.relative_to(workspace)) in outputs)}
+        files = capture_outputs(artifact, directories, outputs, disposable)
         return json.loads((artifact / 'report.json').read_text()), files
 
     def build(label, whole=False, profile=False, incremental=False, edit=None):

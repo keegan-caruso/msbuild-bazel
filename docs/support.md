@@ -34,7 +34,7 @@ Record exact rules commit, SDK/Bazel versions, platform, and command. Keep the f
 | TLS handshake/body timeout | First client error and cache/relay connection counts | Confirm guest TLS trust and reachability, then bound concurrent connections. Keep verification enabled. |
 | Worker hangs, exits or truncates output | Bazel worker log, exit/signal, bounded diagnostic tail, graph report | Distinguish request deadline, child termination, and retained-engine failure; preserve first error and retry with a fresh worker. |
 
-For graph diagnostics, set `profile_build = True` and keep `bazel-bin/NAME.graph/report.json`, sibling binlog, and `--execution_log_json_file=PATH` (profiling adds work; overlapping phases are not unprofiled timings; remote counters count successful logical payloads only—unchanged cache size or read-only mode does not prove zero network PUTs). For sync diagnostics, set both launcher and action env:
+For graph diagnostics, set `profile_build = True` and build the graph with `--output_groups=+diagnostics --execution_log_json_file=PATH`. Keep `bazel-bin/NAME.graph/report.json`, the sibling binlog and the execution log. Profiling adds work and some phases overlap. Remote counters cover successful logical payloads only. An unchanged cache size or read-only mode alone cannot establish zero network PUTs. For sync diagnostics, set both the launcher and action environment variables below.
 
 ```sh
 RULES_MSBUILD_SYNC_PROFILE=1 bazel run //:sync \

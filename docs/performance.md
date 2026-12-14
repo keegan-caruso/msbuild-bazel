@@ -1,5 +1,71 @@
 # Performance versus raw MSBuild
 
+## Graph product publication
+
+The previous graph tree mixed products with staged sources, restore state and timing reports. On a forced rebuild with unchanged sources, 594 of 2,333 files changed. The split keeps 578 product files (204.22 MiB) in each DLL export's input tree, down from 2,333 files (342.17 MiB). Only the separately declared report changed. Both exports stayed cached. Any product change still invalidates both exports, even when neither selected DLL changes.
+
+### Fresh graph actions
+
+Native macOS ARM64, Bazel 9.3.3 in batch mode, SDK 11.0.100, two Bazel jobs, one MSBuild node. Each version used a separate warmed workspace. We measured one pair per case against the tree merged in #277, alternating execution order across edits. Each graph action started with an empty project cache and built all 73 projects. Elapsed seconds include analysis and both requested exports. Graph seconds come from Bazel's execution log and include staging, Restore, compilation and publication.
+
+| Edit | Elapsed before | Elapsed split | Graph before | Graph split | Changed product files | Exports run before → split |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Forced unchanged | 49.671 | 49.413 | 45.394 | 45.869 | 0 | 2 → 0 |
+| Entry | 49.340 | 49.692 | 45.110 | 46.133 | 2 | 2 → 2 |
+| Middle0 | 50.580 | 50.299 | 46.386 | 46.798 | 4 | 2 → 2 |
+| Leaf0, shared by all eight middle projects | 50.084 | 50.020 | 45.999 | 46.554 | 20 | 2 → 2 |
+
+The four calls totaled 199.675 → 199.424 s. Graph actions totaled 182.889 → 185.354 s, including 167.798 → 169.265 s reported by the runner before publication. Graph time increased in each pair.
+
+All 578 product paths and SHA-256 hashes matched across versions at each step. The entry DLL changed only on the entry edit. The independent sibling export never changed. These are single observations, so small elapsed differences cannot establish a speedup or regression. The sandbox required the same preinitialized NuGet migration marker and single-node settings in both disposable rules copies. Bazel reported success before a macOS `sysctl` denial during JVM shutdown. Interrupted runs and bootstraps are excluded.
+
+A one-project control (four inputs, 560 bytes, one DLL export) used six pairs per case. Median elapsed time was 5.733 → 5.521 s for forced unchanged builds and 5.515 → 5.608 s for edits. The export ran 6 → 0 times unchanged and 6 → 6 times edited.
+
+### Opt-in assembly publication
+
+Pass `--split` to the generator below. The same 73-project macOS setup produced 219 individual assembly, reference and symbol outputs plus the remaining project trees. All 578 paths and SHA-256 hashes matched the unsplit Build after requesting the compatibility workspace. A quickstart body edit preserved the library reference hash, and adding a public method changed it. Compare within one source revision. In this environment the SDK embedded the enclosing checkout's Git revision in AssemblyInformationalVersion, changing DLLs and PDBs across commits. Keep tool bootstrap and optional workspace reconstruction separate from incremental measurements.
+
+### Retained project snapshots
+
+The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.
+
+| Edit | Before (s) | Split (s) | Project hits on both | Changed files |
+| --- | ---: | ---: | ---: | ---: |
+| Unchanged | 5.726 | 5.813 | 73/73 | 0 |
+| Entry | 6.520 | 6.425 | 72/73 | 2 |
+| Middle0 | 6.372 | 6.408 | 72/73 | 4 |
+| Leaf0 | 6.267 | 6.219 | 72/73 | 20 |
+
+Only the edited project compiled. Its reference assembly stayed stable, and the graph refreshed copies of the implementation DLL and PDB. The leaf edit changed 10.21 MiB across ten project directories. Every pair matched by SHA-256, and the first round also matched the fresh Bazel products. Public API edits may invalidate additional projects.
+
+A probe-only stopwatch around the in-process `GraphPublication.Publish` call measured a median of 49.3 ms over 12 warm actions. This measures the moves and report processing. It excludes scratch cleanup and Bazel's output handling.
+
+### Reproduce the large graph
+
+The default fixture has one entry point, eight middle libraries and 64 leaves. Its 577 inputs total 67,194,012 bytes including 438 C# files, 73 projects, a 1 MiB embedded resource per leaf, `global.json` and the contract. This exercises file and copy volume with small compilations. SDK and tool files are excluded.
+
+```sh
+rules="$PWD"
+work=$(mktemp -d)
+python3 tests/graph_build/publication_fixture.py "$work/graph" --rules "$rules"
+cd "$work/graph"
+measure() {
+    "$rules/scripts/bazel-launcher.sh" --batch build //:entry //:sibling //:graph --jobs=2 \
+        --execution_log_json_file="$work/$1.json" --profile="$work/$1.profile.gz"
+}
+measure seed
+rm bazel-bin/graph.graph/report.json
+measure repeat
+for project in Entry Middle0 Leaf0; do
+    python3 -c 'from pathlib import Path; import sys; p = Path(sys.argv[1]); p.write_text(p.read_text().replace("=> 1", "=> 2"))' "$project/Code.cs"
+    measure "$project"
+done
+```
+
+Run the same generator with `--rules` pointing at the baseline checkout in a second temporary directory. Keep the same node count and SDK for each version. Edits accumulate and only change method bodies. Use `--width` to scale project count and `--kib` to vary payload size. Compare `MSBuildGraph` and `MSBuildGraphOutput` records and hash the products after each step.
+
+For the retained control, copy the fixture's project inputs and `global.json` into a clean `STAGE/workspace` before each call. Use absolute paths and keep `CACHE` outside `STAGE`. Run `dotnet GraphBuild.dll action STAGE/workspace CONTRACT STAGE/report.json CACHE Build` and append `--publish OUT 0` on the split revision with a fresh output directory. Increment each project's return value once per round.
+
 ## Pinned source lifecycle control
 
 Native macOS ARM64 control (Bazel **9.3.2**) installed synthetic Git snapshots of tracked rules source, upgraded A→B, then rolled back B→A (fresh output base per phase, one shared local action cache). Consumer analyzed `msbuild_graph` with a fake SDK and built a marker action: outputs A, B, A; miss, miss, hit. Tests that declared action boundary only (not .NET compilation, graph recovery, or cross-revision project-cache compatibility; no release created).

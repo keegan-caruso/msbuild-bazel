@@ -161,7 +161,7 @@ def main():
                           content_hash=base64.b64encode(hashlib.sha512(data).digest()).decode())
         build.append('msbuild_nuget_package(' + ','.join(key + '=' + json.dumps(value) for key, value in attributes.items()) + ')')
     build += ['msbuild_package_lock(name="packages",packages=' + json.dumps(labels) + ',allow_multiple_versions=True)',
-              'app_graph(name="graph",linux_stable_paths=True,linux_worker=True,worker_cache_mb=' + str(args.worker_cache_mb) + ')']
+              'app_graph(name="graph",linux_stable_paths=True,linux_worker=True,retain_intermediates=True,worker_cache_mb=' + str(args.worker_cache_mb) + ')']
     (workspace / 'BUILD.bazel').write_text('\n'.join(build) + '\n')
     (base / 'preparation.json').write_text(json.dumps(dict(commit=COMMIT, sourceSha256=SOURCE_SHA256, platform='linux-arm64',
         entry=entries[0], entries=entries, framework=framework, entryProperties=entry_properties, slice=args.slice, additionalSlices=args.also_slice, preparedRestore=args.prepared_restore, workerCacheMiB=args.worker_cache_mb,

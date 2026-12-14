@@ -53,7 +53,7 @@ bazel run //:sync > "$TEST_TMPDIR/sync.log" 2>&1 || { cat "$TEST_TMPDIR/sync.log
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True)
+app_graph(name="graph", linux_stable_paths=True, linux_worker=True, retain_intermediates=True)
 msbuild_graph_test(name="tests", graph=":graph", project="tests/Tests/Tests.csproj")
 BUILD
 # Only the compilation action sees this nonce. Restore's declared inputs stay intact.

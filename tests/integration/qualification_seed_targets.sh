@@ -32,8 +32,8 @@ sdk=$(dirname "$(realpath "$execroot/$(bazel cquery @dotnet//:files --output=fil
 assert_contains "$TEST_TMPDIR/seed.log" '"hits":0,"misses":3,"uncacheable":0,"compilations":3'
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl","app_graph")
-app_graph(name="pack",target="Pack",linux_stable_paths=True,profile_build=True,reuse_build_cache=True)
-app_graph(name="publish",target="Publish",linux_stable_paths=True,profile_build=True,reuse_build_cache=True)
+app_graph(name="pack",target="Pack",linux_stable_paths=True,profile_build=True, retain_intermediates=True,reuse_build_cache=True)
+app_graph(name="publish",target="Publish",linux_stable_paths=True,profile_build=True, retain_intermediates=True,reuse_build_cache=True)
 BUILD
 target_products() {
     python3 - <<'PRODUCTS'
@@ -63,7 +63,7 @@ for target in ['pack','publish']:
     print('BUILD_SEED_TARGET',target,json.dumps(report))
     assert report['buildSeedHits']>0,report
     assert report['compilerTasks']==0,report
-    hook=Path('bazel-bin',target+'.graph/workspace/P2/obj/Release/net10.0/hooks.txt').read_text().splitlines()
+    hook=Path('bazel-bin',target+'.graph/intermediates/P2/obj/Release/net10.0/hooks.txt').read_text().splitlines()
     assert hook==['Build',target.capitalize()],hook
 assert list(Path('bazel-bin/pack.graph/workspace').glob('P*/bin/Release/**/*.nupkg'))
 assert Path('bazel-bin/publish.graph/workspace/P2/bin/Release/net10.0/publish/P2.dll').is_file()
@@ -79,7 +79,7 @@ from pathlib import Path
 for target in ['pack','publish']:
     report=json.loads(Path('bazel-bin',target+'.graph/report.json').read_text())
     assert report['buildSeedHits']==3 and report['hits']==0,report
-    hook=Path('bazel-bin',target+'.graph/workspace/P2/obj/Release/net10.0/hooks.txt').read_text().splitlines()
+    hook=Path('bazel-bin',target+'.graph/intermediates/P2/obj/Release/net10.0/hooks.txt').read_text().splitlines()
     assert hook==['Build',target.capitalize()],hook
 TARGETS
 "$sdk/dotnet" bazel-bin/publish.graph/workspace/P2/bin/Release/net10.0/publish/P2.dll > "$TEST_TMPDIR/publish-run.log"
@@ -96,7 +96,7 @@ for target in ['pack','publish']:
     print('BUILD_SEED_TARGET_COLD',target,json.dumps(report))
     assert report['buildSeedHits']==0 and report['compilerTasks']==3,report
     assert {Path(path).stem:count for path,count in report['compilerProjects'].items()}=={'P0':1,'P1':1,'P2':1},report
-    hook=Path('bazel-bin',target+'.graph/workspace/P2/obj/Release/net10.0/hooks.txt').read_text().splitlines()
+    hook=Path('bazel-bin',target+'.graph/intermediates/P2/obj/Release/net10.0/hooks.txt').read_text().splitlines()
     assert hook==['Build',target.capitalize()],hook
 TARGETS
 target_products > "$TEST_TMPDIR/cold-target-products.json"

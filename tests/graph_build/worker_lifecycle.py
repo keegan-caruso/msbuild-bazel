@@ -31,6 +31,7 @@ set -eu
 mkdir -p "$3/workspace/owned"
 printf product > "$3/workspace/owned/product"
 printf authored > "$3/workspace/private-input"
+printf '{}' > "$3/report.json"
 printf '%s\\n' "$5" > scratch-path
 case "$(cat mode)" in
 hang) printf '%s' "$$" > child-pid; touch ready; sleep 1000 ;;
@@ -51,6 +52,7 @@ esac
 
         def request(worker, identity, mode):
             shutil.rmtree(root / 'output', ignore_errors=True)
+            (root / 'output/workspace').mkdir(parents=True)
             (root / 'mode').write_text(mode)
             send(worker, dict(arguments=['request.json'], requestId=identity, inputs=[
                 dict(path=name, digest=hashlib.sha256((root / name).read_bytes()).hexdigest())

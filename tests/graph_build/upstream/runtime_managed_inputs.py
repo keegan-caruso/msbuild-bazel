@@ -171,7 +171,7 @@ def main():
                 changed = changed.replace(anchor, anchor + b'\n        private static string QualificationManagedInputProbe() => "' + token.encode() + b'";\n')
                 observers = [('layout', 'System.Threading.Channels', 'Internal.PaddingFor32', '252')]
             elif index == 2:
-                generated_source = root / 'bazel-bin/graph.graph/workspace/artifacts/obj/System.Diagnostics.DiagnosticSource/Release/net10.0/ThisAssembly.cs'
+                generated_source = root / 'bazel-bin/graph.graph/intermediates/artifacts/obj/System.Diagnostics.DiagnosticSource/Release/net10.0/ThisAssembly.cs'
                 version = re.search(r'BuildAssemblyFileVersion = "([^"]+)"', generated_source.read_text()).group(1)
                 parts = version.split('.')
                 assert len(parts) == 4

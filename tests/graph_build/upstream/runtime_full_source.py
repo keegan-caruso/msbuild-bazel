@@ -26,10 +26,23 @@ def capture_compiled_products(workspace, contract):
     variants = [v for p in contract['Projects'].values() for v in p.get('Configurations') or [p]]
     directories = {p for v in variants for p in v['OutputDirectories']}
     files = {p for v in variants for p in v.get('OutputFiles', [])}
-    paths = {workspace / path for path in files} | {p for directory in directories for p in (workspace / directory).rglob('*')}
-    return {str(p.relative_to(workspace)): {'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'mode': p.stat().st_mode & 0o777}
-            for p in paths if p.is_file() and p.suffix in ['.dll', '.pdb', '.resources']
-            and not (str(p.relative_to(workspace)).startswith('artifacts/obj/') and '/PreTrim/' in str(p.relative_to(workspace)))}
+    # Qualification compares all compiler outputs with raw MSBuild, including
+    # intermediates that ordinary Bazel consumers deliberately leave out.
+    roots = [workspace]
+    if workspace.parent.name.endswith('.graph') and workspace.name == 'workspace':
+        roots.append(workspace.parent / 'intermediates')
+    result = {}
+    for root in roots:
+        paths = {root / path for path in files} | {p for directory in directories for p in (root / directory).rglob('*')}
+        for path in paths:
+            if not path.is_file() or path.suffix not in ['.dll', '.pdb', '.resources']:
+                continue
+            relative = str(path.relative_to(root))
+            if relative.startswith('artifacts/obj/') and '/PreTrim/' in relative:
+                continue
+            assert relative not in result, relative
+            result[relative] = {'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'mode': path.stat().st_mode & 0o777}
+    return result
 
 
 def replay_omissions(contract):
