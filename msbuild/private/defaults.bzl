@@ -1,6 +1,12 @@
 """Defaults qualified by the selected execution platform, never the target OS."""
 
 STABLE_PATHS_TOOLCHAIN = "//msbuild:stable_paths_toolchain_type"
+_RESTRICTED_IPC_TOOLCHAIN = "//msbuild:restricted_ipc_toolchain_type"
+SINGLE_NODE_ENV = "RULES_MSBUILD_GRAPH_SINGLE_NODE"
+EXECUTION_TOOLCHAINS = [
+    config_common.toolchain_type(STABLE_PATHS_TOOLCHAIN, mandatory = False),
+    config_common.toolchain_type(_RESTRICTED_IPC_TOOLCHAIN, mandatory = False),
+]
 
 def _capability(_ctx):
     return [platform_common.ToolchainInfo(qualified_linux_bwrap = True)]
@@ -14,3 +20,12 @@ def automatic(value):
 def stable_paths(ctx):
     """Return the declared capability of the selected execution platform."""
     return ctx.toolchains[STABLE_PATHS_TOOLCHAIN] != None
+
+def _restricted_ipc(_ctx):
+    return [platform_common.ToolchainInfo(single_node = True)]
+
+restricted_ipc_capability = rule(implementation = _restricted_ipc)
+
+def single_node(ctx):
+    """Use one in-process MSBuild node on restricted executors or by request."""
+    return ctx.toolchains[_RESTRICTED_IPC_TOOLCHAIN] != None or ctx.configuration.default_shell_env.get(SINGLE_NODE_ENV) == "1"

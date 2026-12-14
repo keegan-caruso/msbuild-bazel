@@ -21,6 +21,12 @@ def _inputs(env, targets):
 def _worker(env, target):
     env.expect.that_bool(request(target, ".graph-request.json")["profileBuild"]).equals(False)
 
+def _node_policy(env, targets, restricted):
+    for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.worker, "MSBuildGraph")]:
+        setting = action(target, mnemonic).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")
+        env.expect.that_str(setting).equals("1" if restricted else "")
+    env.expect.that_int(request(targets.worker, ".graph-request.json")["evaluationCacheMb"]).equals(0 if restricted else 512)
+
 def _publication(env, targets):
     products = "tests/analysis/graph.graph/workspace"
     report = "tests/analysis/graph.graph/report.json"
@@ -326,6 +332,30 @@ def graph_tests(name):
         msbuild_graph(name = case, **dict(common, **attrs))
         failure_test(name + "_" + case, ":" + case, message)
     msbuild_graph_restore(name = "safe_restore", linux_stable_paths = True, **common)
+    native.platform(name = "restricted_exec", parents = ["@platforms//host"], constraint_values = ["//msbuild:restricted_ipc"])
+    node_targets = {"graph": ":graph", "restore": ":safe_restore", "worker": ":worker"}
+    analysis_test(
+        name = name + "_restricted_exec",
+        targets = node_targets,
+        config_settings = {"//command_line_option:extra_execution_platforms": [str(Label(":restricted_exec"))]},
+        impl = lambda env, targets: _node_policy(env, targets, True),
+    )
+    analysis_test(
+        name = name + "_restricted_target",
+        targets = node_targets,
+        config_settings = {
+            "//command_line_option:platforms": str(Label(":restricted_exec")),
+            "//command_line_option:extra_execution_platforms": ["@platforms//host"],
+            "//command_line_option:action_env": [],
+        },
+        impl = lambda env, targets: _node_policy(env, targets, False),
+    )
+    analysis_test(
+        name = name + "_single_node_override",
+        targets = node_targets,
+        config_settings = {"//command_line_option:action_env": ["RULES_MSBUILD_GRAPH_SINGLE_NODE=1"]},
+        impl = lambda env, targets: _node_policy(env, targets, True),
+    )
     msbuild_graph_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])
     msbuild_graph_restore(name = "unsafe_restore", **common)
     failure_test(name + "_restore_paths", ":unsafe_restore", "Prepared Restore requires linux_stable_paths")

@@ -55,9 +55,9 @@ internal static class GraphGenerator
         }
         GraphEntryProperties.Validate(entries, mappings.EntryProperties, (view?.GraphToolProperties ?? []).Keys);
         var solution = GraphSolutions.Validate(root, entries, properties.Keys.Concat(mappings.EntryProperties.Values.SelectMany(values => values.Keys)).Concat((view?.GraphToolProperties ?? []).Keys));
-        var qualificationEnvironment = qualificationCache is null ? null : QualificationEnvironment.Create(sdkRoot);
+        var qualificationEnvironment = qualificationCache is null ? null : QualificationEnvironment.Create(sdkRoot, singleNode);
         using var restored = packageBuild ? new GraphEvaluationWorkspace(root, sdk, entries, properties,
-            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings.EntryProperties, qualificationCache, mappings, qualificationEnvironment) : null;
+            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings.EntryProperties, qualificationCache, mappings, qualificationEnvironment, singleNode) : null;
         if (restored is not null)
         {
             root = restored.Root;

@@ -178,6 +178,9 @@ internal static class Program
                 return QualificationSandbox.Run(root, sdk, projects.ToArray(), check, configuration, framework,
                     packageInputs.ToArray(), mappings, inputs, runfiles, new QualificationOptions(qualificationDirectory, qualificationUrl, graphRunner, bearerToken, qualificationReadOnly));
             }
+            // Consume the runner setting before MSBuild imports environment variables as properties.
+            var singleNode = isolatedOutput is not null || Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1";
+            Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE", null);
             using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.Create(root, inputs, runfiles, parentScratch));
             if (graphRunner is not null)
             {
@@ -189,7 +192,7 @@ internal static class Program
             }
             GraphGenerator.Run(view.Root, sdk, projects.ToArray(), check, root, configuration, framework, view, packageBuild, packageInputs.ToArray(), new GraphMappings(mappings), resolveReferences,
                 qualificationDirectory is null ? null : new QualificationOptions(qualificationDirectory, qualificationUrl, graphRunner, bearerToken, qualificationReadOnly),
-                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput, singleNode: isolatedOutput is not null);
+                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput, singleNode: singleNode);
             return 0;
         }
         catch (Exception error)

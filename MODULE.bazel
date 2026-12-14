@@ -27,6 +27,7 @@ use_repo(
 )
 
 register_toolchains(
+    "//msbuild:restricted_ipc_toolchain",
     "//msbuild:qualified_stable_paths_toolchain",
     "//msbuild:qualified_stable_paths_x64_toolchain",
 )

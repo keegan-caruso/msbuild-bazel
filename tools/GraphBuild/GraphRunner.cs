@@ -75,7 +75,7 @@ internal static class GraphRunner
         GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare");
         if (args[0] == "prepare")
         {
-            PreparedRestore.Create(contract, root, sdkRoot, cache ?? throw new InvalidDataException("Prepared output is required"));
+            PreparedRestore.Create(contract, root, sdkRoot, cache ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode);
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
                 preparationSeconds = totalTimer.Elapsed.TotalSeconds
@@ -88,7 +88,7 @@ internal static class GraphRunner
         {
             if (preparedPath is null)
             {
-                contract = Restore.Run(contract, root, sdkRoot);
+                contract = Restore.Run(contract, root, sdkRoot, options.SingleNode);
             }
             else
             {

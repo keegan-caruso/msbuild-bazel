@@ -10,7 +10,7 @@ internal sealed record RestoredInputs(GraphContract Contract, string SdkDigest, 
 
 internal static class PreparedRestore
 {
-    internal static void Create(GraphContract contract, string root, string sdk, string destination)
+    internal static void Create(GraphContract contract, string root, string sdk, string destination, bool singleNode)
     {
         var files = new ContractFiles(root, sdk);
         Validate(contract, files);
@@ -40,7 +40,7 @@ internal static class PreparedRestore
         }
         var original = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Select(path => RelativePathComponents.LogicalRelative(root, path)).ToDictionary(path => path, path => ContractFiles.InputDigest(files.Resolve(path)), StringComparer.Ordinal);
-        Restore.Run(contract, root, sdk);
+        Restore.Run(contract, root, sdk, singleNode);
         var generated = contract.Restore!.Outputs.Append(".package-source/NuGet.Config").Concat(Directory.Exists(Path.Combine(root, ".nuget"))
             ? Directory.EnumerateFiles(Path.Combine(root, ".nuget"), "*", SearchOption.AllDirectories).Select(path => RelativePathComponents.LogicalRelative(root, path)) : [])
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();

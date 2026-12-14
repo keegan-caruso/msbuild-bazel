@@ -35,7 +35,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
     }
 
     internal GraphEvaluationWorkspace(string source, string sdk, IEnumerable<string> entries,
-        Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties = null, Dictionary<string, Dictionary<string, string>>? entryProperties = null, QualificationOptions? cache = null, GraphMappings? mappings = null, QualificationEnvironment? environment = null)
+        Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties = null, Dictionary<string, Dictionary<string, string>>? entryProperties = null, QualificationOptions? cache = null, GraphMappings? mappings = null, QualificationEnvironment? environment = null, bool singleNode = false)
     {
         // AppContainer task assemblies may stay mapped until the child exits.
         // The parent removes its scratch after the entire Windows job is empty.
@@ -119,6 +119,10 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     "-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectSources=", "-p:RestoreAdditionalProjectFallbackFolders=" })
                 {
                     start.ArgumentList.Add(argument);
+                }
+                if (singleNode)
+                {
+                    start.ArgumentList.Add("-m:1");
                 }
                 if (roots.Length == 1)
                 {

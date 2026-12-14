@@ -1,7 +1,7 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
 load("//msbuild:graph.bzl", "msbuild_graph_runner")
-load("//msbuild/private:defaults.bzl", "STABLE_PATHS_TOOLCHAIN", "automatic")
+load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "automatic", "single_node")
 load("//msbuild/private:paths.bzl", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -187,12 +187,14 @@ export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
 workspace="$BUILD_WORKSPACE_DIRECTORY"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) workspace="$(native_path "$workspace")" ;; esac
 %s
+%s
 exec "$dotnet" "$runner" "$workspace" "$DOTNET_ROOT/sdk/"%s %s %s %s --inputs "$inputs" --runfiles "$runfiles_context" "$@"
 """ % (
         _quote(_runfile(ctx, tc.dotnet)),
         _quote(_runfile(ctx, payload) + "/ProjectSync.dll"),
         _quote(_runfile(ctx, manifest)),
         mappings_setup,
+        "export %s=1" % SINGLE_NODE_ENV if single_node(ctx) else "",
         _quote(tc.sdk_version),
         " ".join([_quote(project) for project in ctx.attr.projects]),
         mappings_argument,
@@ -206,7 +208,7 @@ exec "$dotnet" "$runner" "$workspace" "$DOTNET_ROOT/sdk/"%s %s %s %s --inputs "$
 _sync = rule(
     implementation = _sync_impl,
     executable = True,
-    toolchains = [_TOOLCHAIN, config_common.toolchain_type(STABLE_PATHS_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
     attrs = {
         "projects": attr.string_list(mandatory = True),
         "srcs": attr.label_list(allow_files = True),
