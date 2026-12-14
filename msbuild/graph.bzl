@@ -34,7 +34,7 @@ def _runner(ctx):
         ctx,
         tc.dotnet,
         ctx.file._project,
-        depset(ctx.files._sources, transitive = [tc.sdk]),
+        depset(ctx.files._sources, transitive = [tc.managed]),
         [output],
         "MSBuildGraphBootstrap",
         path_map = True,
@@ -163,7 +163,10 @@ def _graph_action(ctx, prepare = False):
     packages = depset(ctx.files.packages, transitive = [ctx.attr.package_lock[MSBuildPackageLockInfo].archives] if ctx.attr.package_lock else []).to_list()
     for file in packages:
         args.add_all([file.path, ".package-source/" + file.basename])
-    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [contract, runner[0]], transitive = [tc.sdk] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
+
+    # Only synchronized plain shared-restore graphs have a known C# closure.
+    sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
+    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [contract, runner[0]], transitive = [sdk_inputs] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
