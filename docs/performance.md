@@ -574,6 +574,10 @@ done
 
 On Linux the benchmark also samples the batch process and visible descendants from `/proc` at roughly 100 ms intervals. `processTree.bytesByRoleAtPeak` breaks down the highest concurrent RSS sample. Independent per-role maxima can occur at different times. Shared mappings can be counted repeatedly and brief processes can escape sampling. The [Linux producer recipe](../tests/source_sdk/LINUX_ARM64_11.md#larger-end-to-end-test) covers the full graph. No live Linux measurement was available for this change. In the older [Ubuntu SDK 10 trial](#source-sdk-production-and-recovery), archived guest samples peaked at 6,074 MiB across 25 processes during production and 740 MiB across 13 processes in the consumer guest. Those samples lack per-role attribution and cover a different workload.
 
+### SDK input selection
+
+The combined 73-project check below passed with the managed toolchain inputs (35.84 s clean, one SDK digest). To check invalidation, add a generated file under `layout/packs/Probe.ILCompiler/` to the produced SDK files, request its target alongside the application and change only the generator content. Both local builds executed the changed generator without a single MSBuild action. This measures action reuse. The archive extraction itself still produces the original tree. Run `python3 -m unittest discover -s tests/sdk_repository -p test_sdk_components.py` for per-file and opaque-tree controls.
+
 ### Direct reads in the Bazel sandbox
 
 For the combined mode, use `--sandbox-inputs --share-restore --managed-only --restricted --plan auto` with the pinned archive in place of `--ordinary-restore`. On macOS ARM64 the five Bazel elapsed times were 36.35, 2.27, 7.10, 3.53 and 8.27 s (57.51 s total). All 148 hashes matched the staged shared-restore fixture after each step. The same shutdown restriction applies.

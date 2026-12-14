@@ -1,6 +1,7 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
 load(":providers.bzl", "MSBuildRuntimeInfo")
+load(":sdk_components.bzl", "sdk_components")
 
 _RUNNER_FILES = [
     "ArtifactTools.dll",
@@ -81,7 +82,8 @@ export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
 
 def _runner(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, depset(ctx.files.sources + ctx.files.sdk), outputs, "MSBuildRunnerBootstrap")
+    sdk = sdk_components(ctx.executable.dotnet, ctx.files.sdk, ctx.attr.sdk_version)
+    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, depset(ctx.files.sources, transitive = [sdk.managed]), outputs, "MSBuildRunnerBootstrap")
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(
@@ -89,6 +91,7 @@ sdk_runner = rule(
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": attr.label(mandatory = True),
+        "sdk_version": attr.string(default = "11.0.100"),
         "project": attr.label(allow_single_file = True, mandatory = True),
         "sources": attr.label(mandatory = True),
     },
