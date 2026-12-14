@@ -77,10 +77,15 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
     internal string ResolveInput(string relative) => links is null ? Resolve(relative) : ResolveInputs([relative])[relative];
 
     internal bool IsExternalReference(string path) =>
-        path.StartsWith(Path.Combine(Root, ".graph-refs") + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        path.StartsWith(Path.Combine(Root, ".graph-refs") + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+        links is SandboxInputs sandbox && sandbox.References.ContainsValue(path);
 
     internal string Resolve(string relative)
     {
+        if (links is SandboxInputs sandbox && sandbox.References.ContainsKey(relative))
+        {
+            return ResolveInput(relative);
+        }
         if (!RelativePathComponents.IsSafeRelative(relative))
         {
             throw new InvalidDataException("Expected a workspace-relative path: " + relative);
@@ -112,6 +117,10 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
             var first = path;
             if (allowInputLinks && links is not null && links.TryGetValue(relative, out var target))
             {
+                if (links is SandboxInputs sandbox && sandbox.References.TryGetValue(relative, out var generated))
+                {
+                    path = generated;
+                }
                 // Only exact Bazel input leaves may be links. Check again after
                 // MSBuild, including the target, and never exempt the parent.
                 if (new FileInfo(path).LinkTarget != target)

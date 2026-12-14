@@ -6,7 +6,7 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class GraphRunner
 {
-    internal static int Run(string[] args, GraphRunOptions options)
+    internal static int Run(string[] args, GraphRunOptions options, SandboxInputs? sandboxReferences = null)
     {
         if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare" or "partition-restore"))
         {
@@ -25,12 +25,12 @@ internal static class GraphRunner
         var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", contract.SdkVersion));
         MSBuildContext.Bind(selectedSdk.Path);
-        return RunBound(args, options, contract, selectedSdk.Path);
+        return RunBound(args, options, sandboxReferences, contract, selectedSdk.Path);
     }
 
     // The JIT can load MSBuild types before the first instruction in this method.
     private static int RunBound(string[] args, GraphRunOptions options,
-        GraphContract contract, string sdk)
+        SandboxInputs? sandboxReferences, GraphContract contract, string sdk)
     {
         var preparedPath = options.Prepared;
         var root = args[1];
@@ -39,7 +39,8 @@ internal static class GraphRunner
         using var workspace = new ShortDirectory(root, workingDirectory: true);
         root = Directory.GetCurrentDirectory();
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
-        Dictionary<string, string>? links = null;
+        var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences, options.PartitionAssets is not null);
+        var sandboxInputCount = links?.Count - sandboxReferences?.References.Count;
         var contractFiles = new ContractFiles(root, sdkRoot, links);
         foreach (var (path, digest) in contract.DefinitionDigests ?? [])
         {
@@ -207,6 +208,8 @@ internal static class GraphRunner
                 externalProjects = contract.ExternalProjects?.Keys,
                 evaluatedProjects = inputs.Graph.ProjectNodes.Count,
                 ownedOnly = inputs.OwnedOnly,
+                sandboxInputCount,
+                directReferenceCount = sandboxReferences?.References.Count,
                 preparedRestore = prepared is not null,
                 partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
                 cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },

@@ -5,6 +5,10 @@ if (args is ["publish", var contract, var staging, var output, var target, var r
     GraphPublication.Publish(contract, staging, output, target, retain == "1", args.ElementAtOrDefault(6));
     return 0;
 }
+if (args is ["sandbox-action", ..])
+{
+    return SandboxBuild.Run(args[1..]);
+}
 var result = GraphRunner.Run(args, GraphRunOptions.Read());
 if (result == 0 && args is ["action", _, var manifest, var report, var requested, "--publish", var destination, var keep, ..] && args.Length <= 9)
 {

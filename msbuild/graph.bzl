@@ -25,6 +25,8 @@ def _project_key(graph, project, framework):
 def _project_output(graph, project, framework):
     return graph.projects[_project_key(graph, project, framework)]
 
+_RunnerSdkInfo = provider("The runner toolchain identity.", fields = ["dotnet", "files"])
+
 def _runner(ctx):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
     output = ctx.actions.declare_directory(ctx.label.name + ".runner")
@@ -37,7 +39,8 @@ def _runner(ctx):
         "MSBuildGraphBootstrap",
         path_map = True,
     )
-    return [DefaultInfo(files = depset([output]))]
+
+    return [DefaultInfo(files = depset([output])), _RunnerSdkInfo(dotnet = tc.dotnet, files = tc.sdk)]
 
 msbuild_graph_runner = rule(
     implementation = _runner,
@@ -99,6 +102,11 @@ def _graph_action(ctx, prepare = False):
         fail("Restore preparation cannot consume another Restore artifact")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
+    matching_sdk = False
+    if selection and _RunnerSdkInfo in ctx.attr.runner:
+        sdk = ctx.attr.runner[_RunnerSdkInfo]
+        if sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list()):
+            matching_sdk = True
     coverage_sources = {}
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
     args = ctx.actions.args()
@@ -120,6 +128,8 @@ def _graph_action(ctx, prepare = False):
         relative = path[len(prefix):]
         if relative in build_inputs or (selection and relative in selection.excluded):
             continue
+        if ctx.attr.sandbox_inputs and (not file.is_source or file.path != relative or file.is_directory):
+            fail("sandbox_inputs requires regular source files at their workspace paths")
         sources.append(file)
         if relative.startswith("/") or any([part in ["", ".", ".."] for part in relative.split("/")]):
             fail("Graph source requires a safe workspace-relative destination: " + relative)
@@ -165,16 +175,46 @@ def _graph_action(ctx, prepare = False):
         action_env[SINGLE_NODE_ENV] = "1"
     if ctx.attr.debug_source_root:
         action_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
-    if shared:
-        action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
-    action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
-    ctx.actions.run_shell(
-        inputs = action_inputs,
-        tools = [tc.dotnet],
-        outputs = outputs,
-        arguments = [args],
-        env = action_env,
-        command = """set -eu
+    if ctx.attr.sandbox_inputs and not prepare:
+        if not selection or not matching_sdk or ctx.attr.source_root or ctx.attr.debug_source_root:
+            fail("sandbox_inputs requires an ordinary local partitioned Build with the matching SDK")
+        if shared:
+            action_env["RULES_MSBUILD_PARTITION_ASSETS"] = prepared.directory.path
+        direct = ctx.actions.args()
+        direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path])
+
+        # The contract already names all source files. Only generated boundary
+        # references have a different physical path in the execroot.
+        for destination, artifact in selection.compiler_inputs.items():
+            direct.add_all([artifact.path, destination])
+        action_env.update({
+            "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+            "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+            "DOTNET_NOLOGO": "1",
+            "DOTNET_CLI_USE_MSBUILD_SERVER": "false",
+            "MSBUILDUSESERVER": "0",
+            "MSBUILDDISABLENODEREUSE": "1",
+        })
+        ctx.actions.run(
+            executable = tc.dotnet,
+            arguments = [direct],
+            inputs = action_inputs,
+            outputs = outputs,
+            env = action_env,
+            execution_requirements = {"no-remote": "1"},
+            mnemonic = "MSBuildGraph",
+        )
+    else:
+        if shared:
+            action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
+        action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
+        ctx.actions.run_shell(
+            inputs = action_inputs,
+            tools = [tc.dotnet],
+            outputs = outputs,
+            arguments = [args],
+            env = action_env,
+            command = """set -eu
     dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; mode="$8"; prepared="$9"; retain="${11}"
     if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
     plan="${12}"
@@ -195,7 +235,11 @@ def _graph_action(ctx, prepare = False):
     while test "$#" -gt 0; do
         source="$PWD/$1"; relative="$2"; shift 2
         test ! -e "$workspace/$relative"
-        mkdir -p "$workspace/$(dirname "$relative")"
+        # Most adjacent sources share a parent. Avoid forking dirname and
+        # mkdir for each individual file.
+        case "$relative" in
+            */*) parent="$workspace/${relative%/*}"; test -d "$parent" || mkdir -p "$parent" ;;
+        esac
         if test -d "$source"; then
             mkdir -p "$workspace/$relative"
             cp -pRL "$source/." "$workspace/$relative/"
@@ -250,8 +294,8 @@ def _graph_action(ctx, prepare = False):
     if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
     "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
     """,
-        mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
-    )
+            mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
+        )
     if prepare:
         return [DefaultInfo(files = depset([output])), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     return [
@@ -279,6 +323,7 @@ _GRAPH_ATTRS = {
     "packages": attr.label_list(allow_files = [".nupkg"]),
     "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
     "source_root": attr.string(),
+    "sandbox_inputs": attr.bool(doc = "Experimental direct source reads in a local Bazel sandbox for plain SDK partitions."),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),
     "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
