@@ -107,6 +107,18 @@ class PartitionTests(unittest.TestCase):
         self.settings['partitioning'] = {'maxPartitions': 7}
         self.assertIsNone(self.report()['plan']['groups'])
 
+    def test_compact_name_collision_keeps_both_owners(self):
+        # Both paths have SHA-256 prefix 2d5b.
+        self.write_graph({'App': ['Branch93', 'Branch352'], 'Branch93': [], 'Branch352': []})
+        self.settings['partitioning'] = {'pinnedGroups': {'entry': ['App/App.csproj']}}
+        groups = self.report()['plan']['groups']
+        self.assertEqual(3, len(groups))
+        self.assertIn('auto_2d5b', groups)
+        self.assertIn(['Branch93/Branch93.csproj'], groups.values())
+        self.assertIn(['Branch352/Branch352.csproj'], groups.values())
+        self.write_graph({'App': ['Branch352', 'Branch93']})
+        self.assertEqual(groups, self.report()['plan']['groups'])
+
     def test_pins_are_exact_and_stable(self):
         self.settings['partitioning'] = {'pinnedGroups': {'core': ['B/B.csproj', 'A/A.csproj']}}
         plan = self.report()['plan']
