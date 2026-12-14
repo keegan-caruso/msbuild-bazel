@@ -60,6 +60,9 @@ def _graph_action(ctx, prepare = False):
         fail("debug_source_root requires an ordinary fresh Build")
     if ctx.attr.windows_isolation and prepare:
         fail("Windows filesystem isolation does not support prepared Restore")
+    shared = ctx.attr.share_restore
+    if shared and (tc.is_windows or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
+        fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
     if prepare and not linux_stable_paths and ctx.attr.optional_restore:
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     if prepare and (ctx.attr.entry_projects or ctx.attr.external_projects):
@@ -87,7 +90,10 @@ def _graph_action(ctx, prepare = False):
             artifacts = declare_artifacts(ctx, prefix, selection)
             compose_workspace(ctx, output, artifacts)
         outputs = (artifacts.outputs if artifacts else [output]) + diagnostics + ([intermediates] if intermediates else [])
-    prepared = ctx.attr.restore[MSBuildGraphRestoreInfo] if ctx.attr.restore else None
+    restore = ctx.attr.partition_assets if shared else ctx.attr.restore
+    prepared = restore[MSBuildGraphRestoreInfo] if restore else None
+    if shared and not prepare and (not selection or not prepared):
+        fail("share_restore requires a partition plan")
     if prepared and prepared.directory == None:
         prepared = None
     if ctx.attr.debug_source_root and (prepare or prepared or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
@@ -96,7 +102,7 @@ def _graph_action(ctx, prepare = False):
         fail("Windows filesystem isolation requires a fresh graph without Linux execution or prepared Restore")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
-    if (prepare or prepared) and not linux_stable_paths:
+    if (prepare or prepared) and not shared and not linux_stable_paths:
         fail("Prepared Restore requires linux_stable_paths for relocation")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
@@ -122,6 +128,9 @@ def _graph_action(ctx, prepare = False):
             sources.append(artifact)
             args.add_all([artifact.path, destination])
             worker_sources.append({"path": artifact.path, "destination": destination})
+    build_inputs = {path: True for paths in ctx.attr.project_inputs.values() for path in paths} if shared and prepare else {}
+    for path in ctx.attr.project_definitions:
+        build_inputs.pop(path, None)
     for file in ctx.files.srcs:
         if file.owner.repo_name != ctx.label.repo_name:
             fail("Graph sources from other repositories require input_paths: " + file.short_path)
@@ -129,7 +138,7 @@ def _graph_action(ctx, prepare = False):
         if not path.startswith(prefix):
             fail("Graph source is outside source_root: " + path)
         relative = path[len(prefix):]
-        if selection and relative in selection.excluded:
+        if relative in build_inputs or (selection and relative in selection.excluded):
             continue
         sources.append(file)
         if relative.startswith("/") or any([part in ["", ".", ".."] for part in relative.split("/")]):
@@ -218,6 +227,9 @@ def _graph_action(ctx, prepare = False):
     else:
         if ctx.attr.reuse_build_cache:
             action_env["RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE"] = "1"
+        if shared:
+            action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
+        action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
         ctx.actions.run_shell(
             inputs = action_inputs,
             tools = [tc.dotnet],
@@ -238,6 +250,7 @@ def _graph_action(ctx, prepare = False):
         mkdir -p "$output"
         staging=$(mktemp -d "$output/.stage.XXXXXXXX")
     fi
+    if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then staging="$scratch/restore"; fi
     build_root="${staging:-$output}"
     workspace="$build_root/workspace"
     mkdir -p "$workspace"
@@ -260,13 +273,13 @@ def _graph_action(ctx, prepare = False):
     export MSBUILDDISABLENODEREUSE=1
     native_path() {
         if test "$1" = -; then echo -; return; fi
-        case "$(uname -s)" in
-            MINGW*|MSYS*|CYGWIN*) cygpath -am "$1" ;;
+        case "$rules_msbuild_platform" in
+            windows) cygpath -am "$1" ;;
             *) printf '%s\\n' "$1" ;;
         esac
     }
-    case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*)
+    case "$rules_msbuild_platform" in
+        windows)
             export MSYS2_ARG_CONV_EXCL='*'
             native_scratch="$(native_path "$scratch")"
             mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles"
@@ -288,6 +301,12 @@ def _graph_action(ctx, prepare = False):
         if test "$mode" = prepare; then rm -rf "$workspace"; rm -f "$build_root/report.json"; fi
     else
         if test "$profile" = 1; then export RULES_MSBUILD_GRAPH_PROFILE=1; fi
+        if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then
+            "$dotnet" exec "$runner/GraphBuild.dll" partition-restore "$workspace" "$contract" "$scratch/report.json" "$output"
+            exit 0
+        elif test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = apply; then
+            export RULES_MSBUILD_PARTITION_ASSETS="$prepared"
+        fi
         # Ordinary builds publish in-process after MSBuild releases the workspace.
         set --
         if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
@@ -317,6 +336,8 @@ def _restore(ctx):
     return _graph_action(ctx, prepare = True)
 
 _GRAPH_ATTRS = {
+    "share_restore": attr.bool(),
+    "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "restore": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "contract": attr.label(allow_single_file = [".json"], mandatory = True),
     "runner": attr.label(mandatory = True, cfg = "exec"),
@@ -452,6 +473,9 @@ def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, partitio
         return
 
     targets = partition_targets(name, partitions, kwargs)
+    if kwargs.get("share_restore"):
+        _msbuild_graph_restore(name = name + "_partition_restore", **kwargs)
+        kwargs["partition_assets"] = ":" + name + "_partition_restore"
     for target, selection in targets.items():
         _msbuild_graph(name = target, **(kwargs | selection))
     _partitioned_graph(

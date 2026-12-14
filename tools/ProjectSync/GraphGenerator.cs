@@ -718,7 +718,7 @@ internal static class GraphGenerator
                 projectReferences.Add(path, node.ProjectReferences.Select(child => Relative(child.ProjectInstance.FullPath))
                     .Order(StringComparer.Ordinal).ToArray());
             }
-            selectionParameters = ", entry_projects = [], external_projects = [], partitions = None";
+            selectionParameters = ", entry_projects = [], external_projects = [], partitions = None, share_restore = False";
             var resolveDependencies = graph.ProjectNodes.Any(node =>
                 node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
             if (view?.DefaultPackageLock is null && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
@@ -735,7 +735,7 @@ internal static class GraphGenerator
                         sources.Length, bytes, Dependencies(node).Count());
                 }));
             }
-            selectionArguments = (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
+            selectionArguments = "        share_restore = share_restore,\n" + (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
                 "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n" +
                 "        project_inputs = " + StarlarkLiteral.Serialize(projectInputs) + " if entry_projects or partitions != None else {},\n" +
                 "        project_references = " + StarlarkLiteral.Serialize(projectReferences) + " if entry_projects or partitions != None else {},\n" +

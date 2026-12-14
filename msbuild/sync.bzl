@@ -108,9 +108,9 @@ dotnet="$RULES_MSBUILD_RESOLVED_RUNFILE"
 resolve_runfile %s
 runner="$RULES_MSBUILD_NATIVE_RUNFILE"
 export DOTNET_ROOT="${dotnet%%/*}"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
+case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) workspace="$(native_path "$workspace")" ;; esac
+case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
 %s
 exec "$dotnet" "$runner" nuget-update "$workspace" "$DOTNET_ROOT" %s --output %s --configuration %s --sdk-version %s %s "$@"
 """ % (
@@ -181,11 +181,11 @@ runner="$RULES_MSBUILD_NATIVE_RUNFILE"
 resolve_runfile %s
 inputs="$RULES_MSBUILD_NATIVE_RUNFILE"
 export DOTNET_ROOT="${dotnet%%/*}"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
+case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
 workspace="$BUILD_WORKSPACE_DIRECTORY"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) workspace="$(native_path "$workspace")" ;; esac
+case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
 %s
 %s
 exec "$dotnet" "$runner" "$workspace" "$DOTNET_ROOT/sdk/"%s %s %s %s --inputs "$inputs" --runfiles "$runfiles_context" "$@"

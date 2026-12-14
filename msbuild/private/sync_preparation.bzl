@@ -127,10 +127,10 @@ runner="$RULES_MSBUILD_NATIVE_RUNFILE"
 resolve_runfile %s
 prepared="$RULES_MSBUILD_NATIVE_RUNFILE"
 export DOTNET_ROOT="${dotnet%%/*}"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
+case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) workspace="$(native_path "$workspace")" ;; esac
+case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
 exec "$dotnet" "$runner" publish "$prepared" "$workspace" "$@"
 """ % (
         quote(runfile(ctx, tc.dotnet)),
