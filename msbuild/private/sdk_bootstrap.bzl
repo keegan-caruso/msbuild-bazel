@@ -37,6 +37,7 @@ cd "$scratch"
     ctx.actions.run_shell(
         inputs = inputs,
         tools = [dotnet],
+        env = {"rules_msbuild_platform": "windows" if dotnet.extension == "exe" else "posix"},
         outputs = outputs,
         arguments = [dotnet.path, project.path, outputs[0].path if outputs[0].is_directory else outputs[0].dirname],
         command = """set -eu
@@ -48,15 +49,15 @@ trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/empty"
 printf '%%s\\n' '<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>' > "$scratch/NuGet.Config"
 native_path() {
-    case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*) cygpath -am "$1" ;;
+    case "$rules_msbuild_platform" in
+        windows) cygpath -am "$1" ;;
         *) printf '%%s\\n' "$1" ;;
     esac
 }
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) export MSYS2_ARG_CONV_EXCL='*' ;; esac
+case "$rules_msbuild_platform" in windows) export MSYS2_ARG_CONV_EXCL='*' ;; esac
 native_scratch="$(native_path "$scratch")"
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*)
+case "$rules_msbuild_platform" in
+    windows)
         mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles"
         export USERPROFILE="$native_scratch" APPDATA="$native_scratch/appdata" LOCALAPPDATA="$native_scratch/localappdata"
         export PROGRAMFILES="$native_scratch/programfiles"

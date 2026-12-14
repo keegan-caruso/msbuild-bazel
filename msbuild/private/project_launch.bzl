@@ -88,8 +88,8 @@ kill_windows_tree() {
 cleanup() {
   local copy_status=0 kill_status=0
   if [[ -n "$child" ]]; then
-    case "$(uname -s)" in
-      MINGW*|MSYS*|CYGWIN*)
+    case "$rules_msbuild_platform" in
+      windows)
         if kill_windows_tree "$child"; then
           wait "$child" 2>/dev/null || true
         else
@@ -107,8 +107,8 @@ cleanup() {
     esac
   fi
   if [[ -n "$temporary" ]]; then
-    case "$(uname -s)" in
-      MINGW*|MSYS*|CYGWIN*)
+    case "$rules_msbuild_platform" in
+      windows)
         if [[ -n "$output" ]]; then
 %s
         fi
@@ -136,8 +136,8 @@ output_directory() {
   local link="$temporary/$1" target="$output/files/$1"
   [[ ! -e "$link" && ! -L "$link" ]] || fail "Test output directory collides with a runtime input: $1"
   mkdir -p -- "$target" "$(dirname -- "$link")"
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) mkdir -p -- "$link" ;;
+  case "$rules_msbuild_platform" in
+    windows) mkdir -p -- "$link" ;;
     *) ln -s -- "$target" "$link" ;;
   esac
 }
@@ -164,7 +164,7 @@ native_runtime="$runtime"
 if [[ "$readonly" = 1 ]]; then
   native_runtime="$native_input"
 else
-  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) native_runtime="$(native_path "$runtime")" ;; esac
+  case "$rules_msbuild_platform" in windows) native_runtime="$(native_path "$runtime")" ;; esac
 fi
 unset CORE_ROOT
 %s
@@ -173,7 +173,7 @@ export DOTNET_ROOT_X64="$DOTNET_ROOT" DOTNET_ROOT_X86="$DOTNET_ROOT"
 export DOTNET_ROOT_ARM="$DOTNET_ROOT" DOTNET_ROOT_ARM64="$DOTNET_ROOT"
 if [[ "$is_test" = 1 && "$readonly" != 1 ]]; then
   output="${TEST_UNDECLARED_OUTPUTS_DIR:-$temporary/test-results}"
-  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) output="$(cygpath -au "$output")" ;; esac
+  case "$rules_msbuild_platform" in windows) output="$(cygpath -au "$output")" ;; esac
   [[ "$output" = /* ]] || output="$PWD/$output"
   mkdir -p -- "$output"
 %s
@@ -275,7 +275,7 @@ runner="$RULES_MSBUILD_NATIVE_RUNFILE"
 resolve_runfile %s
 request="$RULES_MSBUILD_NATIVE_RUNFILE"
 export DOTNET_ROOT="${dotnet%%/*}"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
+case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
 exec "$dotnet" "$runner" test-protocol "$request" "$@"
 """ % (_quote(_runfile(ctx, tc.dotnet)), _quote(_runfile(ctx, tc.runner)), _quote(_runfile(ctx, launch_request)))
     write_shell_script(ctx, launcher, script)

@@ -8,13 +8,13 @@ internal static class GraphRunner
 {
     internal static int Run(string[] args, GraphRunOptions options)
     {
-        if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare"))
+        if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare" or "partition-restore"))
         {
             Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT [TARGET]");
             return 2;
         }
         if (args[0] == "inspect" && args.Length != 4 ||
-            args[0] is "prepare" && args.Length != 5 ||
+            args[0] is "prepare" or "partition-restore" && args.Length != 5 ||
             args[0] == "build" && args.Length > 5 ||
             args[0] == "action" && args.Length > 5 && (args.Length is not (8 or 9) || args[5] != "--publish"))
         {
@@ -35,7 +35,7 @@ internal static class GraphRunner
         var preparedPath = options.Prepared;
         var root = args[1];
         var report = Path.GetFullPath(args[3]);
-        var destination = args[0] is "prepare" && args.Length > 4 ? Path.GetFullPath(args[4]) : null;
+        var destination = args[0] is "prepare" or "partition-restore" && args.Length > 4 ? Path.GetFullPath(args[4]) : null;
         using var workspace = new ShortDirectory(root, workingDirectory: true);
         root = Directory.GetCurrentDirectory();
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
@@ -64,7 +64,12 @@ internal static class GraphRunner
         // output selection. Check directory overlaps against the requested target.
         var restoreContract = GraphTools.Bind(contract, root, sdkRoot);
         contract = restoreContract.ForTarget(target);
-        GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare");
+        GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare" or "partition-restore");
+        if (args[0] == "partition-restore")
+        {
+            PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode);
+            return 0;
+        }
         if (args[0] == "prepare")
         {
             PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode);
