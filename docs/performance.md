@@ -186,6 +186,30 @@ These are single sequential runs with SDK 11.0.100 and Bazel 9.3.3 in batch mode
 
 To reproduce, add the restricted platform to the width-16 fixture and pass `--extra_execution_platforms=//:restricted --profile=profile.gz` to each build, saving a separate profile per edit. Leave `DOTNET_PROCESSOR_COUNT` unset. Check the overlapping `MSBuildGraph` events and compare the files in `bazel-bin/result.layout`.
 
+### Partition workload and graph report
+
+After building ProjectSync in Release, run these commands from the repository root with the pinned SDK. Use new directories. Add `--restricted` to both commands on a host without MSBuild worker IPC.
+
+```sh
+python3 tests/graph_build/partition_benchmark.py /tmp/manual --shape 273 --plan manual
+python3 tests/graph_build/partition_benchmark.py /tmp/whole --shape 273 --plan whole --compare /tmp/manual
+```
+
+The harness records end-to-end wall time, Bazel profiles, executed graph actions, compiler counts, Restore, evaluation and execution times, and SHA-256 for every runtime layout file. It compares the same sequence of cumulative edits in two workspaces. Shapes 17, 73, 273 and 1057 vary branch width. `irregular` distributes 256 leaves unevenly over 16 branches. Each leaf embeds 1 MiB by default. The count printed at generation includes the fixture contract.
+
+In a separate macOS ARM64 run with Bazel 9.3.3 in batch mode, two jobs, restricted IPC and SDK 11.0.100, 18 manual groups built all 273 projects in 135.8 s. A no-op took 3.7 s with zero compiler tasks. The table shows Bazel elapsed seconds and compiler tasks for single samples. This run applied both private-leaf edits first, followed by entry, middle and shared-leaf bodies, then their API additions.
+
+| Edited project | Body seconds | Tasks | API seconds | Tasks |
+| --- | ---: | ---: | ---: | ---: |
+| Entry | 22.2 | 1 | 22.1 | 1 |
+| Middle | 33.7 | 17 | 34.2 | 17 |
+| Private leaf | 15.7 | 16 | 33.6 | 17 |
+| Shared leaf | 6.8 | 1 | 132.7 | 273 |
+
+With transitive project references disabled, the entry consumes implementation assemblies and copy indexes for non-leaf dependencies. Its large input closure costs time even for one compiler task.
+
+Pass `--partition-report` to ProjectSync (also with `--check`) to print one `PROJECT_SYNC_PARTITIONS` JSON line. Version 1 reports eligibility and, for selectable graphs, a structural graph ID, sorted references, direct consumer count, transitive dependency count, depth from leaves, library and implementation requirements, and C# source counts and bytes. The compile estimate uses 100 units per project plus two per source up to 4,096 sources. These weights are heuristics. File sizes are diagnostic only. Sync outputs are unchanged by the flag.
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.

@@ -1,0 +1,115 @@
+"""Measure complete fan-out layouts and invalidation at four dependency positions."""
+
+import argparse
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import time
+
+from fixture_host import bazel_environment, bazel_startup
+from publication_fixture import generate
+from qualify import DOTNET, ROOT, SDK, run
+
+SHAPES = {'17': [3] * 4, '73': [8] * 8, '273': [16] * 16, '1057': [32] * 32,
+          'irregular': list(range(31, 0, -2))}
+EDITS = ['Entry', 'Middle0', 'Leaf0', 'Leaf1']
+
+
+def prepare(root, shape, kib, plan, restricted):
+    sizes = SHAPES[shape]
+    generate(root, len(sizes), kib, ROOT, branch_sizes=sizes)
+    mappings = {'projectDefaults': {'referenceBoundary': True,
+                                    'properties': {'DisableTransitiveProjectReferences': 'true'}}}
+    (root / 'mappings.json').write_text(json.dumps(mappings))
+    sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
+    result = run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'Entry/Entry.csproj',
+                 '--mappings', 'mappings.json', '--partition-report')
+    report = next(line.split(' ', 1)[1] for line in result.stdout.splitlines() if line.startswith('PROJECT_SYNC_PARTITIONS '))
+    groups = {'entry': ['Entry/Entry.csproj'], 'shared': ['Leaf0/Leaf0.csproj']}
+    first = 0
+    for i, count in enumerate(sizes):
+        groups[f'branch{i}'] = [f'Middle{i}/Middle{i}.csproj'] + [
+            f'Leaf{j}/Leaf{j}.csproj' for j in range(first, first + count) if j != 0]
+        first += count
+    options = 'partitions=' + json.dumps(groups) if plan == 'manual' else 'split_outputs=True'
+    platform = ''
+    if restricted:
+        with (root / 'MODULE.bazel').open('a') as module:
+            module.write('bazel_dep(name="platforms", version="1.0.0")\n')
+        platform = ('platform(name="restricted", parents=["@platforms//host"], '
+                    'constraint_values=["@rules_msbuild//msbuild:restricted_ipc"])\n')
+    (root / 'BUILD.bazel').write_text(
+        'load(":graph.generated.bzl", "app_graph")\n'
+        'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")\n'
+        f'app_graph(name="grouped", {options})\n'
+        'msbuild_graph_layout(name="result",graph=":grouped",project="Entry/Entry.csproj")\n' + platform)
+    return json.loads(report)
+
+
+def actions(profile, output):
+    with gzip.open(profile) as stream:
+        events = json.load(stream)['traceEvents']
+    for event in events:
+        if event.get('cat') != 'action processing' or not event['name'].startswith('MSBuildGraph '):
+            continue
+        directory = event['name'].split(' ', 1)[1].split('.graph/')[0].rsplit('/', 1)[-1]
+        report = json.loads((output / (directory + '.graph/report.json')).read_text())
+        yield {'target': directory, 'actionSeconds': event['dur'] / 1e6,
+               **{key: report[key] for key in ['compilerTasks', 'restoreSeconds', 'evaluationSeconds', 'executionSeconds']}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path, help='New disposable directory')
+    parser.add_argument('--shape', choices=SHAPES, default='273')
+    parser.add_argument('--kib', type=int, default=1024)
+    parser.add_argument('--plan', choices=['whole', 'manual'], default='manual')
+    parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--restricted', action='store_true')
+    parser.add_argument('--compare', type=Path, help='Earlier run of the same shape for byte comparison')
+    args = parser.parse_args()
+    if args.kib < 0 or args.jobs < 1:
+        parser.error('--kib must be nonnegative and --jobs must be positive')
+    base = args.directory.resolve()
+    base.mkdir(parents=True)
+    root = base / 'workspace'
+    graph = prepare(root, args.shape, args.kib, args.plan, args.restricted)
+    (base / 'graph.json').write_text(json.dumps(graph, indent=2))
+    startup = bazel_startup('--batch', '--output_base=' + str(base / 'bazel'))
+    command = startup + ['build', '//:grouped', '//:result', '--output_groups=+diagnostics', f'--jobs={args.jobs}']
+    if args.restricted:
+        command.append('--extra_execution_platforms=//:restricted')
+    for case in ['seed', 'noop', *EDITS, *(project + '-api' for project in EDITS)]:
+        if case not in ['seed', 'noop']:
+            project = case.removesuffix('-api')
+            source = root / project / 'Code.cs'
+            before = source.read_text()
+            after = (before.replace('{ public', '{ public const int Added = 42; public', 1)
+                     if case.endswith('-api') else before.replace('=> 1', '=> 2', 1))
+            assert after != before
+            source.write_text(after)
+        profile = base / (case + '.profile.gz')
+        start = time.monotonic()
+        subprocess.run(command + ['--profile=' + str(profile)], cwd=root, env=bazel_environment(), check=True)
+        elapsed = time.monotonic() - start
+        output = root / 'bazel-bin'
+        records = list(actions(profile, output))
+        if case == 'noop':
+            assert not records, records
+        elif case == 'seed':
+            assert sum(item['compilerTasks'] for item in records) == len(graph['projects']), records
+        hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in (output / 'result.layout').iterdir()}
+        assert len(hashes) == 2 * len(graph['projects']) + 1, case
+        if args.compare:
+            control = json.loads((args.compare / (case + '.json')).read_text())
+            assert hashes == control['hashes'], case
+        (base / (case + '.json')).write_text(json.dumps(
+            {'seconds': elapsed, 'actions': records, 'hashes': hashes}, sort_keys=True))
+        print(case, round(elapsed, 3), 'seconds,', len(records), 'actions,',
+              sum(item['compilerTasks'] for item in records), 'compiler tasks', flush=True)
+
+
+if __name__ == '__main__':
+    main()

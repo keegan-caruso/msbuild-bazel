@@ -1,0 +1,71 @@
+"""Exercise the public ProjectSync partition report with real SDK project graphs."""
+
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from test_sync import DOTNET, RUNNER, SDK
+
+
+class PartitionTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.settings = {'projectDefaults': {'referenceBoundary': True,
+                                             'properties': {'DisableTransitiveProjectReferences': 'true'}}}
+        self.write_graph({'App': ['B', 'A'], 'B': ['Shared'], 'A': ['Shared'], 'Shared': []})
+
+    def write_graph(self, edges):
+        for name, children in edges.items():
+            folder = self.root / name
+            folder.mkdir(exist_ok=True)
+            references = ''.join(f'<ProjectReference Include="../{child}/{child}.csproj"/>' for child in children)
+            (folder / (name + '.csproj')).write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+                '</PropertyGroup><ItemGroup>' + references + '</ItemGroup></Project>')
+            (folder / 'Code.cs').write_text(f'public class {name} {{}}')
+
+    def sync(self, *flags, success=True):
+        (self.root / 'mappings.json').write_text(json.dumps(self.settings))
+        result = subprocess.run([DOTNET, RUNNER, self.root, SDK / 'sdk/11.0.100', 'App/App.csproj',
+                                 '--mappings', 'mappings.json', *flags], text=True, capture_output=True)
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def report(self, *flags):
+        lines = self.sync('--partition-report', *flags).splitlines()
+        return json.loads(next(line.split(' ', 1)[1] for line in lines if line.startswith('PROJECT_SYNC_PARTITIONS ')))
+
+    def test_report_matches_boundaries_and_leaves_generation_unchanged(self):
+        self.assertNotIn('PROJECT_SYNC_PARTITIONS', self.sync())
+        data = self.report('--check')
+        self.assertTrue(data['eligible'])
+        self.assertEqual(1, data['version'])
+        self.assertNotIn(str(self.root), json.dumps(data))
+        projects = {p['path']: p for p in data['projects']}
+        self.assertEqual(sorted(projects), list(projects))
+        app = projects['App/App.csproj']
+        self.assertEqual(['A/A.csproj', 'B/B.csproj'], app['references'])
+        self.assertEqual((3, 2, 0), (app['dependencies'], app['depth'], app['consumers']))
+        leaf = projects['Shared/Shared.csproj']
+        self.assertEqual((2, 1, 102), (leaf['consumers'], leaf['sourceCount'], leaf['compileCost']))
+        self.assertFalse(leaf['needsImplementation'])
+        self.assertTrue(projects['B/B.csproj']['needsImplementation'])
+        (self.root / 'Shared/Code.cs').write_text('public class Shared { private int x; }')
+        again = self.report('--check')
+        self.assertEqual(data['graphId'], again['graphId'])
+        self.assertGreater(again['projects'][-1]['sourceBytes'], leaf['sourceBytes'])
+        self.settings['projectDefaults'].pop('properties')
+        changed = self.report()
+        self.assertNotEqual(data['graphId'], changed['graphId'])
+        self.assertFalse(any(p['needsImplementation'] for p in changed['projects']))
+
+    def test_ineligible_graph_has_no_partial_report(self):
+        self.settings['projectDefaults']['referenceBoundary'] = False
+        data = self.report()
+        self.assertFalse(data['eligible'])
+        self.assertIsNone(data['projects'])
+        self.assertIsNone(data['graphId'])
