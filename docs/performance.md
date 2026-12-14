@@ -131,7 +131,7 @@ These are single, sequential Bazel elapsed times including layout, using the Mac
 
 At width 16 we ran 273 projects in 18 partitions (2,169 inputs, 1,638 C# files, 256 MiB of embedded resources). The initial build took 147.267 s. Entry, Middle0 and shared Leaf0 edits took 34.012 s, 46.329 s and 6.737 s, compiling 1, 17 and 1 projects respectively. Each layout's 546 DLLs and PDBs matched their producer files by SHA-256. Only the edited DLL and PDB changed per edit. This was a scale check without a separate baseline.
 
-The entry action still loads the definitions of all 272 dependencies for SDK resolution. On the entry edit its runner reported 12.37 s for Restore and 6.53 s for evaluation, despite invoking the compiler only once.
+The [Restore and evaluation comparison](#restore-and-evaluation-across-partitions) uses this run as its baseline.
 
 **Reproduction.** Add the following to the [external dependency fixture](#external-project-dependencies). Build `//:grouped //:result` and `//:shared //:branches //:top //:launch` separately with the same batch settings and diagnostics. Compare `bazel-bin/result.layout` with `bazel-bin/launch.layout` at each step. For the larger case, change the generator width and all three occurrences of `8` below to `16` and build only `//:grouped //:result`.
 
@@ -152,6 +152,24 @@ msbuild_graph_layout(name = "result", graph = ":grouped", project = "Entry/Entry
 ```
 
 Run `python3 tests/graph_build/partitions.py` after building ProjectSync to check a four-project diamond against a single graph. This compares executable output, runtime layouts and full workspaces, verifies that reordering is a no-op and tests project moves, body and API changes, invalid ownership and cycles.
+
+### Restore and evaluation across partitions
+
+We repeated the width-16 experiment above with [the original partitions implementation](https://github.com/keegan-caruso/msbuild-bazel/commit/c85654e842c5aeb5d9b69d66d9030ce7a6c6eb5a) as the baseline. The optimized runner uses static graph Restore for eligible closures and evaluates fresh external projects directly into MSBuild `ProjectInstance` objects. The entry still reads all 272 external definitions. On the entry edit, Restore fell from 12.37 to 6.82 s and evaluation from 6.53 to 5.26 s.
+
+| 273 projects, 18 partitions | Baseline | Optimized | Projects compiled in each run |
+| --- | ---: | ---: | ---: |
+| Initial build | 147.267 s | 140.300 s | 273 |
+| Entry body | 34.012 s | 27.229 s | 1 |
+| Middle0 body | 46.329 s | 39.303 s | 17 |
+| Shared Leaf0 body | 6.737 s | 7.240 s | 1 |
+| **Three edits** | **87.078 s** | **73.772 s** | **19** |
+
+The edit total fell 15.3%. All 547 layout paths and SHA-256 hashes matched across versions at every step. These are sequential Mac runs with the batch settings above, including layout. The first leaf timing overlapped local checks. Reversing and reapplying that edit in alternating order took 7.007 and 6.800 s on the baseline versus 6.708 and 6.774 s with the change. The isolated leaf uses ordinary Restore in both builds.
+
+To reproduce, generate and sync a fresh width-16 fixture in each checkout. Build `//:grouped //:result --output_groups=+diagnostics` after each cumulative body edit and inspect `bazel-bin/grouped__entry.graph/report.json` for the runner timings. Run `python3 tests/graph_build/partitions.py` for a smaller 32-project comparison with a whole graph and assertions on both Restore paths.
+
+**Threshold.** We also timed just `dotnet restore` in fresh workspaces with an empty local source, SDK 11.0.100, Release, audit off and transitive project references disabled. We toggled `-p:RestoreUseStaticGraphEvaluation=true` in alternating order, twice per mode. Static evaluation added about 0.12 s at one project, broke even near nine, saved 0.02–0.07 s at 17 and saved about a second at 73. Assets, dependency specs and generated NuGet props and targets matched after normalizing workspace paths. In the 32-project diamond test with transitive references enabled, static Restore took 1.19–1.22 s versus 1.24–1.59 s for ordinary Restore. The [32-project cutoff](api.md#explicit-partitions) is a conservative heuristic for these workloads.
 
 ### Retained project snapshots
 

@@ -1222,6 +1222,29 @@ class GraphSyncTests(unittest.TestCase):
             line = next(line for line in declaration.splitlines() if 'project_artifacts = ' in line)
             self.assertEqual(json.loads(line.split(' = ')[1].rstrip(','))['App.csproj|net11.0'], [reference, symbols])
 
+    def test_external_projects_static_restore_eligibility(self):
+        library = self.root / 'Library'
+        library.mkdir()
+        project = library / 'Library.csproj'
+        xml = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>'
+        project.write_text(xml)
+        (self.root / 'App.csproj').write_text(self.project.replace('</Project>',
+            '<ItemGroup><ProjectReference Include="Library/Library.csproj" /></ItemGroup></Project>'))
+
+        def eligible(mappings=None):
+            self.sync(mappings)
+            return json.loads((self.root / 'graph.generated.json').read_text()).get('StaticGraphRestoreEligible', False)
+
+        self.assertTrue(eligible())
+        self.assertFalse(eligible({'projectDefaults': {'properties': {'RestoreUseStaticGraphEvaluation': 'false'}}}))
+        self.assertFalse(eligible({'projects': {'App.csproj': {'referenceBoundary': False}}}))
+        project.write_text(xml.replace('</PropertyGroup>',
+            '<RestoreUseStaticGraphEvaluation>false</RestoreUseStaticGraphEvaluation></PropertyGroup>'))
+        self.assertFalse(eligible())
+        project.write_text(xml)
+        (library / 'Directory.Build.props').write_text('<Project />')
+        self.assertFalse(eligible())
+
     def test_external_projects_preserve_definition_and_source_ownership(self):
         library = self.root / 'Library'
         library.mkdir()

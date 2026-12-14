@@ -119,5 +119,6 @@
         }
       ]
     }
-  }
+  },
+  "StaticGraphRestoreEligible": true
 }

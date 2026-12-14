@@ -124,44 +124,56 @@ internal sealed class GraphInputs : IDisposable
             Graph = new ProjectGraph((contract.Entries ?? [contract.Entry]).Select(entry => new ProjectGraphEntryPoint(Files.Resolve(entry), GraphEntryProperties.For(entry, properties, contract.EntryProperties ?? []))), collection,
                 (path, globals, projects) =>
                 {
-                    Project project;
-                    using (GraphProfile.Measure("projectLoad"))
+                    var external = contract.ExternalProjects?.ContainsKey(RelativePathComponents.LogicalRelative(Files.Root, path)) == true;
+                    var options = new ProjectOptions
                     {
-                        var options = new ProjectOptions
-                        {
-                            GlobalProperties = globals,
-                            ProjectCollection = projects,
-                            // Graph builds do not need IDE-only items from inactive conditions.
-                            LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition |
-                                (evaluationProfile is null ? ProjectLoadSettings.Default : ProjectLoadSettings.ProfileEvaluation),
-                            EvaluationContext = evaluationContext
-                        };
-                        project = evaluation?.Load(path, globals, options) ?? Project.FromFile(path, options);
-                    }
+                        GlobalProperties = globals,
+                        ProjectCollection = projects,
+                        // Graph builds do not need IDE-only items from inactive conditions.
+                        LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition |
+                            (evaluationProfile is null ? ProjectLoadSettings.Default : ProjectLoadSettings.ProfileEvaluation),
+                        EvaluationContext = evaluationContext
+                    };
                     ProjectInstance instance;
-                    using (GraphProfile.Measure("projectInstance"))
+                    IEnumerable<string> imported;
+                    if (external && evaluation is null && evaluationProfile is null)
                     {
-                        var evaluationId = project.LastEvaluationId;
-                        instance = project.CreateProjectInstance();
-                        AnalyzerConfigs.Bound(project, instance, Files.Root, Files.Sdk);
-                        if (project.LastEvaluationId != evaluationId || instance.EvaluationId != evaluationId)
-                        {
-                            throw new InvalidDataException("Retained project unexpectedly reevaluated: " + path);
-                        }
-                        // Out-of-process build nodes otherwise evaluate the same
-                        // project again to reconstruct targets and task registrations.
-                        // Transfer the full pristine instance from this graph pass.
-                        if (contract.ExternalProjects?.ContainsKey(RelativePathComponents.LogicalRelative(Files.Root, path)) == true)
-                        {
-                            // Keep the SDK ProjectReference protocol, including GetTargetFrameworks
-                            // and the real target metadata, without invoking CoreBuild.
-                            instance.SetProperty("BuildDependsOn", "GetTargetPath");
-                        }
-                        instance.TranslateEntireState = true;
+                        // External projects only supply SDK reference metadata. Evaluate
+                        // directly into the build instance without a second mutable model.
+                        using var load = GraphProfile.Measure("externalProjectLoad");
+                        instance = ProjectInstance.FromFile(path, options);
+                        AnalyzerConfigs.Bound(instance, Files.Root, Files.Sdk);
+                        imported = instance.ImportPaths;
                     }
+                    else
+                    {
+                        Project project;
+                        using (GraphProfile.Measure("projectLoad"))
+                        {
+                            project = evaluation?.Load(path, globals, options) ?? Project.FromFile(path, options);
+                        }
+                        using (GraphProfile.Measure("projectInstance"))
+                        {
+                            var evaluationId = project.LastEvaluationId;
+                            instance = project.CreateProjectInstance();
+                            AnalyzerConfigs.Bound(project, instance, Files.Root, Files.Sdk);
+                            if (project.LastEvaluationId != evaluationId || instance.EvaluationId != evaluationId)
+                            {
+                                throw new InvalidDataException("Retained project unexpectedly reevaluated: " + path);
+                            }
+                        }
+                        imported = project.Imports.Select(import => import.ImportedProject.FullPath);
+                    }
+                    if (external)
+                    {
+                        // Keep the SDK ProjectReference protocol without invoking CoreBuild.
+                        instance.SetProperty("BuildDependsOn", "GetTargetPath");
+                    }
+                    // Transfer targets and task registrations to out-of-process nodes.
+                    instance.TranslateEntireState = true;
                     using (GraphProfile.Measure("importCapture"))
                     {
-                        var paths = project.Imports.Select(import => import.ImportedProject.FullPath).Distinct().ToArray();
+                        var paths = imported.Distinct().ToArray();
                         imports[ConfiguredProjectKey.Create(instance)] = paths;
                         evaluationProfile?.Project(paths);
                     }

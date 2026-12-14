@@ -14,15 +14,32 @@ internal static class AnalyzerConfigs
         {
             return false;
         }
-        var document = item.Xml.ContainingProject.FullPath;
+        return IsAmbient(item.Xml.ContainingProject.FullPath, item.GetMetadataValue("FullPath"), root, sdkRoot);
+    }
+
+    private static bool IsAmbient(string document, string path, string root, string sdkRoot)
+    {
         if (!document.StartsWith(Path.TrimEndingDirectorySeparator(sdkRoot) + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
             Path.GetFileName(document) != "Microsoft.Managed.Core.targets")
         {
             return false;
         }
-        var path = item.GetMetadataValue("FullPath");
         return path.Length != 0 && !path.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
             !path.StartsWith(Path.TrimEndingDirectorySeparator(sdkRoot) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    internal static void Bound(ProjectInstance instance, string root, string sdkRoot)
+    {
+        foreach (var kind in new[] { "EditorConfigFiles", "GlobalAnalyzerConfigFiles" })
+        {
+            foreach (var item in instance.GetItems(kind).ToArray())
+            {
+                if (IsAmbient(item.GetMetadataValue("DefiningProjectFullPath"), item.GetMetadataValue("FullPath"), root, sdkRoot))
+                {
+                    instance.RemoveItem(item);
+                }
+            }
+        }
     }
 
     internal static void Bound(Project project, ProjectInstance instance, string root, string sdkRoot)
