@@ -18,10 +18,10 @@ internal static class PartitionRestore
         Transfer(contract, root, sdk, output, capture: true);
     }
 
-    internal static void Apply(GraphContract contract, string root, string sdk, string assets)
+    internal static void Apply(GraphContract contract, string root, string sdk, string assets, IReadOnlyDictionary<string, string>? links)
     {
         Validate(contract);
-        Transfer(contract, root, sdk, assets, capture: false);
+        Transfer(contract, root, sdk, assets, capture: false, links);
     }
 
     private static void Validate(GraphContract contract)
@@ -33,16 +33,16 @@ internal static class PartitionRestore
         }
     }
 
-    private static void Transfer(GraphContract contract, string root, string sdk, string assets, bool capture)
+    private static void Transfer(GraphContract contract, string root, string sdk, string assets, bool capture, IReadOnlyDictionary<string, string>? links = null)
     {
-        var files = new ContractFiles(root, sdk);
+        var files = new ContractFiles(root, sdk, links);
         foreach (var project in contract.Projects.Keys)
         {
             if (contract.OwnedOnly && contract.ExternalProjects!.ContainsKey(project))
             {
                 continue;
             }
-            var source = files.Resolve(project);
+            var source = files.ResolveInput(project);
             var directory = Path.Combine(Path.GetDirectoryName(source)!, "obj");
             var name = Path.GetFileName(source);
             foreach (var file in new[] { "project.assets.json", name + ".nuget.g.props", name + ".nuget.g.targets" })

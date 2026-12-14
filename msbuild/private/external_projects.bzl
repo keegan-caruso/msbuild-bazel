@@ -121,7 +121,7 @@ def select_projects(ctx, graphs, runner, tc):
     ctx.actions.run(
         executable = tc.dotnet,
         arguments = ["exec", runner.path + "/GraphBuild.dll", "select", ctx.file.contract.path, plan.path, contract.path],
-        inputs = depset([runner, ctx.file.contract, plan], transitive = [tc.sdk]),
+        inputs = depset([runner, ctx.file.contract, plan], transitive = [tc.runtime]),
         outputs = [contract],
         mnemonic = "MSBuildGraphContract",
     )

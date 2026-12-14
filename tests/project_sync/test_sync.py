@@ -1260,35 +1260,39 @@ class GraphSyncTests(unittest.TestCase):
 
         def eligible(mappings=None):
             self.sync(mappings)
-            return json.loads((self.root / 'graph.generated.json').read_text()).get('StaticGraphRestoreEligible', False)
+            contract = json.loads((self.root / 'graph.generated.json').read_text())
+            return contract.get('StaticGraphRestoreEligible', False), contract.get('BatchRestoreEligible', False)
 
-        self.assertTrue(eligible())
+        self.assertEqual(eligible(), (True, True))
         contract = self.root / 'graph.generated.json'
         self.assertEqual(json.loads(contract.read_text())['PartitionReferences'],
                          {'App.csproj': ['Library/Library.csproj'], 'Library/Library.csproj': []})
         app = self.root / 'App.csproj'
         original = app.read_text()
         app.write_text(original.replace('<ProjectReference ', '<ProjectReference Private="true" '))
-        self.assertTrue(eligible())
+        self.assertEqual(eligible(), (True, True))
         self.assertNotIn('PartitionReferences', json.loads(contract.read_text()))
         app.write_text(original)
         settings = {'projectDefaults': {'properties': {'DisableTransitiveProjectReferences': 'true'}}}
-        self.assertTrue(eligible(settings))
+        self.assertEqual(eligible(settings), (True, True))
         wrapper = self.root / 'graph.generated.bzl'
         self.assertIn('reference_inputs = share_restore', wrapper.read_text())
         project.write_text(xml.replace('</PropertyGroup>',
             '<ProduceReferenceAssembly>false</ProduceReferenceAssembly></PropertyGroup>'))
-        self.assertTrue(eligible(settings))
+        self.assertEqual(eligible(settings), (True, True))
         self.assertNotIn('reference_inputs = share_restore', wrapper.read_text())
         project.write_text(xml)
-        self.assertFalse(eligible({'projectDefaults': {'properties': {'RestoreUseStaticGraphEvaluation': 'false'}}}))
-        self.assertFalse(eligible({'projects': {'App.csproj': {'referenceBoundary': False}}}))
+        for key, value, batch in [('RestoreUseStaticGraphEvaluation', 'false', True),
+                                  ('RestoreUseStaticGraphEvaluation', 'true', False),
+                                  ('RestoreIgnoreFailedSources', 'true', False)]:
+            self.assertEqual(eligible({'projectDefaults': {'properties': {key: value}}}), (False, batch))
+        self.assertEqual(eligible({'projects': {'App.csproj': {'referenceBoundary': False}}}), (False, False))
         project.write_text(xml.replace('</PropertyGroup>',
             '<RestoreUseStaticGraphEvaluation>false</RestoreUseStaticGraphEvaluation></PropertyGroup>'))
-        self.assertFalse(eligible())
+        self.assertEqual(eligible(), (False, False))
         project.write_text(xml)
         (library / 'Directory.Build.props').write_text('<Project />')
-        self.assertFalse(eligible())
+        self.assertEqual(eligible(), (False, False))
 
     def test_external_projects_preserve_definition_and_source_ownership(self):
         library = self.root / 'Library'

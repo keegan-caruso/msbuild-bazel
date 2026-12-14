@@ -105,7 +105,7 @@ internal static class PartitionReferences
             {
                 if (!local.Contains(child))
                 {
-                    project.AddItem("ProjectReference", files.Resolve(child));
+                    project.AddItem("ProjectReference", files.ResolveInput(child));
                 }
                 continue;
             }
@@ -115,9 +115,9 @@ internal static class PartitionReferences
             }
             var metadata = new Dictionary<string, string>
             {
-                ["MSBuildSourceProjectFile"] = files.Resolve(child),
+                ["MSBuildSourceProjectFile"] = files.ResolveInput(child),
                 ["ReferenceSourceTarget"] = "ProjectReference",
-                ["OriginalItemSpec"] = Path.GetRelativePath(Path.GetDirectoryName(project.FullPath)!, files.Resolve(child)),
+                ["OriginalItemSpec"] = Path.GetRelativePath(Path.GetDirectoryName(project.FullPath)!, files.ResolveInput(child)),
             };
             if (product.Reference.Length > 0)
             {

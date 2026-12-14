@@ -8,7 +8,7 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class GraphRunner
 {
-    internal static async Task<int> Run(string[] args, GraphRunOptions options, EvaluationSession? evaluation = null)
+    internal static async Task<int> Run(string[] args, GraphRunOptions options, EvaluationSession? evaluation = null, string? sdkDigest = null, string[]? sandboxReferences = null)
     {
         if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare" or "partition-restore"))
         {
@@ -45,10 +45,11 @@ internal static class GraphRunner
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", contract.SdkVersion));
         var sdk = selectedSdk.Path;
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
-        var contractFiles = new ContractFiles(root, sdkRoot);
+        var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences);
+        var contractFiles = new ContractFiles(root, sdkRoot, links);
         foreach (var (path, digest) in contract.DefinitionDigests ?? [])
         {
-            var source = contractFiles.Resolve(path);
+            var source = contractFiles.ResolveInput(path);
             if (!File.Exists(source) || ContractFiles.Digest(source) != digest)
             {
                 throw new InvalidDataException("Graph definition changed; rerun sync: " + path);
@@ -94,7 +95,7 @@ internal static class GraphRunner
             if (options.PartitionAssets is { } assets)
             {
                 contract = PartitionReferences.Prepare(contract);
-                PartitionRestore.Apply(contract, root, sdkRoot, assets);
+                PartitionRestore.Apply(contract, root, sdkRoot, assets, links);
             }
             else if (preparedPath is null)
             {
@@ -116,7 +117,7 @@ internal static class GraphRunner
             }
             contract = DesignTimeBuild.Configure(contract);
         }
-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, debugSourceRoot: options.DebugSourceRoot);
+        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links);
         var inputs = initialInputs;
         if (designTime)
         {
@@ -257,7 +258,7 @@ internal static class GraphRunner
             {
                 foreach (var path in producers.Keys)
                 {
-                    if (buildEvaluation!.CompilerProjects.ContainsKey(inputs.Files.Resolve(path)))
+                    if (buildEvaluation!.CompilerProjects.ContainsKey(inputs.Files.ResolveInput(path)))
                     {
                         throw new InvalidDataException("External project unexpectedly compiled: " + path);
                     }
@@ -284,6 +285,7 @@ internal static class GraphRunner
                 evaluatedProjects = inputs.Graph.ProjectNodes.Count,
                 ownedOnly = inputs.OwnedOnly,
                 materialization = materializer.Report,
+                sandboxInputCount = links?.Count,
                 operations = GraphProfile.Report,
                 evaluationProfile = inputs.EvaluationProfile,
                 evaluationState = evaluation?.Report,

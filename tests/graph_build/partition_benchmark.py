@@ -17,11 +17,23 @@ SHAPES = {'17': [3] * 4, '73': [8] * 8, '273': [16] * 16, '1057': [32] * 32,
 EDITS = ['Entry', 'Middle0', 'Leaf0', 'Leaf1']
 
 
-def prepare(root, shape, kib, plan, restricted, profile=None):
+def prepare(root, shape, kib, plan, restricted, profile=None, *, executable=False, ordinary_restore=False, sandbox_inputs=False, share_restore=False):
     sizes = SHAPES[shape]
     generate(root, len(sizes), kib, ROOT, branch_sizes=sizes)
+    if executable:
+        project = root / 'Entry/Entry.csproj'
+        project.write_text(project.read_text().replace(
+            '<PropertyGroup>', '<PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost>'))
+        (root / 'Entry/Program.cs').write_text(
+            'System.Console.WriteLine($"{Entry.Value()} {System.Environment.Version}");\n')
     mappings = {'projectDefaults': {'referenceBoundary': True,
                                     'properties': {'DisableTransitiveProjectReferences': 'true'}}}
+    if executable:
+        # The disposable output base can be inside a rules checkout. Its Git
+        # revision is not an input to the synthetic app or its portable PDBs.
+        mappings['projectDefaults']['properties']['EnableSourceControlManagerQueries'] = 'false'
+    if ordinary_restore:
+        mappings['projectDefaults']['properties']['RestoreUseStaticGraphEvaluation'] = 'false'
     if profile:
         mappings['partitioning'] = {'profile': json.loads(profile.read_text())}
     (root / 'mappings.json').write_text(json.dumps(mappings))
@@ -35,8 +47,16 @@ def prepare(root, shape, kib, plan, restricted, profile=None):
         groups[f'branch{i}'] = [f'Middle{i}/Middle{i}.csproj'] + [
             f'Leaf{j}/Leaf{j}.csproj' for j in range(first, first + count) if j != 0]
         first += count
-    options = {'manual': 'partitions=' + json.dumps(groups), 'whole': 'split_outputs=True',
+    if plan == 'paired':
+        for i in range(1, len(sizes), 2):
+            groups[f'branch{i - 1}'].extend(groups.pop(f'branch{i}'))
+        plan = 'manual'
+    options = {'manual': 'partitions=' + json.dumps(groups), 'whole': 'split_outputs=True', 'plain': 'split_outputs=False',
                'auto': 'partitions="auto"'}[plan]
+    if share_restore:
+        options += ', share_restore=True'
+    if sandbox_inputs:
+        options += ', sandbox_inputs=True'
     platform = ''
     if restricted:
         with (root / 'MODULE.bazel').open('a') as module:
@@ -49,21 +69,29 @@ def prepare(root, shape, kib, plan, restricted, profile=None):
         f'app_graph(name="grouped", profile_build=True, {options})\n'
         'msbuild_graph_layout(name="result",graph=":grouped",project="Entry/Entry.csproj")\n' + platform)
     graph = json.loads(report)
-    owners = {'manual': groups, 'auto': graph['plan']['groups'], 'whole': None}[plan]
+    owners = {'manual': groups, 'auto': graph['plan']['groups'], 'whole': None, 'plain': None}[plan]
     graph['benchmarkGroups'] = ({'grouped__' + name: paths for name, paths in owners.items()} if owners else
                                 {'grouped': [project['path'] for project in graph['projects']]})
     return graph
 
 
-def actions(profile, output):
+def actions(profile, output, sdk_actions=None):
     with gzip.open(profile) as stream:
         events = json.load(stream)['traceEvents']
     for event in events:
-        if event.get('cat') != 'action processing' or not event['name'].startswith('MSBuildGraph '):
+        if event.get('cat') != 'action processing':
+            continue
+        if sdk_actions is not None and event['name'].startswith(('SourceSdkLayout ', 'SourceSdkBuild ', 'MSBuildSdkDigest ')):
+            sdk_actions.append(event['name'])
+        if not event['name'].startswith('MSBuildGraph '):
             continue
         directory = event['name'].split(' ', 1)[1].split('.graph/')[0].rsplit('/', 1)[-1]
         report = json.loads((output / (directory + '.graph/report.json')).read_text())
         yield {'target': directory, 'actionSeconds': event['dur'] / 1e6,
+               'operations': {key: value for key, value in (report.get('operations') or {}).items()
+                              if key in ('restoreEntry', 'staticGraphRestore', 'batchRestore', 'projectEvaluation',
+                                         'externalProjectLoad', 'partitionProjectLoad', 'projectLoad', 'sdkHash')},
+               'sandboxInputCount': report.get('sandboxInputCount'),
                'externalCount': len(report['externalProjects'] or []),
                **{key: report[key] for key in ['compilerTasks', 'restoreSeconds', 'evaluationSeconds', 'executionSeconds']}}
 
@@ -73,7 +101,7 @@ def main():
     parser.add_argument('directory', type=Path, help='New disposable directory')
     parser.add_argument('--shape', choices=SHAPES, default='273')
     parser.add_argument('--kib', type=int, default=1024)
-    parser.add_argument('--plan', choices=['whole', 'manual', 'auto'], default='manual')
+    parser.add_argument('--plan', choices=['whole', 'manual', 'auto', 'paired'], default='manual')
     parser.add_argument('--profile', type=Path, help='Versioned partition profile for an automatic plan')
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--restricted', action='store_true')

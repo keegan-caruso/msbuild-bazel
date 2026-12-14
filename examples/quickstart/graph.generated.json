@@ -121,6 +121,7 @@
     }
   },
   "StaticGraphRestoreEligible": true,
+  "BatchRestoreEligible": true,
   "PartitionReferences": {
     "App/App.csproj": [
       "Library/Library.csproj"

@@ -27,6 +27,8 @@ internal static class GraphProfile
 
     internal static IDisposable? Measure(string name, long bytes = 0) => Enabled ? new Scope(Metrics.GetOrAdd(name, _ => new Metric()), bytes) : null;
 
+    internal static void RecordBytes(string name, long bytes) => Interlocked.Add(ref Metrics.GetOrAdd(name, _ => new Metric()).Bytes, bytes);
+
     internal static void Record(string name, TimeSpan duration, long calls)
     {
         if (!Enabled)

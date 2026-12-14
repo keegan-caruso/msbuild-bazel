@@ -50,10 +50,10 @@ internal sealed class GraphInputs : IDisposable
     internal bool OwnedOnly => contract.OwnedOnly;
     internal object? EvaluationProfile => evaluationProfile?.Report;
 
-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null)
+    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        Files = new(root, sdkRoot);
+        Files = new(root, sdkRoot, links);
         GraphTrees.Verify(contract, Files);
         contract = CompileGlobInputs.Expand(contract, Files);
         this.contract = contract;
@@ -109,7 +109,8 @@ internal sealed class GraphInputs : IDisposable
                 throw new InvalidDataException("Debug source root must be an absolute directory without PathMap separators");
             }
             var sourceDestination = debugSourceRoot is null ? "/_/workspace" : Path.TrimEndingDirectorySeparator(debugSourceRoot).Replace('\\', '/');
-            properties["PathMap"] = Files.Root + "=" + sourceDestination + "," + Files.Sdk + "=/_/sdk";
+            properties["PathMap"] = links is null ? Files.Root + "=" + sourceDestination + "," + Files.Sdk + "=/_/sdk" :
+                Files.Sdk + "=/_/sdk," + Files.Root + "=" + sourceDestination;
             properties["UseSharedCompilation"] = "false";
             properties["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props");
             evaluationContext = evaluation?.Context ?? EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
@@ -119,10 +120,11 @@ internal sealed class GraphInputs : IDisposable
                 collection.RegisterLogger(evaluationProfile);
             }
         }
+        var allocatedBefore = GraphProfile.Enabled ? GC.GetTotalAllocatedBytes(precise: true) : 0;
         using (GraphProfile.Measure("projectEvaluation"))
         {
             GraphSolutions.Validate(Files.Root, contract.Entries ?? [contract.Entry], contract.Properties.Keys.Concat((contract.EntryProperties ?? []).Values.SelectMany(values => values.Keys)));
-            Graph = new ProjectGraph((contract.Entries ?? [contract.Entry]).Select(entry => new ProjectGraphEntryPoint(Files.Resolve(entry), GraphEntryProperties.For(entry, properties, contract.EntryProperties ?? []))), collection,
+            Graph = new ProjectGraph((contract.Entries ?? [contract.Entry]).Select(entry => new ProjectGraphEntryPoint(Files.ResolveInput(entry), GraphEntryProperties.For(entry, properties, contract.EntryProperties ?? []))), collection,
                 (path, globals, projects) =>
                 {
                     var external = contract.ExternalProjects?.ContainsKey(RelativePathComponents.LogicalRelative(Files.Root, path)) == true;
@@ -137,11 +139,11 @@ internal sealed class GraphInputs : IDisposable
                     };
                     ProjectInstance instance;
                     IEnumerable<string> imported;
-                    if (external && evaluation is null && evaluationProfile is null)
+                    if (contract.ExternalProjects is not null && evaluation is null && evaluationProfile is null)
                     {
-                        // External projects only supply SDK reference metadata. Evaluate
-                        // directly into the build instance without a second mutable model.
-                        using var load = GraphProfile.Measure("externalProjectLoad");
+                        // Fresh C# selections need only the build instance. Retained
+                        // evaluations and detailed profiling still use the mutable model.
+                        using var load = GraphProfile.Measure(external ? "externalProjectLoad" : "partitionProjectLoad");
                         instance = ProjectInstance.FromFile(path, options);
                         AnalyzerConfigs.Bound(instance, Files.Root, Files.Sdk);
                         imported = instance.ImportPaths;
@@ -184,6 +186,10 @@ internal sealed class GraphInputs : IDisposable
                     }
                     return instance;
                 });
+        }
+        if (GraphProfile.Enabled)
+        {
+            GraphProfile.RecordBytes("projectEvaluation", GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore);
         }
         if (debugSourceRoot is not null && Graph.ProjectNodes.Any(node => !node.ProjectInstance.GetPropertyValue("Configuration").Equals("Debug", StringComparison.OrdinalIgnoreCase)))
         {
@@ -234,7 +240,7 @@ internal sealed class GraphInputs : IDisposable
         }
         using (GraphProfile.Measure("outputOwnershipIndex"))
         {
-            var outputPaths = Files.ResolveInputs(projects.Values.SelectMany(project => project.OutputDirectories.Concat(project.OutputFiles ?? [])));
+            var outputPaths = Files.ResolveInputs(projects.Values.SelectMany(project => project.OutputDirectories.Concat(project.OutputFiles ?? [])), allowInputLinks: false);
             ownership = new(Files.Root,
                 Graph.ProjectNodes.SelectMany(node => For(node).OutputDirectories.Select(path => (node, outputPaths[path]))),
                 Graph.ProjectNodes.SelectMany(node => (For(node).OutputFiles ?? []).Select(path => (node, outputPaths[path]))),

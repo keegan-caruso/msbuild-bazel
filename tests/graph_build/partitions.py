@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from external_projects import SYNC, execution_records, fixture, hashes
@@ -32,7 +33,7 @@ def check(base, shared=False, reference_inputs=False):
             'load(":graph.generated.bzl", "app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout", "msbuild_graph_output")\n'
             'app_graph(name="whole", split_outputs=True)\n'
-            f'app_graph(name="grouped", partitions={json.dumps(parts)}, {options})\n'
+            f'app_graph(name="grouped", partitions={json.dumps(parts)}, profile_build=True, {options})\n'
             'msbuild_graph_layout(name="control", graph=":whole", project="App/App.csproj")\n'
             'msbuild_graph_layout(name="delivery", graph=":grouped", project="App/App.csproj")\n'
             'msbuild_graph_output(name="api", graph=":grouped", project="Leaf/Leaf.csproj", artifact="reference")\n')
@@ -48,10 +49,13 @@ def check(base, shared=False, reference_inputs=False):
         assert run(DOTNET, output / 'delivery.layout/App.dll').stdout.strip() == str(expected)
         actual = {}
         restores = 0
+        digest_actions = 0
         for record in execution_records(trace):
             if record['mnemonic'] == 'MSBuildGraphRestore' and not record.get('cacheHit'):
                 restores += 1
                 assert not any(item['path'].endswith('.cs') for item in record['inputs'])
+            if record['mnemonic'] == 'MSBuildSdkDigest' and not record.get('cacheHit'):
+                digest_actions += 1
             if record['mnemonic'] != 'MSBuildGraph' or record.get('cacheHit'):
                 continue
             target = record['listedOutputs'][0].split('.graph/')[0].rsplit('/', 1)[-1]
@@ -67,8 +71,15 @@ def check(base, shared=False, reference_inputs=False):
                 inputs = [item['path'] for item in record['inputs'] if 'grouped__middle.graph/' in item['path']]
                 assert any('/references/' in path for path in inputs), inputs
                 assert all('/references/' in path or '/ref/' in path for path in inputs), inputs
+            if not shared and name == 'seed' and target == 'grouped__middle' and sys.platform != 'win32':
+                operations = report['operations']
+                assert operations['batchRestore']['calls'] == 1 and 'restoreEntry' not in operations
+                assert operations['partitionProjectLoad']['calls'] == 2
+                assert operations['externalProjectLoad']['calls'] == 1
             actual[target.removeprefix('grouped__')] = report['compilerTasks']
         assert restores == int(shared and name in ('seed', 'definition')), (name, restores)
+        if sys.platform == 'darwin':
+            assert digest_actions == int(name == 'seed'), (name, digest_actions)
         assert actual == counts, (name, actual, counts)
         print('PASS', name, actual, flush=True)
 
