@@ -1,13 +1,13 @@
 """Qualification component actions with explicit transitive output bundles."""
 
-load(":source_action.bzl", "NativeDriverInfo")
+load(":source_action.bzl", "NativeDriverInfo", "native_driver")
 
 ComponentInfo = provider("Own and transitive upstream component output archives.", fields = ["archives"])
 
 def _component(ctx):
     driver = ctx.attr.driver[NativeDriverInfo]
     dependencies = depset(transitive = [dep[ComponentInfo].archives for dep in ctx.attr.deps])
-    output = ctx.actions.declare_file(ctx.label.name + ".generated/component.tar")
+    output = ctx.actions.declare_file(ctx.label.name + ".generated/" + ("sdk.tar.gz" if ctx.attr.sdk_product else "component.tar"))
     evidence = ctx.actions.declare_file(ctx.label.name + ".generated/result.tar")
     sdk_files = []
     sdk_directories = []
@@ -19,6 +19,8 @@ def _component(ctx):
         arguments.extend(["--sdk-archive", ctx.attr.sdk_archive, "--sdk-layout", sdk_files[0].dirname])
     for dependency in dependencies.to_list():
         arguments.extend(["--dependency", dependency.path])
+    if ctx.attr.system_bwrap:
+        arguments.append("--system-bwrap")
     ctx.actions.run(
         executable = driver.runtime.directory.path + "/dotnet",
         arguments = arguments,
@@ -28,7 +30,10 @@ def _component(ctx):
         execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1", "block-network": "1"},
         env = {"LANG": "C.UTF-8"},
     )
-    return [DefaultInfo(files = depset([output])), ComponentInfo(archives = depset([output], transitive = [dependencies])), OutputGroupInfo(evidence = depset([evidence]), sdk_layout = depset(sdk_files + sdk_directories), dotnet = depset(sdk_files[:1]))]
+    providers = [DefaultInfo(files = depset([output])), OutputGroupInfo(driver = depset([driver.directory]), evidence = depset([evidence]), sdk_layout = depset(sdk_files + sdk_directories), dotnet = depset(sdk_files[:1]))]
+    if not ctx.attr.sdk_product:
+        providers.append(ComponentInfo(archives = depset([output], transitive = [dependencies])))
+    return providers
 
 source_component = rule(
     implementation = _component,
@@ -41,6 +46,8 @@ source_component = rule(
         "bootstrap": attr.label(allow_single_file = True, mandatory = True),
         "script": attr.label(allow_single_file = True, mandatory = True),
         "sdk_archive": attr.string(),
+        "sdk_product": attr.bool(),
+        "system_bwrap": attr.bool(),
     },
 )
 
@@ -73,3 +80,27 @@ component_package = rule(
         "member": attr.string(mandatory = True),
     },
 )
+
+def sdk_components(name, graph, driver_sdk, driver_project, driver_source, sandbox, native_tools, bootstrap, exec_compatible_with, system_bwrap = False):
+    """Create one reusable action per repository and export the SDK archive."""
+    native_driver(
+        name = name + "_controller",
+        driver_sdk = driver_sdk,
+        driver_project = driver_project,
+        driver_source = driver_source,
+        exec_compatible_with = exec_compatible_with,
+    )
+    for repo, deps in graph.items():
+        source_component(
+            name = name if repo == "sdk" else "component_" + repo,
+            driver = ":" + name + "_controller",
+            deps = [":component_" + dep for dep in deps],
+            sources = "component_" + repo + ".tar",
+            script = "component_" + repo + ".sh",
+            sandbox = sandbox,
+            native_tools = native_tools,
+            bootstrap = bootstrap,
+            sdk_product = repo == "sdk",
+            system_bwrap = system_bwrap,
+            exec_compatible_with = exec_compatible_with,
+        )

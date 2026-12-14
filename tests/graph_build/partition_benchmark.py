@@ -81,7 +81,7 @@ def actions(profile, output, sdk_actions=None):
     for event in events:
         if event.get('cat') != 'action processing':
             continue
-        if sdk_actions is not None and event['name'].startswith(('SourceSdkLayout ', 'SourceSdkBuild ', 'MSBuildSdkDigest ')):
+        if sdk_actions is not None and event['name'].startswith(('SourceSdkLayout ', 'SourceSdkBuild ', 'SourceComponentBuild ', 'MSBuildSdkDigest ')):
             sdk_actions.append(event['name'])
         if not event['name'].startswith('MSBuildGraph '):
             continue
