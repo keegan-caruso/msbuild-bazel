@@ -8,6 +8,7 @@ internal sealed class PartitionOptions
     public int MaxProjectsPerPartition { get; init; } = 64;
     public int MaxPartitions { get; init; } = 64;
     public int Parallelism { get; init; } = 2;
+    public PartitionProfile? Profile { get; init; } = null;
     public Dictionary<string, string[]> PinnedGroups { get; init; } = [];
 
     internal Dictionary<string, string> Validate(PartitionGraph? graph)
@@ -44,26 +45,29 @@ internal sealed record PartitionEstimate(long Clean, long Edit, long Work, long 
 }
 
 internal sealed record PartitionPlan(string Reason, PartitionEstimate Whole, PartitionEstimate Estimate,
-    SortedDictionary<string, string[]>? Groups);
+    SortedDictionary<string, string[]>? Groups, bool Profiled);
 
 internal static class PartitionPlanner
 {
     // Action setup includes Restore. External projects cost work even when
     // their implementation is shielded by a reference assembly.
-    private const int Setup = 420;
-    private const int External = 9;
-
     internal static PartitionPlan? Plan(PartitionGraph? graph, PartitionOptions options)
     {
         var pins = options.Validate(graph);
+        options.Profile?.Validate(graph);
         if (graph is null)
         {
             return null;
         }
 
-        var wholeCost = Setup + graph.Projects.Values.Sum(p => (long)p.CompileCost);
+        var costs = new PartitionCosts(options.Profile);
+        var wholeCost = costs.Setup + graph.Projects.Values.Sum(costs.Compile);
+        if (graph.Projects.Keys.All(p => costs.Edits(p) == (0, 0)))
+        {
+            throw new InvalidDataException("Expected nonzero partition profile edit weights");
+        }
         var whole = new PartitionEstimate(wholeCost, wholeCost, wholeCost, wholeCost);
-        var baseline = new PartitionPlan("whole", whole, whole, null);
+        var baseline = new PartitionPlan("whole", whole, whole, null, options.Profile is not null);
         if (pins.Count == 0 && (graph.Projects.Count < 32 || options.MaxPartitions == 1))
         {
             return baseline;
@@ -80,33 +84,54 @@ internal static class PartitionPlanner
             }
         }
         PartitionPlan? best = pins.Count == 0 ? baseline : null;
-        foreach (var limit in new[] { options.MaxProjectsPerPartition, 32, 16, 8 }.Distinct())
+        var limits = new[] { options.MaxProjectsPerPartition, 32, 16, 8 }
+            .Where(limit => limit <= options.MaxProjectsPerPartition).Distinct().ToArray();
+        foreach (var limit in limits)
         {
-            if (limit > options.MaxProjectsPerPartition)
+            Consider(limit, []);
+        }
+
+        // Price the regular candidates with the same profile as the new
+        // ones. A hot-project cut must also fit the regular plan's clean budget.
+        var regular = best;
+        if (regular?.Groups is not null)
+        {
+            var isolated = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var path in costs.HotProjects(graph, pins))
             {
-                continue;
+                isolated.Add(path);
+                foreach (var limit in limits)
+                {
+                    Consider(limit, isolated, regular.Estimate.Clean);
+                }
             }
-            var groups = Assign(graph, options, pins, parents, limit);
+        }
+        return best ?? throw new InvalidDataException("Pinned partitions require a legal acyclic library split within the configured limits");
+
+        void Consider(int limit, HashSet<string> isolated, long? cleanLimit = null)
+        {
+            var groups = Assign(graph, options, pins, parents, limit, isolated);
             if (groups is null || (groups.Count == 1 && pins.Count == 0))
             {
-                continue;
+                return;
             }
-            var estimate = Estimate(graph, groups, options.Parallelism);
-            if (estimate is null || (pins.Count == 0 && estimate.Clean * 100 > wholeCost * 105))
+            var estimate = Estimate(graph, groups, options.Parallelism, costs);
+            if (estimate is null || (pins.Count == 0 && estimate.Clean * 100 > wholeCost * 105) ||
+                estimate.Clean * 100 > cleanLimit * 105)
             {
-                continue;
+                return;
             }
             if (best is null || estimate.Score < best.Estimate.Score ||
                 (estimate.Score == best.Estimate.Score && groups.Count < best.Groups?.Count))
             {
-                best = new(pins.Count == 0 ? "estimated savings" : "pinned", whole, estimate, groups);
+                var reason = isolated.Count > 0 ? "profile isolation" : pins.Count > 0 ? "pinned" : "estimated savings";
+                best = new(reason, whole, estimate, groups, options.Profile is not null);
             }
         }
-        return best ?? throw new InvalidDataException("Pinned partitions require a legal acyclic library split within the configured limits");
     }
 
     private static SortedDictionary<string, string[]>? Assign(PartitionGraph graph, PartitionOptions options,
-        Dictionary<string, string> pins, Dictionary<string, PartitionProject> parents, int limit)
+        Dictionary<string, string> pins, Dictionary<string, PartitionProject> parents, int limit, HashSet<string> isolated)
     {
         var owners = new Dictionary<string, string>(pins, StringComparer.Ordinal);
         var groups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -121,7 +146,7 @@ internal static class PartitionPlanner
             {
                 continue;
             }
-            if (node.Consumers == 1)
+            if (node.Consumers == 1 && !isolated.Contains(node.Path))
             {
                 var parent = parents[node.Path];
                 var owner = owners[parent.Path];
@@ -160,7 +185,7 @@ internal static class PartitionPlanner
     }
 
     private static PartitionEstimate? Estimate(PartitionGraph graph, SortedDictionary<string, string[]> groups,
-        int parallelism)
+        int parallelism, PartitionCosts weights)
     {
         var owner = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, members) in groups)
@@ -197,7 +222,7 @@ internal static class PartitionPlanner
             }
             dependencies.Add(name, producers);
             seen.ExceptWith(members);
-            long cost = Setup + members.Sum(p => (long)graph.Projects[p].CompileCost) + External * (long)seen.Count;
+            long cost = weights.Setup + members.Sum(p => weights.Compile(graph.Projects[p])) + weights.External * (long)seen.Count;
             costs.Add(name, cost);
             foreach (var path in seen)
             {
@@ -225,17 +250,20 @@ internal static class PartitionPlanner
             }
         }
 
-        // Nine body edits per API edit. API changes reach every consuming
-        // action. Body changes do so only across implementation boundaries.
-        long edits = 0;
+        // Use decimal for the weighted sum. Multiplying aggregate costs by
+        // user-supplied edit frequencies can exceed Int64 on large graphs.
+        decimal edits = 0;
+        long frequency = 0;
         foreach (var project in graph.Projects.Values)
         {
-            edits += 10 * costs[owner[project.Path]] +
-                (project.NeedsImplementation ? 10 : 1) * consumers.GetValueOrDefault(project.Path);
+            var (body, api) = weights.Edits(project.Path);
+            frequency += body + api;
+            edits += (body + api) * (decimal)costs[owner[project.Path]] +
+                (project.NeedsImplementation ? body + api : api) * (decimal)consumers.GetValueOrDefault(project.Path);
         }
         long work = costs.Values.Sum();
         long critical = finish.Values.Max();
         return new(Math.Max(critical, (work + parallelism - 1) / parallelism),
-            edits / (10L * owner.Count), work, critical);
+            (long)(edits / frequency), work, critical);
     }
 }

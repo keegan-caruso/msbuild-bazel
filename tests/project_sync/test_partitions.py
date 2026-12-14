@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -149,3 +150,87 @@ class PartitionTests(unittest.TestCase):
         path.write_text(path.read_text().replace('</PropertyGroup>', '<OutputType>Exe</OutputType></PropertyGroup>'))
         self.settings['partitioning'] = {'pinnedGroups': {'exe': ['Shared/Shared.csproj']}}
         self.assertIn('library split', self.sync('--partition-report', success=False))
+
+    def test_hot_profile_isolates_a_private_leaf_and_preserves_pins(self):
+        self.fanout(8)
+        graph = self.report()
+        hot = 'Leaf1_0/Leaf1_0.csproj'
+        profile = {'version': 1, 'graphId': graph['graphId'], 'projects': {
+            hot: {'bodyEdits': 5000, 'apiEdits': 0, 'compileCost': 115}}}
+        self.settings['partitioning'] = {'profile': profile}
+        self.assertIn('stale', self.sync('--check', success=False).lower())
+        optimized = self.report()
+        self.assertEqual('profile isolation', optimized['plan']['reason'])
+        self.assertTrue(optimized['plan']['profiled'])
+        self.assertNotIn([hot], graph['plan']['groups'].values())
+        self.assertIn([hot], optimized['plan']['groups'].values())
+        self.assertEqual(optimized, self.report('--check'))
+        self.assertEqual(graph['graphId'], optimized['graphId'])
+        profile['projects'][hot]['bodyEdits'] = 9
+        self.assertEqual(graph['plan']['groups'], self.report()['plan']['groups'])
+        profile['projects'][hot]['bodyEdits'] = 5000
+        self.settings['partitioning']['pinnedGroups'] = {'pair': [hot, 'Leaf1_1/Leaf1_1.csproj']}
+        self.assertEqual([hot, 'Leaf1_1/Leaf1_1.csproj'], self.report()['plan']['groups']['pair'])
+
+    def test_hot_profile_respects_the_regular_clean_budget(self):
+        self.fanout()
+        graph = self.report()
+        hot = 'Leaf1_0/Leaf1_0.csproj'
+        profile = {'version': 1, 'graphId': graph['graphId'],
+                   'projects': {hot: {'bodyEdits': 5000}}}
+        self.settings['partitioning'] = {'profile': profile}
+        # At the default setup cost, splitting this leaf would add more
+        # than 5% to the predicted clean cost of the eight regular groups.
+        self.assertEqual(graph['plan']['groups'], self.report()['plan']['groups'])
+        profile['setupCost'] = 100
+        self.assertIn([hot], self.report()['plan']['groups'].values())
+
+    def test_explicit_costs_and_invalid_profiles(self):
+        report = self.report()
+        profile = {'version': 1, 'graphId': report['graphId'], 'setupCost': 10,
+                   'projects': {'A/A.csproj': {'compileCost': 7}}}
+        self.settings['partitioning'] = {'profile': profile}
+        self.assertEqual(10 + 7 + 3 * 102, self.report()['plan']['whole']['clean'])
+        for bad in [None, {}, dict(profile, version=2, Version=1), dict(profile, version=2), dict(profile, graphId='stale'),
+                    dict(profile, unknown=10), dict(profile, setupCost=0), dict(profile, externalCost=-1),
+                    dict(profile, projects={'stale': {}}), dict(profile, projects={'A/A.csproj': None}),
+                    dict(profile, projects={'A/A.csproj': {'bodyEdits': -1}}),
+                    dict(profile, projects={'A/A.csproj': {'apiEdits': 1000001}}),
+                    dict(profile, projects={'A/A.csproj': {'compileCost': 0}}),
+                    dict(profile, projects={p['path']: {'apiEdits': 0, 'bodyEdits': 0} for p in report['projects']})]:
+            with self.subTest(profile=bad):
+                self.settings['partitioning']['profile'] = bad
+                self.sync(success=False)
+        self.settings['partitioning']['profile'] = profile
+        self.write_graph({'App': ['A']})
+        self.assertIn('graphId', self.sync(success=False))
+
+    def test_profile_conversion_and_validation(self):
+        # Calibrate against a real synchronized graph with synthetic action
+        # times so the inferred coefficients are independent of host speed.
+        self.fanout(8)
+        graph = self.report()
+        groups = graph['plan']['groups']
+        graph['benchmarkGroups'] = groups
+        (self.root / 'graph.json').write_text(json.dumps(graph))
+        actions = []
+        for name, members in groups.items():
+            count = len(members)
+            external = len(graph['projects']) - 1 if members == ['App/App.csproj'] else int(count > 1)
+            actions.append({'target': name, 'compilerTasks': count, 'executionSeconds': count * 0.12,
+                            'actionSeconds': 0.42 + count * 0.12 + 0.009 * external, 'externalCount': external})
+        (self.root / 'seed.profile.gz').touch()
+        seed = self.root / 'seed.json'
+        seed.write_text(json.dumps({'actions': actions}))
+        edits = self.root / 'edits.json'
+        edits.write_text(json.dumps({'Leaf1_0/Leaf1_0.csproj': {'bodyEdits': 5000}}))
+        script = Path(__file__).resolve().parents[1] / 'graph_build/partition_profile.py'
+        command = [sys.executable, script, self.root, '--edits', edits]
+        profile = json.loads(subprocess.check_output(command))
+        self.assertEqual(420, profile['setupCost'])
+        self.assertEqual(9, profile['externalCost'])
+        self.assertEqual(120, profile['projects']['App/App.csproj']['compileCost'])
+        self.settings['partitioning'] = {'profile': profile}
+        self.assertEqual('profile isolation', self.report()['plan']['reason'])
+        seed.write_text(json.dumps({'actions': actions[1:]}))
+        self.assertNotEqual(0, subprocess.run(command, capture_output=True).returncode)

@@ -310,6 +310,30 @@ The optional root `partitioning` section of the sync mappings accepts these sett
 
 The planner walks consumers before dependencies, keeps shared projects under one owner, and packs single-consumer dependencies with their parent while preserving branches below a fan-out root. It tries the size limit and smaller caps of 32, 16 and 8. Group names derive from the owning project's path. Unpinned graphs below 32 projects stay whole. A split must improve the estimated cost of one clean build plus four edits and stay within 5% of the whole graph's estimated clean time. The [cost model](performance.md#partition-workload-and-graph-report) is a selection heuristic, not a timing guarantee.
 
+### Profile-guided planning
+
+To tune an automatic plan, place a versioned `profile` object inside `partitioning` in the declared sync mappings. Copy the structural `graphId` from an unprofiled `--partition-report`. For example, replace the ID and project path below with your values.
+
+```json
+{
+  "partitioning": {
+    "profile": {
+      "version": 1,
+      "graphId": "<graphId from ProjectSync>",
+      "setupCost": 420,
+      "externalCost": 9,
+      "projects": {
+        "Library/Library.csproj": {"compileCost": 125, "bodyEdits": 500, "apiEdits": 2}
+      }
+    }
+  }
+}
+```
+
+Use consistent relative units for per-action setup, per-external-project staging and project compilation. Omitted costs use the [static estimates](performance.md#partition-workload-and-graph-report). Edit frequencies are relative weights, defaulting to nine body edits and one API edit per project. All weights are integers through 1,000,000. Setup and compile costs must be positive. Staging and edit weights may be zero, with at least one edit across the graph. Unknown projects, incompatible graph IDs, unknown fields and invalid values fail sync. Regenerate the profile after a graph change. The ID covers project paths, references and artifact boundary flags. Reassess measurements when the toolchain or execution environment changes.
+
+With a profile the planner also tries isolating up to eight unpinned, single-consumer libraries whose body edit rate exceeds twice the graph average and whose consumers can use a reference assembly. It scores each cumulative cut using the supplied costs and edit mix. Estimated clean cost must stay within 5% of the regular candidate. The report marks profiled plans and identifies a selected isolation. No timing files or local history are read during sync. See [calibration instructions](performance.md#calibrating-a-partition-profile).
+
 ### NuGet updates
 
 ```starlark
