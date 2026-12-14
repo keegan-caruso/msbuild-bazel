@@ -213,7 +213,10 @@ def _graph_action(ctx, prepare = False):
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
-    if sdk_digest:
+    # A fresh direct action with shared restore has no reusable project
+    # snapshot store. Its SDK files already participate in the Bazel key.
+    bazel_cache_only = ctx.attr.sandbox_inputs and shared and not prepare
+    if sdk_digest and not bazel_cache_only:
         action_inputs = depset([sdk_digest], transitive = [action_inputs])
 
     # Offline preparation never reads or publishes project snapshots.
@@ -233,7 +236,7 @@ def _graph_action(ctx, prepare = False):
         if shared:
             action_env["RULES_MSBUILD_PARTITION_ASSETS"] = prepared.directory.path
         direct = ctx.actions.args()
-        direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path, sdk_digest.path])
+        direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path, "-" if bazel_cache_only else sdk_digest.path])
 
         # The contract already names all source files. Only generated boundary
         # references have a different physical path in the execroot.

@@ -157,6 +157,54 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
         }
     }
 
+    // Bazel owns reuse for fresh sandbox partitions. Preserve boundary checks
+    // without serializing project state or storing intermediate file payloads.
+    internal void VerifyFreshBuild(GraphBuildResult result)
+    {
+        foreach (var (node, build) in result.ResultsByNode)
+        {
+            if (inputs.IsExternal(node))
+            {
+                continue;
+            }
+            inputs.VerifyCompilerReferences(node, build.ProjectStateAfterBuild);
+            DependencyRecords(node, null);
+            VerifyOutputs(node, null);
+        }
+    }
+
+    private void VerifyOutputs(ProjectGraphNode node, Action<string, string, string?>? capture)
+    {
+        foreach (var file in inputs.DeclaredOutputFiles(node))
+        {
+            if (!File.Exists(file))
+            {
+                throw new InvalidDataException("Missing declared output file: " + file);
+            }
+        }
+        foreach (var file in SnapshotFiles(node))
+        {
+            var relative = RelativePathComponents.LogicalRelative(inputs.Files.Root, file);
+            ValidateCopyOwnership(node, relative);
+            var producer = (inputs.For(node).DependencyCopies ?? []).GetValueOrDefault(relative);
+            if (producer is not null)
+            {
+                var source = inputs.Files.Resolve(producer);
+                var immutable = inputs.IsDeclaredCopyInput(source);
+                if ((!IsDependencyOutput(node, source) && !immutable) || OutputDigest(source) != OutputDigest(file))
+                {
+                    throw new InvalidDataException("Declared dependency copy does not match its producer: " + relative);
+                }
+                // Keep immutable inputs as fixed payloads on the snapshot path.
+                if (immutable)
+                {
+                    producer = null;
+                }
+            }
+            capture?.Invoke(file, relative, producer);
+        }
+    }
+
     private async Task CaptureAsync(ProjectGraphNode node, Func<TargetOutput[]> targetFactory, SnapshotPublications publications)
     {
         var key = ConfiguredProjectKey.Create(node.ProjectInstance);
@@ -168,46 +216,18 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
         Directory.CreateDirectory(staging);
         try
         {
-            foreach (var file in inputs.DeclaredOutputFiles(node))
+            VerifyOutputs(node, (file, relative, producer) =>
             {
-                if (!File.Exists(file))
-                {
-                    throw new InvalidDataException("Missing declared output file: " + file);
-                }
-            }
-            foreach (var file in SnapshotFiles(node))
-            {
-                var relative = RelativePathComponents.LogicalRelative(inputs.Files.Root, file);
-                ValidateCopyOwnership(node, relative);
-                var digest = OutputDigest(file);
-                var producer = (inputs.For(node).DependencyCopies ?? []).GetValueOrDefault(relative);
                 if (producer is not null)
                 {
-                    var source = inputs.Files.Resolve(producer);
-                    var immutable = inputs.IsDeclaredCopyInput(source);
-                    if ((!IsDependencyOutput(node, source) && !immutable) || OutputDigest(source) != digest)
-                    {
-                        throw new InvalidDataException("Declared dependency copy does not match its producer: " + relative);
-                    }
-                    if (immutable)
-                    {
-                        // External and package bytes already participate in the input
-                        // key. Retain this fixed payload and its consumer mode,
-                        // rather than refreshing it from a read-only input mount.
-                        producer = null;
-                    }
-                    else
-                    {
-                        copies.Add(relative, producer);
-                    }
+                    copies.Add(relative, producer);
+                    return;
                 }
-                if (producer is null)
-                {
-                    files.Add(relative, digest);
-                    modes.Add(relative, OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(file));
-                    payloads.Store(file, digest, Path.Combine(staging, relative));
-                }
-            }
+                var digest = OutputDigest(file);
+                files.Add(relative, digest);
+                modes.Add(relative, OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(file));
+                payloads.Store(file, digest, Path.Combine(staging, relative));
+            });
             var targets = targetFactory();
             omissions.RequireTargetOutputs(node, targets);
             var snapshot = new ProjectSnapshot(fingerprint, files, copies, targets, modes);
@@ -259,6 +279,14 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
             records.AddRange(DependencyNodes(node).OrderBy(n => ConfiguredProjectKey.Create(n.ProjectInstance), StringComparer.Ordinal)
                 .Select(reference => "dependency-contract:" + inputs.DependencyFingerprint(reference)));
         }
+        DependencyRecords(node, records);
+        return ContractFiles.Hash(records);
+    }
+
+    // A null destination performs the same existence checks without computing
+    // dependency hashes or serializing cache keys.
+    private void DependencyRecords(ProjectGraphNode node, List<string>? records)
+    {
         // SDK compilation can see transitive reference assemblies. A grandchild
         // API change must invalidate those consumers even if its parent API stays put.
         if (inputs.For(node).CompilerReferencesComplete)
@@ -270,7 +298,7 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
                 {
                     throw new InvalidDataException("Missing declared consumer compiler reference: " + artifact);
                 }
-                records.Add("compiler-input:" + producer + ":" + artifact + ":" + OutputDigest(declared));
+                records?.Add("compiler-input:" + producer + ":" + artifact + ":" + OutputDigest(declared));
             }
         }
         IEnumerable<ProjectGraphNode> references = inputs.For(node).ReferenceBoundary &&
@@ -293,9 +321,9 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
                 item.GetMetadataValue("Targets").Length != 0);
             if (implementation)
             {
-                records.Add("dependency-inputs:" + inputs.Fingerprint(reference));
-                records.AddRange(DependencyNodes(reference).Select(inputs.Fingerprint).Order(StringComparer.Ordinal));
-                records.AddRange(OutputFiles(reference).Select(path => path + ":" + OutputDigest(path)));
+                records?.Add("dependency-inputs:" + inputs.Fingerprint(reference));
+                records?.AddRange(DependencyNodes(reference).Select(inputs.Fingerprint).Order(StringComparer.Ordinal));
+                records?.AddRange(OutputFiles(reference).Select(path => path + ":" + OutputDigest(path)));
             }
             else
             {
@@ -314,7 +342,7 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
                     {
                         throw new InvalidDataException("Missing declared compiler reference: " + declaration);
                     }
-                    records.Add(ConfiguredProjectKey.Create(project) + ":" + OutputDigest(declared));
+                    records?.Add(ConfiguredProjectKey.Create(project) + ":" + OutputDigest(declared));
                     continue;
                 }
                 var path = project.GetPropertyValue("TargetRefPath");
@@ -331,10 +359,9 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
                 {
                     throw new InvalidDataException("Missing dependency result: " + path);
                 }
-                records.Add(ConfiguredProjectKey.Create(project) + ":" + OutputDigest(path));
+                records?.Add(ConfiguredProjectKey.Create(project) + ":" + OutputDigest(path));
             }
         }
-        return ContractFiles.Hash(records);
     }
 
     private static IEnumerable<string> ReplayTargets(ProjectGraphNode node, IEnumerable<string> targets) =>

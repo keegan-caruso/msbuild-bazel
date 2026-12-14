@@ -15,7 +15,7 @@ internal static class SandboxBuild
         var contract = Path.GetFullPath(args[1]);
         var output = Path.GetFullPath(args[2]);
         var plan = Path.GetFullPath(args[3]);
-        var digest = ContractFiles.ReadSdkDigest(args[4]);
+        var digest = args[4] == "-" ? null : ContractFiles.ReadSdkDigest(args[4]);
         var scratch = Directory.CreateTempSubdirectory().FullName;
         try
         {

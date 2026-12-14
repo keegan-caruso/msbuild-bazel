@@ -50,7 +50,7 @@ internal sealed class GraphInputs : IDisposable
     internal bool OwnedOnly => contract.OwnedOnly;
     internal object? EvaluationProfile => evaluationProfile?.Report;
 
-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null)
+    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Files = new(root, sdkRoot, links);
@@ -252,15 +252,23 @@ internal sealed class GraphInputs : IDisposable
         }
         EvaluationSeconds = timer.Elapsed.TotalSeconds;
         timer.Restart();
+        inputDigests = resolvedInputs.ToDictionary(pair => pair.Key, pair => verifiedInputs?.GetValueOrDefault(pair.Key) ?? prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
+        baseFingerprints = [];
+        dependencyFingerprints = [];
+        if (bazelCacheOnly)
+        {
+            // Input digests above still guard against writes during execution.
+            // No project key, runner hash or SDK tree hash is consumed here.
+            SdkDigest = runnerDigest = sharedDigest = string.Empty;
+            InputHashSeconds = timer.Elapsed.TotalSeconds;
+            return;
+        }
         using (GraphProfile.Measure("sdkHash"))
         {
             SdkDigest = verifiedSdk ?? prepared?.SdkDigest ?? ContractFiles.TreeDigest(sdkRoot);
         }
         runnerDigest = ContractFiles.Digest(typeof(GraphInputs).Assembly.Location);
-        inputDigests = resolvedInputs.ToDictionary(pair => pair.Key, pair => verifiedInputs?.GetValueOrDefault(pair.Key) ?? prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
         sharedDigest = ContractFiles.Hash(contract.SharedInputs.Distinct().Order(StringComparer.Ordinal).Select(path => path + ":" + inputDigests[path]));
-        baseFingerprints = [];
-        dependencyFingerprints = [];
         foreach (var node in Graph.ProjectNodes)
         {
             ComputeFingerprints(node);
