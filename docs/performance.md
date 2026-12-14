@@ -210,6 +210,10 @@ With transitive project references disabled, the entry consumes implementation a
 
 Pass `--partition-report` to ProjectSync (also with `--check`) to print one `PROJECT_SYNC_PARTITIONS` JSON line. Version 1 reports eligibility and, for selectable graphs, a structural graph ID, sorted references, direct consumer count, transitive dependency count, depth from leaves, library and implementation requirements, and C# source counts and bytes. The compile estimate uses 100 units per project plus two per source up to 4,096 sources. These weights are heuristics. File sizes are diagnostic only. Sync outputs are unchanged by the flag.
 
+The planner adds 420 units per action and nine per reachable external project, counting diamonds once per action. Estimated clean cost is the larger of the critical path and total work divided by parallelism. Expected edit work assumes uniform project selection, nine body changes per API change and invalidation of every consuming action for an API or implementation input change. This approximates compiler and staging work without predicting cache hits.
+
+With SDK 11.0.100, `--kib 1` and the default settings, sync chose the whole graph for 17 projects, 10 groups for 73, 18 for both 273-project shapes and 34 for 1,057. These are planning checks only. In the separate 17-project run with 1 MiB per leaf, all 35 runtime files matched between six manual groups and the whole graph at every step. Initial wall times were 24.4 s and 19.0 s respectively, including Bazel startup. The manual run collected compiler counts through the external project path, the whole build used explicit profiling.
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.

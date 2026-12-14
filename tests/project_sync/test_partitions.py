@@ -69,3 +69,61 @@ class PartitionTests(unittest.TestCase):
         self.assertFalse(data['eligible'])
         self.assertIsNone(data['projects'])
         self.assertIsNone(data['graphId'])
+
+    def fanout(self, width=6):
+        edges = {'App': [f'Branch{i}' for i in range(width)], 'Shared': []}
+        for i in range(width):
+            leaves = [f'Leaf{i}_{j}' for j in range(width)]
+            edges[f'Branch{i}'] = ['Shared', *leaves]
+            edges.update({leaf: [] for leaf in leaves})
+        self.write_graph(edges)
+
+    def test_automatic_ownership_is_total_and_deterministic(self):
+        self.assertIsNone(self.report()['plan']['groups'])
+        self.fanout()
+        report = self.report()
+        plan = report['plan']
+        groups = plan['groups']
+        self.assertEqual(8, len(groups))
+        self.assertIn(['Shared/Shared.csproj'], groups.values())
+        self.assertIn(['App/App.csproj'], groups.values())
+        self.assertCountEqual([p for group in groups.values() for p in group],
+                              [p['path'] for p in report['projects']])
+        self.assertLess(plan['estimate']['score'], plan['whole']['score'])
+        self.assertLessEqual(plan['estimate']['clean'] * 100, 105 * plan['whole']['clean'])
+        self.write_graph({'App': [f'Branch{i}' for i in reversed(range(6))]})
+        self.assertEqual(report, self.report())
+        self.settings['partitioning'] = {'parallelism': 1}
+        self.assertIsNone(self.report()['plan']['groups'])
+        self.settings['partitioning'] = {'maxPartitions': 7}
+        self.assertIsNone(self.report()['plan']['groups'])
+
+    def test_pins_are_exact_and_stable(self):
+        self.settings['partitioning'] = {'pinnedGroups': {'core': ['B/B.csproj', 'A/A.csproj']}}
+        plan = self.report()['plan']
+        self.assertEqual('pinned', plan['reason'])
+        self.assertEqual(['A/A.csproj', 'B/B.csproj'], plan['groups']['core'])
+        self.assertEqual(3, len(plan['groups']))
+        self.assertEqual(plan, self.report('--check')['plan'])
+
+    def test_fail_closed_pins_and_options(self):
+        for settings in [
+                None, {'extra': 1}, {'maxPartitions': 0}, {'parallelism': 129},
+                {'maxProjectsPerPartition': -1}, {'pinnedGroups': None},
+                {'pinnedGroups': {'bad.name': ['A/A.csproj']}},
+                {'pinnedGroups': {'auto_bad': ['A/A.csproj']}},
+                {'pinnedGroups': {'core': ['A/A.csproj'], 'dup': ['A/A.csproj']}},
+                {'pinnedGroups': {'core': ['Missing.csproj']}},
+                {'pinnedGroups': {'core': []}},
+                {'pinnedGroups': {'cycle': ['App/App.csproj', 'Shared/Shared.csproj']}},
+                {'maxPartitions': 1, 'pinnedGroups': {'core': ['Shared/Shared.csproj']}}]:
+            with self.subTest(settings=settings):
+                self.settings['partitioning'] = settings
+                self.sync(success=False)
+        self.assertFalse((self.root / 'graph.generated.bzl').exists())
+
+    def test_non_library_cannot_be_external(self):
+        path = self.root / 'Shared/Shared.csproj'
+        path.write_text(path.read_text().replace('</PropertyGroup>', '<OutputType>Exe</OutputType></PropertyGroup>'))
+        self.settings['partitioning'] = {'pinnedGroups': {'exe': ['Shared/Shared.csproj']}}
+        self.assertIn('library split', self.sync('--partition-report', success=False))

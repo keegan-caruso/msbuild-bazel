@@ -28,7 +28,7 @@ internal static class MappingDefaults
         }
         foreach (var (name, _) in root)
         {
-            if (name is not ("projectDefaults" or "projects" or "entryProperties" or "restoreReuseInputs"))
+            if (name is not ("projectDefaults" or "projects" or "entryProperties" or "restoreReuseInputs" or "partitioning"))
             {
                 throw new InvalidDataException("Graph mappings do not support section: " + name);
             }
@@ -39,6 +39,14 @@ internal static class MappingDefaults
             throw new InvalidDataException("Expected mapping objects and restoreReuseInputs array");
         }
         Members(root, "mappings");
+        if (root.TryGetPropertyValue("partitioning", out var partitioning))
+        {
+            if (partitioning is not JsonObject options)
+            {
+                throw new InvalidDataException("Expected a partitioning object");
+            }
+            Members(options, "partitioning");
+        }
         var defaultsNode = Member(root, "projectDefaults");
         if (root.Any(p => p.Key.Equals("projectDefaults", StringComparison.OrdinalIgnoreCase)) && defaultsNode is not JsonObject)
         {
