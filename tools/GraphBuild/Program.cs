@@ -28,6 +28,11 @@ if (args.Length > 0 && args[0] == "seed")
         return 1;
     }
 }
+if (args is ["select", var originalContract, var selection, var selectedContract])
+{
+    ProjectSelection.Write(originalContract, selection, selectedContract);
+    return 0;
+}
 if (args is ["publish", var contract, var staging, var output, var target, var retain, ..] && args.Length <= 7)
 {
     GraphPublication.Publish(contract, staging, output, target, retain == "1", args.ElementAtOrDefault(6));

@@ -1222,6 +1222,30 @@ class GraphSyncTests(unittest.TestCase):
             line = next(line for line in declaration.splitlines() if 'project_artifacts = ' in line)
             self.assertEqual(json.loads(line.split(' = ')[1].rstrip(','))['App.csproj|net11.0'], [reference, symbols])
 
+    def test_external_projects_preserve_definition_and_source_ownership(self):
+        library = self.root / 'Library'
+        library.mkdir()
+        (library / 'Library.csproj').write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+            '</PropertyGroup></Project>')
+        (library / 'Code.cs').write_text('public class Library {}')
+        (self.root / 'App.csproj').write_text(self.project.replace('</Project>',
+            '<ItemGroup><Compile Remove="Library/**" /><ProjectReference Include="Library/Library.csproj" /></ItemGroup></Project>'))
+        self.sync()
+        declaration = (self.root / 'graph.generated.bzl').read_text()
+
+        def field(name):
+            return json.loads(declaration.split('        ' + name + ' = ')[1].split(' if entry_projects')[0])
+
+        self.assertEqual(field('project_definitions'), ['App.csproj', 'Library/Library.csproj'])
+        self.assertEqual(field('project_references'), {'App.csproj': ['Library/Library.csproj'], 'Library/Library.csproj': []})
+        self.assertIn('Library/Code.cs', field('project_inputs')['Library/Library.csproj'])
+        self.assertNotIn('Library/Code.cs', field('project_inputs')['App.csproj'])
+        (library / 'Code.cs').write_text('public class Library { public int X => 2; }')
+        self.sync(flags=['--check'])
+        self.sync({'projects': {'App.csproj': {'referenceBoundary': False}}})
+        self.assertNotIn('external_projects = ', (self.root / 'graph.generated.bzl').read_text())
+
     def test_runtime_copies_require_a_declared_product(self):
         library = self.root / 'Library'
         library.mkdir()

@@ -10,7 +10,8 @@ internal sealed record GraphContract(
     Dictionary<string, string> Properties,
     string[] SharedInputs,
     Dictionary<string, ProjectContract> Projects,
-    Dictionary<string, string>? DefinitionDigests = null, string[]? Entries = null, string[]? PackageDigests = null, Dictionary<string, string>? ToolProperties = null, RestoreContract? Restore = null, string[]? InputDirectories = null, string[]? TemporaryDirectories = null, Dictionary<string, Dictionary<string, string>>? EntryProperties = null, string[]? EvaluationReuseInputs = null, string[]? EvaluationReuseGlobs = null, Dictionary<string, InputTreeContract>? InputTrees = null)
+    Dictionary<string, string>? DefinitionDigests = null, string[]? Entries = null, string[]? PackageDigests = null, Dictionary<string, string>? ToolProperties = null, RestoreContract? Restore = null, string[]? InputDirectories = null, string[]? TemporaryDirectories = null, Dictionary<string, Dictionary<string, string>>? EntryProperties = null, string[]? EvaluationReuseInputs = null, string[]? EvaluationReuseGlobs = null, Dictionary<string, InputTreeContract>? InputTrees = null,
+    Dictionary<string, ExternalProject>? ExternalProjects = null)
 {
     // Select before validating ownership, computing fingerprints or staging
     // outputs. A Build snapshot must never promise the products of a later Pack.

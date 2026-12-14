@@ -138,12 +138,20 @@ internal static class GraphRunner
                     throw new InvalidDataException("Graph execution requires absent declared output files: " + path);
                 }
             }
+            if (contract.ExternalProjects is { Count: > 0 } external)
+            {
+                if (target != "Build" || localState is not null || options.ReuseBuildCache)
+                {
+                    throw new InvalidDataException("External projects require an ordinary Build");
+                }
+                ExternalProject.Stage(inputs, external);
+            }
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var payloads = new SnapshotPayloads(cache ?? throw new InvalidDataException("Cache directory is required"));
             using var remote = remoteUrl is null ? null : new RemoteSnapshotStore(new Uri(remoteUrl.TrimEnd('/') + "/"), bearerToken: bearerToken, profile: profile, contentStore: payloads, readOnly: options.RemoteReadOnly);
             var materializer = new FileMaterializer(copyMode == "clone", profile);
             var plugin = new GraphCache(inputs, cache ?? throw new InvalidDataException("Cache directory is required"), args.Length < 7 || args[6] != "no-read", remote, materializer, payloads, temporaryOutputs, localState);
-            var buildEvaluation = profile || evaluation is not null ? new BuildEvaluationCounter() : null;
+            var buildEvaluation = profile || evaluation is not null || contract.ExternalProjects is not null ? new BuildEvaluationCounter() : null;
             var parameters = new BuildParameters(inputs.Collection)
             {
                 MaxNodeCount = options.SingleNode ? 1 : 4,
@@ -228,6 +236,16 @@ internal static class GraphRunner
             {
                 throw new InvalidDataException("Retained graph build nodes unexpectedly reevaluated");
             }
+            if (contract.ExternalProjects is { Count: > 0 } producers)
+            {
+                foreach (var path in producers.Keys)
+                {
+                    if (buildEvaluation!.CompilerProjects.ContainsKey(inputs.Files.Resolve(path)))
+                    {
+                        throw new InvalidDataException("External project unexpectedly compiled: " + path);
+                    }
+                }
+            }
             var executionSeconds = timer.Elapsed.TotalSeconds;
             var verificationTimer = System.Diagnostics.Stopwatch.StartNew();
             inputs.VerifyUnchangedInputs();
@@ -245,6 +263,7 @@ internal static class GraphRunner
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
                 intermediates = GraphPublication.Intermediates(inputs, target),
+                externalProjects = contract.ExternalProjects?.Keys,
                 materialization = materializer.Report,
                 operations = GraphProfile.Report,
                 evaluationProfile = inputs.EvaluationProfile,

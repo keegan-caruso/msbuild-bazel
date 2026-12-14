@@ -75,6 +75,29 @@ def _artifact_consumers(env, targets):
         expected = [ref] if target == targets.file else [dll, pdb, root + "extras/app", root + "files/lib/Lib.dll", root + "copies/app.json"]
         env.expect.that_collection(inputs).contains_exactly(expected)
 
+def _external_projects(env, targets):
+    base = "tests/analysis/"
+    root = base + "producer.graph/files/"
+    compiler = paths(action(targets.consumer, "MSBuildGraph").inputs)
+    env.expect.that_collection(compiler).contains_at_least([
+        root + "obj/ref/Library.dll",
+        base + "consumer.contract.json",
+        base + "Library.csproj",
+        base + "App.csproj",
+        base + "Source.cs",
+    ])
+    for path in [root + "lib/Library.dll", root + "lib/Library.pdb", base + "Library.cs"]:
+        env.expect.that_collection(compiler).not_contains(path)
+    runtime = paths(action(targets.layout, "MSBuildGraphLayout").inputs)
+    env.expect.that_collection(runtime).contains_at_least([
+        root + "lib/Library.dll",
+        root + "lib/Library.pdb",
+        base + "consumer.graph/copies/app.json",
+    ])
+    env.expect.that_collection(runtime).not_contains(root + "obj/ref/Library.dll")
+    env.expect.that_collection(paths(action(targets.producer, "MSBuildGraph").inputs)).not_contains(base + "Source.cs")
+    env.expect.that_collection(paths(action(targets.fallback, "MSBuildGraph").inputs)).contains(base + "impl_producer.graph/files/lib/Library.dll")
+
 def _launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
@@ -225,6 +248,32 @@ def graph_tests(name):
             runtime_copies = {"app": copies},
             **common
         )
+        failure_test(name + "_" + case, ":" + case, message)
+    boundary = dict(
+        common,
+        split_outputs = True,
+        srcs = ["App.csproj", "Source.cs", "Library.csproj", "Library.cs"],
+        source_root = "tests/analysis",
+        project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Library.csproj|net10.0": ["lib", "Library.dll", "Library"]},
+        project_artifacts = {"Library.csproj|net10.0": ["obj/ref/Library.dll", "lib/Library.pdb"]},
+        project_inputs = {"App.csproj": ["App.csproj", "Source.cs"], "Library.csproj": ["Library.csproj", "Library.cs"]},
+        project_definitions = ["App.csproj", "Library.csproj"],
+        project_references = {"App.csproj": ["Library.csproj"], "Library.csproj": []},
+        runtime_copies = {"app": ["lib/Library.dll", "lib/Library.pdb"]},
+    )
+    for prefix, attributes in [("", boundary), ("impl_", dict(boundary, project_artifacts = {"Library.csproj|net10.0": ["", "lib/Library.pdb"]}))]:
+        msbuild_graph(name = prefix + "producer", entry_projects = ["Library.csproj"], **attributes)
+        msbuild_graph(name = prefix + "consumer", entry_projects = ["App.csproj"], external_projects = [":" + prefix + "producer"], **attributes)
+    msbuild_graph_layout(name = "external_layout", project = "App.csproj", graph = ":consumer", tags = ["manual"])
+    analysis_test(name = name + "_external", targets = {"producer": ":producer", "consumer": ":consumer", "layout": ":external_layout", "fallback": ":impl_consumer"}, impl = _external_projects)
+    for case, entries, dependencies, message in [
+        ("unknown_entry", ["Unknown.csproj"], [], "Unknown synchronized project"),
+        ("external_entry", ["Library.csproj"], [":producer"], "Cannot use an external project as an entry"),
+        ("no_selection", [], [":producer"], "External projects require entry_projects"),
+        ("ambiguous_producer", ["App.csproj"], [":producer", ":impl_producer"], "Multiple producers"),
+        ("invalid_external", ["App.csproj"], [":selected"], "same synchronized contract"),
+    ]:
+        msbuild_graph(name = case, entry_projects = entries, external_projects = dependencies, **boundary)
         failure_test(name + "_" + case, ":" + case, message)
     msbuild_graph_output(name = "absent_ref", project = "Sibling.csproj", artifact = "reference", **selected)
     failure_test(name + "_absent_ref", ":absent_ref", "Missing reference")

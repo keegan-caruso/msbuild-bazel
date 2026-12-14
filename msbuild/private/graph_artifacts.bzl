@@ -7,12 +7,13 @@ def _safe(path):
         fail("Expected a workspace-relative graph product: " + path)
     return path
 
-def declare_artifacts(ctx, prefix):
+def declare_artifacts(ctx, prefix, selection):
     """Declare Build outputs for a single graph action.
 
     Args:
       ctx: Graph rule context.
       prefix: Output root including the trailing slash.
+      selection: Optional subset and external producer bindings.
 
     Returns:
       Publication plan and configured products indexed by key and logical path.
@@ -21,9 +22,11 @@ def declare_artifacts(ctx, prefix):
         fail("split_outputs requires Build with configured project_outputs")
     files = {}
     trees = {}
-    producers = {}
+    producers = dict(selection.runtime_files) if selection else {}
+    copies = selection.copies if selection else ctx.attr.runtime_copies
+    outputs = selection.outputs if selection else ctx.attr.project_outputs
     projects = {}
-    for key, values in sorted(ctx.attr.project_outputs.items()):
+    for key, values in sorted(outputs.items()):
         directory, assembly, _kind = values
         directory = _safe(directory)
         if directory in trees or "/" in assembly:
@@ -64,12 +67,12 @@ def declare_artifacts(ctx, prefix):
 
     # The SDK may omit a copy or change its bytes. The small per-directory
     # index selects which declared inputs actually replace copy-local files.
-    indexes = []
-    for directory, sources in ctx.attr.runtime_copies.items():
+    indexes = {}
+    for directory, sources in copies.items():
         if directory not in runtime or not sources:
             fail("Invalid runtime copy directory: " + directory)
         index = ctx.actions.declare_file(prefix + "copies/" + directory + ".json")
-        indexes.append(index)
+        indexes[directory] = index
         seen = {}
         for source in sources:
             if source not in producers:
@@ -81,9 +84,9 @@ def declare_artifacts(ctx, prefix):
             runtime[directory].append((file, file.basename, index))
 
     plan = ctx.actions.declare_file(ctx.label.name + ".publication.json")
-    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": ctx.attr.runtime_copies}))
+    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": copies}))
     trees[""] = ctx.actions.declare_directory(prefix + "other")
-    return struct(plan = plan, runtime = runtime, projects = projects, files = files, trees = trees, outputs = files.values() + trees.values() + indexes)
+    return struct(plan = plan, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, outputs = files.values() + trees.values() + indexes.values())
 
 def runtime_inputs(artifacts, directory, destination):
     """Select only files that belong in this configured runtime directory.
