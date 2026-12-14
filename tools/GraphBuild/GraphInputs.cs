@@ -151,6 +151,12 @@ internal sealed class GraphInputs : IDisposable
                         // Out-of-process build nodes otherwise evaluate the same
                         // project again to reconstruct targets and task registrations.
                         // Transfer the full pristine instance from this graph pass.
+                        if (contract.ExternalProjects?.ContainsKey(RelativePathComponents.LogicalRelative(Files.Root, path)) == true)
+                        {
+                            // Keep the SDK ProjectReference protocol, including GetTargetFrameworks
+                            // and the real target metadata, without invoking CoreBuild.
+                            instance.SetProperty("BuildDependsOn", "GetTargetPath");
+                        }
                         instance.TranslateEntireState = true;
                     }
                     using (GraphProfile.Measure("importCapture"))
@@ -238,6 +244,8 @@ internal sealed class GraphInputs : IDisposable
         }
         InputHashSeconds = timer.Elapsed.TotalSeconds;
     }
+
+    internal bool IsExternal(ProjectGraphNode node) => contract.ExternalProjects?.ContainsKey(Relative(node)) == true;
 
     internal ProjectContract For(ProjectGraphNode node) => projects[node];
 

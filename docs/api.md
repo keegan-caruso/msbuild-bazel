@@ -231,6 +231,30 @@ Copies selected output dirs, writes `.deps.json`, runtime config, version, and p
 
 Handwritten graphs pass `contract`, `srcs`, and optional `input_paths`, `bindings`, `packages`/`package_lock`; `source_root` strips a Bazel package prefix. Contracts key projects by path + global properties; `project_outputs`/`publish_outputs` map `project|framework` to `[directory, assembly_filename, output_type]`. See [attributes](../msbuild/graph.bzl).
 
+### External project dependencies
+
+A separate Bazel target can build a referenced C# library. Run `bazel run //:sync` and use the generated `app_graph` with `split_outputs = True` on both targets. In the quickstart, replace the single `app_graph(name = "graph")` call with the following two calls. The existing binary and test targets still use `:graph`.
+
+```starlark
+app_graph(
+    name = "library",
+    entry_projects = ["Library/Library.csproj"],
+    split_outputs = True,
+)
+app_graph(
+    name = "graph",
+    entry_projects = ["App/App.csproj", "Tests/Tests.csproj"],
+    external_projects = [":library"],
+    split_outputs = True,
+)
+```
+
+Each target builds its entries and their reachable dependencies, excluding projects supplied by `external_projects`. Keep the original `ProjectReference` items. MSBuild reads the external project definitions for Restore and reference resolution. Bazel gives the compiler the producer's reference assembly and supplies its implementation and symbols to runtime layouts. A body edit that preserves the reference assembly can therefore update the runtime without recompiling consumers. The diagnostics report lists `externalProjects` and counts compiler tasks.
+
+All targets must share the synchronized contract and SDK. Two paths through a diamond may share one producer. Conflicting producers, unused dependencies and externally supplied entries fail. A library with `ProduceReferenceAssembly=false` supplies its implementation to the compiler. When transitive project references are disabled, dependency resolution also needs the implementations and copy indexes of external libraries with dependencies. Edits to those implementations can rerun consumers. See the [measurements](performance.md#external-project-dependencies).
+
+This option covers plain SDK C# Build graphs with explicit source files, a single configuration per project path, fresh Restore and standard library references. Use the whole graph for solutions, multi-targeting, packages, analyzer project references, custom reference metadata or outputs, prepared Restore, retained intermediates and build-cache reuse. ProjectSync omits the selection parameters for ineligible graph shapes. Unsupported bindings detected during analysis or execution fail the build.
+
 ### NuGet updates
 
 ```starlark

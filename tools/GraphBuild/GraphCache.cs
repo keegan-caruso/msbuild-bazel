@@ -37,6 +37,10 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
     {
         var key = ConfiguredProjectKey.Create(request);
         var node = nodes[key];
+        if (inputs.IsExternal(node))
+        {
+            return CacheResult.IndicateNonCacheHit(CacheResultType.CacheNotApplicable);
+        }
         var products = inputs.For(node);
         if (!GraphProjectKind.HasAssembly(node.ProjectInstance) &&
             (!GraphProjectKind.IsNoTargets(node.ProjectInstance) ||

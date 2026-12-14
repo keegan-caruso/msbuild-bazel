@@ -128,6 +128,40 @@ def check_runtime_copies():
             assert (layout / 'app/Mode.dll').stat().st_mode & 0o777 == 0o755
 
 
+def check_external_copies():
+    # An external DLL in a consumer's private bin folder may contain only
+    # reference metadata. It must never be published as a runtime assembly.
+    with tempfile.TemporaryDirectory(prefix='graph-external-') as temporary:
+        base = Path(temporary).resolve()
+        lib = 'Library.csproj'
+        producer = 'lib/Library.dll'
+        symbols = 'lib/Library.pdb'
+        manifest = base / 'contract.json'
+        manifest.write_text(json.dumps(dict(Version=2, Entry='App.csproj', SdkVersion='11.0.100',
+            Properties={}, SharedInputs=[], Projects={
+                'App.csproj': dict(Inputs=[], OutputDirectories=['app'], DependencyCopies={
+                    'app/Library.dll': producer, 'app/Library.pdb': symbols}),
+                lib: dict(Inputs=[lib], OutputDirectories=['lib'])},
+            ExternalProjects={lib: dict(Framework='net11.0', Implementation=producer, Symbols=symbols, Reference='obj/ref/Library.dll')})))
+        for case in ['missing-index', 'changed', 'valid']:
+            staging = base / case
+            workspace = staging / 'workspace'
+            output = staging / 'output'
+            for path in ['app/Library.dll', producer, '.graph-refs/' + producer]:
+                (workspace / path).parent.mkdir(exist_ok=True, parents=True)
+                (workspace / path).write_text('altered' if case == 'changed' and path.startswith('app/') else 'ref')
+            (staging / 'report.json').write_text('{}')
+            plan = staging / 'plan.json'
+            copies = {} if case == 'missing-index' else {'app': [symbols, producer]}
+            plan.write_text(json.dumps(dict(Files=[], Directories=['app'], Copies=copies)))
+            result = run(DOTNET, RUNNER, 'publish', manifest, staging, output, 'Build', '0', plan, success=case == 'valid')
+            if case == 'valid':
+                assert json.loads((output / 'copies/app.json').read_text()) == ['Library.dll', 'Library.pdb']
+                assert not list(output.rglob('*.dll'))
+            else:
+                assert 'external runtime copy' in result.stderr
+
+
 def check(properties, target, products):
     with tempfile.TemporaryDirectory(prefix='graph-packaging-') as temporary:
         base = Path(temporary).resolve()
@@ -203,6 +237,7 @@ if __name__ == '__main__':
     check_isolated_publication()
     check_split_publication()
     check_runtime_copies()
+    check_external_copies()
     check('', 'Pack', ['Library/bin/Release/Library.1.0.0.nupkg'])
     check('<PackageOutputPath>../packages/</PackageOutputPath><PackageId>Demo</PackageId>'
           '<PackageVersion>1.2.3.0+build</PackageVersion><IncludeSymbols>true</IncludeSymbols>'

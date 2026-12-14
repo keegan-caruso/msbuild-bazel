@@ -13,6 +13,10 @@ internal static class GraphPublication
     {
         foreach (var node in inputs.Graph.ProjectNodes)
         {
+            if (inputs.IsExternal(node))
+            {
+                continue;
+            }
             var project = node.ProjectInstance;
             var projectRoot = Path.GetDirectoryName(project.FullPath)!;
             string? Relative(string name)
@@ -52,12 +56,20 @@ internal static class GraphPublication
             ?? throw new InvalidDataException("Missing graph publication contract");
         var source = new ContractFiles(Path.Combine(staging, "workspace"), staging);
         var split = planPath is not (null or "-");
+        if (!split && contract.ExternalProjects is { Count: > 0 })
+        {
+            throw new InvalidDataException("External project publication requires split outputs");
+        }
         var products = new ContractFiles(Path.Combine(output, split ? "other" : "workspace"), output);
         Directory.CreateDirectory(products.Root);
         var directories = new HashSet<string>(StringComparer.Ordinal);
         var files = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var project in contract.ForTarget(targetName).Projects.Values)
+        foreach (var (path, project) in contract.ForTarget(targetName).Projects)
         {
+            if (contract.ExternalProjects?.ContainsKey(path) == true)
+            {
+                continue;
+            }
             directories.UnionWith(project.OutputDirectories);
             files.UnionWith(project.OutputFiles ?? []);
             foreach (var configuration in project.Configurations ?? [])
@@ -132,9 +144,9 @@ internal static class GraphPublication
                 MoveDirectory(products, extras, directory);
                 Directory.CreateDirectory(destination);
             }
-            if (plan.Copies is { Count: > 0 })
+            if (plan.Copies is { Count: > 0 } || contract.ExternalProjects is { Count: > 0 })
             {
-                CompactCopies(contract, plan, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output));
+                CompactCopies(contract, plan, source, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output));
             }
         }
         if (retainIntermediates)
@@ -158,7 +170,7 @@ internal static class GraphPublication
 
     // Candidates from sync are an upper bound. Record only copies that were
     // actually produced and can be replaced without changing the SDK layout.
-    private static void CompactCopies(GraphContract contract, Plan plan, ContractFiles artifacts, ContractFiles extras, ContractFiles indexes)
+    private static void CompactCopies(GraphContract contract, Plan plan, ContractFiles workspace, ContractFiles artifacts, ContractFiles extras, ContractFiles indexes)
     {
         var declared = new HashSet<KeyValuePair<string, string>>();
         foreach (var project in contract.Projects.Values)
@@ -172,19 +184,64 @@ internal static class GraphPublication
         var directories = plan.Directories.ToHashSet(StringComparer.Ordinal);
         var sources = artifacts.ResolveInputs(plan.Files);
         var digests = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (directory, candidates) in plan.Copies!)
+        var external = new Dictionary<string, ExternalProject>(StringComparer.Ordinal);
+        var required = new HashSet<string>(StringComparer.Ordinal);
+        if (contract.ExternalProjects is { Count: > 0 } bindings)
+        {
+            foreach (var binding in bindings.Values)
+            {
+                external.Add(binding.Implementation, binding);
+                if (binding.Symbols.Length != 0)
+                {
+                    external.Add(binding.Symbols, binding);
+                }
+            }
+            // Fail closed if a stale plan omits a copy or an entire index.
+            foreach (var (destination, producer) in declared)
+            {
+                var slash = destination.LastIndexOf('/');
+                if (slash > 0 && external.ContainsKey(producer) && directories.Contains(destination[..slash]))
+                {
+                    required.Add(destination);
+                }
+            }
+        }
+        foreach (var (directory, candidates) in plan.Copies ?? [])
         {
             var matched = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var source in candidates)
             {
                 var name = Path.GetFileName(source);
                 var destination = directory + "/" + name;
-                if (!directories.Contains(directory) || !sources.TryGetValue(source, out var original) ||
-                    !declared.Contains(new(destination, source)) || sources.ContainsKey(destination))
+                if (!directories.Contains(directory) || !declared.Contains(new(destination, source)) || sources.ContainsKey(destination))
                 {
                     throw new InvalidDataException("Undeclared runtime copy, rerun sync: " + destination);
                 }
                 var copy = extras.Resolve(destination);
+                if (external.TryGetValue(source, out var binding))
+                {
+                    required.Remove(destination);
+                    if (File.Exists(copy))
+                    {
+                        // The compiler-facing DLL is private to this action. The
+                        // layout uses the producer's real DLL and associated PDB.
+                        if (source != binding.Implementation || ContractFiles.Digest(copy) != ContractFiles.Digest(workspace.Resolve(binding.InputPath)))
+                        {
+                            throw new InvalidDataException("Unexpected external runtime copy: " + destination);
+                        }
+                        File.Delete(copy);
+                        matched.Add(name);
+                        if (binding.Symbols.Length != 0)
+                        {
+                            matched.Add(Path.GetFileName(binding.Symbols));
+                        }
+                    }
+                    continue;
+                }
+                if (!sources.TryGetValue(source, out var original))
+                {
+                    throw new InvalidDataException("Undeclared runtime copy, rerun sync: " + destination);
+                }
                 if (!File.Exists(copy) || new FileInfo(copy).Length != new FileInfo(original).Length ||
                     (!OperatingSystem.IsWindows() && File.GetUnixFileMode(copy) != File.GetUnixFileMode(original)))
                 {
@@ -203,6 +260,10 @@ internal static class GraphPublication
             var index = indexes.Resolve(directory + ".json");
             Directory.CreateDirectory(Path.GetDirectoryName(index)!);
             File.WriteAllText(index, JsonSerializer.Serialize(matched));
+        }
+        if (required.Count != 0)
+        {
+            throw new InvalidDataException("Missing external runtime copy, rerun sync: " + required.First());
         }
     }
 

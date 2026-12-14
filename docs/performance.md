@@ -64,6 +64,55 @@ The 12 measured invocations totaled 76.403 → 80.681 s (+5.6%). Runner time bef
 
 To reproduce, run the generator below with `--split` and use `--split --keep-copies` as the control. Add `--width 16` for 273 projects. Request `--output_groups=+workspace` separately to measure full composition. For retained builds use the command below with `--publish OUT 0 PLAN`, where PLAN is the corresponding absolute path to `bazel-bin/graph.publication.json`. To time only publication, copy the unmodified products and report into a fresh stage and run `dotnet GraphBuild.dll publish CONTRACT STAGE OUT Build 0 PLAN`.
 
+### External project dependencies
+
+On macOS ARM64, three [graph targets](api.md#external-project-dependencies) built the [73-project fixture](#reproduce-the-large-graph) from one synchronized contract. The fixture had 438 C# files, 73 project files and 64 embedded 1 MiB resources. With `global.json` and the generated contract, the 577 input files totaled 67,306,742 bytes. Both builds used split assembly publication and produced the same entry layout.
+
+| Body edit | One graph | Three graphs | Projects compiled in three graphs |
+| --- | ---: | ---: | ---: |
+| Entry | 50.401 s | 13.159 s | 1 |
+| Middle0 | 51.641 s | 62.738 s | 72 |
+| Shared Leaf0 | 51.218 s | 5.785 s | 1 |
+| **Total** | **153.260 s** | **81.682 s** | **74** |
+
+The shared leaf's reference assembly stayed stable. Only its own graph compiled and the layout picked up its new implementation. The middle edit rebuilt all 71 projects owned by the middle target. With `DisableTransitiveProjectReferences=true`, the entry graph also reads the eight middle implementations and their copy indexes for SDK dependency resolution, so it ran again. Grouping frequently edited projects with many other projects can be expensive.
+
+These are single elapsed times from Bazel 9.3.3 in batch mode with two jobs, SDK 11.0.100 and one MSBuild node per action. We warmed both builds, alternated which ran first and compared all 147 layout files byte for byte after each edit. The timings include the layout and exclude initial tool bootstrap. The local harness used a verified cached SDK archive and initialized the NuGet migration marker in disposable action directories. Bazel reported successful builds before a sandbox restriction on `sysctl` during shutdown. These measurements cover fresh local actions only.
+
+**Reproduction.** Run from the rules checkout after setting up the pinned tools.
+
+```sh
+source scripts/env.sh
+rules="$PWD"
+work=$(mktemp -d)
+python3 tests/graph_build/publication_fixture.py "$work/graph" --rules "$rules" --width 8 --kib 1024
+bash scripts/dotnet.sh build tools/ProjectSync -c Release
+printf '%s\n' '{"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}' > "$work/graph/mappings.json"
+bash scripts/dotnet.sh tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll \
+    "$work/graph" "$DOTNET_ROOT/sdk/11.0.100" Entry/Entry.csproj --mappings mappings.json
+```
+
+Replace the fixture's BUILD file with the following targets.
+
+```starlark
+load(":graph.generated.bzl", "app_graph")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")
+
+app_graph(name = "whole", split_outputs = True)
+app_graph(name = "shared", split_outputs = True, entry_projects = ["Leaf0/Leaf0.csproj"])
+app_graph(
+    name = "branches",
+    split_outputs = True,
+    entry_projects = ["Middle%d/Middle%d.csproj" % (i, i) for i in range(8)],
+    external_projects = [":shared"],
+)
+app_graph(name = "top", split_outputs = True, entry_projects = ["Entry/Entry.csproj"], external_projects = [":branches"])
+msbuild_graph_layout(name = "control", graph = ":whole", project = "Entry/Entry.csproj")
+msbuild_graph_layout(name = "launch", graph = ":top", project = "Entry/Entry.csproj")
+```
+
+In the generated workspace use the [batch command](#reproduce-the-large-graph) with `--output_groups=+diagnostics` and separate profiles for `//:whole //:control` and `//:shared //:branches //:top //:launch`. Warm both, then repeat both after each cumulative edit and run `diff -rq bazel-bin/control.layout bazel-bin/launch.layout`. The separate four-project test, `python3 tests/graph_build/external_projects.py`, also verified executable output, public API invalidation, a shared dependency and fallback when reference assemblies are disabled.
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.
