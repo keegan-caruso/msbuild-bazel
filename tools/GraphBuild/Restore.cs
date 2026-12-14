@@ -22,6 +22,11 @@ internal static class Restore
         using var packageSdks = RulesMSBuild.PackageSdks.Prepare(root);
         var config = Path.Combine(source, "NuGet.Config");
         File.WriteAllText(config, "<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
+        // Static graph Restore has extra startup cost. Use it only when sync
+        // verified a standard SDK graph and this one walk covers a large closure.
+        var staticGraph = contract.StaticGraphRestoreEligible && contract.ExternalProjects is { Count: > 0 } &&
+            contract.Projects.Count >= 32 && contract.Entries is { Length: 1 } &&
+            !contract.Properties.Keys.Contains("RestoreUseStaticGraphEvaluation", StringComparer.OrdinalIgnoreCase);
         foreach (var entry in contract.Entries ?? [contract.Entry])
         {
             var process = new ProcessStartInfo(Path.Combine(sdkRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
@@ -45,6 +50,11 @@ internal static class Restore
             {
                 process.ArgumentList.Add("-p:RestoreLockedMode=true");
             }
+            if (staticGraph)
+            {
+                process.ArgumentList.Add("-p:RestoreUseStaticGraphEvaluation=true");
+            }
+            using var timing = GraphProfile.Measure(staticGraph ? "staticGraphRestore" : "restoreEntry");
             using var child = Process.Start(process) ?? throw new InvalidOperationException("Could not start Restore");
             child.WaitForExit();
             if (child.ExitCode != 0)

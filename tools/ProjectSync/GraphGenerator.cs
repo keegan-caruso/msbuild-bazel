@@ -69,6 +69,7 @@ internal static class GraphGenerator
         var outputs = new System.Collections.Concurrent.ConcurrentDictionary<string, string[]>();
         var definitions = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var customRestoreDocuments = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+        var standardSdkRestore = true;
         if (solution)
         {
             definitions.TryAdd(entries[0], 0);
@@ -107,6 +108,14 @@ internal static class GraphGenerator
                     LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
                     EvaluationContext = evaluationContext
                 });
+                // ProjectGraph may load several definitions concurrently. An authored
+                // Restore choice or a different SDK disables inference for the graph.
+                if (project.Xml.Sdk != "Microsoft.NET.Sdk" || project.GetProperty("RestoreUseStaticGraphEvaluation") is not null ||
+                    project.Xml.Properties.Any(property => property.Name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)) ||
+                    project.GetItems("PackageReference").Count != 0)
+                {
+                    Volatile.Write(ref standardSdkRestore, false);
+                }
                 var sdkNames = project.Xml.Sdk.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Concat(project.Xml.Children.OfType<Microsoft.Build.Construction.ProjectSdkElement>().Select(reference => reference.Name))
                     .Concat(project.Xml.Imports.Select(import => import.Sdk).Where(name => name.Length != 0))
@@ -600,7 +609,6 @@ internal static class GraphGenerator
                 }
             }
         }
-        var contract = contractData.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
         var sources = inputs.Values.SelectMany(files => files).Concat(shared).Concat(restore?.Inputs ?? []).Distinct().Order(StringComparer.Ordinal).ToArray();
         var sourceGlobs = SourceGlobs.Create(outputRoot,
             sources.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray(), compilerSources.Keys, dynamicPatterns);
@@ -693,6 +701,13 @@ internal static class GraphGenerator
             graph.ProjectNodes.All(node => node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
                 compileGlobs[node].Length == 0 && CanUseReferenceBoundary(node) && implementationDependencies[node].Length == 0))
         {
+            // The runner decides whether the selected closure is large enough.
+            // Extra definitions include imported props/targets and NuGet locks.
+            if (standardSdkRestore && customRestoreDocuments.IsEmpty && definitions.Count == declarations.Count &&
+                !properties.Keys.Any(key => key.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)))
+            {
+                contractData["StaticGraphRestoreEligible"] = true;
+            }
             var projectInputs = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
             var projectReferences = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
             foreach (var node in graph.ProjectNodes)
@@ -716,6 +731,7 @@ internal static class GraphGenerator
             "    msbuild_graph_runner(name = name + \"_runner\")\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        linux_stable_paths = linux_stable_paths,\n        linux_worker = linux_worker,\n        windows_isolation = windows_isolation,\n        macos_worker = macos_worker,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        split_outputs = split_outputs,\n" + selectionArguments + "        worker_cache_mb = worker_cache_mb,\n        evaluation_cache_mb = evaluation_cache_mb,\n        profile_build = profile_build,\n        target = target,\n        reuse_build_cache = reuse_build_cache,\n        runner = \":\" + name + \"_runner\",\n" +
             (restore is null ? "" : "        restore = \":\" + name + \"_restore\",\n") +
             "        contract = \"" + ContractName + "\",\n        srcs = " + sourceGlobs.Expression + ",\n        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(sources.Concat(inputDirectories)) ?? []) + ",\n        project_outputs = " + StarlarkLiteral.Serialize(runtimeOutputs) + ",\n        project_artifacts = " + StarlarkLiteral.Serialize(artifacts) + ",\n        runtime_copies = " + StarlarkLiteral.Serialize(runtimeCopies) + ",\n        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" + (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
+        var contract = contractData.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
         if (qualification?.Seed is not null)
         {
             QualificationSeed.Publish(qualification.Seed, root, sdkRoot, contract, qualificationCache!);

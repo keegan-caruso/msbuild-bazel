@@ -275,6 +275,8 @@ Choose names using letters, digits, underscores and hyphens. Assign each project
 
 Partitions use the [external project dependency](#external-project-dependencies) requirements and enable split outputs automatically. Omit `entry_projects` and `external_projects`. A grouping change alone needs no sync. Keeping a frequently edited branch separate can reduce its rebuild cost, while each extra group adds Restore and evaluation work. See [measured results](performance.md#explicit-partitions).
 
+After sync, a group with one entry, external dependencies and at least 32 projects in its dependency closure can use NuGet static graph Restore. This applies to plain `Microsoft.NET.Sdk` graphs without package references, extra definitions, custom targets or explicit Restore settings. Older contracts keep their previous Restore behavior. To opt out, set `RestoreUseStaticGraphEvaluation` to `"false"` in `projectDefaults.properties` and sync again. With `profile_build = True`, the group report records `staticGraphRestore` or `restoreEntry` and counts direct evaluations of external projects under `externalProjectLoad`. See [Restore measurements](performance.md#restore-and-evaluation-across-partitions).
+
 ### NuGet updates
 
 ```starlark

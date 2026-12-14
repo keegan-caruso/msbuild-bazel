@@ -84,6 +84,47 @@ def check(base):
         print('PASS', message, flush=True)
 
 
+def check_restore(base):
+    # Both consumers have one entry and external references. Only the app's
+    # 32-project closure qualifies for static Restore. Left sees 30 projects.
+    root = base / 'restore'
+    fixture(root)
+    leaf = root / 'Leaf/Leaf.csproj'
+    libraries = []
+    for i in range(28):
+        project = root / f'Lib{i}/Lib{i}.csproj'
+        project.parent.mkdir()
+        project.write_text(leaf.read_text())
+        libraries.append(project.relative_to(root).as_posix())
+    references = ''.join(f'<ProjectReference Include="../{path}" />' for path in libraries)
+    leaf.write_text(leaf.read_text().replace('</ItemGroup>', references + '</ItemGroup>'))
+    run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj')
+    groups = {'libs': ['Leaf/Leaf.csproj', *libraries], 'left': ['Left/Left.csproj'],
+              'app': ['App/App.csproj', 'Right/Right.csproj']}
+    (root / 'BUILD.bazel').write_text(
+        'load(":graph.generated.bzl", "app_graph")\n'
+        'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")\n'
+        'app_graph(name="whole", split_outputs=True)\n'
+        f'app_graph(name="grouped", partitions={json.dumps(groups)}, profile_build=True, linux_worker=False)\n'
+        'msbuild_graph_layout(name="control", graph=":whole", project="App/App.csproj")\n'
+        'msbuild_graph_layout(name="delivery", graph=":grouped", project="App/App.csproj")\n')
+    startup = bazel_startup('--batch', '--output_base=' + str(base / 'restore-bazel'))
+    subprocess.run(startup + ['build', '//:grouped', '//:control', '//:delivery', '--output_groups=+diagnostics'],
+                   env=bazel_environment(), cwd=root, check=True)
+    output = root / 'bazel-bin'
+    app = json.loads((output / 'grouped__app.graph/report.json').read_text())
+    left = json.loads((output / 'grouped__left.graph/report.json').read_text())
+    assert app['operations']['staticGraphRestore']['calls'] == 1
+    assert app['operations']['externalProjectLoad']['calls'] == len(groups['libs']) + len(groups['left'])
+    assert app['compilerTasks'] == len(groups['app'])
+    assert left['operations']['restoreEntry']['calls'] == 1
+    assert left['operations']['externalProjectLoad']['calls'] == len(groups['libs'])
+    assert hashes(output / 'delivery.layout') == hashes(output / 'control.layout')
+    assert run(DOTNET, output / 'delivery.layout/App.dll').stdout.strip() == '2'
+    print('PASS partition Restore and external project evaluation', flush=True)
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='explicit-partitions-') as temporary:
         check(Path(temporary).resolve())
+        check_restore(Path(temporary).resolve())
