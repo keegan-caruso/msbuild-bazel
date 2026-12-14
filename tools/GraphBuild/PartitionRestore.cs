@@ -38,6 +38,10 @@ internal static class PartitionRestore
         var files = new ContractFiles(root, sdk);
         foreach (var project in contract.Projects.Keys)
         {
+            if (contract.OwnedOnly && contract.ExternalProjects!.ContainsKey(project))
+            {
+                continue;
+            }
             var source = files.Resolve(project);
             var directory = Path.Combine(Path.GetDirectoryName(source)!, "obj");
             var name = Path.GetFileName(source);

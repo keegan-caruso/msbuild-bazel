@@ -184,14 +184,14 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
                 if (producer is not null)
                 {
                     var source = inputs.Files.Resolve(producer);
-                    var package = inputs.IsDeclaredPackageInput(source);
-                    if ((!IsDependencyOutput(node, source) && !package) || OutputDigest(source) != digest)
+                    var immutable = inputs.IsDeclaredCopyInput(source);
+                    if ((!IsDependencyOutput(node, source) && !immutable) || OutputDigest(source) != digest)
                     {
                         throw new InvalidDataException("Declared dependency copy does not match its producer: " + relative);
                     }
-                    if (package)
+                    if (immutable)
                     {
-                        // Locked package bytes already participate in the input
+                        // External and package bytes already participate in the input
                         // key. Retain this fixed payload and its consumer mode,
                         // rather than refreshing it from a read-only input mount.
                         producer = null;
@@ -376,9 +376,9 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
             ValidateCopyOwnership(node, relative);
             Allowed(relative);
             if ((inputs.For(node).DependencyCopies ?? []).TryGetValue(relative, out var source) &&
-                inputs.IsDeclaredPackageInput(inputs.Files.Resolve(source)) && OutputDigest(inputs.Files.Resolve(source)) != digest)
+                inputs.IsDeclaredCopyInput(inputs.Files.Resolve(source)) && OutputDigest(inputs.Files.Resolve(source)) != digest)
             {
-                throw new InvalidDataException("Cached package copy does not match its declared input: " + relative);
+                throw new InvalidDataException("Cached dependency copy does not match its declared input: " + relative);
             }
             if (digest is null || digest.Length != 64 || digest.Any(character => !char.IsAsciiHexDigitLower(character)))
             {

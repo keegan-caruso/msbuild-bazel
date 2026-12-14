@@ -93,6 +93,7 @@ internal static class GraphRunner
         {
             if (options.PartitionAssets is { } assets)
             {
+                contract = PartitionReferences.Prepare(contract);
                 PartitionRestore.Apply(contract, root, sdkRoot, assets);
             }
             else if (preparedPath is null)
@@ -153,7 +154,14 @@ internal static class GraphRunner
                 {
                     throw new InvalidDataException("External projects require an ordinary Build");
                 }
-                ExternalProject.Stage(inputs, external);
+                if (inputs.OwnedOnly)
+                {
+                    PartitionReferences.Stage(inputs, contract, external);
+                }
+                else
+                {
+                    ExternalProject.Stage(inputs, external);
+                }
             }
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var payloads = new SnapshotPayloads(cache ?? throw new InvalidDataException("Cache directory is required"));
@@ -273,6 +281,8 @@ internal static class GraphRunner
             {
                 intermediates = GraphPublication.Intermediates(inputs, target),
                 externalProjects = contract.ExternalProjects?.Keys,
+                evaluatedProjects = inputs.Graph.ProjectNodes.Count,
+                ownedOnly = inputs.OwnedOnly,
                 materialization = materializer.Report,
                 operations = GraphProfile.Report,
                 evaluationProfile = inputs.EvaluationProfile,

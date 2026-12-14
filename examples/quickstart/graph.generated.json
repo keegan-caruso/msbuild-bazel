@@ -120,5 +120,14 @@
       ]
     }
   },
-  "StaticGraphRestoreEligible": true
+  "StaticGraphRestoreEligible": true,
+  "PartitionReferences": {
+    "App/App.csproj": [
+      "Library/Library.csproj"
+    ],
+    "Library/Library.csproj": [],
+    "Tests/Tests.csproj": [
+      "Library/Library.csproj"
+    ]
+  }
 }

@@ -157,6 +157,8 @@ Run `python3 tests/graph_build/partitions.py` after building ProjectSync to chec
 
 Run `python3 tests/graph_build/partitions.py --shared` after building ProjectSync in Release. On macOS ARM64 with SDK 11.0.100 and Bazel 9.3.3, the three-group diamond used one restore on the first build. Source body and API edits reused it. The test compares the complete workspace and runnable layout to an unpartitioned build.
 
+With synchronized reference metadata, the same diamond evaluated just one app project, two middle projects and one leaf in their respective build actions. The workspace and layout still matched after regrouping and a definition edit. Replaying the 73-project entry action against the saved products evaluated one node with 72 external bindings and preserved the entry DLL, PDB and runtime manifests.
+
 A separate 73-project run used the archive-backed SDK fixture at `f817ac3`, automatic partitions, restricted IPC, two jobs, a managed SDK layout and `share_restore = True`. The one restore action took 3.79 s on the first build. The no-op and three source edits executed zero restore actions. All 148 runtime files matched the retained reference hashes in each case. Local checks used a pinned offline archive and verified successful Bazel completion and output contents before a host restriction on JVM shutdown (`sysctl`, exit 37). These runs do not qualify remote reuse or other platforms.
 
 ### Restore and evaluation across partitions

@@ -64,6 +64,7 @@ internal sealed record ProjectSelection(string[] Entries, string[] Projects, Dic
             Entries = selection.Entries,
             Projects = projects,
             DefinitionDigests = definitions.Where(pair => inputs.Contains(pair.Key)).ToDictionary(StringComparer.Ordinal),
+            PartitionReferences = contract.PartitionReferences?.Where(pair => projects.ContainsKey(pair.Key)).ToDictionary(StringComparer.Ordinal),
             ExternalProjects = selection.ExternalProjects
         };
         File.WriteAllText(output, JsonSerializer.Serialize(selected));
