@@ -1297,7 +1297,7 @@ class GraphSyncTests(unittest.TestCase):
         self.sync(flags=['--check'])
         self.sync({'projects': {'App.csproj': {'referenceBoundary': False}}})
         self.assertNotIn('external_projects = ', (self.root / 'graph.generated.bzl').read_text())
-        self.assertNotIn('partitions = ', (self.root / 'graph.generated.bzl').read_text())
+        self.assertNotIn('automatic_partitions = ', (self.root / 'graph.generated.bzl').read_text())
 
     def test_runtime_copies_require_a_declared_product(self):
         library = self.root / 'Library'

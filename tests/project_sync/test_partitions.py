@@ -84,6 +84,13 @@ class PartitionTests(unittest.TestCase):
         report = self.report()
         plan = report['plan']
         groups = plan['groups']
+        declaration = self.root / 'graph.generated.bzl'
+        generated = declaration.read_text()
+        self.assertEqual(groups, json.loads(generated.split('automatic_partitions = ')[1].splitlines()[0].rstrip(',')))
+        (self.root / 'Shared/Code.cs').write_text('public class Shared { int X() => 2; }')
+        edited = self.report('--check')
+        self.assertEqual(plan, edited['plan'])
+        self.assertEqual(generated, declaration.read_text())
         self.assertEqual(8, len(groups))
         self.assertIn(['Shared/Shared.csproj'], groups.values())
         self.assertIn(['App/App.csproj'], groups.values())
@@ -92,11 +99,25 @@ class PartitionTests(unittest.TestCase):
         self.assertLess(plan['estimate']['score'], plan['whole']['score'])
         self.assertLessEqual(plan['estimate']['clean'] * 100, 105 * plan['whole']['clean'])
         self.write_graph({'App': [f'Branch{i}' for i in reversed(range(6))]})
-        self.assertEqual(report, self.report())
+        self.assertEqual(edited, self.report())
         self.settings['partitioning'] = {'parallelism': 1}
+        self.assertIn('stale', self.sync('--check', success=False).lower())
         self.assertIsNone(self.report()['plan']['groups'])
+        self.assertNotIn('automatic_partitions = ', declaration.read_text())
         self.settings['partitioning'] = {'maxPartitions': 7}
         self.assertIsNone(self.report()['plan']['groups'])
+
+    def test_compact_name_collision_keeps_both_owners(self):
+        # Both paths have SHA-256 prefix 2d5b.
+        self.write_graph({'App': ['Branch93', 'Branch352'], 'Branch93': [], 'Branch352': []})
+        self.settings['partitioning'] = {'pinnedGroups': {'entry': ['App/App.csproj']}}
+        groups = self.report()['plan']['groups']
+        self.assertEqual(3, len(groups))
+        self.assertIn('auto_2d5b', groups)
+        self.assertIn(['Branch93/Branch93.csproj'], groups.values())
+        self.assertIn(['Branch352/Branch352.csproj'], groups.values())
+        self.write_graph({'App': ['Branch352', 'Branch93']})
+        self.assertEqual(groups, self.report()['plan']['groups'])
 
     def test_pins_are_exact_and_stable(self):
         self.settings['partitioning'] = {'pinnedGroups': {'core': ['B/B.csproj', 'A/A.csproj']}}
@@ -105,6 +126,7 @@ class PartitionTests(unittest.TestCase):
         self.assertEqual(['A/A.csproj', 'B/B.csproj'], plan['groups']['core'])
         self.assertEqual(3, len(plan['groups']))
         self.assertEqual(plan, self.report('--check')['plan'])
+        self.assertIn('"core":["A/A.csproj","B/B.csproj"]', (self.root / 'graph.generated.bzl').read_text())
 
     def test_fail_closed_pins_and_options(self):
         for settings in [

@@ -124,6 +124,15 @@ def _partitions(env, targets):
     workspace = action(graph, "MSBuildGraphWorkspace")
     env.expect.that_collection(paths(workspace.inputs)).contains_at_least([impl, lib, app, prefix + "app.graph/other", prefix + "lib.graph/other"])
 
+def _automatic_partitions(env, targets):
+    prefix = "tests/analysis/"
+    inputs = paths(action(targets.app, "MSBuildGraph").inputs)
+    env.expect.that_collection(inputs).contains(prefix + "automatic__lib.graph/files/obj/ref/Library.dll")
+    env.expect.that_collection(inputs).not_contains(prefix + "automatic__lib.graph/files/lib/Library.dll")
+    for target in [targets.default, targets.small, targets.retained, targets.unsupported]:
+        env.expect.that_collection(paths(action(target, "MSBuildGraph").inputs)).contains(prefix + "Source.cs")
+    env.expect.that_collection(paths(targets.small_ref[DefaultInfo].files)).contains_exactly([prefix + "small.graph/files/obj/ref/Library.dll"])
+
 def _launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
@@ -288,7 +297,26 @@ def graph_tests(name):
         runtime_copies = {"app": ["lib/Library.dll", "lib/Library.pdb"]},
     )
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
-    msbuild_graph(name = "grouped", partitions = groups, **dict(boundary, split_outputs = False))
+    msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
+    planned = dict(boundary, automatic_partitions = groups, split_outputs = False)
+    msbuild_graph(name = "automatic", partitions = "auto", **planned)
+    msbuild_graph(name = "ordinary", **planned)
+    msbuild_graph(name = "retained_auto", partitions = "auto", retain_intermediates = True, **planned)
+    msbuild_graph(name = "unsupported_auto", partitions = "auto", **dict(planned, project_references = {}))
+    msbuild_graph(name = "small", partitions = "auto", **dict(boundary, split_outputs = False))
+    msbuild_graph_output(name = "small_ref", project = "Library.csproj", graph = ":small", artifact = "reference", tags = ["manual"])
+    analysis_test(
+        name = name + "_automatic_partitions",
+        targets = {
+            "app": ":automatic__app",
+            "default": ":ordinary",
+            "small": ":small",
+            "small_ref": ":small_ref",
+            "retained": ":retained_auto",
+            "unsupported": ":unsupported_auto",
+        },
+        impl = _automatic_partitions,
+    )
     msbuild_graph_output(name = "grouped_ref", project = "Library.csproj", graph = ":grouped", artifact = "reference", tags = ["manual"])
     msbuild_graph_binary(name = "grouped_app", project = "App.csproj", graph = ":grouped", tags = ["manual"])
     analysis_test(name = name + "_partitions", targets = {"graph": ":grouped", "app": ":grouped__app", "lib": ":grouped__lib", "reference": ":grouped_ref", "launch": ":grouped_app"}, impl = _partitions)

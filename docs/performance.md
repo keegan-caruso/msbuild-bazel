@@ -193,6 +193,7 @@ After building ProjectSync in Release, run these commands from the repository ro
 ```sh
 python3 tests/graph_build/partition_benchmark.py /tmp/manual --shape 273 --plan manual
 python3 tests/graph_build/partition_benchmark.py /tmp/whole --shape 273 --plan whole --compare /tmp/manual
+python3 tests/graph_build/partition_benchmark.py /tmp/auto --shape 273 --plan auto --compare /tmp/manual
 ```
 
 The harness records end-to-end wall time, Bazel profiles, executed graph actions, compiler counts, Restore, evaluation and execution times, and SHA-256 for every runtime layout file. It compares the same sequence of cumulative edits in two workspaces. Shapes 17, 73, 273 and 1057 vary branch width. `irregular` distributes 256 leaves unevenly over 16 branches. Each leaf embeds 1 MiB by default. The count printed at generation includes the fixture contract.
