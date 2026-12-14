@@ -36,6 +36,34 @@ With scoped consumers, the execution log showed one graph input per DLL export (
 
 In quickstart, a library body edit reran the implementation export and application layout. The reference export and application assembly export stayed cached. The composed application printed the new message.
 
+### Copy-local files in split builds
+
+On the same Mac, each runtime consumes the producer's original DLLs and PDBs plus a small index of identical copies. Sizes below sum file lengths, including indexes for the graph. They exclude diagnostics, scratch, the optional reconstructed tree and any savings from content-addressed storage. MSBuild still creates the original copies during Build.
+
+| Projects | Fixture inputs | Complete layout | Published graph | Copies removed | Bytes saved |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 73 | 577 | 578 files, 204.22 MiB | 301 files, 66.17 MiB | 286 | 67.6% |
+| 273 | 2,169 | 2,178 files, 802.70 MiB | 1,109 files, 264.12 MiB | 1,086 | 67.1% |
+
+At 73 projects all logical paths and SHA-256 hashes matched the control at seed and after each edit. We also materialized and verified the workspace at seed and after the final edit (0.244 and 0.314 s for composition). Neither DLL export required that action. The three fresh Bazel edit calls totaled 152.727 s with copies and 159.252 s with indexes (+4.3%). These were separate single runs with other validation on the host. The indexed seed included tool bootstrap, so it is excluded. The export counts were unchanged.
+
+The 273-project build took 203.464 s including tool bootstrap (193.859 s graph action). All 2,178 reconstructed files matched the declared products and indexed sources. Workspace composition took 0.825 s. This was a scale check with concurrent work, without an independent 273-project baseline. A 1,057-project fixture (width 32, 64 KiB per leaf, 8,425 inputs) passed Bazel analysis only.
+
+**Cost of checking copies.** Six alternating pairs on the same 73-project products, after a warm-up pair, took a median 0.187 s with copies and 0.370 s with indexes. This times the standalone `GraphBuild.dll publish` process including startup and excludes preparing the identical staging trees.
+
+**Retained builds.** We compared the same graph runner with separate warmed project caches and fresh staging directories, alternating order across three rounds. Each pair used the same edit and matched on all 578 logical output hashes. Times include Restore and publication and exclude Bazel, input staging and layout composition.
+
+| 73-project case | Median with copies | Median with indexes | Change | Cache hits in both |
+| --- | ---: | ---: | ---: | ---: |
+| Unchanged | 5.940 s | 6.306 s | +6.2% | 73 |
+| Entry body | 6.776 s | 6.938 s | +2.4% | 72 |
+| Middle0 body | 6.706 s | 6.877 s | +2.6% | 72 |
+| Shared Leaf0 body | 6.416 s | 6.707 s | +4.5% | 72 |
+
+The 12 measured invocations totaled 76.403 → 80.681 s (+5.6%). Runner time before publication totaled 74.287 → 75.349 s. An earlier round overlapping the 273-project build totaled 27.450 → 31.048 s (+13.1%) and is excluded from the medians. Its leaf pair straddled the end of that build. These are local observations with three samples per case.
+
+To reproduce, run the generator below with `--split` and use `--split --keep-copies` as the control. Add `--width 16` for 273 projects. Request `--output_groups=+workspace` separately to measure full composition. For retained builds use the command below with `--publish OUT 0 PLAN`, where PLAN is the corresponding absolute path to `bazel-bin/graph.publication.json`. To time only publication, copy the unmodified products and report into a fresh stage and run `dotnet GraphBuild.dll publish CONTRACT STAGE OUT Build 0 PLAN`.
+
 ### Retained project snapshots
 
 The same fixture ran directly through `GraphBuild.dll action` with a fresh staged workspace per call and a persistent project snapshot cache per version. After seeding each cache, three rounds repeated the four cases with new method body values. Median process times below include Restore and exclude Bazel, input staging and export actions.

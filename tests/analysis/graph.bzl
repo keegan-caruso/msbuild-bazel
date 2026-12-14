@@ -58,6 +58,11 @@ def _artifact_consumers(env, targets):
     env.expect.that_collection(paths(targets.reference[DefaultInfo].files)).contains_exactly([ref])
     env.expect.that_collection(paths(targets.implementation[DefaultInfo].files)).contains_exactly([dll])
     env.expect.that_collection(paths(targets.symbols[DefaultInfo].files)).contains_exactly([pdb])
+    framework = action(targets.framework, "MSBuildRuntimeLayout")
+    env.expect.that_collection([path for path in paths(framework.inputs) if path.startswith(root)]).contains_exactly([
+        root + "extras/lib",
+        root + "files/lib/Lib.dll",
+    ])
     for target, mnemonic in [
         (targets.file, "MSBuildGraphOutput"),
         (targets.app, "MSBuildGraphRuntime"),
@@ -67,7 +72,7 @@ def _artifact_consumers(env, targets):
         (targets.directory, "MSBuildGraphOutput"),
     ]:
         inputs = [path for path in paths(action(target, mnemonic).inputs) if path.startswith(root)]
-        expected = [ref] if target == targets.file else [dll, pdb, root + "extras/app"]
+        expected = [ref] if target == targets.file else [dll, pdb, root + "extras/app", root + "files/lib/Lib.dll", root + "copies/app.json"]
         env.expect.that_collection(inputs).contains_exactly(expected)
 
 def _launch(env, targets):
@@ -192,10 +197,12 @@ def graph_tests(name):
     msbuild_graph(
         name = "selected",
         split_outputs = True,
-        project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Sibling.csproj|net10.0": ["sibling", "Sibling.dll", "Library"]},
+        project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Sibling.csproj|net10.0": ["sibling", "Sibling.dll", "Library"], "Lib.csproj|net10.0": ["lib", "Lib.dll", "Library"]},
+        runtime_copies = {"app": ["lib/Lib.dll"]},
         project_artifacts = {"App.csproj|net10.0": ["obj/ref/App.dll", "app/App.pdb"]},
         **common
     )
+    msbuild_runtime_layout(name = "artifact_framework", **dict(runtime_attrs, graph = ":selected", projects = ["Lib.csproj|net10.0"]))
     selected = {"graph": ":selected", "tags": ["manual"]}
     for artifact in ["implementation", "reference", "symbols"]:
         msbuild_graph_output(name = "artifact_" + artifact, project = "App.csproj", artifact = artifact, **selected)
@@ -205,7 +212,20 @@ def graph_tests(name):
     msbuild_graph_layouts(name = "artifact_combined", projects = {"App.csproj|net10.0": "dest"}, **selected)
     msbuild_graph_binary(name = "artifact_app", project = "App.csproj", **selected)
     msbuild_graph_test(name = "artifact_test", project = "App.csproj", **selected)
-    analysis_test(name = name + "_artifact_consumers", targets = {kind: ":artifact_" + kind for kind in ["reference", "implementation", "symbols", "file", "directory", "app", "test", "layout", "combined"]}, impl = _artifact_consumers)
+    analysis_test(name = name + "_artifact_consumers", targets = {kind: ":artifact_" + kind for kind in ["reference", "implementation", "symbols", "file", "directory", "app", "test", "layout", "combined", "framework"]}, impl = _artifact_consumers)
+    for case, copies, message in [
+        ("ref_copy", ["obj/ref/App.dll"], "Expected a declared implementation or symbol"),
+        ("shadow_copy", ["app/App.dll"], "Conflicting runtime copy"),
+    ]:
+        msbuild_graph(
+            name = case,
+            split_outputs = True,
+            project_outputs = {"App|net10.0": ["app", "App.dll", "Exe"]},
+            project_artifacts = {"App|net10.0": ["obj/ref/App.dll", ""]},
+            runtime_copies = {"app": copies},
+            **common
+        )
+        failure_test(name + "_" + case, ":" + case, message)
     msbuild_graph_output(name = "absent_ref", project = "Sibling.csproj", artifact = "reference", **selected)
     failure_test(name + "_absent_ref", ":absent_ref", "Missing reference")
     msbuild_graph_output(name = "mixed_selection", path = "app/App.dll", project = "App.csproj", **selected)

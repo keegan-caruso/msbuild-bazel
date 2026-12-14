@@ -307,6 +307,7 @@ _GRAPH_ATTRS = {
     "source_root": attr.string(),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "project_outputs": attr.string_list_dict(),
+    "runtime_copies": attr.string_list_dict(doc = "Possible copy-local products per configured runtime directory."),
     "project_artifacts": attr.string_list_dict(doc = "Reference and symbol paths per configured project, empty when absent."),
     "split_outputs": attr.bool(doc = "Publish Build assemblies separately and compose the full workspace on request."),
     "publish_outputs": attr.string_list_dict(),

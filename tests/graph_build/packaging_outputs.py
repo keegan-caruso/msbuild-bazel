@@ -1,6 +1,7 @@
 """Generated packaging targets own only their selected products, including on replay."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -77,6 +78,56 @@ def check_split_publication():
             assert not (output / 'extras/bin/App.dll').exists()
 
 
+def check_runtime_copies():
+    with tempfile.TemporaryDirectory(prefix='graph-copies-') as temporary:
+        base = Path(temporary).resolve()
+        candidates = ['Shared.dll', 'Changed.dll', 'Missing.pdb']
+        if os.name != 'nt':
+            candidates.append('Mode.dll')
+        copies = {'app/' + name: 'lib/' + name for name in candidates}
+        manifest = base / 'contract.json'
+        manifest.write_text(json.dumps(dict(Version=1, Entry='App.csproj', SdkVersion='11.0.100',
+                                            Properties={}, SharedInputs=[], Projects={'App.csproj': dict(
+                                                Inputs=[], OutputDirectories=['app', 'lib'], DependencyCopies=copies)})))
+        for stale in [True, False]:
+            staging = base / ('stale' if stale else 'valid')
+            output = staging / 'published'
+            files = list(copies.values()) + ['lib/Undeclared.dll']
+            for relative in files + list(copies):
+                if relative == 'app/Missing.pdb':
+                    continue
+                path = staging / 'workspace' / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'edit' if relative == 'app/Changed.dll' else b'orig')
+                if relative == 'app/Mode.dll':
+                    path.chmod(0o755)
+            (staging / 'report.json').write_text('{}')
+            plan = staging / 'plan.json'
+            plan.write_text(json.dumps(dict(Files=files, Directories=['app', 'lib'],
+                                            Copies={'app': files if stale else list(copies.values())})))
+            result = run(DOTNET, RUNNER, 'publish', manifest, staging, output, 'Build', '0', plan, success=not stale)
+            if stale:
+                assert 'Undeclared runtime copy' in result.stderr
+        index = output / 'copies/app.json'
+        assert json.loads(index.read_text()) == ['Shared.dll']
+        extra = output / 'extras/app'
+        assert not (extra / 'Shared.dll').exists()
+        entries = [dict(source=str(output / 'files' / source), path=dest, copies=str(index))
+                   for dest, source in copies.items()]
+        entries.extend(dict(source=str(path), path='app/' + path.name) for path in extra.iterdir())
+        params = base / 'params'
+        params.write_text(''.join(json.dumps(entry) + '\n' for entry in entries))
+        request = base / 'request.json'
+        layout = base / 'layout'
+        request.write_text(json.dumps(dict(output=str(layout))))
+        run(DOTNET, EXPORT, 'layout', request, '@' + str(params))
+        assert (layout / 'app/Shared.dll').read_bytes() == b'orig'
+        assert (layout / 'app/Changed.dll').read_bytes() == b'edit'
+        assert not (layout / 'app/Missing.pdb').exists()
+        if os.name != 'nt':
+            assert (layout / 'app/Mode.dll').stat().st_mode & 0o777 == 0o755
+
+
 def check(properties, target, products):
     with tempfile.TemporaryDirectory(prefix='graph-packaging-') as temporary:
         base = Path(temporary).resolve()
@@ -151,6 +202,7 @@ def check(properties, target, products):
 if __name__ == '__main__':
     check_isolated_publication()
     check_split_publication()
+    check_runtime_copies()
     check('', 'Pack', ['Library/bin/Release/Library.1.0.0.nupkg'])
     check('<PackageOutputPath>../packages/</PackageOutputPath><PackageId>Demo</PackageId>'
           '<PackageVersion>1.2.3.0+build</PackageVersion><IncludeSymbols>true</IncludeSymbols>'

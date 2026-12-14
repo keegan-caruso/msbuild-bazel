@@ -103,7 +103,7 @@ internal static class GraphWorker
 
             if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any(path =>
                 !EmptyTree(path) || (Path.GetFileName(path) != "intermediates" &&
-                    (plan is null ? Path.GetFileName(path) != "workspace" : Path.GetFileName(path) is not ("files" or "extras" or "other")))))
+                    (plan is null ? Path.GetFileName(path) != "workspace" : Path.GetFileName(path) is not ("files" or "extras" or "other" or "copies")))))
             {
                 throw new InvalidDataException("Graph worker requires fresh action outputs");
             }

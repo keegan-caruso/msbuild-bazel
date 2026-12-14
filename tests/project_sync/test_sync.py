@@ -1222,6 +1222,21 @@ class GraphSyncTests(unittest.TestCase):
             line = next(line for line in declaration.splitlines() if 'project_artifacts = ' in line)
             self.assertEqual(json.loads(line.split(' = ')[1].rstrip(','))['App.csproj|net11.0'], [reference, symbols])
 
+    def test_runtime_copies_require_a_declared_product(self):
+        library = self.root / 'Library'
+        library.mkdir()
+        (library / 'Library.csproj').write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+            '<DebugType>embedded</DebugType></PropertyGroup></Project>')
+        (library / 'Code.cs').write_text('public class Library {}')
+        (self.root / 'App.csproj').write_text(self.project.replace('</Project>',
+            '<ItemGroup><ProjectReference Include="Library/Library.csproj" /></ItemGroup></Project>'))
+        self.sync({'projects': {'App.csproj': {'referenceBoundary': True}}})
+        declaration = (self.root / 'graph.generated.bzl').read_text()
+        line = next(line for line in declaration.splitlines() if 'runtime_copies = ' in line)
+        self.assertEqual(json.loads(line.split(' = ')[1].rstrip(',')), {
+            'bin/Release/net11.0': ['Library/bin/Release/net11.0/Library.dll']})
+
     def test_serial_and_parallel_qualification_preserve_selected_artifacts(self):
         references = []
         for name, properties in [('First', '<ProduceReferenceAssembly>false</ProduceReferenceAssembly>'),
@@ -1397,6 +1412,10 @@ class GraphSyncTests(unittest.TestCase):
         self.sync(mapping)
         variant = json.loads((self.root / 'graph.generated.json').read_text())['Projects']['App.csproj']['Configurations'][0]
         self.assertEqual(set(variant['DependencyCopies'].values()), {'First/bin/Release/net11.0/Shared.' + extension for extension in ['dll', 'pdb', 'xml']})
+        declaration = (self.root / 'graph.generated.bzl').read_text()
+        line = next(line for line in declaration.splitlines() if 'runtime_copies = ' in line)
+        self.assertEqual(json.loads(line.split(' = ')[1].rstrip(',')), {
+            'bin/Release/net11.0': ['First/bin/Release/net11.0/Shared.dll', 'First/bin/Release/net11.0/Shared.pdb']})
 
 
 if __name__ == "__main__":

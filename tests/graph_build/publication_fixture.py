@@ -9,7 +9,7 @@ import shutil
 from fixture_host import ROOT, sdk_declaration
 
 
-def generate(root, width, kib, rules, split=False):
+def generate(root, width, kib, rules, split=False, keep_copies=False):
     root.mkdir(parents=True, exist_ok=False)
     shutil.copy(ROOT / 'global.json', root / 'global.json')
     projects = {}
@@ -62,7 +62,10 @@ def generate(root, width, kib, rules, split=False):
             directory = name + '/bin/Release/net11.0'
             outputs[key] = [directory, name + '.dll', 'Library']
             artifacts[key] = [f'{name}/obj/Release/net11.0/ref/{name}.dll', f'{directory}/{name}.pdb']
-        options = f'split_outputs=True,project_outputs={json.dumps(outputs)},project_artifacts={json.dumps(artifacts)},'
+        copies = {project['OutputDirectories'][0]: sorted(project['DependencyCopies'].values())
+                  for project in projects.values() if project['DependencyCopies']} if not keep_copies else {}
+        options = (f'split_outputs=True,project_outputs={json.dumps(outputs)},'
+                   f'project_artifacts={json.dumps(artifacts)},runtime_copies={json.dumps(copies)},')
     (root / 'BUILD.bazel').write_text(
         'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_output", "msbuild_graph_runner")\n'
         'msbuild_graph_runner(name="runner")\n'
@@ -88,7 +91,10 @@ if __name__ == '__main__':
     parser.add_argument('--width', type=int, default=8)
     parser.add_argument('--kib', type=int, default=1024, help='KiB embedded per leaf')
     parser.add_argument('--split', action='store_true', help='declare separately tracked assembly products')
+    parser.add_argument('--keep-copies', action='store_true', help='retain duplicate files for the --split control')
     options = parser.parse_args()
+    if options.keep_copies and not options.split:
+        parser.error('--keep-copies requires --split')
     if options.width < 2 or options.kib < 0:
         parser.error('width must be at least 2 and kib must be nonnegative')
-    generate(options.root, options.width, options.kib, options.rules, options.split)
+    generate(options.root, options.width, options.kib, options.rules, options.split, options.keep_copies)

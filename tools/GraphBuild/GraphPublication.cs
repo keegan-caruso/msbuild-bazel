@@ -44,7 +44,7 @@ internal static class GraphPublication
 
     private sealed record Report(IntermediateOutput[]? intermediates);
 
-    private sealed record Plan(string[] Files, string[] Directories);
+    private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null);
 
     internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null)
     {
@@ -132,6 +132,10 @@ internal static class GraphPublication
                 MoveDirectory(products, extras, directory);
                 Directory.CreateDirectory(destination);
             }
+            if (plan.Copies is { Count: > 0 })
+            {
+                CompactCopies(contract, plan, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output));
+            }
         }
         if (retainIntermediates)
         {
@@ -149,6 +153,56 @@ internal static class GraphPublication
             {
                 File.Move(path, Path.Combine(output, name));
             }
+        }
+    }
+
+    // Candidates from sync are an upper bound. Record only copies that were
+    // actually produced and can be replaced without changing the SDK layout.
+    private static void CompactCopies(GraphContract contract, Plan plan, ContractFiles artifacts, ContractFiles extras, ContractFiles indexes)
+    {
+        var declared = new HashSet<KeyValuePair<string, string>>();
+        foreach (var project in contract.Projects.Values)
+        {
+            declared.UnionWith(project.DependencyCopies ?? []);
+            foreach (var configuration in project.Configurations ?? [])
+            {
+                declared.UnionWith(configuration.DependencyCopies ?? []);
+            }
+        }
+        var directories = plan.Directories.ToHashSet(StringComparer.Ordinal);
+        var sources = artifacts.ResolveInputs(plan.Files);
+        var digests = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (directory, candidates) in plan.Copies!)
+        {
+            var matched = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var source in candidates)
+            {
+                var name = Path.GetFileName(source);
+                var destination = directory + "/" + name;
+                if (!directories.Contains(directory) || !sources.TryGetValue(source, out var original) ||
+                    !declared.Contains(new(destination, source)) || sources.ContainsKey(destination))
+                {
+                    throw new InvalidDataException("Undeclared runtime copy, rerun sync: " + destination);
+                }
+                var copy = extras.Resolve(destination);
+                if (!File.Exists(copy) || new FileInfo(copy).Length != new FileInfo(original).Length ||
+                    (!OperatingSystem.IsWindows() && File.GetUnixFileMode(copy) != File.GetUnixFileMode(original)))
+                {
+                    continue;
+                }
+                if (!digests.TryGetValue(source, out var digest))
+                {
+                    digests.Add(source, digest = ContractFiles.Digest(original));
+                }
+                if (ContractFiles.Digest(copy) == digest)
+                {
+                    File.Delete(copy);
+                    matched.Add(name);
+                }
+            }
+            var index = indexes.Resolve(directory + ".json");
+            Directory.CreateDirectory(Path.GetDirectoryName(index)!);
+            File.WriteAllText(index, JsonSerializer.Serialize(matched));
         }
     }
 
