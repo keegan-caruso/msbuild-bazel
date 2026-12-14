@@ -339,14 +339,25 @@ _partitioned_graph = rule(
     toolchains = [_TOOLCHAIN],
 )
 
-def msbuild_graph(name, partitions = None, **kwargs):
+def msbuild_graph(name, partitions = None, automatic_partitions = None, **kwargs):
     """Build one graph or a set of named partitions sharing one runner.
 
     Args:
       name: Graph target exposed to consumers.
-      partitions: Optional mapping of names to synchronized project paths.
+      partitions: Explicit project groups, "auto" for the synchronized plan, or None.
+      automatic_partitions: Optional ownership dictionary supplied by ProjectSync.
       **kwargs: Graph configuration and inputs supplied by ProjectSync.
     """
+    if partitions == "auto":
+        if kwargs.get("entry_projects") or kwargs.get("external_projects"):
+            fail("partitions cannot be combined with entry_projects or external_projects")
+        partitions = None
+        if (kwargs.get("target", "Build") == "Build" and kwargs.get("project_references") and
+            not kwargs.get("restore") and not kwargs.get("retain_intermediates")):
+            # A small graph may stay whole. Keep artifact-aware consumers
+            # working when a later sync moves across that threshold.
+            kwargs["split_outputs"] = True
+            partitions = automatic_partitions
     if partitions == None:
         _msbuild_graph(name = name, **kwargs)
         return

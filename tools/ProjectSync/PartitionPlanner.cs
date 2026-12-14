@@ -138,7 +138,15 @@ internal static class PartitionPlanner
             {
                 return null;
             }
-            var key = "auto_" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(node.Path)))[..16];
+            // This name is repeated in every staged MSBuild path. Keep the
+            // common case short and extend colliding names in traversal order.
+            var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(node.Path)));
+            int length = 4;
+            while (length < digest.Length && groups.ContainsKey("auto_" + digest[..length]))
+            {
+                length += 2;
+            }
+            var key = "auto_" + digest[..length];
             owners.Add(node.Path, key);
             groups.Add(key, [node.Path]);
         }

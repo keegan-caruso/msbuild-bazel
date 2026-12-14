@@ -617,8 +617,8 @@ internal static class GraphGenerator
         // Only a single configured SDK project per path can be selected by
         // path alone. Keep the original source expression for ordinary builds.
         PartitionGraph? partitionGraph = null;
-        var selectionParameters = "";
-        var selectionArguments = "";
+        var selectionParameters = ", partitions = None";
+        var selectionArguments = "        partitions = partitions,\n";
         if (!packageBuild && !solution && restore is null && mappings.EntryProperties.Count == 0 && declarations.Count > 1 &&
             graph.ProjectNodes.Count == runtimeOutputs.Count && graph.ProjectNodes.Count == declarations.Count &&
             graph.ProjectNodes.All(node => node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
@@ -643,8 +643,7 @@ internal static class GraphGenerator
             selectionParameters = ", entry_projects = [], external_projects = [], partitions = None";
             var resolveDependencies = graph.ProjectNodes.Any(node =>
                 node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
-            if ((partitionReport || mappings.Partitioning is not null) &&
-                view?.DefaultPackageLock is null && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
+            if (view?.DefaultPackageLock is null && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
             {
                 partitionGraph = new PartitionGraph(graph.ProjectNodes.Select(node =>
                 {
@@ -664,8 +663,11 @@ internal static class GraphGenerator
                 "        project_references = " + StarlarkLiteral.Serialize(projectReferences) + " if entry_projects or partitions != None else {},\n" +
                 "        project_definitions = " + StarlarkLiteral.Serialize(definitions.Keys.Order(StringComparer.Ordinal).ToArray()) + " if entry_projects or partitions != None else [],\n";
         }
-        var plan = partitionReport || mappings.Partitioning is not null
-            ? PartitionPlanner.Plan(partitionGraph, mappings.Partitioning ?? new()) : null;
+        var plan = PartitionPlanner.Plan(partitionGraph, mappings.Partitioning ?? new());
+        if (plan?.Groups is not null)
+        {
+            selectionArguments += "        automatic_partitions = " + StarlarkLiteral.Serialize(plan.Groups) + ",\n";
+        }
         var text = Header + "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_graph\", \"msbuild_graph_runner\"" + (restore is null ? "" : ", \"msbuild_graph_restore\"") + ")\n" + sourceGlobs.Load + "\n" +
             "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, debug_source_root = \"\", retain_intermediates = False, split_outputs = False" + selectionParameters + "):\n    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
             "    msbuild_graph_runner(name = name + \"_runner\")\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        split_outputs = split_outputs,\n" + selectionArguments + "        debug_binlog = debug_binlog,\n        target = target,\n        runner = \":\" + name + \"_runner\",\n" +
