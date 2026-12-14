@@ -12,7 +12,7 @@ def _runtime_host(ctx):
         fail("No SDK runtime matches the target platform; declare a compatible SDK platform or runtime_host")
     return host
 
-def create_executable_launcher(ctx, assembly, runtime, runtime_data, test):
+def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_files = None):
     """Run executable outputs using only their declared runtime host.
 
     Args:
@@ -21,22 +21,26 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test):
         runtime: Application output tree.
         runtime_data: Runtime data file destinations.
         test: Whether to apply executable test options.
+        app_files: Optional read-only runtime files keyed by app-relative path.
 
     Returns:
         Executable and optional test environment providers.
     """
     host = _runtime_host(ctx)
-    readonly = test and ctx.attr.direct_executable_smoke
-    if readonly:
+    readonly = bool(app_files) or (test and ctx.attr.direct_executable_smoke)
+    if app_files and (host.launch_mode != "dotnet" or host.environment):
+        fail("native_runfiles requires a dotnet host without custom environment")
+    if readonly and test:
+        mode = "native_runfiles" if app_files else "direct_executable_smoke"
         if ctx.attr.expected_exit_code != 0:
-            fail("direct_executable_smoke requires expected_exit_code = 0")
+            fail(mode + " requires expected_exit_code = 0")
         for attribute in ["test_settings", "test_settings_output", "test_filter_argument", "allow_empty_tests", "test_diagnostics", "test_output_dirs", "test_working_directory", "test_runner", "test_adapters", "data_paths"]:
-            if getattr(ctx.attr, attribute):
-                fail("direct_executable_smoke does not support " + attribute)
+            if getattr(ctx.attr, attribute) and not (app_files and attribute == "data_paths"):
+                fail(mode + " does not support " + attribute)
         if host.launch_mode != "dotnet":
-            fail("direct_executable_smoke requires a dotnet runtime host")
+            fail(mode + " requires a dotnet runtime host")
         if host.environment:
-            fail("direct_executable_smoke does not support custom runtime host environment")
+            fail(mode + " does not support custom runtime host environment")
     if test and (ctx.attr.test_settings or ctx.attr.test_settings_output):
         fail("Executable test filtering/settings is not supported")
     for path in [row.destination for row in runtime_data.to_list()] + (ctx.attr.test_output_dirs if test else []):
@@ -48,6 +52,15 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test):
     collection = ["copy_output " + _quote(path) + " || copy_status=1" for path in ctx.attr.test_output_dirs] if test else []
     owned_environment = ["CORE_ROOT", "DOTNET_ROOT", "DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP"] + ["DOTNET_ROOT_" + architecture for architecture in ["X64", "X86", "ARM", "ARM64"]]
     host_environment = " ".join([_quote(name + "=" + value) for name, value in host.environment.items() if name not in owned_environment])
+    if app_files:
+        setup = ['cd -- "$runtime"']
+        resolve = """resolve_runfile %s
+input="${RULES_MSBUILD_RESOLVED_RUNFILE%%/*}"
+native_input="$input" """ % _quote(_runfile(ctx, app_files[assembly]))
+    else:
+        resolve = """resolve_runfile %s
+input="$RULES_MSBUILD_RESOLVED_RUNFILE"
+native_input="$RULES_MSBUILD_NATIVE_RUNFILE" """ % _quote(_runfile(ctx, runtime))
     script = """#!/usr/bin/env bash
 set -euo pipefail
 fail() { echo "msbuild launcher: $*" >&2; exit 1; }
@@ -57,9 +70,7 @@ native_host_root="$RULES_MSBUILD_NATIVE_RUNFILE"
 entry=%s
 host="$host_root/$entry"
 native_host="$native_host_root/$entry"
-resolve_runfile %s
-input="$RULES_MSBUILD_RESOLVED_RUNFILE"
-native_input="$RULES_MSBUILD_NATIVE_RUNFILE"
+%s
 temporary=''
 child=''
 private_group=0
@@ -200,7 +211,7 @@ exit "$status"
 """ % (
         _quote(_runfile(ctx, host.directory)),
         _quote(host.entry_point),
-        _quote(_runfile(ctx, runtime)),
+        resolve,
         "\n".join(collection) or ":",
         "1" if test else "0",
         "1" if readonly else "0",
@@ -215,10 +226,14 @@ exit "$status"
         ctx.attr.expected_exit_code if test else 0,
     )
     write_shell_script(ctx, launcher, script)
+    if app_files:
+        runfiles = shell_runfiles(ctx, files = [launcher, host.directory] + app_files.values(), transitive_files = host.files)
+    else:
+        runfiles = shell_runfiles(ctx, files = [launcher, runtime, host.directory] + [row.file for row in runtime_data.to_list()], transitive_files = host.files)
     return ([RunEnvironmentInfo(environment = ctx.attr.env)] if test else []) + [DefaultInfo(
         executable = shell_launcher(ctx, launcher),
-        files = depset([runtime]),
-        runfiles = shell_runfiles(ctx, files = [launcher, runtime, host.directory] + [row.file for row in runtime_data.to_list()], transitive_files = host.files),
+        files = depset(app_files.values() if app_files else [runtime]),
+        runfiles = runfiles,
     )]
 
 def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage_sources = {}):
