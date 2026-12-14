@@ -1,7 +1,8 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
 load("//msbuild/private:external_projects.bzl", "project_boundary", "select_projects")
-load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "runtime_inputs")
+load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
+load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load("//msbuild/private:project_launch.bzl", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "MSBuildPackageLockInfo", "MSBuildRuntimeInfo")
@@ -281,9 +282,79 @@ _msbuild_graph_restore = rule(
     toolchains = ["//msbuild:toolchain_type"],
 )
 
-def msbuild_graph(name, **kwargs):
-    """Build the declared project graph."""
-    _msbuild_graph(name = name, **kwargs)
+def _partitioned_graph_impl(ctx):
+    parts = ctx.attr.parts
+    graphs = [part[MSBuildGraphInfo] for part in parts]
+    projects = {}
+    coverage_sources = {}
+    for graph in graphs:
+        if graph.boundary.contract != ctx.file.contract or graph.dotnet != graphs[0].dotnet:
+            fail("Partitions must share a synchronized contract and SDK")
+        projects.update(graph.projects)
+        coverage_sources.update(graph.coverage_sources)
+    if projects != ctx.attr.project_outputs:
+        fail("Partition outputs do not cover the synchronized graph")
+
+    # Forward the original files. Only an explicit request for the workspace
+    # should depend on every project through a composition action.
+    artifacts = merge_artifacts([graph.artifacts for graph in graphs])
+    workspace = ctx.actions.declare_directory(ctx.label.name + ".graph/workspace")
+    compose_workspace(ctx, workspace, artifacts)
+    return [
+        DefaultInfo(files = depset(transitive = [part[DefaultInfo].files for part in parts])),
+        OutputGroupInfo(
+            runner = parts[0][OutputGroupInfo].runner,
+            workspace = depset([workspace]),
+            diagnostics = depset(transitive = [part[OutputGroupInfo].diagnostics for part in parts]),
+            intermediates = depset(),
+        ),
+        MSBuildGraphInfo(
+            target = "Build",
+            directory = workspace,
+            boundary = None,
+            artifacts = artifacts,
+            intermediates = None,
+            contract = ctx.file.contract,
+            dotnet = graphs[0].dotnet,
+            sdk = graphs[0].sdk,
+            projects = projects,
+            coverage_sources = coverage_sources,
+        ),
+        coverage_common.instrumented_files_info(ctx, dependency_attributes = ["parts"]),
+    ]
+
+_partitioned_graph = rule(
+    implementation = _partitioned_graph_impl,
+    attrs = {
+        "parts": attr.label_list(providers = [MSBuildGraphInfo], allow_empty = False),
+        "contract": attr.label(allow_single_file = True, mandatory = True),
+        "project_outputs": attr.string_list_dict(mandatory = True),
+    },
+    toolchains = [_TOOLCHAIN],
+)
+
+def msbuild_graph(name, partitions = None, **kwargs):
+    """Build one graph or a set of named partitions sharing one runner.
+
+    Args:
+      name: Graph target exposed to consumers.
+      partitions: Optional mapping of names to synchronized project paths.
+      **kwargs: Graph configuration and inputs supplied by ProjectSync.
+    """
+    if partitions == None:
+        _msbuild_graph(name = name, **kwargs)
+        return
+
+    targets = partition_targets(name, partitions, kwargs)
+    for target, selection in targets.items():
+        _msbuild_graph(name = target, **(kwargs | selection))
+    _partitioned_graph(
+        name = name,
+        parts = [":" + target for target in targets],
+        contract = kwargs["contract"],
+        project_outputs = kwargs["project_outputs"],
+        **{key: kwargs[key] for key in ["tags", "visibility", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
+    )
 
 def msbuild_graph_restore(name, **kwargs):
     """Prepare Restore; generated optional Restore falls back on portable platforms."""
