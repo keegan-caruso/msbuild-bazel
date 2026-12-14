@@ -1,0 +1,58 @@
+"""Fail-closed direct input checks. The SDK benchmark covers real sandbox builds."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from qualify import DOTNET, ENV, RUNNER, SDK
+
+
+def check(base):
+    outer = base / 'execroot/_main'
+    root = base / 'sandbox/processwrapper-sandbox/1/execroot/_main'
+    for parent in [root, outer]:
+        (parent / 'App').mkdir(parents=True)
+    path = 'App/App.csproj'
+    (outer / path).write_text('<Project />')
+    (root / path).symlink_to(outer / path)
+    contract = dict(Version=3, Entry=path, Entries=[path], Properties={}, SdkVersion='11.0.100', SharedInputs=[],
+                    Projects={path: dict(Inputs=[], OutputDirectories=[], Configurations=[
+                        dict(Properties={}, Inputs=[path], OutputDirectories=['App/bin/Release/net11.0'])])},
+                    ExternalProjects={}, BatchRestoreEligible=True)
+    manifest = base / 'contract.json'
+    digest = base / 'digest'
+    digest.write_text('0' * 64)
+
+    def rejected(message, cwd=root, *references):
+        manifest.write_text(json.dumps(contract))
+        result = subprocess.run([DOTNET, RUNNER, 'sandbox-action', SDK, manifest, base / 'out', base / 'plan',
+                                 digest, *references], cwd=cwd, env=ENV, text=True, capture_output=True)
+        assert result.returncode and message in result.stderr, result.stderr
+        for directory in [outer, root]:
+            for private in ('.nuget', '.package-source', '.graph-refs', 'App/obj'):
+                assert not (directory / private).exists(), private
+        assert (outer / path).read_text() == '<Project />'
+
+    rejected('requires a local Bazel sandbox', outer)
+    rejected('Unexpected sandbox reference', root, 'bazel-out/unexpected', '.graph-refs/App.dll')
+    contract['BatchRestoreEligible'] = False
+    rejected('requires a plain synchronized SDK selection')
+    contract['BatchRestoreEligible'] = True
+    (root / 'App/bin').symlink_to(outer / 'App', target_is_directory=True)
+    rejected('Symlinks are not supported')
+    (root / 'App/bin').unlink()
+    (root / path).unlink()
+    (root / path).symlink_to(manifest)
+    rejected('Sandbox input link changed')
+    (root / path).unlink()
+    (root / 'App').rmdir()
+    (root / 'App').symlink_to(outer / 'App', target_is_directory=True)
+    rejected('Symlinks are not supported')
+    print('PASS direct sandbox input guards')
+
+
+if __name__ == '__main__' and os.name == 'posix':
+    with tempfile.TemporaryDirectory(prefix='sandbox-inputs-') as temporary:
+        check(Path(temporary).resolve())

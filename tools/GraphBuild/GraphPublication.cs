@@ -50,11 +50,11 @@ internal static class GraphPublication
 
     private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null);
 
-    internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null)
+    internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null, string? sandboxRoot = null)
     {
         var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
             ?? throw new InvalidDataException("Missing graph publication contract");
-        var source = new ContractFiles(Path.Combine(staging, "workspace"), staging);
+        var source = new ContractFiles(sandboxRoot ?? Path.Combine(staging, "workspace"), staging);
         var split = planPath is not (null or "-");
         if (!split && contract.ExternalProjects is { Count: > 0 })
         {

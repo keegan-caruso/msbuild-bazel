@@ -92,6 +92,28 @@ class SourceActionTemplatesTests(unittest.TestCase):
         self.assertIn('export TAR_OPTIONS=--no-same-owner', script)
         subprocess.run(['bash', '-n'], input=script, text=True, check=True)
 
+    def test_managed_extraction_keeps_full_sdk_available(self):
+        pin = json.loads(Path(source_action_prepare.__file__).with_name('pin-linux-arm64-11.json').read_text())
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            with self.assertRaisesRegex(ValueError, 'ARM64 SDK 11'):
+                write_bazel_files(workspace, Path('/rules'), managed_only=True)
+            write_bazel_files(workspace, Path('/rules'), pin=pin, managed_only=True, zstd=True)
+            declarations = ast.parse((workspace / 'BUILD.bazel').read_text())
+            targets = {}
+            for node in declarations.body:
+                args = {k.arg: ast.literal_eval(k.value) for k in node.value.keywords}
+                if 'name' in args:
+                    targets[args['name']] = args
+            self.assertTrue(targets['layout']['managed_only'])
+            self.assertEqual(targets['managed_layout']['srcs'], [':layout'])
+            self.assertEqual(targets['produced_managed']['dotnet'], ':dotnet')
+            self.assertEqual(targets['produced']['dotnet'], ':full_dotnet')
+            self.assertEqual(targets['produced']['files'], [':full_layout'])
+            self.assertEqual(targets['full_layout']['archive'], ':sdk')
+            self.assertNotIn('managed_only', targets['full_layout'])
+            self.assertNotIn('managed_only', targets['layout_zstd'])
+
     def test_legacy_pin_still_supports_both_native_preparations(self):
         here = Path(source_action_prepare.__file__).parent
         legacy = json.loads((here / 'pin.json').read_text())

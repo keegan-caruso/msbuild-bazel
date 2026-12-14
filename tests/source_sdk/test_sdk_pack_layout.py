@@ -9,7 +9,8 @@ from types import SimpleNamespace
 import unittest
 
 
-def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_files=None, sdk_directories=None):
+def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_files=None,
+           sdk_directories=None, managed_only=False, keep_dotnet_tools=False):
     """Run the Starlark implementation's Python-compatible body with action capture."""
     source = Path(__file__).with_name('source_action.bzl').read_text()
     node = next(node for node in ast.parse(source).body
@@ -22,7 +23,11 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
         path = root / name
         return SimpleNamespace(path=str(path), dirname=str(path.parent))
     ctx = SimpleNamespace(label=SimpleNamespace(name='layout'),
-                          attr=SimpleNamespace(pack_names=packs, native_aot_packs=native_aot, split_frameworks=split_frameworks, packages={}, sdk_version=sdk_version, sdk_files=sdk_files or [], sdk_directories=sdk_directories or []),
+                          attr=SimpleNamespace(managed_only=managed_only, keep_dotnet_tools=keep_dotnet_tools,
+                                               pack_names=packs, native_aot_packs=native_aot,
+                                               split_frameworks=split_frameworks, packages={},
+                                               sdk_version=sdk_version, sdk_files=sdk_files or [],
+                                               sdk_directories=sdk_directories or []),
                           file=SimpleNamespace(archive=declare('sdk.tar.gz')),
                           files=SimpleNamespace(packages=[]),
                           actions=SimpleNamespace(declare_file=declare, declare_directory=declare,
@@ -118,6 +123,57 @@ class SdkCompilerLayoutTests(unittest.TestCase):
             self.assertFalse(any(other.startswith(path + '/') for other in full), path)
         self.assertIn('/tmp/control/layout/sdk/11.0.100/MSBuild.dll', managed)
         self.assertIn('/tmp/control/layout/sdk/11.0.100/Roslyn', managed)
+
+    def test_managed_only_skips_payloads_and_checks_inventory(self):
+        with self.assertRaisesRegex(ValueError, "pinned SDK inventory"):
+            layout(Path('/tmp/control'), [], [], managed_only=True)
+        for prefix, missing in [('', False), ('./', False), ('./', True)]:
+            with self.subTest(prefix=prefix, missing=missing), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                _, action = layout(root, ['Ref', 'AOT'], ['AOT'], True, '11.0.100', ['MSBuild.dll'],
+                                   ['DotnetTools', 'FSharp', 'Roslyn'], managed_only=True)
+                kept = ['packs/Ref', 'sdk/11.0.100/Roslyn', 'shared/Microsoft.NETCore.App',
+                        'shared/Microsoft.AspNetCore.App']
+                skipped = ['packs/AOT', 'sdk/11.0.100/DotnetTools', 'sdk/11.0.100/FSharp']
+                with tarfile.open(root / 'sdk.tar.gz', 'w:gz') as archive:
+                    archive.addfile(tarfile.TarInfo(prefix + 'sdk/11.0.100/MSBuild.dll'))
+                    for name in kept + skipped:
+                        if missing and name == 'packs/AOT':
+                            continue
+                        entry = tarfile.TarInfo(prefix + name)
+                        entry.type = tarfile.DIRTYPE
+                        entry.mode = 0o755
+                        archive.addfile(entry)
+                        archive.addfile(tarfile.TarInfo(prefix + name + '/nested/payload'))
+                result = subprocess.run(['bash', '-c', action['command'], '--', *action['arguments']],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, not missing, result.stderr)
+                if not missing:
+                    for name in skipped:
+                        self.assertEqual(list((root / 'layout' / name).iterdir()), [])
+                    for name in kept:
+                        self.assertTrue((root / 'layout' / name / 'nested/payload').is_file())
+
+    def test_roslyn_link_into_dotnet_tools_is_preserved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            groups, action = layout(root, [], [], False, '11.0.100', [],
+                                    ['DotnetTools', 'FSharp', 'Roslyn'], managed_only=True,
+                                    keep_dotnet_tools=True)
+            sdk = root / 'layout/sdk/11.0.100'
+            self.assertIn(str(sdk / 'DotnetTools'), {f.path for f in groups[1]['managed']})
+            with tarfile.open(root / 'sdk.tar.gz', 'w:gz') as archive:
+                folder = tarfile.TarInfo('sdk/11.0.100/FSharp')
+                folder.type, folder.mode = tarfile.DIRTYPE, 0o755
+                archive.addfile(folder)
+                archive.addfile(tarfile.TarInfo('sdk/11.0.100/FSharp/payload'))
+                archive.addfile(tarfile.TarInfo('sdk/11.0.100/DotnetTools/dotnet-format/task.dll'))
+                link = tarfile.TarInfo('sdk/11.0.100/Roslyn/task.dll')
+                link.type, link.linkname = tarfile.SYMTYPE, '../DotnetTools/dotnet-format/task.dll'
+                archive.addfile(link)
+            subprocess.run(['bash', '-c', action['command'], '--', *action['arguments']], check=True)
+            self.assertTrue((sdk / 'Roslyn/task.dll').is_file())
+            self.assertFalse((sdk / 'FSharp/payload').exists())
 
     def test_invalid_sdk_inventory_fails_analysis(self):
         for version, files, directories in [('', ['file'], []), ('11.0.100', [], []),

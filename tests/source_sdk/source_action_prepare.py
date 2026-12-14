@@ -82,12 +82,14 @@ def bootstrap_inventory_digest(path):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=None, *, zstd=False, smoke_runtime="stripped"):
+def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=None, *, zstd=False, smoke_runtime="stripped", managed_only=False):
     configuration = platform_configuration(architecture)
     sdk_version = pin["releaseManifest"]["sdkVersion"] if pin else "10.0.100"
     runtime_version = pin["releaseManifest"]["runtimeVersion"] if pin else "10.0.0"
     framework = "net" + sdk_version.split(".")[0] + ".0"
     direct_smoke = architecture == "arm64" and sdk_version == "11.0.100" and runtime_version == "11.0.0"
+    if managed_only and not direct_smoke:
+        raise ValueError("Managed extraction requires the qualified ARM64 SDK 11 pin")
     if smoke_runtime not in {"stripped", "packed"} or (smoke_runtime == "packed" and not direct_smoke):
         raise ValueError("Packed smoke requires the qualified ARM64 SDK 11 pin")
     runtime_load = '\nload(":runtime_strip.bzl","stripped_runtime")\nload(":runtime_pack.bzl","packed_runtime")\nload("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl","sdk_runtime")' if direct_smoke else ''
@@ -142,6 +144,14 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
     use_repo(dotnet,"controller")
     register_toolchains("//:%s","//:produced_runtime_registered")
     ''') % (cc_dependency, json.dumps(str(rules)), controller, compiler_toolchain))
+    # Keep the full toolchain addressable without forcing its extraction for
+    # the graph and direct console test. Both layouts use the same archive.
+    full_layout = ""
+    full_dotnet, full_files = ":dotnet", ":layout"
+    if managed_only:
+        full_layout = ('sdk_layout(name="full_layout",archive=":sdk",split_frameworks=True' + pack_layout + ')\n'
+                       'filegroup(name="full_dotnet",srcs=[":full_layout"],output_group="dotnet")\n')
+        full_dotnet, full_files = ":full_dotnet", ":full_layout"
     (w / 'BUILD.bazel').write_text(textwrap.dedent('''\
     load(":source_action.bzl","source_sdk","sdk_layout")
     load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")%s
@@ -151,12 +161,13 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
     filegroup(name="driver",srcs=[":sdk"],output_group="driver")
     sdk_layout(name="layout",archive=":sdk"%s%s)%s
     filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")
-    msbuild_sdk(name="produced",dotnet=":dotnet",files=[":layout"],sdk_version="%s",runtime_version="%s",runtime_identifier="%s")
+    %smsbuild_sdk(name="produced",dotnet="%s",files=["%s"],sdk_version="%s",runtime_version="%s",runtime_identifier="%s")
     %smsbuild_graph_runner(name="runner")
     msbuild_graph(name="graph",runner=":runner",contract="app-contract.json",srcs=["App.csproj","App.cs"],project_outputs={"App.csproj|%s":["bin/Release/%s","App.dll","Exe"]})
     msbuild_graph_test(name="smoke",graph=":graph",project="App.csproj"%s)
     ''') % (runtime_load, 'system_bwrap=True,' if system_bwrap else '', configuration['cpu'],
-           ',split_frameworks=True' if direct_smoke else '', pack_layout, core_runtime, sdk_version, runtime_version,
+           ',split_frameworks=True' if direct_smoke else '', pack_layout + (',managed_only=True' if managed_only else ''),
+           core_runtime, full_layout, full_dotnet, full_files, sdk_version, runtime_version,
            configuration['rid'], managed_sdk, framework, framework,
            f',runtime_host=":{smoke_runtime}_console_runtime",direct_executable_smoke=True' if direct_smoke else ''))
 
@@ -214,6 +225,8 @@ def main():
     p.add_argument('--system-bwrap', action='store_true')
     p.add_argument('--full-diagnostics', action='store_true',
                    help='retain complete successful build logs and artifacts/log in result.tar')
+    p.add_argument('--managed-only', action='store_true',
+                   help='skip optional SDK payloads when extracting the ARM64 .NET 11 managed compiler and smoke runtime')
     p.add_argument('--smoke-runtime', choices=['stripped', 'packed'], default='stripped')
     p.add_argument('--architecture', choices=['arm64', 'x64'], default='arm64')
     a = p.parse_args()
@@ -287,7 +300,7 @@ def main():
     shutil.copyfile(here / 'source_action.bzl', w / 'source_action.bzl')
     shutil.copyfile(rules / 'tests/runtime/NativeBuild.cs.txt', w / 'Driver.cs')
     (w / 'Driver.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><Nullable>enable</Nullable></PropertyGroup></Project>')
-    write_bazel_files(w, rules, a.architecture, a.system_bwrap, pin, zstd=a.sdk_zstd, smoke_runtime=a.smoke_runtime)
+    write_bazel_files(w, rules, a.architecture, a.system_bwrap, pin, zstd=a.sdk_zstd, smoke_runtime=a.smoke_runtime, managed_only=a.managed_only)
     sdk_version = pin['releaseManifest']['sdkVersion']
     runtime_version = pin['releaseManifest']['runtimeVersion']
     framework = 'net' + sdk_version.split('.')[0] + '.0'
@@ -296,7 +309,7 @@ def main():
     (w / 'app-contract.json').write_text(json.dumps(dict(Version=1,Entry='App.csproj',SdkVersion=sdk_version,Properties={'Configuration':'Release'},SharedInputs=[],Projects={'App.csproj':dict(Inputs=['App.csproj','App.cs'],OutputDirectories=['bin/Release/' + framework,'obj/Release/' + framework])})))
     report = {'platform': configuration['rid'], 'systemBwrap': a.system_bwrap,
               'fullDiagnostics': a.full_diagnostics,
-              'sdkZstd': a.sdk_zstd, 'smokeRuntime': a.smoke_runtime,
+              'sdkZstd': a.sdk_zstd, 'managedOnly': a.managed_only, 'smokeRuntime': a.smoke_runtime,
               'nativeToolsSource': 'declared-archive' if a.native_tools else 'captured-environment',
               'nativeEnvironmentSha256': digest(rules / 'tests/runtime/native_environment.py'),
               'sourceRevision': pin['sourceRevision'], 'sourceArchiveSha256': pin['sourceArchive']['sha256'],

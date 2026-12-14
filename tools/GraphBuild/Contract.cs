@@ -11,7 +11,7 @@ internal sealed record GraphContract(
     string[] SharedInputs,
     Dictionary<string, ProjectContract> Projects,
     Dictionary<string, string>? DefinitionDigests = null, string[]? Entries = null, string[]? PackageDigests = null, Dictionary<string, string>? ToolProperties = null, RestoreContract? Restore = null, string[]? InputDirectories = null, string[]? TemporaryDirectories = null, Dictionary<string, Dictionary<string, string>>? EntryProperties = null, string[]? EvaluationReuseInputs = null, string[]? EvaluationReuseGlobs = null, Dictionary<string, InputTreeContract>? InputTrees = null,
-    Dictionary<string, ExternalProject>? ExternalProjects = null, bool StaticGraphRestoreEligible = false, Dictionary<string, string[]>? PartitionReferences = null)
+    Dictionary<string, ExternalProject>? ExternalProjects = null, bool StaticGraphRestoreEligible = false, Dictionary<string, string[]>? PartitionReferences = null, bool BatchRestoreEligible = false)
 {
     internal bool OwnedOnly
     {
@@ -67,7 +67,7 @@ internal sealed record ProjectConfiguration(Dictionary<string, string> Propertie
     };
 }
 
-internal sealed class ContractFiles(string root, string sdk)
+internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary<string, string>? links = null)
 {
     private static readonly JsonSerializerOptions SmallHashOptions = new() { DefaultBufferSize = 256 };
 
@@ -75,6 +75,8 @@ internal sealed class ContractFiles(string root, string sdk)
     internal string Sdk { get; } = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdk));
     internal string Normalize(string value) => value.Replace(Root, "/_/workspace", StringComparison.Ordinal)
         .Replace(Sdk, "/_/sdk", StringComparison.Ordinal);
+
+    internal string ResolveInput(string relative) => links is null ? Resolve(relative) : ResolveInputs([relative])[relative];
 
     internal string Resolve(string relative)
     {
@@ -95,7 +97,7 @@ internal sealed class ContractFiles(string root, string sdk)
 
     // One validation pass checks shared ancestors once. Do not retain this set
     // across execution: final verification must discover newly introduced links.
-    internal Dictionary<string, string> ResolveInputs(IEnumerable<string> relatives)
+    internal Dictionary<string, string> ResolveInputs(IEnumerable<string> relatives, bool allowInputLinks = true)
     {
         var checkedPaths = new HashSet<string>(StringComparer.Ordinal) { Root };
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -106,7 +108,18 @@ internal sealed class ContractFiles(string root, string sdk)
                 throw new InvalidDataException("Expected a workspace-relative path: " + relative);
             }
             var path = Path.GetFullPath(relative, Root);
-            for (var current = path; checkedPaths.Add(current); current = Path.GetDirectoryName(current)!)
+            var first = path;
+            if (allowInputLinks && links is not null && links.TryGetValue(relative, out var target))
+            {
+                // Only exact Bazel source leaves may be links. Check again after
+                // MSBuild, including the target, and never exempt the parent.
+                if (new FileInfo(path).LinkTarget != target)
+                {
+                    throw new InvalidDataException("Sandbox input link changed: " + relative);
+                }
+                first = Path.GetDirectoryName(path)!;
+            }
+            for (var current = first; checkedPaths.Add(current); current = Path.GetDirectoryName(current)!)
             {
                 if (new FileInfo(current).LinkTarget is not null || new DirectoryInfo(current).LinkTarget is not null)
                 {
@@ -137,6 +150,16 @@ internal sealed class ContractFiles(string root, string sdk)
         JsonSerializer.Serialize(stream, records,
             records.TryGetNonEnumeratedCount(out var count) && count <= 2 ? SmallHashOptions : null);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    internal static string ReadSdkDigest(string path)
+    {
+        var digest = File.ReadAllText(path);
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigitLower))
+        {
+            throw new InvalidDataException("Expected a SHA-256 SDK digest");
+        }
+        return digest;
     }
 
     internal static string TreeDigest(string directory, int parallelism = 1)
