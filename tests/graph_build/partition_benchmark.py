@@ -33,7 +33,8 @@ def prepare(root, shape, kib, plan, restricted):
         groups[f'branch{i}'] = [f'Middle{i}/Middle{i}.csproj'] + [
             f'Leaf{j}/Leaf{j}.csproj' for j in range(first, first + count) if j != 0]
         first += count
-    options = 'partitions=' + json.dumps(groups) if plan == 'manual' else 'split_outputs=True'
+    options = {'manual': 'partitions=' + json.dumps(groups), 'whole': 'split_outputs=True',
+               'auto': 'partitions="auto"'}[plan]
     platform = ''
     if restricted:
         with (root / 'MODULE.bazel').open('a') as module:
@@ -65,7 +66,7 @@ def main():
     parser.add_argument('directory', type=Path, help='New disposable directory')
     parser.add_argument('--shape', choices=SHAPES, default='273')
     parser.add_argument('--kib', type=int, default=1024)
-    parser.add_argument('--plan', choices=['whole', 'manual'], default='manual')
+    parser.add_argument('--plan', choices=['whole', 'manual', 'auto'], default='manual')
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--restricted', action='store_true')
     parser.add_argument('--compare', type=Path, help='Earlier run of the same shape for byte comparison')

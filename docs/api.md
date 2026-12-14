@@ -277,6 +277,18 @@ Partitions use the [external project dependency](#external-project-dependencies)
 
 After sync, a group with one entry, external dependencies and at least 32 projects in its dependency closure can use NuGet static graph Restore. This applies to plain `Microsoft.NET.Sdk` graphs without package references, extra definitions, custom targets or explicit Restore settings. Older contracts keep their previous Restore behavior. To opt out, set `RestoreUseStaticGraphEvaluation` to `"false"` in `projectDefaults.properties` and sync again. With `profile_build = True`, the group report records `staticGraphRestore` or `restoreEntry` and counts direct evaluations of external projects under `externalProjectLoad`. See [Restore measurements](performance.md#restore-and-evaluation-across-partitions).
 
+### Automatic partitions
+
+Regenerate the graph and opt in on the Build target.
+
+```starlark
+app_graph(name = "graph", partitions = "auto")
+```
+
+ProjectSync emits the [chosen ownership](#planning-partitions) into the generated wrapper. Bazel uses the same rules, assembly boundaries, labels and aggregate outputs as [explicit partitions](#explicit-partitions). Keep consumers on `:graph`. Generated group names may disappear after a resync. Pin groups in the mappings to keep particular members together under a stable name. A dictionary passed to `partitions` replaces the plan for that target. Omitting the option keeps the original whole graph.
+
+Automatic selection uses plain synchronized C# graphs on fresh Build. It falls back to a whole graph for unsupported inputs, other targets, retained intermediates and build-cache reuse. A small or unprofitable selectable Build stays whole with split outputs so artifact consumers still work. Do not combine automatic selection with `entry_projects` or `external_projects`. Run ProjectSync with `--check` to detect a stale plan. Source-body edits and host concurrency do not change the generated grouping.
+
 ### Planning partitions
 
 Run ProjectSync with `--partition-report` to inspect `plan`. An ineligible graph has no plan. For an eligible graph, `groups` is either a complete ownership dictionary or null for a whole build. The report includes relative estimates of clean time, total work, critical path and expected edit work for the whole graph and chosen plan.
