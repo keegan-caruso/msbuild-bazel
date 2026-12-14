@@ -118,6 +118,10 @@ internal sealed class GraphInputs : IDisposable
                         }
                         imported = project.Imports.Select(import => import.ImportedProject.FullPath);
                     }
+                    if (OwnedOnly)
+                    {
+                        PartitionReferences.Bind(instance, contract, Files);
+                    }
                     if (external)
                     {
                         // Keep the SDK ProjectReference protocol without invoking CoreBuild.

@@ -82,9 +82,24 @@ internal static class GraphRunner
         RestoredInputs? prepared = null;
         if (args[0] == "action")
         {
-            if (preparedPath is null)
+            if (options.PartitionAssets is { } assets)
+            {
+                contract = PartitionReferences.Prepare(contract);
+                if (contract.PackageDigests is { Length: > 0 })
+                {
+                    links ??= new(StringComparer.Ordinal);
+                }
+                contract = PartitionRestore.Apply(contract, root, sdkRoot, Path.GetFullPath(assets), links);
+            }
+            else if (preparedPath is null)
             {
                 contract = Restore.Run(contract, root, sdkRoot, options.SingleNode);
+                // Stable locked partitions restore the complete reachable closure,
+                // then compile only the projects owned by this Bazel action.
+                if (contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
+                {
+                    contract = PartitionReferences.Prepare(contract);
+                }
             }
             else
             {
@@ -132,7 +147,14 @@ internal static class GraphRunner
                 {
                     throw new InvalidDataException("External projects require an ordinary Build");
                 }
-                ExternalProject.Stage(inputs, external);
+                if (inputs.OwnedOnly)
+                {
+                    PartitionReferences.Stage(inputs, contract, external);
+                }
+                else
+                {
+                    ExternalProject.Stage(inputs, external);
+                }
             }
             var buildEvaluation = contract.ExternalProjects is not null ? new BuildEvaluationCounter() : null;
             var parameters = new BuildParameters(inputs.Collection)
