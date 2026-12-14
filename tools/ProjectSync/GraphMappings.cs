@@ -19,6 +19,8 @@ internal sealed class GraphMappings
         }
     }
 
+    internal PartitionOptions? Partitioning => mappings.Partitioning;
+
     internal string[] RestoreReuseInputs => mappings.RestoreReuseInputs;
 
     internal string CacheIdentity => JsonSerializer.Serialize(mappings);

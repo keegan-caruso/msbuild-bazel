@@ -277,6 +277,27 @@ Partitions use the [external project dependency](#external-project-dependencies)
 
 After sync, a group with one entry, external dependencies and at least 32 projects in its dependency closure can use NuGet static graph Restore. This applies to plain `Microsoft.NET.Sdk` graphs without package references, extra definitions, custom targets or explicit Restore settings. Older contracts keep their previous Restore behavior. To opt out, set `RestoreUseStaticGraphEvaluation` to `"false"` in `projectDefaults.properties` and sync again. With `profile_build = True`, the group report records `staticGraphRestore` or `restoreEntry` and counts direct evaluations of external projects under `externalProjectLoad`. See [Restore measurements](performance.md#restore-and-evaluation-across-partitions).
 
+### Planning partitions
+
+Run ProjectSync with `--partition-report` to inspect `plan`. An ineligible graph has no plan. For an eligible graph, `groups` is either a complete ownership dictionary or null for a whole build. The report includes relative estimates of clean time, total work, critical path and expected edit work for the whole graph and chosen plan.
+
+The optional root `partitioning` section of the sync mappings accepts these settings. The numbers below are defaults.
+
+```json
+{
+  "partitioning": {
+    "parallelism": 2,
+    "maxPartitions": 64,
+    "maxProjectsPerPartition": 64,
+    "pinnedGroups": {"core": ["Library/Library.csproj"]}
+  }
+}
+```
+
+`parallelism` estimates concurrent actions and does not change Bazel scheduling. It and `maxPartitions` accept 1–128. A group may contain 1–4,096 projects subject to the configured size limit. Limits apply to splits. Pinned groups have exactly the listed members and take precedence over performance heuristics. Use [explicit partition](#explicit-partitions) names outside the reserved `auto_` prefix. Unknown, duplicate, cyclic or infeasible pins fail sync.
+
+The planner walks consumers before dependencies, keeps shared projects under one owner, and packs single-consumer dependencies with their parent while preserving branches below a fan-out root. It tries the size limit and smaller caps of 32, 16 and 8. Group names derive from the owning project's path. Unpinned graphs below 32 projects stay whole. A split must improve the estimated cost of one clean build plus four edits and stay within 5% of the whole graph's estimated clean time. The [cost model](performance.md#partition-workload-and-graph-report) is a selection heuristic, not a timing guarantee.
+
 ### NuGet updates
 
 ```starlark

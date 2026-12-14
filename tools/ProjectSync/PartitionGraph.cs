@@ -71,13 +71,14 @@ internal sealed class PartitionGraph
         Identity = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(shape))));
     }
 
-    internal static void Report(PartitionGraph? graph)
+    internal static void Report(PartitionGraph? graph, PartitionPlan? plan)
     {
         Console.WriteLine("PROJECT_SYNC_PARTITIONS " + JsonSerializer.Serialize(new
         {
             version = 1,
             eligible = graph is not null,
             graphId = graph?.Identity,
+            plan,
             projects = graph?.Projects.Values
         }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
     }
