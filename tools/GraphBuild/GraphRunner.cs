@@ -121,6 +121,14 @@ internal static class GraphRunner
                     throw new InvalidDataException("Graph execution requires absent declared output files: " + path);
                 }
             }
+            if (contract.ExternalProjects is { Count: > 0 } external)
+            {
+                if (target != "Build")
+                {
+                    throw new InvalidDataException("External projects require an ordinary Build");
+                }
+                ExternalProject.Stage(inputs, external);
+            }
             var buildEvaluation = contract.ExternalProjects is not null ? new BuildEvaluationCounter() : null;
             var parameters = new BuildParameters(inputs.Collection)
             {
@@ -151,6 +159,16 @@ internal static class GraphRunner
                     Console.Error.WriteLine(pair.Key.ProjectInstance.FullPath + ": " + pair.Value.Exception);
                 }
                 return 1;
+            }
+            if (contract.ExternalProjects is { Count: > 0 } producers)
+            {
+                foreach (var path in producers.Keys)
+                {
+                    if (buildEvaluation!.CompilerProjects.ContainsKey(inputs.Files.ResolveInput(path)))
+                    {
+                        throw new InvalidDataException("External project unexpectedly compiled: " + path);
+                    }
+                }
             }
             inputs.VerifyUnchangedInputs();
             var temporaryDirectoriesRemoved = temporaryOutputs.Discard(result);

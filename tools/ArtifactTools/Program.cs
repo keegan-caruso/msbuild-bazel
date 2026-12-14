@@ -37,6 +37,11 @@ internal static class Program
                 GraphOutputs.Export(Read<GraphOutputRequest>(graphOutput));
                 return 0;
             }
+            if (args is ["select", var contractPath, var selectionPath])
+            {
+                ContractSelection.Write(contractPath, selectionPath);
+                return 0;
+            }
             if (args is ["layout", var layout, var manifest] && manifest.StartsWith('@'))
             {
                 ArtifactLayouts.Compose(Read<LayoutRequest>(layout), manifest[1..]);
@@ -62,7 +67,7 @@ internal static class Program
                 return TestProtocolLaunch.Run(Read<TestProtocolRequest>(args[1]), args[2..]);
             }
 
-            throw new ArgumentException("Expected layout/extract/native-toolchain/test-protocol request.json");
+            throw new ArgumentException("Expected layout/extract/native-toolchain/test-protocol/select");
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
     }
