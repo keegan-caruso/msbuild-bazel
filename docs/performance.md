@@ -75,6 +75,34 @@ Compare the original fixture command above against `--infer-references --lean-sd
 
 Sum `digest.sizeBytes` for `inputs` or `actualOutputs` across the relevant spawns. Logical bytes count repeated paths and symlink destinations. The archive and all 580 workspace files (20.19 MB) stayed identical. Both generated graph files matched and unchanged builds ran zero spawns. These are single observations. RSS excludes child processes. The combined times sum Bazel elapsed times, excluding the separate Sync publisher and the denied JVM shutdown sysctl.
 
+#### Compiler time and Bazel scheduling
+
+Use the 73-project lean fixture above with `profile_build = True`. Set both
+`--jobs=N` and `--local_resources=cpu=N` on the direct Build. Use a fresh
+target per row (`--pairs 4` generates four) and keep the SDK and Sync warm.
+Each Build ran bootstrap, Restore, ten partitions and workspace composition.
+
+| Concurrent partitions | Build elapsed | Sum of compiler task durations | Bazel peak RSS | Largest graph spawn peak reported by Bazel |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 31.314 s | 32.388 s | 400 MiB | 203 MiB |
+| 4 | 23.676 s | 39.682 s | 393 MiB | 204 MiB |
+| 6 | 24.340 s | 45.853 s | 396 MiB | 206 MiB |
+| 8 | 21.940 s | 66.298 s | 365 MiB | 207 MiB |
+
+Four slots saved most of the elapsed time with less contention than eight.
+With only `--jobs` changed, the four-CPU Bazel JVM ran at most four graph actions.
+All 580 workspace hashes matched in each row. These single macOS ARM64 runs
+do not measure aggregate process-tree memory. The restricted executor cannot
+bind a local socket for a shared compiler server.
+
+At two slots, 73 owned projects were evaluated once each, with zero additional
+build-node evaluations. Evaluation took 2.191 s and compiler tasks took 32.388 s
+out of 40.026 cumulative runner seconds. The ten runners allocated 1.37 GB.
+In each partition's `report.json`, `compilerSeconds` sums Csc, Vbc and Fsc
+event durations including waits. Tasks can overlap and do not count process
+launches. `runnerAllocatedBytes` measures managed allocations during the bound
+runner call, including other threads in that process and excluding children.
+
 #### Per-project Restore inputs
 
 Declaring separate Bazel trees for each project's `obj` and each resolved package reduced Restore inputs across the ten Build actions from 2,280 file entries to 245. The 73 project trees were consumed 73 times instead of 730. Only two actions needed Iced. Summing `digest.sizeBytes` for input paths containing `.restore/` in the initial MSBuildGraph execution logs gave 103,672,810 versus 18,867,421 bytes (81.8% less). This counts repeated logical inputs. The 228 distinct Restore files stayed the same.

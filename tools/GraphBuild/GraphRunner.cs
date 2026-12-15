@@ -50,6 +50,7 @@ internal static class GraphRunner
         var preparedPath = options.Prepared;
         var readOnlyPackages = options.ReadOnlyPackages;
         var profile = options.Profile;
+        var allocatedBefore = profile ? GC.GetTotalAllocatedBytes(precise: true) : 0;
         var copyMode = options.CopyMode;
         var root = args[1];
         var report = Path.GetFullPath(args[3]);
@@ -333,6 +334,8 @@ internal static class GraphRunner
                 evaluationSeconds = inputs.EvaluationSeconds + (targetInputs is null ? 0 : initialInputs.EvaluationSeconds),
                 buildNodeEvaluations = buildEvaluation?.Evaluations,
                 compilerTasks = buildEvaluation?.CompilerTasks,
+                compilerSeconds = profile ? buildEvaluation?.CompilerSeconds : null,
+                runnerAllocatedBytes = profile ? GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore : (long?)null,
                 compilerProjects = buildEvaluation?.CompilerProjects,
                 inputHashSeconds = inputs.InputHashSeconds + (targetInputs is null ? 0 : initialInputs.InputHashSeconds),
                 totalSeconds = totalTimer.Elapsed.TotalSeconds

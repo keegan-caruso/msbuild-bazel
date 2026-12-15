@@ -64,6 +64,9 @@ def check(base, shared=False, reference_inputs=False):
             assert target.startswith('grouped__'), target
             report = json.loads((output / (target + '.graph/report.json')).read_text())
             assert report['partitionRestore'] == shared
+            assert report['runnerAllocatedBytes'] > 0, report
+            if report['compilerTasks']:
+                assert report['compilerSeconds'] > 0, report
             if shared:
                 assert report['evaluatedProjects'] == report['compilerTasks'], report
                 assert report['ownedOnly'] == bool(report['externalProjects']), report
