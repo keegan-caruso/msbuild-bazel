@@ -19,6 +19,8 @@ def main():
     parser.add_argument('--feed', type=Path, required=True, help='Local feed containing Iced 1.17.0')
     parser.add_argument('--inventory', type=Path, required=True, help='Matching Bazel nuget.lock.json')
     parser.add_argument('--width', type=int, default=8)
+    parser.add_argument('--edit-group', choices=['branch', 'leaf', 'pair'], default='branch',
+                        help='Keep Leaf1 with its branch, alone, or with its consumer Middle0')
     parser.add_argument('--static-restore', action='store_true', help='Use NuGet static graph evaluation during Sync and Restore')
     sdk = parser.add_mutually_exclusive_group()
     sdk.add_argument('--core-sdk', action='store_true')
@@ -65,6 +67,15 @@ msbuild_sync(name="sync", projects=["Entry/Entry.csproj"], mappings="mappings.js
              infer_references=%s)
 ''' % args.infer_references)
     groups = branch_groups([args.width] * args.width)
+    if args.edit_group != 'branch':
+        active = ['Leaf1/Leaf1.csproj']
+        if args.edit_group == 'pair':
+            active.insert(0, 'Middle0/Middle0.csproj')
+        # At width two the original branch already is this pair.
+        if len(active) < len(groups['branch0']):
+            for project in active:
+                groups['branch0'].remove(project)
+            groups['active'] = active
     with (root / 'targets.bazel').open('w') as stream:
         stream.write('load(":graph.generated.bzl", "app_graph")\n'
                      'app_graph(name="whole", cache_restore=True, profile_build=True, split_outputs=True)\n')
