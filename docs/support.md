@@ -672,6 +672,7 @@ Streaming control fetches eight 8 MiB payloads with budget 2 (see [bounded cache
 - Unknown SDKs/workloads and whole-repo runtime/native parity are unqualified.
 - Custom task/analyzer/generator reads, package side effects, and output ownership require contracts; Build compiler selections do not qualify Pack/Publish.
 - Evaluation reuse is opt-in for reviewed compiler-only inputs (verification still reads bytes).
-- Sandboxing ≠ graph isolation: build trusted projects; exports reject links; HTTP publication lacks atomic divergent-writer guarantees; executable-test sharding remains unsupported.
+- Build trusted projects. Sandboxing and graph isolation provide different guarantees. Tree exports reject project-authored links. Bazel may create symlinks for exact split file exports.
+- HTTP publication lacks atomic divergent-writer guarantees. Executable-test sharding remains unsupported.
 
 Run suites: `bash scripts/bazel.sh test //tests/integration:SUITE --test_output=errors` (fresh dirs, separate containers for recovery, reports outside Git). See [Contributing](../CONTRIBUTING.md) and the [versioned record](https://github.com/keegan-caruso/msbuild-bazel/blob/fa2764b55f630ae0462e836aa3163b0807f07f7f/docs/support.md).

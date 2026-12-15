@@ -197,7 +197,16 @@ msbuild_graph_output(
 )
 ```
 
-Existing path exports keep their output locations. A declared assembly path consumes just that product from the graph. Runtime and layout rules select the configured output directories they need, including copy-local dependencies. Arbitrary paths use the compatibility workspace when the selection cannot be narrowed. These changes affect downstream actions. MSBuild still resolves compiler inputs and schedules projects within the graph.
+Use `path` when a consumer needs the stable `bazel-bin/NAME/BASENAME` location.
+For an exact match in the split graph's `artifacts.files` map, Bazel creates
+a symlink to the declared implementation, reference assembly or PDB. Treat
+the export as read-only. For a standalone copy outside Bazel, copy the file
+with links dereferenced.
+
+Runtime directory exports still compose the selected files and copy-local
+dependencies. Other paths, including individual copy-local files, use the
+compatibility workspace and ownership checks. An SDK build may omit or
+modify a copy, so its name alone cannot identify the producing file.
 
 Graph and Restore targets expose their exec-configured tool in the `runner` output group (`bazel build TARGET --output_groups=+runner`).
 
