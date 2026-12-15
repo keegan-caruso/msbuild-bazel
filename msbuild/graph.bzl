@@ -40,8 +40,8 @@ def _runner(ctx):
         path_map = True,
     )
 
-    # Only selected ordinary actions request this output. Hash the immutable
-    # toolchain once across sibling partitions and cache it with Bazel.
+    # Partitions and cached-Restore builds can reuse the same immutable SDK
+    # fingerprint across source edits. Bazel only builds requested digests.
     def fingerprint(suffix, files):
         digest = ctx.actions.declare_file(ctx.label.name + suffix)
         ctx.actions.run(
@@ -155,7 +155,9 @@ def _graph_action(ctx, prepare = False):
         fail("reuse_build_cache requires a fresh Pack or Publish action")
     linux_worker = ctx.attr.linux_worker or (ctx.attr.automatic_worker and not prepare and ctx.attr.target == "Build" and linux_stable_paths and stable_paths(ctx))
     sdk_digest = None
-    if selection and not (linux_worker or ctx.attr.macos_worker or linux_stable_paths or ctx.attr.windows_isolation) and _RunnerSdkInfo in ctx.attr.runner:
+
+    # Restore itself never reads the fingerprint and can run in parallel.
+    if not prepare and (selection or cached) and not (linux_worker or ctx.attr.macos_worker or linux_stable_paths or ctx.attr.windows_isolation) and _RunnerSdkInfo in ctx.attr.runner:
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         if sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list()):
             sdk_digest = sdk.managed_digest if shared else sdk.digest
