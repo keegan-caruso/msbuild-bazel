@@ -31,6 +31,10 @@ internal static class PartitionRestore
         {
             return contract;
         }
+        if (contract.ExternalProjects is not null && !File.Exists(Path.Combine(assets, LibraryMarker)))
+        {
+            throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
+        }
         var packages = TransferPackages(root, sdk, assets, links: links);
         return contract with
         {
@@ -41,7 +45,7 @@ internal static class PartitionRestore
     private static void Validate(GraphContract contract)
     {
         var eligible = contract.PackageDigests is { Length: > 0 }
-            ? contract.ExternalProjects is null && contract.DefinitionDigests is { Count: > 0 }
+            ? contract.DefinitionDigests is { Count: > 0 }
             : contract.StaticGraphRestoreEligible;
         if (!eligible || OperatingSystem.IsWindows() || contract.Restore is not null ||
             contract.EntryProperties?.Count > 0 || contract.ToolProperties?.Count > 0)

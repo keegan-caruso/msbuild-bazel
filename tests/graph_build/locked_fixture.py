@@ -1,0 +1,62 @@
+"""Create a disposable locked fan-out with a Bazel-produced SDK and local NuGet feed."""
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+from partition_benchmark import branch_groups
+from publication_fixture import generate
+from qualify import DOTNET, ROOT
+from sdk_benchmark import archive_sdk
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path)
+    parser.add_argument('--archive', type=Path, required=True)
+    parser.add_argument('--feed', type=Path, required=True, help='Local feed containing Iced 1.17.0')
+    parser.add_argument('--inventory', type=Path, required=True, help='Matching Bazel nuget.lock.json')
+    parser.add_argument('--width', type=int, default=8)
+    args = parser.parse_args()
+    root = args.root.resolve()
+    if args.width < 2 or not args.feed.is_dir():
+        parser.error('Expected a local feed and a width of at least two')
+    generate(root, args.width, 64, ROOT)
+    build = root / 'BUILD.bazel'
+    build.write_text('')
+    archive_sdk(root, args.archive, True)
+    shutil.copyfile(args.inventory, root / 'nuget.lock.json')
+    with (root / 'MODULE.bazel').open('a') as module:
+        module.write('nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")\n'
+                     'nuget.lock(name="nuget", lockfile="//:nuget.lock.json")\nuse_repo(nuget,"nuget")\n')
+    leaf = root / 'Leaf1/Leaf1.csproj'
+    leaf.write_text(leaf.read_text().replace('</ItemGroup>',
+                    '<PackageReference Include="Iced" Version="1.17.0"/></ItemGroup>'))
+    with (root / 'Leaf1/Code.cs').open('a') as source:
+        source.write('public class UsePackage {public static System.Type Data => typeof(Iced.Intel.Decoder);}\n')
+    entry = root / 'Entry/Entry.csproj'
+    entry.write_text(entry.read_text().replace('<PropertyGroup>',
+                     '<PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost>'))
+    (root / 'Entry/Program.cs').write_text('System.Console.WriteLine(Entry.Value());\n')
+    subprocess.run([DOTNET, 'restore', 'Entry/Entry.csproj', '--source', args.feed.resolve(), '--packages',
+                    root / '.cache/packages', '--use-lock-file', '-m:1', '-p:NuGetAudit=false'], cwd=root, check=True)
+    for folder in root.glob('*/obj'):
+        shutil.rmtree(folder)
+    (root / 'mappings.json').write_text(json.dumps({'projectDefaults': {'referenceBoundary': True,
+        'properties': {'DisableTransitiveProjectReferences': 'true', 'EnableSourceControlManagerQueries': 'false'}}}))
+    with build.open('a') as stream:
+        stream.write('''load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+platform(name="restricted", parents=["@platforms//host"], constraint_values=["@rules_msbuild//msbuild:restricted_ipc"])
+msbuild_sync(name="sync", projects=["Entry/Entry.csproj"], mappings="mappings.json",
+             srcs=glob(["Entry/*","Leaf*/*","Middle*/*","global.json"]), package_lock="@nuget//:packages")
+''')
+    groups = branch_groups([args.width] * args.width)
+    (root / 'targets.bazel').write_text('load(":graph.generated.bzl", "app_graph")\n'
+        'app_graph(name="whole", cache_restore=True, profile_build=True, split_outputs=True)\n'
+        f'app_graph(name="parts", cache_restore=True, profile_build=True, partitions={json.dumps(groups)})\n')
+
+
+if __name__ == '__main__':
+    main()

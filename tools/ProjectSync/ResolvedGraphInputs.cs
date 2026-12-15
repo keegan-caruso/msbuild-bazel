@@ -6,7 +6,30 @@ using RulesMSBuild.ProjectCache;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed record QualifiedGraph(Dictionary<ProjectGraphNode, ResolvedGraphInputs> Selections, BuildSeed? Seed);
+internal sealed record QualifiedGraph(Dictionary<ProjectGraphNode, ResolvedGraphInputs> Selections, BuildSeed? Seed)
+{
+    // The SDK can probe a transitive assembly beside an intermediate DLL.
+    // Follow qualified copies to the actual producer across partition boundaries.
+    internal Dictionary<string, string> CopySources()
+    {
+        var sources = Selections.Values.SelectMany(selection => selection.DependencyCopies)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var (destination, source) in sources)
+        {
+            var producer = source;
+            for (var i = 0; sources.TryGetValue(producer, out var next); i++)
+            {
+                if (i >= Selections.Count)
+                {
+                    throw new InvalidDataException("Cyclic dependency copy: " + destination);
+                }
+                producer = next;
+            }
+            sources[destination] = producer;
+        }
+        return sources;
+    }
+}
 
 internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerReferences, Dictionary<string, string> DependencyCopies)
 {

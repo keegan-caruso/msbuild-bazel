@@ -47,7 +47,24 @@ internal static class PartitionReferences
             {
                 continue;
             }
-            var copies = project.Configurations!.Single().DependencyCopies;
+            var configuration = project.Configurations!.Single();
+            // External reference assemblies are now declared Bazel inputs.
+            // Preserve the exact compiler selection qualified by ProjectSync.
+            if (configuration.CompilerReferences is { } references)
+            {
+                foreach (var (producer, artifact) in references)
+                {
+                    if (external.TryGetValue(producer, out var binding))
+                    {
+                        if (artifact != (binding.Reference.Length > 0 ? binding.Reference : binding.Implementation))
+                        {
+                            throw new InvalidDataException("Unexpected external compiler reference: " + producer);
+                        }
+                        references[producer] = binding.ReferenceInput;
+                    }
+                }
+            }
+            var copies = configuration.DependencyCopies;
             foreach (var (destination, producer) in copies ?? [])
             {
                 if (products.TryGetValue(producer, out var binding))

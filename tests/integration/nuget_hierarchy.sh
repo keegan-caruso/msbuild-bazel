@@ -25,6 +25,11 @@ load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")
 app_graph(name="graph")
 app_graph(name="cached", cache_restore=True, profile_build=True, linux_stable_paths=False, linux_worker=False)
+app_graph(name="parts", cache_restore=True, linux_stable_paths=False, linux_worker=False, partitions={
+    "app": ["App/App.csproj"],
+    "tests": ["Tests/Tests.csproj"],
+    "library": ["Library/Library.csproj"],
+})
 msbuild_graph_test(name="test", graph=":graph", project="Tests/Tests.csproj")
 BZL
 bazel test //:test --remote_cache= --disk_cache= --test_output=errors
@@ -74,6 +79,42 @@ else:
 ACTIONS
 }
 cached_build initial 1
+# The package flows from Library to two executables. An app edit must
+# leave the other partition, the library and Restore untouched.
+partitioned_build() {
+    bazel build //:parts --output_groups=+workspace --remote_cache= --disk_cache= --repository_disable_download \
+        --execution_log_json_file="$TEST_TMPDIR/parts-$1.json"
+    python3 - "$TEST_TMPDIR/parts-$1.json" "$1" <<'PARTS'
+import json, sys
+from pathlib import Path
+log = Path(sys.argv[1]).read_text().strip()
+decoder = json.JSONDecoder()
+graphs = []
+restores = 0
+while log:
+    row, end = decoder.raw_decode(log)
+    log = log[end:].lstrip()
+    if row['mnemonic'] == 'MSBuildGraphRestore':
+        restores += 1
+    if row['mnemonic'] == 'MSBuildGraph':
+        graphs.append(row['targetLabel'].split(':')[-1])
+        assert not any(item['path'].lower().endswith('newtonsoft.json.13.0.3.nupkg') for item in row['inputs'])
+        assert any('parts_restore.restore/' in item['path'] for item in row['inputs'])
+initial = sys.argv[2] == 'initial'
+assert restores == int(initial), restores
+assert sorted(graphs) == (['parts__app', 'parts__library', 'parts__tests'] if initial else ['parts__app']), graphs
+def outputs(name):
+    root = Path('bazel-bin') / (name + '.graph/workspace')
+    return {f.relative_to(root): f.read_bytes() for f in root.rglob('*') if f.is_file()}
+if initial:
+    assert outputs('parts') == outputs('cached')
+PARTS
+}
+partitioned_build initial
+cp App/Program.cs "$TEST_TMPDIR/App.cs"
+echo '// change the application' >> App/Program.cs
+partitioned_build edit
+cp "$TEST_TMPDIR/App.cs" App/Program.cs
 cp Library/Message.cs "$TEST_TMPDIR/Message.cs"
 echo 'public class SourceEdit {}' >> Library/Message.cs
 cached_build source-edit 0

@@ -93,8 +93,8 @@ def _graph_action(ctx, prepare = False):
     if cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
                    linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or
                    ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
-                   ctx.attr.share_restore or ctx.attr.entry_projects or ctx.attr.external_projects or ctx.attr.retain_intermediates):
-        fail("cache_restore requires an ordinary POSIX whole-graph Build with a synchronized package lock")
+                   ctx.attr.share_restore or ctx.attr.sandbox_inputs or ctx.attr.retain_intermediates):
+        fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
     shared = ctx.attr.share_restore
     if shared and (tc.is_windows or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
@@ -589,8 +589,8 @@ def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, partitio
     entries = kwargs.get("entry_projects", [])
     labels = declare_project_references(name, references) if targets or entries else {}
     if kwargs.get("cache_restore"):
-        if targets != None:
-            fail("cache_restore does not support partitions")
+        if entries or kwargs.get("external_projects"):
+            fail("cache_restore requires whole-graph Build or a partition plan")
         _msbuild_graph_restore(name = name + "_restore", **kwargs)
         kwargs["partition_assets"] = ":" + name + "_restore"
     if targets == None:

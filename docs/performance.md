@@ -2,6 +2,33 @@
 
 ## Cached package Restore
 
+### Locked graph partitions
+
+The 73-project fan-out with Iced 1.17.0 on Leaf1 used one offline Restore across ten groups. The shared Leaf0 and each branch have their own Bazel target. An implementation edit rebuilt only the owning branch. A public API edit also rebuilt the entry. Neither edit ran Restore. All 580 workspace paths and SHA-256 hashes matched the whole graph at seed and after both edits. A no-op requested the workspace and ran no actions. A second run with `partitions = "auto"` matched the same files and action counts, taking 8.652 s for the body edit and 10.209 s for the API edit.
+
+| Single observation | Whole graph | Ten groups |
+| --- | ---: | ---: |
+| Leaf1 body edit | 41.856 s | 8.231 s |
+| Leaf1 public API edit | 44.578 s | 10.361 s |
+| Bazel process peak RSS, body edit | 396 MiB | 389 MiB |
+| Bazel process peak RSS, API edit | 367 MiB | 392 MiB |
+
+macOS ARM64, Bazel 9.3.3 in batch mode, two jobs, managed SDK layout produced from the pinned .NET 11.0.100 archive. The first whole build followed a failed build and runner fix. Its Bazel peak RSS was 412 MiB versus 489 MiB for the initial grouped build. These are separate runs with different cache states. RSS excludes child processes. Timings are Bazel elapsed seconds before the host denied a shutdown sysctl. Treat these measurements as directional.
+
+Use a fresh directory, a local feed containing Iced and a matching checked inventory. The run reused the [ten-package inventory](#locked-nuget-inputs) with a populated Bazel repository cache. Use the same inventory on both sides. Run the following with the pinned SDK selected by `RULES_MSBUILD_DOTNET_ROOT`.
+
+```sh
+python3 tests/graph_build/locked_fixture.py "$work" --archive "$sdk" --feed "$feed" --inventory "$inventory"
+cd "$work"
+bazel --batch run //:sync --jobs=2 --extra_execution_platforms=//:restricted
+cat targets.bazel >> BUILD.bazel
+# Run each case for whole and parts. Use a fresh log path per call.
+bazel --batch build "//:$target" --jobs=2 --output_groups=+workspace \
+  --extra_execution_platforms=//:restricted --execution_log_json_file="$log"
+```
+
+Build once, repeat unchanged, change the return value in `Leaf1/Code.cs` from 1 to 2, then add `public static int Api() => 1;` to Leaf1. Compare `bazel-bin/<target>.graph/workspace` after each step. The seven-project control uses `--width 2`.
+
 ### SDK fingerprint reuse
 
 With [cache_restore](api.md#cache-locked-package-restore) enabled, reusing the runner's full SDK fingerprint reduced median C# edit time by 798 ms (19.7%). Only `MSBuildGraph` ran on each edit. All four workspace outputs matched by SHA-256 between revisions in every pair.
