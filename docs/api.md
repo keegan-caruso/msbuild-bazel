@@ -394,6 +394,8 @@ Restore caches the assets JSON, generated NuGet props and targets, and package f
 
 Treat the [reduced tree](performance.md#cached-package-restore) as an internal Build input. Use `@nuget//:archives` for original packages. If a project needs the whole package, set `GeneratePathProperty="true"` on its package reference and resync. An exposed package path, package build logic, analyzers, native assets or an unrecognized layout keeps the entire graph on the full private-copy path. With `profile_build = True`, inspect `operations.packageLink` and `operations.packageCopy` in the graph report for counts and logical bytes.
 
+Build also reuses a [Bazel-cached SDK fingerprint](performance.md#sdk-fingerprint-reuse). The default runner computes it once for its declared SDK and can share it across targets using the same `runner`. Restore can run in parallel. A runner without matching SDK information falls back to hashing inside Build. With profiling enabled, `sdkHash` appears only when the graph computes the hash itself.
+
 Sync still runs its own qualification. The graph report sets `cachedPackageRestore` when using this tree. Check the Bazel execution log for actual hits.
 
 This option covers ordinary POSIX whole-graph Build with a nonempty locked inventory, standard `Microsoft.NET.Sdk` C# projects, one configuration per project path and default `obj` asset paths. Sync omits the option for unsupported shapes such as custom Restore hooks, solutions, dynamic Compile mappings, explicit prepared Restore or tool bindings. Workers, partitions, retained intermediates, Pack and Publish use their existing paths.

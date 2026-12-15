@@ -263,10 +263,13 @@ internal sealed class GraphInputs : IDisposable
             InputHashSeconds = timer.Elapsed.TotalSeconds;
             return;
         }
-        using (GraphProfile.Measure("sdkHash"))
+        verifiedSdk ??= prepared?.SdkDigest;
+        if (verifiedSdk is null)
         {
-            SdkDigest = verifiedSdk ?? prepared?.SdkDigest ?? ContractFiles.TreeDigest(sdkRoot);
+            using var timing = GraphProfile.Measure("sdkHash");
+            verifiedSdk = ContractFiles.TreeDigest(sdkRoot);
         }
+        SdkDigest = verifiedSdk;
         runnerDigest = ContractFiles.Digest(typeof(GraphInputs).Assembly.Location);
         sharedDigest = ContractFiles.Hash(contract.SharedInputs.Distinct().Order(StringComparer.Ordinal).Select(path => path + ":" + inputDigests[path]));
         foreach (var node in Graph.ProjectNodes)

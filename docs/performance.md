@@ -2,6 +2,28 @@
 
 ## Cached package Restore
 
+### SDK fingerprint reuse
+
+With [cache_restore](api.md#cache-locked-package-restore) enabled, reusing the runner's full SDK fingerprint reduced median C# edit time by 798 ms (19.7%). Only `MSBuildGraph` ran on each edit. All four workspace outputs matched by SHA-256 between revisions in every pair.
+
+| Median per edit | Inline hashing (e020832) | Cached fingerprint |
+| --- | ---: | ---: |
+| Bazel elapsed | 4.046 s | 3.248 s |
+| Graph action | 1.741 s | 0.893 s |
+| SDK hashing inside graph | 849 ms | Skipped |
+| Bytes hashed by graph file checks | 670.7 MiB | 16.7 MiB |
+
+A cold build added one `MSBuildSdkDigest` process (538 ms in one run) and a 64-byte text file per runner. The SDK remains a declared input to both Build and Restore. Only Build consumes the fingerprint. The separate action can overlap with Restore and tool preparation. The bytes above count logical reads reported by `fileHash`, excluding Bazel's own work.
+
+Use the Iced fixture and [edit protocol](#separating-restore-from-compilation) below on macOS ARM64 with Bazel 9.3.3 and a Bazel-produced SDK 11.0.100. Set `cache_restore = True` and `profile_build = True` on both revisions. Warm separate output bases, alternate order for five matched body edits and inspect the execution log and graph report.
+
+```sh
+bazel --batch --output_base="$base" build //:app --jobs=2 --repository_disable_download \
+  --execution_log_json_file="$base/edit-$i.json"
+```
+
+Changing the SDK producer to append a line to its declared `ThirdPartyNotices.txt` reran fingerprinting, Restore and Build. Reverting restored the original hash. A sibling graph using the same runner reused the fingerprint. A filegroup exposing only the runner payload fell back to inline hashing. With a populated disk cache and a fresh output base, an edited build recovered both the fingerprint and Restore, then compiled changed source. This verifies local reuse only. Bazel reported success before a host `sysctl` denial during JVM shutdown. Timings exclude shutdown.
+
 ### Package files and copies
 
 For Iced 1.17.0 on net11.0, keeping only the SDK-selected library folder and package metadata reduced logical Restore output by **69.1%**. The original archive stays in Bazel's repository cache. Build linked seven read-only files (8,499,954 bytes), regenerated the local metadata and copied no package payloads. The previous implementation copied every payload into each Build workspace.
