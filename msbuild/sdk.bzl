@@ -1,10 +1,10 @@
 """Toolchain declarations for downloaded or Bazel-produced SDK artifacts."""
 
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runner", "sdk_runtime", "sdk_runtime_toolchain")
+load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain", "sdk_runner", "sdk_runtime", "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
-def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_identifier, visibility = None):
+def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_identifier, visibility = None, share_native_runtime = False):
     """Describe a complete SDK rooted beside its declared dotnet executable.
 
     Args:
@@ -16,6 +16,9 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         runtime_version: Bundled runtime version.
         runtime_identifier: SDK execution platform (and bundled runtime platform).
         visibility: Visibility of the generated targets.
+        share_native_runtime: For configuration-independent SDK layouts, expose
+            <name>_native_runtime_registered. Register before the standard
+            runtime to reuse execution outputs on the same OS and CPU.
     """
     if runtime_identifier not in SDK_PLATFORMS:
         fail("Unsupported SDK platform: " + runtime_identifier)
@@ -48,3 +51,14 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
     sdk_runtime_toolchain(name = name + "_runtime_toolchain", runtime = ":" + name + "_runtime", **common)
     native.toolchain(name = name + "_registered", toolchain = ":" + name + "_toolchain", toolchain_type = Label("//msbuild:toolchain_type"), exec_compatible_with = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]], **common)
     native.toolchain(name = name + "_runtime_registered", toolchain = ":" + name + "_runtime_toolchain", toolchain_type = Label("//msbuild:runtime_toolchain_type"), target_compatible_with = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]], **common)
+    if share_native_runtime:
+        constraints = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]]
+        sdk_native_runtime_toolchain(name = name + "_native_runtime_toolchain", runtime = ":" + name + "_runtime", **common)
+        native.toolchain(
+            name = name + "_native_runtime_registered",
+            toolchain = ":" + name + "_native_runtime_toolchain",
+            toolchain_type = Label("//msbuild:runtime_toolchain_type"),
+            exec_compatible_with = constraints,
+            target_compatible_with = constraints,
+            **common
+        )

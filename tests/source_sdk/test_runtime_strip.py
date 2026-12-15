@@ -54,6 +54,21 @@ class RuntimeStripTests(unittest.TestCase):
                 self.assertEqual(result.stat().st_mode & 0o777, (debug / name).stat().st_mode & 0o777)
             self.assertFalse((root / 'lean.runtime/debug').exists())
 
+            # The direct path must not traverse other files beside the SDK host.
+            (debug / 'unrelated').write_bytes(b'unrelated')
+            files = SimpleNamespace(to_list=lambda: [SimpleNamespace(path='debug/' + name)
+                                                     for name in ('dotnet', 'shared')])
+            runtime.runfiles_host = SimpleNamespace(dotnet=SimpleNamespace(dirname='debug'), files=files)
+            ctx.label.name = 'direct'
+            namespace['_stripped_runtime'](ctx)
+            direct = calls[1]
+            self.assertIs(direct['inputs'], files)
+            subprocess.run(['bash', '-c', direct['command'], '--', *direct['arguments']], cwd=root, check=True)
+            self.assertFalse((root / 'direct.runtime/unrelated').exists())
+            for name in payloads:
+                self.assertEqual((root / 'direct.runtime' / name).read_bytes(),
+                                 (root / 'lean.runtime' / name).read_bytes())
+
 
 if __name__ == '__main__':
     unittest.main()

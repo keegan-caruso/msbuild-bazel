@@ -7,17 +7,24 @@ def _stripped_runtime(ctx):
     runtime = ctx.attr.runtime[MSBuildRuntimeInfo]
     cc_toolchain = find_cpp_toolchain(ctx)
     output = ctx.actions.declare_directory(ctx.label.name + ".runtime")
+
+    # The SDK core output group already has the correct relative paths.
+    # Consume only its declared roots, never the enclosing SDK directory.
+    direct = getattr(runtime, "runfiles_host", None)
+    source = direct.dotnet.dirname if direct else runtime.directory.path
+    roots = [file.path for file in direct.files.to_list()] if direct else []
     ctx.actions.run_shell(
-        inputs = runtime.files,
+        inputs = direct.files if direct else runtime.files,
         tools = cc_toolchain.all_files,
         outputs = [output],
-        arguments = [runtime.directory.path, output.path, cc_toolchain.strip_executable],
+        arguments = [source, output.path, cc_toolchain.strip_executable] + roots,
         command = """python3 - "$@" <<'PYTHON'
+from pathlib import Path
 import shutil
 import subprocess
 import sys
 
-source, destination, strip = sys.argv[1:]
+source, destination, strip, *roots = sys.argv[1:]
 
 def copy_runtime_file(src, dst):
     with open(src, "rb") as stream:
@@ -28,7 +35,14 @@ def copy_runtime_file(src, dst):
     else:
         shutil.copy2(src, dst)
 
-shutil.copytree(source, destination, copy_function=copy_runtime_file, dirs_exist_ok=True)
+for path in roots or [source]:
+    src = Path(path)
+    dst = Path(destination) / src.relative_to(source)
+    if src.is_dir():
+        shutil.copytree(src, dst, copy_function=copy_runtime_file, dirs_exist_ok=True)
+    else:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        copy_runtime_file(src, dst)
 PYTHON
 """,
         mnemonic = "SourceSdkStripRuntime",
@@ -45,7 +59,8 @@ PYTHON
 
 stripped_runtime = rule(
     implementation = _stripped_runtime,
-    attrs = {"runtime": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True)},
+    # This fixture is native Linux ARM64. Reuse the graph toolchain layout.
+    attrs = {"runtime": attr.label(providers = [MSBuildRuntimeInfo], cfg = "exec", mandatory = True)},
     toolchains = use_cc_toolchain(),
     fragments = ["cpp"],
 )

@@ -94,7 +94,7 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
         raise ValueError("Packed smoke requires the qualified ARM64 SDK 11 pin")
     runtime_load = '\nload(":runtime_strip.bzl","stripped_runtime")\nload(":runtime_pack.bzl","packed_runtime")\nload("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl","sdk_runtime")' if direct_smoke else ''
     core_runtime = ('\nfilegroup(name="core_files",srcs=[":layout"],output_group="core_runtime")\n'
-                    'sdk_runtime(name="console_runtime",dotnet=":dotnet",files=":core_files",'
+                    'sdk_runtime(name="console_runtime",dotnet=":dotnet",files=":core_files",runtime_only=True,'
                     f'runtime_identifier="{configuration["rid"]}",version="{runtime_version}")\n'
                     'stripped_runtime(name="stripped_console_runtime",runtime=":console_runtime")\n'
                     'packed_runtime(name="packed_console_runtime",runtime=":stripped_console_runtime")') if direct_smoke else ''
@@ -121,7 +121,7 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
                        ",sdk_files=" + json.dumps(sdk_inventory["files"]) +
                        ",sdk_directories=" + json.dumps(sdk_inventory["directories"]))
         managed_sdk = ('filegroup(name="managed_layout",srcs=[":layout"],output_group="managed")\n'
-                       'msbuild_sdk(name="produced_managed",dotnet=":dotnet",files=[":managed_layout"],'
+                       'msbuild_sdk(name="produced_managed",dotnet=":dotnet",files=[":managed_layout"],share_native_runtime=True,'
                        f'sdk_version="{sdk_version}",runtime_version="{runtime_version}",'
                        f'runtime_identifier="{configuration["rid"]}")\n')
         compiler_toolchain = "produced_managed_registered"
@@ -142,8 +142,9 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
     dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")
     %s
     use_repo(dotnet,"controller")
-    register_toolchains("//:%s","//:produced_runtime_registered")
-    ''') % (cc_dependency, json.dumps(str(rules)), controller, compiler_toolchain))
+    register_toolchains("//:%s",%s"//:produced_runtime_registered")
+    ''') % (cc_dependency, json.dumps(str(rules)), controller, compiler_toolchain,
+           '"//:produced_managed_native_runtime_registered",' if direct_smoke else ''))
     # Keep the full toolchain addressable without forcing its extraction for
     # the graph and direct console test. Both layouts use the same archive.
     full_layout = ""

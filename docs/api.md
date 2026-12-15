@@ -432,6 +432,13 @@ Hash-verified SDK repos are reproducible: `--repo_contents_cache` reuses expande
 
 `msbuild_sdk` wraps a downloaded or produced layout rooted beside its declared executable. Windows uses `dotnet.exe`, including runtime host entry points. Register `<name>_registered` and `<name>_runtime_registered`; a producer needs a separate bootstrap toolchain, and host-path SDK repos are unsupported. `runtime_host` selects a declared `msbuild_runtime` (`dotnet` or `corerun`) independently of compilation (newer hosts run older targets only when `runtimeconfig` allows).
 
+For a fixed SDK archive whose contents are independent of build configuration,
+set `share_native_runtime = True` on `msbuild_sdk`. Register
+`<name>_native_runtime_registered` before `<name>_runtime_registered`.
+Bazel can then reuse the compiler's execution layout when both execution and
+target platforms match the SDK's OS and CPU. Keep the standard registration
+for cross builds. Leave sharing disabled for configuration-dependent SDKs.
+
 ## Runtimes
 
 App/test execution uses the SDK's bundled shared frameworks (including ASP.NET) by default. To override the execution host with an exact CoreCLR (or ASP.NET via `kind = "aspnetcore"`, default `"coreclr"`, kept separate even for same version/metadata URL):

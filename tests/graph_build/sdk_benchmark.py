@@ -40,7 +40,7 @@ def archive_sdk(root, archive, managed):
     module = root / 'MODULE.bazel'
     module.write_text(module.read_text().split('dotnet = use_extension', 1)[0] +
                       'bazel_dep(name="platforms",version="1.0.0")\n'
-                      'register_toolchains("//:built_registered","//:built_runtime_registered")\n')
+                      'register_toolchains("//:built_registered","//:built_native_runtime_registered","//:built_runtime_registered")\n')
     options = ''
     if managed:
         # Inventory the verified archive outside the timer. Only top-level
@@ -67,7 +67,7 @@ def archive_sdk(root, archive, managed):
                     'load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")\n'
                     f'sdk_layout(name="layout",archive="sdk.tar.gz"{options})\n'
                     'filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")\n'
-                    'msbuild_sdk(name="built",dotnet=":dotnet",files=[":layout"],'
+                    'msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=[":layout"],'
                     f'sdk_version="11.0.100",runtime_version="11.0.0",runtime_identifier="{rid}")\n')
     return {'archiveSha256': sha, 'rid': rid, 'managedOnly': managed}
 
@@ -226,7 +226,11 @@ def main():
         tasks = sum(a['compilerTasks'] for a in records)
         if case == 'seed':
             assert tasks == len(graph['projects']), records
-            assert any(name.startswith('SourceSdkLayout ') for name in sdk_actions), sdk_actions
+            layouts = [name for name in sdk_actions if name.startswith('SourceSdkLayout ')]
+            assert layouts, sdk_actions
+            # A retained source workspace owns its own toolchain registrations.
+            if args.archive:
+                assert len(layouts) == 1, sdk_actions
             if args.source_workspace:
                 producer = 'SourceComponentBuild ' if 'components' in graph['sdk'] else 'SourceSdkBuild '
                 assert any(name.startswith(producer) for name in sdk_actions), sdk_actions
@@ -245,7 +249,12 @@ def main():
             if args.archive:
                 assert not any(action.startswith('DotnetSdkRuntime ') for action in sdk_actions), sdk_actions
             for target in ['native_binary', 'native_test']:
-                app = output / (target + '.runfiles') / '_main' / (target + '.app')
+                runfiles = output / (target + '.runfiles') / '_main'
+                if args.archive:
+                    host = runfiles / 'layout'
+                    assert {item.name for item in host.iterdir()} == {'dotnet', 'host', 'shared'}
+                    assert (host / 'dotnet').samefile(sdk / 'dotnet')
+                app = runfiles / (target + '.app')
                 assert not (output / (target + '.runtime')).exists()
                 assert (output / (target + '.app/Leaf0.dll')).is_symlink()
                 assert (app / 'data/message.txt').read_text() == 'content'
