@@ -1,5 +1,29 @@
 # Performance versus raw MSBuild
 
+## Declared ProjectSync preparation
+
+On macOS ARM64, running ProjectSync directly removed one .NET launch and 577 source clones per preparation. The two generated declarations stayed byte-identical (228,280 bytes total). The source-only target dropped its 30,925-byte staging manifest and used a Bazel parameter file instead. A cold build ran 10 actions, down from 11. The private writable Restore snapshot still needed 578 clones. These are copy-on-write operations, so the counts do not measure physical disk savings.
+
+| Measurement | Before (e3741cf) | Direct |
+| --- | ---: | ---: |
+| Source staging or projection, median | 123 ms | 62 ms |
+| Evaluation-only preparation action, median | 1.862 s | 1.733 s |
+| Evaluation-only Bazel elapsed, median | 3.809 s | 3.743 s |
+| Evaluation-only Bazel process peak RSS, median | 358 MiB | 337 MiB |
+| Full cold build, single observation | 43.981 s | 47.046 s |
+| Full unchanged build, single observation | 2.065 s | 2.166 s |
+| Full leaf body edit, single observation | 40.634 s | 41.284 s |
+
+Preparation improved in all five evaluation-only pairs. Full qualification showed no end-to-end speedup. On the cold run, Restore and private compilation together took 34.46 → 37.42 s. Both unchanged builds skipped preparation. RSS covers the Bazel process alone.
+
+To repeat, use the width-8 publication fixture with 1,024 KiB per leaf, an executable Entry with apphost disabled, and SDK 11.0.100 supplied by the managed SDK layout action. Declare the 73 projects' C# sources, project files, binary resources and root global.json as sync sources (577 files). Select Entry, set referenceBoundary, disable transitive project references and source-control queries, and use single-node MSBuild. Run Bazel 9.3.3 in batch mode with separate output bases per revision.
+
+```sh
+bazel --batch build //:sync --jobs=2 --action_env=RULES_MSBUILD_SYNC_PROFILE=1 --profile=sync.profile.gz
+```
+
+Compare cold, unchanged and Leaf1 method-body edits with default qualification. Then set `package_build = False`, warm each revision once, and alternate order for five pairs of distinct Leaf1 edits. Use the profile's qualification action duration, the logged source phase and Bazel elapsed time. The host denied `sysctl` on JVM shutdown after Bazel reported successful builds. The measurements exclude shutdown.
+
 ## Graph product publication
 
 The previous graph tree mixed products with staged sources, restore state and timing reports. On a forced rebuild with unchanged sources, 594 of 2,333 files changed. The split keeps 578 product files (204.22 MiB) in each DLL export's input tree, down from 2,333 files (342.17 MiB). Only the separately declared report changed. Both exports stayed cached. Any product change still invalidates both exports, even when neither selected DLL changes.

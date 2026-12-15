@@ -85,6 +85,8 @@ msbuild_sync(
 
 `srcs` defines everything MSBuild sees (include imports, data, locks, implicit configs; omit generated declarations and build outputs; declare cached sync and its sources in the main workspace root package; use `inputs`, `build_inputs`, and `bindings` for generated artifacts/tools; empty authored dirs cannot be represented). Bazel keys preparation on `srcs`, SDK/runner, settings, mappings, packages, and producers. The launcher accepts only `--check` (change other settings in the target). Publication protects authored files and checks both declarations before replacing either. NuGet update remains a separate resolving command.
 
+On POSIX, Bazel runs ProjectSync directly with a parameter file listing the declared sources. ProjectSync links those files into a private directory, stages producer and package bindings when present, and writes the two declarations directly to the Bazel output tree. Restore and compiler qualification still use a writable private copy. Windows and Linux project-cache qualification keep their existing staging paths.
+
 Closed sync reuses individual projects after source edits when `--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=http://cache:8080` is set (optional `RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN` via `--action_env`). Requires Linux with `/usr/bin/bwrap`, user namespaces, and the qualified execution image declared on the **execution** platform (SDK toolchain must also support it). Add `bazel_dep(name = "platforms", version = "1.0.0")` to `MODULE.bazel` if absent, then in root `BUILD.bazel`:
 
 ```starlark

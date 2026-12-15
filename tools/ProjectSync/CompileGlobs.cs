@@ -5,7 +5,7 @@ namespace RulesMSBuild.ProjectSync;
 internal static class CompileGlobs
 {
     internal static string[] Qualify(string root, string evaluationRoot, ProjectInstance project, ProjectBinding binding,
-        IEnumerable<string> fixedInputs, IEnumerable<string> reserved, IEnumerable<string> outputs, IEnumerable<string> outputDirectories, IEnumerable<string> boundPaths)
+        IEnumerable<string> fixedInputs, IEnumerable<string> reserved, IEnumerable<string> outputs, IEnumerable<string> outputDirectories, IEnumerable<string> boundPaths, IReadOnlySet<string>? declaredSources)
     {
         var patterns = binding.CompileGlobs.Order(StringComparer.Ordinal).ToArray();
         if (patterns.Length == 0)
@@ -31,7 +31,7 @@ internal static class CompileGlobs
             }
             var members = GraphSourcePattern.Members(root, pattern, checkPackages: true);
             if (members.Any(path => Path.GetFileName(path).StartsWith('.') ||
-                    (File.GetAttributes(Path.Combine(root, path)) & FileAttributes.ReparsePoint) != 0) ||
+                    SourceGlobs.IsAuthoredLink(root, path, declaredSources)) ||
                 !members.ToHashSet(StringComparer.Ordinal).SetEquals(compiler.Where(path => GraphSourcePattern.Matches(pattern, path))) ||
                 other.Any(path => GraphSourcePattern.Matches(pattern, path)))
             {

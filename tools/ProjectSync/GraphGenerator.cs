@@ -38,7 +38,7 @@ internal static class GraphGenerator
         }
     }
 
-    internal static void Run(string root, string sdk, string[] entries, bool check, string outputRoot, string configuration = "Release", string framework = "", WorkspaceView? view = null, bool packageBuild = false, string[]? packageInputs = null, GraphMappings? mappings = null, bool resolveReferences = false, QualificationOptions? qualificationCache = null, string? publicationRoot = null, bool singleNode = false, bool partitionReport = false)
+    internal static void Run(string root, string sdk, string[] entries, bool check, string outputRoot, string configuration = "Release", string framework = "", WorkspaceView? view = null, bool packageBuild = false, string[]? packageInputs = null, GraphMappings? mappings = null, bool resolveReferences = false, QualificationOptions? qualificationCache = null, string? publicationRoot = null, bool singleNode = false, bool partitionReport = false, IReadOnlySet<string>? declaredSources = null)
     {
         if (resolveReferences && !packageBuild)
         {
@@ -405,7 +405,7 @@ internal static class GraphGenerator
                 .Select(path => Relative(Path.GetFullPath(node.ProjectInstance.ExpandString(path).Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!))))).ToArray();
         var compileGlobs = graph.ProjectNodes.ToDictionary(node => node, node => CompileGlobs.Qualify(outputRoot, root, node.ProjectInstance,
             mappings.ForProject(Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework")), fixedInputs[ConfiguredProjectKey.Create(node.ProjectInstance)],
-            shared.Concat(definitions.Keys).Concat(restore?.Inputs ?? []).Concat(restore?.Outputs ?? []), outputs.Values.SelectMany(paths => paths), globOutputDirectories, (view?.Labels ?? []).Keys));
+            shared.Concat(definitions.Keys).Concat(restore?.Inputs ?? []).Concat(restore?.Outputs ?? []), outputs.Values.SelectMany(paths => paths), globOutputDirectories, (view?.Labels ?? []).Keys, declaredSources));
         var dynamicPatterns = compileGlobs.Values.SelectMany(patterns => patterns).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var boundaries = new Dictionary<ProjectGraphNode, bool>();
         // Qualification executes SDK targets that can mutate ProjectReference items.
@@ -618,7 +618,7 @@ internal static class GraphGenerator
         }
         var sources = inputs.Values.SelectMany(files => files).Concat(shared).Concat(restore?.Inputs ?? []).Distinct().Order(StringComparer.Ordinal).ToArray();
         var sourceGlobs = SourceGlobs.Create(outputRoot,
-            sources.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray(), compilerSources.Keys, dynamicPatterns);
+            sources.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray(), compilerSources.Keys, dynamicPatterns, declaredSources);
         var ambiguousOutput = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance))
             .GroupBy(node => Relative(node.ProjectInstance.FullPath) + "|" + node.ProjectInstance.GetPropertyValue("TargetFramework"))
             .FirstOrDefault(group => group.Count() > 1);
