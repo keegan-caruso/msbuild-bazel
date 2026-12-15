@@ -102,7 +102,7 @@ internal static class GraphRunner
             if (options.PartitionAssets is { } assets)
             {
                 contract = PartitionReferences.Prepare(contract);
-                PartitionRestore.Apply(contract, root, sdkRoot, assets, links);
+                contract = PartitionRestore.Apply(contract, root, sdkRoot, assets, links);
             }
             else if (preparedPath is null)
             {
@@ -307,7 +307,8 @@ internal static class GraphRunner
                 remote = remote?.Report,
                 restoreSeconds = restoreTimer.Elapsed.TotalSeconds,
                 preparedRestore = prepared is not null,
-                partitionRestore = options.PartitionAssets is not null,
+                partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
+                cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
                 readOnlyPreparedPackages = prepared?.ReadOnlyPackages == true,
                 retainedState = localState?.Reusable ?? false,
                 executionSeconds,

@@ -115,7 +115,7 @@ internal static class GraphGenerator
                     project.GetProperty("RestoreUseStaticGraphEvaluation") is { } setting &&
                         !(setting.IsGlobalProperty && setting.EvaluatedValue.Equals("false", StringComparison.OrdinalIgnoreCase)) ||
                     project.Xml.Properties.Any(property => property.Name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)) ||
-                    project.GetItems("PackageReference").Count != 0)
+                    !packageBuild && project.GetItems("PackageReference").Count != 0)
                 {
                     Volatile.Write(ref standardSdkRestore, false);
                 }
@@ -704,6 +704,24 @@ internal static class GraphGenerator
         PartitionGraph? partitionGraph = null;
         var selectionParameters = ", partitions = None";
         var selectionArguments = "        partitions = partitions,\n";
+        // The opt-in promises that Restore can observe Compile membership but
+        // does not read its bytes. Keep definitions and shared inputs content-keyed.
+        if (packageBuild && standardSdkRestore && view?.DefaultPackageLock is not null && packageIdentities.Count > 0 &&
+            !solution && restore is null && mappings.EntryProperties.Count == 0 && customRestoreDocuments.IsEmpty &&
+            dynamicPatterns.Length == 0 && view.GraphBindingLabels.Count == 0 && view.Labels.Count == 0 &&
+            graph.ProjectNodes.Count == declarations.Count && graph.ProjectNodes.All(node =>
+                node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+                node.ProjectInstance.GetPropertyValue("ProjectAssetsFile") ==
+                    Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj", "project.assets.json") &&
+                node.ProjectInstance.GetPropertyValue("MSBuildProjectExtensionsPath").TrimEnd('/', '\\') ==
+                    Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj")))
+        {
+            var compile = sources.Where(path => compilerSources.ContainsKey(path) && !definitions.ContainsKey(path))
+                .Except(shared, StringComparer.Ordinal).ToArray();
+            selectionParameters += ", cache_restore = False";
+            selectionArguments += "        cache_restore = cache_restore,\n        restore_compile_inputs = " +
+                StarlarkLiteral.Serialize(compile) + " if cache_restore else [],\n";
+        }
         if (!packageBuild && !solution && restore is null && mappings.EntryProperties.Count == 0 && declarations.Count > 1 &&
             graph.ProjectNodes.Count == runtimeOutputs.Count && graph.ProjectNodes.Count == declarations.Count &&
             graph.ProjectNodes.All(node => node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
