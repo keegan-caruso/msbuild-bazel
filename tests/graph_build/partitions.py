@@ -124,7 +124,7 @@ def check(base, shared=False, reference_inputs=False):
         (dict(groups, bad=[app]), '', 'Duplicate partition ownership'),
         (dict(groups, bad=['Absent.csproj']), '', 'Unknown synchronized project'),
         (dict(groups, middle=[left]), '', 'Missing partition ownership'),
-        ({'outer': [app, leaf], 'middle': [left, right]}, '', 'Partition cycle'),
+        ({'outer': [app, leaf], 'middle': [left, right]}, '', 'cycle in dependency graph'),
         (groups, 'entry_projects=["App/App.csproj"]', 'cannot be combined'),
         (groups, 'target="Pack"', 'require Build'),
     ]:

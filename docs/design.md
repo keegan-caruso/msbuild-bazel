@@ -2,7 +2,15 @@
 
 MSBuild and its project-cache plugin build each selected graph. MSBuild retains SDK targets, configuration and scheduling within a graph. Shared evaluation avoids a process per project.
 
-A graph builds in one Bazel action by default. With [explicit partitions](api.md#explicit-partitions), each group owns a disjoint set of synchronized projects. The macro derives local entry projects and producer labels from the reference graph and checks that grouping preserves acyclic dependencies. Each group uses the same runner and publishes its own configured products. The original graph target forwards those files to consumers, with a separate on-demand action to compose the complete workspace.
+A graph builds in one Bazel action by default. With [explicit partitions](api.md#explicit-partitions), each group owns a disjoint set of synchronized projects. The macro derives local entry projects and producer labels from synchronized references. Bazel checks the resulting dependency edges for cycles. Each group uses the same runner and publishes its own configured products. The original graph target forwards those files to consumers, with a separate on-demand action to compose the complete workspace.
+
+For a partitioned graph or an explicit project selection, each project has
+a private Bazel target that depends on its direct references. It passes the
+reachable projects and their direct edges through a transitive `depset`.
+Each consumer flattens the set once to write the selection manifest and
+choose compiler inputs. Shared dependencies appear once. Unrelated projects
+stay out of the selection even when they share a producer partition.
+These targets register no actions. Whole graphs skip them.
 
 ## Ownership
 
