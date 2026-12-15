@@ -3,7 +3,7 @@
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 
-_LockedArchiveInfo = provider("Validation request for one locked archive without package dependencies.", fields = ["request"])
+_LockedArchiveInfo = provider("Validation request for one locked archive without package dependencies.", fields = ["request", "archive"])
 
 def _package(ctx, generated = False):
     tc = ctx.toolchains[_TOOLCHAIN]
@@ -31,7 +31,7 @@ def _package(ctx, generated = False):
     providers = [DefaultInfo(files = files), MSBuildPackageInfo(id = ctx.attr.package_id, version = ctx.attr.version, directory = output, rows = rows.values(), files = files, archives = depset([ctx.file.archive], transitive = [dep[MSBuildPackageInfo].archives for dep in ctx.attr.deps]), validations = depset([validation], transitive = [dep[MSBuildPackageInfo].validations for dep in ctx.attr.deps]))]
 
     if not generated and not ctx.attr.deps:
-        providers.append(_LockedArchiveInfo(request = spec))
+        providers.append(_LockedArchiveInfo(request = spec, archive = ctx.file.archive))
     return providers
 
 msbuild_nuget_package = rule(implementation = _package, attrs = {
@@ -85,7 +85,7 @@ msbuild_package_lock = rule(implementation = _package_lock, attrs = {
 })
 
 # Bzlmod inventories are flat and closed. Graph actions consume archives and
-# a single validation receipt. Sync and tool consumers still demand the trees.
+# a single validation receipt. Expanded package trees remain available on demand.
 def _nuget_inventory(ctx):
     infos = [target[MSBuildPackageInfo] for target in ctx.attr.packages]
     rows, files = _package_union(infos, allow_multiple_versions = True)
@@ -106,9 +106,19 @@ def _nuget_inventory(ctx):
             execution_requirements = {"block-network": "1"},
         )
         validations.append(validation)
+
+    # Only canonical feed names can go directly to the disposable Restore.
+    by_directory = {target[MSBuildPackageInfo].directory.path: target[_LockedArchiveInfo].archive for target in ctx.attr.packages}
+    canonical = all([by_directory[row["directory"]].basename == (row["id"] + "." + row["version"] + ".nupkg").lower() for row in rows])
     return [
         DefaultInfo(files = files),
-        MSBuildPackageLockInfo(rows = rows, files = files, archives = archives, validations = depset(validations)),
+        MSBuildPackageLockInfo(
+            rows = rows,
+            files = files,
+            archives = archives,
+            validations = depset(validations),
+            archive_by_directory = by_directory if canonical else None,
+        ),
     ]
 
 nuget_inventory = rule(
