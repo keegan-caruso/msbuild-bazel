@@ -222,6 +222,7 @@ _sync = rule(
         "framework": attr.string(),
         "package_build": attr.bool(),
         "resolve_references": attr.bool(),
+        "infer_references": attr.bool(),
         "package_inputs": attr.string_list(),
         "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
         "inputs": attr.label_keyed_string_dict(allow_files = True),
@@ -235,7 +236,7 @@ _sync = rule(
     } | _shell_launcher_attrs(),
 )
 
-def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, **kwargs):
+def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, infer_references = False, **kwargs):
     """Declare a tool that evaluates local projects and writes graph.generated.json and graph.generated.bzl.
 
     Args:
@@ -245,6 +246,7 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         configuration: Graph configuration, default Release.
         framework: Optional graph target framework; empty builds declared frameworks.
         package_build: Offline Restore/package evaluation. Defaults on with closed package inventories or complete srcs; False disables it.
+        infer_references: Use evaluated SDK project outputs and resolved package assets for reviewed locked C# graphs.
         resolve_references: Defaults on with package_build. Captures supported SDK-selected compiler/copy bindings; unsupported boundaries stay conservative.
         package_inputs: Additional workspace-relative files read by reviewed package tasks.
         mappings: Optional JSON file with reviewed input, output and dependency contracts.
@@ -265,6 +267,9 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         package_build = bool(package_lock or package_locks or srcs)
     if resolve_references == None:
         resolve_references = package_build
+    if infer_references:
+        if not (srcs and package_lock and package_build and resolve_references) or package_inputs:
+            fail("infer_references requires declared sources and a locked graph without custom package inputs")
     if resolve_references and not package_build:
         fail("resolve_references requires package_build for private offline Restore and qualification Build")
     for project in projects:
@@ -273,7 +278,7 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
 
     # Keep apparent external labels portable across Bazel canonical-name changes.
     lock_name = package_lock if type(package_lock) == "string" and package_lock.startswith("@") and not package_lock.startswith("@@") else ""
-    _sync(name = name, projects = projects, srcs = srcs or [], package_lock_name = lock_name, configuration = configuration, framework = framework, package_build = package_build, package_inputs = package_inputs, resolve_references = resolve_references, mappings = mappings, inputs = inputs, build_inputs = build_inputs, package_lock = package_lock, package_locks = package_locks, bindings = bindings, **kwargs)
+    _sync(name = name, projects = projects, srcs = srcs or [], package_lock_name = lock_name, configuration = configuration, framework = framework, package_build = package_build, package_inputs = package_inputs, resolve_references = resolve_references, infer_references = infer_references, mappings = mappings, inputs = inputs, build_inputs = build_inputs, package_lock = package_lock, package_locks = package_locks, bindings = bindings, **kwargs)
 
 def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configuration = "Release", framework = "", mappings = None, **kwargs):
     """Resolve with the declared SDK's NuGet; commit native locks and archive manifest.

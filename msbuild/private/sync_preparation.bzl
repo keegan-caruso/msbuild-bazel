@@ -55,6 +55,8 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         flags.append("--package-build")
     if ctx.attr.resolve_references:
         flags.append("--resolve-references")
+    if ctx.attr.infer_references:
+        flags.append("--infer-references")
     for path in ctx.attr.package_inputs:
         flags.extend(["--package-input", path])
     environment = {}

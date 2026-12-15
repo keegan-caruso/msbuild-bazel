@@ -83,12 +83,16 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 parameters.Loggers = parameters.Loggers.Append(counter);
             }
             result = manager.Build(parameters,
-                new GraphBuildRequestData(graph, ["Build"], null, BuildRequestDataFlags.ProvideProjectStateAfterBuild));
+                new GraphBuildRequestData(graph, [inferReferences ? "ResolveLockFileCopyLocalFiles" : "Build"], null, BuildRequestDataFlags.ProvideProjectStateAfterBuild));
         }
         finally
         {
             Directory.SetCurrentDirectory(oldDirectory);
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", oldPackages);
+        }
+        if (inferReferences && counter!.Compilations != 0)
+        {
+            throw new InvalidDataException("Package resolution unexpectedly invoked a compiler");
         }
         if (result.OverallResult != BuildResultCode.Success)
         {
@@ -163,6 +167,52 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             var output = Path.GetDirectoryName(target)!;
             var publish = state.PublishDir;
             var destinations = publish.Length == 0 ? [output] : new[] { output, Full(project, publish) }.Distinct().ToArray();
+            if (inferReferences)
+            {
+                foreach (var item in state.Copies)
+                {
+                    var file = Full(project, item.Include);
+                    if (!IsPackage(file) || !File.Exists(file) || item.Subdirectory.Length != 0 || Path.GetExtension(file) != ".dll")
+                    {
+                        throw new InvalidDataException("Expected a managed package copy: " + file);
+                    }
+                    AddCopy(file);
+                }
+                // The compiler takes direct reference assemblies. The runtime
+                // layout includes the entire closure, with direct copies first.
+                var direct = node.ProjectReferences.OrderBy(producer => producer.ProjectInstance.FullPath, StringComparer.Ordinal).ToArray();
+                foreach (var producer in direct)
+                {
+                    references.Add(Relative(producer.ProjectInstance.FullPath), Relative(producer.ProjectInstance.GetPropertyValue("TargetRefPath")));
+                }
+                var pending = new Queue<ProjectGraphNode>(direct);
+                while (pending.TryDequeue(out var dependency))
+                {
+                    if (closure.Remove(dependency))
+                    {
+                        var assembly = dependency.ProjectInstance.GetPropertyValue("TargetPath");
+                        AddCopy(assembly);
+                        AddCopy(Path.ChangeExtension(assembly, ".pdb"));
+                        foreach (var child in dependency.ProjectReferences)
+                        {
+                            pending.Enqueue(child);
+                        }
+                    }
+                }
+                void AddCopy(string file)
+                {
+                    foreach (var directory in destinations)
+                    {
+                        var destination = Path.Combine(directory, Path.GetFileName(file));
+                        if (Path.ChangeExtension(destination, ".dll") == target || !copies.TryAdd(Relative(destination), Relative(file)))
+                        {
+                            throw new InvalidDataException("Conflicting inferred dependency copy: " + destination);
+                        }
+                    }
+                }
+                selections.Add(node, new(references, copies));
+                continue;
+            }
             foreach (var item in state.Copies)
             {
                 var path = Full(project, item.Include);
