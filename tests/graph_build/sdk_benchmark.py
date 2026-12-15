@@ -241,6 +241,8 @@ def main():
         hashes = {file.name: digest(file) for file in layout.iterdir()}
         assert len(hashes) == 2 * len(graph['projects']) + 2
         if args.native_runfiles:
+            if args.archive:
+                assert not any(action.startswith('DotnetSdkRuntime ') for action in sdk_actions), sdk_actions
             for target in ['native_binary', 'native_test']:
                 app = output / (target + '.runfiles') / '_main' / (target + '.app')
                 assert not (output / (target + '.runtime')).exists()
