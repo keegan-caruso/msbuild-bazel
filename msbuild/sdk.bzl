@@ -4,7 +4,7 @@ load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain", "sdk_runner", "sdk_runtime", "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
-def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_identifier, visibility = None, share_native_runtime = False):
+def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_identifier, visibility = None, share_native_runtime = False, reuse_sdk_assemblies = False):
     """Describe a complete SDK rooted beside its declared dotnet executable.
 
     Args:
@@ -19,6 +19,8 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         share_native_runtime: For configuration-independent SDK layouts, expose
             <name>_native_runtime_registered. Register before the standard
             runtime to reuse execution outputs on the same OS and CPU.
+        reuse_sdk_assemblies: Load MSBuild from the selected SDK for Sync and
+            graph actions instead of copying it into both tool payloads.
     """
     if runtime_identifier not in SDK_PLATFORMS:
         fail("Unsupported SDK platform: " + runtime_identifier)
@@ -42,6 +44,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         sdk = ":" + name + "_files",
         runner = ":" + name + "_runner",
         runner_support = [":" + name + "_runner_payload"],
+        reuse_sdk_assemblies = reuse_sdk_assemblies,
         sdk_version = sdk_version,
         runtime_identifier = runtime_identifier,
         **common

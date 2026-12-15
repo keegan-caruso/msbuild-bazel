@@ -2,8 +2,18 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
+load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
+
+def _adapter_flags(env, target):
+    command = " ".join(action(target, "MSBuildGraphBootstrap").argv)
+    env.expect.that_str(command).contains("-p:RulesMSBuildCopyEngine=false")
+    env.expect.that_str(command).contains("-p:UseAppHost=false")
+
+def _adapter_defaults(env, target):
+    command = " ".join(action(target, "MSBuildGraphBootstrap").argv)
+    env.expect.that_bool("RulesMSBuildCopyEngine" in command).equals(False)
 
 def _inputs(env, targets):
     build = action(targets.graph, "MSBuildGraph")
@@ -222,6 +232,11 @@ def graph_tests(name):
     Args:
         name: Test prefix.
     """
+    msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
+    native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
+    msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])
+    analysis_test(name = name + "_adapter_defaults", target = ":adapter_runner", impl = _adapter_defaults)
+    analysis_test(name = name + "_adapter_reuse", target = ":adapter_runner", config_settings = {"//command_line_option:extra_toolchains": [str(Label(":adapter_toolchain"))]}, impl = _adapter_flags)
     common = {"runner": ":runner_payload", "contract": "contract.json", "srcs": ["App.csproj", "Source.cs"], "tags": ["manual"]}
     msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"}, tags = ["manual"])
     msbuild_tool(name = "task_tool", layout = ":tool_layout", entry_point = "Tasks.dll", tags = ["manual"])

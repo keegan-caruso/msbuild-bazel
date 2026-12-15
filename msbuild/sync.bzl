@@ -93,6 +93,7 @@ def _sync_impl(ctx):
         [payload],
         "MSBuildSyncBootstrap",
         private_home = False,
+        reuse_sdk_assemblies = tc.reuse_sdk_assemblies and not ctx.attr.nuget_update,
     )
     mappings_setup = ""
     mappings_argument = ""

@@ -38,6 +38,7 @@ def _runner(ctx):
         [output],
         "MSBuildGraphBootstrap",
         path_map = True,
+        reuse_sdk_assemblies = tc.reuse_sdk_assemblies,
     )
 
     # Partitions and cached-Restore builds can reuse the same immutable SDK

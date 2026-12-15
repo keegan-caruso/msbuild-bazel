@@ -75,13 +75,14 @@ def archive_sdk(root, archive, managed, *, core_only=False, lean=False):
             options += ',lean_format_exclusions=' + json.dumps(entries_to_skip)
     selection = 'filegroup(name="core",srcs=[":layout"],output_group="core")\n' if core_only else ''
     files = ':core' if core_only else ':layout'
+    reuse = 'reuse_sdk_assemblies=True,' if lean else ''
     with (root / 'BUILD.bazel').open('a') as build:
         build.write('load(":source_action.bzl","sdk_layout")\n'
                     'load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")\n'
                     f'sdk_layout(name="layout",archive="sdk.tar.gz"{options})\n'
                     'filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")\n'
                     f'{selection}msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=["{files}"],'
-                    f'sdk_version="11.0.100",runtime_version="11.0.0",runtime_identifier="{rid}")\n')
+                    f'{reuse}sdk_version="11.0.100",runtime_version="11.0.0",runtime_identifier="{rid}")\n')
     return {'archiveSha256': sha, 'rid': rid, 'managedOnly': managed}
 
 

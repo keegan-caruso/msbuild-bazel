@@ -15,6 +15,35 @@ internal static class GraphRunner
             Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT CACHE [TARGET] [no-read]");
             return 2;
         }
+        var bazelCacheOnly = sandboxReferences is not null && sdkDigest is null;
+        if (bazelCacheOnly && (options.PartitionAssets is null || options.RemoteUrl is not null || options.LocalState is not null ||
+            options.Prepared is not null || evaluation is not null || options.ReuseBuildCache || args[0] != "action" ||
+            args.Length != 6 || args[5] != "Build"))
+        {
+            throw new InvalidDataException("Bazel-only caching requires a fresh direct partition Build with shared restore");
+        }
+        if (options.LocalState is not null && args[0] is not ("build" or "action"))
+        {
+            throw new InvalidDataException("Retained state supports build/action only");
+        }
+        if (options.ReadOnlyPackages && (options.Prepared is null || args[0] != "action"))
+        {
+            throw new InvalidDataException("Read-only packages require a prepared graph action");
+        }
+        GraphProfile.Reset(options.Profile, options.EvaluationProfile);
+        var totalTimer = System.Diagnostics.Stopwatch.StartNew();
+        var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(args[2]))
+            ?? throw new InvalidDataException("Missing graph contract");
+        var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
+        using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", contract.SdkVersion));
+        MSBuildContext.Bind(selectedSdk.Path);
+        return await RunBound(args, options, evaluation, sdkDigest, sandboxReferences, contract, selectedSdk.Path, totalTimer, bazelCacheOnly);
+    }
+
+    // The JIT can load MSBuild types before the first instruction in this method.
+    private static async Task<int> RunBound(string[] args, GraphRunOptions options, EvaluationSession? evaluation,
+        string? sdkDigest, string[]? sandboxReferences, GraphContract contract, string sdk, System.Diagnostics.Stopwatch totalTimer, bool bazelCacheOnly)
+    {
         var remoteUrl = options.RemoteUrl;
         var bearerToken = options.BearerToken;
         var localStatePath = options.LocalState;
@@ -22,35 +51,11 @@ internal static class GraphRunner
         var readOnlyPackages = options.ReadOnlyPackages;
         var profile = options.Profile;
         var copyMode = options.CopyMode;
-        var bazelCacheOnly = sandboxReferences is not null && sdkDigest is null;
-        if (bazelCacheOnly && (options.PartitionAssets is null || remoteUrl is not null || localStatePath is not null ||
-            preparedPath is not null || evaluation is not null || options.ReuseBuildCache || args[0] != "action" ||
-            args.Length != 6 || args[5] != "Build"))
-        {
-            throw new InvalidDataException("Bazel-only caching requires a fresh direct partition Build with shared restore");
-        }
-        if (localStatePath is not null && args[0] is not ("build" or "action"))
-        {
-            throw new InvalidDataException("Retained state supports build/action only");
-        }
-        if (readOnlyPackages && (preparedPath is null || args[0] != "action"))
-        {
-            throw new InvalidDataException("Read-only packages require a prepared graph action");
-        }
-        GraphProfile.Reset(profile, options.EvaluationProfile);
-        var totalTimer = System.Diagnostics.Stopwatch.StartNew();
         var root = args[1];
-        var contractPath = args[2];
-        var report = args[3];
+        var report = Path.GetFullPath(args[3]);
         var cache = args.Length > 4 ? Path.GetFullPath(args[4]) : null;
-        var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
-            ?? throw new InvalidDataException("Missing graph contract");
-        report = Path.GetFullPath(report);
         using var workspace = new ShortDirectory(root, workingDirectory: true);
         root = Directory.GetCurrentDirectory();
-        var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
-        using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", contract.SdkVersion));
-        var sdk = selectedSdk.Path;
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences, options.PartitionAssets is not null);
         var sandboxInputCount = links?.Count;
@@ -64,7 +69,6 @@ internal static class GraphRunner
             }
         }
         Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(sdkRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
-        MSBuildContext.Bind(sdk);
         Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
         Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
         // Resolve package SDKs and key preparation against the same owned package root.
