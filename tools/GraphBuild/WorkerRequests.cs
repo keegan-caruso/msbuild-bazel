@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
-using System.Threading.Channels;
 
 namespace RulesMSBuild.GraphBuild;
 
@@ -17,112 +15,77 @@ internal static class WorkerRequests
     internal static async Task Run(TextReader reader, TextWriter writer,
         Func<WorkerRequest, CancellationToken, Task<WorkerReply>> execute)
     {
-        var requests = Channel.CreateBounded<(WorkerRequest Work, CancellationTokenSource Stop)>(1);
-        var active = new ConcurrentDictionary<int, CancellationTokenSource>();
-        var cancellationGate = new Lock();
+        // Bazel queues work for singleplex workers. Read ahead only to handle
+        // cancellation while the current request owns the workspace and engine.
         using var receiving = new CancellationTokenSource();
-        var input = Task.Run(Receive);
+        Task<string?> Read() => Task.Run(async () => await reader.ReadLineAsync(receiving.Token));
+        static WorkerRequest Parse(string line) => JsonSerializer.Deserialize<WorkerRequest>(line, Json)
+            ?? throw new InvalidDataException("Missing worker request");
+
+        var input = Read();
         try
         {
-            await foreach (var (work, stop) in requests.Reader.ReadAllAsync())
+            while (await input is { } line)
             {
-                using (stop)
+                var work = Parse(line);
+                input = Read();
+                if (work.Cancel)
                 {
-                    WorkerReply reply;
-                    try
+                    continue; // Late cancellation for a completed request.
+                }
+                using var stop = new CancellationTokenSource();
+                var running = Task.Run(() => Execute(work, stop.Token));
+                try
+                {
+                    while (await Task.WhenAny(running, input) == input && await input is { } message)
                     {
-                        stop.Token.ThrowIfCancellationRequested();
-                        reply = (await execute(work, stop.Token)) with
+                        var signal = Parse(message);
+                        if (!signal.Cancel)
                         {
-                            RequestId = work.RequestId
-                        };
-                    }
-                    catch (OperationCanceledException) when (stop.IsCancellationRequested)
-                    {
-                        reply = new(0, "Graph request cancelled", work.RequestId, WasCancelled: true);
-                    }
-                    catch (Exception error)
-                    {
-                        reply = new(1, error.ToString(), work.RequestId);
-                    }
-                    finally
-                    {
-                        lock (cancellationGate)
+                            throw new InvalidDataException("Bazel must send only one active graph request per worker");
+                        }
+                        input = Read();
+                        if (signal.RequestId == work.RequestId)
                         {
-                            active.TryRemove(work.RequestId, out _);
+                            stop.Cancel();
+                            break;
                         }
                     }
-                    await writer.WriteLineAsync(JsonSerializer.Serialize(reply, Json));
-                    await writer.FlushAsync();
                 }
+                catch
+                {
+                    stop.Cancel();
+                    await running;
+                    throw;
+                }
+                var reply = await running;
+                await writer.WriteLineAsync(JsonSerializer.Serialize(reply, Json));
+                await writer.FlushAsync();
             }
-            await input;
         }
         finally
         {
             receiving.Cancel();
-            CancelAll();
             WorkerProcess.Observe(input);
         }
 
-        void CancelAll()
-        {
-            lock (cancellationGate)
-            {
-                foreach (var stop in active.Values)
-                {
-                    stop.Cancel();
-                }
-            }
-        }
-
-        async Task Receive()
+        async Task<WorkerReply> Execute(WorkerRequest work, CancellationToken token)
         {
             try
             {
-                while (await reader.ReadLineAsync(receiving.Token) is { } line)
+                token.ThrowIfCancellationRequested();
+                return (await execute(work, token)) with
                 {
-                    var work = JsonSerializer.Deserialize<WorkerRequest>(line, Json) ?? throw new InvalidDataException("Missing worker request");
-                    if (work.Cancel)
-                    {
-                        lock (cancellationGate)
-                        {
-                            if (active.TryGetValue(work.RequestId, out var cancellation))
-                            {
-                                cancellation.Cancel();
-                            }
-                        }
-                        continue;
-                    }
-                    var stop = new CancellationTokenSource();
-                    if (!active.TryAdd(work.RequestId, stop))
-                    {
-                        stop.Dispose();
-                        throw new InvalidDataException("Duplicate active graph request ID");
-                    }
-                    try
-                    {
-                        if (!requests.Writer.TryWrite((work, stop)))
-                        {
-                            throw new InvalidDataException("Graph worker accepts at most one queued request");
-                        }
-                    }
-                    catch
-                    {
-                        lock (cancellationGate)
-                        {
-                            active.TryRemove(work.RequestId, out _);
-                            stop.Dispose();
-                        }
-                        throw;
-                    }
-                }
-                requests.Writer.TryComplete();
+                    RequestId = work.RequestId
+                };
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return new(0, "Graph request cancelled", work.RequestId, WasCancelled: true);
             }
             catch (Exception error)
             {
-                CancelAll();
-                requests.Writer.TryComplete(error);
+                return new(1, error.ToString(), work.RequestId);
             }
         }
     }

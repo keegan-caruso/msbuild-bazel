@@ -47,6 +47,7 @@ cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_restore")
 app_graph(name="graph", profile_build=True)
+app_graph(name="sibling", runner=":graph_runner")
 app_graph(name="pack", target="Pack")
 app_graph(name="publish", target="Publish")
 app_graph(name="explicit_publish", target="Publish", linux_worker=True)
@@ -58,8 +59,8 @@ requirements() {
     local expected=$1 label=$2; shift 2
     local query
     printf -v query 'mnemonic("%s", //:%s)' "${ACTION_MNEMONIC:-MSBuildGraph}" "$label"
-    bazel aquery "$query" --output=jsonproto "$@" > "$TEST_TMPDIR/action.json"
-    python3 - "$TEST_TMPDIR/action.json" "$expected" <<'PY'
+    bazel aquery "$query" --output=jsonproto "$@" > "$TEST_TMPDIR/action-$label.json"
+    python3 - "$TEST_TMPDIR/action-$label.json" "$expected" <<'PY'
 import json,sys
 rows=json.load(open(sys.argv[1]))['actions'];assert len(rows)==1,rows
 info={v['key']:v['value'] for v in rows[0].get('executionInfo',[])}
@@ -71,6 +72,16 @@ requirements portable graph
 # A target-platform declaration cannot qualify the execution environment.
 requirements portable graph --platforms=//:qualified
 requirements worker graph --extra_execution_platforms=//:qualified
+requirements worker sibling --extra_execution_platforms=//:qualified
+python3 - "$TEST_TMPDIR" <<'PY_POOL'
+import json,sys
+from pathlib import Path
+def command(name):
+    return json.loads((Path(sys.argv[1]) / ('action-' + name + '.json')).read_text())['actions'][0]['arguments']
+first, second = command('graph'), command('sibling')
+assert first[:-1] == second[:-1], (first, second)
+assert first[-1] != second[-1] and all(args[-1].startswith('--flagfile=') for args in [first, second])
+PY_POOL
 requirements portable pack --extra_execution_platforms=//:qualified
 requirements portable publish --extra_execution_platforms=//:qualified
 requirements worker explicit_publish --extra_execution_platforms=//:qualified

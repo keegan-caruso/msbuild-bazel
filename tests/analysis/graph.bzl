@@ -19,8 +19,21 @@ def _inputs(env, targets):
     env.expect.that_str(targets.tool[MSBuildToolInfo].entry_point).equals("Tasks.dll")
     env.expect.that_str(targets.tool[MSBuildToolInfo].directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
 
-def _worker(env, target):
-    env.expect.that_bool(request(target, ".graph-request.json")["profileBuild"]).equals(False)
+def _worker(env, targets):
+    env.expect.that_bool(request(targets.worker, ".graph-request.json")["profileBuild"]).equals(False)
+    first = action(targets.worker, "MSBuildGraph").argv
+    sibling = action(targets.sibling, "MSBuildGraph").argv
+    smaller = action(targets.smaller, "MSBuildGraph").argv
+    env.expect.that_str(first[0]).equals("tests/analysis/dotnet")
+    env.expect.that_str(first[1]).equals("exec")
+    env.expect.that_str(first[3]).equals("worker")
+    env.expect.that_str(first[-2]).equals("4096")
+    env.expect.that_str(smaller[-2]).equals("0")
+    env.expect.that_bool(first[:-1] == sibling[:-1]).equals(True)
+    for target, argv in [(targets.worker, first), (targets.sibling, sibling)]:
+        name = target.label.name
+        env.expect.that_bool(argv[-1].startswith("--flagfile=") and argv[-1].endswith("/" + name + ".graph-request.json")).equals(True)
+        env.expect.that_collection(paths(action(target, "MSBuildGraph").inputs)).contains("tests/analysis/" + name + ".graph-request.json")
 
 def _node_policy(env, targets, restricted):
     for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.worker, "MSBuildGraph")]:
@@ -209,7 +222,9 @@ def graph_tests(name):
     msbuild_graph(name = "graph", input_paths = {":tree": "prepared"}, package_lock = ":package_lock", bindings = [":binding"], project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Exe"]}, **common)
     msbuild_graph(name = "worker", linux_worker = True, linux_stable_paths = True, **common)
     analysis_test(name = name + "_inputs", targets = {"graph": ":graph", "tool": ":task_tool", "layout": ":tool_layout"}, impl = _inputs)
-    analysis_test(name = name + "_worker", target = ":worker", impl = _worker)
+    msbuild_graph(name = "worker_sibling", linux_worker = True, linux_stable_paths = True, profile_build = True, **common)
+    msbuild_graph(name = "worker_smaller", linux_worker = True, linux_stable_paths = True, worker_cache_mb = 0, **common)
+    analysis_test(name = name + "_worker", targets = {"worker": ":worker", "sibling": ":worker_sibling", "smaller": ":worker_smaller"}, impl = _worker)
     msbuild_runtime(name = "source_host", layout = ":tool_layout", entry_point = "corerun", launch_mode = "corerun", tags = ["manual"])
     msbuild_graph_binary(name = "app", graph = ":graph", project = "App.csproj", runtime_host = ":source_host", tags = ["manual"])
     analysis_test(name = name + "_launch", targets = {"host": ":source_host", "app": ":app"}, impl = _launch)

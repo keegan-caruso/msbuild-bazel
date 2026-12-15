@@ -31,6 +31,8 @@ set -eu
 mkdir -p "$3/workspace/owned"
 printf product > "$3/workspace/owned/product"
 printf authored > "$3/workspace/private-input"
+printf snapshot > "$9/retained"
+echo "$9/retained" > cache-path
 printf '{}' > "$3/report.json"
 printf '%s\\n' "$5" > scratch-path
 case "$(cat mode)" in
@@ -42,8 +44,8 @@ esac
 ''')
         env = dict(os.environ, TMPDIR=str(root / 'tmp'))
 
-        def start():
-            return subprocess.Popen([DOTNET, RUNNER, 'worker', str(root / 'child.sh'), '16', '--persistent_worker'],
+        def start(cache_mb=16):
+            return subprocess.Popen([DOTNET, RUNNER, 'worker', str(root / 'child.sh'), str(cache_mb), '--persistent_worker'],
                                     cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
 
         def send(worker, value):
@@ -54,7 +56,7 @@ esac
             shutil.rmtree(root / 'output', ignore_errors=True)
             (root / 'output/workspace').mkdir(parents=True)
             (root / 'mode').write_text(mode)
-            send(worker, dict(arguments=['request.json'], requestId=identity, inputs=[
+            send(worker, dict(arguments=['--flagfile=request.json'], requestId=identity, inputs=[
                 dict(path=name, digest=hashlib.sha256((root / name).read_bytes()).hexdigest())
                 for name in ['contract.json', 'request.json']]))
 
@@ -108,15 +110,17 @@ esac
                     original.flush()
                     assert (root / 'output/workspace/owned/product').read_bytes() == b'product'
                 clean()
+            assert Path((root / 'cache-path').read_text().strip()).is_file(), 'Small snapshot was evicted'
             leases = root / 'tmp' / ('rules-msbuild-workers-' + str(os.geteuid()))
             assert len(list(leases.glob('*.lease'))) == 1
             # Kill an idle broker: no active child remains. Startup must reclaim
             # its abandoned state.
             worker.kill()
             worker.wait(timeout=10)
-            worker = start()
+            worker = start(cache_mb=0)
             request(worker, 5, 'ok')
             assert reply(worker)['exitCode'] == 0
+            assert not Path((root / 'cache-path').read_text().strip()).exists(), 'Zero-budget worker kept a snapshot'
             assert len(list(leases.glob('*.lease'))) == 1, 'Abandoned lease not reclaimed'
             worker.stdin.close()
             assert worker.wait(timeout=10) == 0, worker.stderr.read()
@@ -127,7 +131,7 @@ esac
             except ProcessLookupError:
                 pass
             worker.wait(timeout=10)
-        print('PASS: real broker live cancellation, child termination, failed publication isolation, clean retries, idle crash reclamation and normal lease cleanup')
+        print('PASS: real broker live cancellation, child termination, failed publication isolation, clean retries, cache budgets, idle crash reclamation and normal lease cleanup')
 
 
 if __name__ == '__main__':
