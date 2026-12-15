@@ -28,7 +28,7 @@ def digest(path):
     return sha.hexdigest()
 
 
-def archive_sdk(root, archive, managed, *, core_only=False):
+def archive_sdk(root, archive, managed, *, core_only=False, lean=False):
     """Use the same extraction action as the producer, with a pinned archive."""
     staged = root / 'sdk.tar.gz'
     shutil.copyfile(archive, staged)
@@ -41,6 +41,8 @@ def archive_sdk(root, archive, managed, *, core_only=False):
     module.write_text(module.read_text().split('dotnet = use_extension', 1)[0] +
                       'bazel_dep(name="platforms",version="1.0.0")\n'
                       'register_toolchains("//:built_registered","//:built_native_runtime_registered","//:built_runtime_registered")\n')
+    if lean and (not core_only or sha != MAC_PIN):
+        raise ValueError('Lean layout requires the pinned macOS Core SDK')
     if core_only and not managed:
         raise ValueError('Core SDK requires a split managed layout')
     options = ',split_frameworks=True' if core_only else ''
@@ -64,6 +66,13 @@ def archive_sdk(root, archive, managed, *, core_only=False):
         # Roslyn and Sdks in the macOS SDK symlink to dotnet-format files.
         if rid == 'osx-arm64':
             options += ',keep_dotnet_tools=True'
+        if lean:
+            # Retained SDK symlinks into dotnet-format need the compiler
+            # and the .NET Framework build host. Check links after extraction.
+            prefix = sdk + 'DotnetTools/dotnet-format/'
+            entries_to_skip = sorted(set(children(prefix, True) + children(prefix, False)) -
+                                     {'BuildHost-net472', 'Microsoft.CodeAnalysis.VisualBasic.dll'})
+            options += ',lean_format_exclusions=' + json.dumps(entries_to_skip)
     selection = 'filegroup(name="core",srcs=[":layout"],output_group="core")\n' if core_only else ''
     files = ':core' if core_only else ':layout'
     with (root / 'BUILD.bazel').open('a') as build:

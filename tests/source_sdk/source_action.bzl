@@ -100,7 +100,8 @@ def _sdk_layout(ctx):
         fail("sdk_version and exact sdk_files/sdk_directories inventory must be supplied together")
     sdk_names = sdk_files + sdk_directories
     pack_names = ctx.attr.pack_names
-    for name in pack_names + sdk_names + ([sdk_version] if sdk_version else []):
+    lean = ctx.attr.lean_format_exclusions
+    for name in pack_names + sdk_names + lean + ([sdk_version] if sdk_version else []):
         if not name or name in [".", ".."]:
             fail("Expected a single SDK layout path component: " + name)
         for index in range(len(name)):
@@ -137,12 +138,26 @@ def _sdk_layout(ctx):
         if not sdk_version:
             fail("managed_only requires the pinned SDK inventory")
         exclusions = ["--exclude=" + path + "/?*" for path in omitted]
+    if lean:
+        if not (ctx.attr.managed_only and ctx.attr.split_frameworks and ctx.attr.keep_dotnet_tools and pack_names):
+            fail("Lean extraction requires a split managed SDK with DotnetTools")
+        tools = sdk_root + "DotnetTools/"
+        exclusions += [
+            "--exclude=*.resources.dll",
+            "--exclude=packs/Microsoft.NETCore.App.Ref/*/ref/*/*.xml",
+            "--exclude=packs/Microsoft.AspNetCore.App.Ref/*/ref/*/*.xml",
+            "--exclude=shared/Microsoft.AspNetCore.App/?*",
+            "--exclude=templates/?*",
+            "--exclude=" + tools + "aspnetcoretools",
+            "--exclude=" + tools + "dotnet-watch",
+        ] + ["--exclude=" + tools + "dotnet-format/" + name for name in lean]
     managed_directories = [directory for name, directory in zip(directory_names, directories) if name not in omitted]
     host = directories[0]
     frameworks = directories[1:1 + len(shared)]
     ctx.actions.run_shell(
         inputs = [ctx.file.archive] + ctx.files.packages,
         outputs = files + directories,
+        env = {"CHECK_SDK_LINKS": "1"} if lean else {},
         arguments = [ctx.file.archive.path, dotnet.dirname, "split" if ctx.attr.split_frameworks else "full", " ".join(pack_names), sdk_version, " ".join(sdk_files), " ".join(sdk_directories), " ".join(exclusions)] + [value for package, destination in ctx.attr.packages.items() for value in [package.files.to_list()[0].path, destination]],
         command = """set -euo pipefail
 archive="$1"; root="$2"; framework_mode="$3"; declared_packs="$4"; sdk_version="$5"; sdk_files="$6"; sdk_directories="$7"; shift 7
@@ -162,6 +177,7 @@ done
 if test "$framework_mode" = split || test -n "$declared_packs" || test -n "$sdk_version"; then
 python3 - "$root" "$framework_mode" "$declared_packs" "$sdk_version" "$sdk_files" "$sdk_directories" <<'PYTHON'
 from pathlib import Path
+import os
 import sys
 root = Path(sys.argv[1])
 def check(directory, expected):
@@ -185,6 +201,10 @@ if sys.argv[4]:
     for name, entry in children.items():
         if entry.is_symlink() or (not entry.is_file() if name in files else not entry.is_dir()):
             raise ValueError("Unexpected SDK entry type: " + name)
+if os.environ.get("CHECK_SDK_LINKS"):
+    for entry in root.rglob("*"):
+        if entry.is_symlink() and not entry.exists():
+            raise ValueError("Broken SDK link: " + str(entry))
 PYTHON
 fi
 """,
@@ -210,6 +230,7 @@ sdk_layout = rule(
         "pack_names": attr.string_list(doc = "Exact pack directory inventory. Empty preserves the complete packs tree."),
         "native_aot_packs": attr.string_list(doc = "Pack directories omitted from the managed output group."),
         "keep_dotnet_tools": attr.bool(doc = "Retain DotnetTools for archives with Roslyn or SDK links into it."),
+        "lean_format_exclusions": attr.string_list(doc = "Pinned dotnet-format entries to skip in the English-only console layout."),
         "managed_only": attr.bool(doc = "Skip optional compiler and NativeAOT payloads during extraction."),
         "sdk_version": attr.string(doc = "Version directory for the pinned SDK inventory."),
         "sdk_files": attr.string_list(doc = "Regular files directly under the SDK version directory."),
