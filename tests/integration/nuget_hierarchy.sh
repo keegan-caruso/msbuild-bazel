@@ -132,7 +132,7 @@ cached_build initial 1
 # The package flows from Library to two executables. An app edit must
 # leave the other partition, the library and Restore untouched.
 partitioned_build() {
-    bazel build //:parts --output_groups=+workspace --remote_cache= --disk_cache= --repository_disable_download \
+    bazel build //:parts --action_env=NUGET_XMLDOC_MODE=skip --output_groups=+workspace --remote_cache= --disk_cache= --repository_disable_download \
         --execution_log_json_file="$TEST_TMPDIR/parts-$1.json"
     python3 - "$TEST_TMPDIR/parts-$1.json" "$1" <<'PARTS'
 import json, sys
@@ -160,6 +160,9 @@ def outputs(name):
     root = Path('bazel-bin') / (name + '.graph/workspace')
     return {f.relative_to(root): f.read_bytes() for f in root.rglob('*') if f.is_file()}
 if initial:
+    # Only the scoped Restore opts out of XML documentation extraction.
+    selected = Path('bazel-bin/parts_restore.restore/.nuget/newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll')
+    assert selected.is_file() and not selected.with_suffix('.xml').exists()
     assert outputs('parts') == outputs('cached')
 PARTS
 }

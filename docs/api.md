@@ -393,6 +393,11 @@ app_graph(
 
 Restore caches the assets JSON, generated NuGet props and targets, and package files. Build rebinds paths in its private workspace. For plain managed libraries, Restore keeps the union of the `lib` and `ref` folders NuGet selected across all projects and target frameworks, including adjacent documentation and symbols. It omits the duplicate archives. Build links individual read-only payloads into the workspace, copies writable files and regenerates local NuGet metadata. It verifies link targets and file contents again after Build.
 
+For locked partitions that do not use package XML documentation, pass
+`--action_env=NUGET_XMLDOC_MODE=skip` to Bazel. Only the scoped Restore
+action forwards this setting to NuGet. Omit it for documentation consumers.
+The default retains selected XML files.
+
 Treat the [reduced tree](performance.md#cached-package-restore) as an internal Build input. Use `@nuget//:archives` for original packages. If a project needs the whole package, set `GeneratePathProperty="true"` on its package reference and resync. An exposed package path, package build logic, analyzers, native assets or an unrecognized layout keeps the entire graph on the full private-copy path. With `profile_build = True`, inspect `operations.packageLink` and `operations.packageCopy` in the graph report for counts and logical bytes.
 
 Build also reuses a [Bazel-cached SDK fingerprint](performance.md#sdk-fingerprint-reuse). The default runner computes it once for its declared SDK and can share it across targets using the same `runner`. Restore can run in parallel. A runner without matching SDK information falls back to hashing inside Build. With profiling enabled, `sdkHash` appears only when the graph computes the hash itself.
