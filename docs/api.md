@@ -396,6 +396,22 @@ use_repo(nuget, "nuget")
 
 Set `msbuild_sync(..., package_lock = "@nuget//:packages")` and run `bazel run //:sync`. Bazel fetches committed archives with SHA256 verification (`@nuget//:archives` exposes `.nupkg` files). Builds/sync restore offline; native locks preserve per-framework selections and are declared build/Restore inputs. `archiveSha512` hashes whole archives (NuGet's `contentHash` may differ for signed packages and stays untouched).
 
+Bzlmod uses Bazel's `http_file` for each locked archive. Graph builds consume the archives and one [validation receipt](performance.md#locked-nuget-inputs) per nonempty inventory. A single action checks both archive hashes, NuGet identity, ZIP readability and entry paths. Changing a package revalidates the whole inventory. Sync, tools that require package directories and direct builds of `@nuget//:packages` still extract NuGet layouts with metadata.
+
+To consume raw files from a trusted package, replace the registration above with one that maps repository names to locked IDs and versions.
+
+```starlark
+nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+nuget.lock(
+    name = "nuget",
+    lockfile = "//:nuget.lock.json",
+    extract = {"iced_assets": "Iced/1.17.0"},
+)
+use_repo(nuget, "nuget", "iced_assets")
+```
+
+Request `@iced_assets//:files` or a file such as `@iced_assets//:package/lib/netstandard2.0/Iced.dll`. Bazel's `http_archive` expands this ZIP on demand using the same SHA-256 and repository cache key as the archive. This raw view preserves ZIP paths and skips NuGet validation and metadata generation. Restore continues to use the locked archives.
+
 Requirements/limits: unambiguous root config, public HTTP(S) V3 feeds, no source symlinks. NuGet applies nested configs, inheritance, disabled sources, and source mappings; used configs are hashed (`--check` detects config-only changes); configs outside copied workspace/private home fail. Unqualified: custom lock locations, authenticated feeds, workloads, other native package flows. Arbitrary task reads still need contracts. Each update resolves one config (pass matching `configuration`, `framework`, `mappings` to update and sync; uses `projectDefaults.properties`/`entryProperties`; Restore keeps all authored frameworks; conflicting shared-project locks fail—use separate workspaces). Traversal, NoTargets, IL (including pinned ILAsm/ILDasm), and Arcade SDKs resolve before Restore from `global.json` `msbuild-sdks` or inline SDK versions (only used SDK archives enter the inventory; commit coordinator locks; skipped projects or unresolved SDKs fail atomically; other package SDKs unqualified). For new workspaces, run update before declaring the extension or loading generated graphs.
 
 Handwritten inventories remain available (`allow_multiple_versions = True` allows distinct versions). For Pack, export `.nupkg` and consume via `msbuild_generated_nuget_package`.

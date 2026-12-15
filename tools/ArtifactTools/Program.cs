@@ -47,6 +47,11 @@ internal static class Program
                 RuntimeLayouts.Compose(Read<RuntimeLayoutRequest>(runtimeLayout), runtimeManifest[1..]);
                 return 0;
             }
+            if (args is ["validate-packages", var packages, var receipt])
+            {
+                Package.Validate(Read<PackageRequest[]>(packages), receipt);
+                return 0;
+            }
             if (args is ["extract", var extraction])
             {
                 Package.Extract(Read<PackageRequest>(extraction));

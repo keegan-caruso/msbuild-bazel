@@ -1,5 +1,31 @@
 # Performance versus raw MSBuild
 
+## Locked NuGet inputs
+
+For a ten-package Bzlmod inventory, validating the archives together cut median Bazel elapsed time by 15% and eliminated the expanded package trees from the graph input build. This measures only preparation of the locked inputs. It excludes Restore and compilation and says nothing about peak memory or final binary size.
+
+| Measurement | Per-package extraction (6c7ff79) | Batch validation |
+| --- | ---: | ---: |
+| Bazel elapsed, median | 2.464 s | 2.092 s |
+| Sum of package action durations, median | 868 ms | 127 ms |
+| .NET package processes | 10 | 1 |
+| Inventory intermediate files | 416 | 2 |
+| Inventory intermediate bytes | 53,742,181 | 6,166 |
+
+The action sum includes overlapping work. File counts and logical bytes cover the inventory under `bazel-bin/external`, including requests and receipts. They exclude the original 8,006,049 archive bytes, the SDK and shared caches. All ten receipt records matched. A single package edit now invalidates the entire validation action.
+
+On macOS ARM64 with Bazel 9.3.3 and SDK 11.0.100 supplied by the managed layout action, use a disposable `//:validate` rule returning `DefaultInfo(files = depset(transitive = [info.archives, info.validations]))` where `info` is the `MSBuildPackageLockInfo` of `@nuget//:packages`. The fixture used BenchmarkDotNet and BenchmarkDotNet.Annotations 0.14.0, CommandLineParser 2.9.1, Iced 1.17.0, Microsoft.ApplicationInsights 2.23.0, Microsoft.Bcl.AsyncInterfaces 1.1.0 and 6.0.0, Microsoft.CodeAnalysis.Analyzers 3.3.3, Microsoft.Diagnostics.NETCore.Client 0.2.251802 and Microsoft.Diagnostics.Runtime 2.2.332302.
+
+Use separate warmed output bases and a populated distdir. Alternate revision order, discard one warmup pair and measure five pairs. Change `i` per pair to force just the package actions. Sum their execution log `metrics.totalTime` values.
+
+```sh
+bazel --batch --output_base="$base" build //:validate --jobs=2 --distdir="$dist" \
+  --repository_disable_download "--modify_execution_info=MSBuildNuget.*=+trial$i" \
+  --execution_log_json_file="$base/trial$i.json"
+```
+
+Separately, `bazel build //:app @iced_assets//:files --lockfile_mode=error --repository_disable_download` succeeded from a fresh output base with a populated repository cache and no distdir. The Iced consumer ran one validator and zero extractors, then no package actions on repeat. All 13 raw entries matched the ZIP. An incorrect archive SHA-512 and an unknown extraction version failed. Sync still extracted ten packages and passed its publication check. The host denied `sysctl` during JVM shutdown after Bazel reported success. Timings exclude shutdown.
+
 ## Declared ProjectSync preparation
 
 On macOS ARM64, running ProjectSync directly removed one .NET launch and 577 source clones per preparation. The two generated declarations stayed byte-identical (228,280 bytes total). The source-only target dropped its 30,925-byte staging manifest and used a Bazel parameter file instead. A cold build ran 10 actions, down from 11. The private writable Restore snapshot still needed 578 clones. These are copy-on-write operations, so the counts do not measure physical disk savings.
