@@ -71,7 +71,7 @@ internal static class PartitionRestore
             : Directory.Exists(packages) ? [packages] : Array.Empty<string>();
         var files = directories.SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
             .Select(file => RelativePathComponents.LogicalRelative(source, file)).Order(StringComparer.Ordinal).ToArray();
-        var selected = capture ? LibraryAssets.Select(contract, root, files) : null;
+        var selected = capture ? LibraryAssets.Select(contract.Projects.Keys, root, files) : null;
         if (capture && selected is null && Environment.GetEnvironmentVariable("RULES_MSBUILD_SCOPED_RESTORE") == "1")
         {
             throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");

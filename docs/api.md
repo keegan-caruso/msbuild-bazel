@@ -51,6 +51,7 @@ Patterns are workspace-relative `directory/*.cs`, `directory/**/*.cs`, `*.cs`, o
 | `package_lock`, `package_locks` | Closed package inventories, including package SDKs |
 | `package_build`, `package_inputs` | Offline Restore/package evaluation (defaults on with closed package inventory or complete `srcs`; extra task reads remain explicit) |
 | `resolve_references` | Defaults on with `package_build`; private Build captures compiler/copy selections at supported boundaries |
+| `infer_references` | Opt into [reference inference](#reference-inference) for reviewed locked graphs |
 | `qualification_cache` | Auto-enabled with complete `srcs`, reference qualification, qualified execution platform, and HTTP project cache |
 | `seed_build_cache` | Defaults on with eligible `qualification_cache`; consumers need matching Linux stable paths |
 | `bindings` | Complete tool layouts bound to MSBuild properties |
@@ -399,6 +400,12 @@ Build also reuses a [Bazel-cached SDK fingerprint](performance.md#sdk-fingerprin
 Sync still runs its own qualification. The graph report sets `cachedPackageRestore` when using this tree. Check the Bazel execution log for actual hits.
 
 This option covers ordinary POSIX Build with a nonempty locked inventory, standard `Microsoft.NET.Sdk` C# projects, one configuration per project path and default `obj` asset paths. Sync omits the option for unsupported shapes such as custom Restore hooks, solutions, dynamic Compile mappings, explicit prepared Restore or tool bindings. Workers, retained intermediates, Pack and Publish use their existing paths.
+
+#### Reference inference
+
+For a reviewed C# project graph, set `infer_references = True` on `msbuild_sync` with complete `srcs` and a default package lock. Use `projectDefaults.referenceBoundary = true` and set `DisableTransitiveProjectReferences` to `"true"` in the mapped properties. Compare a full Sync followed by an inferred Sync with `--check` before switching. Keep the normal Build in validation. Inference skips compilation and cannot diagnose C# errors.
+
+This mode uses the evaluated SDK reference assembly paths for direct references and the SDK's `ResolveLockFileCopyLocalFiles` target for entry package copies. It assumes all reachable libraries contribute standard DLL and PDB runtime copies. The runner still checks compiler inputs against actual Build results. Use full qualification for custom targets, nonstandard references, extra imports, multi-targeting, qualification caches or packages with build logic. Unsupported shapes fail with a diagnostic. See the [measured scope](performance.md#sync-without-compilation).
 
 #### Partitioning a locked graph
 

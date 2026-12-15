@@ -65,6 +65,8 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         flags.append("--package-build")
     if ctx.attr.resolve_references:
         flags.append("--resolve-references")
+    if ctx.attr.infer_references:
+        flags.append("--infer-references")
     for path in ctx.attr.package_inputs:
         flags.extend(["--package-input", path])
     environment = {key: value for key, value in ctx.configuration.default_shell_env.items() if key == "RULES_MSBUILD_SYNC_PROFILE"}

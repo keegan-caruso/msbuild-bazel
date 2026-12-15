@@ -1,19 +1,19 @@
 using System.Text.Json;
 
-namespace RulesMSBuild.GraphBuild;
+namespace RulesMSBuild;
 
 // Use NuGet's resolved targets, including transitive dependencies and every
 // project in the graph. Keep whole selected folders for XML docs and symbols.
 internal static class LibraryAssets
 {
-    internal static HashSet<string>? Select(GraphContract contract, string root, string[] files)
+    internal static HashSet<string>? Select(IEnumerable<string> projects, string root, IEnumerable<string> files)
     {
         if (!files.All(IsLibraryFile))
         {
             return null;
         }
         var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var project in contract.Projects.Keys)
+        foreach (var project in projects)
         {
             var directory = Path.Combine(root, Path.GetDirectoryName(project)!, "obj");
             // GeneratePathProperty exposes the entire package to authored items.

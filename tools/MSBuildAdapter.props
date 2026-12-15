@@ -8,6 +8,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)NoLinkTree.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)AnalyzerConfigs.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)PackageSdks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)LibraryAssets.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)NuGetLocks.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphEntryProperties.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphSolutions.cs" />

@@ -226,6 +226,7 @@ _sync = rule(
         "framework": attr.string(),
         "package_build": attr.bool(),
         "resolve_references": attr.bool(),
+        "infer_references": attr.bool(),
         "qualification_cache": attr.int(default = -1, values = [-1, 0, 1]),
         "seed_build_cache": attr.int(default = -1, values = [-1, 0, 1]),
         "seed_runner": attr.label(allow_single_file = True, cfg = "exec"),
@@ -242,7 +243,7 @@ _sync = rule(
     } | _shell_launcher_attrs(),
 )
 
-def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, qualification_cache = None, seed_build_cache = None, windows_isolation = False, **kwargs):
+def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, qualification_cache = None, seed_build_cache = None, windows_isolation = False, infer_references = False, **kwargs):
     """Declare a tool that evaluates local projects and writes graph.generated.json and graph.generated.bzl.
 
     Args:
@@ -255,6 +256,7 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         package_build: Offline Restore/package evaluation. Defaults on with closed package inventories or complete srcs; False disables it.
         seed_build_cache: Defaults on with eligible qualification caching; False disables publication. Consumers require matching Linux stable paths.
         qualification_cache: Defaults on with srcs, reference qualification, a qualified execution platform and a configured project HTTP endpoint. False disables it.
+        infer_references: Use evaluated SDK project outputs and resolved package assets for reviewed locked C# graphs.
         resolve_references: Defaults on with package_build. Captures supported SDK-selected compiler/copy bindings; unsupported boundaries stay conservative.
         package_inputs: Additional workspace-relative files read by reviewed package tasks.
         mappings: Optional JSON file with reviewed input, output and dependency contracts.
@@ -277,6 +279,11 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         package_build = bool(package_lock or package_locks or srcs)
     if resolve_references == None:
         resolve_references = package_build
+    if infer_references:
+        if not (srcs and package_lock and package_build and resolve_references) or qualification_cache or seed_build_cache or windows_isolation or package_inputs:
+            fail("infer_references requires declared sources and a locked graph without custom package inputs, isolation or qualification caching")
+        qualification_cache = False
+        seed_build_cache = False
     if seed_build_cache == True and (not srcs or not resolve_references or not package_build):
         fail("seed_build_cache requires srcs, resolve_references and package_build")
     if seed_build_cache == True and qualification_cache == False:
@@ -294,7 +301,7 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
     seed_runner = seed_build_cache != False and qualification_cache != False and bool(srcs) and resolve_references
     if windows_isolation or seed_runner:
         msbuild_graph_runner(name = name + "_seed_runner")
-    _sync(name = name, seed_runner = ":" + name + "_seed_runner" if windows_isolation or seed_runner else None, windows_isolation = windows_isolation, projects = projects, srcs = srcs or [], package_lock_name = lock_name, configuration = configuration, framework = framework, package_build = package_build, package_inputs = package_inputs, resolve_references = resolve_references, qualification_cache = automatic(qualification_cache), seed_build_cache = automatic(seed_build_cache), mappings = mappings, inputs = inputs, build_inputs = build_inputs, package_lock = package_lock, package_locks = package_locks, bindings = bindings, **kwargs)
+    _sync(name = name, seed_runner = ":" + name + "_seed_runner" if windows_isolation or seed_runner else None, windows_isolation = windows_isolation, projects = projects, srcs = srcs or [], package_lock_name = lock_name, configuration = configuration, framework = framework, package_build = package_build, package_inputs = package_inputs, resolve_references = resolve_references, infer_references = infer_references, qualification_cache = automatic(qualification_cache), seed_build_cache = automatic(seed_build_cache), mappings = mappings, inputs = inputs, build_inputs = build_inputs, package_lock = package_lock, package_locks = package_locks, bindings = bindings, **kwargs)
 
 def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configuration = "Release", framework = "", mappings = None, **kwargs):
     """Resolve with the declared SDK's NuGet; commit native locks and archive manifest.
