@@ -35,16 +35,14 @@ internal static class GraphWorker
         var persistent = args[2] == "--persistent_worker";
         if (!persistent)
         {
-            if (!args[2].StartsWith('@'))
+            // Standalone probes also support the original @params format.
+            var request = args[2];
+            if (request.StartsWith('@'))
             {
-                throw new InvalidDataException("Expected @request parameter file");
+                var lines = File.ReadAllLines(request[1..]);
+                request = lines.Length == 1 ? lines[0] : throw new InvalidDataException("Expected one graph request");
             }
-            var lines = File.ReadAllLines(args[2][1..]);
-            if (lines.Length != 1)
-            {
-                throw new InvalidDataException("Expected one graph request");
-            }
-            var result = await Build(lines[0], null);
+            var result = await Build(request, null);
             Console.Error.Write(result.Output);
             return result.ExitCode;
         }
@@ -79,6 +77,11 @@ internal static class GraphWorker
                     throw new InvalidDataException("Undeclared worker input: " + path);
                 }
                 return Path.Combine(execroot, path);
+            }
+            const string prefix = "--flagfile=";
+            if (requestPath.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                requestPath = requestPath[prefix.Length..];
             }
             var request = JsonSerializer.Deserialize<Request>(File.ReadAllText(InputPath(requestPath)), Json)
                 ?? throw new InvalidDataException("Missing graph action request");

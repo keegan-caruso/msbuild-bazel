@@ -545,6 +545,15 @@ To isolate sync evaluation too, set `windows_isolation = True` on `msbuild_sync`
 
 On native macOS ARM64 with an APFS output volume, `app_graph(name = "graph", macos_worker = True)` selects a persistent graph broker for ordinary Build actions. Regenerate older wrappers with `bazel run //:sync`. Use `--worker_sandboxing` and add `--experimental_worker_cancellation` for cooperative cancellation. Each request restores and builds in a fresh filesystem sandbox with one MSBuild node. The SDK and runner are read-only. Publication uses private APFS copies. Prepared Restore, retained project/evaluation caches and external cache endpoints are outside this mode. See the [macOS worker scope](support.md#macos-worker-qualification).
 
+Bazel queues requests and runs one request per graph worker. Partitions with the same runner, SDK, sandbox, startup options and environment can share a pool. Separately generated targets create their own runners by default. Regenerate older wrappers with `bazel run //:sync` to share a runner explicitly.
+
+```starlark
+app_graph(name = "graph")
+app_graph(name = "profiled", runner = ":graph_runner", profile_build = True)
+```
+
+Use `--worker_max_instances=MSBuildGraph=1` to allow one broker **per worker key**. Different runners or `worker_cache_mb` values use separate keys. For local scheduling Bazel reserves 4 CPUs and 4096 MB per ordinary Linux worker action, or 1 CPU and 1024 MB for macOS and restricted single-node workers. Tune the host budget with `--local_resources=cpu=4 --local_resources=memory=6144`. These estimates govern concurrent actions. They do not limit process RSS or idle workers.
+
 Retention budgets (not peak RSS caps): `worker_cache_mb` defaults to 4096 logical MiB; `evaluation_cache_mb` defaults to 512 MiB (`0` disables). Profiling is off by default. Reviewed `evaluationReuseInputs` (paths or `@(Compile)`, which with Compile globs also reviews future members) retain evaluation with prepared Restore and stable workers; other input/config/membership changes and failures reset it. Byte verification stays fresh; arbitrary evaluation-time external/process reads cannot be safely retained. Opt in per project via sync mappings after verifying contents cannot affect evaluation (property functions, custom evaluation-time reads):
 
 ```json

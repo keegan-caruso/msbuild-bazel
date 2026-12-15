@@ -616,6 +616,21 @@ Use serialized publishers per endpoint/namespace and explicit read-only consumer
 
 Native macOS ARM64 / SDK **10.0.400** passes `remote_publication.py` and `remote.py` (identical writers, concurrent readers, divergence rejection, no-PUT consumers, 3-project HTTP recovery, eviction, interrupted downloads, corruption). The native macOS synthetic snapshot check (stopped MacBook publisher → read-only Mac mini consumer) matched SHA-256 over HTTPS. For Linux guests, see the [two-host quickstart](#cross-host-downloaded-sdk-graph-recovery) and [native x64 controls](#native-linux-x64-controls).
 
+## Graph worker scheduling
+
+A macOS ARM64 control with Bazel 9.3.3 and SDK 11.0.100 ran the production broker against a controlled child. Four targets shared one runner, staged distinct source files and published the expected contents. The previous per-target launchers produced four worker keys and the old parameter file overlapped the declared output directory. Passing the request directly with `--flagfile` removed that overlap. The same control passed with standalone execution in a fresh output base.
+
+| Worker limit per key | Local memory budget | Targets | Distinct broker PIDs |
+| ---: | ---: | --- | ---: |
+| 1 | 8192 MB | 4 compatible | 1 |
+| 4 | 1024 MB | 4 compatible | 1 |
+| 4 | 8192 MB | 4 compatible | 4 |
+| 1 | 8192 MB | 4 compatible and 2 with zero snapshot budget | 2 |
+
+For a pool check, build four changed graph targets sharing one runner with `--jobs=4 --worker_sandboxing --worker_verbose --strategy=MSBuildGraph=worker --worker_max_instances=MSBuildGraph=1 --local_resources=cpu=4 --local_resources=memory=8192`. Vary the last two budgets and the worker limit as above. Inspect worker creation logs and the execution log. The control disabled worker profiling with `--noexperimental_collect_worker_data_in_profiler` because the host denied process inspection. Bazel reported success before a macOS `sysctl` denial at JVM exit. The host blocked nested macOS sandboxes and Linux containers, so these results cover scheduling and publication only.
+
+Run `python3 tests/graph_build/worker_supervision.py` and `python3 tests/graph_build/worker_lifecycle.py` after building GraphBuild to check cancellation, concurrent request rejection, cache budgets and cleanup. The Linux worker fixture below also compares startup arguments for generated targets sharing a runner.
+
 ## Linux worker qualification
 
 Ubuntu 26.04 ARM64, SDK **10.0.400**, Bazel **9.3.2** (4 CPUs / 6 GiB, 2 jobs, 1 local test, 1 worker) passes cached/zero-budget workers and retained evaluation: forced worker tests **2/2** (**105.1 / 104.4 s**), retained evaluation **75.8 s**, private worker HOME/working-dir proof. Real process/broker controls pass bounded noisy output, deadlines, live cancellation, descendant cleanup, isolation, retries, idle-crash lease reclamation, and cleanup (controlled child replaces MSBuild; Bazel-initiated cancellation during synchronous FS ops remains noninterruptible).
@@ -647,7 +662,7 @@ On Bazel 9.3.3 and SDK 11.0.100 the public three-project quickstart built throug
 ## Bounded native regression controls
 
 - **Streaming & publication**: 64 KiB buffers, 1 transfer budget/store (default 8); uploads verify staged payloads, downloads verify streamed digests + deduplicate; up to 2 async publications overlap serial capture and drain before exit.
-- **Worker bounds**: 1-hour active deadline, process-tree cancellation, **1,048,576-char** diagnostic tail (with truncation marker; oversized retained replies fail), 1 queued request; fake-child controls pass (synchronous FS ops noninterruptible; sandboxed Bazel cancellation has the scoped [native x64 gate](#linux-worker-qualification)).
+- **Worker bounds**: 1-hour active deadline, process-tree cancellation, **1,048,576-char** diagnostic tail (with truncation marker; oversized retained replies fail), one active request with queuing handled by Bazel. Fake-child controls pass (synchronous FS ops noninterruptible; sandboxed Bazel cancellation has the scoped [native x64 gate](#linux-worker-qualification)).
 - **Qualification & mappings**: shares content/mode observations within each pre/post-Build phase (never across); immutable multi-owner path index; 63 ProjectSync controls pass on Ubuntu 26.04 x64 / SDK 11.0.100; mapping controls reject duplicate JSON keys and case-ambiguous fields (300 merged/explicit comparisons byte-identical).
 - **Shared path & tree helpers**: span-based relative-path validation (10,023 differential paths matched; 10,000 validations: 3,680,000 B → 0 B); `input_integrity.py` passes; shared tree traversal matches all 4 former callers across 32 cases; indexed layout selection + staged ZIP package extraction pass.
 

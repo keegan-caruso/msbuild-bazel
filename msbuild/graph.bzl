@@ -71,6 +71,14 @@ msbuild_graph_runner = rule(
 
 MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["directory", "contract", "runner", "sdk"])
 
+# Reserve one CPU and 1 GiB per MSBuild node for local scheduling. These
+# estimates are independent of the on-disk snapshot and evaluation budgets.
+def _worker_resources(_os_name, _input_size):
+    return {"cpu": 4, "memory": 4096}
+
+def _single_node_worker_resources(_os_name, _input_size):
+    return {"cpu": 1, "memory": 1024}
+
 def _graph_action(ctx, prepare = False):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
@@ -279,15 +287,20 @@ def _graph_action(ctx, prepare = False):
             # Retained evaluation requires an out-of-process build node.
             "evaluationCacheMb": 0 if restricted else ctx.attr.evaluation_cache_mb,
         }))
-        launcher = ctx.actions.declare_file(ctx.label.name + ".graph-worker.sh")
-        ctx.actions.write(launcher, "#!/usr/bin/env bash\nset -eu\nexec \"$PWD/%s\" exec \"$PWD/%s/GraphBuild.dll\" worker \"$PWD/%s\" %s \"$@\"\n" % (tc.dotnet.path, runner[0].path, worker_sandbox.path, ctx.attr.worker_cache_mb), is_executable = True)
-        params = ctx.actions.args()
-        params.add(request.path)
-        params.use_param_file("@%s", use_always = True)
-        params.set_param_file_format("multiline")
+
+        # Keep target paths out of the startup command so compatible actions
+        # share a Bazel worker pool. The request is already a declared file.
         ctx.actions.run(
-            executable = launcher,
-            arguments = [params],
+            executable = tc.dotnet,
+            arguments = [
+                "exec",
+                runner[0].path + "/GraphBuild.dll",
+                "worker",
+                worker_sandbox.path,
+                str(ctx.attr.worker_cache_mb),
+                "--flagfile=" + request.path,
+            ],
+            resource_set = _single_node_worker_resources if restricted or ctx.attr.macos_worker else _worker_resources,
             inputs = depset([request], transitive = [action_inputs]),
             tools = depset([tc.dotnet, runner[0], worker_sandbox], transitive = [tc.sdk]),
             outputs = outputs,

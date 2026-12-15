@@ -133,6 +133,7 @@ var dispatch = WorkerRequests.Run(messages, replies, async (request, cancellatio
 });
 messages.Send("{\"arguments\":[\"unused\"],\"inputs\":[],\"requestId\":1}");
 await began.Task.WaitAsync(TimeSpan.FromSeconds(5));
+messages.Send("{\"requestId\":42,\"cancel\":true}");
 messages.Send("{\"requestId\":1,\"cancel\":true}");
 messages.Send("{\"arguments\":[\"unused\"],\"inputs\":[],\"requestId\":2}");
 await recovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -153,9 +154,9 @@ var overload = WorkerRequests.Run(overloaded, overloadReplies, async (request, c
 overloaded.Send("{\"arguments\":[],\"inputs\":[],\"requestId\":10}");
 await occupied.Task.WaitAsync(TimeSpan.FromSeconds(5));
 overloaded.Send("{\"arguments\":[],\"inputs\":[],\"requestId\":11}");
-overloaded.Send("{\"arguments\":[],\"inputs\":[],\"requestId\":12}");
+// Bazel owns queuing. The second active request must fail without a third message.
 await Expect<InvalidDataException>(() => overload.WaitAsync(TimeSpan.FromSeconds(5)));
-Console.WriteLine("PASS: bounded noisy output, exit status, active deadline, cancellation, child-tree cleanup, malformed/oversized replies, noisy retained reuse, fresh recovery and live request cancellation/retry and bounded queue admission");
+Console.WriteLine("PASS: bounded noisy output, exit status, active deadline, cancellation, child-tree cleanup, malformed/oversized replies, noisy retained reuse, fresh recovery and live request cancellation/retry and rejection of concurrent requests");
 
 namespace RulesMSBuild.GraphBuild
 {
