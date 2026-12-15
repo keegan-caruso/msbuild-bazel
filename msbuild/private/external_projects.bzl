@@ -117,15 +117,20 @@ def select_projects(ctx, graphs, tc):
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
     ctx.actions.write(plan, json.encode({contract.path: {"Entries": entries, "Projects": sorted(reachable), "ExternalProjects": bindings}}))
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "select", ctx.file.contract.path, plan.path],
-        inputs = depset([tc.runner, ctx.file.contract, plan], transitive = [tc.runtime, tc.runner_support]),
-        outputs = [contract],
-        mnemonic = "MSBuildGraphContract",
-    )
+
+    # Direct partitions consume the selection alongside their other Bazel
+    # inputs. Staged builds still need a standalone contract.
+    if not ctx.attr.sandbox_inputs:
+        ctx.actions.run(
+            executable = tc.dotnet,
+            arguments = [tc.runner.path, "select", ctx.file.contract.path, plan.path],
+            inputs = depset([tc.runner, ctx.file.contract, plan], transitive = [tc.runtime, tc.runner_support]),
+            outputs = [contract],
+            mnemonic = "MSBuildGraphContract",
+        )
     return struct(
         contract = contract,
+        plan = plan,
         excluded = excluded,
         outputs = outputs,
         external = external,

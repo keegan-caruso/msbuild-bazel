@@ -166,7 +166,8 @@ def _graph_action(ctx, prepare = False):
 
     # Only synchronized plain shared-restore graphs have a known C# closure.
     sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
-    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + [contract, runner[0]], transitive = [sdk_inputs] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
+    contract_inputs = [ctx.file.contract, selection.plan] if selection and ctx.attr.sandbox_inputs else [contract]
+    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + contract_inputs + [runner[0]], transitive = [sdk_inputs] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
@@ -188,6 +189,8 @@ def _graph_action(ctx, prepare = False):
         direct = ctx.actions.args()
         direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path])
 
+        direct.add_all(["--select", ctx.file.contract.path, selection.plan.path])
+
         # The contract already names all source files. Only generated boundary
         # references have a different physical path in the execroot.
         for destination, artifact in selection.compiler_inputs.items():
@@ -204,7 +207,7 @@ def _graph_action(ctx, prepare = False):
             executable = tc.dotnet,
             arguments = [direct],
             inputs = action_inputs,
-            outputs = outputs,
+            outputs = outputs + [contract],
             env = action_env,
             execution_requirements = {"no-remote": "1"},
             mnemonic = "MSBuildGraph",
