@@ -3,12 +3,15 @@
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 
+_LockedArchiveInfo = provider("Validation request for one locked archive without package dependencies.", fields = ["request"])
+
 def _package(ctx, generated = False):
     tc = ctx.toolchains[_TOOLCHAIN]
     output = ctx.actions.declare_directory(ctx.label.name + ".package")
     request = ctx.actions.declare_file(ctx.label.name + ".package.json")
     validation = ctx.actions.declare_file(ctx.label.name + ".validated.json")
-    ctx.actions.write(request, json.encode({"id": ctx.attr.package_id, "version": ctx.attr.version, "archive": ctx.file.archive.path, "contentHash": "" if generated else ctx.attr.content_hash, "archiveSha256": "" if generated else ctx.attr.archive_sha256, "generated": generated, "output": output.path, "validationOutput": validation.path}))
+    spec = {"id": ctx.attr.package_id, "version": ctx.attr.version, "archive": ctx.file.archive.path, "contentHash": "" if generated else ctx.attr.content_hash, "archiveSha256": "" if generated else ctx.attr.archive_sha256}
+    ctx.actions.write(request, json.encode(dict(spec, generated = generated, output = output.path, validationOutput = validation.path)))
     ctx.actions.run(
         executable = tc.dotnet,
         arguments = [tc.runner.path, "extract", request.path],
@@ -25,7 +28,11 @@ def _package(ctx, generated = False):
                 fail("Conflicting locked package: " + row["id"])
             rows[row["id"].lower()] = row
     files = depset([output], transitive = [dep[MSBuildPackageInfo].files for dep in ctx.attr.deps])
-    return [DefaultInfo(files = files), MSBuildPackageInfo(id = ctx.attr.package_id, version = ctx.attr.version, directory = output, rows = rows.values(), files = files, archives = depset([ctx.file.archive], transitive = [dep[MSBuildPackageInfo].archives for dep in ctx.attr.deps]), validations = depset([validation], transitive = [dep[MSBuildPackageInfo].validations for dep in ctx.attr.deps]))]
+    providers = [DefaultInfo(files = files), MSBuildPackageInfo(id = ctx.attr.package_id, version = ctx.attr.version, directory = output, rows = rows.values(), files = files, archives = depset([ctx.file.archive], transitive = [dep[MSBuildPackageInfo].archives for dep in ctx.attr.deps]), validations = depset([validation], transitive = [dep[MSBuildPackageInfo].validations for dep in ctx.attr.deps]))]
+
+    if not generated and not ctx.attr.deps:
+        providers.append(_LockedArchiveInfo(request = spec))
+    return providers
 
 msbuild_nuget_package = rule(implementation = _package, attrs = {
     "package_id": attr.string(mandatory = True),
@@ -76,3 +83,37 @@ msbuild_package_lock = rule(implementation = _package_lock, attrs = {
     "packages": attr.label_list(providers = [MSBuildPackageInfo]),
     "allow_multiple_versions": attr.bool(default = False, doc = "Allow configured graph nodes to use distinct versions of a package ID."),
 })
+
+# Bzlmod inventories are flat and closed. Graph actions consume archives and
+# a single validation receipt. Sync and tool consumers still demand the trees.
+def _nuget_inventory(ctx):
+    infos = [target[MSBuildPackageInfo] for target in ctx.attr.packages]
+    rows, files = _package_union(infos, allow_multiple_versions = True)
+    archives = depset(transitive = [info.archives for info in infos])
+    validations = []
+    if infos:
+        tc = ctx.toolchains[_TOOLCHAIN]
+        request = ctx.actions.declare_file(ctx.label.name + ".archives.json")
+        validation = ctx.actions.declare_file(ctx.label.name + ".validated.json")
+        ctx.actions.write(request, json.encode([target[_LockedArchiveInfo].request for target in ctx.attr.packages]))
+        ctx.actions.run(
+            executable = tc.dotnet,
+            arguments = [tc.runner.path, "validate-packages", request.path, validation.path],
+            inputs = depset([request, tc.runner], transitive = [archives, tc.runtime, tc.runner_support]),
+            outputs = [validation],
+            mnemonic = "MSBuildNugetValidate",
+            env = {"LANG": "en_US.UTF-8"},
+            execution_requirements = {"block-network": "1"},
+        )
+        validations.append(validation)
+    return [
+        DefaultInfo(files = files),
+        MSBuildPackageLockInfo(rows = rows, files = files, archives = archives, validations = depset(validations)),
+    ]
+
+nuget_inventory = rule(
+    implementation = _nuget_inventory,
+    attrs = {"packages": attr.label_list(providers = [MSBuildPackageInfo, _LockedArchiveInfo])},
+    # Every nonempty inventory already requires the SDK through its packages.
+    toolchains = [config_common.toolchain_type(_TOOLCHAIN, mandatory = False)],
+)

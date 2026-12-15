@@ -3,10 +3,43 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
 
-internal sealed record PackageRequest(string Id, string Version, string Archive, string ContentHash, string ArchiveSha256, string Output, bool Generated = false, string? ValidationOutput = null);
+internal sealed record PackageRequest(string Id, string Version, string Archive, string ContentHash, string ArchiveSha256, string Output = "", bool Generated = false, string? ValidationOutput = null);
 internal static class Package
 {
+    private sealed record Receipt(string id, string version, string archiveSha256, string contentHash);
+
+    public static void Validate(PackageRequest[] requests, string output)
+    {
+        var receipts = new List<Receipt>();
+        foreach (var request in requests)
+        {
+            if (request.Generated)
+            {
+                throw new InvalidDataException("Expected a locked package archive");
+            }
+            try
+            {
+                receipts.Add(Process(request, extract: false));
+            }
+            catch (Exception error) when (error is InvalidDataException or FormatException or InvalidOperationException or System.Xml.XmlException)
+            {
+                throw new InvalidDataException($"Invalid locked package {request.Id}/{request.Version}: {error.Message}", error);
+            }
+        }
+        File.WriteAllText(output, JsonSerializer.Serialize(receipts));
+    }
+
     public static void Extract(PackageRequest request)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(request.Output);
+        var receipt = Process(request, extract: true);
+        if (request.ValidationOutput is not null)
+        {
+            File.WriteAllText(request.ValidationOutput, JsonSerializer.Serialize(receipt));
+        }
+    }
+
+    private static Receipt Process(PackageRequest request, bool extract)
     {
         var id = Program.Safe(request.Id.ToLowerInvariant());
         var version = Program.Safe(request.Version);
@@ -21,20 +54,9 @@ internal static class Package
         }
 
         using var source = new FileStream(request.Archive, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var stagedPath = Path.Combine(Path.GetTempPath(), "msbuild-package-" + Guid.NewGuid().ToString("N"));
-        var stageOptions = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.None,
-            BufferSize = 81920,
-            Options = FileOptions.DeleteOnClose,
-        };
-        if (!OperatingSystem.IsWindows())
-        {
-            stageOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-        using var staged = new FileStream(stagedPath, stageOptions);
+        // Only extraction needs a private snapshot. Validation streams the
+        // declared archive and rechecks its digest after reading the ZIP.
+        using var staged = extract ? Stage() : null;
         using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
         var buffer = new byte[81920];
@@ -43,7 +65,7 @@ internal static class Package
         {
             sha256.AppendData(buffer, 0, count);
             sha512.AppendData(buffer, 0, count);
-            staged.Write(buffer, 0, count);
+            staged?.Write(buffer, 0, count);
         }
         var contentHash = Convert.ToBase64String(sha512.GetHashAndReset());
         var archiveHash = Convert.ToHexStringLower(sha256.GetHashAndReset());
@@ -62,9 +84,9 @@ internal static class Package
             throw new InvalidDataException("Package archive differs from locked content hash");
         }
 
-        Directory.CreateDirectory(request.Output);
-        staged.Position = 0;
-        using var zip = new ZipArchive(staged, ZipArchiveMode.Read, leaveOpen: true);
+        var payload = staged ?? source;
+        payload.Position = 0;
+        using var zip = new ZipArchive(payload, ZipArchiveMode.Read, leaveOpen: true);
         var nuspec = zip.Entries.Single(e => !e.FullName.Contains('/') && e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
         using (var stream = nuspec.Open())
         {
@@ -89,39 +111,68 @@ internal static class Package
                 throw new InvalidDataException("Duplicate package entry");
             }
 
+            using var input = entry.Open();
+            if (!extract)
+            {
+                input.CopyTo(Stream.Null);
+                continue;
+            }
             var path = Path.Combine(request.Output, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using var input = entry.Open();
             using var output = File.Create(path);
             input.CopyTo(output);
         }
-        var archive = Path.Combine(request.Output, id + "." + version + ".nupkg");
-        staged.Position = 0;
-        using (var retained = File.Create(archive))
+        // A validation-only pass must also reject file/directory conflicts
+        // that would have failed when creating the package layout.
+        foreach (var path in names)
         {
-            staged.CopyTo(retained);
+            for (var parent = Path.GetDirectoryName(path); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+            {
+                if (names.Contains(parent.Replace('\\', '/')))
+                {
+                    throw new InvalidDataException("Conflicting package entry: " + path);
+                }
+            }
         }
         source.Position = 0;
         if (!Convert.ToHexString(SHA256.HashData(source)).Equals(archiveHash, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException("Package archive changed during extraction");
+            throw new InvalidDataException("Package archive changed during validation");
         }
-        File.WriteAllText(archive + ".sha512", contentHash);
-        File.WriteAllText(Path.Combine(request.Output, ".nupkg.metadata"), JsonSerializer.Serialize(new
+        if (staged is not null)
         {
-            version = 2,
-            contentHash,
-            source = request.Generated ? "bazel-generated-package" : "bazel-locked-package"
-        }));
-        if (request.ValidationOutput is not null)
-        {
-            File.WriteAllText(request.ValidationOutput, JsonSerializer.Serialize(new
+            var archive = Path.Combine(request.Output, id + "." + version + ".nupkg");
+            staged.Position = 0;
+            using (var retained = File.Create(archive))
             {
-                id,
-                version,
-                archiveSha256 = archiveHash,
-                contentHash
+                staged.CopyTo(retained);
+            }
+            File.WriteAllText(archive + ".sha512", contentHash);
+            File.WriteAllText(Path.Combine(request.Output, ".nupkg.metadata"), JsonSerializer.Serialize(new
+            {
+                version = 2,
+                contentHash,
+                source = request.Generated ? "bazel-generated-package" : "bazel-locked-package"
             }));
         }
+        return new(id, version, archiveHash, contentHash);
+    }
+
+    private static FileStream Stage()
+    {
+        var stagedPath = Path.Combine(Path.GetTempPath(), "msbuild-package-" + Guid.NewGuid().ToString("N"));
+        var stageOptions = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            BufferSize = 81920,
+            Options = FileOptions.DeleteOnClose,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            stageOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+        return new FileStream(stagedPath, stageOptions);
     }
 }
