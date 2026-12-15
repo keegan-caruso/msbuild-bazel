@@ -52,6 +52,12 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     collection = ["copy_output " + _quote(path) + " || copy_status=1" for path in ctx.attr.test_output_dirs] if test else []
     owned_environment = ["CORE_ROOT", "DOTNET_ROOT", "DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP"] + ["DOTNET_ROOT_" + architecture for architecture in ["X64", "X86", "ARM", "ARM64"]]
     host_environment = " ".join([_quote(name + "=" + value) for name, value in host.environment.items() if name not in owned_environment])
+
+    # Resolve the executable itself. A runfiles directory need not have its
+    # own manifest entry. Native app layouts already require a POSIX target.
+    direct = getattr(host, "runfiles_host", None) if app_files else None
+    host_input = direct.dotnet if direct else host.directory
+    host_files = direct.files if direct else host.files
     if app_files:
         setup = ['cd -- "$runtime"']
         resolve = """resolve_runfile %s
@@ -65,8 +71,8 @@ native_input="$RULES_MSBUILD_NATIVE_RUNFILE" """ % _quote(_runfile(ctx, runtime)
 set -euo pipefail
 fail() { echo "msbuild launcher: $*" >&2; exit 1; }
 resolve_runfile %s || fail 'declared runtime host is missing or not executable'
-host_root="$RULES_MSBUILD_RESOLVED_RUNFILE"
-native_host_root="$RULES_MSBUILD_NATIVE_RUNFILE"
+host_root="${RULES_MSBUILD_RESOLVED_RUNFILE%s}"
+native_host_root="${RULES_MSBUILD_NATIVE_RUNFILE%s}"
 entry=%s
 host="$host_root/$entry"
 native_host="$native_host_root/$entry"
@@ -209,7 +215,9 @@ if [[ "$is_test" = 1 ]]; then
 fi
 exit "$status"
 """ % (
-        _quote(_runfile(ctx, host.directory)),
+        _quote(_runfile(ctx, host_input)),
+        "%/*" if direct else "",
+        "%/*" if direct else "",
         _quote(host.entry_point),
         resolve,
         "\n".join(collection) or ":",
@@ -227,7 +235,7 @@ exit "$status"
     )
     write_shell_script(ctx, launcher, script)
     if app_files:
-        runfiles = shell_runfiles(ctx, files = [launcher, host.directory] + app_files.values(), transitive_files = host.files)
+        runfiles = shell_runfiles(ctx, files = [launcher, host_input] + app_files.values(), transitive_files = host_files)
     else:
         runfiles = shell_runfiles(ctx, files = [launcher, runtime, host.directory] + [row.file for row in runtime_data.to_list()], transitive_files = host.files)
     return ([RunEnvironmentInfo(environment = ctx.attr.env)] if test else []) + [DefaultInfo(
