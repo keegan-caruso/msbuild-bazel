@@ -45,6 +45,8 @@ def check(base):
                                 cwd=root, env=env, text=True, capture_output=True)
         assert result.returncode and 'Bazel-only caching requires' in result.stderr, result.stderr
     rejected('requires a local Bazel sandbox', outer)
+    # An inline selection must not write its contract from a standalone action.
+    rejected('requires a local Bazel sandbox', outer, '--select', manifest, base / 'missing-selection')
     rejected('Unexpected sandbox reference', root, 'bazel-out/unexpected', '.graph-refs/App.dll')
     contract['BatchRestoreEligible'] = False
     rejected('requires a plain synchronized SDK selection')

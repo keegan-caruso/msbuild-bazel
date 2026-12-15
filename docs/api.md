@@ -291,7 +291,10 @@ With `profile_build = True`, the group report distinguishes `staticGraphRestore`
 
 ### Direct sandbox inputs
 
-For trusted plain C# partitions on a local Mac, regenerate the graph and set `sandbox_inputs = True` on the partitioned `app_graph` call. Bazel runs GraphBuild directly. MSBuild reads the declared source files through Bazel's input links and writes `bin`, `obj` and NuGet state in the disposable action directory. The runner copies generated cross-partition references to their expected paths. The report's `sandboxInputCount` counts direct source reads by path per action.
+For trusted plain C# partitions on a local Mac, regenerate the graph and set `sandbox_inputs = True` on the partitioned `app_graph` call. Bazel runs GraphBuild directly. MSBuild reads the declared source files through Bazel's input links and writes `bin`, `obj` and NuGet state in the disposable action directory. Bazel writes each partition's selection manifest. The direct build action
+validates it against the synchronized contract and publishes the selected
+contract alongside the build outputs. Changes to the full contract may
+invalidate all direct partitions. The runner copies generated cross-partition references to their expected paths. The report's `sandboxInputCount` counts direct source reads by path per action.
 
 Combine with `share_restore = True` to reuse one staged restore across consumers reading sources directly.
 For these fresh actions Bazel owns reuse. The runner reports `bazelCacheOnly = true`,
