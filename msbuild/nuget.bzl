@@ -1,26 +1,27 @@
 """Acquire the closed archive inventory emitted by the explicit NuGet update job."""
 
-def _archive(ctx):
-    ctx.download(ctx.attr.urls, output = ctx.attr.filename, sha256 = ctx.attr.sha256, canonical_id = ctx.attr.sha256)
-    ctx.file("BUILD.bazel", 'exports_files([%s], visibility=["//visibility:public"])\n' % json.encode(ctx.attr.filename))
+load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive", "http_file")
+load("//msbuild/private:packages.bzl", _nuget_inventory = "nuget_inventory")
 
-_archive_repo = repository_rule(implementation = _archive, attrs = {
-    "urls": attr.string_list(mandatory = True),
-    "sha256": attr.string(mandatory = True),
-    "filename": attr.string(mandatory = True),
-})
+# Loaded by the generated inventory BUILD file.
+nuget_inventory = _nuget_inventory
 
 def _inventory(ctx):
-    rows = ['load(%s, "msbuild_nuget_package", "msbuild_package_lock")' % json.encode(str(ctx.attr._defs)), 'package(default_visibility=["//visibility:public"])']
+    rows = [
+        'load(%s, "msbuild_nuget_package")' % json.encode(str(ctx.attr._defs)),
+        'load(%s, "nuget_inventory")' % json.encode(str(ctx.attr._nuget)),
+        'package(default_visibility=["//visibility:public"])',
+    ]
     packages = json.decode(ctx.attr.packages)
     for p in packages:
         rows.append("msbuild_nuget_package(name=%s, package_id=%s, version=%s, archive=%s, archive_sha256=%s, content_hash=%s)" % tuple([json.encode(p[key]) for key in ["name", "id", "version", "archive", "sha256", "archiveSha512"]]))
-    rows.append('msbuild_package_lock(name="packages", packages=%s, allow_multiple_versions=True)' % json.encode([":" + p["name"] for p in packages]))
+    rows.append('nuget_inventory(name="packages", packages=%s)' % json.encode([":" + p["name"] for p in packages]))
     rows.append('filegroup(name="archives", srcs=%s)' % json.encode([p["archive"] for p in packages]))
     ctx.file("BUILD.bazel", "\n".join(rows) + "\n")
 
 _inventory_repo = repository_rule(implementation = _inventory, attrs = {
     "packages": attr.string(mandatory = True),
+    "_nuget": attr.label(default = Label("//msbuild:nuget.bzl")),
     "_defs": attr.label(default = Label("//msbuild:defs.bzl")),
 })
 
@@ -50,7 +51,6 @@ def _nuget(ctx):
                 target = p["id"].lower() + "__" + p["version"].lower()
                 if identity in identities or target in targets:
                     fail("Duplicate or colliding NuGet identity: " + identity)
-                identities[identity] = True
                 targets[target] = True
                 if type(p["sha256"]) != "string" or len(p["sha256"]) != 64 or any([c not in "0123456789abcdef" for c in p["sha256"].elems()]):
                     fail("NuGet archive requires a lowercase SHA256")
@@ -63,11 +63,41 @@ def _nuget(ctx):
                     fail("Colliding NuGet archive filename: " + filename)
                 filenames[filename] = True
                 repo = tag.name + "_" + target
-                _archive_repo(name = repo, urls = p["urls"], sha256 = p["sha256"], filename = filename)
-                packages.append(dict(p, name = target, archive = "@" + repo + "//:" + filename))
+                if repo in names:
+                    fail("Duplicate NuGet repository: " + repo)
+                names[repo] = True
+                http_file(name = repo, urls = p["urls"], sha256 = p["sha256"], canonical_id = p["sha256"], downloaded_file_path = filename)
+                packages.append(dict(p, name = target, archive = "@" + repo + "//file:" + filename))
+                identities[identity] = p
+            for name, identity in tag.extract.items():
+                package = identities.get(identity.lower())
+                if not package:
+                    fail("NuGet extraction requires a locked id/version: " + identity)
+                if name in names:
+                    fail("Duplicate NuGet repository: " + name)
+                names[name] = True
+
+                # A raw ZIP view for Bazel consumers. Share the HTTP file's
+                # repository cache key without forcing extraction for Restore.
+                http_archive(
+                    name = name,
+                    urls = package["urls"],
+                    sha256 = package["sha256"],
+                    canonical_id = package["sha256"],
+                    type = "zip",
+                    add_prefix = "package",
+                    build_file_content = """files = glob(["package/**"], allow_empty = False)
+exports_files(files)
+filegroup(name = "files", srcs = files, visibility = ["//visibility:public"])
+""",
+                )
             _inventory_repo(name = tag.name, packages = json.encode(packages))
     return ctx.extension_metadata(reproducible = True)
 
-_lock = tag_class(attrs = {"name": attr.string(mandatory = True), "lockfile": attr.label(mandatory = True)})
+_lock = tag_class(attrs = {
+    "name": attr.string(mandatory = True),
+    "lockfile": attr.label(mandatory = True),
+    "extract": attr.string_dict(doc = "Optional raw ZIP repository names mapped to locked package id/version pairs."),
+})
 
 nuget = module_extension(implementation = _nuget, tag_classes = {"lock": _lock})

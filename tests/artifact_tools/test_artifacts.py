@@ -181,6 +181,43 @@ os.chdir(tempfile.gettempdir())
         data=path.read_bytes()
         return dict(id='Example',version='1.0.0',archive=str(path),archiveSha256=hashlib.sha256(data).hexdigest(),contentHash=base64.b64encode(hashlib.sha512(data).digest()).decode(),output=str(self.root/'package'))
 
+    def test_locked_inventory_validates_without_expanding_packages(self):
+        request = self.package()
+        marker = self.root / 'inventory.json'
+        self.invoke('validate-packages', [request], marker)
+        self.assertFalse(Path(request['output']).exists())
+        self.assertEqual(json.loads(marker.read_text()), [dict(
+            id='example', version='1.0.0', archiveSha256=request['archiveSha256'], contentHash=request['contentHash'])])
+        marker.unlink()
+        for field, value, message in [
+            ('id', 'Other', 'identity differs'),
+            ('version', '2.0.0', 'identity differs'),
+            ('archiveSha256', '0' * 64, 'locked archive hash'),
+            ('contentHash', base64.b64encode(b'x' * 64).decode(), 'locked content hash'),
+            ('generated', True, 'Expected a locked package'),
+        ]:
+            with self.subTest(field=field):
+                bad = dict(request, **{field: value})
+                self.assertIn(message, self.invoke('validate-packages', [request, bad], marker, success=False))
+                self.assertFalse(marker.exists())
+                self.assertFalse(Path(request['output']).exists())
+
+    def test_locked_inventory_rejects_unsafe_or_conflicting_paths(self):
+        marker = self.root / 'inventory.json'
+        for entry, message in [
+            ('../outside', 'Unsafe logical path'),
+            ('LIB/net10.0/example.dll', 'Duplicate package entry'),
+            ('lib//net10.0/Example.dll', 'Duplicate package entry'),
+            ('.nupkg.metadata', 'Duplicate package entry'),
+            ('lib/net10.0', 'Conflicting package entry'),
+            ('example.1.0.0.nupkg/child', 'Conflicting package entry'),
+        ]:
+            with self.subTest(entry=entry):
+                request = self.package(entry)
+                self.assertIn(message, self.invoke('validate-packages', [request], marker, success=False))
+                self.assertFalse(marker.exists())
+                self.assertFalse(Path(request['output']).exists())
+
     def test_locked_package_extracts(self):
         request = self.package()
         self.invoke('extract', request)

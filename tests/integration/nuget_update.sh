@@ -15,9 +15,16 @@ archive=next(p for p in manifest['packages'] if p['id']=='Newtonsoft.Json')
 # Signed package locks use NuGet's canonical hash, not the raw archive SHA512.
 assert native['Newtonsoft.Json']['contentHash'] != archive['archiveSha512']
 
+# Ask Bzlmod for a raw asset from the same lock as the offline Restore.
+module=Path('MODULE.bazel')
+identity=archive['id']+'/'+archive['version']
+module.write_text(module.read_text().replace('nuget.lock(', 'nuget.lock(extract={"json_assets":'+json.dumps(identity)+'},', 1)
+    .replace('use_repo(nuget, "nuget")', 'use_repo(nuget, "nuget", "json_assets")'))
+
 PY
 bazel run //:sync
 bazel run //:sync -- --check
+bazel build @json_assets//:package/lib/net6.0/Newtonsoft.Json.dll --repository_disable_download
 python3 - <<'PY'
 import json
 from pathlib import Path
@@ -25,7 +32,21 @@ m=json.loads(Path('nuget.lock.json').read_text());c=json.loads(Path('graph.gener
 assert set(m['lockFiles']) <= set(c['DefinitionDigests'])
 assert set(m['lockFiles']) <= set(c['SharedInputs'])
 PY
-bazel test //:tests //:web_test //:published_test --remote_cache= --disk_cache= --test_output=errors
+bazel test //:tests //:web_test //:published_test --remote_cache= --disk_cache= --test_output=errors \
+    --execution_log_json_file="$TEST_TMPDIR/graph-actions.json"
+python3 - "$TEST_TMPDIR/graph-actions.json" <<'CHECK'
+import json,sys
+from pathlib import Path
+text=Path(sys.argv[1]).read_text().strip()
+decoder=json.JSONDecoder()
+actions=[]
+while text:
+    row,end=decoder.raw_decode(text)
+    actions.append(row['mnemonic'])
+    text=text[end:].lstrip()
+assert actions.count('MSBuildNugetValidate')==1,actions
+assert 'MSBuildNugetExtract' not in actions,actions
+CHECK
 # Failed resolution must not publish even the locks from successfully restored roots.
 cp Directory.Build.props "$TEST_TMPDIR/props.before"
 cp nuget.lock.json "$TEST_TMPDIR/manifest.before"
