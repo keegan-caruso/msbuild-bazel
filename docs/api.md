@@ -410,6 +410,14 @@ This option covers ordinary POSIX Build with a nonempty locked inventory, standa
 
 For a reviewed C# project graph, set `infer_references = True` on `msbuild_sync` with complete `srcs` and a default package lock. Use `projectDefaults.referenceBoundary = true` and set `DisableTransitiveProjectReferences` to `"true"` in the mapped properties. Compare a full Sync followed by an inferred Sync with `--check` before switching. Keep the normal Build in validation. Inference skips compilation and cannot diagnose C# errors.
 
+For a single entry project, you can also set
+`projectDefaults.properties.RestoreUseStaticGraphEvaluation` to the string
+`"true"` in the sync mappings. This passes the same global property to NuGet
+during Sync and cached Restore. Keep this choice in the mapping for both full
+and inferred qualification. The optimization requires declared sources, a
+locked package build and reference resolution. Project-authored Restore
+overrides and multiple entry points remain outside this opt-in.
+
 In this mode `.cs` paths in `srcs` must be plain Compile inputs. Sync sees names and empty placeholders for globbing. Build gets the real files. Editing C# content reuses Sync, while adding or removing files changes its key. Use full qualification if evaluation, Restore or other items depend on source contents. The inferred path rejects authored property functions and C# files used as resources.
 
 This mode uses the evaluated SDK reference assembly paths for direct references and the SDK's `ResolveLockFileCopyLocalFiles` target for entry package copies. It assumes all reachable libraries contribute standard DLL and PDB runtime copies. The runner still checks compiler inputs against actual Build results. Use full qualification for custom targets, nonstandard references, extra imports, multi-targeting, qualification caches or packages with build logic. Unsupported shapes fail with a diagnostic. See the [measured scope](performance.md#sync-without-compilation).

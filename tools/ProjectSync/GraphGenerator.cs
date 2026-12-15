@@ -70,6 +70,11 @@ internal static class GraphGenerator
         var definitions = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var customRestoreDocuments = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var standardSdkRestore = true;
+        // Only an explicit global choice on a single reviewed entry can
+        // change the NuGet walk used by both qualification and cached Restore.
+        var lockedStaticRestore = packageBuild && resolveReferences && entries.Length == 1 &&
+            declaredSources is not null && view?.DefaultPackageLock is not null &&
+            mappings.Properties.TryGetValue("RestoreUseStaticGraphEvaluation", out var mode) && mode == "true";
         var plainReferences = true;
         if (solution)
         {
@@ -113,7 +118,8 @@ internal static class GraphGenerator
                 // Restore choice or a different SDK disables inference for the graph.
                 if (project.Xml.Sdk != "Microsoft.NET.Sdk" ||
                     project.GetProperty("RestoreUseStaticGraphEvaluation") is { } setting &&
-                        !(setting.IsGlobalProperty && setting.EvaluatedValue.Equals("false", StringComparison.OrdinalIgnoreCase)) ||
+                        !(setting.IsGlobalProperty && (setting.EvaluatedValue.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+                            lockedStaticRestore && setting.EvaluatedValue == "true")) ||
                     project.Xml.Properties.Any(property => property.Name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)) ||
                     !packageBuild && project.GetItems("PackageReference").Count != 0)
                 {
@@ -441,7 +447,8 @@ internal static class GraphGenerator
                 node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
             graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1;
         if (inferReferences && (!partitionPackages || qualificationCache is not null || declaredSources is null ||
-            mappings.Properties.Keys.Any(key => key is not ("DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries")) ||
+            mappings.Properties.Keys.Any(key => key is not ("DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries") &&
+                !(lockedStaticRestore && key == "RestoreUseStaticGraphEvaluation")) ||
             graph.ProjectNodes.Any(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences") != "true" ||
                 node.ProjectInstance.GetPropertyValue("TargetRefPath").Length == 0 ||
                 node.ProjectInstance.GetPropertyValue("CopyLocalLockFileAssemblies") == "true" && !graph.EntryPointNodes.Contains(node))))
