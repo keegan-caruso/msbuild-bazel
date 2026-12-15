@@ -8,6 +8,7 @@ namespace RulesMSBuild.GraphBuild;
 // files include machine-local hashes and are never consumed by these builds.
 internal static class PartitionRestore
 {
+    private const string LibraryMarker = "managed-libraries";
     private const string Workspace = "__RULES_MSBUILD_WORKSPACE__";
     private const string Sdk = "__RULES_MSBUILD_SDK__";
 
@@ -18,11 +19,11 @@ internal static class PartitionRestore
         Transfer(contract, root, sdk, output, capture: true);
         if (contract.PackageDigests is { Length: > 0 })
         {
-            TransferPackages(root, sdk, output, capture: true);
+            TransferPackages(root, sdk, output, contract);
         }
     }
 
-    internal static GraphContract Apply(GraphContract contract, string root, string sdk, string assets, IReadOnlyDictionary<string, string>? links)
+    internal static GraphContract Apply(GraphContract contract, string root, string sdk, string assets, Dictionary<string, string>? links)
     {
         Validate(contract);
         Transfer(contract, root, sdk, assets, capture: false, links);
@@ -30,7 +31,7 @@ internal static class PartitionRestore
         {
             return contract;
         }
-        var packages = TransferPackages(root, sdk, assets, capture: false);
+        var packages = TransferPackages(root, sdk, assets, links: links);
         return contract with
         {
             SharedInputs = contract.SharedInputs.Concat(packages).ToArray()
@@ -49,35 +50,67 @@ internal static class PartitionRestore
         }
     }
 
-    // The package layout is a declared tree input. Build gets a private copy
-    // so package targets cannot modify Bazel's cached files. Only NuGet's own
-    // metadata embeds the local feed path. Package payloads stay byte-for-byte.
-    private static List<string> TransferPackages(string root, string sdk, string assets, bool capture)
+    // Only plain managed libraries can be projected. An imported package
+    // target could read any file, including files from another package.
+    private static List<string> TransferPackages(string root, string sdk, string assets, GraphContract? captureContract = null,
+        Dictionary<string, string>? links = null)
     {
+        var capture = captureContract is not null;
         var source = capture ? root : assets;
         var destination = capture ? assets : root;
         var packages = Path.Combine(source, ".nuget");
-        var paths = new List<string>();
         if (!Directory.Exists(packages))
         {
-            return paths;
+            return [];
         }
-        foreach (var file in Directory.EnumerateFiles(packages, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        var files = Directory.EnumerateFiles(packages, "*", SearchOption.AllDirectories)
+            .Select(file => RelativePathComponents.LogicalRelative(source, file)).Order(StringComparer.Ordinal).ToArray();
+        var selected = captureContract is null ? null : LibraryAssets.Select(captureContract, root, files);
+        if (selected is not null)
         {
-            var relative = RelativePathComponents.LogicalRelative(source, file);
+            File.WriteAllBytes(Path.Combine(assets, LibraryMarker), []);
+        }
+        var link = !capture && File.Exists(Path.Combine(assets, LibraryMarker));
+        var paths = new List<string>();
+        foreach (var relative in files)
+        {
+            if (selected is not null && !LibraryAssets.Keep(relative, selected))
+            {
+                continue;
+            }
+            var file = Path.Combine(source, relative);
             var target = Path.Combine(destination, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             if (relative.Split('/') is [".nuget", _, _, ".nupkg.metadata"])
             {
                 Relocate(file, target, root, sdk, capture, json: true);
             }
+            else if (link && links is not null && !OperatingSystem.IsWindows() &&
+                (File.GetUnixFileMode(file) & (UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0)
+            {
+                // ContractFiles rechecks these exact leaves and their contents after Build.
+                using var timing = GraphProfile.Measure("packageLink", PayloadLength(file));
+                File.CreateSymbolicLink(target, file);
+                links.Add(relative, file);
+            }
             else
             {
+                using var timing = GraphProfile.Measure("packageCopy", PayloadLength(file));
                 File.Copy(file, target);
             }
             paths.Add(relative);
         }
         return paths;
+    }
+
+    private static long PayloadLength(string path)
+    {
+        if (!GraphProfile.Enabled)
+        {
+            return 0;
+        }
+        var file = new FileInfo(path);
+        return (file.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? file).Length;
     }
 
     private static void Transfer(GraphContract contract, string root, string sdk, string assets, bool capture, IReadOnlyDictionary<string, string>? links = null)

@@ -133,8 +133,13 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
 
     internal static string Digest(string path)
     {
-        using var timing = GraphProfile.Measure("fileHash", GraphProfile.Enabled ? new FileInfo(path).Length : 0);
+        using var timing = GraphProfile.Measure("fileHash");
         using var stream = File.OpenRead(path);
+        if (GraphProfile.Enabled)
+        {
+            // FileInfo.Length on a symbolic link counts the link text.
+            GraphProfile.RecordBytes("fileHash", stream.Length);
+        }
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 

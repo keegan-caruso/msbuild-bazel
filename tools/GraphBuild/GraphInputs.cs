@@ -109,7 +109,7 @@ internal sealed class GraphInputs : IDisposable
                 throw new InvalidDataException("Debug source root must be an absolute directory without PathMap separators");
             }
             var sourceDestination = debugSourceRoot is null ? "/_/workspace" : Path.TrimEndingDirectorySeparator(debugSourceRoot).Replace('\\', '/');
-            properties["PathMap"] = links is null ? Files.Root + "=" + sourceDestination + "," + Files.Sdk + "=/_/sdk" :
+            properties["PathMap"] = links is null || contract.PackageDigests is { Length: > 0 } ? Files.Root + "=" + sourceDestination + "," + Files.Sdk + "=/_/sdk" :
                 Files.Sdk + "=/_/sdk," + Files.Root + "=" + sourceDestination;
             properties["UseSharedCompilation"] = "false";
             properties["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props");
