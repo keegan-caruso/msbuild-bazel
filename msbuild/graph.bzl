@@ -831,14 +831,16 @@ def _output(ctx):
     if not _safe_relative_path(path):
         fail("Graph output requires a safe workspace-relative path")
     output = ctx.actions.declare_directory(ctx.label.name + "/" + path.rsplit("/", 1)[-1]) if ctx.attr.directory else ctx.actions.declare_file(ctx.label.name + "/" + path.rsplit("/", 1)[-1])
-    tc = ctx.toolchains[_TOOLCHAIN]
+    if artifacts and not ctx.attr.directory and path in artifacts.files:
+        # Publication already validated ownership. Preserve the path export's
+        # public name while depending only on the exact declared product.
+        ctx.actions.symlink(output = output, target_file = artifacts.files[path])
+        return [DefaultInfo(files = depset([output]))]
     if artifacts and ctx.attr.directory and path in artifacts.runtime:
         compose_artifacts(ctx, output, runtime_inputs(artifacts, path, "."), "MSBuildGraphOutput")
         return [DefaultInfo(files = depset([output]))]
     workspace = tree.path + ("/prepared" if restore else "")
-    if artifacts and not ctx.attr.directory and path in artifacts.files:
-        tree = artifacts.files[path]
-        workspace = tree.path.removesuffix("/" + path)
+    tc = ctx.toolchains[_TOOLCHAIN]
     request = ctx.actions.declare_file(ctx.label.name + ".output.json")
     ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": workspace, "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
     ctx.actions.run(

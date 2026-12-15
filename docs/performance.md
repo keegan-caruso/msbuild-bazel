@@ -36,6 +36,43 @@ With scoped consumers, the execution log showed one graph input per DLL export (
 
 In quickstart, a library body edit reran the implementation export and application layout. The reference export and application assembly export stayed cached. The composed application printed the new message.
 
+### Native file exports
+
+On the [73-project SDK fixture](#sharing-the-sdk-and-removing-partition-startups),
+we built the graph first, then requested 75 `msbuild_graph_output(path = ...)`
+targets in one Bazel invocation. The targets selected every implementation
+DLL, the Leaf0 reference DLL and the Entry PDB. These timings cover the
+export step only. The standard app build needs no extra file exports.
+
+| Export step | ArtifactTools at `9757b7b` | Bazel symlinks |
+| --- | ---: | ---: |
+| First request, including any exporter bootstrap | 6.493 s | 2.465 s |
+| Median of three fresh sets of names after warm-up | 4.869 s | 2.069 s |
+| Managed export actions per set | 75 | 0 |
+| Regular file bytes copied per set | 67,807,040 | 0 |
+
+Each pair used the same products by SHA-256. After warm-up the order
+alternated between versions. Each set used new target names to force
+publication. Bazel created 75 symlinks without an export manifest or a
+managed process. Link metadata and the original graph products are excluded
+from the byte count. Median maximum RSS from `wait4` was 370.4 versus
+358.1 MiB, a per-process observation over three runs.
+
+An Entry edit refreshed the DLL and PDB links and a downstream consumer.
+The next no-op reran none of them. All 148 files in the runtime directory
+matched the reference layout, and exporting `Entry/Code.cs` failed the
+ownership check. The same macOS shutdown restriction described in the
+fixture applied to these runs.
+
+For a two-export check, pass `--split` to the [publication fixture](#reproduce-the-large-graph).
+Build `//:graph` first, then run the following from the generated workspace
+with `rules` pointing to this checkout. The profile should show two symlinks
+and no `MSBuildGraphOutput` or `MSBuildGraphWorkspace` action.
+
+```sh
+"$rules/scripts/bazel-launcher.sh" --batch build //:entry //:sibling --jobs=2 --profile=exports.profile.gz
+```
+
 ### Copy-local files in split builds
 
 On the same Mac, each runtime consumes the producer's original DLLs and PDBs plus a small index of identical copies. Sizes below sum file lengths, including indexes for the graph. They exclude diagnostics, scratch, the optional reconstructed tree and any savings from content-addressed storage. MSBuild still creates the original copies during Build.

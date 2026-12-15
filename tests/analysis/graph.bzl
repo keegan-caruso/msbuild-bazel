@@ -1,6 +1,7 @@
 """Graph inputs, worker defaults, complete layouts and launch contracts."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
+load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
@@ -64,13 +65,25 @@ def _artifact_consumers(env, targets):
     env.expect.that_collection(paths(targets.reference[DefaultInfo].files)).contains_exactly([ref])
     env.expect.that_collection(paths(targets.implementation[DefaultInfo].files)).contains_exactly([dll])
     env.expect.that_collection(paths(targets.symbols[DefaultInfo].files)).contains_exactly([pdb])
+    for target in [targets.reference, targets.implementation, targets.symbols]:
+        env.expect.that_collection(target[TestingAspectInfo].actions).has_size(0)
+    for target, source in [(targets.file, ref), (targets.dll, dll), (targets.pdb, pdb)]:
+        env.expect.that_collection([a.mnemonic for a in target[TestingAspectInfo].actions]).contains_exactly(["Symlink"])
+        link = action(target, "Symlink")
+        env.expect.that_collection(paths(link.inputs)).contains_exactly([source])
+        env.expect.that_collection(paths(link.outputs)).contains_exactly(paths(target[DefaultInfo].files))
+        env.expect.that_collection(paths(link.outputs)).contains_exactly(["tests/analysis/" + target.label.name + "/" + source.rsplit("/", 1)[-1]])
+
+    # A copy-local file can be missing or modified. Only the composed
+    # workspace can tell us which bytes the SDK actually put there.
+    copy = action(targets.copy, "MSBuildGraphOutput")
+    env.expect.that_collection(paths(copy.inputs)).contains(root + "workspace")
     framework = action(targets.framework, "MSBuildRuntimeLayout")
     env.expect.that_collection([path for path in paths(framework.inputs) if path.startswith(root)]).contains_exactly([
         root + "extras/lib",
         root + "files/lib/Lib.dll",
     ])
     for target, mnemonic in [
-        (targets.file, "MSBuildGraphOutput"),
         (targets.app, "MSBuildGraphRuntime"),
         (targets.test, "MSBuildGraphRuntime"),
         (targets.layout, "MSBuildGraphLayout"),
@@ -78,7 +91,7 @@ def _artifact_consumers(env, targets):
         (targets.directory, "MSBuildGraphOutput"),
     ]:
         inputs = [path for path in paths(action(target, mnemonic).inputs) if path.startswith(root)]
-        expected = [ref] if target == targets.file else [dll, pdb, root + "extras/app", root + "files/lib/Lib.dll", root + "copies/app.json"]
+        expected = [dll, pdb, root + "extras/app", root + "files/lib/Lib.dll", root + "copies/app.json"]
         env.expect.that_collection(inputs).contains_exactly(expected)
 
 def _external_projects(env, targets):
@@ -265,12 +278,15 @@ def graph_tests(name):
     for artifact in ["implementation", "reference", "symbols"]:
         msbuild_graph_output(name = "artifact_" + artifact, project = "App.csproj", artifact = artifact, **selected)
     msbuild_graph_output(name = "artifact_file", path = "obj/ref/App.dll", **selected)
+    msbuild_graph_output(name = "artifact_dll", path = "app/App.dll", **selected)
+    msbuild_graph_output(name = "artifact_pdb", path = "app/App.pdb", **selected)
+    msbuild_graph_output(name = "artifact_copy", path = "app/Lib.dll", **selected)
     msbuild_graph_output(name = "artifact_directory", path = "app", directory = True, **selected)
     msbuild_graph_layout(name = "artifact_layout", project = "App.csproj", **selected)
     msbuild_graph_layouts(name = "artifact_combined", projects = {"App.csproj|net10.0": "dest"}, **selected)
     msbuild_graph_binary(name = "artifact_app", project = "App.csproj", **selected)
     msbuild_graph_test(name = "artifact_test", project = "App.csproj", **selected)
-    analysis_test(name = name + "_artifact_consumers", targets = {kind: ":artifact_" + kind for kind in ["reference", "implementation", "symbols", "file", "directory", "app", "test", "layout", "combined", "framework"]}, impl = _artifact_consumers)
+    analysis_test(name = name + "_artifact_consumers", targets = {kind: ":artifact_" + kind for kind in ["reference", "implementation", "symbols", "file", "dll", "pdb", "copy", "directory", "app", "test", "layout", "combined", "framework"]}, impl = _artifact_consumers)
     for case, copies, message in [
         ("ref_copy", ["obj/ref/App.dll"], "Expected a declared implementation or symbol"),
         ("shadow_copy", ["app/App.dll"], "Conflicting runtime copy"),
