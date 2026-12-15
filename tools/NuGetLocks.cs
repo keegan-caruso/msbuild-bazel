@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace RulesMSBuild;
 
 // Match NuGet's native precedence: existing project-specific lock, then default.
@@ -11,6 +13,20 @@ internal static class NuGetLocks
 
     internal static bool IsLockFile(string path) => Path.GetFileName(path) == "packages.lock.json" ||
         Path.GetFileName(path).StartsWith("packages.", StringComparison.Ordinal) && path.EndsWith(".lock.json", StringComparison.Ordinal);
+
+    // NuGet's resolved libraries include indirect packages and exclude
+    // unrelated members of a repository-wide inventory.
+    internal static string[] PackagePaths(string project)
+    {
+        using var stream = File.OpenRead(Path.Combine(Path.GetDirectoryName(project)!, "obj", "project.assets.json"));
+        using var assets = JsonDocument.Parse(stream);
+        return assets.RootElement.GetProperty("libraries").EnumerateObject()
+            .Where(item => item.Value.GetProperty("type").GetString() == "package")
+            .Select(item => item.Value.GetProperty("path").GetString() is { } path &&
+                RelativePathComponents.IsSafeRelative(path) && path.Split('/').Length == 2
+                    ? path : throw new InvalidDataException("Invalid resolved package path: " + item.Name))
+            .Order(StringComparer.Ordinal).ToArray();
+    }
 
     // Seed only in the owned updater copy. NuGet fills these blank native locks;
     // publication includes only projects reached by Restore, never unused seeds.

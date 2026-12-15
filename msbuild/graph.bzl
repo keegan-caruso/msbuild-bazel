@@ -69,7 +69,7 @@ msbuild_graph_runner = rule(
     toolchains = ["//msbuild:toolchain_type"],
 )
 
-MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["directory", "contract", "runner", "sdk"])
+MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["directory", "contract", "runner", "sdk", "scope"])
 
 # Reserve one CPU and 1 GiB per MSBuild node for local scheduling. These
 # estimates are independent of the on-disk snapshot and evaluation budgets.
@@ -78,6 +78,28 @@ def _worker_resources(_os_name, _input_size):
 
 def _single_node_worker_resources(_os_name, _input_size):
     return {"cpu": 1, "memory": 1024}
+
+def _restore_outputs(ctx):
+    # Keep NuGet's logical layout. Each owned project consumes its own obj
+    # tree and its resolved packages, shared by File identity across groups.
+    prefix = ctx.label.name + ".restore/"
+    marker = ctx.actions.declare_file(prefix + "managed-libraries")
+    packages = {}
+    projects = {}
+    outputs = [marker]
+    for project, paths in ctx.attr.project_packages.items():
+        if not _safe_relative_path(project):
+            fail("Invalid Restore project: " + project)
+        obj = ctx.actions.declare_directory(prefix + "/".join(project.split("/")[:-1] + ["obj"]))
+        outputs.append(obj)
+        for path in paths:
+            if not _safe_relative_path(path) or len(path.split("/")) != 2:
+                fail("Invalid resolved package path: " + path)
+            if path not in packages:
+                packages[path] = ctx.actions.declare_directory(prefix + ".nuget/" + path)
+                outputs.append(packages[path])
+        projects[project] = depset([obj] + [packages[path] for path in paths])
+    return struct(marker = marker, projects = projects, outputs = outputs)
 
 def _graph_action(ctx, prepare = False):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
@@ -108,7 +130,12 @@ def _graph_action(ctx, prepare = False):
     artifacts = None
     diagnostics = []
     intermediates = None
-    if prepare:
+    scope = _restore_outputs(ctx) if prepare and cached and ctx.attr.project_packages else None
+    if scope:
+        output = None
+        root = scope.marker.dirname
+        outputs = scope.outputs
+    elif prepare:
         output = ctx.actions.declare_directory(ctx.label.name + ".restore")
         root = output.path
         outputs = [output]
@@ -129,7 +156,18 @@ def _graph_action(ctx, prepare = False):
     prepared = restore[MSBuildGraphRestoreInfo] if restore else None
     if shared and not prepare and (not selection or not prepared):
         fail("share_restore requires a partition plan")
-    if prepared and prepared.directory == None:
+    restore_inputs = depset()
+    restore_root = "-"
+    if prepared and getattr(prepared, "scope", None):
+        if not selection:
+            fail("Scoped Restore requires a project selection")
+        owned = [path for path in selection.references if path not in selection.external]
+        restore_inputs = depset([prepared.scope.marker], transitive = [prepared.scope.projects[path] for path in owned])
+        restore_root = prepared.scope.marker.dirname
+    elif prepared and prepared.directory:
+        restore_inputs = depset([prepared.directory])
+        restore_root = prepared.directory.path
+    else:
         prepared = None
     if cached and not prepare and not prepared:
         fail("cache_restore requires a Restore action")
@@ -165,7 +203,7 @@ def _graph_action(ctx, prepare = False):
     coverage_sources = {}
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
     args = ctx.actions.args()
-    args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path, "prepare" if prepare else "action", prepared.directory.path if prepared else "-", "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-", sdk_digest.path if sdk_digest else "-"])
+    args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path, "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-", sdk_digest.path if sdk_digest else "-"])
     sources = []
     if selection:
         for destination, artifact in selection.compiler_inputs.items():
@@ -236,7 +274,7 @@ def _graph_action(ctx, prepare = False):
     # Only synchronized plain shared-restore graphs have a known C# closure.
     sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
     contract_inputs = [ctx.file.contract, selection.plan] if selection and ctx.attr.sandbox_inputs else [contract]
-    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + contract_inputs + [runner[0], ctx.file._linux_stable_paths], transitive = [sdk_inputs] + ([lock.validations] if lock else []))
+    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + contract_inputs + [runner[0], ctx.file._linux_stable_paths], transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
@@ -329,6 +367,8 @@ def _graph_action(ctx, prepare = False):
     else:
         if ctx.attr.reuse_build_cache:
             action_env["RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE"] = "1"
+        if scope:
+            action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
         if shared or cached:
             action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
         action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
@@ -433,7 +473,7 @@ def _graph_action(ctx, prepare = False):
             mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
         )
     if prepare:
-        return [DefaultInfo(files = depset([output])), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
+        return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, scope = scope, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     return [
         DefaultInfo(files = depset(artifacts.outputs if artifacts else (outputs if design_time else [output]))),
         OutputGroupInfo(runner = depset(runner), workspace = depset([output]), diagnostics = depset(diagnostics), intermediates = depset([intermediates] if intermediates else [])),
@@ -449,6 +489,7 @@ def _restore(ctx):
 
 _GRAPH_ATTRS = {
     "cache_restore": attr.bool(),
+    "project_packages": attr.string_list_dict(),
     "restore_compile_inputs": attr.string_list(),
     "share_restore": attr.bool(),
     "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
@@ -588,10 +629,11 @@ def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, partitio
     references = kwargs.pop("project_references", {})
     entries = kwargs.get("entry_projects", [])
     labels = declare_project_references(name, references) if targets or entries else {}
+    project_packages = kwargs.pop("project_packages", {})
     if kwargs.get("cache_restore"):
         if entries or kwargs.get("external_projects"):
             fail("cache_restore requires whole-graph Build or a partition plan")
-        _msbuild_graph_restore(name = name + "_restore", **kwargs)
+        _msbuild_graph_restore(name = name + "_restore", project_packages = project_packages if targets else {}, **kwargs)
         kwargs["partition_assets"] = ":" + name + "_restore"
     if targets == None:
         if entries:
@@ -859,7 +901,7 @@ def _output(ctx):
     restore = MSBuildGraphRestoreInfo in ctx.attr.graph
     graph = ctx.attr.graph[MSBuildGraphRestoreInfo] if restore else ctx.attr.graph[MSBuildGraphInfo]
     if graph.directory == None:
-        fail("Cannot export an optional Restore artifact on a portable execution platform")
+        fail("This Restore target does not expose a single output tree")
     tree = graph.directory
     if ctx.attr.intermediate:
         if restore or not graph.intermediates:

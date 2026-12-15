@@ -107,6 +107,16 @@ def _artifact_consumers(env, targets):
         expected = [dll, pdb, root + "extras/app", root + "files/lib/Lib.dll", root + "copies/app.json"]
         env.expect.that_collection(inputs).contains_exactly(expected)
 
+def _locked_inputs(env, targets):
+    prefix = "tests/analysis/locked_restore.restore/"
+    restore = action(targets.restore, "MSBuildGraphRestore")
+    env.expect.that_collection(paths(restore.inputs)).contains("tests/analysis/fixture.nupkg")
+    env.expect.that_collection(paths(restore.inputs)).not_contains("tests/analysis/Source.cs")
+    for target, expected in [(targets.app, ["app/obj", ".nuget/fixture/1.0.0"]), (targets.lib, ["lib/obj"])]:
+        inputs = paths(action(target, "MSBuildGraph").inputs)
+        env.expect.that_collection(inputs).not_contains("tests/analysis/fixture.nupkg")
+        env.expect.that_collection([path.removeprefix(prefix) for path in inputs if path.startswith(prefix)]).contains_exactly(expected + ["managed-libraries"])
+
 def _external_projects(env, targets):
     base = "tests/analysis/"
     root = base + "producer.graph/files/"
@@ -338,6 +348,22 @@ def graph_tests(name):
     )
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
+    msbuild_graph(
+        name = "locked",
+        cache_restore = True,
+        linux_stable_paths = False,
+        package_lock = ":package_lock",
+        partitions = {"app": ["app/App.csproj"], "lib": ["lib/Library.csproj"]},
+        project_outputs = {"app/App.csproj|net10.0": ["app", "App.dll", "Exe"], "lib/Library.csproj|net10.0": ["lib", "Library.dll", "Library"]},
+        project_artifacts = {"lib/Library.csproj|net10.0": ["obj/ref/Library.dll", "lib/Library.pdb"]},
+        project_inputs = {"app/App.csproj": ["Source.cs"], "lib/Library.csproj": []},
+        project_packages = {"app/App.csproj": ["fixture/1.0.0"], "lib/Library.csproj": []},
+        project_references = {"app/App.csproj": ["lib/Library.csproj"], "lib/Library.csproj": []},
+        source_root = "tests/analysis",
+        restore_compile_inputs = ["Source.cs"],
+        **common
+    )
+    analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
     projects = ["App", "Left", "Right", "Leaf", "Spare"]
     msbuild_graph(
         name = "diamond",
