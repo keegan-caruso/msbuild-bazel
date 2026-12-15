@@ -85,7 +85,7 @@ def _graph_action(ctx, prepare = False):
     cached = ctx.attr.cache_restore
     if cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
                    ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
-                   ctx.attr.share_restore or ctx.attr.sandbox_inputs or ctx.attr.retain_intermediates):
+                   ctx.attr.share_restore or ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
     shared = ctx.attr.share_restore
     if shared and (tc.is_windows or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
@@ -225,7 +225,7 @@ def _graph_action(ctx, prepare = False):
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
-    use_restore_inputs = ctx.attr.sandbox_inputs and shared and not prepare
+    use_restore_inputs = ctx.attr.sandbox_inputs and (shared or cached) and not prepare
 
     action_env = {}
     if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild":
@@ -238,8 +238,10 @@ def _graph_action(ctx, prepare = False):
     if ctx.attr.sandbox_inputs and not prepare:
         if not selection or not matching_sdk or ctx.attr.source_root or ctx.attr.debug_source_root:
             fail("sandbox_inputs requires an ordinary local partitioned Build with the matching SDK")
-        if shared:
-            action_env["RULES_MSBUILD_PARTITION_ASSETS"] = prepared.directory.path
+        if cached and not getattr(prepared, "scope", None):
+            fail("sandbox_inputs with cache_restore requires synchronized per-project Restore outputs")
+        if use_restore_inputs:
+            action_env["RULES_MSBUILD_PARTITION_ASSETS"] = restore_root
         direct = ctx.actions.args()
         direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path])
 
@@ -392,7 +394,7 @@ _GRAPH_ATTRS = {
     "packages": attr.label_list(allow_files = [".nupkg"]),
     "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
     "source_root": attr.string(),
-    "sandbox_inputs": attr.bool(doc = "Experimental direct source reads in a local Bazel sandbox for plain SDK partitions."),
+    "sandbox_inputs": attr.bool(doc = "Experimental direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),
     "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
