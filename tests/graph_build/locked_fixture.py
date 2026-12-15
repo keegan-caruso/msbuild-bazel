@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--feed', type=Path, required=True, help='Local feed containing Iced 1.17.0')
     parser.add_argument('--inventory', type=Path, required=True, help='Matching Bazel nuget.lock.json')
     parser.add_argument('--width', type=int, default=8)
+    parser.add_argument('--core-sdk', action='store_true')
     parser.add_argument('--infer-references', action='store_true')
     parser.add_argument('--pairs', type=int, default=1, help='Number of distinct staged and direct targets')
     args = parser.parse_args()
@@ -30,7 +31,7 @@ def main():
     generate(root, args.width, 64, ROOT)
     build = root / 'BUILD.bazel'
     build.write_text('')
-    archive_sdk(root, args.archive, True)
+    archive_sdk(root, args.archive, True, core_only=args.core_sdk)
     shutil.copyfile(args.inventory, root / 'nuget.lock.json')
     with (root / 'MODULE.bazel').open('a') as module:
         module.write('nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")\n'

@@ -28,7 +28,7 @@ def digest(path):
     return sha.hexdigest()
 
 
-def archive_sdk(root, archive, managed):
+def archive_sdk(root, archive, managed, *, core_only=False):
     """Use the same extraction action as the producer, with a pinned archive."""
     staged = root / 'sdk.tar.gz'
     shutil.copyfile(archive, staged)
@@ -41,7 +41,9 @@ def archive_sdk(root, archive, managed):
     module.write_text(module.read_text().split('dotnet = use_extension', 1)[0] +
                       'bazel_dep(name="platforms",version="1.0.0")\n'
                       'register_toolchains("//:built_registered","//:built_native_runtime_registered","//:built_runtime_registered")\n')
-    options = ''
+    if core_only and not managed:
+        raise ValueError('Core SDK requires a split managed layout')
+    options = ',split_frameworks=True' if core_only else ''
     if managed:
         # Inventory the verified archive outside the timer. Only top-level
         # components are passed to the layout rule, which checks extraction.
@@ -56,18 +58,20 @@ def archive_sdk(root, archive, managed):
         sdk = 'sdk/11.0.100/'
         packs = children('packs/', True)
         aot = [p for p in packs if '.Runtime.NativeAOT.' in p or p.endswith('.ILCompiler')]
-        options = (',managed_only=True,sdk_version="11.0.100",sdk_files=' + json.dumps(children(sdk, False)) +
+        options += (',managed_only=True,sdk_version="11.0.100",sdk_files=' + json.dumps(children(sdk, False)) +
                    ',sdk_directories=' + json.dumps(children(sdk, True)) +
                    ',pack_names=' + json.dumps(packs) + ',native_aot_packs=' + json.dumps(aot))
         # Roslyn and Sdks in the macOS SDK symlink to dotnet-format files.
         if rid == 'osx-arm64':
             options += ',keep_dotnet_tools=True'
+    selection = 'filegroup(name="core",srcs=[":layout"],output_group="core")\n' if core_only else ''
+    files = ':core' if core_only else ':layout'
     with (root / 'BUILD.bazel').open('a') as build:
         build.write('load(":source_action.bzl","sdk_layout")\n'
                     'load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")\n'
                     f'sdk_layout(name="layout",archive="sdk.tar.gz"{options})\n'
                     'filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")\n'
-                    'msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=[":layout"],'
+                    f'{selection}msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=["{files}"],'
                     f'sdk_version="11.0.100",runtime_version="11.0.0",runtime_identifier="{rid}")\n')
     return {'archiveSha256': sha, 'rid': rid, 'managedOnly': managed}
 

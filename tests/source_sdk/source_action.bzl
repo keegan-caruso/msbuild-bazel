@@ -193,6 +193,12 @@ fi
     groups = {"dotnet": depset([dotnet]), "managed": depset(files + managed_directories)}
     if ctx.attr.split_frameworks:
         groups["core_runtime"] = depset([dotnet, host, frameworks[0]])
+        if sdk_version and pack_names:
+            # A dedicated .NETCore.App toolchain can omit whole framework
+            # trees. Restore still probes the ASP.NET reference pack.
+            excluded = omitted + ["shared/Microsoft.AspNetCore.App", "templates"]
+            core = [d for name, d in zip(directory_names, directories) if name not in excluded]
+            groups["core"] = depset(files + core)
     return [DefaultInfo(files = depset(files + directories)), OutputGroupInfo(**groups)]
 
 sdk_layout = rule(
