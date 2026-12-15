@@ -5,6 +5,58 @@ namespace RulesMSBuild.ProjectSync;
 internal sealed record SyncStageFile(string Path, string File, bool Tree = false);
 internal sealed record SyncStage(SyncStageFile[] Sources, SyncStageFile[] Runfiles);
 
+// Expand only Bazel's declared paths. Never enumerate the action execroot:
+// a local or standalone action may also see undeclared checkout files.
+internal sealed class PreparedWorkspace : IDisposable
+{
+    private readonly string scratch = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("sync-prepare-").FullName);
+    internal string Output { get; private set; } = "";
+    internal HashSet<string> Sources { get; } = new(StringComparer.Ordinal);
+
+    internal string[] Configure(string[] args)
+    {
+        if (args.Length < 7)
+        {
+            throw new ArgumentException("Expected sources, output, stage, inputs, mappings, SDK and projects");
+        }
+        var root = Directory.CreateDirectory(Path.Combine(scratch, "workspace")).FullName;
+        var runfiles = Directory.CreateDirectory(Path.Combine(scratch, "runfiles")).FullName;
+        if (args[2] != "-")
+        {
+            PreparedSync.Stage(args[2], scratch);
+        }
+        using (SyncProfile.Measure("declared-source-projection"))
+        {
+            foreach (var line in File.ReadLines(args[0]))
+            {
+                var path = WorkspaceView.Safe(line);
+                if (path is "graph.generated.json" or "graph.generated.bzl" || !Sources.Add(path) || !File.Exists(path))
+                {
+                    throw new InvalidDataException("Invalid declared sync source: " + path);
+                }
+                var target = Path.Combine(root, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                // Restore and qualification still run only on private writable copies.
+                File.CreateSymbolicLink(target, Path.GetFullPath(path));
+            }
+        }
+        if (Sources.Count == 0)
+        {
+            throw new InvalidDataException("Missing declared sync sources");
+        }
+        Output = Directory.CreateDirectory(Path.GetFullPath(args[1])).FullName;
+        var sdk = Path.GetFullPath(args[5]);
+        var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
+        Environment.SetEnvironmentVariable("DOTNET_ROOT", dotnetRoot);
+        Environment.SetEnvironmentVariable("DOTNET_CLI_HOME", Path.Combine(scratch, "home"));
+        Environment.SetEnvironmentVariable("PATH", dotnetRoot + ":/usr/bin:/bin");
+        string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
+        return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
+    }
+
+    public void Dispose() => Directory.Delete(scratch, recursive: true);
+}
+
 // Bazel owns cache identity. This tool stages only declared artifacts and publishes
 // the resulting declarations. Per-project SDK reuse belongs to QualificationCache.
 internal static class PreparedSync

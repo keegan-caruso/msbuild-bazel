@@ -42,6 +42,12 @@ while text.strip():
     row,end=d.raw_decode(text.lstrip()); rows.append(row); text=text.lstrip()[end:]
 rows=[r for r in rows if r.get('mnemonic')=='MSBuildSyncPrepare']
 assert len(rows)==int(sys.argv[2]),[(r.get('cacheHit'), r.get('exitCode')) for r in rows]
+for row in rows:
+    args = row['commandArgs']
+    assert Path(args[0]).name == 'dotnet' and Path(args[1]).name == 'ProjectSync.dll' and args[2] == 'prepare', args
+    assert args[4].endswith('/sync.sync-prepared'), args
+    stage = json.loads(Path('bazel-bin/sync.sync-stage.json').read_text())
+    assert stage['sources'] == [] and any(f['tree'] for f in stage['runfiles']), stage
 PY
 }
 bazel run //:baseline > "$TEST_TMPDIR/baseline.log" 2>&1 || { cat "$TEST_TMPDIR/baseline.log" >&2; exit 1; }

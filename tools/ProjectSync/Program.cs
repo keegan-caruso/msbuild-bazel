@@ -21,6 +21,11 @@ internal static class Program
                 NuGetUpdate.Run(args[1..]).GetAwaiter().GetResult();
                 return 0;
             }
+            using var preparation = args.Length > 0 && args[0] == "prepare" ? new PreparedWorkspace() : null;
+            if (preparation is not null)
+            {
+                args = preparation.Configure(args[1..]);
+            }
             var isolatedOutput = args.Length > 2 && args[0] == "windows-prepared" ? args[1] : null;
             var parentScratch = isolatedOutput is not null ? args[2] : null;
             if (isolatedOutput is not null)
@@ -197,7 +202,7 @@ internal static class Program
             }
             GraphGenerator.Run(view.Root, sdk, projects.ToArray(), check, root, configuration, framework, view, packageBuild, packageInputs.ToArray(), new GraphMappings(mappings), resolveReferences,
                 qualificationDirectory is null ? null : new QualificationOptions(qualificationDirectory, qualificationUrl, graphRunner, bearerToken, qualificationReadOnly),
-                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput, singleNode: singleNode, partitionReport: partitionReport);
+                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput ?? preparation?.Output, singleNode: singleNode, partitionReport: partitionReport, declaredSources: preparation?.Sources);
             return 0;
         }
         catch (Exception error)

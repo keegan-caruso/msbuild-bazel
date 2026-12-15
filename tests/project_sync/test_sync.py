@@ -298,6 +298,51 @@ class GraphSyncTests(unittest.TestCase):
             for name, contents in expected.items():
                 self.assertEqual((self.root / name).read_bytes(), contents)
 
+    def prepare(self, sources, output, mappings="-", flags=()):
+        params = output.parent / "paths.params"
+        manifest = output.parent / "inputs.json"
+        params.write_text("".join(path + "\n" for path in sources))
+        manifest.write_text(json.dumps({"inputs": [], "packages": [], "packageLock": None}))
+        return subprocess.run([str(DOTNET), str(RUNNER), "prepare", str(params), str(output), "-",
+            str(manifest), mappings, str(SDK / "sdk/11.0.100"), "App.csproj", "--configuration", "Release", *flags],
+            cwd=self.root, capture_output=True, text=True, env=dict(os.environ, DOTNET_ROOT=str(SDK)))
+
+    @unittest.skipIf(os.name == "nt", "Declared source projection uses POSIX symlinks")
+    def test_prepared_sources_preserve_globs_and_ignore_undeclared_files(self):
+        directory = self.source_group()
+        (directory / "With space.cs").write_text("public class WithSpace {}")
+        sources = ["App.csproj", "Program.cs"] + [p.relative_to(self.root).as_posix() for p in directory.iterdir()]
+        original = {path: (self.root / path).read_bytes() for path in sources}
+        for defaults in [{}, {"preparedRestore": True, "evaluationReuseInputs": ["@(Compile)"],
+                              "compileGlobs": ["LongDirectoryPrefix/Sources/*.cs"]}]:
+            with self.subTest(defaults=defaults), tempfile.TemporaryDirectory() as scratch:
+                output = Path(scratch) / "prepared"
+                mappings = Path(scratch) / "mappings.json"
+                mappings.write_text(json.dumps({"projectDefaults": defaults}))
+                self.sync(flags=["--mappings", str(mappings)])
+                expected = {}
+                for name in ["graph.generated.json", "graph.generated.bzl"]:
+                    expected[name] = (self.root / name).read_bytes()
+                    (self.root / name).unlink()
+                undeclared = self.root / "Undeclared.cs"
+                undeclared.write_text("#error Not a sync input")
+                result = self.prepare(sources, output, str(mappings))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual({p.name: p.read_bytes() for p in output.iterdir()}, expected)
+                self.assertFalse(any((self.root / name).exists() for name in expected))
+                self.assertEqual({path: (self.root / path).read_bytes() for path in sources}, original)
+                undeclared.unlink()
+
+    @unittest.skipIf(os.name == "nt", "Declared source projection uses POSIX symlinks")
+    def test_prepared_sources_reject_invalid_lists(self):
+        output = self.root / "prepared"
+        (self.root / "graph.generated.bzl").write_text("authored")
+        for sources in [[], ["../outside"], ["App.csproj"] * 2, ["graph.generated.bzl"], ["missing.cs"]]:
+            with self.subTest(sources=sources):
+                result = self.prepare(sources, output)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+
     def test_prepared_staging_rejects_path_escape_and_overlaps(self):
         manifest = self.root / 'stage.json'
         for paths in [['../outside'], ['same', 'same'], ['parent', 'parent/child']]:
@@ -1461,7 +1506,15 @@ class GraphSyncTests(unittest.TestCase):
         (self.root / 'App.csproj').write_text(project)
         mapping = {'projectDefaults': {'referenceBoundary': True, 'documents': {'App.csproj': {'sha256': hashlib.sha256(project.encode()).hexdigest(), 'targets': ['Mutate'], 'tasks': [], 'inputs': []}}}}
         original = (self.root / 'Program.cs').read_bytes()
-        self.assertIn('modified a declared input', self.sync(mapping, flags=['--package-build', '--resolve-references'], success=False))
+        flags = ['--package-build', '--resolve-references']
+        self.assertIn('modified a declared input', self.sync(mapping, flags=flags, success=False))
+        if os.name != "nt":
+            with tempfile.TemporaryDirectory() as scratch:
+                output = Path(scratch) / 'prepared'
+                result = self.prepare(['App.csproj', 'Program.cs'], output, 'mappings.json', flags)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('modified a declared input', result.stderr)
+                self.assertFalse(any(output.iterdir()))
         self.assertEqual((self.root / 'Program.cs').read_bytes(), original)
         self.assertFalse((self.root / 'graph.generated.json').exists())
 
