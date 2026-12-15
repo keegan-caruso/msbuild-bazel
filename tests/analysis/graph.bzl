@@ -117,6 +117,11 @@ def _artifact_consumers(env, targets):
         expected = [dll, pdb, root + "extras/app", root + "files/lib/Lib.dll", root + "copies/app.json"]
         env.expect.that_collection(inputs).contains_exactly(expected)
 
+def _processor_budget(env, target):
+    settings = action(target, "MSBuildGraph").env
+    env.expect.that_str(settings.get("DOTNET_PROCESSOR_COUNT", "")).equals("1")
+    env.expect.that_bool("UNRELATED_ACTION_SETTING" in settings).equals(False)
+
 def _locked_inputs(env, targets):
     prefix = "tests/analysis/locked_restore.restore/"
     restore = action(targets.restore, "MSBuildGraphRestore")
@@ -362,6 +367,19 @@ def graph_tests(name):
         runtime_copies = {"app": ["lib/Library.dll", "lib/Library.pdb"]},
     )
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
+    msbuild_graph(
+        name = "cpu_graph",
+        partitions = groups,
+        sandbox_inputs = True,
+        linux_stable_paths = False,
+        **dict(boundary, source_root = "", runner = ":adapter_runner", split_outputs = False)
+    )
+    analysis_test(
+        name = name + "_processor_budget",
+        target = ":cpu_graph__app",
+        config_settings = {"//command_line_option:action_env": ["DOTNET_PROCESSOR_COUNT=1", "UNRELATED_ACTION_SETTING=ignore"]},
+        impl = _processor_budget,
+    )
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
     msbuild_graph(
         name = "locked",

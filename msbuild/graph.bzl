@@ -303,6 +303,12 @@ def _graph_action(ctx, prepare = False):
             fail("sandbox_inputs with cache_restore requires synchronized per-project Restore outputs")
         if bazel_cache_only:
             action_env["RULES_MSBUILD_PARTITION_ASSETS"] = restore_root
+
+        # A direct action has no shell environment. Let Bazel key an
+        # explicit .NET CPU budget without importing other host settings.
+        processors = ctx.configuration.default_shell_env.get("DOTNET_PROCESSOR_COUNT")
+        if processors:
+            action_env["DOTNET_PROCESSOR_COUNT"] = processors
         direct = ctx.actions.args()
         direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path, "-" if bazel_cache_only else sdk_digest.path])
 
