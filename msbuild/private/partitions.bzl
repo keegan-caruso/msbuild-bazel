@@ -20,25 +20,6 @@ def _owners(partitions, references):
         fail("Missing partition ownership: " + ", ".join(missing))
     return owners
 
-def _check_acyclic(dependencies):
-    # Grouping the ends of A -> B -> C together would give Bazel a cycle.
-    consumers = {group: [] for group in dependencies}
-    pending = {}
-    ready = []
-    for group, producers in dependencies.items():
-        pending[group] = len(producers)
-        if not producers:
-            ready.append(group)
-        for producer in producers:
-            consumers[producer].append(group)
-    for i in range(len(dependencies)):
-        if i == len(ready):
-            fail("Partition cycle blocks: " + ", ".join(sorted([group for group in pending if pending[group]])))
-        for consumer in consumers[ready[i]]:
-            pending[consumer] -= 1
-            if not pending[consumer]:
-                ready.append(consumer)
-
 def partition_targets(name, partitions, attrs):
     """Return the entries and producer labels for each named partition.
 
@@ -71,8 +52,8 @@ def partition_targets(name, partitions, attrs):
                 internal[child] = True
             else:
                 dependencies[group][producer] = True
-    _check_acyclic(dependencies)
 
+    # Bazel checks cycles on the resulting external_projects label edges.
     targets = {}
     for group in sorted(partitions):
         entries = sorted([project for project in partitions[group] if project not in internal])
