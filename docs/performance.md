@@ -46,6 +46,8 @@ On the locked fixture above, generate a second workspace with `--infer-reference
 
 The two graph files matched byte for byte. The inferred run spent 2.798 s in offline Restore and 0.858 s evaluating the graph. A subsequent direct partitioned Build took 32.337 s and matched all 580 workspace files. The combined time was 44.663 s. Nested profile timings overlap. Allocation counters exclude subprocesses and differ from peak memory. The measurements exclude a host denial of the JVM shutdown sysctl after successful completion.
 
+With inferred references, the Sync action uses a Bazel parameter file to track the 439 C# paths. Removing their bytes from its inputs reduced the execution log entry count from 6,640 to 6,201. Both Leaf1 edits ran zero Sync spawns, and the resulting Builds matched all 580 files at each step. Adding and removing `Leaf1/Fresh.cs` each ran one MSBuildSyncPrepare. The original graph was restored after removal.
+
 #### Per-project Restore inputs
 
 Declaring separate Bazel trees for each project's `obj` and each resolved package reduced Restore inputs across the ten Build actions from 2,280 file entries to 245. The 73 project trees were consumed 73 times instead of 730. Only two actions needed Iced. Summing `digest.sizeBytes` for input paths containing `.restore/` in the initial MSBuildGraph execution logs gave 103,672,810 versus 18,867,421 bytes (81.8% less). This counts repeated logical inputs. The 228 distinct Restore files stayed the same.

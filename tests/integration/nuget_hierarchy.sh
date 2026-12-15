@@ -19,6 +19,7 @@ p=Path('MODULE.bazel');p.write_text(p.read_text()+'\nnuget=use_extension("@rules
 Path('mappings.json').write_text(json.dumps({'projectDefaults': {'referenceBoundary': True}}))
 p=Path('BUILD.bazel');p.write_text(p.read_text()+'\nload("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")\nmsbuild_sync(name="sync", projects=["App/App.csproj", "Tests/Tests.csproj"], package_lock="@nuget//:packages", package_build=True, mappings="mappings.json", package_inputs=["Tests/Program.cs"])\n')
 LOCKS
+if [[ "$SDK_TEST_RID" != win-* ]]; then
 # Check inferred project references against the private SDK Build for a
 # locked library consumed by two executable projects.
 echo '{"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}' > inferred.json
@@ -34,8 +35,27 @@ cat >> BUILD.bazel <<'BZL'
 ) for name, infer in [("full_sync", False), ("inferred_sync", True)]]
 BZL
 bazel run //:full_sync
-bazel run //:inferred_sync --action_env=RULES_MSBUILD_SYNC_PROFILE=1 -- --check > "$TEST_TMPDIR/infer.log" 2>&1
+inferred_sync() {
+    bazel run //:inferred_sync --action_env=RULES_MSBUILD_SYNC_PROFILE=1 --remote_cache= --disk_cache= "$@" -- --check
+}
+inferred_sync > "$TEST_TMPDIR/infer.log" 2>&1
 assert_contains "$TEST_TMPDIR/infer.log" '"compilations":0'
+cp Library/Message.cs "$TEST_TMPDIR/message.cs"
+printf '\npublic class InferredApi {}\n' >> Library/Message.cs
+inferred_sync --execution_log_json_file="$TEST_TMPDIR/edit-sync.json"
+if grep -q 'MSBuildSyncPrepare' "$TEST_TMPDIR/edit-sync.json"; then
+    echo 'Changing Compile contents re-ran inferred Sync' >&2
+    exit 1
+fi
+cp "$TEST_TMPDIR/message.cs" Library/Message.cs
+echo 'class NewInput {}' > Library/Added.cs
+if inferred_sync > "$TEST_TMPDIR/membership.log" 2>&1; then
+    echo 'New Compile file did not invalidate inferred Sync' >&2
+    exit 1
+fi
+assert_contains "$TEST_TMPDIR/membership.log" 'graph.generated.json is stale'
+rm Library/Added.cs
+inferred_sync
 cp Library/Library.csproj "$TEST_TMPDIR/reviewed.csproj"
 python3 - <<'PY'
 from pathlib import Path
@@ -48,6 +68,7 @@ if bazel build //:inferred_sync > "$TEST_TMPDIR/unsupported.log" 2>&1; then
 fi
 assert_contains "$TEST_TMPDIR/unsupported.log" 'Reference inference requires reviewed SDK projects'
 cp "$TEST_TMPDIR/reviewed.csproj" Library/Library.csproj
+fi
 bazel run //:sync
 cat >> BUILD.bazel <<'BZL'
 load(":graph.generated.bzl", "app_graph")

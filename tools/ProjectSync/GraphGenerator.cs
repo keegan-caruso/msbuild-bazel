@@ -205,6 +205,7 @@ internal static class GraphGenerator
                 var binding = mappings.ForProject(Relative(path), project.GetPropertyValue("TargetFramework"));
                 if (inferReferences && (documents.Length != 1 || binding.ReferenceBoundary != true ||
                     project.Xml.Targets.Count != 0 || project.Xml.UsingTasks.Count != 0 ||
+                    project.Xml.RawXml.Contains("$([", StringComparison.Ordinal) ||
                     project.Xml.Items.Any(item => item.ItemType is not ("ProjectReference" or "PackageReference" or "EmbeddedResource" or "Compile") ||
                         item.Metadata.Any(metadata => item.ItemType != "PackageReference" || metadata.Name != "Version")) ||
                     project.Xml.Properties.Any(property => property.Name is not ("OutputType" or "TargetFramework" or "UseAppHost" or "Nullable" or "ImplicitUsings"))))
@@ -314,6 +315,10 @@ internal static class GraphGenerator
                     if (item.ItemType == "Compile")
                     {
                         compilerSources.TryAdd(relative, 0);
+                    }
+                    else if (inferReferences && relative.EndsWith(".cs", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Reference inference requires Compile-only C# inputs: " + relative);
                     }
                     if (relative is ContractName or BuildName)
                     {
@@ -442,6 +447,11 @@ internal static class GraphGenerator
                 node.ProjectInstance.GetPropertyValue("CopyLocalLockFileAssemblies") == "true" && !graph.EntryPointNodes.Contains(node))))
         {
             throw new InvalidDataException("Reference inference requires a declared, locked single-framework library graph with direct references");
+        }
+        if (inferReferences && declaredSources!.Any(path => path.EndsWith(".cs", StringComparison.Ordinal) &&
+            (!compilerSources.ContainsKey(path) || definitions.ContainsKey(path) || shared.Contains(path))))
+        {
+            throw new InvalidDataException("Reference inference requires declared C# files to be Compile inputs outside shared inputs and definitions");
         }
         if (inferReferences && LibraryAssets.Select(graph.ProjectNodes.Select(node => Relative(node.ProjectInstance.FullPath)), root,
             Directory.EnumerateFiles(Path.Combine(root, ".nuget"), "*", SearchOption.AllDirectories).Select(Relative)) is null)
