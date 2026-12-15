@@ -5,7 +5,7 @@ namespace RulesMSBuild.ProjectSync;
 
 internal sealed record SyncInputTree(string[] Files, string[] Directories);
 internal sealed record SyncInput(string Path, string Label, string Runfile, bool Directory = false, bool BuildOnly = false);
-internal sealed record SyncPackage(string Id, string Version, string Runfile);
+internal sealed record SyncPackage(string Id, string Version, string Runfile, bool Archive = false);
 internal sealed record SyncBinding(string Label, string Property, string[] Runfiles, string Entry, bool Closure = false);
 internal sealed record SyncPackageLock(string Label, string[] Packages);
 internal sealed record SyncInputs(SyncInput[] Inputs, SyncPackage[] Packages, string? PackageLock, SyncBinding[]? Bindings = null, SyncPackageLock[]? PackageLocks = null);
@@ -19,7 +19,7 @@ internal sealed class WorkspaceView : IDisposable
     {
         get;
     }
-    private readonly Dictionary<string, string> packageSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Archive, string? Directory)> packageSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Label, HashSet<string> Packages)> packageLocks = new(StringComparer.Ordinal);
     private readonly HashSet<string> visiblePackages = new(StringComparer.Ordinal);
     internal string? DefaultPackageLock
@@ -192,7 +192,10 @@ internal sealed class WorkspaceView : IDisposable
             {
                 var identity = Safe(package.Id.ToLowerInvariant() + "/" + package.Version.ToLowerInvariant());
                 var source = resolver.Resolve(package.Runfile);
-                if (!Directory.Exists(source) || !view.packageSources.TryAdd(identity, source))
+                var name = identity.Replace('/', '.') + ".nupkg";
+                var archive = package.Archive ? source : Path.Combine(source, name);
+                var present = package.Archive ? File.Exists(source) && Path.GetFileName(source) == name : Directory.Exists(source);
+                if (!present || !view.packageSources.TryAdd(identity, (archive, package.Archive ? null : source)))
                 {
                     throw new InvalidDataException("Missing or conflicting SDK package: " + identity);
                 }
@@ -230,12 +233,15 @@ internal sealed class WorkspaceView : IDisposable
     {
         var identities = DefaultPackageLock is null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) :
             packageLocks[LabelKey(DefaultPackageLock)].Packages.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (allowBuildAssets)
+        {
+            return identities;
+        }
+        // Without disposable Restore, reject packages that need build logic.
         foreach (var identity in identities)
         {
-            // Default sync does not execute Restore. Package build logic requires
-            // the explicit disposable-restore mode and declared task inputs.
-            var source = packageSources[identity];
-            if (!allowBuildAssets && Directory.EnumerateDirectories(source).Any(path => new[] { "build", "buildTransitive", "buildMultiTargeting", "content", "contentFiles" }
+            var source = packageSources[identity].Directory ?? throw new InvalidDataException("Archive inputs require offline Restore");
+            if (Directory.EnumerateDirectories(source).Any(path => new[] { "build", "buildTransitive", "buildMultiTargeting", "content", "contentFiles" }
                 .Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)))
             {
                 throw new InvalidDataException("Graph sync package " + identity + " contains build/content assets; review the package inputs and set package_build = True for offline graph sync");
@@ -244,8 +250,7 @@ internal sealed class WorkspaceView : IDisposable
         return identities;
     }
 
-    internal IEnumerable<string> GraphPackageArchives() => GraphPackageIdentities(true).Select(identity =>
-        Path.Combine(packageSources[identity], identity.Replace('/', '.') + ".nupkg"));
+    internal IEnumerable<string> GraphPackageArchives() => GraphPackageIdentities(true).Select(identity => packageSources[identity].Archive);
 
     private string[]? packageDigests;
     internal string[] GraphPackageDigests()
@@ -254,8 +259,7 @@ internal sealed class WorkspaceView : IDisposable
         {
             return packageDigests;
         }
-        var result = GraphPackageIdentities(true).Select(identity =>
-            RulesMSBuild.ProjectCache.SnapshotPayloads.Digest(Path.Combine(packageSources[identity], identity.Replace('/', '.') + ".nupkg")))
+        var result = GraphPackageArchives().Select(archive => RulesMSBuild.ProjectCache.SnapshotPayloads.Digest(archive))
             .Order(StringComparer.Ordinal).ToArray();
         if (QualificationSandbox.Inside)
         {
@@ -291,11 +295,14 @@ internal sealed class WorkspaceView : IDisposable
         }
         foreach (var identity in wanted.Except(visiblePackages, StringComparer.Ordinal))
         {
+            if (packageSources[identity].Directory is not { } source)
+            {
+                continue;
+            }
             var path = Path.Combine(packageRoot, identity);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (ParentScratch is not null)
             {
-                var source = packageSources[identity];
                 Directory.CreateDirectory(path);
                 foreach (var entry in ProducerEntries(source))
                 {
@@ -312,7 +319,7 @@ internal sealed class WorkspaceView : IDisposable
             }
             else
             {
-                Directory.CreateSymbolicLink(path, packageSources[identity]);
+                Directory.CreateSymbolicLink(path, source);
             }
             visiblePackages.Add(identity);
         }
