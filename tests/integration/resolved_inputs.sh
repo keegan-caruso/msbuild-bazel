@@ -40,10 +40,11 @@ PY
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True, profile_build=True)
+app_graph(name="graph", linux_stable_paths=True, profile_build=True)
 msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --disk_cache= --remote_cache=)
+options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
+start_project_cache
 run() { bazel run //:app "${options[@]}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }; [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == "$2" ]]; }
 counts() {
     python3 - "$1" "$2" <<'PY'
@@ -60,7 +61,7 @@ printf 'public class P0 { public static int Value() => 2; public static int Adde
 run api 2; counts 1 2
 products > "$TEST_TMPDIR/api.sha256"
 bazel shutdown; bazel clean > "$TEST_TMPDIR/clean.log" 2>&1
-run fresh 2; products > "$TEST_TMPDIR/fresh.sha256"
+(options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=); run fresh 2); products > "$TEST_TMPDIR/fresh.sha256"
 cmp "$TEST_TMPDIR/api.sha256" "$TEST_TMPDIR/fresh.sha256"
 # Capture an implementation DLL selected by the SDK, rather than hardcoding it.
 sed -i 's|</PropertyGroup>|<ProduceReferenceAssembly>false</ProduceReferenceAssembly></PropertyGroup>|' P1/P1.csproj
@@ -78,7 +79,7 @@ printf 'public class P1 { public static int Value() => P0.Value() + 0; }\n' > P1
 run implementation-producer 2; counts 1 2
 products > "$TEST_TMPDIR/implementation.sha256"
 bazel shutdown; bazel clean > "$TEST_TMPDIR/implementation-clean.log" 2>&1
-run implementation-fresh 2; products > "$TEST_TMPDIR/implementation-fresh.sha256"
+(options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=); run implementation-fresh 2); products > "$TEST_TMPDIR/implementation-fresh.sha256"
 cmp "$TEST_TMPDIR/implementation.sha256" "$TEST_TMPDIR/implementation-fresh.sha256"
 mapping tool; sync tool; run tool-seed 2
 printf 'public class P0 { public static int Value() => 2 + 0 + 0; public static int Added() => 3; }\n' > P0/Code.cs
@@ -108,7 +109,7 @@ OUTER
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl","app_graph")
 load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")
-app_graph(name="graph",linux_stable_paths=True,linux_worker=True)
+app_graph(name="graph",linux_stable_paths=True)
 msbuild_graph_binary(name="multi",graph=":graph",project="Multi/Multi.csproj",framework="net10.0")
 BUILD
 bazel run //:multi "${options[@]}" > "$TEST_TMPDIR/outer-seed.log" 2>&1 || { cat "$TEST_TMPDIR/outer-seed.log" >&2; exit 1; }

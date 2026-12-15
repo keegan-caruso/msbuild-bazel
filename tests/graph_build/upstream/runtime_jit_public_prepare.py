@@ -105,8 +105,8 @@ def main():
             options = ['--execution_log_json_file=' + str(trace)]
             if args.source_producer:
                 endpoint = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
-                options += ['--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing',
-                    '--worker_max_instances=MSBuildGraph=1', '--strategy=RuntimeNative=standalone',
+                options += ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
+                    '--strategy=RuntimeNative=standalone',
                     '--remote_cache=' + endpoint, '--remote_cache_async=false', '--remote_download_outputs=all',
                     '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint]
             separator = arguments.index('--') if '--' in arguments else len(arguments)
@@ -143,7 +143,7 @@ def main():
     run('bootstrap-sync-check', ['run', '//:sync', '--', '--check'], bootstrap, base / 'bootstrap-bazel')
     bootstrap_build += ('load(":graph.generated.bzl","app_graph")\n'
         'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_output")\n'
-        'app_graph(name="bootstrap",linux_stable_paths=True,linux_worker=True)\n'
+        'app_graph(name="bootstrap",linux_stable_paths=True)\n'
         'msbuild_graph_output(name="targeting",graph=":bootstrap",path="artifacts/TargetingPack",directory=True,visibility=["//visibility:public"])\n')
     (bootstrap / 'BUILD.bazel').write_text(bootstrap_build)
     test_mapping = json.loads((source / 'mappings.json').read_text())
@@ -177,7 +177,7 @@ def main():
     run('sync-check', ['run', '//:sync', '--', '--check'])
     declarations += ['load(":graph.generated.bzl","app_graph")',
         'load("@rules_msbuild//msbuild:defs.bzl","msbuild_layout","msbuild_runtime","msbuild_graph_test")',
-        'app_graph(name="graph",linux_stable_paths=True,linux_worker=True)',
+        'app_graph(name="graph",linux_stable_paths=True)',
         'test_suite(name="jit_tests",tests=' + repr([':' + case['name'] for case in cases]) + ')']
     if not producer:
         declarations += ['msbuild_layout(name="core_root",paths={":host_products":"."})',

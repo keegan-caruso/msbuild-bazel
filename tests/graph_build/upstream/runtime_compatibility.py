@@ -1,6 +1,6 @@
 """Qualify the complete runtime suite graph on a supported Bazel baseline.
 
-Fresh seed, retained-worker edit/failure controls, raw parity and SDK-absent
+Fresh seed, HTTP cache edit/failure controls, raw parity and SDK-absent
 execution are correctness checks. This controller does not score build timings.
 """
 import argparse
@@ -48,10 +48,10 @@ def main():
 
     try:
         invoke(bazel + ['test', '//:runtime_suites', '--jobs=1', '--local_test_jobs=1',
-            '--strategy=MSBuildGraph=worker', '--spawn_strategy=linux-sandbox',
+            '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'], '--spawn_strategy=linux-sandbox',
             # NativeBuild provides its own declared filesystem/network namespace.
-            '--strategy=RuntimeNative=standalone', '--worker_sandboxing',
-            '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=',
+            '--strategy=RuntimeNative=standalone',
+            '--disk_cache=', '--remote_cache=',
             '--test_output=errors', '--noshow_progress'], 'seed')
         report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
         assert (report['hits'], report['misses']) == (0, 481), report

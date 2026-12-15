@@ -11,7 +11,7 @@ internal static class CompileGlobInputs
         var patterns = contract.Projects.Values.SelectMany(project => (project.CompileGlobs ?? [])
             .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.CompileGlobs ?? [])))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        if (patterns.Length == 0 && contract.EvaluationReuseGlobs is null)
+        if (patterns.Length == 0)
         {
             return contract;
         }
@@ -46,18 +46,11 @@ internal static class CompileGlobInputs
                 Inputs = Inputs(configuration.Inputs, configuration.CompileGlobs)
             }).ToArray()
         }, StringComparer.Ordinal);
-        var reuse = contract.EvaluationReuseGlobs;
-        if (reuse is not null && (contract.EvaluationReuseInputs is null || contract.Restore is null ||
-            reuse.Distinct(StringComparer.Ordinal).Count() != reuse.Length || reuse.Any(pattern => !members.ContainsKey(pattern))))
-        {
-            throw new InvalidDataException("Evaluation reuse globs must be distinct reviewed Compile patterns with prepared Restore");
-        }
-        // Resolve new members now to reject links before retained state or hashing.
+        // Resolve new members now to reject links before hashing.
         files.ResolveInputs(members.Values.SelectMany(paths => paths));
         return contract with
         {
-            Projects = projects,
-            EvaluationReuseInputs = contract.EvaluationReuseInputs is null ? null : Inputs(contract.EvaluationReuseInputs, reuse)
+            Projects = projects
         };
     }
 

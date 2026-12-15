@@ -110,7 +110,7 @@ def main():
                   ['.version', 'Microsoft.NETCore.App.runtimeconfig.json', 'Microsoft.NETCore.App.deps.json']})
     declarations += ['msbuild_layout(name="app_source_runtime", paths=' + json.dumps(paths) + ')',
         'msbuild_runtime(name="app_host", layout=":app_source_runtime", entry_point="dotnet", runtime_identifier="linux-arm64", version="10.0.0", env={"RUNTIME_PROVIDER":"source"})',
-        'msbuild_graph(name="app_build", runner=":graph_runner", contract="app/contract.json", source_root="app", srcs=["app/App.csproj","app/Program.cs"], linux_stable_paths=True, linux_worker=True)',
+        'msbuild_graph(name="app_build", runner=":graph_runner", contract="app/contract.json", source_root="app", srcs=["app/App.csproj","app/Program.cs"], linux_stable_paths=True)',
         'msbuild_graph_binary(name="app", graph=":app_build", assembly="bin/Release/net10.0/App.dll", runtime_host=":app_host")',
         'msbuild_graph_test(name="app_test", graph=":app_build", assembly="bin/Release/net10.0/App.dll", runtime_host=":app_host")']
     with (root / 'BUILD.bazel').open('a') as build:

@@ -87,7 +87,7 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf result.tar -C
     try:
         with (base / 'reports/assembly.log').open('w') as log:
             subprocess.run(command + ['build', '//native:environment_probe', '--jobs=2',
-                '--local_test_jobs=1', '--worker_max_instances=MSBuildGraph=1'], cwd=workspace,
+                '--local_test_jobs=1'], cwd=workspace,
                 env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=900)
         proof = workspace / 'bazel-bin/native/environment_probe.generated/proof.txt'
         shutil.copyfile(proof, base / 'reports/proof.txt')

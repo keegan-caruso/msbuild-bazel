@@ -1,6 +1,6 @@
 """Independent runtime managed-input edits, raw bytes and source-host observations.
 
-Use a successful retained eight-suite worker. Imports must reject stale generated
+Use a seeded eight-suite HTTP cache. Imports must reject stale generated
 contracts before the normal reviewed sync workflow updates their definitions.
 This is an unscored correctness control, including diagnostic raw binary logs.
 """
@@ -59,8 +59,8 @@ def main():
     for name in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', 'RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
-    options = ['--jobs=1', '--local_test_jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing',
-               '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
+    options = ['--jobs=1', '--local_test_jobs=1', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'],
+               '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
     scratch = results / 'scratch'
     scratch.mkdir()
     stable = '/__rules_msbuild_graph/output/workspace'

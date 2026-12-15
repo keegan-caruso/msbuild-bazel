@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Retained evaluation qualification; production workers keep fresh engines.
+# Standalone MSBuild evaluation experiment, independent of graph actions.
 set -euo pipefail
 runner_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$runner_dir/common.sh"

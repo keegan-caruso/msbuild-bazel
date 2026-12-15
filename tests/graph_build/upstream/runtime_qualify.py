@@ -1,4 +1,4 @@
-"""Compare Linux managed-graph worker replay with fresh native-sandbox outputs.
+"""Compare Linux managed-graph HTTP replay with fresh native-sandbox outputs.
 
 An unused, declared fixture input forces graph execution without changing any
 project fingerprint. These are correctness controls, not scored benchmarks.
@@ -59,22 +59,19 @@ def main():
         return json.loads((artifact / 'report.json').read_text()), outputs
 
     def build(label, version, strategy):
-        # Select the native rule as well as its Bazel strategy; merely changing
-        # strategy still runs the worker adapter once when linux_worker is true.
-        build_file.write_bytes(original_build if strategy == 'worker' else
-                               original_build.replace(b'linux_worker=True', b'linux_worker=False'))
         output = args.output_base.resolve() / (version + '-' + strategy)
         env = dict(os.environ, USE_BAZEL_VERSION=version)
         env.pop('RULES_MSBUILD_PROJECT_CACHE_URL', None)
         env.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
         command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(output), 'build', '//:graph', '--jobs=4',
-                   '--strategy=MSBuildGraph=' + strategy, '--spawn_strategy=linux-sandbox',
-                   '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1']
+                   '--spawn_strategy=linux-sandbox']
+        if strategy == 'http':
+            command.append('--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'])
         with (results / (label + '.log')).open('w') as log:
             subprocess.run(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
         report, outputs = capture()
         assert report['preparedRestore'] == bool(contract.get('Restore'))
-        assert report['readOnlyPreparedPackages'] == (bool(contract.get('Restore')) and strategy == 'worker')
+        assert report['readOnlyPreparedPackages'] == bool(contract.get('Restore'))
         rows.append(dict(case=label, version=version, strategy=strategy, hits=report['hits'], misses=report['misses'], files=len(outputs)))
         (results / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')
         (results / (label + '.json')).write_text(json.dumps({'report': report, 'outputs': outputs}, indent=2) + '\n')
@@ -88,9 +85,6 @@ def main():
                            cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=version),
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
-    build_file = root / 'BUILD.bazel'
-    original_build = build_file.read_bytes()
-    assert original_build.count(b'linux_worker=True') == 1
     generated = root / 'graph.generated.bzl'
     original = generated.read_bytes()
     nonce = root / 'force-replay.txt'
@@ -103,26 +97,25 @@ def main():
     try:
         for version in args.versions:
             nonce.write_text('seed-' + version)
-            report, outputs = build('seed-' + version, version, 'worker')
+            report, outputs = build('seed-' + version, version, 'http')
             assert report['hits'] == 0 and report['misses'] == count, report
             baseline = baseline or outputs
             assert outputs == baseline, 'Supported-version output parity failed'
             nonce.write_text('replay-' + version)
-            report, outputs = build('replay-' + version, version, 'worker')
+            report, outputs = build('replay-' + version, version, 'http')
             assert report['hits'] == count and report['misses'] == 0, report
-            assert outputs == baseline, 'Full local replay differs from seed'
+            assert outputs == baseline, 'Full HTTP replay differs from seed'
             nonce.write_text('native-' + version)
             report, outputs = build('native-' + version, version, 'linux-sandbox')
             assert report['hits'] == 0 and report['misses'] == count, report
-            assert outputs == baseline, 'Worker/native-sandbox output parity failed'
-            shutdown(version, 'worker')
+            assert outputs == baseline, 'HTTP/native-sandbox output parity failed'
+            shutdown(version, 'http')
             shutdown(version, 'linux-sandbox')
     finally:
-        build_file.write_bytes(original_build)
         generated.write_bytes(original)
         nonce.unlink(missing_ok=True)
         for version in args.versions:
-            shutdown(version, 'worker')
+            shutdown(version, 'http')
             shutdown(version, 'linux-sandbox')
     print('PASS: complete replay and exact files/bytes/modes on supported versions')
 

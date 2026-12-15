@@ -1,4 +1,4 @@
-"""Graph inputs, worker defaults, complete layouts and launch contracts."""
+"""Graph inputs, stable defaults, complete layouts and launch contracts."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
@@ -29,27 +29,14 @@ def _inputs(env, targets):
     env.expect.that_str(targets.tool[MSBuildToolInfo].entry_point).equals("Tasks.dll")
     env.expect.that_str(targets.tool[MSBuildToolInfo].directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
 
-def _worker(env, targets):
-    env.expect.that_bool(request(targets.worker, ".graph-request.json")["profileBuild"]).equals(False)
-    first = action(targets.worker, "MSBuildGraph").argv
-    sibling = action(targets.sibling, "MSBuildGraph").argv
-    smaller = action(targets.smaller, "MSBuildGraph").argv
-    env.expect.that_str(first[0]).equals("tests/analysis/dotnet")
-    env.expect.that_str(first[1]).equals("exec")
-    env.expect.that_str(first[3]).equals("worker")
-    env.expect.that_str(first[-2]).equals("4096")
-    env.expect.that_str(smaller[-2]).equals("0")
-    env.expect.that_bool(first[:-1] == sibling[:-1]).equals(True)
-    for target, argv in [(targets.worker, first), (targets.sibling, sibling)]:
-        name = target.label.name
-        env.expect.that_bool(argv[-1].startswith("--flagfile=") and argv[-1].endswith("/" + name + ".graph-request.json")).equals(True)
-        env.expect.that_collection(paths(action(target, "MSBuildGraph").inputs)).contains("tests/analysis/" + name + ".graph-request.json")
-
 def _node_policy(env, targets, restricted):
-    for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.worker, "MSBuildGraph")]:
+    stable = action(targets.stable, "MSBuildGraph")
+    env.expect.that_collection(paths(stable.inputs)).contains("msbuild/graph-sandbox.sh")
+    env.expect.that_collection(paths(action(targets.graph, "MSBuildGraph").inputs)).not_contains("msbuild/graph-sandbox.sh")
+    env.expect.that_bool(any([arg.startswith("--flagfile=") for arg in stable.argv])).equals(False)
+    for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.stable, "MSBuildGraph")]:
         setting = action(target, mnemonic).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")
         env.expect.that_str(setting).equals("1" if restricted else "")
-    env.expect.that_int(request(targets.worker, ".graph-request.json")["evaluationCacheMb"]).equals(0 if restricted else 512)
 
 def _publication(env, targets):
     products = "tests/analysis/graph.graph/workspace"
@@ -248,13 +235,10 @@ def graph_tests(name):
     msbuild_file_binding(name = "binding", tool = ":task_tool", property_name = "TaskLocation", tags = ["manual"])
     msbuild_nuget_package(name = "package", package_id = "Fixture", version = "1.0.0", archive = "fixture.nupkg", archive_sha256 = "0" * 64, content_hash = "eA==", tags = ["manual"])
     msbuild_package_lock(name = "package_lock", packages = [":package"], tags = ["manual"])
-    msbuild_graph_output(name = "tree", graph = ":worker", path = "bin", directory = True, tags = ["manual"])
+    msbuild_graph_output(name = "tree", graph = ":stable", path = "bin", directory = True, tags = ["manual"])
     msbuild_graph(name = "graph", input_paths = {":tree": "prepared"}, package_lock = ":package_lock", bindings = [":binding"], project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Exe"]}, **common)
-    msbuild_graph(name = "worker", linux_worker = True, linux_stable_paths = True, **common)
+    msbuild_graph(name = "stable", linux_stable_paths = True, **common)
     analysis_test(name = name + "_inputs", targets = {"graph": ":graph", "tool": ":task_tool", "layout": ":tool_layout"}, impl = _inputs)
-    msbuild_graph(name = "worker_sibling", linux_worker = True, linux_stable_paths = True, profile_build = True, **common)
-    msbuild_graph(name = "worker_smaller", linux_worker = True, linux_stable_paths = True, worker_cache_mb = 0, **common)
-    analysis_test(name = name + "_worker", targets = {"worker": ":worker", "sibling": ":worker_sibling", "smaller": ":worker_smaller"}, impl = _worker)
     msbuild_runtime(name = "source_host", layout = ":tool_layout", entry_point = "corerun", launch_mode = "corerun", tags = ["manual"])
     msbuild_graph_binary(name = "app", graph = ":graph", project = "App.csproj", runtime_host = ":source_host", tags = ["manual"])
     analysis_test(name = name + "_launch", targets = {"host": ":source_host", "app": ":app"}, impl = _launch)
@@ -468,8 +452,6 @@ def graph_tests(name):
     msbuild_graph_output(name = "no_intermediates", graph = ":graph", intermediate = True, path = "obj/Generated.cs", tags = ["manual"])
     failure_test(name + "_no_intermediates", ":no_intermediates", "Intermediate exports require retain_intermediates")
     for case, attrs, message in [
-        ("worker_paths", {"linux_worker": True}, "Graph workers require linux_stable_paths"),
-        ("cache", {"worker_cache_mb": -1}, "worker_cache_mb must be nonnegative"),
         ("source_root", {"source_root": "other"}, "Graph source is outside source_root"),
         ("input_escape", {"input_paths": {"payload.txt": "../outside"}}, "Graph input_paths requires safe"),
     ]:
@@ -477,7 +459,7 @@ def graph_tests(name):
         failure_test(name + "_" + case, ":" + case, message)
     msbuild_graph_restore(name = "safe_restore", linux_stable_paths = True, **common)
     native.platform(name = "restricted_exec", parents = ["@platforms//host"], constraint_values = ["//msbuild:restricted_ipc"])
-    node_targets = {"graph": ":graph", "restore": ":safe_restore", "worker": ":worker"}
+    node_targets = {"graph": ":graph", "restore": ":safe_restore", "stable": ":stable"}
     analysis_test(
         name = name + "_restricted_exec",
         targets = node_targets,

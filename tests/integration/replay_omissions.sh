@@ -9,10 +9,11 @@ bazel run //:sync > "$TEST_TMPDIR/sync.log" 2>&1 || { cat "$TEST_TMPDIR/sync.log
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-app_graph(name="graph", linux_worker=True, linux_stable_paths=True, profile_build=True, retain_intermediates=True)
+app_graph(name="graph", linux_stable_paths=True, profile_build=True, retain_intermediates=True)
 msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1)
+options=(--strategy=MSBuildGraph=linux-sandbox)
+start_project_cache
 run() {
     bazel run //:app "${options[@]}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
     [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == "$2" ]]
@@ -69,7 +70,7 @@ PY
 products > "$TEST_TMPDIR/edited.sha256"
 bazel shutdown
 bazel clean > "$TEST_TMPDIR/clean.log" 2>&1
-run uncached-control 2
+(options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=); run uncached-control 2)
 products > "$TEST_TMPDIR/control.sha256"
 cmp "$TEST_TMPDIR/edited.sha256" "$TEST_TMPDIR/control.sha256"
 # Ownership and required products cannot be waived by an omission contract.

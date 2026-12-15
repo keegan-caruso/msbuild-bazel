@@ -1,11 +1,8 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
-load(":defaults.bzl", "SINGLE_NODE_ENV", "single_node", "stable_paths")
+load(":defaults.bzl", "SINGLE_NODE_ENV", "graph_resources", "single_node", "stable_paths")
 load(":paths.bzl", "quote", "runfile")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
-
-def _qualification_resources(_os_name, _input_size):
-    return {"cpu": 4, "memory": 4096}
 
 def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     """Create cacheable preparation and its runnable publisher.
@@ -91,7 +88,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         inputs = depset(inputs, transitive = [tc.sdk, validations]),
         tools = [tc.dotnet],
         outputs = [prepared],
-        resource_set = _qualification_resources if ctx.attr.resolve_references else None,
+        resource_set = graph_resources if ctx.attr.resolve_references else None,
         mnemonic = "MSBuildSyncPrepare",
         progress_message = "Qualifying declared MSBuild graph %s" % ctx.label,
     )

@@ -10,7 +10,7 @@ from fixture_sdk import sdk_declarations
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def prepare(output, count, linux_worker=False):
+def prepare(output, count, linux_stable_paths=False):
     if count < 2:
         raise ValueError('Use at least two projects')
     output.mkdir(parents=True, exist_ok=False)
@@ -33,7 +33,7 @@ local_path_override(module_name="rules_msbuild", path=%s)
         inputs.extend(files)
         contract['Projects'][f'P{i}/P{i}.csproj'] = dict(Inputs=files, OutputDirectories=[f'P{i}/bin/Release/net10.0', f'P{i}/obj/Release/net10.0'])
     (output/'contract.json').write_text(json.dumps(contract, indent=2)+'\n')
-    (output/'BUILD.bazel').write_text('load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner")\nmsbuild_graph_runner(name="runner")\nmsbuild_graph(name="benchmark",runner=":runner",contract="contract.json",srcs='+json.dumps(inputs)+(',linux_worker=True,linux_stable_paths=True' if linux_worker else '')+')\n')
+    (output/'BUILD.bazel').write_text('load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner")\nmsbuild_graph_runner(name="runner")\nmsbuild_graph(name="benchmark",runner=":runner",contract="contract.json",srcs='+json.dumps(inputs)+(',linux_stable_paths=True' if linux_stable_paths else '')+')\n')
     return output
 
 
@@ -41,6 +41,6 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('output', type=Path)
     p.add_argument('--projects', type=int, default=8)
-    p.add_argument('--linux-worker', action='store_true')
+    p.add_argument('--linux-stable-paths', action='store_true')
     a = p.parse_args()
-    prepare(a.output, a.projects, a.linux_worker)
+    prepare(a.output, a.projects, a.linux_stable_paths)

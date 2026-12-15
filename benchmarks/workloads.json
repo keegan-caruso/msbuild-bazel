@@ -1,27 +1,22 @@
 {
   "synthetic": {
     "target": "//:benchmark",
-    "jobs": 2,
-    "workers": 0
+    "jobs": 2
   },
   "orchard": {
     "target": "//:OrchardCore.Cms.Web",
-    "jobs": 4,
-    "workers": 2
+    "jobs": 4
   },
   "avalonia": {
     "target": "//upstream:benchmark",
-    "jobs": 4,
-    "workers": 4
+    "jobs": 4
   },
   "aspnetcore": {
     "target": "//upstream:benchmark",
-    "jobs": 2,
-    "workers": 2
+    "jobs": 2
   },
   "runtime": {
     "target": null,
-    "jobs": 2,
-    "workers": 1
+    "jobs": 2
   }
 }

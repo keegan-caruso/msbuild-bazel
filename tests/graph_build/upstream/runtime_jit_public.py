@@ -45,7 +45,7 @@ def main():
         assert digest(root / path) == value, path
     endpoint = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()), 'test', '//:jit_tests',
-        '--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1',
+        '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--disk_cache=', '--remote_cache=', '--nocache_test_results', '--test_output=all', '--lockfile_mode=off',
         '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint]
     rows = []

@@ -309,7 +309,7 @@ with (base / 'handoffs.jsonl').open('a') as log:
             output = run('invalid-root-' + str(index), startup + ['build', '//:graph', '--jobs=2'], expected=1)
             assert 'Debug source root must be an absolute directory without PathMap separators' in output, output[-3000:]
         for key, value in (('target', 'DesignTimeBuild'), ('linux_stable_paths', True),
-                           ('linux_worker', True), ('macos_worker', True), ('windows_isolation', True)):
+                           ('windows_isolation', True)):
             graph_declaration(str(workspace), **{key: value})
             output = run('unsupported-' + key, startup + ['build', '//:graph', '--jobs=2'], expected=1)
             assert 'debug_source_root requires an ordinary fresh Build' in output, output[-3000:]

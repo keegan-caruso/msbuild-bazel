@@ -101,4 +101,4 @@ First source build is substantial; Bazel caches its declared outputs. For a sepa
 
 ## Incremental reuse
 
-This example shows action caching; project reuse in changed graphs needs a qualified Linux worker or HTTP project cache ([cache setup](../../docs/api.md#caching-and-workers)). Closed package inventories or complete sync `srcs` automatically capture SDK compiler/copy selections during a private sync Build; custom task reads still require contracts. See [API](../../docs/api.md) and [support](../../docs/support.md).
+This example shows action caching; project reuse in changed graphs needs a qualified Linux worker or HTTP project cache ([cache setup](../../docs/api.md#graph-caching)). Closed package inventories or complete sync `srcs` automatically capture SDK compiler/copy selections during a private sync Build; custom task reads still require contracts. See [API](../../docs/api.md) and [support](../../docs/support.md).

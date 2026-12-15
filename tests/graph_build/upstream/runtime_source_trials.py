@@ -8,9 +8,7 @@ import argparse
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
-import shutil
 import stat
 import subprocess
 import sys
@@ -39,35 +37,6 @@ def replace_input(path, data, attributes=None):
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
-
-
-def brokers(base, proc_root=Path('/proc')):
-    found, processes, servers = [], {}, set()
-    base_arg = re.compile(rb'(?:^|[=,:])' + re.escape(os.fsencode(base)) + rb'(?:$|/)')
-    for process in proc_root.glob('[0-9]*'):
-        try:
-            args = process.joinpath('cmdline').read_bytes().split(b'\0')
-            cwd = process.joinpath('cwd').resolve(strict=True)
-            parent = next(int(line.split()[1]) for line in process.joinpath('status').read_text().splitlines() if line.startswith('PPid:'))
-            pid = int(process.name)
-            processes[pid] = (parent, args)
-            executable = process.joinpath('exe').resolve(strict=True)
-            if executable.name == 'java' and (cwd.is_relative_to(base) or any(base_arg.search(arg) for arg in args)):
-                servers.add(pid)
-        except (OSError, ValueError):
-            continue
-    assert servers, 'Cannot attribute the trial Bazel server'
-    for pid, (parent, args) in processes.items():
-        if b'worker' not in args or not any(a.endswith(b'/graph_runner.runner/GraphBuild.dll') for a in args):
-            continue
-        seen = set()
-        while parent in processes and parent not in seen:
-            if parent in servers:
-                found.append(pid)
-                break
-            seen.add(parent)
-            parent = processes[parent][0]
-    return sorted(found)
 
 
 def runtime_proof(records, destination):
@@ -177,19 +146,19 @@ Console.WriteLine("PIPELINES_SHA256=" + Convert.ToHexString(SHA256.HashData(File
     endpoint = env['RULES_MSBUILD_PROJECT_CACHE_URL']
     command = [str(rules / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc',
                '--noworkspace_rc', '--output_base=' + str(base)]
-    options = ['--jobs=1', '--local_test_jobs=1', '--worker_max_instances=MSBuildGraph=1',
-               '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--disk_cache=',
+    options = ['--jobs=1', '--local_test_jobs=1',
+               '--strategy=MSBuildGraph=linux-sandbox', '--disk_cache=',
                '--remote_cache=' + endpoint, '--remote_cache_async=false',
                '--remote_max_connections=8', '--remote_timeout=60s',
                '--remote_upload_local_results=false', '--remote_download_outputs=all',
                '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint,
                '--action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1',
                '--nocache_test_results', '--test_output=errors']
-    deadline, rows, baseline, worker_ids = time.monotonic() + 3900, [], None, None
+    deadline, rows, baseline = time.monotonic() + 3900, [], None
     seen_implementations = set()
 
     def invoke(label, limit):
-        nonlocal baseline, worker_ids
+        nonlocal baseline
         name = results / label
         stop, disk_samples = threading.Event(), []
         def disks():
@@ -222,17 +191,11 @@ Console.WriteLine("PIPELINES_SHA256=" + Convert.ToHexString(SHA256.HashData(File
             and not t.get('executionInfo', {}).get('cachedRemotely') for t in tests)
         actions = graph_actions(name.with_suffix('.execution.json'), ['MSBuildGraph', 'MSBuildGraphRestore', 'RuntimeNative', 'RuntimeNativeVersions', 'MSBuildSyncPrepare'])
         source = [r for r in actions if r['mnemonic'] == 'MSBuildGraph' and any('/graph.graph' in path for path in r['listedOutputs'])]
-        assert len(source) == 1 and not source[0]['cacheHit'] and source[0]['runner'] == 'worker', actions
+        assert len(source) == 1 and not source[0]['cacheHit'] and source[0]['runner'] == 'linux-sandbox', actions
         assert not any(r['mnemonic'] == 'MSBuildSyncPrepare' for r in actions), 'No new full-source qualification in measured series'
         assert all(r['cacheHit'] for r in actions if r['mnemonic'] in ['RuntimeNative', 'RuntimeNativeVersions']), actions
         report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
         assert report['hits'] + report['misses'] == len(outputs), report
-        current_workers = brokers(base)
-        assert current_workers
-        if worker_ids is None:
-            worker_ids = current_workers
-        else:
-            assert current_workers == worker_ids, (current_workers, worker_ids)
         proof, logs = runtime_proof(records, name.with_suffix('.runtime.json'))
         assert (proof['managed'], proof['native']) == (oracle['managed'], oracle['native'])
         tree = root / 'bazel-bin/graph.graph/workspace'
@@ -256,7 +219,7 @@ Console.WriteLine("PIPELINES_SHA256=" + Convert.ToHexString(SHA256.HashData(File
                 if not key.endswith('.dll') or key.endswith('/System.Private.CoreLib.dll'):
                     assert proof['binaryHashes'][key] == expected, key
         rows.append(dict(case=label, seconds=seconds, hits=report['hits'], misses=report['misses'],
-            configuredCompilationNodes=len(outputs), ownerVariants=len(owners), brokerPids=worker_ids,
+            configuredCompilationNodes=len(outputs), ownerVariants=len(owners),
             implementationSha256=impl_sha, referenceSha256=ref_sha, testsExecuted=2,
             memory=memory.summary(), peakWholeGuestFilesystemUsedBytes=max(r['filesystemUsedBytes'] for r in disk_samples),
             allocatedOwnedWorkspaceAndOutputBaseBytes=allocated_bytes([root, base]),
@@ -265,7 +228,7 @@ Console.WriteLine("PIPELINES_SHA256=" + Convert.ToHexString(SHA256.HashData(File
             sdkVersion=contract['SdkVersion'], bazelVersion='9.3.3',
             machine=os.uname().machine, onlineCpus=os.cpu_count(),
             policy=dict(projectCacheReadOnly=True, bazelUploads=False, jobs=1, localTestJobs=1,
-                        graphWorkerInstances=1, remoteMaxConnections=8, remoteTimeoutSeconds=60,
+                        remoteMaxConnections=8, remoteTimeoutSeconds=60,
                         baselineLimitSeconds=2400, cycleLimitSeconds=300, totalLimitSeconds=3900),
             contractSha256=digest(root / 'graph.generated.json'),
             qualificationMappingsSha256=a.expected_mappings_sha256,
@@ -285,7 +248,7 @@ Console.WriteLine("PIPELINES_SHA256=" + Convert.ToHexString(SHA256.HashData(File
             replace_input(root / implementation, changes[implementation])
             assert digest(root / implementation) != hashlib.sha256(original[implementation]).hexdigest()
             invoke('body-' + str(cycle), 300)
-        print('PASS: five bounded source Pipelines body edits, real constructor/product tests, stable workers and unchanged native/CoreLib')
+        print('PASS: five bounded source Pipelines body edits, real constructor/product tests, unchanged native/CoreLib')
     finally:
         for path, saved in attributes.items():
             replace_input(path, original[str(path.relative_to(root))], saved)

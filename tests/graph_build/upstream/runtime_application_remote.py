@@ -57,8 +57,8 @@ def main():
         return files
     try:
         events = results / 'build.bep'
-        options = ['--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing',
-                   '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=' + args.cache_url,
+        options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
+                   '--disk_cache=', '--remote_cache=' + args.cache_url,
                    '--remote_download_outputs=all', '--test_output=errors', '--noshow_progress',
                    '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url,
                    '--build_event_json_file=' + str(events)]

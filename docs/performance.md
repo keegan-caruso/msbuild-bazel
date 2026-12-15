@@ -1,5 +1,15 @@
 # Performance versus raw MSBuild
 
+## Platform worker retirement
+
+On macOS ARM64 with Bazel 9.3.3 and SDK 11.0.100, we built the locked 73-project fixture below with `--output_groups=+workspace --jobs=4 --local_resources=cpu=4 --extra_execution_platforms=//:restricted`. Both staged and direct partition builds reproduced the pre-removal direct baseline byte for byte across 580 workspace paths (20,190,865 bytes).
+
+The GraphBuild runner DLL fell from 445,440 to 376,832 bytes. With symbols and JSON files, the runner directory fell from 674,712 to 574,960 bytes. The separate Roslyn probe completed ten requests on four workers with identical workspace bytes.
+
+All 81 analysis tests passed with test caching disabled. With a clean environment, `DOTNET_PROCESSOR_COUNT=1` and `RULES_MSBUILD_GRAPH_SINGLE_NODE=1`, ProjectSync passed 85 tests with eight platform skips. The `qualify.py` and `remote.py` controls passed source invalidation, replay, eviction and corruption checks under the same settings. Linux edit latency and cache recovery need new measurements. Bazel reported successful builds before the host denied process inspection at shutdown.
+
+Earlier platform-worker measurements and commands refer to the implementation before removal (revision `e51c0e0`). The Roslyn worker below remains a separate experimental patch.
+
 ## Cached package Restore
 
 ### Locked graph partitions
@@ -1321,7 +1331,7 @@ Ubuntu 26.04 ARM64, Bazel **9.3.2**, historical Ubuntu 22.04 source-built SDK 10
 
 Fresh-control raw medians: **19.47 / 33.46 s**. Retention saved **2.58 / 11.55 s** vs fresh graph; retained API **-13.4%** vs paired raw. All **1,447 required files** matched; reused Restore + all 182 evaluations, compiling the same **5 / 16** projects (separate profiled controls verified compiler sets, excluded from scores). Separate API profiles: eval **1.83 → 0.22 s**, input hashing **0.92 → 0.45 s**, replay **2.05 → 1.37 s**, publication **~0.06 s** (overlapping, not paired).
 
-Prepare: `runtime_downloaded_prepare.py SOURCE_ARCHIVE OUTPUT --evaluation-reuse`. Compare: `runtime_benchmark.py --slice=loaded-common --qualified-raw-results=PRIOR_RESULTS --evaluation-reuse --compare-fresh-evaluation --project-cache-url=URL --memory-gib=6 --samples=3 --diagnostics --trim-between-rows` (separate workspace with reviewed `EvaluationReuseInputs` and output base; enforces identical raw/graph semantics). See [evaluation contracts](api.md#caching-and-workers).
+Prepare: `runtime_downloaded_prepare.py SOURCE_ARCHIVE OUTPUT --evaluation-reuse`. Compare: `runtime_benchmark.py --slice=loaded-common --qualified-raw-results=PRIOR_RESULTS --evaluation-reuse --compare-fresh-evaluation --project-cache-url=URL --memory-gib=6 --samples=3 --diagnostics --trim-between-rows` (separate workspace with reviewed `EvaluationReuseInputs` and output base; enforces identical raw/graph semantics). See [evaluation contracts](api.md#graph-caching).
 
 ## Large downloaded-SDK graph
 
@@ -1376,12 +1386,6 @@ Bazel reused **475 / 464** and compiled **6 / 17** (0 Restore; all 9 test target
 
 Parallel broker staging (≤4 copies; 3 alternating isolated pairs auditing **19,319 files / 2.21 GB** outside timer): page caches dropped **5.82 → 3.89 s** (**-33.1%**); warm **1.69 → 1.36 s** (child replaced by audit; does not establish new end-to-end time). Reproduce in disposable Linux VM:
 
-```sh
-python3 tests/graph_build/worker_staging.py /tmp/new-staging-results \
-  --execroot=EXECROOT --request=GRAPH_REQUEST_JSON \
-  --runner=BASELINE/GraphBuild.dll --runner=CANDIDATE/GraphBuild.dll --cold
-```
-
 Normal test recovery needs `runtime_recovered_tests.py --phase=producer --test-cache=yes` before stopping producer (new setups seed cached tests and default to cached-CI mode requiring 9 remote hits; `--test-cache=no` forces execution).
 
 Setup on Apple silicon Mac (Git, Python 3, Apple Container; **60 GiB free** + network for cold setup):
@@ -1419,7 +1423,7 @@ Cold runs clear outputs/packages and Bazel action/worker state (acquisition, syn
 
 ## Paired runtime baseline
 
-Runtime v10.0.0 (`60629d14374c56f1cb51819049ad1fa529307f8d`): **260 paths / 543 configs / 481 compilations / 39 roots**; Linux ARM64, 4 CPUs / 8 GiB, SDK 10.0.400, Bazel 9.2.0, 4 MSBuild nodes, 1 worker; complete compiler inventories at **b3cf505**, 8192 MiB project cache, 1024 MiB eval budget (larger than [production defaults](api.md#caching-and-workers)). Three alternating unprofiled pairs (median wall s):
+Runtime v10.0.0 (`60629d14374c56f1cb51819049ad1fa529307f8d`): **260 paths / 543 configs / 481 compilations / 39 roots**; Linux ARM64, 4 CPUs / 8 GiB, SDK 10.0.400, Bazel 9.2.0, 4 MSBuild nodes, 1 worker; complete compiler inventories at **b3cf505**, 8192 MiB project cache, 1024 MiB eval budget (larger than [production defaults](api.md#graph-caching)). Three alternating unprofiled pairs (median wall s):
 
 | Case | Raw MSBuild | Graph | Reused / compiled projects |
 | --- | ---: | ---: | ---: |

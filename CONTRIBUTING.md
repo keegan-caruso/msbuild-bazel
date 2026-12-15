@@ -28,7 +28,7 @@ bash scripts/run-apple-container.sh bash -lc '
 '
 ```
 
-The disposable runner copies a read-only source mount and saves reports in `artifacts/apple-container/run.*` (excluding checkout/build/download caches). Native tests use `rules_bazel_integration_test`, private fixtures, and both Bazel pins. `//tests/integration:workers` covers edits, failure recovery, and Build/Publish with caching on/off; acceptance adds it via `--linux-workers`. Trusted nested builds run outside the outer sandbox; workers use `--worker_sandboxing` and require a namespace-enabled Ubuntu ARM64 environment. `RULES_MSBUILD_TEST_REPOSITORY_CACHE` shares verified archives across tests. Native runtime checks need driver-specific prerequisites. See [cache configuration](docs/api.md#caching-and-workers) for HTTP AC/CAS.
+The disposable runner copies a read-only source mount and saves reports in `artifacts/apple-container/run.*` (excluding checkout/build/download caches). Native tests use `rules_bazel_integration_test`, private fixtures, and the pinned Bazel version. Linux stable-path tests require a namespace-enabled Ubuntu environment. Edit tests use a private loopback HTTP cache unless a fixture selects an explicit endpoint. `RULES_MSBUILD_TEST_REPOSITORY_CACHE` shares verified archives across tests. Native runtime checks need driver-specific prerequisites. See [cache configuration](docs/api.md#graph-caching) for HTTP AC/CAS.
 
 ## Pull requests
 

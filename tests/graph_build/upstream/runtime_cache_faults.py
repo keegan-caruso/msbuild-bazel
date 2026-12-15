@@ -2,7 +2,7 @@
 
 A local proxy isolates faults from the real cache: it never changes upstream
 contents. Missing entries become misses; corruption and persistent 503s must fail.
-Stop the worker between every case and recovery so local snapshots cannot hide a
+Stop the Bazel server between every case and recovery so action hits cannot hide a
 fault. Keep whole-action caches disabled and compare recovered bytes and modes.
 """
 import argparse
@@ -142,8 +142,8 @@ def main():
         nonce.write_text(str(uuid.uuid4()))
         events = results / (label + '.bep')
         with (results / (label + '.log')).open('w') as log:
-            process = subprocess.run(bazel + ['build', '//:graph', '--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing',
-                '--worker_max_instances=MSBuildGraph=1', '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=', '--noshow_progress',
+            process = subprocess.run(bazel + ['build', '//:graph', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
+                '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=', '--noshow_progress',
                 '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint, '--build_event_json_file=' + str(events)],
                 cwd=root, env=environment, stdout=log, stderr=subprocess.STDOUT)
         succeeds = fault is None or fault.startswith('missing')
@@ -162,16 +162,14 @@ def main():
             expected = {'corrupt-snapshot': 'Unexpected project-cache action result',
                         'corrupt-artifact': 'Corrupt project-cache blob', 'unavailable-service': '503'}[fault]
             assert expected in log, label
-            base = args.output_base / 'bazel-workers'
-            scratch = Path('/tmp') / ('rules-msbuild-workers-' + str(os.getuid()))
-            assert not any(list(folder.rglob(pattern)) for folder in [base, scratch] for pattern in ['*.fetch-*', '*.pending-*']), 'Partial cache entry survived'
+            assert not any(list(args.output_base.rglob(pattern)) for pattern in ['*.fetch-*', '*.pending-*']), 'Partial cache entry survived'
         rows.append(row)
         (results / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')
         print(json.dumps(row), flush=True)
     def verify_suites():
         with (results / 'restored-service-tests.log').open('w') as log:
             subprocess.run(bazel + ['test', '//:runtime_suites', '--jobs=1', '--local_test_jobs=1',
-                '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1',
+                '--strategy=MSBuildGraph=linux-sandbox',
                 '--strategy=RuntimeNative=standalone', '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=', '--test_output=errors',
                 '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint, '--noshow_progress'],
                 cwd=root, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True)

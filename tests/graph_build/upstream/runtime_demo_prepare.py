@@ -243,7 +243,7 @@ def main():
         assert digest(source) == SOURCE_SHA256
         managed, native = preparation / 'managed', preparation / 'native'
         step('managed', [sys.executable, str(HERE / 'runtime_downloaded_prepare.py'), str(source), str(managed),
-            '--slice=runtime-suites', '--evaluation-reuse', '--evaluation-cache-mb=1024'], owned=managed)
+            '--slice=runtime-suites'], owned=managed)
         native.mkdir(exist_ok=True)
         step('native', [sys.executable, str(ROOT / 'tests/runtime/native_prepare.py'), str(source), str(native), '--ninja', '--jobs=4'], owned=native / 'native')
         for component, name in [('support', 'native_support'), ('host', 'host'), ('crypto', 'crypto'), ('compression', 'compression')]:

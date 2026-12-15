@@ -35,11 +35,12 @@ bazel run //:sync > "$TEST_TMPDIR/sync.log" 2>&1 || { cat "$TEST_TMPDIR/sync.log
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-app_graph(name="graph", linux_worker=True, linux_stable_paths=True)
+app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
 msbuild_graph_test(name="il_consumer", graph=":graph", project="App/App.csproj")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1)
+options=(--strategy=MSBuildGraph=linux-sandbox)
+start_project_cache
 build() {
     local start; start=$(python3 -c 'import time;print(time.monotonic())')
     bazel run //:app "${options[@]}" --build_event_json_file="$TEST_TMPDIR/$1.bep" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
@@ -50,7 +51,7 @@ build seed 0 2 1
 assert_product_parity "$TEST_TMPDIR/raw-graph.sha256" "$TEST_TMPDIR/seed.sha256" bazel-bin/graph.graph/workspace App/bin/Release/net10.0/App.{dll,pdb} Library/bin/Release/net10.0/Library.dll
 [[ ! -f bazel-bin/graph.graph/workspace/Library/obj/Release/net10.0/ref/Library.dll ]]
 build noop 0 2 1
-sed -i 's/linux_worker=True,/linux_worker=True, profile_build=True,/' BUILD.bazel
+sed -i 's/linux_stable_paths=True/linux_stable_paths=True, profile_build=True/' BUILD.bazel
 build replay 2 0 1
 sed -i 's/ldc.i4.1/ldc.i4.2/' Library/Code.il
 build body 0 2 2
@@ -65,10 +66,10 @@ for row in ['body','stack','api']:
  m=next(json.loads(l)['buildMetrics'] for l in open(Path(sys.argv[1],row+'.bep')) if 'buildMetrics' in json.loads(l))
  assert not any(int(a.get('actionsExecuted',0)) for a in m['actionSummary'].get('actionData',[]) if a['mnemonic']=='MSBuildGraphRestore'),row
 PY
-sed -i 's/linux_worker=True,/linux_worker=True, target="Publish",/' BUILD.bazel
+sed -i 's/linux_stable_paths=True/linux_stable_paths=True, target="Publish"/' BUILD.bazel
 build publish 0 2 2
 bazel test //:il_consumer "${options[@]}" --test_output=errors > "$TEST_TMPDIR/test.log" 2>&1 || { cat "$TEST_TMPDIR/test.log" >&2; exit 1; }
-sed -i 's/profile_build=True/profile_build=True, worker_cache_mb=0/' BUILD.bazel
+options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
 build uncached 0 2 2
 printf 'invalid IL\n' > Library/Code.il
 if bazel run //:app "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then echo 'Invalid IL succeeded' >&2; exit 1; fi

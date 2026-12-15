@@ -1,5 +1,7 @@
 # Support and limits
 
+Each uncached graph action starts a fresh MSBuild process. Previous platform-worker qualifications and commands apply to revision `e51c0e0`. See [graph caching](api.md#graph-caching) for migration. The [previous qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/6cb6a95/docs/support.md) covers the retired platform workers.
+
 Graph/plugin is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.3** only (Bazel 8.x dropped). Adapter compilation requires MSBuild 18+ and its stable `Microsoft.Build.ProjectCache` API (SDK 10+; SDK 8/9 unsupported; repository resolution controls may still use synthetic older names without compiling adapters).
 
 `USE_BAZEL_VERSION` overrides `.bazelversion`; source-runtime setup records it and rejects resume with a different version. Native macOS ARM64 passed all 54 Bazel analysis tests and the execution-requirements checks on 9.3.3. Historical measurements below retain the Bazel version used for each run; release gates are tracked in [the work queue](../WORK_QUEUE.md). Distribution is a reviewed Git commit via `git_override` (no BCR release or cross-revision API/cache guarantee; see [pinning and rollback](api.md#pin-update-and-roll-back-the-rules)).
@@ -16,23 +18,22 @@ Historical 9.3.0 upgrade passed 29 analysis/integration checks on Linux ARM64 (8
 SDK_VERSION_CACHE_URL=http://cache:8080 DYNAMIC_SOURCE_CACHE_URL=http://cache:8080 \
   bash scripts/bazel.sh test \
   //tests/analysis/... \
-  //tests/integration:{sdk_versions,quickstart,sdk_locks,workers,recursive_sources,resolved_inputs} \
+  //tests/integration:{sdk_versions,quickstart,sdk_locks,recursive_sources,resolved_inputs} \
   --test_output=errors
 ```
 
 Earlier 481-compilation runtime baseline and historical source-SDK component consumers retain 9.2 qualification; downloaded-SDK runtime slice and current source-SDK producer have separate 9.3 results.
 
-## Cache and worker diagnosis
+## Cache diagnosis
 
 Record exact rules commit, SDK/Bazel versions, platform, and command. Keep the first failure before retrying; use a fresh disposable output base for recovery checks; separate SDK acquisition, whole-action hits, and project snapshot hits.
 
 | Symptom | Evidence to inspect | Next check |
 | --- | --- | --- |
 | Unchanged Bazel action runs again | Execution log `mnemonic`, `runner`, `cacheHit`; changed command/action env | Compare declared inputs, flags, and SDK/rules pins (a cache endpoint flag change alters the experiment). |
-| Graph runs with zero project hits | Graph `report.json` hits/misses, prepared Restore, worker fields | Confirm worker selection/project endpoint; compare input bytes, Unix modes, membership, global properties, and SDK inventory. |
+| Graph runs with zero project hits | Graph `report.json` hits/misses, prepared Restore | Confirm the HTTP project cache endpoint; compare input bytes, Unix modes, membership, global properties, and SDK inventory. |
 | Sync or Restore repeats compilation | `PROJECT_SYNC_CACHE` and `PROJECT_SYNC_RESTORE_CACHE` diagnostics | Confirm qualified execution and explicit sources; compare pre/post-build observations; restore original file mode on rollback (don't assume `0644`). |
 | TLS handshake/body timeout | First client error and cache/relay connection counts | Confirm guest TLS trust and reachability, then bound concurrent connections. Keep verification enabled. |
-| Worker hangs, exits or truncates output | Bazel worker log, exit/signal, bounded diagnostic tail, graph report | Distinguish request deadline, child termination, and retained-engine failure; preserve first error and retry with a fresh worker. |
 
 For graph diagnostics, set `profile_build = True` and build the graph with `--output_groups=+diagnostics --execution_log_json_file=PATH`. Keep `bazel-bin/NAME.graph/report.json`, the sibling binlog and the execution log. Profiling adds work and some phases overlap. Remote counters cover successful logical payloads only. An unchanged cache size or read-only mode alone cannot establish zero network PUTs. For sync diagnostics, set both the launcher and action environment variables below.
 
@@ -41,7 +42,7 @@ RULES_MSBUILD_SYNC_PROFILE=1 bazel run //:sync \
   --action_env=RULES_MSBUILD_SYNC_PROFILE=1
 ```
 
-Retain `PROJECT_SYNC_PROFILE` phase records from the log (launcher reads process env; cached preparation reads `--action_env`). Failure bounds (not workload budgets): worker diagnostic tail **1,048,576 chars** (drains output), worker request deadline **1 hour**, termination wait **5 s**, project-cache HTTP deadline **2 min** (including streamed reads). Keep bounded evidence bundles outside Git (pins, command, first failure + controlled retry, summaries, needed logs; separate wall time, exit code, peak memory method, and disk growth; inspect logs before sharing and exclude tokens/private cache config/full workspaces).
+Retain `PROJECT_SYNC_PROFILE` phase records from the log (launcher reads process env; cached preparation reads `--action_env`). The project-cache HTTP deadline is **2 min** (including streamed reads). Keep bounded evidence bundles outside Git (pins, command, first failure + controlled retry, summaries, needed logs; separate wall time, exit code, peak memory method, and disk growth; inspect logs before sharing and exclude tokens/private cache config/full workspaces).
 
 ## Dependency updates and security triage
 
@@ -63,7 +64,7 @@ bash scripts/run-apple-container.sh bash scripts/bazel.sh test \
   //tests/integration:quickstart --test_output=errors
 ```
 
-When set, the wrapper configures guest-only Bazel defaults: same URL for action cache and `RULES_MSBUILD_PROJECT_CACHE_URL`, no disk cache, sync uploads, all downloads, 2 jobs, 1 local test, 1 graph worker (does not enable workers or change sandboxing; CLI flags override; `RULES_MSBUILD_CONTAINER_PREBUILT=1` forwarded for matching prebuilt images).
+When set, the wrapper configures guest-only Bazel defaults: same URL for action cache and `RULES_MSBUILD_PROJECT_CACHE_URL`, no disk cache, sync uploads, all downloads, 2 jobs, 1 local test (CLI flags override, `RULES_MSBUILD_CONTAINER_PREBUILT=1` forwarded for matching prebuilt images).
 
 If guests cannot route directly to HTTPS, set `RULES_MSBUILD_SHARED_CACHE_SOCKET` to a running host UNIX socket forwarding raw bytes: wrapper mounts it and starts an opt-in Python 3 guest TCP relay mapping `/etc/hosts` to loopback (TLS verifies original DNS hostname without terminating TLS or URL credentials; lifetime follows disposable container).
 
@@ -129,11 +130,10 @@ python3 tests/graph_build/linux_action_recovery.py /tmp/action-recovery \
 Cache-reuse fixtures previously assumed mode `0644` (failing under umask `002`); restoring each file's starting mode passes under `022`, `002`, and `077` (SDK inventory unchanged). Standalone controls (after Release-building `GraphBuild` and `ProjectSync` with `RULES_MSBUILD_DOTNET_ROOT`):
 
 ```sh
-for test in worker_supervision worker_preparation publication_queue worker_lifecycle \
+for test in publication_queue \
   remote_streaming remote_publication remote input_integrity output_ownership; do
   python3 "tests/graph_build/$test.py"
 done
-python3 tests/graph_build/worker_preparation.py --cache-mb=0
 python3 -m unittest discover -s tests/project_sync -p test_sync.py -v
 ```
 
@@ -176,14 +176,14 @@ python3 "$GUARD" --cache "$CACHE" --report "$OUT/recover.json" -- \
   "$BAZEL" --batch --output_base="$BASE" --output_user_root="$USER_ROOT" \
   --ignore_all_rc_files build //:app //:runtime_package \
   --override_module=rules_msbuild="$RULES" --jobs=1 \
-  --strategy=MSBuildGraph=worker --worker_sandboxing --disk_cache= \
+  --strategy=MSBuildGraph=linux-sandbox --disk_cache= \
   --repository_cache="$ACQUISITION" --repo_contents_cache= --remote_download_outputs=all \
   --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1 --execution_log_json_file="$OUT/build.json"
 python3 "$GUARD" --cache "$CACHE" --phase forced-tests --report "$OUT/tests.json" -- \
   "$BAZEL" --batch --output_base="$BASE" --output_user_root="$USER_ROOT" \
   --ignore_all_rc_files test //:app_test //:runtime_test \
   --override_module=rules_msbuild="$RULES" --jobs=1 \
-  --strategy=MSBuildGraph=worker --worker_sandboxing --disk_cache= \
+  --strategy=MSBuildGraph=linux-sandbox --disk_cache= \
   --repository_cache="$ACQUISITION" --repo_contents_cache= --remote_download_outputs=all \
   --nocache_test_results --modify_execution_info=TestRunner=+no-remote-cache \
   --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1 --execution_log_json_file="$OUT/test.json"
@@ -274,12 +274,12 @@ Downloaded-SDK controls passed on native Linux ARM64 and Linux x64 **under Apple
 ```sh
 SDK_WEB_CACHE_URL=http://cache:8080 bash scripts/bazel.sh test \
   //tests/analysis/... \
-  //tests/integration:{quickstart,sdk_locks,sdk_policies,sdk_web,workers} \
+  //tests/integration:{quickstart,sdk_locks,sdk_policies,sdk_web} \
   --test_output=errors
 python3 -m unittest discover -s tests/sdk_repository -v
 ```
 
-Rosetta controls establish emulated x64 behavior only. Current native x64 coverage: [SDK 11 matrix](#sdk-11-platform-qualification), [source-runtime](#complete-source-runtime-product), and [source-SDK](#native-ubuntu-2604-x64-sdk) (whole upstream graphs remain unqualified; automatic workers have the separate [native gate](#linux-worker-qualification)).
+Rosetta controls establish emulated x64 behavior only. Current native x64 coverage: [SDK 11 matrix](#sdk-11-platform-qualification), [source-runtime](#complete-source-runtime-product), and [source-SDK](#native-ubuntu-2604-x64-sdk) (whole upstream graphs remain unqualified).
 
 Native macOS ARM64 passed `//tests/integration:{quickstart,native_sdk}` (8.8.0 / 9.3.0, SDK **10.0.400**: catalog packages, Razor/Publish, app/tests, body/API ref checks, sync/check, strict-lock consumer; ordinary sandboxed actions, remote off) and all 24 SDK/runtime repo controls (9.3; also passed on Linux ARM64; `native_sdk` ready for native x64 but unrun in SDK 11 matrix).
 
@@ -293,7 +293,7 @@ Qualified on Linux ARM64 (Bazel 8.8.0 / 9.2.0): public sync, raw MSBuild parity,
 
 | SDK / project | Qualified behavior | Native suite (`//tests/integration:`) |
 | --- | --- | --- |
-| .NET | Managed graphs, Build/Publish, app/test layouts | `quickstart`, `workers` |
+| .NET | Managed graphs, Build/Publish, app/test layouts | `quickstart` |
 | Traversal 4.1.82 | Nested coordinators, conditional/wildcard references, multi-target children, Pack/Publish | `traversal` |
 | NoTargets 3.7.0 | `.proj`/`.csproj` file producers, nested Traversal, explicit products and downstream invalidation | `notargets` |
 | Worker + Hosting 10.0.11 | Worker template, Build/Publish and bounded execution | `worker_sdk` |
@@ -319,7 +319,7 @@ The fixture stages the SDK Build static-assets manifest from the graph workspace
 
 `//tests/integration:sdk_locks` passed 8.8.0 / 9.3.0 on Linux ARM64 (metadata resolution, lock facts, platform expansion, metadata-free/cross-version recovery, extension reuse, stale/corrupt rejection, private archives; SDK **10.0.302** passed strict-lock without metadata; **10.0.400** retains quickstart). Historical `//tests/integration:sdk_versions` passed **8.0.425**, **9.0.318**, and **11.0.100-rc.1.26425.128** (predates stable-only adapter requirement; active matrix uses **10.0.302** and **11.0.100**; see [adapter requirements](api.md#sdks)). Historical `//tests/integration:sdk_policies` passed both pins on Linux ARM64 (patch/feature/prerelease selection, locked reuse, migration, refresh; `9.0.300` / `latestPatch` → **9.0.318**; `@dotnet//:update` + `--nuget-update`; active consumer requests `10.0.300` / `latestPatch` → **10.0.302**; all 24 repo controls passed on macOS ARM64 / 9.3; other roll-forward policies unsupported; uses published releases).
 
-`//tests/integration:source_globs` passed both pins on macOS/Linux ARM64 (local/external-module compilation, body edits, pinned membership, undeclared cross-repo rejection). `//tests/integration:evaluation_worker` passed 8.8.0 / 9.3.0 on Linux ARM64 (reviewed body/API reuse, fresh state, eval-input/task changes, failure recovery; see [configuration](api.md#caching-and-workers) and [runtime timings](performance.md#reviewed-evaluation-reuse)).
+`//tests/integration:source_globs` passed both pins on macOS/Linux ARM64 (local/external-module compilation, body edits, pinned membership, undeclared cross-repo rejection).
 
 ### Windows desktop
 
@@ -608,68 +608,23 @@ python3 tests/graph_build/upstream/runtime_jit_connected_edits.py EDITED_INPUTS 
   --output-base=FRESH_BASE --host-space-path=HOST_BIND --recover=EDITED_INPUTS/seed.json
 ```
 
-Omit `--case` for body + API + native. Bounded graph only (no full repo bootstrap, signing, native toolchain bootstrap, other archs, or RBE). `worker_preparation.py` (and `--cache-mb=0`) plus `//tests/integration:{workers,evaluation_worker}` (6 controls on 8.8.0 / 9.3.0) passed concurrent staging, mode preservation, corruption/overlap rejection, and failure recovery.
+Omit `--case` for body + API + native. Bounded graph only (no full repo bootstrap, signing, native toolchain bootstrap, other archs, or RBE).
 
 ## Project-cache publication
 
-Use serialized publishers per endpoint/namespace and explicit read-only consumers (HTTP AC lacks compare-and-swap for divergent writers; default is read-write; see [cache configuration](api.md#caching-and-workers)).
+Use serialized publishers per endpoint/namespace and explicit read-only consumers (HTTP AC lacks compare-and-swap for divergent writers; default is read-write; see [cache configuration](api.md#graph-caching)).
 
 Native macOS ARM64 / SDK **10.0.400** passes `remote_publication.py` and `remote.py` (identical writers, concurrent readers, divergence rejection, no-PUT consumers, 3-project HTTP recovery, eviction, interrupted downloads, corruption). The native macOS synthetic snapshot check (stopped MacBook publisher → read-only Mac mini consumer) matched SHA-256 over HTTPS. For Linux guests, see the [two-host quickstart](#cross-host-downloaded-sdk-graph-recovery) and [native x64 controls](#native-linux-x64-controls).
-
-## Graph worker scheduling
-
-A macOS ARM64 control with Bazel 9.3.3 and SDK 11.0.100 ran the production broker against a controlled child. Four targets shared one runner, staged distinct source files and published the expected contents. The previous per-target launchers produced four worker keys and the old parameter file overlapped the declared output directory. Passing the request directly with `--flagfile` removed that overlap. The same control passed with standalone execution in a fresh output base.
-
-| Worker limit per key | Local memory budget | Targets | Distinct broker PIDs |
-| ---: | ---: | --- | ---: |
-| 1 | 8192 MB | 4 compatible | 1 |
-| 4 | 1024 MB | 4 compatible | 1 |
-| 4 | 8192 MB | 4 compatible | 4 |
-| 1 | 8192 MB | 4 compatible and 2 with zero snapshot budget | 2 |
-
-For a pool check, build four changed graph targets sharing one runner with `--jobs=4 --worker_sandboxing --worker_verbose --strategy=MSBuildGraph=worker --worker_max_instances=MSBuildGraph=1 --local_resources=cpu=4 --local_resources=memory=8192`. Vary the last two budgets and the worker limit as above. Inspect worker creation logs and the execution log. The control disabled worker profiling with `--noexperimental_collect_worker_data_in_profiler` because the host denied process inspection. Bazel reported success before a macOS `sysctl` denial at JVM exit. The host blocked nested macOS sandboxes and Linux containers, so these results cover scheduling and publication only.
-
-Run `python3 tests/graph_build/worker_supervision.py` and `python3 tests/graph_build/worker_lifecycle.py` after building GraphBuild to check cancellation, concurrent request rejection, cache budgets and cleanup. The Linux worker fixture below also compares startup arguments for generated targets sharing a runner.
-
-## Linux worker qualification
-
-Ubuntu 26.04 ARM64, SDK **10.0.400**, Bazel **9.3.2** (4 CPUs / 6 GiB, 2 jobs, 1 local test, 1 worker) passes cached/zero-budget workers and retained evaluation: forced worker tests **2/2** (**105.1 / 104.4 s**), retained evaluation **75.8 s**, private worker HOME/working-dir proof. Real process/broker controls pass bounded noisy output, deadlines, live cancellation, descendant cleanup, isolation, retries, idle-crash lease reclamation, and cleanup (controlled child replaces MSBuild; Bazel-initiated cancellation during synchronous FS ops remains noninterruptible).
-
-`//tests/integration:worker_defaults` passes in **62.2 s** (unforced Build uses worker; body edit reuses 2 / compiles 1; target-only, opt-outs, Restore/Pack/Publish stay non-worker; rerun sync to adopt [automatic defaults](api.md#caching-and-workers)). See [SDK 11 matrix](#sdk-11-platform-qualification). ARM64 does not qualify x64, macOS workers, or RBE. Run `python3 tests/graph_build/acceptance.py OUTPUT --linux-workers`.
-
-Native Ubuntu 26.04.1 x64, SDK **11.0.100**, Bazel **9.3.3** and Bubblewrap **0.11.1** passed the [automatic-worker fixture at `f97acee`](https://github.com/keegan-caruso/msbuild-bazel/blob/f97acee9c2a0404f82c641183d2797b3e0d9814b/tests/integration/worker_defaults.sh). The three-project Build ran as an actual Bazel worker; a body edit reused two projects and compiled one. A target-only marker, Restore/Pack/Publish and both explicit opt-outs retained ordinary execution. The execution-platform capability still requires the explicit qualified-environment marker and working nested namespaces.
-
-With `--worker_sandboxing --experimental_worker_cancellation`, Ctrl-C during a reviewed target's live child returned exit **8**, terminated that child and published no graph report in **0.182 s**; the broker remained alive. The following changed-body action executed as a worker (not an action-cache hit) and printed the expected result. The complete integration process exited 0 in **65.49 s** (test body **61.43 s**). A separate real-broker control passed same-process JSON cancellation/retry, failed-publication isolation, idle-crash reclamation and lease cleanup. These timings describe one correctness run, not a performance comparison. Plain interruption without the opt-in flags and synchronous filesystem cancellation remain outside this gate; it does not qualify broad x64 retained-evaluation or upstream worker graphs.
-
-Reproduce on the qualified native Linux x64 host (the fixture supplies its own disposable consumer, execution-platform declaration and SDK selection):
-
-```sh
-bash scripts/setup.sh
-bash scripts/bazel.sh test //tests/integration:worker_defaults \
-  --nocache_test_results --test_output=errors --test_timeout=900 \
-  --jobs=2 --local_test_jobs=1
-bash scripts/dotnet.sh build tools/GraphBuild/GraphBuild.csproj -c Release
-RULES_MSBUILD_DOTNET_ROOT="$PWD/.tools/dotnet" \
-  python3 tests/graph_build/worker_lifecycle.py
-```
-
-## macOS worker qualification
-
-Native macOS ARM64 supports an opt-in persistent broker for trusted Build targets on APFS. It launches each request through the operating system’s filesystem sandbox with a fresh private workspace and scratch, read-only declared SDK and runner, and one MSBuild node. The broker clones the finished tree into a private location before verifying and publishing declared outputs. An open handle to a staged file cannot modify the published copy. Temporary files and caches are private to the request.
-
-On Bazel 9.3.3 and SDK 11.0.100 the public three-project quickstart built through the worker and its executable test passed. The [native boundary control](../tests/graph_build/macos_worker_boundary.py) checks host file access, writable scratch, termination of ordinary task descendants on normal completion or broker-pipe closure, and survival of an unrelated process. The [public Bazel driver](../tests/graph_build/macos_bazel_worker.py) matched all 20 product hashes and Unix modes against ordinary local builds for cold and body-edited projects. Cooperative cancellation stopped the owned task in 0.153 s. The next edited build used the same broker process and produced the expected result. The [broker control](../tests/graph_build/worker_lifecycle.py) checks live cancellation, a following request, lease recovery and publication from independent files. Worker process supervision covers tasks that stay in their request process group. Use ordinary actions for workloads that start detached services.
 
 ## Bounded native regression controls
 
 - **Streaming & publication**: 64 KiB buffers, 1 transfer budget/store (default 8); uploads verify staged payloads, downloads verify streamed digests + deduplicate; up to 2 async publications overlap serial capture and drain before exit.
-- **Worker bounds**: 1-hour active deadline, process-tree cancellation, **1,048,576-char** diagnostic tail (with truncation marker; oversized retained replies fail), one active request with queuing handled by Bazel. Fake-child controls pass (synchronous FS ops noninterruptible; sandboxed Bazel cancellation has the scoped [native x64 gate](#linux-worker-qualification)).
 - **Qualification & mappings**: shares content/mode observations within each pre/post-Build phase (never across); immutable multi-owner path index; 63 ProjectSync controls pass on Ubuntu 26.04 x64 / SDK 11.0.100; mapping controls reject duplicate JSON keys and case-ambiguous fields (300 merged/explicit comparisons byte-identical).
 - **Shared path & tree helpers**: span-based relative-path validation (10,023 differential paths matched; 10,000 validations: 3,680,000 B → 0 B); `input_integrity.py` passes; shared tree traversal matches all 4 former callers across 32 cases; indexed layout selection + staged ZIP package extraction pass.
 
 Portable controls:
 
 ```sh
-python3 tests/graph_build/worker_supervision.py
 python3 tests/graph_build/publication_queue.py
 python3 tests/graph_build/remote_streaming.py
 python3 tests/graph_build/remote_publication.py
@@ -683,10 +638,9 @@ Streaming control fetches eight 8 MiB payloads with budget 2 (see [bounded cache
 
 ## Limits
 
-- Linux persistent workers require Bubblewrap and nested namespaces; broad worker qualification is Linux ARM64 only; native x64 automatic selection and opt-in sandboxed cancellation have the scoped [three-project gate](#linux-worker-qualification). The [opt-in macOS worker](#macos-worker-qualification) has separate evidence.
+- Linux stable paths require Bubblewrap and nested namespaces.
 - Unknown SDKs/workloads and whole-repo runtime/native parity are unqualified.
 - Custom task/analyzer/generator reads, package side effects, and output ownership require contracts; Build compiler selections do not qualify Pack/Publish.
-- Evaluation reuse is opt-in for reviewed compiler-only inputs (verification still reads bytes).
 - Build trusted projects. Sandboxing and graph isolation provide different guarantees. Tree exports reject project-authored links. Bazel may create symlinks for exact split file exports.
 - HTTP publication lacks atomic divergent-writer guarantees. Executable-test sharding remains unsupported.
 

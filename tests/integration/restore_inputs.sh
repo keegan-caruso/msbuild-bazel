@@ -18,7 +18,7 @@ cat > BUILD.bazel <<'BUILD'
 load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_output")
 load(":producer.generated.bzl", producer_graph="app_graph")
-producer_graph(name="producer",linux_stable_paths=True,linux_worker=True)
+producer_graph(name="producer",linux_stable_paths=True)
 msbuild_graph_output(name="references",graph=":producer",path="P0/bin/Release/net10.0",directory=True)
 msbuild_sync(name="sync",projects=["Use/Use.csproj"],mappings="consumer.json",package_build=True,build_inputs={":references":"refs"})
 BUILD
@@ -40,10 +40,10 @@ PY
 sync consumer
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", consumer_graph="app_graph")
-consumer_graph(name="consumer",linux_stable_paths=True,linux_worker=True)
+consumer_graph(name="consumer",linux_stable_paths=True)
 msbuild_graph_binary(name="app",graph=":consumer",project="Use/Use.csproj")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --disk_cache= --remote_cache=)
+options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
 run() {
     bazel run //:app "${options[@]}" --execution_log_json_file="$TEST_TMPDIR/$1.actions.json" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
     [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == "$2" ]]

@@ -19,10 +19,10 @@ bazel run //:sync > "$TEST_TMPDIR/sync.log" 2>&1 || { cat "$TEST_TMPDIR/sync.log
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_output")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True)
+app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_output(name="proof", graph=":graph", path="Utility/out/proof.txt")
 BUILD
-bazel build //:proof --strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 \
+bazel build //:proof --strategy=MSBuildGraph=linux-sandbox \
     --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$endpoint" --disk_cache= --remote_cache= \
     --build_event_json_file="$TEST_TMPDIR/recovery.bep" \
     > "$TEST_TMPDIR/$phase.log" 2>&1 || { cat "$TEST_TMPDIR/$phase.log" >&2; exit 1; }

@@ -10,8 +10,8 @@ p=Path('Directory.Build.props');p.write_text(p.read_text().replace('</PropertyGr
     '<PathMap>/__rules_msbuild_graph/output/workspace=/_/workspace,/__rules_msbuild_graph/sdk=/_/sdk</PathMap>'
     '<QualificationNonce>'+uuid.uuid4().hex+'</QualificationNonce></PropertyGroup>'))
 p=Path('BUILD.bazel');p.write_text(p.read_text().replace('app_graph(name = "build")',
-    'app_graph(name = "build", linux_stable_paths = True, linux_worker = True)').replace(
-    'name = "publish",','name = "publish", linux_stable_paths = True, linux_worker = True,'))
+    'app_graph(name = "build", linux_stable_paths = True)').replace(
+    'name = "publish",','name = "publish", linux_stable_paths = True,'))
 PY
 cp -a "$scratch/consumer" "$scratch/authored"
 bazel build @dotnet//:files @nuget//:packages
@@ -20,7 +20,8 @@ sdk=$(dirname "$(realpath "$execroot/$(bazel cquery @dotnet//:files --output=fil
 mkdir "$scratch/feed"
 bazel cquery @nuget//:packages --output=files > "$TEST_TMPDIR/packages.paths" 2> "$TEST_TMPDIR/packages-query.log"
 while read -r archive; do find "$execroot/$archive" -name "*.nupkg" -exec cp {} "$scratch/feed/" \;; done < "$TEST_TMPDIR/packages.paths"
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --remote_cache= --disk_cache=)
+options=(--strategy=MSBuildGraph=linux-sandbox --remote_cache= --disk_cache=)
+if [[ -z "${SDK_WEB_CACHE_URL:-}" ]]; then start_project_cache; fi
 if [[ -n "${SDK_WEB_CACHE_URL:-}" ]]; then
     options+=(--remote_cache="$SDK_WEB_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all
         --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$SDK_WEB_CACHE_URL")

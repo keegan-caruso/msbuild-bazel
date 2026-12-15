@@ -107,14 +107,14 @@ def main():
     def rule(kind, **kwargs):
         return kind + '(' + ','.join(k + '=' + repr(v) for k, v in kwargs.items()) + ')'
     lines += [rule('msbuild_graph_restore', name='jit_bootstrap_restore', **attributes),
-              rule('msbuild_graph', name='jit_bootstrap', restore=':jit_bootstrap_restore', linux_worker=True, **attributes),
+              rule('msbuild_graph', name='jit_bootstrap', restore=':jit_bootstrap_restore', **attributes),
               rule('msbuild_graph_output', name='jit_targeting_pack', graph=':jit_bootstrap', path='artifacts/TargetingPack', directory=True),
               rule('msbuild_graph_output', name='jit_assets', graph=':jit_bootstrap_restore', path=ASSETS, directory=True),
               rule('msbuild_graph_output', name='jit_refs', graph=':graph', path=REFS, directory=True),
               rule('msbuild_graph', name='jit_test_build', runner=':graph_runner', contract='jit-test.json',
                    srcs=sorted(set(shared + test['Inputs'] + wrapper['Inputs'] + [DEPENDENCIES])), packages=archives,
                    input_paths={':jit_targeting_pack': 'artifacts/TargetingPack', ':jit_assets': ASSETS, ':jit_refs': REFS},
-                   linux_stable_paths=True, linux_worker=True)]
+                   linux_stable_paths=True)]
     # Assemble corerun's flat CORE_ROOT from the declared source-built framework,
     # authored external package deployment and pinned native producer outputs.
     host = {}

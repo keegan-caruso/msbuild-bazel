@@ -28,16 +28,12 @@ def main():
     parser.add_argument('output', type=Path, help='fresh owned preparation directory')
     parser.add_argument('--architecture', choices=['arm64', 'x64'], default='arm64')
     parser.add_argument('--slice', choices=['loaded-common', 'runtime-suites', 'runtime-product'], default='loaded-common', help='four roots, the reviewed test graph, or the complete shared-framework developer product')
-    parser.add_argument('--evaluation-reuse', action='store_true', help='opt into the reviewed Pipelines body/API evaluation contract')
     parser.add_argument('--qualification-cache', action='store_true', help='reuse qualified projects through RULES_MSBUILD_PROJECT_CACHE_URL')
-    parser.add_argument('--evaluation-cache-mb', type=int, default=512, help='explicit retained-evaluation memory budget; 1024 for the large reviewed graph')
     parser.add_argument('--distdir', type=Path, help='export verified NuGet archives for Bazel acquisition and the offline product inventory')
     parser.add_argument('--nuget-http-cache', type=Path, help='explicit native NuGet acquisition cache for update/check')
     parser.add_argument('--sdk-archive', type=Path, help='recipe containing immutable SDK archive facts instead of release-metadata resolution')
     parser.add_argument('--resume', action='store_true', help='recheck a retained preparation after a completed sync; consumer workspace must still be absent')
     args = parser.parse_args()
-    if args.evaluation_cache_mb <= 0:
-        parser.error('--evaluation-cache-mb must be positive')
     if args.qualification_cache and not os.environ.get('RULES_MSBUILD_PROJECT_CACHE_URL'):
         parser.error('--qualification-cache requires RULES_MSBUILD_PROJECT_CACHE_URL')
     qualification = 'qualification_cache=True,' if args.qualification_cache else ''
@@ -106,8 +102,7 @@ def main():
     pin_runtime_feeds(source / 'NuGet.config', packages=('Microsoft.TestPlatform.ObjectModel',))
     subprocess.run(['python3', str(Path(__file__).with_name('runtime_contract.py')), str(source / 'mappings.json'),
                     '--platform', 'linux-' + args.architecture, '--prepared-restore', '--resolve-references']
-                    + (['--restore-reuse'] if args.qualification_cache else [])
-                    + (['--evaluation-reuse'] if args.evaluation_reuse else []), check=True)
+                    + (['--restore-reuse'] if args.qualification_cache else []), check=True)
     mapping_path = source / 'mappings.json'
     mapping = json.loads(mapping_path.read_text())
     overrides = {project: {'TargetFramework': framework} for project, framework in frameworks.items() if framework != 'net10.0'}
@@ -202,8 +197,7 @@ def main():
                 shutil.copyfile(source / name, workspace / name)
         (workspace / 'MODULE.bazel').write_text(module + inventory)
         # Update belongs in the retained full source, not this pruned consumer.
-        budget = ',evaluation_cache_mb=' + str(args.evaluation_cache_mb) if args.evaluation_cache_mb != 512 else ''
-        (workspace / 'BUILD.bazel').write_text('alias(name="packages",actual="@nuget//:packages")\nload(":graph.generated.bzl","app_graph")\napp_graph(name="graph",linux_stable_paths=True,linux_worker=True,retain_intermediates=True' + budget + ')\n'
+        (workspace / 'BUILD.bazel').write_text('alias(name="packages",actual="@nuget//:packages")\nload(":graph.generated.bzl","app_graph")\napp_graph(name="graph",linux_stable_paths=True,retain_intermediates=True)\n'
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_output")\n'
             'msbuild_graph_output(name="pipelines_assembly",graph=":graph",path="artifacts/bin/System.IO.Pipelines/Release/net10.0/System.IO.Pipelines.dll",visibility=["//visibility:public"])\n')
         manifest = json.loads((source / 'nuget.lock.json').read_text())
@@ -219,7 +213,7 @@ def main():
             assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected[archive.name]
             shutil.copyfile(archive, feed / archive.name)
         shutil.copyfile(source / 'MODULE.bazel.lock', workspace / 'MODULE.bazel.lock')
-        summary = dict(resumed=args.resume, qualificationCache=args.qualification_cache, restoreReuseInputs=mapping.get('restoreReuseInputs'), evaluationReuseInputs=contract.get('EvaluationReuseInputs'), evaluationCacheMiB=args.evaluation_cache_mb, commit=COMMIT, sourceSha256=SOURCE_SHA256, sdk='11.0.100', slice=args.slice, entries=entries,
+        summary = dict(resumed=args.resume, qualificationCache=args.qualification_cache, restoreReuseInputs=mapping.get('restoreReuseInputs'), commit=COMMIT, sourceSha256=SOURCE_SHA256, sdk='11.0.100', slice=args.slice, entries=entries,
                        configurations=len(variants), compilations=compilations,
                        archives=len(manifest['packages']), nativeLocks=len(manifest['lockFiles']), inputs=len(paths), commands=rows)
         (base / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')

@@ -12,6 +12,7 @@ case "$(uname -s)/$(uname -m)" in
 esac
 # TEST_TMPDIR is nested below the rules checkout's execroot. MSBuild would discover
 # its ancestor .editorconfig there, so put consumer sources outside that tree.
+integration_dir=$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d /tmp/msbuild-bazel-integration.XXXXXX)
 mkdir -p "$scratch/consumer" "$scratch/msbuild-bazel"
 cp -RL "$BIT_WORKSPACE_DIR/." "$scratch/consumer/"
@@ -36,7 +37,32 @@ bazel() {
     esac
     "$BIT_BAZEL_BINARY" "${args[@]}" "${@:2}"
 }
+# Edit tests need a private AC/CAS across independent graph actions.
+cache_pid=
+start_project_cache() {
+    local attempt ready="$TEST_TMPDIR/cache-url"
+    python3 - "$integration_dir/../graph_build" "$TEST_TMPDIR" > "$ready" <<'PYTHON' &
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from linux_action_recovery import Cache
+with Cache(Path(sys.argv[2]) / 'snapshots', 1024**3) as cache:
+    print('http://127.0.0.1:' + str(cache.server_port), flush=True)
+    cache.serve_forever()
+PYTHON
+    cache_pid=$!
+    for ((attempt=0; attempt<100; attempt++)); do
+        if [[ -s "$ready" ]]; then
+            options+=("--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=$(cat "$ready")")
+            return
+        fi
+        kill -0 "$cache_pid" || return 1
+        sleep 0.1
+    done
+    return 1
+}
 cleanup() {
+    if [[ -n "${cache_pid:-}" ]]; then kill "$cache_pid" || true; wait "$cache_pid" || true; fi
     bazel shutdown >/dev/null 2>&1 || true
     # Bazel publishes read-only output directories. Make only our scratch
     # directories writable; find does not follow external/toolchain symlinks.

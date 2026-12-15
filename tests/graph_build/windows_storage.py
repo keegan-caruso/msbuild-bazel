@@ -26,7 +26,7 @@ def main():
     assert (sdk / 'sdk/11.0.100/.version').is_file(), 'Expected pinned SDK 11.0.100'
     dotnet = sdk / ('dotnet.exe' if os.name == 'nt' else 'dotnet')
     sources = [ROOT / 'tools/GraphBuild' / (name + '.cs') for name in
-               ['WindowsProcess', 'WindowsDrive', 'WindowsStorage', 'WindowsSandboxLease', 'WorkerProcess', 'WorkerOutput']]
+               ['WindowsProcess', 'WindowsDrive', 'WindowsStorage', 'WindowsSandboxLease']]
     sources += [ROOT / 'tools/NoLinkTree.cs', ROOT / 'tools/RelativePathComponents.cs']
     (root / 'Program.cs').write_bytes((ROOT / 'tests/graph_build/WindowsStorage.cs.txt').read_bytes())
     items = '<Compile Include="Program.cs" />' + ''.join('<Compile Include=' + quoteattr(str(path)) + ' />' for path in sources)

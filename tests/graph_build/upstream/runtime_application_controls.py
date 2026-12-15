@@ -12,7 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workspace', type=Path)
     parser.add_argument('results', type=Path)
-    parser.add_argument('--output-base', type=Path, required=True, help='warm successful app/test base; retain its graph worker')
+    parser.add_argument('--output-base', type=Path, required=True, help='warm successful app/test base; reuse its HTTP project cache')
     parser.add_argument('--version', choices=['9.3.3'], default='9.3.3')
     args = parser.parse_args()
     assert os.uname().sysname == 'Linux' and os.uname().machine == 'aarch64'
@@ -20,8 +20,8 @@ def main():
     results.mkdir(parents=True, exist_ok=False)
     repo = Path(__file__).resolve().parents[3]
     bazel = [str(repo / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()),
-             'test', '//:app_test', '--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing',
-             '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
+             'test', '//:app_test', '--jobs=1', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'],
+             '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
     environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
     contract = json.loads((root / 'graph.generated.json').read_text())
     count = sum(bool(node['OutputDirectories'] or node.get('OutputFiles')) for project in contract['Projects'].values()

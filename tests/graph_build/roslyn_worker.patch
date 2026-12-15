@@ -42,8 +42,8 @@ index c725ec4..03bbc7c 100644
 +++ b/tools/GraphBuild/GraphInputs.cs
 @@ -52,3 +52,3 @@ internal sealed class GraphInputs : IDisposable
 
--    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false)
-+    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false, bool probeCompiler = false)
+-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false)
++    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false, bool probeCompiler = false)
      {
 @@ -114,2 +114,8 @@ internal sealed class GraphInputs : IDisposable
              properties["UseSharedCompilation"] = "false";
@@ -75,8 +75,8 @@ index b86522a..77130cb 100644
 +++ b/tools/GraphBuild/GraphRunner.cs
 @@ -140,3 +140,4 @@ internal static class GraphRunner
              project.Configurations?.Any(config => config.ReplayOmissions is { Length: > 0 }) == true);
--        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
-+        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly,
+-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
++        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly,
 +            probeCompiler: bazelCacheOnly && options.SingleNode && options.Profile && contract.SdkVersion == "11.0.100");
          var inputs = initialInputs;
 @@ -260,3 +261,9 @@ internal static class GraphRunner
@@ -193,7 +193,7 @@ diff --git a/tools/GraphBuild/SandboxBuild.cs b/tools/GraphBuild/SandboxBuild.cs
 index b0f26bc..4a83627 100644
 --- a/tools/GraphBuild/SandboxBuild.cs
 +++ b/tools/GraphBuild/SandboxBuild.cs
-@@ -6,3 +6,55 @@ internal static class SandboxBuild
+@@ -6,3 +6,63 @@ internal static class SandboxBuild
  {
 -    internal static async Task<int> Run(string[] args)
 +    internal static async Task<int> Worker()
@@ -212,7 +212,15 @@ index b0f26bc..4a83627 100644
 +        var options = GraphRunOptions.Read();
 +        var environment = Environment.GetEnvironmentVariables();
 +        var sequence = 0;
-+        await WorkerRequests.Run(Console.In, protocol, async (request, _) =>
++        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
++        while (Console.ReadLine() is { } line)
++        {
++            var request = System.Text.Json.JsonSerializer.Deserialize<ProbeRequest>(line, json)!;
++            var response = await Execute(request);
++            await protocol.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new { response.ExitCode, response.Output, request.RequestId }, json));
++            await protocol.FlushAsync();
++        }
++        async Task<(int ExitCode, string Output)> Execute(ProbeRequest request)
 +        {
 +            using var log = new StringWriter();
 +            Console.SetOut(log);
@@ -221,11 +229,11 @@ index b0f26bc..4a83627 100644
 +            {
 +                var status = await Run(request.Arguments, options);
 +                log.WriteLine($"WorkerProbe pid={Environment.ProcessId} request={++sequence} rss={Environment.WorkingSet}");
-+                return new WorkerReply(status, log.ToString());
++                return (status, log.ToString());
 +            }
 +            catch (Exception error)
 +            {
-+                return new WorkerReply(1, log.ToString() + error);
++                return (1, log.ToString() + error);
 +            }
 +            finally
 +            {
@@ -244,7 +252,7 @@ index b0f26bc..4a83627 100644
 +                    Environment.SetEnvironmentVariable(key, (string?)environment[key]);
 +                }
 +            }
-+        }, readAhead: false);
++        }
 +        return 0;
 +    }
 +
@@ -255,8 +263,9 @@ index b0f26bc..4a83627 100644
 -                GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[firstReference..]);
 +                retained ?? GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[firstReference..]);
              if (result == 0)
-@@ -50,4 +102,10 @@ internal static class SandboxBuild
+@@ -50,4 +102,11 @@ internal static class SandboxBuild
 
++    private sealed record ProbeRequest(string[] Arguments, int RequestId = 0);
 +    private static string? workerExecroot;
 +
      private static string RequireSandbox(string root)
@@ -266,29 +275,3 @@ index b0f26bc..4a83627 100644
 +            return workerExecroot;
 +        }
          // A standalone action can see a symlink forest pointing into the checkout.
-diff --git a/tools/GraphBuild/WorkerRequests.cs b/tools/GraphBuild/WorkerRequests.cs
-index b962002..3f15c60 100644
---- a/tools/GraphBuild/WorkerRequests.cs
-+++ b/tools/GraphBuild/WorkerRequests.cs
-@@ -15,3 +15,3 @@ internal static class WorkerRequests
-     internal static async Task Run(TextReader reader, TextWriter writer,
--        Func<WorkerRequest, CancellationToken, Task<WorkerReply>> execute)
-+        Func<WorkerRequest, CancellationToken, Task<WorkerReply>> execute, bool readAhead = true)
-     {
-@@ -24,2 +24,16 @@ internal static class WorkerRequests
-
-+        // No cancellation capability is advertised by the in-process probe.
-+        // A blocking console read on another pool thread can starve MSBuild.
-+        if (!readAhead)
-+        {
-+            while (reader.ReadLine() is { } message)
-+            {
-+                var request = Parse(message);
-+                var response = await Execute(request, CancellationToken.None);
-+                await writer.WriteLineAsync(JsonSerializer.Serialize(response, Json));
-+                await writer.FlushAsync();
-+            }
-+            return;
-+        }
-+
-         var input = Read();

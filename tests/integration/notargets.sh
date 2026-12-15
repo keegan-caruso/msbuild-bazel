@@ -34,10 +34,11 @@ sync_graph seed
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_output")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True)
+app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_output(name="proof", graph=":graph", path="Utility/out/proof.txt")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1)
+options=(--strategy=MSBuildGraph=linux-sandbox)
+start_project_cache
 report=bazel-bin/graph.graph/report.json
 build() {
     bazel build //:proof "${options[@]}" --build_event_json_file="$TEST_TMPDIR/$1.bep" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
@@ -67,7 +68,7 @@ assert 'Utility/obj/project.assets.json' in c['Restore']['Outputs']
 PY
 [[ ! -e bazel-bin/graph.graph/workspace/Utility/bin && ! -e bazel-bin/graph.graph/workspace/Empty/bin && ! -e bazel-bin/graph.graph/workspace/Utility/input.txt ]]
 # Force another graph action to prove both assembly and non-assembly snapshots replay.
-sed -i 's/linux_worker=True)/linux_worker=True, profile_build=True)/' BUILD.bazel
+sed -i 's/linux_stable_paths=True)/linux_stable_paths=True, profile_build=True)/' BUILD.bazel
 build replay 3 0 42
 cmp bazel-bin/graph.graph/workspace/Utility/out/proof.txt bazel-bin/graph.graph/workspace/Consumer/bin/Release/net10.0/proof.txt
 # Change only the declared text input: Library hits, utility regenerates, Restore reuses.
@@ -128,7 +129,7 @@ if bazel build //:proof "${options[@]}" > "$TEST_TMPDIR/missing-product.log" 2>&
 assert_contains "$TEST_TMPDIR/missing-product.log" 'Missing declared output file'
 cp "$scratch/mappings.json" mappings.json
 sync_graph restored
-# An uncached worker regenerates the same utility products.
-sed -i 's/profile_build=True/profile_build=True, worker_cache_mb=0/' BUILD.bazel
+# An uncached action regenerates the same utility products.
+options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
 build uncached 0 2 43
 echo 'PASS: NoTargets sync, explicit products, raw parity, replay, input/dependency edits, empty roots and rejection controls'

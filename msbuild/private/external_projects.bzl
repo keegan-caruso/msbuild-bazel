@@ -155,7 +155,7 @@ def select_projects(ctx, graphs, runner, tc):
     contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
 
     # Direct partitions consume the selection alongside their other Bazel
-    # inputs. Staged builds and workers still need a standalone contract.
+    # inputs. Staged builds still need a standalone contract.
     if not ctx.attr.sandbox_inputs:
         ctx.actions.run(
             executable = tc.dotnet,

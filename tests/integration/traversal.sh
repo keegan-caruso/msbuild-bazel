@@ -15,11 +15,12 @@ bazel run //:sync -- --check
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True)
+app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_binary(name="app", graph=":graph", project="src/App/App.csproj")
 msbuild_graph_test(name="tests", graph=":graph", project="tests/Tests/Tests.csproj")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1)
+options=(--strategy=MSBuildGraph=linux-sandbox)
+start_project_cache
 bazel run //:app "${options[@]}" > "$TEST_TMPDIR/seed.log" 2>&1 || { cat "$TEST_TMPDIR/seed.log" >&2; exit 1; }
 [[ "$(tail -1 "$TEST_TMPDIR/seed.log")" == 1 ]]
 report=bazel-bin/graph.graph/report.json
@@ -30,7 +31,7 @@ cmp "$scratch/raw/graph.sha256" "$TEST_TMPDIR/graph.sha256"
 bazel test //:tests "${options[@]}" --nocache_test_results --test_output=errors
 # Traversal inputs/Restore state must not be published as products.
 [[ ! -e bazel-bin/graph.graph/workspace/dirs.proj && ! -e bazel-bin/graph.graph/workspace/bin && ! -e bazel-bin/graph.graph/workspace/src/bin ]]
-echo 'PASS: traversal public sync, prepared Restore, worker build, raw byte parity and Bazel test'
+echo 'PASS: traversal public sync, prepared Restore, sandbox build, raw byte parity and Bazel test'
 
 source "$runner_dir/traversal_helpers.sh"
 case "${TRAVERSAL_SLICE:-all}" in

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Use the same generated ownership for Build, Pack and Publish.
 sync_graph pack
-sed -i 's/linux_worker=True)/linux_worker=True, target="Pack")/' BUILD.bazel
+sed -i 's/linux_stable_paths=True)/linux_stable_paths=True, target="Pack")/' BUILD.bazel
 bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/pack.log" 2>&1 || { cat "$TEST_TMPDIR/pack.log" >&2; exit 1; }
 assert_contains "$report" '"misses":3'
 # Raw graph Pack uses the same restored inputs and namespace as the compilation control.
@@ -45,10 +45,10 @@ bash "$runner_dir/raw_namespace.sh" "$sdk" "$scratch/raw/graph" "$scratch/raw/gr
 (cd "$scratch/raw/graph"; find . -path '*/publish/*' -type f -print0 | sort -z | xargs -0 sha256sum) > "$TEST_TMPDIR/publish-raw.sha256"
 (cd bazel-bin/graph.graph/workspace; find . -path '*/publish/*' -type f -print0 | sort -z | xargs -0 sha256sum) > "$TEST_TMPDIR/publish-graph.sha256"
 cmp "$TEST_TMPDIR/publish-raw.sha256" "$TEST_TMPDIR/publish-graph.sha256"
-# Also verify an uncached worker publishes the same products.
-sed -i 's/target="Publish"/target="Publish", worker_cache_mb=0/' BUILD.bazel
+# Also verify an uncached action publishes the same products.
+options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
 run_app publish-uncached 1
 assert_contains "$report" '"misses":3'
 (cd bazel-bin/graph.graph/workspace; find . -path '*/publish/*' -type f -print0 | sort -z | xargs -0 sha256sum) > "$TEST_TMPDIR/publish-uncached.sha256"
 cmp "$TEST_TMPDIR/publish-graph.sha256" "$TEST_TMPDIR/publish-uncached.sha256"
-echo 'PASS: traversal Pack payload/export/replay and Publish raw parity/run/test/uncached worker'
+echo 'PASS: traversal Pack payload/export/replay and Publish raw parity/run/test/uncached action'

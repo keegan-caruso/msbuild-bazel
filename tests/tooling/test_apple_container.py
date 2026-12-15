@@ -109,7 +109,7 @@ class AppleContainerTests(unittest.TestCase):
             self.assertIn('build --remote_cache=http://cache.invalid:8080\n', rc)
             self.assertIn('build --action_env=RULES_MSBUILD_PROJECT_CACHE_URL=http://cache.invalid:8080\n', rc)
             self.assertIn('build --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1\n', rc)
-            for option in ('--jobs=2', '--worker_max_instances=MSBuildGraph=1', '--local_test_jobs=1', '--disk_cache=', '--remote_download_outputs=all'):
+            for option in ('--jobs=2', '--local_test_jobs=1', '--disk_cache=', '--remote_download_outputs=all'):
                 self.assertIn(option + '\n', rc)
             (root / '.bazelrc').unlink()
             env['RULES_MSBUILD_SHARED_CACHE_URL'] = ''

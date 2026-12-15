@@ -81,7 +81,7 @@ def export_source_runtime(source, output, rules, resume=False):
     (output / 'MODULE.bazel').write_text(module)
     lines = ['load(":graph.generated.bzl","app_graph")',
         'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_output","msbuild_layout","msbuild_runtime")',
-        'app_graph(name="graph",linux_stable_paths=True,linux_worker=True,evaluation_cache_mb=1024)',
+        'app_graph(name="graph",linux_stable_paths=True)',
         'msbuild_graph_output(name="references",graph=":graph",path="artifacts/bin/ref/net10.0",directory=True,visibility=["//visibility:public"])']
     paths = {'@jit_bootstrap//:targeting': '.', '//native:host': 'corerun'}
     for index, (name, product) in enumerate(sorted(application['managed'].items())):

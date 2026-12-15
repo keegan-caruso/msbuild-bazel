@@ -69,7 +69,6 @@ msbuild_graph(
     ],
     contract = "contract.json",
     linux_stable_paths = True,
-    linux_worker = False,
     packages = [
         ":ilcompiler",
         ":illink",

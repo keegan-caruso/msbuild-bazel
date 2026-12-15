@@ -11,6 +11,11 @@ filegroup(
 
 exports_files([".editorconfig"])
 
+exports_files(
+    ["tests/graph_build/linux_action_recovery.py"],
+    visibility = ["//tests/integration:__pkg__"],
+)
+
 filegroup(
     name = "native_preparation_sources",
     srcs = [

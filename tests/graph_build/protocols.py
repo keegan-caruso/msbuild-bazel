@@ -19,7 +19,6 @@ from vstest import setup as vstest_setup
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--graph-worker', action='store_true')
     parser.add_argument('--sharding', action='store_true')
     parser.add_argument('--coverage', action='store_true')
     parser.add_argument('--evidence-directory', type=Path)
@@ -86,8 +85,6 @@ def main():
             command = bazel_startup(f'--output_base={folder / "base"}')
 
             def bazel(*args, success=True):
-                if options.graph_worker and args[0] in ('run', 'build', 'test'):
-                    args = args[:1] + ('--strategy=MSBuildGraph=worker', '--worker_sandboxing') + args[1:]
                 result = subprocess.run(command + list(args), cwd=workspace, env=bazel_environment(), text=True, capture_output=True)
                 assert (result.returncode == 0) == success, result.stdout + result.stderr
                 return result.stdout + result.stderr
@@ -95,8 +92,7 @@ def main():
             try:
                 bazel('run', '//:sync')
                 bazel('run', '//:sync', '--', '--check')
-                graph_options = ',linux_stable_paths=True,linux_worker=True' if options.graph_worker else ''
-                (workspace / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph"' + graph_options + ')\n' + tests)
+                (workspace / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph")\n' + tests)
                 if options.coverage:
                     bazel('build', '//:tests')
                     assembly_path = 'Mtp.dll' if protocol == 'mtp' else 'Xunit.Tests.dll'
@@ -122,7 +118,7 @@ def main():
                     assert '(cached)' in cached, cached
                     assert check_coverage() == ordinary
                     sharded = tests.replace('name="tests",', 'name="tests",shard_count=3,')
-                    (workspace / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph"' + graph_options + ')\n' + sharded)
+                    (workspace / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph")\n' + sharded)
                     shard_log = bazel('coverage', '//:tests', *command_flags, '--nocache_test_results')
                     sharded_report = check_coverage()
                     shard_reports = sorted((workspace / 'bazel-testlogs/tests').glob('shard_*_of_3/test.xml'))
@@ -161,7 +157,7 @@ def main():
                     expected_cases = identities(baseline)
                     assert len(expected_cases) == 4, expected_cases
                     sharded = tests.replace('name="tests",', 'name="tests",shard_count=3,')
-                    (workspace / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph"' + graph_options + ')\n' + sharded)
+                    (workspace / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph")\n' + sharded)
                     bazel('test', '//:tests', '--test_output=errors', '--nocache_test_results')
                     shard_reports = sorted((workspace / 'bazel-testlogs/tests').glob('shard_*_of_3/test.xml'))
                     assert len(shard_reports) == 3, shard_reports
@@ -205,12 +201,12 @@ def main():
                 xml = ET.parse(workspace / 'bazel-testlogs/tests/test.xml').getroot()
                 assert len(xml.findall('.//failure')) == 1, ET.tostring(xml)
                 report = json.loads((workspace / 'bazel-bin/graph.graph/report.json').read_text())
-                expected = (1, 1) if options.graph_worker else (0, 2)
+                expected = (0, 2)
                 assert (report['hits'], report['misses']) == expected, report
                 assert reference.read_bytes() == reference_bytes
                 dependency_source.write_text(original_dependency)
                 bazel('test', '//:tests', '--test_output=errors')
-                print('PASS:', protocol, 'dependency body invalidates tests', 'with compilation reused' if options.graph_worker else 'with a fresh local snapshot cache', flush=True)
+                print('PASS:', protocol, 'dependency body invalidates tests', 'with a fresh local snapshot cache', flush=True)
             finally:
                 bazel('shutdown')
 

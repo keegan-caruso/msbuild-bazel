@@ -29,10 +29,10 @@ sync seed
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True, profile_build=True)
+app_graph(name="graph", linux_stable_paths=True, profile_build=True)
 msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --disk_cache= --remote_cache=)
+options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
 run() { bazel run //:app "${options[@]}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }; [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == 1 ]]; }
 counts() {
     python3 - "$1" "$2" <<'PY'

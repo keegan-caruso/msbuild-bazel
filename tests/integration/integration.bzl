@@ -6,7 +6,7 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 def integration_runner(name, srcs, data = ["common.sh"]):
     """Declare an integration shell runner with its exact runfiles."""
-    sh_binary(name = name, testonly = True, srcs = srcs, data = data)
+    sh_binary(name = name, testonly = True, srcs = srcs, data = data + ["//:tests/graph_build/linux_action_recovery.py"])
 
 def integration_case(name, test_runner, workspace_files = ["//:quickstart_sources"], workspace_path = "examples/quickstart", data = [":rules_archive"], env = {}, additional_env_inherit = ["BAZELISK_HOME", "RULES_MSBUILD_TEST_REPOSITORY_CACHE"], target_compatible_with = []):
     """Declare a case for every pinned Bazel with isolated nested-build defaults."""

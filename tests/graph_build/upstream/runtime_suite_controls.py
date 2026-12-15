@@ -1,6 +1,6 @@
 """Qualify larger source-host replay, body/API boundaries and real-test failure.
 
-Use a retained successful 474- or 481-compilation worker and a completed full-source raw
+Use a seeded 474- or 481-compilation HTTP cache and a completed full-source raw
 Build. Runs include diagnostics and are correctness controls, not scored timing.
 """
 import argparse
@@ -70,8 +70,8 @@ def main():
     for name in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', 'RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()),
-             'test', '//:runtime_suites' if args.all_suites else '//:pipelines_suite', '--jobs=1', '--local_test_jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing',
-             '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
+             'test', '//:runtime_suites' if args.all_suites else '//:pipelines_suite', '--jobs=1', '--local_test_jobs=1', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'],
+             '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
     scratch = results / 'scratch'
     scratch.mkdir()

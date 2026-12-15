@@ -104,7 +104,8 @@ internal static class WindowsProcess
                 finally
                 {
                     drain.Cancel();
-                    WorkerProcess.Observe(readers);
+                    _ = readers.ContinueWith(completed => _ = completed.Exception, CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 }
             }
         }

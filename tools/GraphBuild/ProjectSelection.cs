@@ -14,7 +14,7 @@ internal sealed record ProjectSelection(string[] Entries, string[] Projects, Dic
             ?? throw new InvalidDataException("Missing project selection");
         if (contract.Restore is not null || contract.EntryProperties?.Count > 0 ||
             contract.PackageDigests?.Length > 0 && contract.PartitionReferences is null ||
-            contract.EvaluationReuseInputs is not null || contract.InputTrees?.Count > 0 || contract.ToolProperties?.Count > 0 ||
+            contract.InputTrees?.Count > 0 || contract.ToolProperties?.Count > 0 ||
             contract.ExternalProjects is not null)
         {
             throw new InvalidDataException("Project selection requires a plain SDK graph with fresh Restore");

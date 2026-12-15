@@ -38,10 +38,11 @@ bazel run //:sync > "$TEST_TMPDIR/sync.log" 2>&1 || { cat "$TEST_TMPDIR/sync.log
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True, profile_build=True)
+app_graph(name="graph", linux_stable_paths=True, profile_build=True)
 msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --disk_cache= --remote_cache=)
+options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
+start_project_cache
 run() {
     bazel run //:app "${options[@]}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
     [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == "$2" ]]
@@ -61,7 +62,7 @@ products() { (cd bazel-bin/graph.graph/workspace; find P*/bin P*/obj -type f \( 
 products > "$TEST_TMPDIR/replay.sha256"
 bazel shutdown
 bazel clean > "$TEST_TMPDIR/clean.log" 2>&1
-run fresh 2
+(options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=); run fresh 2)
 products > "$TEST_TMPDIR/fresh.sha256"
 cmp "$TEST_TMPDIR/replay.sha256" "$TEST_TMPDIR/fresh.sha256"
 printf 'public class P1 { public static int Value() => P0.Value(); public static int Added() => 3; }\n' > P1/Code.cs
@@ -75,7 +76,7 @@ PY
 products > "$TEST_TMPDIR/api-replay.sha256"
 bazel shutdown
 bazel clean > "$TEST_TMPDIR/api-clean.log" 2>&1
-run api-fresh 2
+(options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=); run api-fresh 2)
 products > "$TEST_TMPDIR/api-fresh.sha256"
 cmp "$TEST_TMPDIR/api-replay.sha256" "$TEST_TMPDIR/api-fresh.sha256"
 echo 'PASS: reference and implementation compiler edges use selected bytes; copies refresh; replay matches fresh builds'

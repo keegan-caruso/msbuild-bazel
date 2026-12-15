@@ -36,15 +36,13 @@ def main():
     parser.add_argument('--phase', choices=['producer', 'consumer'], required=True)
     parser.add_argument('--seed-evidence', type=Path)
     parser.add_argument('--diagnostics', action='store_true')
-    parser.add_argument('--edits', action='store_true', help='consumer-only body/API and recovery controls using the retained worker')
-    parser.add_argument('--evaluation-reuse', action='store_true', help='require reviewed evaluation retention and a reset after compiler failure')
+    parser.add_argument('--edits', action='store_true', help='consumer-only body/API and recovery controls using HTTP snapshots')
     parser.add_argument('--trim-between-rows', action='store_true', help='trim the disposable guest outside scored intervals')
     parser.add_argument('--host-space-path', type=Path, help='host bind mount to check for at least 4 GiB free before each invocation')
     args = parser.parse_args()
     assert os.uname().sysname == 'Linux' and os.uname().machine == 'aarch64'
     assert (args.phase == 'consumer') == (args.seed_evidence is not None)
     assert not args.edits or args.phase == 'consumer'
-    assert not args.evaluation_reuse or args.phase == 'producer' or args.edits
     root, results, base = args.workspace.resolve(), args.results.resolve(), args.output_base.resolve()
     assert not base.exists() and not results.exists()
     assert not results.is_relative_to(root) and not root.is_relative_to(results)
@@ -64,9 +62,6 @@ def main():
         assert seed['machine'] != socket.gethostname() and seed['workspace'] != str(root), 'Require an independent relocated consumer'
         assert seed['contractSha256'] == hashlib.sha256((root / 'graph.generated.json').read_bytes()).hexdigest()
     mutation = json.loads(Path(__file__).with_name('runtime_source_host_edit.json').read_text()) if args.edits else None
-    if args.evaluation_reuse:
-        reviewed = json.loads(Path(__file__).with_name('runtime_source_host_edit.json').read_text())
-        assert contract.get('EvaluationReuseInputs') == sorted([reviewed['implementation'], reviewed['reference']])
     originals = {path: (root / path).read_bytes() for path in [mutation['implementation'], mutation['reference']]} if mutation else {}
     edit_token = uuid.uuid4().hex
     if mutation:
@@ -76,7 +71,7 @@ def main():
     environment.pop('RULES_MSBUILD_PROJECT_CACHE_URL', None)
     environment.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
-    options = ['--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1',
+    options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=' + args.cache_url,
                '--remote_cache_async=false', '--remote_download_outputs=all', '--noshow_progress',
                '--remote_upload_local_results=' + str(args.phase == 'producer').lower(),
@@ -117,13 +112,6 @@ def main():
         assert len(graph) == 1 and (len(restore) <= 1 if incremental else len(restore) == 1), (len(restore), len(graph))
         report, files = capture()
         assert report['preparedRestore'] and report['readOnlyPreparedPackages']
-        if args.evaluation_reuse:
-            # A changed noncompiler request marker also resets evaluation identity.
-            expected_loaded = len(nodes) if label in ['seed', 'project-recovery', 'project-recovery-diagnostic', 'failure-recovery', 'post-edit-recovery'] else 0
-            if not whole:
-                state = report['evaluationState']
-                assert state['loaded'] == expected_loaded and state['reused'] == len(nodes) - expected_loaded, state
-                assert report['buildNodeEvaluations'] in [None, 0], report
         if args.phase == 'consumer':
             if edit:
                 assert len(files) == len(seed['files'])
@@ -201,20 +189,19 @@ def main():
                     assert originals[path].count(anchor) == 1
                     (root / path).write_bytes(originals[path].replace(anchor, anchor + declaration))
                 build('api', incremental=True, edit='api')
-                if args.evaluation_reuse:
-                    for path, content in originals.items():
-                        (root / path).write_bytes(content)
-                    path = mutation['implementation']
-                    (root / path).write_bytes(originals[path] + b'\n#error IndependentRecoveryFailure\n')
-                    with (results / 'failure.log').open('w') as log:
-                        failed = subprocess.run(bazel + ['build', '//:graph', *options], cwd=root, env=environment,
-                                                stdout=log, stderr=subprocess.STDOUT)
-                    failure_text = (results / 'failure.log').read_text()
-                    assert failed.returncode and 'error CS1029' in failure_text and 'IndependentRecoveryFailure' in failure_text
-                    anchor = mutation['bodyAnchor'].encode()
-                    (root / path).write_bytes(originals[path].replace(anchor,
-                        anchor + b'\n            GC.KeepAlive("independent-failure-' + edit_token.encode() + b'");'))
-                    build('failure-recovery', incremental=True, edit='body')
+                for path, content in originals.items():
+                    (root / path).write_bytes(content)
+                path = mutation['implementation']
+                (root / path).write_bytes(originals[path] + b'\n#error IndependentRecoveryFailure\n')
+                with (results / 'failure.log').open('w') as log:
+                    failed = subprocess.run(bazel + ['build', '//:graph', *options], cwd=root, env=environment,
+                                            stdout=log, stderr=subprocess.STDOUT)
+                failure_text = (results / 'failure.log').read_text()
+                assert failed.returncode and 'error CS1029' in failure_text and 'IndependentRecoveryFailure' in failure_text
+                anchor = mutation['bodyAnchor'].encode()
+                (root / path).write_bytes(originals[path].replace(anchor,
+                    anchor + b'\n            GC.KeepAlive("independent-failure-' + edit_token.encode() + b'");'))
+                build('failure-recovery', incremental=True, edit='body')
                 for path, content in originals.items():
                     (root / path).write_bytes(content)
                 nonce.write_text('post-edit-recovery')
