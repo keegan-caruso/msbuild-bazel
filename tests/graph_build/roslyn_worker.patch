@@ -1,0 +1,157 @@
+diff --git a/msbuild/graph.bzl b/msbuild/graph.bzl
+index 876a85b..13e5971 100644
+--- a/msbuild/graph.bzl
++++ b/msbuild/graph.bzl
+@@ -312,3 +312,3 @@ def _graph_action(ctx, prepare = False):
+         direct = ctx.actions.args()
+-        direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path, "-" if bazel_cache_only else sdk_digest.path])
++        direct.add_all([tc.dotnet.dirname, contract.path, root, artifacts.plan.path, "-" if bazel_cache_only else sdk_digest.path])
+
+@@ -330,5 +330,10 @@ def _graph_action(ctx, prepare = False):
+             action_env["RULES_MSBUILD_GRAPH_PROFILE"] = "1"
++        if not (restricted and bazel_cache_only and ctx.attr.profile_build):
++            fail("Compiler experiment requires a restricted, profiled direct partition with shared restore")
++        direct.use_param_file("@%s", use_always = True)
++        direct.set_param_file_format("multiline")
+         ctx.actions.run(
+             executable = tc.dotnet,
+-            arguments = [direct],
++            arguments = ["exec", runner[0].path + "/GraphBuild.dll", "roslyn-worker", direct],
++            tools = depset([tc.dotnet, runner[0]], transitive = [sdk_inputs]),
+             inputs = action_inputs,
+@@ -336,3 +341,3 @@ def _graph_action(ctx, prepare = False):
+             env = action_env,
+-            execution_requirements = {"no-remote": "1"},
++            execution_requirements = {"no-remote": "1", "supports-workers": "1", "requires-worker-protocol": "json"},
+             mnemonic = "MSBuildGraph",
+diff --git a/tools/GraphBuild/Probe.cs b/tools/GraphBuild/Probe.cs
+index 68f65c7..8d58594 100644
+--- a/tools/GraphBuild/Probe.cs
++++ b/tools/GraphBuild/Probe.cs
+@@ -6,3 +6,3 @@ namespace RulesMSBuild.GraphBuild;
+ // Locked fixture only. Keep SDK task parameter handling and replace just the launch.
+-// Roslyn owns process-wide state, so one single-node action is the lifetime limit.
++// Reuse the compiler only in the serial, pinned SDK experiment.
+ public sealed class Csc : Microsoft.CodeAnalysis.BuildTasks.Csc
+@@ -11,2 +11,3 @@ public sealed class Csc : Microsoft.CodeAnalysis.BuildTasks.Csc
+     {
++        Console.Error.WriteLine($"RoslynLoad pid={Environment.ProcessId}");
+         var sdk = Path.GetDirectoryName(Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH")!)!;
+diff --git a/tools/GraphBuild/Program.cs b/tools/GraphBuild/Program.cs
+index 3e83928..edf43b8 100644
+--- a/tools/GraphBuild/Program.cs
++++ b/tools/GraphBuild/Program.cs
+@@ -53,2 +53,10 @@ if (args is ["sdk-digest", var sdkRoot, var digestOutput])
+ }
++if (args is ["roslyn-worker", "--persistent_worker"])
++{
++    return await SandboxBuild.Worker();
++}
++if (args is ["roslyn-worker", var parameters] && parameters.StartsWith('@'))
++{
++    return await SandboxBuild.Run(File.ReadAllLines(parameters[1..]));
++}
+ if (args is ["sandbox-action", ..])
+diff --git a/tools/GraphBuild/SandboxBuild.cs b/tools/GraphBuild/SandboxBuild.cs
+index b0f26bc..4a83627 100644
+--- a/tools/GraphBuild/SandboxBuild.cs
++++ b/tools/GraphBuild/SandboxBuild.cs
+@@ -6,3 +6,55 @@ internal static class SandboxBuild
+ {
+-    internal static async Task<int> Run(string[] args)
++    internal static async Task<int> Worker()
++    {
++        var protocol = Console.Out;
++        Console.SetOut(Console.Error);
++        var stderr = Console.Error;
++        var root = Directory.GetCurrentDirectory();
++        var workspace = new DirectoryInfo(root);
++        if (workspace.Parent?.Parent is not { Name: "bazel-workers", Parent: { } outputBase } ||
++            !System.Text.RegularExpressions.Regex.IsMatch(workspace.Parent.Name, @"^worker-[0-9]+-MSBuildGraph$"))
++        {
++            throw new InvalidDataException("Requires --worker_sandboxing");
++        }
++        workerExecroot = Path.Combine(outputBase.FullName, "execroot", workspace.Name);
++        var options = GraphRunOptions.Read();
++        var environment = Environment.GetEnvironmentVariables();
++        var sequence = 0;
++        await WorkerRequests.Run(Console.In, protocol, async (request, _) =>
++        {
++            using var log = new StringWriter();
++            Console.SetOut(log);
++            Console.SetError(log);
++            try
++            {
++                var status = await Run(request.Arguments, options);
++                log.WriteLine($"WorkerProbe pid={Environment.ProcessId} request={++sequence} rss={Environment.WorkingSet}");
++                return new WorkerReply(status, log.ToString());
++            }
++            catch (Exception error)
++            {
++                return new WorkerReply(1, log.ToString() + error);
++            }
++            finally
++            {
++                Console.SetOut(stderr);
++                Console.SetError(stderr);
++                Directory.SetCurrentDirectory(root);
++                foreach (string key in Environment.GetEnvironmentVariables().Keys)
++                {
++                    if (!environment.Contains(key))
++                    {
++                        Environment.SetEnvironmentVariable(key, null);
++                    }
++                }
++                foreach (string key in environment.Keys)
++                {
++                    Environment.SetEnvironmentVariable(key, (string?)environment[key]);
++                }
++            }
++        }, readAhead: false);
++        return 0;
++    }
++
++    internal static async Task<int> Run(string[] args, GraphRunOptions? retained = null)
+     {
+@@ -37,3 +89,3 @@ internal static class SandboxBuild
+             var result = await GraphRunner.Run(["action", root, contract, Path.Combine(scratch, "report.json"), Path.Combine(scratch, "cache"), "Build"],
+-                GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[firstReference..]);
++                retained ?? GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[firstReference..]);
+             if (result == 0)
+@@ -50,4 +102,10 @@ internal static class SandboxBuild
+
++    private static string? workerExecroot;
++
+     private static string RequireSandbox(string root)
+     {
++        if (workerExecroot is not null)
++        {
++            return workerExecroot;
++        }
+         // A standalone action can see a symlink forest pointing into the checkout.
+diff --git a/tools/GraphBuild/WorkerRequests.cs b/tools/GraphBuild/WorkerRequests.cs
+index b962002..3f15c60 100644
+--- a/tools/GraphBuild/WorkerRequests.cs
++++ b/tools/GraphBuild/WorkerRequests.cs
+@@ -15,3 +15,3 @@ internal static class WorkerRequests
+     internal static async Task Run(TextReader reader, TextWriter writer,
+-        Func<WorkerRequest, CancellationToken, Task<WorkerReply>> execute)
++        Func<WorkerRequest, CancellationToken, Task<WorkerReply>> execute, bool readAhead = true)
+     {
+@@ -24,2 +24,16 @@ internal static class WorkerRequests
+
++        // No cancellation capability is advertised by the in-process probe.
++        // A blocking console read on another pool thread can starve MSBuild.
++        if (!readAhead)
++        {
++            while (reader.ReadLine() is { } message)
++            {
++                var request = Parse(message);
++                var response = await Execute(request, CancellationToken.None);
++                await writer.WriteLineAsync(JsonSerializer.Serialize(response, Json));
++                await writer.FlushAsync();
++            }
++            return;
++        }
++
+         var input = Read();

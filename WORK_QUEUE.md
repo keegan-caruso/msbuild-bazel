@@ -4,7 +4,7 @@ Authoritative work queue: update when assigning work, changing scope, finding bl
 
 ## Current status
 
-- Roslyn reuse probe — lead, local macOS ARM64, worktree `roslyn-reuse` (Rex unavailable). SDK 11 locked fixture. Local socket bind denied. Three pairs, edits, compiler error recovery and GeneratedRegex passed. See [measurements](docs/performance.md#reusing-roslyn-within-one-partition). Benchmark only, pending review.
+- Roslyn reuse probe — lead, local macOS ARM64, worktree `roslyn-reuse` (Rex unavailable). SDK 11 locked fixture. Local socket bind denied. Three pairs, edits, compiler error recovery and GeneratedRegex passed. See [measurements](docs/performance.md#reusing-roslyn-within-one-partition). Four-worker and SDK analyzer [experiments](docs/performance.md#reusing-roslyn-across-bazel-actions) verified. Benchmark only, pending review of analyzer isolation and memory growth.
 
 All initial release qualification gates passed (latest `main` at `9377a27`; evidence in `docs/support.md`, `docs/performance.md`, and `.cache/qualified-artifacts/`). Each host retains only its primary checkout (Azure VM deallocated).
 

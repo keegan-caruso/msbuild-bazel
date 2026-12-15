@@ -1,0 +1,31 @@
+--- a/tools/GraphBuild/Probe.cs
++++ b/tools/GraphBuild/Probe.cs
+@@ -9,3 +9,4 @@
+ {
+-    private static readonly Lazy<MethodInfo> Compiler = new(() =>
++    private sealed record Host(MethodInfo Run, string Folder, object Loader);
++    private static readonly Lazy<Host> Compiler = new(() =>
+     {
+@@ -20,3 +21,8 @@
+         };
+-        return context.LoadFromAssemblyPath(Path.Combine(folder, "csc.dll")).EntryPoint!;
++        var driver = context.LoadFromAssemblyPath(Path.Combine(folder, "csc.dll"));
++        var codeAnalysis = context.LoadFromAssemblyName(new AssemblyName("Microsoft.CodeAnalysis"));
++        // The pinned compiler driver exposes Run, but its standard loader is internal.
++        var loader = codeAnalysis.GetType("Microsoft.CodeAnalysis.AnalyzerAssemblyLoader", throwOnError: true)!;
++        return new Host(driver.EntryPoint!.DeclaringType!.GetMethod("Run")!, folder,
++            Activator.CreateInstance(loader, nonPublic: true)!);
+     });
+@@ -36,3 +42,11 @@
+             string[] argv = ["/noconfig", "/nologo", "@" + rsp];
+-            return (int)Compiler.Value.Invoke(null, [argv])!;
++            var host = Compiler.Value;
++            var root = Path.TrimEndingDirectorySeparator(Environment.GetEnvironmentVariable("DOTNET_ROOT")!) + "/";
++            if (Analyzers?.Any(item => !Path.GetFullPath(item.ItemSpec).StartsWith(root, StringComparison.Ordinal)) == true)
++            {
++                throw new InvalidOperationException("Only SDK analyzers are supported by this probe");
++            }
++            return (int)host.Run.Invoke(null, [argv, host.Folder, Environment.CurrentDirectory,
++                System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), Path.GetTempPath(),
++                Console.Out, host.Loader])!;
+         }

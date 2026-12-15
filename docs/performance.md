@@ -172,6 +172,80 @@ Reverse the patch after measurement. Keep both patches out of normal builds.
 The probe assumes the pinned C# command line and a single node. It has no
 general diagnostic forwarding, cancellation or analyzer isolation contract.
 
+#### Reusing Roslyn across Bazel actions
+
+In the 73-project locked fixture, a Bazel pool of four sandboxed singleplex
+workers executed ten partitions. Each worker loaded Roslyn once. The Csc task
+ran 73 times and all 580 workspace paths and SHA-256 hashes matched stock.
+The workers lived for one batch command. Cross-command reuse is untested.
+
+| SDK compiler mode | Bazel Build | Sum of compiler tasks | Compiler loads |
+| --- | ---: | ---: | ---: |
+| One process per partition | 16.927 s | 13.614 s | 10 |
+| Four workers | 15.844 s | 12.629 s | 4 |
+| One process per partition with SDK analyzer reuse | 15.826 s | 7.685 s | 10 |
+| Four workers with SDK analyzer reuse | 14.728 s | 6.008 s | 4 |
+
+Each row is the median of three fresh labels with four jobs, including
+bootstrap, Restore and workspace composition. All rows use the same Bazel
+parameter file and SDK setup. The analyzer experiment calls the SDK driver's
+Run method directly and shares its analyzer loader within a process.
+It changes both the compiler entry point and loader lifetime.
+
+Pooling saved 1.098 s (6.9%) with analyzer reuse. The earlier stock baseline
+of 23.372 s came from a separate series. In a single edit sequence with both
+optimizations, the no-op ran zero spawns. The body edit took 4.488 s (one
+partition) and the API edit took 4.943 s (two requests on the same worker).
+Neither edit restored. Both matched all 580 stock hashes. The same error,
+repair, generated regex and warning controls above passed. Recovery used a
+new batch invocation. An unsandboxed launch was rejected before reading work.
+
+The largest end-of-request RSS sample per four-worker build fell from a
+median 414 MiB to 314 MiB. With a single worker handling all ten requests,
+the last RSS sample fell from 790 to 397 MiB and elapsed time from 27.793
+to 22.137 s (one run each). These are individual process samples, excluding
+other workers, between-sample peaks and Bazel. Memory continued to grow over
+successive requests. The ten-request test cannot establish a steady state.
+
+**Reproduction.** Use a disposable rules checkout and the lean, inferred
+fixture above with at least 12 fresh direct labels. Apply the following
+patches in order from the rules root. Use the first two for the top two
+rows, then add the third for the last two rows.
+
+```sh
+git apply tests/graph_build/roslyn_probe.patch
+git apply tests/graph_build/roslyn_worker.patch
+git apply tests/graph_build/roslyn_loader.patch
+```
+
+Use the settings above with `--worker_sandboxing`,
+`--worker_max_instances=MSBuildGraph=4` and
+`--strategy=MSBuildGraph=worker`. Switch the strategy to
+`--strategy=MSBuildGraph=sandboxed` for one-shot compilation.
+Use a fresh label for each measurement because a change in strategy can
+reuse cached results. The first six runs used worker, sandboxed, sandboxed,
+worker, worker, sandboxed. The last six used worker, sandboxed, worker,
+worker, sandboxed, sandboxed. The two series ran separately.
+
+On this Mac the host blocks `ps`. We used
+`--noexperimental_collect_worker_data_in_profiler` throughout the comparison.
+Otherwise Bazel 9.3.3 marked unmeasurable workers dead and replaced them
+mid-build. Confirm the worker count against process IDs and load events.
+For example, compare a one-shot direct target with a pooled direct2 target.
+
+```sh
+python3 tests/graph_build/roslyn_report.py "$work/bazel-bin" --workers 4 \
+  --stock direct "$logs/once.log" "$logs/once.json" \
+  --probe direct2 "$logs/pool.log" "$logs/pool.json"
+```
+
+The [worker patch](../tests/graph_build/roslyn_worker.patch) requires the
+restricted platform and profiling. It uses Bazel's worker sandbox directory
+layout and does not advertise cancellation. The [loader patch](../tests/graph_build/roslyn_loader.patch)
+depends on an internal type in SDK 11.0.100. Limit both patches to this trusted
+fixture. Bazel refreshes files between requests, but process state such as
+analyzer statics can survive. Reverse the patches in reverse order after use.
+
 #### Static graph Restore on locked graphs
 
 Add `--static-restore` to the locked fixture generator with
