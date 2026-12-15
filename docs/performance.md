@@ -29,6 +29,23 @@ bazel --batch build "//:$target" --jobs=2 --output_groups=+workspace \
 
 Build once, repeat unchanged, change the return value in `Leaf1/Code.cs` from 1 to 2, then add `public static int Api() => 1;` to Leaf1. Compare `bazel-bin/<target>.graph/workspace` after each step. The seven-project control uses `--width 2`.
 
+#### Sync without compilation
+
+On the locked fixture above, generate a second workspace with `--infer-references`. Use separate fresh output bases with warm repository downloads. Add `--action_env=RULES_MSBUILD_SYNC_PROFILE=1` to the Sync commands and compare both generated files. These are single observations on macOS ARM64 with the same restricted execution platform.
+
+| Metric | Full qualification | Inferred references |
+| --- | ---: | ---: |
+| Bazel Sync including SDK layout and bootstrap | 43.884 s | 12.326 s |
+| ProjectSync total | 35.814 s | 4.211 s |
+| Private SDK target execution | 31.470 s | 0.059 s |
+| Compiler tasks | 73 | 0 |
+| Managed allocations in ProjectSync | 1,075 MB | 342 MB |
+| Files in private output and intermediate directories | 1,759 | 366 |
+| Private bytes including Restore | 34.0 MB | 7.2 MB |
+| Bazel process peak RSS | 396 MiB | 420 MiB |
+
+The two graph files matched byte for byte. The inferred run spent 2.798 s in offline Restore and 0.858 s evaluating the graph. A subsequent direct partitioned Build took 32.337 s and matched all 580 workspace files. The combined time was 44.663 s. Nested profile timings overlap. Allocation counters exclude subprocesses and differ from peak memory. The measurements exclude a host denial of the JVM shutdown sysctl after successful completion.
+
 #### Per-project Restore inputs
 
 Declaring separate Bazel trees for each project's `obj` and each resolved package reduced Restore inputs across the ten Build actions from 2,280 file entries to 245. The 73 project trees were consumed 73 times instead of 730. Only two actions needed Iced. Summing `digest.sizeBytes` for input paths containing `.restore/` in the initial MSBuildGraph execution logs gave 103,672,810 versus 18,867,421 bytes (81.8% less). This counts repeated logical inputs. The 228 distinct Restore files stayed the same.

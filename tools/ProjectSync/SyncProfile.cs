@@ -17,8 +17,9 @@ internal static class SyncProfile
 
     private sealed class Scope(string phase) : IDisposable
     {
+        private readonly long allocated = GC.GetTotalAllocatedBytes();
         private readonly Stopwatch timer = Stopwatch.StartNew();
 
-        public void Dispose() => Console.Error.WriteLine("PROJECT_SYNC_PROFILE " + JsonSerializer.Serialize(new { phase, seconds = timer.Elapsed.TotalSeconds }));
+        public void Dispose() => Console.Error.WriteLine("PROJECT_SYNC_PROFILE " + JsonSerializer.Serialize(new { phase, seconds = timer.Elapsed.TotalSeconds, allocatedBytes = GC.GetTotalAllocatedBytes() - allocated }));
     }
 }

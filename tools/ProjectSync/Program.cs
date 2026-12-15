@@ -50,6 +50,7 @@ internal static class Program
             var partitionReport = false;
             var packageBuild = false;
             var resolveReferences = false;
+            var inferReferences = false;
             var qualificationReadOnly = RulesMSBuild.ProjectCache.ProjectCachePolicy.ReadOnly(
                 Environment.GetEnvironmentVariable("RULES_MSBUILD_PROJECT_CACHE_READ_ONLY"));
             Environment.SetEnvironmentVariable("RULES_MSBUILD_PROJECT_CACHE_READ_ONLY", null);
@@ -74,6 +75,10 @@ internal static class Program
                 else if (args[i] == "--package-build")
                 {
                     packageBuild = true;
+                }
+                else if (args[i] == "--infer-references")
+                {
+                    inferReferences = true;
                 }
                 else if (args[i] == "--resolve-references")
                 {
@@ -202,7 +207,7 @@ internal static class Program
             }
             GraphGenerator.Run(view.Root, sdk, projects.ToArray(), check, root, configuration, framework, view, packageBuild, packageInputs.ToArray(), new GraphMappings(mappings), resolveReferences,
                 qualificationDirectory is null ? null : new QualificationOptions(qualificationDirectory, qualificationUrl, graphRunner, bearerToken, qualificationReadOnly),
-                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput ?? preparation?.Output, singleNode: singleNode, partitionReport: partitionReport, declaredSources: preparation?.Sources);
+                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput ?? preparation?.Output, singleNode: singleNode, partitionReport: partitionReport, declaredSources: preparation?.Sources, inferReferences: inferReferences);
             return 0;
         }
         catch (Exception error)

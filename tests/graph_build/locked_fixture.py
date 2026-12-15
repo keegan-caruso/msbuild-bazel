@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--feed', type=Path, required=True, help='Local feed containing Iced 1.17.0')
     parser.add_argument('--inventory', type=Path, required=True, help='Matching Bazel nuget.lock.json')
     parser.add_argument('--width', type=int, default=8)
+    parser.add_argument('--infer-references', action='store_true')
     parser.add_argument('--pairs', type=int, default=1, help='Number of distinct staged and direct targets')
     args = parser.parse_args()
     if args.pairs < 1:
@@ -53,8 +54,9 @@ def main():
         stream.write('''load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
 platform(name="restricted", parents=["@platforms//host"], constraint_values=["@rules_msbuild//msbuild:restricted_ipc"])
 msbuild_sync(name="sync", projects=["Entry/Entry.csproj"], mappings="mappings.json",
-             srcs=glob(["Entry/*","Leaf*/*","Middle*/*","global.json"]), package_lock="@nuget//:packages")
-''')
+             srcs=glob(["Entry/*","Leaf*/*","Middle*/*","global.json"]), package_lock="@nuget//:packages",
+             infer_references=%s)
+''' % args.infer_references)
     groups = branch_groups([args.width] * args.width)
     with (root / 'targets.bazel').open('w') as stream:
         stream.write('load(":graph.generated.bzl", "app_graph")\n'

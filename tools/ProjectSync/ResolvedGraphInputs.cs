@@ -39,7 +39,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         string root, string sdkRoot, ProjectGraphNode[] selected, Func<ProjectGraphNode, IEnumerable<string>> products,
         Func<ProjectGraphNode, IEnumerable<ProjectGraphNode>> dependencies, IEnumerable<string> inputs, HashSet<string> packages,
         Func<ProjectGraphNode, IEnumerable<string>> consumerInputs, QualificationOptions? cacheOptions = null,
-        Func<ProjectGraphNode, string>? cacheConfiguration = null, IEnumerable<string>? packageDigests = null, QualificationEnvironment? environment = null, bool singleNode = false)
+        Func<ProjectGraphNode, string>? cacheConfiguration = null, IEnumerable<string>? packageDigests = null, QualificationEnvironment? environment = null, bool singleNode = false, bool inferReferences = false)
     {
         using var profile = SyncProfile.Measure("compiler-inventory");
         if (selected.Length == 0)
@@ -77,7 +77,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         var digests = observations.ToDictionary(pair => pair.Key, pair => pair.Value.QualificationDigest, StringComparer.Ordinal);
         using var cache = cacheOptions is null ? null : new QualificationCache(new QualificationInputs(graph, root, environment!,
             digests, consumerInputs, products, cacheConfiguration!, packageDigests!, complete: cacheOptions.GraphRunner is not null), cacheOptions);
-        var counter = cache is null ? null : new QualificationCounter();
+        var counter = cache is null && !SyncProfile.Enabled && !inferReferences ? null : new QualificationCounter();
         var seedContexts = cacheOptions?.GraphRunner is null ? null : graph.ProjectNodes.ToDictionary(node => node, node => BuildSeedProof.Context(node.ProjectInstance));
         var seedInputs = seedContexts is null ? null : declared.Concat(graph.ProjectNodes
             .Select(node => node.ProjectInstance).Where(project => project.GetPropertyValue("MSBuildProjectExtensionsPath").Length != 0)
@@ -112,7 +112,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 parameters.Loggers = parameters.Loggers.Append(counter);
             }
             result = SyncProfile.Run("private-build", () => manager.Build(parameters,
-                new GraphBuildRequestData(graph, ["Build"], null, BuildRequestDataFlags.ProvideProjectStateAfterBuild)));
+                new GraphBuildRequestData(graph, [inferReferences ? "ResolveLockFileCopyLocalFiles" : "Build"], null, BuildRequestDataFlags.ProvideProjectStateAfterBuild)));
         }
         finally
         {
@@ -121,10 +121,25 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         }
         if (counter is not null && SyncProfile.Enabled)
         {
+            // Count private products only when profiling. The intermediate
+            // directories include the files written by the preceding Restore.
+            var productsOnDisk = graph.ProjectNodes.SelectMany(node => new[] { "OutputPath", "BaseIntermediateOutputPath" }
+                .Select(node.ProjectInstance.GetPropertyValue).Where(path => path.Length != 0)
+                .Select(path => Full(node.ProjectInstance, path)))
+                .Distinct(StringComparer.Ordinal).Where(path => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) && Directory.Exists(path))
+                .SelectMany(path => Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)).Distinct(StringComparer.Ordinal)
+                .ToArray();
             Console.Error.WriteLine("PROJECT_SYNC_EVALUATION " + System.Text.Json.JsonSerializer.Serialize(new
             {
-                workerEvaluations = counter.Evaluations
+                workerEvaluations = counter.Evaluations,
+                compilations = counter.Compilations,
+                productFiles = productsOnDisk.Length,
+                productBytes = productsOnDisk.Sum(path => new FileInfo(path).Length)
             }));
+        }
+        if (inferReferences && counter!.Compilations != 0)
+        {
+            throw new InvalidDataException("Package resolution unexpectedly invoked a compiler");
         }
         if (result.OverallResult != BuildResultCode.Success)
         {
@@ -161,7 +176,11 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         var selections = new Dictionary<ProjectGraphNode, ResolvedGraphInputs>();
         foreach (var node in selected)
         {
-            var state = cache is null ? QualificationState.From(result.ResultsByNode.GetValueOrDefault(node)?.ProjectStateAfterBuild
+            // ResolveLockFileCopyLocalFiles runs only on entry points. The other
+            // projects are reviewed libraries without copy-local package assets.
+            var evaluated = inferReferences && !graph.EntryPointNodes.Contains(node)
+                ? node.ProjectInstance : result.ResultsByNode.GetValueOrDefault(node)?.ProjectStateAfterBuild;
+            var state = cache is null ? QualificationState.From(evaluated
                 ?? throw new InvalidDataException("Missing resolved compiler state: " + Relative(node.ProjectInstance.FullPath))) : cache.State(node, result);
             var closure = dependencies(node).ToHashSet();
             var allowed = consumerInputs(node).ToHashSet(StringComparer.Ordinal);
@@ -193,6 +212,52 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             var output = Path.GetDirectoryName(target)!;
             var publish = state.PublishDir;
             var destinations = publish.Length == 0 ? [output] : new[] { output, Full(project, publish) }.Distinct().ToArray();
+            if (inferReferences)
+            {
+                foreach (var item in state.Copies)
+                {
+                    var file = Full(project, item.Include);
+                    if (!IsPackage(file) || !File.Exists(file) || item.Subdirectory.Length != 0 || Path.GetExtension(file) != ".dll")
+                    {
+                        throw new InvalidDataException("Expected a managed package copy: " + file);
+                    }
+                    AddCopy(file);
+                }
+                // The compiler takes direct reference assemblies. The runtime
+                // layout includes the entire closure, with direct copies first.
+                var direct = node.ProjectReferences.OrderBy(producer => producer.ProjectInstance.FullPath, StringComparer.Ordinal).ToArray();
+                foreach (var producer in direct)
+                {
+                    references.Add(Relative(producer.ProjectInstance.FullPath), Relative(producer.ProjectInstance.GetPropertyValue("TargetRefPath")));
+                }
+                var pending = new Queue<ProjectGraphNode>(direct);
+                while (pending.TryDequeue(out var dependency))
+                {
+                    if (closure.Remove(dependency))
+                    {
+                        var assembly = dependency.ProjectInstance.GetPropertyValue("TargetPath");
+                        AddCopy(assembly);
+                        AddCopy(Path.ChangeExtension(assembly, ".pdb"));
+                        foreach (var child in dependency.ProjectReferences)
+                        {
+                            pending.Enqueue(child);
+                        }
+                    }
+                }
+                void AddCopy(string file)
+                {
+                    foreach (var directory in destinations)
+                    {
+                        var destination = Path.Combine(directory, Path.GetFileName(file));
+                        if (Path.ChangeExtension(destination, ".dll") == target || !copies.TryAdd(Relative(destination), Relative(file)))
+                        {
+                            throw new InvalidDataException("Conflicting inferred dependency copy: " + destination);
+                        }
+                    }
+                }
+                selections.Add(node, new(references, copies));
+                continue;
+            }
             foreach (var item in state.Copies)
             {
                 var path = Full(project, item.Include);

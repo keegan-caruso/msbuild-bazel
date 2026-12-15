@@ -38,7 +38,7 @@ internal static class GraphGenerator
         }
     }
 
-    internal static void Run(string root, string sdk, string[] entries, bool check, string outputRoot, string configuration = "Release", string framework = "", WorkspaceView? view = null, bool packageBuild = false, string[]? packageInputs = null, GraphMappings? mappings = null, bool resolveReferences = false, QualificationOptions? qualificationCache = null, string? publicationRoot = null, bool singleNode = false, bool partitionReport = false, IReadOnlySet<string>? declaredSources = null)
+    internal static void Run(string root, string sdk, string[] entries, bool check, string outputRoot, string configuration = "Release", string framework = "", WorkspaceView? view = null, bool packageBuild = false, string[]? packageInputs = null, GraphMappings? mappings = null, bool resolveReferences = false, QualificationOptions? qualificationCache = null, string? publicationRoot = null, bool singleNode = false, bool partitionReport = false, IReadOnlySet<string>? declaredSources = null, bool inferReferences = false)
     {
         if (resolveReferences && !packageBuild)
         {
@@ -203,6 +203,14 @@ internal static class GraphGenerator
                     throw new InvalidDataException("Traversal per-reference target selection requires conditional ProjectReference items and explicit graph properties: " + Relative(path));
                 }
                 var binding = mappings.ForProject(Relative(path), project.GetPropertyValue("TargetFramework"));
+                if (inferReferences && (documents.Length != 1 || binding.ReferenceBoundary != true ||
+                    project.Xml.Targets.Count != 0 || project.Xml.UsingTasks.Count != 0 ||
+                    project.Xml.Items.Any(item => item.ItemType is not ("ProjectReference" or "PackageReference" or "EmbeddedResource" or "Compile") ||
+                        item.Metadata.Any(metadata => item.ItemType != "PackageReference" || metadata.Name != "Version")) ||
+                    project.Xml.Properties.Any(property => property.Name is not ("OutputType" or "TargetFramework" or "UseAppHost" or "Nullable" or "ImplicitUsings"))))
+                {
+                    throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + Relative(path));
+                }
                 var taskInputs = documents.SelectMany(document => GraphMappings.Inputs(document, Relative(document.FullPath), binding)).ToArray();
                 var unsupportedItems = project.AllEvaluatedItems
                     .Where(item => !IsSdk(item.Xml.ContainingProject.FullPath) && !IsRestored(item.Xml.ContainingProject.FullPath))
@@ -413,13 +421,6 @@ internal static class GraphGenerator
         var implementationDependencies = graph.ProjectNodes.ToDictionary(node => node, ImplementationDependencies);
         var qualificationNodes = resolveReferences ? graph.ProjectNodes.Where(node =>
             node.ProjectInstance.GetPropertyValue("Language") == "C#" && CanUseReferenceBoundary(node)).ToArray() : [];
-        var qualification = qualificationNodes.Length != 0 ? ResolvedGraphInputs.Build(graph, collection, root, sdkRoot,
-            qualificationNodes, CompilerProducts, Dependencies,
-            inputs.Values.SelectMany(paths => paths).Concat(shared), packageIdentities,
-            node => inputs[ConfiguredProjectKey.Create(node.ProjectInstance)].Concat(shared), qualificationCache,
-            node => JsonSerializer.Serialize(mappings.ForProject(Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework"))),
-            qualificationCache is null ? [] : view?.GraphPackageDigests(), qualificationEnvironment, singleNode) : null;
-        var resolved = qualification?.Selections;
         var cachedPackages = packageBuild && standardSdkRestore && view?.DefaultPackageLock is not null && packageIdentities.Count > 0 &&
             !solution && restore is null && mappings.EntryProperties.Count == 0 && customRestoreDocuments.IsEmpty &&
             dynamicPatterns.Length == 0 && view.GraphBindingLabels.Count == 0 && view.Labels.Count == 0 &&
@@ -430,10 +431,30 @@ internal static class GraphGenerator
                     Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj", "project.assets.json") &&
                 node.ProjectInstance.GetPropertyValue("MSBuildProjectExtensionsPath").TrimEnd('/', '\\') ==
                     Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj"));
-        var partitionPackages = cachedPackages && plainReferences && resolved is not null && graph.ProjectNodes.Count > 1 &&
-            graph.ProjectNodes.All(node => resolved.ContainsKey(node) && implementationDependencies[node].Length == 0 &&
+        var partitionPackages = cachedPackages && plainReferences && qualificationNodes.Length == graph.ProjectNodes.Count && graph.ProjectNodes.Count > 1 &&
+            graph.ProjectNodes.All(node => implementationDependencies[node].Length == 0 &&
                 node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
             graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1;
+        if (inferReferences && (!partitionPackages || qualificationCache is not null || declaredSources is null ||
+            mappings.Properties.Keys.Any(key => key is not ("DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries")) ||
+            graph.ProjectNodes.Any(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences") != "true" ||
+                node.ProjectInstance.GetPropertyValue("TargetRefPath").Length == 0 ||
+                node.ProjectInstance.GetPropertyValue("CopyLocalLockFileAssemblies") == "true" && !graph.EntryPointNodes.Contains(node))))
+        {
+            throw new InvalidDataException("Reference inference requires a declared, locked single-framework library graph with direct references");
+        }
+        if (inferReferences && LibraryAssets.Select(graph.ProjectNodes.Select(node => Relative(node.ProjectInstance.FullPath)), root,
+            Directory.EnumerateFiles(Path.Combine(root, ".nuget"), "*", SearchOption.AllDirectories).Select(Relative)) is null)
+        {
+            throw new InvalidDataException("Reference inference requires plain managed NuGet libraries");
+        }
+        var qualification = qualificationNodes.Length != 0 ? ResolvedGraphInputs.Build(graph, collection, root, sdkRoot,
+            qualificationNodes, CompilerProducts, Dependencies,
+            inputs.Values.SelectMany(paths => paths).Concat(shared), packageIdentities,
+            node => inputs[ConfiguredProjectKey.Create(node.ProjectInstance)].Concat(shared), qualificationCache,
+            node => JsonSerializer.Serialize(mappings.ForProject(Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework"))),
+            qualificationCache is null ? [] : view?.GraphPackageDigests(), qualificationEnvironment, singleNode, inferReferences) : null;
+        var resolved = qualification?.Selections;
         var copySources = partitionPackages ? qualification!.CopySources() : null;
         var packaging = new PackagingOutputs(graph, Relative);
         var declarations = new SortedDictionary<string, object>(StringComparer.Ordinal);

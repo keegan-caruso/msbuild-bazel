@@ -19,6 +19,35 @@ p=Path('MODULE.bazel');p.write_text(p.read_text()+'\nnuget=use_extension("@rules
 Path('mappings.json').write_text(json.dumps({'projectDefaults': {'referenceBoundary': True}}))
 p=Path('BUILD.bazel');p.write_text(p.read_text()+'\nload("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")\nmsbuild_sync(name="sync", projects=["App/App.csproj", "Tests/Tests.csproj"], package_lock="@nuget//:packages", package_build=True, mappings="mappings.json", package_inputs=["Tests/Program.cs"])\n')
 LOCKS
+# Check inferred project references against the private SDK Build for a
+# locked library consumed by two executable projects.
+echo '{"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}' > inferred.json
+cat >> BUILD.bazel <<'BZL'
+[msbuild_sync(
+    name = name,
+    projects = ["App/App.csproj", "Tests/Tests.csproj"],
+    srcs = glob(["App/*", "Library/*", "Tests/*", "global.json", "NuGet.Config"]),
+    package_lock = "@nuget//:packages",
+    mappings = "inferred.json",
+    qualification_cache = False,
+    infer_references = infer,
+) for name, infer in [("full_sync", False), ("inferred_sync", True)]]
+BZL
+bazel run //:full_sync
+bazel run //:inferred_sync --action_env=RULES_MSBUILD_SYNC_PROFILE=1 -- --check > "$TEST_TMPDIR/infer.log" 2>&1
+assert_contains "$TEST_TMPDIR/infer.log" '"compilations":0'
+cp Library/Library.csproj "$TEST_TMPDIR/reviewed.csproj"
+python3 - <<'PY'
+from pathlib import Path
+p = Path('Library/Library.csproj')
+p.write_text(p.read_text().replace('</Project>', '<PropertyGroup><ProduceReferenceAssembly>false</ProduceReferenceAssembly></PropertyGroup></Project>'))
+PY
+if bazel build //:inferred_sync > "$TEST_TMPDIR/unsupported.log" 2>&1; then
+    echo 'Unexpected inference with disabled reference assemblies' >&2
+    exit 1
+fi
+assert_contains "$TEST_TMPDIR/unsupported.log" 'Reference inference requires reviewed SDK projects'
+cp "$TEST_TMPDIR/reviewed.csproj" Library/Library.csproj
 bazel run //:sync
 cat >> BUILD.bazel <<'BZL'
 load(":graph.generated.bzl", "app_graph")
