@@ -420,6 +420,21 @@ internal static class GraphGenerator
             node => JsonSerializer.Serialize(mappings.ForProject(Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework"))),
             qualificationCache is null ? [] : view?.GraphPackageDigests(), qualificationEnvironment, singleNode) : null;
         var resolved = qualification?.Selections;
+        var cachedPackages = packageBuild && standardSdkRestore && view?.DefaultPackageLock is not null && packageIdentities.Count > 0 &&
+            !solution && restore is null && mappings.EntryProperties.Count == 0 && customRestoreDocuments.IsEmpty &&
+            dynamicPatterns.Length == 0 && view.GraphBindingLabels.Count == 0 && view.Labels.Count == 0 &&
+            graph.ProjectNodes.Select(node => node.ProjectInstance.FullPath).Distinct(StringComparer.Ordinal).Count() == graph.ProjectNodes.Count &&
+            graph.ProjectNodes.All(node =>
+                node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+                node.ProjectInstance.GetPropertyValue("ProjectAssetsFile") ==
+                    Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj", "project.assets.json") &&
+                node.ProjectInstance.GetPropertyValue("MSBuildProjectExtensionsPath").TrimEnd('/', '\\') ==
+                    Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj"));
+        var partitionPackages = cachedPackages && plainReferences && resolved is not null && graph.ProjectNodes.Count > 1 &&
+            graph.ProjectNodes.All(node => resolved.ContainsKey(node) && implementationDependencies[node].Length == 0 &&
+                node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
+            graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1;
+        var copySources = partitionPackages ? qualification!.CopySources() : null;
         var packaging = new PackagingOutputs(graph, Relative);
         var declarations = new SortedDictionary<string, object>(StringComparer.Ordinal);
         var dependencyCopies = new List<KeyValuePair<string, string>>();
@@ -706,15 +721,7 @@ internal static class GraphGenerator
         var selectionArguments = "        partitions = partitions,\n";
         // The opt-in promises that Restore can observe Compile membership but
         // does not read its bytes. Keep definitions and shared inputs content-keyed.
-        if (packageBuild && standardSdkRestore && view?.DefaultPackageLock is not null && packageIdentities.Count > 0 &&
-            !solution && restore is null && mappings.EntryProperties.Count == 0 && customRestoreDocuments.IsEmpty &&
-            dynamicPatterns.Length == 0 && view.GraphBindingLabels.Count == 0 && view.Labels.Count == 0 &&
-            graph.ProjectNodes.Count == declarations.Count && graph.ProjectNodes.All(node =>
-                node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
-                node.ProjectInstance.GetPropertyValue("ProjectAssetsFile") ==
-                    Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj", "project.assets.json") &&
-                node.ProjectInstance.GetPropertyValue("MSBuildProjectExtensionsPath").TrimEnd('/', '\\') ==
-                    Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj")))
+        if (cachedPackages)
         {
             var compile = sources.Where(path => compilerSources.ContainsKey(path) && !definitions.ContainsKey(path))
                 .Except(shared, StringComparer.Ordinal).ToArray();
@@ -722,14 +729,15 @@ internal static class GraphGenerator
             selectionArguments += "        cache_restore = cache_restore,\n        restore_compile_inputs = " +
                 StarlarkLiteral.Serialize(compile) + " if cache_restore else [],\n";
         }
-        if (!packageBuild && !solution && restore is null && mappings.EntryProperties.Count == 0 && declarations.Count > 1 &&
+        if ((!packageBuild || partitionPackages) && !solution && restore is null &&
+            mappings.EntryProperties.Count == 0 && declarations.Count > 1 &&
             graph.ProjectNodes.Count == runtimeOutputs.Count && graph.ProjectNodes.Count == declarations.Count &&
             graph.ProjectNodes.All(node => node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
                 compileGlobs[node].Length == 0 && CanUseReferenceBoundary(node) && implementationDependencies[node].Length == 0))
         {
             // The runner decides whether the selected closure is large enough.
             // Extra definitions include imported props/targets and NuGet locks.
-            if (standardSdkRestore && customRestoreDocuments.IsEmpty && definitions.Count == declarations.Count)
+            if (!packageBuild && standardSdkRestore && customRestoreDocuments.IsEmpty && definitions.Count == declarations.Count)
             {
                 // Explicitly disabling static Restore still permits one ordinary
                 // NuGet walk over sibling roots with identical global properties.
@@ -750,14 +758,19 @@ internal static class GraphGenerator
             foreach (var node in graph.ProjectNodes)
             {
                 var path = Relative(node.ProjectInstance.FullPath);
-                projectInputs.Add(path, inputs[ConfiguredProjectKey.Create(node.ProjectInstance)]);
+                var files = inputs[ConfiguredProjectKey.Create(node.ProjectInstance)];
+                // Shared lock files remain inputs even outside the selected closure.
+                projectInputs.Add(path, cachedPackages ? files.Except(shared, StringComparer.Ordinal).ToArray() : files);
                 projectReferences.Add(path, node.ProjectReferences.Select(child => Relative(child.ProjectInstance.FullPath))
                     .Order(StringComparer.Ordinal).ToArray());
             }
-            selectionParameters = ", entry_projects = [], external_projects = [], partitions = None, share_restore = False, sandbox_inputs = False";
+            if (!cachedPackages)
+            {
+                selectionParameters = ", entry_projects = [], external_projects = [], partitions = None, share_restore = False, sandbox_inputs = False";
+            }
             // ProjectGraph has already expanded SDK transitive references.
             // Preserve that exact closure only where all edges use the default protocol.
-            if (plainReferences && contractData["StaticGraphRestoreEligible"] is not null &&
+            if (partitionPackages || plainReferences && contractData["StaticGraphRestoreEligible"] is not null &&
                 graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1 &&
                 graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
                 !properties.Any(pair => pair.Key.Equals("DisableTransitiveProjectReferences", StringComparison.OrdinalIgnoreCase) &&
@@ -767,7 +780,7 @@ internal static class GraphGenerator
             }
             var resolveDependencies = graph.ProjectNodes.Any(node =>
                 node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
-            if (view?.DefaultPackageLock is null && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
+            if ((cachedPackages || view?.DefaultPackageLock is null) && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
             {
                 partitionGraph = new PartitionGraph(graph.ProjectNodes.Select(node =>
                 {
@@ -785,12 +798,21 @@ internal static class GraphGenerator
                 runtimeOutputs.Values.Select(value => value[1]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == runtimeOutputs.Count &&
                 artifacts.Values.All(value => value[0].Length != 0) &&
                 graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
-            selectionArguments = (referenceInputs ? "        reference_inputs = share_restore,\n" : "") +
-                "        share_restore = share_restore,\n        sandbox_inputs = sandbox_inputs,\n" + (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
-                "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n" +
-                "        project_inputs = " + StarlarkLiteral.Serialize(projectInputs) + " if entry_projects or partitions != None else {},\n" +
-                "        project_references = " + StarlarkLiteral.Serialize(projectReferences) + " if entry_projects or partitions != None else {},\n" +
-                "        project_definitions = " + StarlarkLiteral.Serialize(definitions.Keys.Order(StringComparer.Ordinal).ToArray()) + " if entry_projects or partitions != None else [],\n";
+            if (cachedPackages)
+            {
+                selectionArguments += referenceInputs ? "        reference_inputs = cache_restore,\n" : "";
+            }
+            else
+            {
+                selectionArguments = (referenceInputs ? "        reference_inputs = share_restore,\n" : "") +
+                    "        share_restore = share_restore,\n        sandbox_inputs = sandbox_inputs,\n" +
+                    "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n";
+            }
+            var selected = cachedPackages ? "cache_restore and partitions != None" : "entry_projects or partitions != None";
+            selectionArguments += (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
+                "        project_inputs = " + StarlarkLiteral.Serialize(projectInputs) + " if " + selected + " else {},\n" +
+                "        project_references = " + StarlarkLiteral.Serialize(projectReferences) + " if " + selected + " else {},\n" +
+                "        project_definitions = " + StarlarkLiteral.Serialize(definitions.Keys.Order(StringComparer.Ordinal).ToArray()) + " if " + selected + " else [],\n";
         }
         var plan = PartitionPlanner.Plan(partitionGraph, mappings.Partitioning ?? new());
         if (plan?.Groups is not null)
@@ -1050,6 +1072,13 @@ internal static class GraphGenerator
                     if (!selection.DependencyCopies.TryGetValue(destination, out var actual) || actual != source)
                     {
                         throw new InvalidDataException("Explicit dependency copy differs from SDK selection: " + destination);
+                    }
+                }
+                if (copySources is not null)
+                {
+                    foreach (var destination in selection.DependencyCopies.Keys)
+                    {
+                        selection.DependencyCopies[destination] = copySources[destination];
                     }
                 }
                 return selection.DependencyCopies;

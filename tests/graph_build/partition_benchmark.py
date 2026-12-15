@@ -17,6 +17,16 @@ SHAPES = {'17': [3] * 4, '73': [8] * 8, '273': [16] * 16, '1057': [32] * 32,
 EDITS = ['Entry', 'Middle0', 'Leaf0', 'Leaf1']
 
 
+def branch_groups(sizes):
+    groups = {'entry': ['Entry/Entry.csproj'], 'shared': ['Leaf0/Leaf0.csproj']}
+    first = 0
+    for i, count in enumerate(sizes):
+        groups[f'branch{i}'] = [f'Middle{i}/Middle{i}.csproj'] + [
+            f'Leaf{j}/Leaf{j}.csproj' for j in range(first, first + count) if j != 0]
+        first += count
+    return groups
+
+
 def prepare(root, shape, kib, plan, restricted, profile=None, *, executable=False, ordinary_restore=False, sandbox_inputs=False, share_restore=False):
     sizes = SHAPES[shape]
     generate(root, len(sizes), kib, ROOT, branch_sizes=sizes)
@@ -41,12 +51,7 @@ def prepare(root, shape, kib, plan, restricted, profile=None, *, executable=Fals
     result = run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'Entry/Entry.csproj',
                  '--mappings', 'mappings.json', '--partition-report')
     report = next(line.split(' ', 1)[1] for line in result.stdout.splitlines() if line.startswith('PROJECT_SYNC_PARTITIONS '))
-    groups = {'entry': ['Entry/Entry.csproj'], 'shared': ['Leaf0/Leaf0.csproj']}
-    first = 0
-    for i, count in enumerate(sizes):
-        groups[f'branch{i}'] = [f'Middle{i}/Middle{i}.csproj'] + [
-            f'Leaf{j}/Leaf{j}.csproj' for j in range(first, first + count) if j != 0]
-        first += count
+    groups = branch_groups(sizes)
     if plan == 'paired':
         for i in range(1, len(sizes), 2):
             groups[f'branch{i - 1}'].extend(groups.pop(f'branch{i}'))

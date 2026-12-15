@@ -398,7 +398,13 @@ Build also reuses a [Bazel-cached SDK fingerprint](performance.md#sdk-fingerprin
 
 Sync still runs its own qualification. The graph report sets `cachedPackageRestore` when using this tree. Check the Bazel execution log for actual hits.
 
-This option covers ordinary POSIX whole-graph Build with a nonempty locked inventory, standard `Microsoft.NET.Sdk` C# projects, one configuration per project path and default `obj` asset paths. Sync omits the option for unsupported shapes such as custom Restore hooks, solutions, dynamic Compile mappings, explicit prepared Restore or tool bindings. Workers, partitions, retained intermediates, Pack and Publish use their existing paths.
+This option covers ordinary POSIX Build with a nonempty locked inventory, standard `Microsoft.NET.Sdk` C# projects, one configuration per project path and default `obj` asset paths. Sync omits the option for unsupported shapes such as custom Restore hooks, solutions, dynamic Compile mappings, explicit prepared Restore or tool bindings. Workers, retained intermediates, Pack and Publish use their existing paths.
+
+#### Partitioning a locked graph
+
+For a reviewed single-framework library graph, set `projectDefaults.referenceBoundary` to `true` in the sync mappings, keep compiler reference qualification enabled, and resync. Use `app_graph(name = "app", cache_restore = True, partitions = "auto")` or supply an [explicit plan](#explicit-partitions). All groups share `:app_restore`. Leave `share_restore` for package-free graphs. Without a supported automatic plan the graph stays whole.
+
+Use this opt-in only for standard managed references with default project metadata, matching target frameworks and no XML documentation outputs. All packages must qualify for the reduced library layout. If Restore detects a package requiring the full tree, remove the partition plan. The runner checks the actual compiler inputs and assembles runtime copies from their producing targets. See the [locked graph benchmark](performance.md#locked-graph-partitions).
 
 ### NuGet updates
 

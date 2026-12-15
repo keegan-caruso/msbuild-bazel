@@ -65,7 +65,7 @@ def select_projects(ctx, graphs, runner, tc):
         return None
     if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.restore or ctx.attr.retain_intermediates:
         fail("Project selection requires split_outputs on Build with fresh Restore and no intermediate export")
-    if ctx.attr.bindings or ctx.attr.input_paths or ctx.attr.packages or ctx.attr.package_lock:
+    if ctx.attr.bindings or ctx.attr.input_paths or ctx.attr.packages or (ctx.attr.package_lock and not ctx.attr.cache_restore):
         fail("Project selection requires plain synchronized SDK projects")
 
     # Materialize once where the action needs a flat contract and input map.

@@ -410,10 +410,11 @@ internal sealed class GraphInputs : IDisposable
         using var timing = GraphProfile.Measure("compilerReferenceVerification");
         var selected = new HashSet<string>(StringComparer.Ordinal);
         var allowed = For(node).Inputs.Select(path => resolvedInputs[path]).ToHashSet(StringComparer.Ordinal);
+        var externalRoot = OwnedOnly ? Path.Combine(Files.Root, ".graph-refs") + Path.DirectorySeparatorChar : null;
         foreach (var item in references)
         {
             var path = Path.GetFullPath(item.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!);
-            if (OutputOwner(path) is not null)
+            if (OutputOwner(path) is not null || externalRoot is not null && path.StartsWith(externalRoot, StringComparison.Ordinal))
             {
                 selected.Add(path);
             }
@@ -539,6 +540,11 @@ internal sealed class GraphInputs : IDisposable
             if (contract.Version < 8 || !For(node).ReferenceBoundary)
             {
                 throw new InvalidDataException("Consumer compiler references require graph contract version 8 and a reviewed reference boundary");
+            }
+            if (OwnedOnly && contract.ExternalProjects!.TryGetValue(producer, out var external) &&
+                artifact == external.ReferenceInput && sharedPaths.Contains(Files.Resolve(artifact)))
+            {
+                continue;
             }
             RulesMSBuild.GraphCompilerReferences.ValidateConsumer(node, Files.Resolve(producer), Files.Resolve(artifact), CompilerProducts);
         }
