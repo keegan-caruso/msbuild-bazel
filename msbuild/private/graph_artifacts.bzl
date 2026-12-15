@@ -50,7 +50,7 @@ def declare_artifacts(ctx, prefix, selection):
         if symbols:
             producers[symbols] = files[symbols]
         trees[directory] = ctx.actions.declare_directory(prefix + "extras/" + directory)
-        if selection and ctx.attr.reference_inputs and kind == "Library" and ctx.attr.project_references[key.split("|")[0]]:
+        if selection and ctx.attr.reference_inputs and kind == "Library" and selection.references[key.split("|")[0]]:
             references[implementation] = ctx.actions.declare_file(prefix + "references/" + implementation + ".json")
         projects[key] = struct(
             dependencies = references.get(implementation),

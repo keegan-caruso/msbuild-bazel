@@ -1084,6 +1084,34 @@ process-tree memory. The local observer required Bazel's success message
 before accepting exit 37 from the macOS JVM shutdown `sysctl` denial.
 The benchmark itself still rejects nonzero exits.
 
+### Bazel project dependencies
+
+We reran the [same SDK fixture](#sharing-the-sdk-and-removing-partition-startups)
+against `55301eb` with the same five cases, machine and shutdown handling.
+The new graph uses Bazel edges and transitive `depset` providers to select
+projects. No regeneration or new flags are required.
+
+| Metric | Previous traversal | Bazel edges |
+| --- | ---: | ---: |
+| Configured targets on clean build | 1,567 | 1,640 |
+| Clean build actions | 341 | 341 |
+| Clean build | 34.325 s | 33.808 s |
+| No-op | 2.380 s | 2.389 s |
+| Five-case elapsed total | 57.171 s | 55.373 s |
+| Largest individual RSS from `wait4` | 378.3 MiB | 379.8 MiB |
+
+Each project added one analysis target. No extra processes or product files
+were needed. One timing pair cannot establish a speedup. All ten selection
+manifests and ten selected contracts matched byte for byte. The 148 runtime
+file hashes matched in every case. Compiler task counts stayed at 73, 0, 8,
+1 and 9.
+
+To inspect a generated partitioned graph, run
+`bazel cquery 'deps(//:grouped)' --output=label` in the fixture workspace
+and look for `grouped__projects/`. The full partitioned build reached all 73
+project targets. Selecting only Middle1 reached ten, including its shared
+leaf. A whole build without project selection reached none.
+
 ### Source SDK component invalidation
 
 The opt-in .NET 11 component generator is described in

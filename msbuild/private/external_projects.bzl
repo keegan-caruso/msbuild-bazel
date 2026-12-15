@@ -1,20 +1,50 @@
 """Select a project's build closure and bind already-built project references."""
 
-def _closure(entries, edges):
-    pending = entries
-    seen = {}
-    for _ in range(len(edges) + 1):
-        if not pending:
-            break
-        children = []
-        for project in pending:
-            if project not in edges:
-                fail("Unknown synchronized project: " + project)
-            if project not in seen:
-                seen[project] = True
-                children.extend(edges[project])
-        pending = children
-    return seen
+ProjectReferencesInfo = provider(
+    "Synchronized project dependencies, without build actions or source files.",
+    fields = {"project": "Project path", "edges": "Transitive depset of (path, direct references) pairs"},
+)
+
+def _references(ctx):
+    children = [dep[ProjectReferencesInfo] for dep in ctx.attr.deps]
+    row = (ctx.attr.project, tuple([child.project for child in children]))
+    return [ProjectReferencesInfo(
+        project = ctx.attr.project,
+        edges = depset([row], transitive = [child.edges for child in children]),
+    )]
+
+_project_references = rule(
+    implementation = _references,
+    attrs = {
+        "project": attr.string(mandatory = True),
+        "deps": attr.label_list(providers = [ProjectReferencesInfo]),
+    },
+)
+
+def declare_project_references(name, references):
+    """Declare one private metadata target per project, shared by all partitions.
+
+    Args:
+      name: Graph name.
+      references: Direct project references from ProjectSync.
+
+    Returns:
+      Labels indexed by project path.
+    """
+    prefix = name + "__projects/"
+    labels = {path: ":" + prefix + path for path in references}
+    for project, children in references.items():
+        for child in children:
+            if child not in labels:
+                fail("Unknown synchronized project: " + child)
+        _project_references(
+            name = prefix + project,
+            project = project,
+            deps = [labels[child] for child in children],
+            tags = ["manual"],
+            visibility = ["//visibility:private"],
+        )
+    return labels
 
 def select_projects(ctx, graphs, runner, tc):
     """Bind reachable producer products and project the synchronized contract.
@@ -38,7 +68,12 @@ def select_projects(ctx, graphs, runner, tc):
     if ctx.attr.bindings or ctx.attr.input_paths or ctx.attr.packages or ctx.attr.package_lock:
         fail("Project selection requires plain synchronized SDK projects")
 
-    reachable = _closure(entries, ctx.attr.project_references)
+    # Materialize once where the action needs a flat contract and input map.
+    edges = depset(transitive = [root[ProjectReferencesInfo].edges for root in ctx.attr.project_roots])
+    reachable = dict(edges.to_list())
+    for entry in entries:
+        if entry not in reachable:
+            fail("Unknown synchronized project: " + entry)
     external = {}
     for graph in graphs:
         if not graph.boundary or graph.boundary.contract != ctx.file.contract or graph.dotnet != tc.dotnet:
@@ -61,9 +96,9 @@ def select_projects(ctx, graphs, runner, tc):
     # for a two-level fan-out from its producers' assembly reference tables.
     # Keep SDK probing for mixed ownership or deeper closures.
     indirect = ctx.attr.reference_inputs and len(reachable) == len(external) + 1 and all([
-        not ctx.attr.project_references[child]
+        not reachable[child]
         for path in external
-        for child in ctx.attr.project_references[path]
+        for child in reachable[path]
     ])
     outputs = {}
     bindings = {}
@@ -84,7 +119,7 @@ def select_projects(ctx, graphs, runner, tc):
             fail("Expected a matching external library configuration: " + key)
         implementation = directory + "/" + assembly
         reference, symbols = ctx.attr.project_artifacts[key]
-        resolve = ctx.attr.resolve_external_dependencies and bool(ctx.attr.project_references[project])
+        resolve = ctx.attr.resolve_external_dependencies and bool(reachable[project])
         bindings[project] = {"Framework": framework, "Implementation": implementation, "Reference": reference, "Symbols": symbols, "ResolveDependencies": resolve}
         staged = ".graph-refs/" + implementation
         if resolve and indirect:
@@ -133,6 +168,7 @@ def select_projects(ctx, graphs, runner, tc):
         contract = contract,
         plan = plan,
         excluded = excluded,
+        references = reachable,
         outputs = outputs,
         external = external,
         compiler_inputs = compiler_inputs,

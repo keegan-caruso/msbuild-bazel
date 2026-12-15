@@ -137,6 +137,15 @@ def _partitions(env, targets):
     workspace = action(graph, "MSBuildGraphWorkspace")
     env.expect.that_collection(paths(workspace.inputs)).contains_at_least([impl, lib, app, prefix + "app.graph/other", prefix + "lib.graph/other"])
 
+def _project_edges(env, targets):
+    # Both branches need Leaf. Spare shares their partition but is unrelated.
+    selection = request(targets.app, ".selection.json")
+    env.expect.that_collection(selection["Projects"]).contains_exactly(["App.csproj", "Left.csproj", "Right.csproj", "Leaf.csproj"])
+    env.expect.that_collection(selection["ExternalProjects"].keys()).contains_exactly(["Left.csproj", "Right.csproj", "Leaf.csproj"])
+    inputs = paths(action(targets.app, "MSBuildGraph").inputs)
+    env.expect.that_collection(inputs).not_contains("tests/analysis/diamond__branches.graph/files/Spare/Spare.dll")
+    env.expect.that_collection(targets.root[TestingAspectInfo].actions).has_size(0)
+
 def _automatic_partitions(env, targets):
     prefix = "tests/analysis/"
     inputs = paths(action(targets.app, "MSBuildGraph").inputs)
@@ -314,6 +323,23 @@ def graph_tests(name):
     )
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
+    projects = ["App", "Left", "Right", "Leaf", "Spare"]
+    msbuild_graph(
+        name = "diamond",
+        partitions = {"app": ["App.csproj"], "branches": ["Left.csproj", "Right.csproj", "Spare.csproj"], "leaf": ["Leaf.csproj"]},
+        project_outputs = {p + ".csproj|net10.0": [p, p + ".dll", "Library"] for p in projects},
+        project_artifacts = {p + ".csproj|net10.0": ["", ""] for p in projects},
+        project_inputs = {p + ".csproj": [] for p in projects},
+        project_references = {
+            "App.csproj": ["Left.csproj", "Right.csproj"],
+            "Left.csproj": ["Leaf.csproj"],
+            "Right.csproj": ["Leaf.csproj"],
+            "Leaf.csproj": [],
+            "Spare.csproj": [],
+        },
+        **common
+    )
+    analysis_test(name = name + "_project_edges", targets = {"app": ":diamond__app", "root": ":diamond__projects/App.csproj"}, impl = _project_edges)
     planned = dict(boundary, automatic_partitions = groups, split_outputs = False)
     msbuild_graph(name = "automatic", partitions = "auto", **planned)
     msbuild_graph(name = "ordinary", **planned)

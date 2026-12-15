@@ -1,7 +1,7 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
 load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "single_node", "stable_paths")
-load("//msbuild/private:external_projects.bzl", "project_boundary", "select_projects")
+load("//msbuild/private:external_projects.bzl", "ProjectReferencesInfo", "declare_project_references", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
@@ -431,7 +431,7 @@ _GRAPH_ATTRS = {
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),
     "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
     "project_inputs": attr.string_list_dict(),
-    "project_references": attr.string_list_dict(),
+    "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
     "project_definitions": attr.string_list(),
     "resolve_external_dependencies": attr.bool(),
     "reference_inputs": attr.bool(),
@@ -549,16 +549,22 @@ def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, partitio
             # working when a later sync moves across that threshold.
             kwargs["split_outputs"] = True
             partitions = automatic_partitions
-    if partitions == None:
+    targets = partition_targets(name, partitions, kwargs) if partitions != None else None
+    references = kwargs.pop("project_references", {})
+    entries = kwargs.get("entry_projects", [])
+    labels = declare_project_references(name, references) if targets or entries else {}
+    if targets == None:
+        if entries:
+            kwargs["project_roots"] = [labels[path] for path in entries if path in labels]
         _msbuild_graph(name = name, **kwargs)
         return
 
-    targets = partition_targets(name, partitions, kwargs)
     if kwargs.get("share_restore"):
         _msbuild_graph_restore(name = name + "_partition_restore", **kwargs)
         kwargs["partition_assets"] = ":" + name + "_partition_restore"
     for target, selection in targets.items():
-        _msbuild_graph(name = target, **(kwargs | selection))
+        roots = [labels[path] for path in selection["entry_projects"]]
+        _msbuild_graph(name = target, project_roots = roots, **(kwargs | selection))
     _partitioned_graph(
         name = name,
         parts = [":" + target for target in targets],
@@ -569,6 +575,9 @@ def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, partitio
 
 def msbuild_graph_restore(name, linux_stable_paths = None, **kwargs):
     """Prepare Restore; generated optional Restore falls back on portable platforms."""
+
+    # Handwritten Restore and Build calls may share a synchronized attribute dict.
+    kwargs.pop("project_references", None)
     _msbuild_graph_restore(name = name, linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False, automatic_stable_paths = linux_stable_paths == None, **kwargs)
 
 def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
