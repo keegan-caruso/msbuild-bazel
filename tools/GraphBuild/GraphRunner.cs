@@ -52,7 +52,8 @@ internal static class GraphRunner
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", contract.SdkVersion));
         var sdk = selectedSdk.Path;
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
-        var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences);
+        var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences, options.PartitionAssets is not null);
+        var sandboxInputCount = links?.Count;
         var contractFiles = new ContractFiles(root, sdkRoot, links);
         foreach (var (path, digest) in contract.DefinitionDigests ?? [])
         {
@@ -104,9 +105,9 @@ internal static class GraphRunner
                 contract = PartitionReferences.Prepare(contract);
                 if (contract.PackageDigests is { Length: > 0 })
                 {
-                    links = new(StringComparer.Ordinal);
+                    links ??= new(StringComparer.Ordinal);
                 }
-                contract = PartitionRestore.Apply(contract, root, sdkRoot, assets, links);
+                contract = PartitionRestore.Apply(contract, root, sdkRoot, Path.GetFullPath(assets), links);
             }
             else if (preparedPath is null)
             {
@@ -304,7 +305,7 @@ internal static class GraphRunner
                 evaluatedProjects = inputs.Graph.ProjectNodes.Count,
                 ownedOnly = inputs.OwnedOnly,
                 materialization = materializer.Report,
-                sandboxInputCount = sandboxReferences is null ? null : links?.Count,
+                sandboxInputCount,
                 operations = GraphProfile.Report,
                 evaluationProfile = inputs.EvaluationProfile,
                 evaluationState = evaluation?.Report,

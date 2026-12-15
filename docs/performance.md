@@ -22,7 +22,7 @@ python3 tests/graph_build/locked_fixture.py "$work" --archive "$sdk" --feed "$fe
 cd "$work"
 bazel --batch run //:sync --jobs=2 --extra_execution_platforms=//:restricted
 cat targets.bazel >> BUILD.bazel
-# Run each case for whole and parts. Use a fresh log path per call.
+# Run each case for whole, parts and direct. Use a fresh log path per call.
 bazel --batch build "//:$target" --jobs=2 --output_groups=+workspace \
   --extra_execution_platforms=//:restricted --execution_log_json_file="$log"
 ```
@@ -40,6 +40,30 @@ The same three output checks matched all 580 files. The body and API edits took 
 With the same 73 projects, ten locked archives and fresh output bases, using the shared validation receipt replaced ten MSBuildNugetExtract actions with one MSBuildNugetValidate action. Their outputs fell from 406 files (53,735,686 bytes) to one 2,482-byte receipt. MSBuildSyncPrepare consumed 6,640 files instead of 7,025. These figures come from `actualOutputs` and `inputs` in the Sync execution log. They exclude repository storage and NuGet's private working directories.
 
 Both generated graph files matched byte for byte. Initial Sync took 44.997 s versus 45.662 s, with Bazel peak RSS of 387 versus 390 MiB. Qualification still took 36.529 s. The following Build reused the validation receipt. Record `--execution_log_json_file` on both Sync and Build to check reuse.
+
+#### Direct sandbox Build for locked groups
+
+On the same 73 projects, `sandbox_inputs = True` lets each Build action validate its selection in process and read the declared source files through Bazel's sandbox links. It eliminates ten MSBuildGraphContract actions and one MSBuildSdkDigest. The ten groups still publish their selected contracts. All six builds compiled exactly 73 projects and matched the whole graph's 580 files. Every direct group reported `bazelCacheOnly = true` and zero snapshot time.
+
+| Initial Build after Sync, median of three | Staged groups | Direct groups |
+| --- | ---: | ---: |
+| Elapsed | 38.108 s | 33.143 s |
+| Bazel peak RSS | 478 MiB | 494 MiB |
+| Managed allocations during graph evaluation | 450.5 MB | 430.5 MB |
+| Spawns | 24 | 13 |
+| Logical input bytes across spawns | 10.58 GB | 8.54 GB |
+| Declared outputs across spawns | 54.81 MB | 54.79 MB |
+
+Pass `--pairs 3` to the fixture above. After Sync, build `parts`, `direct`, `direct2`, `parts2`, `parts3`, `direct3` individually with the workspace output group and a separate JSON log for each. Each label runs its own runner bootstrap and Restore. All use the same SDK layout and validated inventory. Staged runs took 40.220, 38.096, 38.108 s. Direct runs took 34.993, 32.968, 33.143 s. The first pair overlapped ProjectSync tests. RSS covers the Bazel process only and varied from 473 to 677 MiB staged and 485 to 501 MiB direct. These runs do not establish a peak memory improvement. Allocations sum `projectEvaluation.bytes` across ten group reports and measure cumulative managed allocation during evaluation. Input and output totals sum execution log digest sizes, counting shared files once per consuming action.
+
+| Single observation | Staged groups | Direct groups |
+| --- | ---: | ---: |
+| Leaf1 body edit | 8.179 s | 7.380 s |
+| Leaf1 public API edit | 10.169 s | 8.578 s |
+| Bazel peak RSS, body edit | 400 MiB | 390 MiB |
+| Bazel peak RSS, API edit | 404 MiB | 391 MiB |
+
+Both modes matched all 580 files after each step, ran one Build action on the body edit and two on the API edit, and ran zero spawns on a no-op. These edit checks used one target per mode in a separate run.
 
 ### SDK fingerprint reuse
 

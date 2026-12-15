@@ -546,7 +546,7 @@ internal sealed class GraphInputs : IDisposable
             {
                 continue;
             }
-            RulesMSBuild.GraphCompilerReferences.ValidateConsumer(node, Files.Resolve(producer), Files.Resolve(artifact), CompilerProducts);
+            RulesMSBuild.GraphCompilerReferences.ValidateConsumer(node, Files.ResolveInput(producer), Files.Resolve(artifact), CompilerProducts);
         }
         if (compilerReference is not null)
         {

@@ -302,19 +302,19 @@ With `profile_build = True`, the group report distinguishes `staticGraphRestore`
 
 ### Direct sandbox inputs
 
-For trusted plain C# partitions on a local Mac, regenerate the graph and set `sandbox_inputs = True` on the partitioned `app_graph` call. Bazel runs GraphBuild directly. MSBuild reads the declared source files through Bazel's input links and writes `bin`, `obj` and NuGet state in the disposable action directory. Bazel writes each partition's selection manifest. The direct build action
+For trusted plain C# or qualified locked partitions on a local Mac, regenerate the graph and set `sandbox_inputs = True` on the partitioned `app_graph` call. Bazel runs GraphBuild directly. MSBuild reads the declared source files through Bazel's input links and writes `bin`, `obj` and NuGet state in the disposable action directory. Bazel writes each partition's selection manifest. The direct build action
 validates it against the synchronized contract and publishes the selected
 contract alongside the build outputs. Changes to the full contract may
 invalidate all direct partitions. The runner copies generated cross-partition references to their expected paths. The report's `sandboxInputCount` counts direct source reads by path per action.
 
-Combine with `share_restore = True` to reuse one staged restore across consumers reading sources directly.
+Combine with `share_restore = True` for package-free graphs or `cache_restore = True` for [qualified locked graphs](#partitioning-a-locked-graph) to reuse one Restore across all groups.
 For these fresh actions Bazel owns reuse. The runner reports `bazelCacheOnly = true`,
 checks source digests, compiler references, declared products and copy ownership,
 and skips project fingerprints and snapshot storage. Contracts with replay
 omissions keep the plugin for target-result validation. Unsplit graphs, workers,
 retained state and remote project caches retain their existing paths.
 
-This experiment requires a local symlink sandbox under the default Bazel output base, a fresh Build, one project directory per top-level folder, standard `bin` and `obj` paths and a synchronized graph eligible for batched Restore. The only supported shared input is `global.json`. Use ordinary staging for custom targets, generated sources, remapped inputs, stable paths, workers, external project caches, remote execution or Windows. The option rejects unsupported layouts. An automatic plan that stays whole also needs ordinary staging.
+This experiment requires a local symlink sandbox under the default Bazel output base, a fresh Build, one project directory per top-level folder, standard `bin` and `obj` paths and a synchronized graph eligible for batched Restore or partitioned package Restore. Shared inputs are limited to `global.json` and, for locked partitions, native NuGet lock files. Use ordinary staging for custom targets, generated sources, remapped inputs, stable paths, workers, external project caches, remote execution or Windows. The option rejects unsupported layouts. An automatic plan that stays whole also needs ordinary staging.
 
 The runner checks input links against the expected execroot paths and verifies input digests again after MSBuild. A writable target behind a symlink can still be changed by a task. Use the default staged mode if a build could write to its sources. See [benchmark and checks](performance.md#direct-reads-in-the-bazel-sandbox).
 
@@ -404,7 +404,7 @@ This option covers ordinary POSIX Build with a nonempty locked inventory, standa
 
 For a reviewed single-framework library graph, set `projectDefaults.referenceBoundary` to `true` in the sync mappings, keep compiler reference qualification enabled, and resync. Use `app_graph(name = "app", cache_restore = True, partitions = "auto")` or supply an [explicit plan](#explicit-partitions). All groups share `:app_restore`. Resync to give each group only its own project `obj` trees and the package trees NuGet resolved for those projects, including transitive packages. Leave `share_restore` for package-free graphs. Without a supported automatic plan the graph stays whole.
 
-Use this opt-in only for standard managed references with default project metadata, matching target frameworks and no XML documentation outputs. All packages must qualify for the reduced library layout. If Restore detects a package requiring the full tree, remove the partition plan. The runner checks the actual compiler inputs and assembles runtime copies from their producing targets. See the [locked graph benchmark](performance.md#locked-graph-partitions).
+Use this opt-in only for standard managed references with default project metadata, matching target frameworks and no XML documentation outputs. All packages must qualify for the reduced library layout. If Restore detects a package requiring the full tree, remove the partition plan. The runner checks the actual compiler inputs and assembles runtime copies from their producing targets. For trusted local builds, resync and add `sandbox_inputs = True` to run the partition directly inside [Bazel’s sandbox](#direct-sandbox-inputs). See the [locked graph benchmark](performance.md#locked-graph-partitions).
 
 ### NuGet updates
 
