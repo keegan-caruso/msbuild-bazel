@@ -64,11 +64,13 @@ internal static class SandboxBuild
         return Path.Combine(sandbox.Parent.FullName, "execroot", workspace.Name);
     }
 
-    internal static Dictionary<string, string> Prepare(GraphContract contract, string root, string[] referencePaths)
+    internal static Dictionary<string, string> Prepare(GraphContract contract, string root, string[] referencePaths, bool restored)
     {
         var execroot = RequireSandbox(root);
-        if (!contract.BatchRestoreEligible || contract.ExternalProjects is null || contract.InputDirectories is { Length: > 0 } ||
-            contract.TemporaryDirectories is { Length: > 0 } || contract.SharedInputs.Any(path => path != "global.json"))
+        var locked = restored && contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null;
+        if ((!contract.BatchRestoreEligible && !locked) || contract.ExternalProjects is null || contract.InputDirectories is { Length: > 0 } ||
+            contract.TemporaryDirectories is { Length: > 0 } || contract.SharedInputs.Any(path =>
+                path != "global.json" && !(locked && NuGetLocks.IsLockFile(path))))
         {
             throw new InvalidDataException("sandbox_inputs requires a plain synchronized SDK selection");
         }

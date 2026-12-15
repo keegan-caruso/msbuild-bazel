@@ -19,7 +19,10 @@ def main():
     parser.add_argument('--feed', type=Path, required=True, help='Local feed containing Iced 1.17.0')
     parser.add_argument('--inventory', type=Path, required=True, help='Matching Bazel nuget.lock.json')
     parser.add_argument('--width', type=int, default=8)
+    parser.add_argument('--pairs', type=int, default=1, help='Number of distinct staged and direct targets')
     args = parser.parse_args()
+    if args.pairs < 1:
+        parser.error('Expected at least one target pair')
     root = args.root.resolve()
     if args.width < 2 or not args.feed.is_dir():
         parser.error('Expected a local feed and a width of at least two')
@@ -53,9 +56,14 @@ msbuild_sync(name="sync", projects=["Entry/Entry.csproj"], mappings="mappings.js
              srcs=glob(["Entry/*","Leaf*/*","Middle*/*","global.json"]), package_lock="@nuget//:packages")
 ''')
     groups = branch_groups([args.width] * args.width)
-    (root / 'targets.bazel').write_text('load(":graph.generated.bzl", "app_graph")\n'
-        'app_graph(name="whole", cache_restore=True, profile_build=True, split_outputs=True)\n'
-        f'app_graph(name="parts", cache_restore=True, profile_build=True, partitions={json.dumps(groups)})\n')
+    with (root / 'targets.bazel').open('w') as stream:
+        stream.write('load(":graph.generated.bzl", "app_graph")\n'
+                     'app_graph(name="whole", cache_restore=True, profile_build=True, split_outputs=True)\n')
+        for pair in range(1, args.pairs + 1):
+            suffix = '' if pair == 1 else str(pair)
+            for label in ['parts', 'direct']:
+                stream.write(f'app_graph(name="{label}{suffix}", cache_restore=True, profile_build=True, '
+                             f'sandbox_inputs={label == "direct"}, partitions={json.dumps(groups)})\n')
 
 
 if __name__ == '__main__':

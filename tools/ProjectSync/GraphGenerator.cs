@@ -801,6 +801,8 @@ internal static class GraphGenerator
             var selected = cachedPackages ? "cache_restore and partitions != None" : "entry_projects or partitions != None";
             if (cachedPackages)
             {
+                selectionParameters += ", sandbox_inputs = False";
+                selectionArguments += "        sandbox_inputs = sandbox_inputs,\n";
                 var projectPackages = projectInputs.Keys.ToDictionary(path => path, path => NuGetLocks.PackagePaths(Path.Combine(root, path)));
                 selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(projectPackages) + " if " + selected + " else {},\n";
                 selectionArguments += referenceInputs ? "        reference_inputs = cache_restore,\n" : "";

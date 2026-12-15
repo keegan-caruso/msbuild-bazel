@@ -115,7 +115,7 @@ def _graph_action(ctx, prepare = False):
     if cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
                    linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or
                    ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
-                   ctx.attr.share_restore or ctx.attr.sandbox_inputs or ctx.attr.retain_intermediates):
+                   ctx.attr.share_restore or ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
     shared = ctx.attr.share_restore
     if shared and (tc.is_windows or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
@@ -280,7 +280,7 @@ def _graph_action(ctx, prepare = False):
 
     # A fresh direct action with shared restore has no reusable project
     # snapshot store. Its SDK files already participate in the Bazel key.
-    bazel_cache_only = ctx.attr.sandbox_inputs and shared and not prepare
+    bazel_cache_only = ctx.attr.sandbox_inputs and (shared or cached) and not prepare
     if sdk_digest and not bazel_cache_only:
         action_inputs = depset([sdk_digest], transitive = [action_inputs])
 
@@ -298,8 +298,10 @@ def _graph_action(ctx, prepare = False):
     if ctx.attr.sandbox_inputs and not prepare:
         if not selection or not sdk_digest or ctx.attr.source_root or ctx.attr.debug_source_root or action_env.get("RULES_MSBUILD_PROJECT_CACHE_URL"):
             fail("sandbox_inputs requires an ordinary local partitioned Build with the matching SDK and no external project cache")
-        if shared:
-            action_env["RULES_MSBUILD_PARTITION_ASSETS"] = prepared.directory.path
+        if cached and not getattr(prepared, "scope", None):
+            fail("sandbox_inputs with cache_restore requires synchronized per-project Restore outputs")
+        if bazel_cache_only:
+            action_env["RULES_MSBUILD_PARTITION_ASSETS"] = restore_root
         direct = ctx.actions.args()
         direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path, "-" if bazel_cache_only else sdk_digest.path])
 
@@ -502,7 +504,7 @@ _GRAPH_ATTRS = {
     "packages": attr.label_list(allow_files = [".nupkg"]),
     "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
     "source_root": attr.string(),
-    "sandbox_inputs": attr.bool(doc = "Experimental direct source reads in a local Bazel sandbox for plain SDK partitions."),
+    "sandbox_inputs": attr.bool(doc = "Experimental direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),
     "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
