@@ -3,7 +3,7 @@ namespace RulesMSBuild.ProjectSync;
 // Compact repeated directory prefixes, retaining exact membership for analysis.
 internal sealed record SourceGlobs(string Declaration, string Expression, string Load)
 {
-    internal static SourceGlobs Create(string root, string[] sources, IEnumerable<string> compilerSources, string[]? compileGlobs = null)
+    internal static SourceGlobs Create(string root, string[] sources, IEnumerable<string> compilerSources, string[]? compileGlobs = null, IReadOnlySet<string>? declaredSources = null)
     {
         compileGlobs ??= [];
         var literal = StarlarkLiteral.Serialize(sources);
@@ -32,7 +32,7 @@ internal sealed record SourceGlobs(string Declaration, string Expression, string
                 .Select(path => directory + "/" + Path.GetFileName(path)).Order(StringComparer.Ordinal).ToArray();
             // Bazel's compound *.cs pattern does not match dot-prefixed files.
             if (!matches.SequenceEqual(wanted) || matches.Any(path => Path.GetFileName(path).StartsWith('.') ||
-                (File.GetAttributes(Path.Combine(root, path)) & FileAttributes.ReparsePoint) != 0))
+                IsAuthoredLink(root, path, declaredSources)))
             {
                 continue;
             }
@@ -50,6 +50,15 @@ internal sealed record SourceGlobs(string Declaration, string Expression, string
         var expression = StarlarkLiteral.Serialize(explicitFiles.Order(StringComparer.Ordinal).ToArray()) + " + [\":\" + name + \"_sources\"]";
         return compileGlobs.Length != 0 || patterns.Count != 0 && declaration.Length + expression.Length + load.Length < literal.Length
             ? new(declaration, expression, load) : new("", literal, "");
+    }
+
+    // Only the exact links created for Bazel's declared source list represent
+    // ordinary files. Keep rejecting authored links during local sync.
+    internal static bool IsAuthoredLink(string root, string path, IReadOnlySet<string>? declaredSources)
+    {
+        var file = Path.Combine(root, path);
+        return (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 &&
+            (declaredSources?.Contains(path) != true || new FileInfo(file).LinkTarget != Path.GetFullPath(path));
     }
 
     internal static bool HasPackageOrLink(string root, string directory)
