@@ -24,19 +24,156 @@ index 876a85b..13e5971 100644
 -            execution_requirements = {"no-remote": "1"},
 +            execution_requirements = {"no-remote": "1", "supports-workers": "1", "requires-worker-protocol": "json"},
              mnemonic = "MSBuildGraph",
-diff --git a/tools/GraphBuild/Probe.cs b/tools/GraphBuild/Probe.cs
-index 68f65c7..8d58594 100644
---- a/tools/GraphBuild/Probe.cs
-+++ b/tools/GraphBuild/Probe.cs
-@@ -6,3 +6,3 @@ namespace RulesMSBuild.GraphBuild;
- // Locked fixture only. Keep SDK task parameter handling and replace just the launch.
--// Roslyn owns process-wide state, so one single-node action is the lifetime limit.
-+// Reuse the compiler only in the serial, pinned SDK experiment.
- public sealed class Csc : Microsoft.CodeAnalysis.BuildTasks.Csc
-@@ -11,2 +11,3 @@ public sealed class Csc : Microsoft.CodeAnalysis.BuildTasks.Csc
+diff --git a/tools/GraphBuild/GraphBuild.csproj b/tools/GraphBuild/GraphBuild.csproj
+index bb491c9..ec17ad3 100644
+--- a/tools/GraphBuild/GraphBuild.csproj
++++ b/tools/GraphBuild/GraphBuild.csproj
+@@ -2,2 +2,7 @@
+   <Import Project="../MSBuildAdapter.props" />
++  <ItemGroup>
++    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(RulesMSBuildEngineRoot)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="false" />
++    <Reference Include="csc" HintPath="$(RulesMSBuildEngineRoot)/Roslyn/bincore/csc.dll" Private="false" />
++    <Reference Include="Microsoft.Build.Tasks.CodeAnalysis" HintPath="$(RulesMSBuildEngineRoot)/Roslyn/Microsoft.Build.Tasks.CodeAnalysis.dll" Private="false" />
++  </ItemGroup>
+ </Project>
+diff --git a/tools/GraphBuild/GraphInputs.cs b/tools/GraphBuild/GraphInputs.cs
+index c725ec4..03bbc7c 100644
+--- a/tools/GraphBuild/GraphInputs.cs
++++ b/tools/GraphBuild/GraphInputs.cs
+@@ -52,3 +52,3 @@ internal sealed class GraphInputs : IDisposable
+
+-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false)
++    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false, bool probeCompiler = false)
      {
+@@ -114,2 +114,8 @@ internal sealed class GraphInputs : IDisposable
+             properties["UseSharedCompilation"] = "false";
++            if (probeCompiler)
++            {
++                System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(
++                    Path.Combine(sdk, "Roslyn", "Microsoft.Build.Tasks.CodeAnalysis.dll"));
++                System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(sdk, "Roslyn", "bincore", "csc.dll"));
++            }
+             properties["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props");
+@@ -146,3 +152,13 @@ internal sealed class GraphInputs : IDisposable
+                         using var load = GraphProfile.Measure(external ? "externalProjectLoad" : "partitionProjectLoad");
+-                        instance = ProjectInstance.FromFile(path, options);
++                        if (probeCompiler && !external)
++                        {
++                            var xml = Microsoft.Build.Construction.ProjectRootElement.Open(path, projects);
++                            var task = xml.AddUsingTask("RulesMSBuild.GraphBuild.Csc", typeof(GraphInputs).Assembly.Location, null);
++                            task.Override = "true";
++                            instance = ProjectInstance.FromProjectRootElement(xml, options);
++                        }
++                        else
++                        {
++                            instance = ProjectInstance.FromFile(path, options);
++                        }
+                         AnalyzerConfigs.Bound(instance, Files.Root, Files.Sdk);
+diff --git a/tools/GraphBuild/GraphRunner.cs b/tools/GraphBuild/GraphRunner.cs
+index b86522a..77130cb 100644
+--- a/tools/GraphBuild/GraphRunner.cs
++++ b/tools/GraphBuild/GraphRunner.cs
+@@ -140,3 +140,4 @@ internal static class GraphRunner
+             project.Configurations?.Any(config => config.ReplayOmissions is { Length: > 0 }) == true);
+-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
++        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly,
++            probeCompiler: bazelCacheOnly && options.SingleNode && options.Profile && contract.SdkVersion == "11.0.100");
+         var inputs = initialInputs;
+@@ -260,3 +261,9 @@ internal static class GraphRunner
+             }
+-            using var manager = new BuildManager();
++            // One manager per serial probe process. Start every Build with fresh results.
++            using var ownedManager = bazelCacheOnly ? null : new BuildManager();
++            var manager = ownedManager ?? BuildManager.DefaultBuildManager;
++            if (bazelCacheOnly)
++            {
++                parameters.ResetCaches = true;
++            }
+             var flags = !options.ReuseBuildCache && inputs.Graph.ProjectNodes.Any(node => inputs.For(node).CompilerReferencesComplete)
+diff --git a/tools/GraphBuild/Probe.cs b/tools/GraphBuild/Probe.cs
+new file mode 100644
+index 0000000..6ef3552
+--- /dev/null
++++ b/tools/GraphBuild/Probe.cs
+@@ -0,0 +1,78 @@
++using System.Reflection;
++using System.Runtime.Loader;
++using Microsoft.CodeAnalysis;
++
++namespace RulesMSBuild.GraphBuild;
++
++// Only SDK analyzers in the locked fixture may share this worker.
++public sealed class Csc : Microsoft.CodeAnalysis.BuildTasks.Csc
++{
++    private static readonly Lazy<SdkAnalyzers> Loader = new(() =>
++    {
 +        Console.Error.WriteLine($"RoslynLoad pid={Environment.ProcessId}");
-         var sdk = Path.GetDirectoryName(Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH")!)!;
++        return new SdkAnalyzers(Environment.GetEnvironmentVariable("DOTNET_ROOT")!);
++    });
++
++    protected override int ExecuteTool(string pathToTool, string responseFileCommands, string commandLineCommands)
++    {
++        if (commandLineCommands.Trim() != "/noconfig")
++        {
++            throw new InvalidOperationException("Unexpected SDK compiler arguments " + commandLineCommands);
++        }
++        var loader = Loader.Value;
++        foreach (var analyzer in Analyzers ?? [])
++        {
++            loader.AddDependencyLocation(analyzer.ItemSpec);
++        }
++        var rsp = Path.GetTempFileName();
++        try
++        {
++            File.WriteAllText(rsp, responseFileCommands);
++            Console.Error.WriteLine($"CompilerProbe pid={Environment.ProcessId}");
++            return Microsoft.CodeAnalysis.CSharp.CommandLine.Program.Run(
++                ["/noconfig", "/nologo", "@" + rsp], loader.ClientDirectory, Environment.CurrentDirectory,
++                System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), Path.GetTempPath(),
++                Console.Out, loader);
++        }
++        finally
++        {
++            File.Delete(rsp);
++        }
++    }
++}
++
++internal sealed class SdkAnalyzers(string root) : AssemblyLoadContext("sdk-analyzers"), IAnalyzerAssemblyLoader
++{
++    internal string ClientDirectory => Path.Combine(root, "sdk/11.0.100/Roslyn/bincore");
++
++    internal string Check(string path)
++    {
++        var full = Path.GetFullPath(path);
++        var relative = Path.GetRelativePath(root, full);
++        if (!(relative.StartsWith("sdk/11.0.100/Sdks/Microsoft.NET.Sdk/analyzers/", StringComparison.Ordinal) ||
++              relative.StartsWith("packs/Microsoft.NETCore.App.Ref/11.0.0/analyzers/dotnet/cs/", StringComparison.Ordinal)) ||
++            !relative.EndsWith(".dll", StringComparison.Ordinal))
++        {
++            throw new InvalidOperationException("Unexpected analyzer outside the locked SDK: " + relative);
++        }
++        return full;
++    }
++
++    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> dependencies = new(StringComparer.OrdinalIgnoreCase);
++
++    public void AddDependencyLocation(string fullPath)
++    {
++        var path = Check(fullPath);
++        if (dependencies.GetOrAdd(Path.GetFileNameWithoutExtension(path), path) != path)
++        {
++            throw new InvalidOperationException("Conflicting SDK analyzer dependency: " + path);
++        }
++    }
++
++    protected override Assembly? Load(AssemblyName name) =>
++        name.Name is { } key && dependencies.TryGetValue(key, out var path)
++            ? LoadFromAssemblyPath(path)
++            : null;
++
++    public Assembly LoadFromPath(string fullPath) => LoadFromAssemblyPath(Check(fullPath));
++}
 diff --git a/tools/GraphBuild/Program.cs b/tools/GraphBuild/Program.cs
 index 3e83928..edf43b8 100644
 --- a/tools/GraphBuild/Program.cs

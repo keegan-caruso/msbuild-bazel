@@ -8,6 +8,12 @@ import re
 from external_projects import execution_records, hashes
 
 
+def check_diagnostics(text):
+    failure = re.search(r'warning (?:CS8032|CS8784|CS8785|CS9057|AD0001|AD0002)\b.*', text)
+    if failure:
+        raise ValueError(failure[0])
+
+
 def worker_metrics(text, pids, workers):
     loads = re.findall(r'^RoslynLoad pid=(\d+)$', text, re.MULTILINE)
     requests = re.findall(r'^WorkerProbe pid=(\d+) request=(\d+) rss=(\d+)$', text, re.MULTILINE)
@@ -26,6 +32,7 @@ def worker_metrics(text, pids, workers):
 
 def measure(output, target, log, trace, probe, workers=0):
     text = Path(log).read_text()
+    check_diagnostics(text)
     elapsed = re.search(r'INFO: Elapsed time: ([\d.]+)s', text)
     if not elapsed or 'Build completed successfully' not in text:
         raise ValueError(f'{target}: missing successful Build')

@@ -1,0 +1,12 @@
+diff --git a/tools/GraphBuild/SandboxBuild.cs b/tools/GraphBuild/SandboxBuild.cs
+index 4a83627..39dfe09 100644
+--- a/tools/GraphBuild/SandboxBuild.cs
++++ b/tools/GraphBuild/SandboxBuild.cs
+@@ -30,2 +30,7 @@ internal static class SandboxBuild
+                 var status = await Run(request.Arguments, options);
++                if (sequence == 0 || (sequence + 1) % 20 == 0 || sequence == 210)
++                {
++                    var live = GC.GetTotalMemory(true);
++                    log.WriteLine($"Memory request={sequence + 1} heap={live} rss={Environment.WorkingSet} contexts={System.Runtime.Loader.AssemblyLoadContext.All.Count()} assemblies={AppDomain.CurrentDomain.GetAssemblies().Length}");
++                }
+                 log.WriteLine($"WorkerProbe pid={Environment.ProcessId} request={++sequence} rss={Environment.WorkingSet}");

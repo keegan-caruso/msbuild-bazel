@@ -207,44 +207,96 @@ to 22.137 s (one run each). These are individual process samples, excluding
 other workers, between-sample peaks and Bazel. Memory continued to grow over
 successive requests. The ten-request test cannot establish a steady state.
 
-**Reproduction.** Use a disposable rules checkout and the lean, inferred
-fixture above with at least 12 fresh direct labels. Apply the following
-patches in order from the rules root. Use the first two for the top two
-rows, then add the third for the last two rows.
+To reproduce those measurements with the original private SDK loader, see
+`git show 5990800:docs/performance.md` and the patches at that revision. The current
+[worker patch](../tests/graph_build/roslyn_worker.patch) uses the public
+`IAnalyzerAssemblyLoader` interface and the pinned compiler driver's Run method.
+
+#### Worker lifetime and isolation
+
+The 211-project stress fixture assigned one project per partition to a single
+sandboxed Bazel worker. All 211 requests used the same PID and one compiler
+load. Fresh MSBuild managers retained loggers from prior requests in a
+ten-request weak-reference check. The worker now uses one MSBuild manager
+and explicitly resets its build caches for every request.
+
+| Request | Fresh manager RSS | Reused manager RSS | Fresh manager live heap | Reused manager live heap |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 247.3 | 249.6 | 18.8 | 20.7 |
+| 20 | 423.6 | 281.0 | 157.9 | 22.0 |
+| 100 | 1,134.4 | 338.9 | 748.7 | 23.3 |
+| 200 | 1,894.0 | 371.4 | 1,479.5 | 24.9 |
+| 211 | 1,978.5 | 378.3 | 1,556.4 | 26.6 |
+
+RSS is the worker's end-of-request sample in MiB. Live heap is the managed
+memory reported by `GC.GetTotalMemory(true)` in a separate run with collections
+at request 1, every 20 requests and request 211. The workload changes projects
+on every request. Repeated builds of the same project can behave differently.
+The four runs matched all 1,684 files and the executable printed 224.
+Single batch observations without forced GC took 114.546 s with fresh managers
+and 77.381 s with reuse. Prior failed and interrupted attempts warmed the cache.
+The updated four-worker probe also built the 73-project fixture in 14.114 s
+with 580 matching files (one fresh target).
+
+Use the same SDK, platform and CPU settings as the lean experiment.
+Apply only `git apply tests/graph_build/roslyn_worker.patch` to a disposable
+checkout. The patch changes the direct execution path and requires a profiled,
+restricted graph with shared Restore. Use a new locked fixture with
+`--width 14 --infer-references --lean-sdk`. After Sync, replace the usual target
+append step with the configure command below. Run from the rules root.
+Select the same output base and Bazel startup settings used for Sync.
 
 ```sh
-git apply tests/graph_build/roslyn_probe.patch
-git apply tests/graph_build/roslyn_worker.patch
-git apply tests/graph_build/roslyn_loader.patch
+python3 tests/graph_build/roslyn_stress.py "$work" --configure
+run_serial() {
+  (cd "$work" && bazel --batch build "//:$1" --output_groups=+workspace \
+    --jobs=4 --local_resources=cpu=4 --action_env=DOTNET_PROCESSOR_COUNT=2 \
+    --extra_execution_platforms=//:restricted --strategy=MSBuildGraph=worker \
+    --worker_sandboxing --worker_max_instances=MSBuildGraph=1 \
+    --noexperimental_collect_worker_data_in_profiler)
+}
+run_serial stress >"$logs/stress.log" 2>&1
+git apply tests/graph_build/roslyn_memory.patch
+run_serial control >"$logs/control.log" 2>&1
+git apply -R tests/graph_build/roslyn_memory.patch
+python3 tests/graph_build/roslyn_stress.py "$work" --compare "$logs/stress.log" "$logs/control.log"
 ```
 
-Use the settings above with `--worker_sandboxing`,
-`--worker_max_instances=MSBuildGraph=4` and
-`--strategy=MSBuildGraph=worker`. Switch the strategy to
-`--strategy=MSBuildGraph=sandboxed` for one-shot compilation.
-Use a fresh label for each measurement because a change in strategy can
-reuse cached results. The first six runs used worker, sandboxed, sandboxed,
-worker, worker, sandboxed. The last six used worker, sandboxed, worker,
-worker, sandboxed, sandboxed. The two series ran separately.
+To reproduce the fresh-manager control, omit the `GraphRunner.cs` hunk that
+introduces `DefaultBuildManager` in the worker patch. Use a fresh workspace.
+Bazel reported completion before this host denied a JVM shutdown sysctl on
+batch builds. Verify the successful completion line and all outputs.
 
-On this Mac the host blocks `ps`. We used
-`--noexperimental_collect_worker_data_in_profiler` throughout the comparison.
-Otherwise Bazel 9.3.3 marked unmeasurable workers dead and replaced them
-mid-build. Confirm the worker count against process IDs and load events.
-For example, compare a one-shot direct target with a pooled direct2 target.
+For the isolation and server checks use a fresh 73-project fixture with
+`--pairs 2` and both direct targets appended. The scripts temporarily change
+generated source files and restore them on exit. Use an absolute output base.
 
 ```sh
-python3 tests/graph_build/roslyn_report.py "$work/bazel-bin" --workers 4 \
-  --stock direct "$logs/once.log" "$logs/once.json" \
-  --probe direct2 "$logs/pool.log" "$logs/pool.json"
+python3 tests/graph_build/roslyn_isolation.py "$work" "$output_base" direct
+python3 tests/graph_build/roslyn_lifetime.py "$work" "$output_base" direct2 --edits 5
 ```
 
-The [worker patch](../tests/graph_build/roslyn_worker.patch) requires the
-restricted platform and profiling. It uses Bazel's worker sandbox directory
-layout and does not advertise cancellation. The [loader patch](../tests/graph_build/roslyn_loader.patch)
-depends on an internal type in SDK 11.0.100. Limit both patches to this trusted
-fixture. Bazel refreshes files between requests, but process state such as
-analyzer statics can survive. Reverse the patches in reverse order after use.
+**Controls.** Three projects compiled an identically named partial type with
+different generated regexes. One PID handled all ten partitions. The app
+printed 80, confirming each generator used its own inputs. An external copy
+of an SDK analyzer and paths outside the two SDK analyzer directories were
+rejected in a separate loader check. The reporter rejects analyzer load and
+generator initialization warnings even when compilation succeeds. This is
+limited to trusted SDK inputs. It does not isolate arbitrary third-party code.
+
+To test cancellation, run a third fresh label through the single-worker
+command above and interrupt during compilation. After seven response markers,
+Ctrl+C interrupted the build without publishing a composed workspace.
+Retrying ran four partition actions in a new worker and matched all 580
+stock hashes. This exercises Bazel interruption and recovery. The worker
+does not advertise cooperative compiler cancellation.
+
+**Cross-command measurement remains open.** The server accepted separate
+commands, but the host denied `ps`. Bazel 9.3.3 marked the unmeasurable
+worker dead during end-of-command metrics collection even with worker
+profiling disabled. The lifetime check detected a different PID and request
+number 1 on the first edit. Run it on a host with normal process inspection
+before treating incremental timings as warm-worker results.
 
 #### Static graph Restore on locked graphs
 
