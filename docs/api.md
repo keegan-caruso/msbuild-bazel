@@ -308,6 +308,12 @@ validates it against the synchronized contract and publishes the selected
 contract alongside the build outputs. Changes to the full contract may
 invalidate all direct partitions. The runner copies generated cross-partition references to their expected paths. The report's `sandboxInputCount` counts direct source reads by path per action.
 
+Direct sandbox actions honor `--action_env=DOTNET_PROCESSOR_COUNT=1` to
+limit how many processors the .NET runtime reports to each runner and compiler.
+Bazel still controls concurrent actions with `--jobs` and `--local_resources`.
+This setting affects the graph action key and is visible to MSBuild tasks.
+Omit it to use the runtime's normal processor detection.
+
 Combine with `share_restore = True` for package-free graphs or `cache_restore = True` for [qualified locked graphs](#partitioning-a-locked-graph) to reuse one Restore across all groups.
 For these fresh actions Bazel owns reuse. The runner reports `bazelCacheOnly = true`,
 checks source digests, compiler references, declared products and copy ownership,

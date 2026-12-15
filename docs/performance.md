@@ -158,6 +158,31 @@ A fresh `--edit-group pair` run with four jobs and four local CPUs took
 and 5.149 s. The extra partition increased logical Build inputs from
 4.34 GB to 4.69 GB because it also consumes the SDK.
 
+#### Direct action CPU budget
+
+For the 73-project locked fixture use `--infer-references --lean-sdk
+--static-restore --edit-group pair` and build `direct` with the workspace
+output. Set `--jobs=N --local_resources=cpu=N` and pass
+`--action_env=DOTNET_PROCESSOR_COUNT=1 --action_env=NUGET_XMLDOC_MODE=skip`.
+The former limits the processor count visible to each direct .NET action.
+It does not enforce CPU affinity. Use a separate fresh output base per row.
+
+| Jobs | Sync | Build | Combined | Body edit | API edit |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 9.518 s | 29.222 s | 38.740 s | 4.091 s | 5.145 s |
+| 4 | 9.205 s | 20.182 s | 29.387 s | 4.122 s | 5.133 s |
+
+All workspace hashes matched at each step. No-op builds ran zero spawns.
+Removing the processor setting reran the 11 graph actions and reused Restore.
+The largest graph spawn peak reported by Bazel at four jobs was 185 MiB
+with one processor visible versus 204 MiB with automatic detection. The
+Bazel process itself peaked at 400 MiB during the four-job Build.
+
+For the original ten groups a separate processor-count check took 20.342 s
+versus 21.691 s with automatic detection at four jobs, and 29.519 s versus
+29.479 s at two. These single macOS ARM64 measurements support tuning for
+the workload. The default remains automatic detection.
+
 #### Per-project Restore inputs
 
 Add `--action_env=NUGET_XMLDOC_MODE=skip` to the lean fixture's direct
