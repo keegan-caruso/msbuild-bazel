@@ -110,7 +110,8 @@ def _graph_action(ctx, prepare = False):
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
     matching_sdk = False
-    if selection and _RunnerSdkInfo in ctx.attr.runner:
+
+    if not prepare and (selection or cached) and _RunnerSdkInfo in ctx.attr.runner:
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         if sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list()):
             matching_sdk = True
