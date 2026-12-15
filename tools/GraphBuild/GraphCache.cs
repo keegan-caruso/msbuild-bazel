@@ -189,7 +189,7 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
             var producer = (inputs.For(node).DependencyCopies ?? []).GetValueOrDefault(relative);
             if (producer is not null)
             {
-                var source = inputs.Files.Resolve(producer);
+                var source = inputs.Files.ResolveInput(producer);
                 var immutable = inputs.IsDeclaredCopyInput(source);
                 if ((!IsDependencyOutput(node, source) && !immutable) || OutputDigest(source) != OutputDigest(file))
                 {
@@ -271,7 +271,7 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
         // even when its compiler-facing reference assemblies are unchanged.
         records.AddRange((inputs.For(node).DependencyCopies ?? []).OrderBy(copy => copy.Key, StringComparer.Ordinal)
             .Select(copy => "copy-present:" + copy.Key + "=" + dependencyPresence.GetOrAdd(copy.Value,
-                path => File.Exists(inputs.Files.Resolve(path)))));
+                path => File.Exists(inputs.Files.ResolveInput(path)))));
         // Noncompiler inputs can flow through content copies and custom targets,
         // even when transitive compiler references are disabled.
         if (inputs.For(node).ReferenceBoundary)
@@ -402,10 +402,13 @@ internal sealed partial class GraphCache(GraphInputs inputs, string cache, bool 
         {
             ValidateCopyOwnership(node, relative);
             Allowed(relative);
-            if ((inputs.For(node).DependencyCopies ?? []).TryGetValue(relative, out var source) &&
-                inputs.IsDeclaredCopyInput(inputs.Files.Resolve(source)) && OutputDigest(inputs.Files.Resolve(source)) != digest)
+            if ((inputs.For(node).DependencyCopies ?? []).TryGetValue(relative, out var source))
             {
-                throw new InvalidDataException("Cached dependency copy does not match its declared input: " + relative);
+                var path = inputs.Files.ResolveInput(source);
+                if (inputs.IsDeclaredCopyInput(path) && OutputDigest(path) != digest)
+                {
+                    throw new InvalidDataException("Cached dependency copy does not match its declared input: " + relative);
+                }
             }
             if (digest is null || digest.Length != 64 || digest.Any(character => !char.IsAsciiHexDigitLower(character)))
             {
