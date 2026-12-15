@@ -48,6 +48,12 @@ The two graph files matched byte for byte. The inferred run spent 2.798 s in off
 
 With inferred references, the Sync action uses a Bazel parameter file to track the 439 C# paths. Removing their bytes from its inputs reduced the execution log entry count from 6,640 to 6,201. Both Leaf1 edits ran zero Sync spawns, and the resulting Builds matched all 580 files at each step. Adding and removing `Leaf1/Fresh.cs` each ran one MSBuildSyncPrepare. The original graph was restored after removal.
 
+#### Core SDK inputs
+
+Add `--core-sdk` to the locked fixture with `--infer-references`. This selects a Bazel filegroup over the split layout's `core` output group for this console graph. The SDK producer still extracts the full managed layout. The toolchain omits the ASP.NET runtime and templates. Keep the ASP.NET targeting pack because offline Restore requested it even on this graph (NU1101).
+
+On macOS ARM64 the direct Build with workspace composition went from 8.54 to 8.03 GB summed over all spawn inputs, counting repeated files each time. This is logical volume, not disk usage or actual transfer. Both graph files and all 580 workspace files matched. The unchanged Build ran zero spawns. The seven-project control matched 52 files and printed 8.
+
 #### Per-project Restore inputs
 
 Declaring separate Bazel trees for each project's `obj` and each resolved package reduced Restore inputs across the ten Build actions from 2,280 file entries to 245. The 73 project trees were consumed 73 times instead of 730. Only two actions needed Iced. Summing `digest.sizeBytes` for input paths containing `.restore/` in the initial MSBuildGraph execution logs gave 103,672,810 versus 18,867,421 bytes (81.8% less). This counts repeated logical inputs. The 228 distinct Restore files stayed the same.
