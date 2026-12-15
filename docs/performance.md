@@ -105,6 +105,14 @@ runner call, including other threads in that process and excluding children.
 
 #### Per-project Restore inputs
 
+Add `--action_env=NUGET_XMLDOC_MODE=skip` to the lean fixture's direct
+Build to skip package documentation extraction. The Iced XML file accounted
+for 6,615,761 bytes. Restore outputs fell from 10.37 MB to 3.75 MB and the
+two consuming partitions dropped 13.23 MB of logical inputs together.
+All 580 workspace hashes matched for the initial build and both edits.
+On the seven-project control, toggling the flag restored and removed the XML
+while preserving all 52 workspace files.
+
 Declaring separate Bazel trees for each project's `obj` and each resolved package reduced Restore inputs across the ten Build actions from 2,280 file entries to 245. The 73 project trees were consumed 73 times instead of 730. Only two actions needed Iced. Summing `digest.sizeBytes` for input paths containing `.restore/` in the initial MSBuildGraph execution logs gave 103,672,810 versus 18,867,421 bytes (81.8% less). This counts repeated logical inputs. The 228 distinct Restore files stayed the same.
 
 The same three output checks matched all 580 files. The body and API edits took 8.171 s and 10.199 s. Initial Build took 40.642 s versus 38.769 s previously, with Bazel peak RSS of 439 versus 489 MiB. These individual observations show less input duplication without establishing an initial build speedup.
