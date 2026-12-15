@@ -54,6 +54,18 @@ Add `--core-sdk` to the locked fixture with `--infer-references`. This selects a
 
 On macOS ARM64 the direct Build with workspace composition went from 8.54 to 8.03 GB summed over all spawn inputs, counting repeated files each time. This is logical volume, not disk usage or actual transfer. Both graph files and all 580 workspace files matched. The unchanged Build ran zero spawns. The seven-project control matched 52 files and printed 8.
 
+For the pinned macOS ARM64 release archive only, replace `--core-sdk` with `--lean-sdk` to also skip extraction of unused CLI tools, localized resources and reference XML documentation. This English-only console fixture keeps the dotnet-format files linked by Roslyn and SDK tasks. The layout action checks surviving symlinks before publication. Use the regular layout for SDK features outside this fixture.
+
+| Inferred Sync and direct Build | Managed | Lean |
+| --- | ---: | ---: |
+| SDK output file entries | 5,914 | 2,244 |
+| SDK logical output | 685.7 MB | 350.8 MB |
+| Logical Build inputs including workspace | 8.54 GB | 4.48 GB |
+| Sync plus Build elapsed | 46.246 s | 41.852 s |
+| Bazel peak RSS during Build | 481 MiB | 388 MiB |
+
+Both used fresh output bases with warm repository downloads. The graph files and all 580 workspace files matched, and an unchanged Build ran zero spawns. These single observations exclude child RSS. Logical sizes count symlink destinations and repeated inputs. The archive itself stays unchanged.
+
 #### Per-project Restore inputs
 
 Declaring separate Bazel trees for each project's `obj` and each resolved package reduced Restore inputs across the ten Build actions from 2,280 file entries to 245. The 73 project trees were consumed 73 times instead of 730. Only two actions needed Iced. Summing `digest.sizeBytes` for input paths containing `.restore/` in the initial MSBuildGraph execution logs gave 103,672,810 versus 18,867,421 bytes (81.8% less). This counts repeated logical inputs. The 228 distinct Restore files stayed the same.
