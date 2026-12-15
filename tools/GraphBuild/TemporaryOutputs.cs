@@ -26,9 +26,9 @@ internal sealed class TemporaryOutputs
         var nodes = inputs.Graph.ProjectNodes;
         var directories = nodes.SelectMany(inputs.OutputDirectories).ToArray();
         var required = contract.SharedInputs.Concat(nodes.SelectMany(node => inputs.For(node).Inputs))
-            .Concat(contract.InputDirectories ?? []).Select(inputs.Files.Resolve)
+            .Concat(contract.InputDirectories ?? []).Select(inputs.Files.ResolveInput)
             .Concat(nodes.SelectMany(node => (inputs.For(node).DependencyCopies ?? [])
-                .SelectMany(copy => new[] { copy.Key, copy.Value })).Select(inputs.Files.Resolve))
+                .SelectMany(copy => new[] { inputs.Files.Resolve(copy.Key), inputs.Files.ResolveInput(copy.Value) })))
             .Concat(nodes.SelectMany(inputs.DeclaredOutputFiles))
             .Concat(nodes.SelectMany(node => (inputs.For(node).CompilerReferences ?? []).Values).Select(inputs.Files.Resolve))
             .Concat(nodes.Select(node => inputs.For(node).CompilerReference).Where(path => path is not null).Select(path => inputs.Files.Resolve(path!)))

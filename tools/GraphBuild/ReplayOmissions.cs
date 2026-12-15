@@ -21,11 +21,13 @@ internal sealed class ReplayOmissions
             return;
         }
         var required = inputs.Graph.ProjectNodes.SelectMany(node =>
-            (inputs.For(node).OutputFiles ?? []).Concat((inputs.For(node).DependencyCopies ?? []).Values)
+            (inputs.For(node).OutputFiles ?? [])
             .Concat((inputs.For(node).DependencyCopies ?? []).Keys)
             .Concat(inputs.For(node).CompilerReference is { } reference ? new[] { reference } : [])
             .Concat((inputs.For(node).CompilerReferences ?? []).Values))
-            .Select(inputs.Files.Resolve).ToHashSet(StringComparer.Ordinal);
+            .Select(inputs.Files.Resolve)
+            .Concat(inputs.Graph.ProjectNodes.SelectMany(node => (inputs.For(node).DependencyCopies ?? []).Values).Select(inputs.Files.ResolveInput))
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var node in inputs.Graph.ProjectNodes)
         {
             var project = node.ProjectInstance;

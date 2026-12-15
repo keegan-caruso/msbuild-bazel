@@ -16,7 +16,8 @@ from pathlib import Path
 m=json.loads(Path('nuget.lock.json').read_text());assert set(m['configDigests'])=={'NuGet.Config','Library/NuGet.Config'},m['configDigests']
 assert any(p['id']=='Newtonsoft.Json' for p in m['packages'])
 p=Path('MODULE.bazel');p.write_text(p.read_text()+'\nnuget=use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")\nnuget.lock(name="nuget", lockfile="//:nuget.lock.json")\nuse_repo(nuget,"nuget")\n')
-p=Path('BUILD.bazel');p.write_text(p.read_text()+'\nload("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")\nmsbuild_sync(name="sync", projects=["App/App.csproj", "Tests/Tests.csproj"], package_lock="@nuget//:packages", package_build=True, package_inputs=["Tests/Program.cs"])\n')
+Path('mappings.json').write_text(json.dumps({'projectDefaults': {'referenceBoundary': True}}))
+p=Path('BUILD.bazel');p.write_text(p.read_text()+'\nload("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")\nmsbuild_sync(name="sync", projects=["App/App.csproj", "Tests/Tests.csproj"], package_lock="@nuget//:packages", package_build=True, mappings="mappings.json", package_inputs=["Tests/Program.cs"])\n')
 LOCKS
 bazel run //:sync
 cat >> BUILD.bazel <<'BZL'
@@ -52,7 +53,12 @@ package = Path('bazel-bin/cached_restore.restore/.nuget/newtonsoft.json/13.0.3')
 selected = package / 'lib/net6.0/Newtonsoft.Json.dll'
 assert selected.is_file() and selected.with_suffix('.xml').is_file()
 graph = Path('bazel-bin/cached.graph')
-runtime = graph / 'workspace/Tests/bin/Release/net11.0/Newtonsoft.Json.dll'
+# Exercise the project-cache copy check against an explicitly qualified package.
+contract = json.loads(Path('graph.generated.json').read_text())
+copies = contract['Projects']['Tests/Tests.csproj']['Configurations'][0]['DependencyCopies']
+destination = 'Tests/bin/Release/net11.0/Newtonsoft.Json.dll'
+assert copies[destination] == '.nuget/newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll'
+runtime = graph / 'workspace' / destination
 assert not runtime.is_symlink() and runtime.read_bytes() == selected.read_bytes()
 operations = json.loads((graph / 'report.json').read_text())['operations']
 assert 'sdkHash' not in operations, operations
