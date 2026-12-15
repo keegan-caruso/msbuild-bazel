@@ -103,6 +103,31 @@ event durations including waits. Tasks can overlap and do not count process
 launches. `runnerAllocatedBytes` measures managed allocations during the bound
 runner call, including other threads in that process and excluding children.
 
+#### Static graph Restore on locked graphs
+
+Add `--static-restore` to the locked fixture generator with
+`--infer-references --lean-sdk`. Use `--jobs=4 --local_resources=cpu=4` and
+the restricted execution platform above. Widths 2, 8 and 16 give 7, 73 and
+273 projects. Build `direct` with `--output_groups=+workspace`.
+These are separate fresh output bases with warm downloads on macOS ARM64.
+
+| Projects | NuGet evaluation | Sync | Build | Of which cached Restore action | Combined |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 73 | Ordinary | 11.043 s | 23.834 s | 4.308 s | 34.877 s |
+| 73 | Static | 8.986 s | 21.612 s | 2.163 s | 30.598 s |
+| 273 | Ordinary | 22.751 s | 71.150 s | 13.817 s | 93.901 s |
+| 273 | Static | 14.604 s | 58.406 s | 5.650 s | 73.010 s |
+
+The 73-project pair used `--action_env=NUGET_XMLDOC_MODE=skip` during Build.
+On 273 projects only the static run skipped XML. Other local validation
+overlapped part of the larger control. Treat the timings as directional.
+The NuGet step within Sync alone fell from 10.642 s to 2.617 s on 273 projects.
+On seven projects full and inferred Sync emitted identical graph files with
+static evaluation enabled. Initial, body-edit and API-edit workspace hashes
+matched all 52, 580 and 2,180 files respectively by graph size. Both edits
+skipped Sync preparation and Restore and rebuilt one and two partitions
+respectively. Repeating an unchanged build ran zero spawns.
+
 #### Per-project Restore inputs
 
 Add `--action_env=NUGET_XMLDOC_MODE=skip` to the lean fixture's direct

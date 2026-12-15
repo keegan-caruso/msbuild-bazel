@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--feed', type=Path, required=True, help='Local feed containing Iced 1.17.0')
     parser.add_argument('--inventory', type=Path, required=True, help='Matching Bazel nuget.lock.json')
     parser.add_argument('--width', type=int, default=8)
+    parser.add_argument('--static-restore', action='store_true', help='Use NuGet static graph evaluation during Sync and Restore')
     sdk = parser.add_mutually_exclusive_group()
     sdk.add_argument('--core-sdk', action='store_true')
     sdk.add_argument('--lean-sdk', action='store_true', help='English-only macOS console layout')
@@ -51,8 +52,11 @@ def main():
                     root / '.cache/packages', '--use-lock-file', '-m:1', '-p:NuGetAudit=false'], cwd=root, check=True)
     for folder in root.glob('*/obj'):
         shutil.rmtree(folder)
+    properties = {'DisableTransitiveProjectReferences': 'true', 'EnableSourceControlManagerQueries': 'false'}
+    if args.static_restore:
+        properties['RestoreUseStaticGraphEvaluation'] = 'true'
     (root / 'mappings.json').write_text(json.dumps({'projectDefaults': {'referenceBoundary': True,
-        'properties': {'DisableTransitiveProjectReferences': 'true', 'EnableSourceControlManagerQueries': 'false'}}}))
+        'properties': properties}}))
     with build.open('a') as stream:
         stream.write('''load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
 platform(name="restricted", parents=["@platforms//host"], constraint_values=["@rules_msbuild//msbuild:restricted_ipc"])
