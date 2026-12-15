@@ -506,6 +506,14 @@ Bazel can then reuse the compiler's execution layout when both execution and
 target platforms match the SDK's OS and CPU. Keep the standard registration
 for cross builds. Leave sharing disabled for configuration-dependent SDKs.
 
+For a dedicated macOS ARM64 .NET 11 console toolchain, `reuse_sdk_assemblies = True`
+on `msbuild_sdk` lets ProjectSync and GraphBuild resolve MSBuild from the
+declared SDK. Bazel builds smaller adapter payloads and launches them with
+`dotnet exec`. The SDK must remain available at execution. The default keeps
+private copies. NuGet update keeps its own copies in either mode. Qualification
+covers fresh local actions with the [locked fixture](performance.md#core-sdk-inputs).
+Workers, other platforms and standalone runner distribution are outside this check.
+
 ## Runtimes
 
 App/test execution uses the SDK's bundled shared frameworks (including ASP.NET) by default. To override the execution host with an exact CoreCLR (or ASP.NET via `kind = "aspnetcore"`, default `"coreclr"`, kept separate even for same version/metadata URL):

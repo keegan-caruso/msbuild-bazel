@@ -15,6 +15,7 @@ def _toolchain(ctx):
         runner = ctx.file.runner,
         runner_support = depset(ctx.files.runner_support),
         sdk_version = ctx.attr.sdk_version,
+        reuse_sdk_assemblies = ctx.attr.reuse_sdk_assemblies,
     )]
 
 msbuild_toolchain = rule(
@@ -25,6 +26,7 @@ msbuild_toolchain = rule(
         "runner": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
         "runner_support": attr.label_list(allow_files = True, cfg = "exec"),
         "runtime_identifier": attr.string(),
+        "reuse_sdk_assemblies": attr.bool(),
         "sdk_version": attr.string(default = "11.0.100"),
     },
 )

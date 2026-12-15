@@ -56,15 +56,24 @@ On macOS ARM64 the direct Build with workspace composition went from 8.54 to 8.0
 
 For the pinned macOS ARM64 release archive only, replace `--core-sdk` with `--lean-sdk` to also skip extraction of unused CLI tools, localized resources and reference XML documentation. This English-only console fixture keeps the dotnet-format files linked by Roslyn and SDK tasks. The layout action checks surviving symlinks before publication. Use the regular layout for SDK features outside this fixture.
 
-| Inferred Sync and direct Build | Managed | Lean |
+The lean fixture also sets `reuse_sdk_assemblies = True` on the toolchain. ProjectSync and GraphBuild load the engine from the declared SDK. With lean extraction alone the two bootstrap actions wrote 23.69 MB and logical Build inputs totaled 4.48 GB. Reusing the assemblies reduced these to 1.05 MB and 4.35 GB.
+
+Compare the original fixture command above against `--infer-references --lean-sdk`. Use `direct` as the first build target in each workspace and request the workspace output. Capture separate JSON execution logs for Sync and Build. Both runs used fresh output bases with warm downloads and the same pinned archive, platform, two jobs and profile flags.
+
+| 73 projects | Full Sync, managed layout | Inferred Sync, lean layout |
 | --- | ---: | ---: |
+| Bazel Sync | 45.435 s | 10.847 s |
+| Direct Build with workspace | 32.291 s | 31.203 s |
+| Combined elapsed | 77.726 s | 42.050 s |
+| Bazel peak RSS during Sync | 390 MiB | 343 MiB |
+| Bazel peak RSS during Build | 483 MiB | 397 MiB |
 | SDK output file entries | 5,914 | 2,244 |
 | SDK logical output | 685.7 MB | 350.8 MB |
-| Logical Build inputs including workspace | 8.54 GB | 4.48 GB |
-| Sync plus Build elapsed | 46.246 s | 41.852 s |
-| Bazel peak RSS during Build | 481 MiB | 388 MiB |
+| ProjectSync and GraphBuild bootstrap output | 28.67 MB | 1.05 MB |
+| Logical Build inputs | 8.54 GB | 4.35 GB |
+| Logical outputs across Sync and Build | 755.4 MB | 392.9 MB |
 
-Both used fresh output bases with warm repository downloads. The graph files and all 580 workspace files matched, and an unchanged Build ran zero spawns. These single observations exclude child RSS. Logical sizes count symlink destinations and repeated inputs. The archive itself stays unchanged.
+Sum `digest.sizeBytes` for `inputs` or `actualOutputs` across the relevant spawns. Logical bytes count repeated paths and symlink destinations. The archive and all 580 workspace files (20.19 MB) stayed identical. Both generated graph files matched and unchanged builds ran zero spawns. These are single observations. RSS excludes child processes. The combined times sum Bazel elapsed times, excluding the separate Sync publisher and the denied JVM shutdown sysctl.
 
 #### Per-project Restore inputs
 
