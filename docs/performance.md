@@ -1010,6 +1010,43 @@ excluding symlink creation, runfiles, shared host and filesystem overhead.
 The benchmark builds the reference layout too, so these numbers do not
 measure an end-to-end speedup.
 
+### Sharing the SDK and removing partition startups
+
+Run the split graph fixture above with the pinned macOS ARM64 SDK 11.0.100
+archive, `--restricted`, Bazel 9.3.3 in batch mode and two jobs. Each row
+adds one change. The total includes a clean build, a no-op, Leaf1 and Leaf0
+body edits and a Leaf1 API edit. Times are Bazel elapsed seconds.
+
+| Configuration | Clean | No-op | Leaf1 | Leaf0 | API | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 36.309 | 3.255 | 7.202 | 3.876 | 8.475 | 59.117 |
+| Direct SDK runfiles | 35.087 | 2.665 | 7.006 | 3.756 | 8.173 | 56.687 |
+| In-process selection | 34.100 | 2.705 | 6.955 | 3.704 | 8.167 | 55.631 |
+| Shared SDK layout | 34.377 | 2.414 | 6.972 | 3.518 | 8.312 | 55.593 |
+
+Direct runfiles removed the 2.34 s `DotnetSdkRuntime` copy action. Consuming
+Bazel's selection manifests inside the direct builds removed ten separate
+`MSBuildGraphContract` actions and .NET startups. All ten selected contracts
+matched byte for byte. Staged and worker builds retain standalone selection.
+
+Sharing reduced `SourceSdkLayout` actions from two to one and removed
+505,004,134 bytes of regular files from the target layout, excluding symlinks.
+Both launchers matched all 148 reference hashes at each step, and
+`bazel test //:native_test` passed. Compiler task counts remained 73, 0, 8,
+1 and 9. A separate toolchain probe selected the execution layout on macOS
+ARM64 and the target layout for Linux x64. It did not run Linux binaries.
+
+Each table cell is a single observation. A second fresh run of the final
+configuration took 34.336 s clean and 55.222 s total. It also verified that
+both launchers used the execution SDK's exact `dotnet` file and only the
+`dotnet`, `host` and `shared` roots from the SDK.
+
+The largest per-invocation high-water mark in the table
+from `wait4` moved from 391.3 to 384.9 MiB. This does not measure total
+process-tree memory. The local observer required Bazel's success message
+before accepting exit 37 from the macOS JVM shutdown `sysctl` denial.
+The benchmark itself still rejects nonzero exits.
+
 ### Source SDK component invalidation
 
 The opt-in .NET 11 component generator is described in
@@ -1019,15 +1056,3 @@ component actions on a cold build, zero on a no-op and two after a left-branch
 implementation edit. Only the left branch and SDK reran. A fresh output base
 ran all four and reproduced the edited fixture digest. This measures scheduling
 and isolation only. It supplies no Linux VMR timings or SDK equivalence claim.
-
-With the same native runfiles fixture, resolving the SDK host directly
-removed the 2.34 s `DotnetSdkRuntime` copy action. The clean build went
-from 36.31 to 35.09 s in single samples. The benchmark still built the
-reference layout and both SDK configurations. Both launchers matched all
-148 hashes in every case, and `bazel test //:native_test` passed.
-
-Consuming Bazel's selection manifests inside each direct build removed ten
-`MSBuildGraphContract` actions and ten .NET startups. The selected contracts
-were byte-identical to the standalone outputs. On the same fixture the clean
-time was 34.10 s, compared with 35.09 s in the preceding run. The separate
-actions remain available for staged and worker builds.

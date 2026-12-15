@@ -161,3 +161,10 @@ sdk_runtime_toolchain = rule(
     implementation = _runtime_toolchain,
     attrs = {"runtime": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True)},
 )
+
+# The registration constrains both platforms. Its runtime dependency follows
+# the same transition as the compilation SDK, including the archive producer.
+sdk_native_runtime_toolchain = rule(
+    implementation = _runtime_toolchain,
+    attrs = {"runtime": attr.label(providers = [MSBuildRuntimeInfo], cfg = "exec", mandatory = True)},
+)

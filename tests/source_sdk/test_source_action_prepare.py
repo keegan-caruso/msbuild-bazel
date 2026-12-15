@@ -74,7 +74,9 @@ class SourceActionTemplatesTests(unittest.TestCase):
             self.assertIn('output_group="managed"', build)
             self.assertIn('name="produced",dotnet=":dotnet",files=[":layout"]', build)
             self.assertIn('name="produced_managed",dotnet=":dotnet",files=[":managed_layout"]', build)
-            self.assertIn('produced_managed_registered', (workspace / 'MODULE.bazel').read_text())
+            self.assertIn('share_native_runtime=True', build)
+            self.assertIn('"//:produced_managed_registered","//:produced_managed_native_runtime_registered",'
+                          '"//:produced_runtime_registered"', (workspace / 'MODULE.bazel').read_text())
             self.assertIn('Microsoft.NETCore.App.Runtime.NativeAOT.ubuntu.26.04-arm64', build)
             self.assertIn('runtime.ubuntu.26.04-arm64.Microsoft.DotNet.ILCompiler', build)
             write_bazel_files(workspace, Path('/rules'), pin=pin, smoke_runtime='packed')
