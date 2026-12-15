@@ -16,16 +16,52 @@ from pathlib import Path
 m=json.loads(Path('nuget.lock.json').read_text());assert set(m['configDigests'])=={'NuGet.Config','Library/NuGet.Config'},m['configDigests']
 assert any(p['id']=='Newtonsoft.Json' for p in m['packages'])
 p=Path('MODULE.bazel');p.write_text(p.read_text()+'\nnuget=use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")\nnuget.lock(name="nuget", lockfile="//:nuget.lock.json")\nuse_repo(nuget,"nuget")\n')
-p=Path('BUILD.bazel');p.write_text(p.read_text()+'\nload("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")\nmsbuild_sync(name="sync", projects=["App/App.csproj", "Tests/Tests.csproj"], package_lock="@nuget//:packages", package_build=True)\n')
+p=Path('BUILD.bazel');p.write_text(p.read_text()+'\nload("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")\nmsbuild_sync(name="sync", projects=["App/App.csproj", "Tests/Tests.csproj"], package_lock="@nuget//:packages", package_build=True, package_inputs=["Tests/Program.cs"])\n')
 LOCKS
 bazel run //:sync
 cat >> BUILD.bazel <<'BZL'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")
 app_graph(name="graph")
+app_graph(name="cached", cache_restore=True, linux_stable_paths=False, linux_worker=False)
 msbuild_graph_test(name="test", graph=":graph", project="Tests/Tests.csproj")
 BZL
 bazel test //:test --remote_cache= --disk_cache= --test_output=errors
+# A fresh locked graph stages Restore once. A compiler edit reuses that
+# tree, while a native lock edit must be synchronized and restored again.
+cached_build() {
+    bazel build //:cached --remote_cache= --disk_cache= --repository_disable_download \
+        --execution_log_json_file="$TEST_TMPDIR/$1.json"
+    python3 - "$TEST_TMPDIR/$1.json" "$2" <<'ACTIONS'
+import json, sys
+from pathlib import Path
+log = Path(sys.argv[1]).read_text().strip()
+decoder = json.JSONDecoder()
+actions = []
+while log:
+    row, end = decoder.raw_decode(log)
+    actions.append(row['mnemonic'])
+    log = log[end:].lstrip()
+assert actions.count('MSBuildGraphRestore') == int(sys.argv[2]), actions
+assert actions.count('MSBuildGraph') == 1, actions
+ACTIONS
+}
+cached_build initial 1
+cp Library/Message.cs "$TEST_TMPDIR/Message.cs"
+echo 'public class SourceEdit {}' >> Library/Message.cs
+cached_build source-edit 0
+cp "$TEST_TMPDIR/Message.cs" Library/Message.cs
+# A Compile item explicitly shared with package tasks must still key Restore.
+cp Tests/Program.cs "$TEST_TMPDIR/Program.cs"
+echo '// package input changed' >> Tests/Program.cs
+cached_build package-input 1
+cp "$TEST_TMPDIR/Program.cs" Tests/Program.cs
+cp Library/packages.lock.json "$TEST_TMPDIR/native-lock"
+echo >> Library/packages.lock.json
+bazel run //:sync
+cached_build lock-edit 1
+cp "$TEST_TMPDIR/native-lock" Library/packages.lock.json
+bazel run //:sync
 cp nuget.lock.json "$TEST_TMPDIR/manifest.before"
 cp Library/packages.lock.json "$TEST_TMPDIR/lock.before"
 cp graph.generated.json "$TEST_TMPDIR/graph.before"

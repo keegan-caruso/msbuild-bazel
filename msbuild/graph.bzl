@@ -89,6 +89,12 @@ def _graph_action(ctx, prepare = False):
         fail("debug_source_root requires an ordinary fresh Build")
     if ctx.attr.windows_isolation and prepare:
         fail("Windows filesystem isolation does not support prepared Restore")
+    cached = ctx.attr.cache_restore
+    if cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
+                   linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or
+                   ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
+                   ctx.attr.share_restore or ctx.attr.entry_projects or ctx.attr.external_projects or ctx.attr.retain_intermediates):
+        fail("cache_restore requires an ordinary POSIX whole-graph Build with a synchronized package lock")
     shared = ctx.attr.share_restore
     if shared and (tc.is_windows or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
@@ -119,19 +125,21 @@ def _graph_action(ctx, prepare = False):
             artifacts = declare_artifacts(ctx, prefix, selection)
             compose_workspace(ctx, output, artifacts)
         outputs = (artifacts.outputs if artifacts else [output]) + diagnostics + ([intermediates] if intermediates else [])
-    restore = ctx.attr.partition_assets if shared else ctx.attr.restore
+    restore = ctx.attr.partition_assets if shared or cached else ctx.attr.restore
     prepared = restore[MSBuildGraphRestoreInfo] if restore else None
     if shared and not prepare and (not selection or not prepared):
         fail("share_restore requires a partition plan")
     if prepared and prepared.directory == None:
         prepared = None
+    if cached and not prepare and not prepared:
+        fail("cache_restore requires a Restore action")
     if ctx.attr.debug_source_root and (prepare or prepared or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
         fail("debug_source_root requires an ordinary fresh Build")
     if ctx.attr.windows_isolation and (linux_stable_paths or ctx.attr.linux_worker or prepared):
         fail("Windows filesystem isolation requires a fresh graph without Linux execution or prepared Restore")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
-    if (prepare or prepared) and not shared and not linux_stable_paths:
+    if (prepare or prepared) and not (shared or cached or linux_stable_paths):
         fail("Prepared Restore requires linux_stable_paths for relocation")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
@@ -165,6 +173,7 @@ def _graph_action(ctx, prepare = False):
     build_inputs = {path: True for paths in ctx.attr.project_inputs.values() for path in paths} if shared and prepare else {}
     for path in ctx.attr.project_definitions:
         build_inputs.pop(path, None)
+    compile_only = {path: True for path in ctx.attr.restore_compile_inputs} if cached and prepare else {}
     for file in ctx.files.srcs:
         if file.owner.repo_name != ctx.label.repo_name:
             fail("Graph sources from other repositories require input_paths: " + file.short_path)
@@ -176,9 +185,13 @@ def _graph_action(ctx, prepare = False):
             continue
         if ctx.attr.sandbox_inputs and (not file.is_source or file.path != relative or file.is_directory):
             fail("sandbox_inputs requires regular source files at their workspace paths")
-        sources.append(file)
         if relative.startswith("/") or any([part in ["", ".", ".."] for part in relative.split("/")]):
             fail("Graph source requires a safe workspace-relative destination: " + relative)
+        if relative in compile_only:
+            # Keep Exists() and Compile globs stable without keying the action on source bytes.
+            args.add_all(["", relative])
+            continue
+        sources.append(file)
         args.add_all([file.path, relative])
         worker_sources.append({"path": file.path, "destination": relative})
         if file.extension == "cs":
@@ -210,7 +223,10 @@ def _graph_action(ctx, prepare = False):
         closures.append(bindings)
         args.add_all([bindings.path, ".graph-tools/bindings.json"])
         worker_sources.append({"path": bindings.path, "destination": ".graph-tools/bindings.json"})
-    packages = depset(ctx.files.packages, transitive = [ctx.attr.package_lock[MSBuildPackageLockInfo].archives] if ctx.attr.package_lock else []).to_list()
+
+    # The portable Restore tree already carries the consumed package layout.
+    lock = ctx.attr.package_lock[MSBuildPackageLockInfo] if ctx.attr.package_lock and (not cached or prepare) else None
+    packages = depset(ctx.files.packages, transitive = [lock.archives] if lock else []).to_list()
     for file in packages:
         args.add_all([file.path, ".package-source/" + file.basename])
         worker_sources.append({"path": file.path, "destination": ".package-source/" + file.basename})
@@ -218,7 +234,7 @@ def _graph_action(ctx, prepare = False):
     # Only synchronized plain shared-restore graphs have a known C# closure.
     sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
     contract_inputs = [ctx.file.contract, selection.plan] if selection and ctx.attr.sandbox_inputs else [contract]
-    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + contract_inputs + [runner[0], ctx.file._linux_stable_paths], transitive = [sdk_inputs] + ([ctx.attr.package_lock[MSBuildPackageLockInfo].validations] if ctx.attr.package_lock else []))
+    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + ([prepared.directory] if prepared else []) + contract_inputs + [runner[0], ctx.file._linux_stable_paths], transitive = [sdk_inputs] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
@@ -311,7 +327,7 @@ def _graph_action(ctx, prepare = False):
     else:
         if ctx.attr.reuse_build_cache:
             action_env["RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE"] = "1"
-        if shared:
+        if shared or cached:
             action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
         action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
         ctx.actions.run_shell(
@@ -347,7 +363,9 @@ def _graph_action(ctx, prepare = False):
         case "$relative" in
             */*) parent="$workspace/${relative%/*}"; test -d "$parent" || mkdir -p "$parent" ;;
         esac
-        if test -d "$source"; then
+        if test "$source" = "$PWD/"; then
+            : > "$workspace/$relative"
+        elif test -d "$source"; then
             mkdir -p "$workspace/$relative"
             cp -pRL "$source/." "$workspace/$relative/"
         else
@@ -428,6 +446,8 @@ def _restore(ctx):
     return _graph_action(ctx, prepare = True)
 
 _GRAPH_ATTRS = {
+    "cache_restore": attr.bool(),
+    "restore_compile_inputs": attr.string_list(),
     "share_restore": attr.bool(),
     "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "restore": attr.label(providers = [MSBuildGraphRestoreInfo]),
@@ -566,6 +586,11 @@ def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, partitio
     references = kwargs.pop("project_references", {})
     entries = kwargs.get("entry_projects", [])
     labels = declare_project_references(name, references) if targets or entries else {}
+    if kwargs.get("cache_restore"):
+        if targets != None:
+            fail("cache_restore does not support partitions")
+        _msbuild_graph_restore(name = name + "_restore", **kwargs)
+        kwargs["partition_assets"] = ":" + name + "_restore"
     if targets == None:
         if entries:
             kwargs["project_roots"] = [labels[path] for path in entries if path in labels]

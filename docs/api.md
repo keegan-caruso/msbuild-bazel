@@ -375,6 +375,25 @@ Use consistent relative units for per-action setup, per-external-project staging
 
 With a profile the planner also tries isolating up to eight unpinned, single-consumer libraries whose body edit rate exceeds twice the graph average and whose consumers can use a reference assembly. It scores each cumulative cut using the supplied costs and edit mix. Estimated clean cost must stay within 5% of the regular candidate. The report marks profiled plans and identifies a selected isolation. No timing files or local history are read during sync. See [calibration instructions](performance.md#calibrating-a-partition-profile).
 
+### Cache locked package Restore
+
+After [setting up a package lock](#nuget-updates), regenerate the graph with `bazel run //:sync`. For eligible graphs, opt in on the generated Build target.
+
+```starlark
+app_graph(
+    name = "app",
+    cache_restore = True,
+    linux_stable_paths = False,
+    linux_worker = False,
+)
+```
+
+`bazel build //:app_restore` runs offline Restore alone. `bazel build //:app` depends on its output tree. Bazel keys Restore on the SDK, runner, synchronized contract, definitions, native locks, validated archives, other declared inputs and Compile file names. Restore sees empty files for ordinary Compile items. **Only opt in if evaluation and Restore, including package targets, never read the contents of those items.** Declare any such reads in `msbuild_sync(package_inputs = [...])` to keep those files content-keyed. Run sync after changing file membership or project definitions.
+
+The tree contains the restored package layout, assets JSON and generated NuGet props and targets. Build copies packages into a private workspace and rebinds paths. This [trades disk space for edit speed](performance.md#cached-package-restore). Sync still runs its own qualification. The graph report sets `cachedPackageRestore` when using this tree. Check the Bazel execution log for actual hits.
+
+This option covers ordinary POSIX whole-graph Build with a nonempty locked inventory, standard `Microsoft.NET.Sdk` C# projects, one configuration per project path and default `obj` asset paths. Sync omits the option for unsupported shapes such as custom Restore hooks, solutions, dynamic Compile mappings, explicit prepared Restore or tool bindings. Workers, partitions, retained intermediates, Pack and Publish use their existing paths.
+
 ### NuGet updates
 
 ```starlark
@@ -549,7 +568,7 @@ To try the same mode without defining a platform, use `--action_env=RULES_MSBUIL
 
 ## Caching and workers
 
-Bazel caches unchanged graph actions; changed graphs need a Linux persistent worker or HTTP project cache (fresh local actions start empty). Stable paths default on only on the declared qualified execution platform above (portable platforms use ordinary actions). Closed bundled `Microsoft.NET.Sdk` graphs without package tasks, custom documents, or dynamic Compile globs infer a conservative Restore contract keying all declared source bytes (`preparedRestore: false` disables globally or per project; custom Restore hooks/outputs need explicit contracts). Generated Restore actions fall back to ordinary Restore on portable platforms or with `linux_stable_paths = False`.
+Bazel caches unchanged graph actions. Reusing individual project snapshots inside a changed graph requires a Linux persistent worker or HTTP project cache. Stable paths default on only on the declared qualified execution platform above (portable platforms use ordinary actions). Closed bundled `Microsoft.NET.Sdk` graphs without package tasks, custom documents, or dynamic Compile globs infer a conservative Restore contract keying all declared source bytes (`preparedRestore: false` disables globally or per project; custom Restore hooks/outputs need explicit contracts). These generated prepared Restore actions fall back to ordinary Restore on portable platforms or with `linux_stable_paths = False`. [Cached package Restore](#cache-locked-package-restore) is a separate opt-in for ordinary builds.
 
 Snapshot replay defaults to filesystem clones with verified private-copy fallback (`RULES_MSBUILD_GRAPH_COPY_MODE=copy` forces copies for diagnosis; read before MSBuild evaluation).
 

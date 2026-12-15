@@ -1,5 +1,28 @@
 # Performance versus raw MSBuild
 
+## Cached package Restore
+
+With [cache_restore](api.md#cache-locked-package-restore) enabled, a C# body edit ran only `MSBuildGraph`. Across five alternating pairs the median build saved 523 ms (11.3%). Each edited DLL differed from the previous edit and matched its ordinary Build counterpart byte-for-byte.
+
+| C# edit, median | Ordinary Build | Separate Restore |
+| --- | ---: | ---: |
+| Bazel elapsed | 4.647 s | 4.124 s |
+| Graph action duration | 2.341 s | 1.756 s |
+| Restore or apply time in graph report | 594 ms | 5.6 ms |
+
+The separate action stored 16 files (27,591,785 logical bytes) for one consumed package. The tree includes the expanded package and retained archive. A first Restore took 709 ms in the warmup. Larger packages can increase storage, transfer and private copy costs. These results cover incremental edits on one host.
+
+Reproduce on macOS ARM64 with Bazel 9.3.3, a Bazel-produced SDK 11.0.100 layout and the [ten-package inventory](#locked-nuget-inputs). Use a net11.0 library with Iced 1.17.0, its native lock and a method returning `typeof(Iced.Intel.Decoder).Assembly.GetName().Version!.Major + i` with a different literal for each pair. After sync, declare ordinary and cached targets from the same wrapper. Warm both once, then alternate target order for five edits with disk and remote caches disabled and the repository cache populated.
+
+```sh
+bazel --batch build "//:$target" --jobs=2 --repository_disable_download \
+  --execution_log_json_file="$target-$i.json"
+```
+
+Compare Bazel elapsed, `MSBuildGraph` execution log duration and `restoreSeconds` in each graph report. The unchanged build ran no actions. Declaring the same C# file in `package_inputs` made a content edit rerun Restore. A stale native lock failed. After sync, a lock-only change and adding Microsoft.Bcl.AsyncInterfaces 6.0.0 both ran `MSBuildGraphRestore`. A three-project offline quickstart also passed the edit and lock checks and ran the test program.
+
+For a recovery check, seed `--disk_cache` in one fresh output base, edit the source, then build in another with the same cache. The Restore action reported a disk-cache hit, all 16 file hashes matched, and compilation produced the changed DLL. Cross-host reuse is unverified. The host denied `sysctl` at JVM shutdown after Bazel reported successful builds. Measurements exclude shutdown.
+
 ## Locked NuGet inputs
 
 For a ten-package Bzlmod inventory, validating the archives together cut median Bazel elapsed time by 15% and eliminated the expanded package trees from the graph input build. This measures only preparation of the locked inputs. It excludes Restore and compilation and says nothing about peak memory or final binary size.
