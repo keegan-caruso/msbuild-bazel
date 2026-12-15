@@ -7,7 +7,7 @@ load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_scr
 def _qualification_resources(_os_name, _input_size):
     return {"cpu": 4, "memory": 4096}
 
-def prepare_sync(ctx, tc, payload, manifest, bound_files):
+def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     """Create cacheable preparation and its runnable publisher.
 
     Args:
@@ -16,6 +16,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files):
         payload: Built ProjectSync directory.
         manifest: Producer and package bindings.
         bound_files: Producer, package and task-tool artifacts.
+        validations: Package validation receipts required only by the action.
 
     Returns:
         DefaultInfo containing prepared declarations and their publisher.
@@ -77,7 +78,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files):
     if seed_cache or ctx.attr.windows_isolation:
         inputs.extend(ctx.files.seed_runner)
     action = dict(
-        inputs = depset(inputs, transitive = [tc.sdk]),
+        inputs = depset(inputs, transitive = [tc.sdk, validations]),
         tools = [tc.dotnet],
         outputs = [prepared],
         resource_set = _qualification_resources if ctx.attr.resolve_references else None,

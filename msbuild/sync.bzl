@@ -135,11 +135,18 @@ exec "$dotnet" "$runner" nuget-update "$workspace" "$DOTNET_ROOT" %s --output %s
             fail("sync inputs require exactly one file or directory tree per label")
         bound.append({"path": path, "label": str(target.label), "runfile": _runfile(ctx, files[0]), "directory": files[0].is_directory, "buildOnly": target in ctx.attr.build_inputs})
         input_files.extend(files)
-    packages = []
-    package_files = []
     locks = {str(target.label): target for target in ctx.attr.package_locks + ([ctx.attr.package_lock] if ctx.attr.package_lock else [])}
-    package_files = depset(transitive = [target[MSBuildPackageLockInfo].files for target in locks.values()]).to_list()
-    by_path = {file.path: file for file in package_files}
+
+    # Disposable Restore already expands these archives in a private package root.
+    inventory = ctx.attr.package_lock[MSBuildPackageLockInfo] if ctx.attr.package_build and ctx.attr.package_lock and not ctx.attr.package_locks else None
+    archives = getattr(inventory, "archive_by_directory", None)
+    validations = inventory.validations if archives else depset()
+    if archives:
+        package_files = inventory.archives.to_list()
+        by_path = archives
+    else:
+        package_files = depset(transitive = [target[MSBuildPackageLockInfo].files for target in locks.values()]).to_list()
+        by_path = {file.path: file for file in package_files}
     identities = {}
     package_locks = []
     default_lock_label = (ctx.attr.package_lock_name or str(ctx.attr.package_lock.label)) if ctx.attr.package_lock else None
@@ -154,7 +161,7 @@ exec "$dotnet" "$runner" nuget-update "$workspace" "$DOTNET_ROOT" %s --output %s
             identities[identity] = row
             members.append(identity)
         package_locks.append({"label": label, "packages": members})
-    packages = [{"id": row["id"], "version": row["version"], "runfile": _runfile(ctx, by_path[row["directory"]])} for row in identities.values()]
+    packages = [{"id": row["id"], "version": row["version"], "runfile": _runfile(ctx, by_path[row["directory"]]), "archive": bool(archives)} for row in identities.values()]
     evaluation_bindings = []
     binding_files = []
     for target in ctx.attr.bindings:
@@ -166,7 +173,7 @@ exec "$dotnet" "$runner" nuget-update "$workspace" "$DOTNET_ROOT" %s --output %s
     manifest = ctx.actions.declare_file(ctx.label.name + ".sync-inputs.json")
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
     if ctx.attr.srcs:
-        return [prepare_sync(ctx, tc, payload, manifest, input_files + package_files + binding_files)]
+        return [prepare_sync(ctx, tc, payload, manifest, input_files + package_files + binding_files, validations)]
     launcher = ctx.actions.declare_file(ctx.label.name)
     _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail
@@ -202,7 +209,7 @@ exec "$dotnet" "$runner" "$workspace" "$DOTNET_ROOT/sdk/"%s %s %s %s --inputs "$
     ))
     return [DefaultInfo(
         executable = _shell_launcher(ctx, launcher),
-        runfiles = _shell_runfiles(ctx, files = [launcher, payload, tc.dotnet, manifest] + input_files + package_files + binding_files + ([ctx.file.mappings] if ctx.file.mappings else []), transitive_files = tc.sdk),
+        runfiles = _shell_runfiles(ctx, files = [launcher, payload, tc.dotnet, manifest] + input_files + package_files + binding_files + ([ctx.file.mappings] if ctx.file.mappings else []), transitive_files = depset(transitive = [tc.sdk, validations])),
     )]
 
 _sync = rule(

@@ -35,6 +35,12 @@ Declaring separate Bazel trees for each project's `obj` and each resolved packag
 
 The same three output checks matched all 580 files. The body and API edits took 8.171 s and 10.199 s. Initial Build took 40.642 s versus 38.769 s previously, with Bazel peak RSS of 439 versus 489 MiB. These individual observations show less input duplication without establishing an initial build speedup.
 
+#### Sync from validated archives
+
+With the same 73 projects, ten locked archives and fresh output bases, using the shared validation receipt replaced ten MSBuildNugetExtract actions with one MSBuildNugetValidate action. Their outputs fell from 406 files (53,735,686 bytes) to one 2,482-byte receipt. MSBuildSyncPrepare consumed 6,640 files instead of 7,025. These figures come from `actualOutputs` and `inputs` in the Sync execution log. They exclude repository storage and NuGet's private working directories.
+
+Both generated graph files matched byte for byte. Initial Sync took 44.997 s versus 45.662 s, with Bazel peak RSS of 387 versus 390 MiB. Qualification still took 36.529 s. The following Build reused the validation receipt. Record `--execution_log_json_file` on both Sync and Build to check reuse.
+
 ### SDK fingerprint reuse
 
 With [cache_restore](api.md#cache-locked-package-restore) enabled, reusing the runner's full SDK fingerprint reduced median C# edit time by 798 ms (19.7%). Only `MSBuildGraph` ran on each edit. All four workspace outputs matched by SHA-256 between revisions in every pair.
@@ -122,7 +128,7 @@ bazel --batch --output_base="$base" build //:validate --jobs=2 --distdir="$dist"
   --execution_log_json_file="$base/trial$i.json"
 ```
 
-Separately, `bazel build //:app @iced_assets//:files --lockfile_mode=error --repository_disable_download` succeeded from a fresh output base with a populated repository cache and no distdir. The Iced consumer ran one validator and zero extractors, then no package actions on repeat. All 13 raw entries matched the ZIP. An incorrect archive SHA-512 and an unknown extraction version failed. Sync still extracted ten packages and passed its publication check. The host denied `sysctl` during JVM shutdown after Bazel reported success. Timings exclude shutdown.
+Separately, `bazel build //:app @iced_assets//:files --lockfile_mode=error --repository_disable_download` succeeded from a fresh output base with a populated repository cache and no distdir. The Iced consumer ran one validator and zero extractors, then no package actions on repeat. All 13 raw entries matched the ZIP. An incorrect archive SHA-512 and an unknown extraction version failed. The host denied `sysctl` during JVM shutdown after Bazel reported success. Timings exclude shutdown.
 
 ## Declared ProjectSync preparation
 

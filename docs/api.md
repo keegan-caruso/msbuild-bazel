@@ -427,7 +427,7 @@ use_repo(nuget, "nuget")
 
 Set `msbuild_sync(..., package_lock = "@nuget//:packages")` and run `bazel run //:sync`. Bazel fetches committed archives with SHA256 verification (`@nuget//:archives` exposes `.nupkg` files). Builds/sync restore offline; native locks preserve per-framework selections and are declared build/Restore inputs. `archiveSha512` hashes whole archives (NuGet's `contentHash` may differ for signed packages and stays untouched).
 
-Bzlmod uses Bazel's `http_file` for each locked archive. Graph builds consume the archives and one [validation receipt](performance.md#locked-nuget-inputs) per nonempty inventory. A single action checks both archive hashes, NuGet identity, ZIP readability and entry paths. Changing a package revalidates the whole inventory. Sync, tools that require package directories and direct builds of `@nuget//:packages` still extract NuGet layouts with metadata.
+Bzlmod uses Bazel's `http_file` for each locked archive. Graph builds consume the archives and one [validation receipt](performance.md#locked-nuget-inputs) per nonempty inventory. A single action checks both archive hashes, NuGet identity, ZIP readability and entry paths. Changing a package revalidates the whole inventory. With one default Bzlmod inventory and `package_build = True`, Sync uses the same validated archives for its disposable offline Restore. Additional inventories, evaluation without Restore, tools that require package directories and direct builds of `@nuget//:packages` still extract NuGet layouts with metadata.
 
 To consume raw files from a trusted package, replace the registration above with one that maps repository names to locked IDs and versions.
 
