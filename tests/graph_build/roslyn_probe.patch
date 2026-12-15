@@ -1,0 +1,101 @@
+diff --git a/tools/GraphBuild/GraphBuild.csproj b/tools/GraphBuild/GraphBuild.csproj
+index bb491c9..65e22fc 100644
+--- a/tools/GraphBuild/GraphBuild.csproj
++++ b/tools/GraphBuild/GraphBuild.csproj
+@@ -2,2 +2,5 @@
+   <Import Project="../MSBuildAdapter.props" />
++  <ItemGroup>
++    <Reference Include="Microsoft.Build.Tasks.CodeAnalysis" HintPath="$(RulesMSBuildEngineRoot)/Roslyn/Microsoft.Build.Tasks.CodeAnalysis.dll" Private="false" />
++  </ItemGroup>
+ </Project>
+diff --git a/tools/GraphBuild/GraphInputs.cs b/tools/GraphBuild/GraphInputs.cs
+index c725ec4..a56c9d4 100644
+--- a/tools/GraphBuild/GraphInputs.cs
++++ b/tools/GraphBuild/GraphInputs.cs
+@@ -52,3 +52,3 @@ internal sealed class GraphInputs : IDisposable
+
+-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false)
++    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false, bool probeCompiler = false)
+     {
+@@ -114,2 +114,7 @@ internal sealed class GraphInputs : IDisposable
+             properties["UseSharedCompilation"] = "false";
++            if (probeCompiler)
++            {
++                System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(
++                    Path.Combine(sdk, "Roslyn", "Microsoft.Build.Tasks.CodeAnalysis.dll"));
++            }
+             properties["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props");
+@@ -146,3 +151,13 @@ internal sealed class GraphInputs : IDisposable
+                         using var load = GraphProfile.Measure(external ? "externalProjectLoad" : "partitionProjectLoad");
+-                        instance = ProjectInstance.FromFile(path, options);
++                        if (probeCompiler && !external)
++                        {
++                            var xml = Microsoft.Build.Construction.ProjectRootElement.Open(path, projects);
++                            var task = xml.AddUsingTask("RulesMSBuild.GraphBuild.Csc", typeof(GraphInputs).Assembly.Location, null);
++                            task.Override = "true";
++                            instance = ProjectInstance.FromProjectRootElement(xml, options);
++                        }
++                        else
++                        {
++                            instance = ProjectInstance.FromFile(path, options);
++                        }
+                         AnalyzerConfigs.Bound(instance, Files.Root, Files.Sdk);
+diff --git a/tools/GraphBuild/GraphRunner.cs b/tools/GraphBuild/GraphRunner.cs
+index b86522a..9d91809 100644
+--- a/tools/GraphBuild/GraphRunner.cs
++++ b/tools/GraphBuild/GraphRunner.cs
+@@ -140,3 +140,4 @@ internal static class GraphRunner
+             project.Configurations?.Any(config => config.ReplayOmissions is { Length: > 0 }) == true);
+-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
++        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly,
++            probeCompiler: bazelCacheOnly && options.SingleNode && options.Profile && contract.SdkVersion == "11.0.100");
+         var inputs = initialInputs;
+diff --git a/tools/GraphBuild/Probe.cs b/tools/GraphBuild/Probe.cs
+new file mode 100644
+index 0000000..68f65c7
+--- /dev/null
++++ b/tools/GraphBuild/Probe.cs
+@@ -0,0 +1,43 @@
++using System.Reflection;
++using System.Runtime.Loader;
++
++namespace RulesMSBuild.GraphBuild;
++
++// Locked fixture only. Keep SDK task parameter handling and replace just the launch.
++// Roslyn owns process-wide state, so one single-node action is the lifetime limit.
++public sealed class Csc : Microsoft.CodeAnalysis.BuildTasks.Csc
++{
++    private static readonly Lazy<MethodInfo> Compiler = new(() =>
++    {
++        var sdk = Path.GetDirectoryName(Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH")!)!;
++        var folder = Path.Combine(sdk, "Roslyn", "bincore");
++        var context = new AssemblyLoadContext("compiler-probe");
++        context.Resolving += (alc, name) =>
++        {
++            var path = Path.Combine(folder, name.Name + ".dll");
++            return File.Exists(path) ? alc.LoadFromAssemblyPath(path) : null;
++        };
++        return context.LoadFromAssemblyPath(Path.Combine(folder, "csc.dll")).EntryPoint!;
++    });
++
++    protected override int ExecuteTool(string pathToTool, string responseFileCommands, string commandLineCommands)
++    {
++        // These are the only non-response arguments in this fixture.
++        if (commandLineCommands.Trim() != "/noconfig")
++        {
++            throw new InvalidOperationException("Unexpected SDK compiler arguments " + commandLineCommands);
++        }
++        var rsp = Path.GetTempFileName();
++        try
++        {
++            File.WriteAllText(rsp, responseFileCommands);
++            Console.Error.WriteLine($"CompilerProbe pid={Environment.ProcessId}");
++            string[] argv = ["/noconfig", "/nologo", "@" + rsp];
++            return (int)Compiler.Value.Invoke(null, [argv])!;
++        }
++        finally
++        {
++            File.Delete(rsp);
++        }
++    }
++}

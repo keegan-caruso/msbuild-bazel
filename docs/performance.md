@@ -103,6 +103,75 @@ event durations including waits. Tasks can overlap and do not count process
 launches. `runnerAllocatedBytes` measures managed allocations during the bound
 runner call, including other threads in that process and excluding children.
 
+#### Reusing Roslyn within one partition
+
+A [benchmark-only patch](../tests/graph_build/roslyn_probe.patch) reduced median
+Build time by 29.1% on the locked 73-project macOS ARM64 fixture. It subclasses
+the SDK Csc task and invokes the SDK compiler entry point in the graph process
+with the task's response file. One compiler assembly load context serves each
+single-node partition. All state dies with the action. This tests reuse within
+a Build. It does not measure a persistent worker across Bazel requests.
+
+| Three fresh targets per mode, median | Stock | In process |
+| --- | ---: | ---: |
+| Bazel Build elapsed | 23.372 s | 16.566 s |
+| Sum of compiler task durations | 38.860 s | 13.638 s |
+| Largest graph spawn peak reported by Bazel | 204 MiB | 331 MiB |
+| Bazel process peak RSS | 397 MiB | 397 MiB |
+| Graph runner payload | 674,712 B | 678,372 B |
+| Reconstructed workspace | 20,190,865 B | 20,190,865 B |
+
+The 73 compiler calls ran in ten graph processes. All 580 paths and SHA-256
+hashes matched. The larger graph peak includes a compiler that previously ran
+in a child process. Neither memory row measures the concurrent process tree.
+The stock runs took 23.149, 23.372 and 23.407 s. The probe took 16.536, 16.945
+and 16.566 s. Each includes bootstrap, Restore, Build and workspace composition
+with warm SDK and Sync. The host denied the JVM shutdown sysctl after Bazel
+reported success. Times use Bazel's elapsed metric.
+
+Single edit controls matched all 580 files in both modes. The Leaf1 body
+edit took 7.151 → 5.031 s (one partition) and the subsequent public API edit
+took 8.178 → 6.057 s (two). Neither restored. An unchanged Build ran zero
+spawns. An injected `#error` failed with CS1029, then a corrected source
+recompiled successfully. Reverting to the API edit recovered the same hashes.
+A separate Leaf1 edit called a generated `[GeneratedRegex("^[a-z]+$")]`
+method on `"abc"` and returned 2 on a match. Both builds printed CS1030 for
+an added `#warning`, matched all 580 files and produced an app that printed 81.
+
+In a separate [startup hook run](../tests/graph_build/roslyn_count.patch), 73
+distinct csc PIDs spent 36.226 s between managed startup and process exit, out
+of 38.676 s in compiler tasks. The remaining 2.450 s includes task setup,
+launch, waits and teardown. It cannot isolate startup or JIT costs. A separate
+SDK smoke build with `UseSharedCompilation=true` logged a denied socket bind
+and compiler fallback. There is no compiler-server timing here.
+
+**Reproduction.** Use a disposable worktree at the measured base `6cb6a95`
+with these experiment files. Generate the locked
+fixture above with `--infer-references --lean-sdk --pairs 7`. Sync once.
+Run direct targets individually with four jobs, `--local_resources=cpu=4`,
+`--action_env=DOTNET_PROCESSOR_COUNT=2`, a four-CPU JVM and disk cache off.
+Use the restricted platform and workspace output group above. Save stdout
+and stderr together and a separate JSON execution log for every invocation.
+
+Apply `git apply tests/graph_build/roslyn_probe.patch` at the rules root for
+probe builds and reverse with `git apply -R` on that file for stock builds.
+Use fresh labels in order probe, stock, stock, probe, probe, stock. Check each
+pair before editing sources. For example, with the probe on `direct` and
+stock on `direct2`, run from the rules root with the pinned SDK selected.
+
+```sh
+python3 tests/graph_build/roslyn_report.py "$work/bazel-bin" \
+  --stock direct2 "$logs/stock.log" "$logs/stock.json" \
+  --probe direct "$logs/probe.log" "$logs/probe.json"
+```
+
+For launch counts apply only the startup hook patch. Build the seventh target
+with `--sandbox_debug` in a clean sandbox and count `compiler-*.ticks` under
+project directories. Sum the values and divide by 10,000,000 for seconds.
+Reverse the patch after measurement. Keep both patches out of normal builds.
+The probe assumes the pinned C# command line and a single node. It has no
+general diagnostic forwarding, cancellation or analyzer isolation contract.
+
 #### Static graph Restore on locked graphs
 
 Add `--static-restore` to the locked fixture generator with
