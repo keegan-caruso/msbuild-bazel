@@ -19,7 +19,7 @@ internal static class PartitionRestore
         Transfer(contract, root, sdk, output, capture: true);
         if (contract.PackageDigests is { Length: > 0 })
         {
-            TransferPackages(root, sdk, output, contract);
+            TransferPackages(root, sdk, output, contract, capture: true);
         }
     }
 
@@ -35,7 +35,7 @@ internal static class PartitionRestore
         {
             throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
         }
-        var packages = TransferPackages(root, sdk, assets, links: links);
+        var packages = TransferPackages(root, sdk, assets, contract, capture: false, links);
         return contract with
         {
             SharedInputs = contract.SharedInputs.Concat(packages).ToArray()
@@ -56,20 +56,26 @@ internal static class PartitionRestore
 
     // Only plain managed libraries can be projected. An imported package
     // target could read any file, including files from another package.
-    private static List<string> TransferPackages(string root, string sdk, string assets, GraphContract? captureContract = null,
+    private static List<string> TransferPackages(string root, string sdk, string assets, GraphContract contract, bool capture,
         Dictionary<string, string>? links = null)
     {
-        var capture = captureContract is not null;
         var source = capture ? root : assets;
         var destination = capture ? assets : root;
         var packages = Path.Combine(source, ".nuget");
-        if (!Directory.Exists(packages))
-        {
-            return [];
-        }
-        var files = Directory.EnumerateFiles(packages, "*", SearchOption.AllDirectories)
+        // Standalone execution can see other groups' files in the output
+        // tree. Read only the package roots requested by the owned projects.
+        var directories = !capture && contract.ExternalProjects is not null
+            ? contract.Projects.Keys.Where(project => !contract.ExternalProjects.ContainsKey(project))
+                .SelectMany(project => NuGetLocks.PackagePaths(Path.Combine(root, project))).Distinct(StringComparer.Ordinal)
+                .Select(path => Path.Combine(packages, path))
+            : Directory.Exists(packages) ? [packages] : Array.Empty<string>();
+        var files = directories.SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
             .Select(file => RelativePathComponents.LogicalRelative(source, file)).Order(StringComparer.Ordinal).ToArray();
-        var selected = captureContract is null ? null : LibraryAssets.Select(captureContract, root, files);
+        var selected = capture ? LibraryAssets.Select(contract, root, files) : null;
+        if (capture && selected is null && Environment.GetEnvironmentVariable("RULES_MSBUILD_SCOPED_RESTORE") == "1")
+        {
+            throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
+        }
         if (selected is not null)
         {
             File.WriteAllBytes(Path.Combine(assets, LibraryMarker), []);

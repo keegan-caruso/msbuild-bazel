@@ -402,7 +402,7 @@ This option covers ordinary POSIX Build with a nonempty locked inventory, standa
 
 #### Partitioning a locked graph
 
-For a reviewed single-framework library graph, set `projectDefaults.referenceBoundary` to `true` in the sync mappings, keep compiler reference qualification enabled, and resync. Use `app_graph(name = "app", cache_restore = True, partitions = "auto")` or supply an [explicit plan](#explicit-partitions). All groups share `:app_restore`. Leave `share_restore` for package-free graphs. Without a supported automatic plan the graph stays whole.
+For a reviewed single-framework library graph, set `projectDefaults.referenceBoundary` to `true` in the sync mappings, keep compiler reference qualification enabled, and resync. Use `app_graph(name = "app", cache_restore = True, partitions = "auto")` or supply an [explicit plan](#explicit-partitions). All groups share `:app_restore`. Resync to give each group only its own project `obj` trees and the package trees NuGet resolved for those projects, including transitive packages. Leave `share_restore` for package-free graphs. Without a supported automatic plan the graph stays whole.
 
 Use this opt-in only for standard managed references with default project metadata, matching target frameworks and no XML documentation outputs. All packages must qualify for the reduced library layout. If Restore detects a package requiring the full tree, remove the partition plan. The runner checks the actual compiler inputs and assembles runtime copies from their producing targets. See the [locked graph benchmark](performance.md#locked-graph-partitions).
 

@@ -99,7 +99,10 @@ while log:
     if row['mnemonic'] == 'MSBuildGraph':
         graphs.append(row['targetLabel'].split(':')[-1])
         assert not any(item['path'].lower().endswith('newtonsoft.json.13.0.3.nupkg') for item in row['inputs'])
-        assert any('parts_restore.restore/' in item['path'] for item in row['inputs'])
+        obj = {item['path'].split('/obj/')[0].split('/')[-1] for item in row['inputs']
+               if 'parts_restore.restore/' in item['path'] and '/obj/' in item['path']}
+        assert obj == {graphs[-1].split('__')[-1].capitalize()}, obj
+        assert any('parts_restore.restore/.nuget/newtonsoft.json/' in item['path'] for item in row['inputs'])
 initial = sys.argv[2] == 'initial'
 assert restores == int(initial), restores
 assert sorted(graphs) == (['parts__app', 'parts__library', 'parts__tests'] if initial else ['parts__app']), graphs

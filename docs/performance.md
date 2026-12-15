@@ -29,6 +29,12 @@ bazel --batch build "//:$target" --jobs=2 --output_groups=+workspace \
 
 Build once, repeat unchanged, change the return value in `Leaf1/Code.cs` from 1 to 2, then add `public static int Api() => 1;` to Leaf1. Compare `bazel-bin/<target>.graph/workspace` after each step. The seven-project control uses `--width 2`.
 
+#### Per-project Restore inputs
+
+Declaring separate Bazel trees for each project's `obj` and each resolved package reduced Restore inputs across the ten Build actions from 2,280 file entries to 245. The 73 project trees were consumed 73 times instead of 730. Only two actions needed Iced. Summing `digest.sizeBytes` for input paths containing `.restore/` in the initial MSBuildGraph execution logs gave 103,672,810 versus 18,867,421 bytes (81.8% less). This counts repeated logical inputs. The 228 distinct Restore files stayed the same.
+
+The same three output checks matched all 580 files. The body and API edits took 8.171 s and 10.199 s. Initial Build took 40.642 s versus 38.769 s previously, with Bazel peak RSS of 439 versus 489 MiB. These individual observations show less input duplication without establishing an initial build speedup.
+
 ### SDK fingerprint reuse
 
 With [cache_restore](api.md#cache-locked-package-restore) enabled, reusing the runner's full SDK fingerprint reduced median C# edit time by 798 ms (19.7%). Only `MSBuildGraph` ran on each edit. All four workspace outputs matched by SHA-256 between revisions in every pair.

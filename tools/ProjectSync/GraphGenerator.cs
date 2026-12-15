@@ -798,8 +798,11 @@ internal static class GraphGenerator
                 runtimeOutputs.Values.Select(value => value[1]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == runtimeOutputs.Count &&
                 artifacts.Values.All(value => value[0].Length != 0) &&
                 graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
+            var selected = cachedPackages ? "cache_restore and partitions != None" : "entry_projects or partitions != None";
             if (cachedPackages)
             {
+                var projectPackages = projectInputs.Keys.ToDictionary(path => path, path => NuGetLocks.PackagePaths(Path.Combine(root, path)));
+                selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(projectPackages) + " if " + selected + " else {},\n";
                 selectionArguments += referenceInputs ? "        reference_inputs = cache_restore,\n" : "";
             }
             else
@@ -808,7 +811,6 @@ internal static class GraphGenerator
                     "        share_restore = share_restore,\n        sandbox_inputs = sandbox_inputs,\n" +
                     "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n";
             }
-            var selected = cachedPackages ? "cache_restore and partitions != None" : "entry_projects or partitions != None";
             selectionArguments += (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
                 "        project_inputs = " + StarlarkLiteral.Serialize(projectInputs) + " if " + selected + " else {},\n" +
                 "        project_references = " + StarlarkLiteral.Serialize(projectReferences) + " if " + selected + " else {},\n" +
