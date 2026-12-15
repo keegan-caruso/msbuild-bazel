@@ -128,6 +128,36 @@ matched all 52, 580 and 2,180 files respectively by graph size. Both edits
 skipped Sync preparation and Restore and rebuilt one and two partitions
 respectively. Repeating an unchanged build ran zero spawns.
 
+#### Partition boundaries for a frequently edited leaf
+
+Use the static 73-project fixture above, with two jobs and two local CPUs.
+The fixture's `--edit-group` changes only the explicit partition map.
+`branch` keeps Leaf1 with its original seven neighbors. `leaf` assigns
+Leaf1 its own target. `pair` keeps Leaf1 with its only consumer, Middle0,
+and gives its six siblings a separate target.
+
+| Group | Clean Build | Leaf1 body | Leaf1 API | Compiler tasks, body / API |
+| --- | ---: | ---: | ---: | ---: |
+| Branch | 31.461 s | 7.254 s | 8.053 s | 8 / 9 |
+| Leaf | 29.633 s | 3.608 s | 8.529 s | 1 / 9 |
+| Pair | 29.329 s | 4.264 s | 5.166 s | 2 / 3 |
+
+The isolated leaf minimizes work for private edits. An API edit crosses two
+partition boundaries. Pairing it with its consumer keeps the other six
+projects cached for both edits. Both smaller groups add a graph action to
+clean builds. Choose according to edit history and check the extra SDK input
+volume. The default planner is unchanged.
+
+Each row used a distinct target after SDK production and Sync, with a fresh
+runner bootstrap and Restore. All 580 workspace hashes matched at every step.
+Unchanged builds ran no spawns. The branch control overlapped other validation,
+so these single observations do not establish a clean-build speedup.
+
+A fresh `--edit-group pair` run with four jobs and four local CPUs took
+9.270 s in Sync and 21.335 s in Build. The body and API edits took 4.108 s
+and 5.149 s. The extra partition increased logical Build inputs from
+4.34 GB to 4.69 GB because it also consumes the SDK.
+
 #### Per-project Restore inputs
 
 Add `--action_env=NUGET_XMLDOC_MODE=skip` to the lean fixture's direct
