@@ -38,6 +38,7 @@ def _runner(ctx):
         [output],
         "MSBuildGraphBootstrap",
         path_map = True,
+        reuse_sdk_assemblies = tc.reuse_sdk_assemblies,
     )
 
     return [DefaultInfo(files = depset([output])), _RunnerSdkInfo(dotnet = tc.dotnet, files = tc.sdk)]

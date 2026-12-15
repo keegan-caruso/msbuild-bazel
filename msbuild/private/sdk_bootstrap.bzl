@@ -10,7 +10,7 @@ _RUNNER_FILES = [
     "NuGet.Versioning.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False):
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False):
     """Build a managed tool against an empty restore source.
 
     Args:
@@ -22,19 +22,22 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         mnemonic: Bazel action mnemonic.
         private_home: Set HOME to the action's scratch directory.
         path_map: Preserve portable debug symbols with mapped source paths.
+        reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
 
     # NuGet's first-run mutex needs a writable temp directory even with a private HOME.
     home = 'export HOME="$native_scratch" TMPDIR="$native_scratch"' if private_home else ""
     if path_map:
         setup = 'repository="$(native_path "$(dirname "$(dirname "$(dirname "$project")")")")"'
-        debug = '-p:PathMap="$repository=/_/rules_msbuild%2C$native_scratch=/_/bootstrap"'
+        properties = '-p:PathMap="$repository=/_/rules_msbuild%2C$native_scratch=/_/bootstrap"'
     else:
         setup = """export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 export DOTNET_MULTILEVEL_LOOKUP=0 NUGET_PACKAGES="$native_scratch/packages"
 cd "$scratch"
 """
-        debug = "-p:DebugType=None"
+        properties = "-p:DebugType=None"
+    if reuse_sdk_assemblies:
+        properties += " -p:UseAppHost=false -p:RulesMSBuildCopyEngine=false"
     ctx.actions.run_shell(
         inputs = inputs,
         tools = [dotnet],
@@ -76,7 +79,7 @@ export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
 "$dotnet" build "$(native_path "$project")" -c Release -o "$(native_path "$output")" --nologo \\
     -p:BaseIntermediateOutputPath="$native_scratch/obj/" -p:UseSharedCompilation=false \\
     -p:RestoreSources="$native_scratch/empty" -p:RestoreConfigFile="$native_scratch/NuGet.Config" -p:NuGetAudit=false %s
-""" % (home, setup, debug),
+""" % (home, setup, properties),
         mnemonic = mnemonic,
     )
 
