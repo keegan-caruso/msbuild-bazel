@@ -6,7 +6,9 @@ internal static class SandboxBuild
 {
     internal static async Task<int> Run(string[] args)
     {
-        if (args.Length < 5 || args.Length % 2 != 1)
+        var select = args is [_, _, _, _, _, "--select", _, _, ..];
+        var firstReference = select ? 8 : 5;
+        if (args.Length < firstReference || (args.Length - firstReference) % 2 != 0)
         {
             throw new InvalidDataException("Expected SDK, contract, output, plan, digest and reference path pairs");
         }
@@ -25,8 +27,15 @@ internal static class SandboxBuild
             {
                 Environment.SetEnvironmentVariable(key, scratch);
             }
+            if (select)
+            {
+                // Share the runner startup with the build. Keep the exact same
+                // validated contract as a declared product for graph exports.
+                RequireSandbox(root);
+                ProjectSelection.Write(args[6], args[7], contract);
+            }
             var result = await GraphRunner.Run(["action", root, contract, Path.Combine(scratch, "report.json"), Path.Combine(scratch, "cache"), "Build"],
-                GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[5..]);
+                GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[firstReference..]);
             if (result == 0)
             {
                 GraphPublication.Publish(contract, scratch, output, "Build", false, plan, root);
@@ -39,7 +48,7 @@ internal static class SandboxBuild
         }
     }
 
-    internal static Dictionary<string, string> Prepare(GraphContract contract, string root, string[] referencePaths)
+    private static string RequireSandbox(string root)
     {
         // A standalone action can see a symlink forest pointing into the checkout.
         // Refuse to run there, even if the selected projects look writable.
@@ -52,12 +61,17 @@ internal static class SandboxBuild
         {
             throw new InvalidDataException("sandbox_inputs requires a local Bazel sandbox under the default output base");
         }
+        return Path.Combine(sandbox.Parent.FullName, "execroot", workspace.Name);
+    }
+
+    internal static Dictionary<string, string> Prepare(GraphContract contract, string root, string[] referencePaths)
+    {
+        var execroot = RequireSandbox(root);
         if (!contract.BatchRestoreEligible || contract.ExternalProjects is null || contract.InputDirectories is { Length: > 0 } ||
             contract.TemporaryDirectories is { Length: > 0 } || contract.SharedInputs.Any(path => path != "global.json"))
         {
             throw new InvalidDataException("sandbox_inputs requires a plain synchronized SDK selection");
         }
-        var execroot = Path.Combine(sandbox.Parent.FullName, "execroot", workspace.Name);
         var links = new Dictionary<string, string>(StringComparer.Ordinal);
         var references = contract.ExternalProjects.Values.SelectMany(project => project.Inputs()).ToHashSet(StringComparer.Ordinal);
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);

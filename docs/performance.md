@@ -1025,3 +1025,9 @@ removed the 2.34 s `DotnetSdkRuntime` copy action. The clean build went
 from 36.31 to 35.09 s in single samples. The benchmark still built the
 reference layout and both SDK configurations. Both launchers matched all
 148 hashes in every case, and `bazel test //:native_test` passed.
+
+Consuming Bazel's selection manifests inside each direct build removed ten
+`MSBuildGraphContract` actions and ten .NET startups. The selected contracts
+were byte-identical to the standalone outputs. On the same fixture the clean
+time was 34.10 s, compared with 35.09 s in the preceding run. The separate
+actions remain available for staged and worker builds.
