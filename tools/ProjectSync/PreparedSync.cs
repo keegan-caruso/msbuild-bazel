@@ -27,15 +27,23 @@ internal sealed class PreparedWorkspace : IDisposable
         }
         using (SyncProfile.Measure("declared-source-projection"))
         {
+            var inferReferences = args.Skip(6).Contains("--infer-references");
             foreach (var line in File.ReadLines(args[0]))
             {
                 var path = WorkspaceView.Safe(line);
-                if (path is "graph.generated.json" or "graph.generated.bzl" || !Sources.Add(path) || !File.Exists(path))
+                var membershipOnly = inferReferences && path.EndsWith(".cs", StringComparison.Ordinal);
+                if (path is "graph.generated.json" or "graph.generated.bzl" || !Sources.Add(path) || (!membershipOnly && !File.Exists(path)))
                 {
                     throw new InvalidDataException("Invalid declared sync source: " + path);
                 }
                 var target = Path.Combine(root, path);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                if (membershipOnly)
+                {
+                    // Preserve SDK glob and Exists() behavior even outside a sandbox.
+                    using var placeholder = File.Open(target, FileMode.CreateNew, FileAccess.Write);
+                    continue;
+                }
                 // Restore and qualification still run only on private writable copies.
                 File.CreateSymbolicLink(target, Path.GetFullPath(path));
             }

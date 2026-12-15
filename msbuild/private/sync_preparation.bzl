@@ -37,13 +37,21 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     # Windows isolation and the Linux qualification sandbox need materialized
     # inputs across the isolation boundary.
     direct = not (tc.is_windows or ctx.attr.windows_isolation or qualification_cache)
+    if ctx.attr.infer_references and not direct:
+        fail("infer_references requires direct POSIX Sync preparation")
     sources = []
+    content = []
     for file in ctx.files.srcs:
         if not file.is_source or file.owner.workspace_name != ctx.label.workspace_name or file.owner.package:
             fail("sync srcs require authored files from the root Bazel package; use inputs for producers")
         path = (file.owner.package + "/" if file.owner.package else "") + file.owner.name
         if path in ["graph.generated.json", "graph.generated.bzl"]:
             fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
+
+        # The parameter file below keys Sync on membership. Build still
+        # receives each Compile file as an ordinary content input.
+        if not ctx.attr.infer_references or not path.endswith(".cs"):
+            content.append(file)
         if direct:
             if path != file.path:
                 fail("Expected a workspace-relative sync source: " + file.path)
@@ -72,7 +80,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     environment = {key: value for key, value in ctx.configuration.default_shell_env.items() if key == "RULES_MSBUILD_SYNC_PROFILE"}
     if single_node(ctx):
         environment[SINGLE_NODE_ENV] = "1"
-    inputs = ctx.files.srcs + bound_files + [payload, manifest]
+    inputs = content + bound_files + [payload, manifest]
     if stage:
         inputs.append(stage)
     if ctx.file.mappings:
