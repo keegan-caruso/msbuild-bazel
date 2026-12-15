@@ -17,4 +17,5 @@ Graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel *
 
 - Unknown SDKs/workloads and whole-repo runtime/native parity are unqualified.
 - Custom task/analyzer/generator reads, package side effects, and output ownership require contracts; Build compiler selections do not qualify Pack/Publish.
-- Sandboxing ≠ graph isolation: build trusted projects; exports reject links; HTTP publication lacks atomic divergent-writer guarantees; executable-test sharding remains unsupported.
+- Build trusted projects. Sandboxing and graph isolation provide different guarantees. Tree exports reject project-authored links. Bazel may create symlinks for exact split file exports.
+- HTTP publication lacks atomic divergent-writer guarantees. Executable-test sharding remains unsupported.
