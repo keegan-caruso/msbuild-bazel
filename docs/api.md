@@ -454,7 +454,10 @@ For read-only POSIX apps and executable tests, set `native_runfiles = True` on
 `msbuild_graph_binary` or `msbuild_graph_test` with a split Build graph, a
 framework-dependent DLL, `UseAppHost=false`, and a dotnet host without custom
 environment. Bazel links dependencies and `data_paths` beside the entry DLL.
-The app runs there and must keep writes outside its runtime. Test restrictions
+The app runs there and must keep writes outside its runtime. With a registered
+SDK runtime, the launcher resolves the declared dotnet executable and its
+host and shared framework runfiles directly. Explicit directory exports,
+custom runtime layouts and test adapters still use their declared trees. Test restrictions
 match direct smoke below except that data paths are supported. Leave this off
 for Windows, dynamic copy-local selection, additional SDK output files, MTP,
 VSTest or writable layouts. Unexpected extra files or a partial copy index

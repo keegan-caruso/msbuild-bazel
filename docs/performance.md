@@ -1019,3 +1019,9 @@ component actions on a cold build, zero on a no-op and two after a left-branch
 implementation edit. Only the left branch and SDK reran. A fresh output base
 ran all four and reproduced the edited fixture digest. This measures scheduling
 and isolation only. It supplies no Linux VMR timings or SDK equivalence claim.
+
+With the same native runfiles fixture, resolving the SDK host directly
+removed the 2.34 s `DotnetSdkRuntime` copy action. The clean build went
+from 36.31 to 35.09 s in single samples. The benchmark still built the
+reference layout and both SDK configurations. Both launchers matched all
+148 hashes in every case, and `bazel test //:native_test` passed.

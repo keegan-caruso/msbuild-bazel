@@ -136,6 +136,9 @@ done
         launch_mode = "dotnet",
         runtime_identifier = ctx.attr.runtime_identifier,
         version = ctx.attr.version,
+        # Consumers that can use the declared host in place need no runtime
+        # tree action. Directory consumers still request the output above.
+        runfiles_host = struct(dotnet = ctx.executable.dotnet, files = depset(files + [ctx.executable.dotnet])) if ctx.attr.runtime_only else None,
         environment = {},
         files = depset([output]),
     )]
