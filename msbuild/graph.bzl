@@ -272,6 +272,10 @@ def _graph_action(ctx, prepare = False):
     else:
         if scope:
             action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
+
+            # NuGet can skip XML documentation before it reaches the package tree.
+            if ctx.configuration.default_shell_env.get("NUGET_XMLDOC_MODE") == "skip":
+                action_env["NUGET_XMLDOC_MODE"] = "skip"
         if shared or cached:
             action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
         action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
