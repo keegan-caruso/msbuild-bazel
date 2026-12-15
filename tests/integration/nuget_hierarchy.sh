@@ -23,7 +23,7 @@ cat >> BUILD.bazel <<'BZL'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")
 app_graph(name="graph")
-app_graph(name="cached", cache_restore=True, linux_stable_paths=False, linux_worker=False)
+app_graph(name="cached", cache_restore=True, profile_build=True, linux_stable_paths=False, linux_worker=False)
 msbuild_graph_test(name="test", graph=":graph", project="Tests/Tests.csproj")
 BZL
 bazel test //:test --remote_cache= --disk_cache= --test_output=errors
@@ -32,7 +32,7 @@ bazel test //:test --remote_cache= --disk_cache= --test_output=errors
 cached_build() {
     bazel build //:cached --remote_cache= --disk_cache= --repository_disable_download \
         --execution_log_json_file="$TEST_TMPDIR/$1.json"
-    python3 - "$TEST_TMPDIR/$1.json" "$2" <<'ACTIONS'
+    python3 - "$TEST_TMPDIR/$1.json" "$2" "$1" <<'ACTIONS'
 import json, sys
 from pathlib import Path
 log = Path(sys.argv[1]).read_text().strip()
@@ -44,6 +44,22 @@ while log:
     log = log[end:].lstrip()
 assert actions.count('MSBuildGraphRestore') == int(sys.argv[2]), actions
 assert actions.count('MSBuildGraph') == 1, actions
+package = Path('bazel-bin/cached_restore.restore/.nuget/newtonsoft.json/13.0.3')
+selected = package / 'lib/net6.0/Newtonsoft.Json.dll'
+assert selected.is_file() and selected.with_suffix('.xml').is_file()
+graph = Path('bazel-bin/cached.graph')
+runtime = graph / 'workspace/Tests/bin/Release/net11.0/Newtonsoft.Json.dll'
+assert not runtime.is_symlink() and runtime.read_bytes() == selected.read_bytes()
+operations = json.loads((graph / 'report.json').read_text())['operations']
+if sys.argv[3] == 'exposed':
+    assert (package / 'lib/net45').is_dir() and list(package.glob('*.nupkg'))
+    assert 'packageCopy' in operations and 'packageLink' not in operations
+    sys.exit(0)
+assert not (package / 'lib/net45').exists() and not list(package.glob('*.nupkg'))
+if selected.stat().st_mode & 0o222 == 0:
+    assert operations['packageLink']['bytes'] >= selected.stat().st_size, operations
+else:
+    assert operations['packageCopy']['bytes'] >= selected.stat().st_size, operations
 ACTIONS
 }
 cached_build initial 1
@@ -61,6 +77,16 @@ echo >> Library/packages.lock.json
 bazel run //:sync
 cached_build lock-edit 1
 cp "$TEST_TMPDIR/native-lock" Library/packages.lock.json
+# An authored package path may refer to assets outside the selected framework.
+cp Library/Library.csproj "$TEST_TMPDIR/Library.csproj"
+python3 - <<'EXPOSE'
+from pathlib import Path
+p = Path('Library/Library.csproj')
+p.write_text(p.read_text().replace('Include="Newtonsoft.Json"', 'Include="Newtonsoft.Json" GeneratePathProperty="true"'))
+EXPOSE
+bazel run //:sync
+cached_build exposed 1
+cp "$TEST_TMPDIR/Library.csproj" Library/Library.csproj
 bazel run //:sync
 cp nuget.lock.json "$TEST_TMPDIR/manifest.before"
 cp Library/packages.lock.json "$TEST_TMPDIR/lock.before"

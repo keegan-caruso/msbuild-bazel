@@ -2,6 +2,24 @@
 
 ## Cached package Restore
 
+### Package files and copies
+
+For Iced 1.17.0 on net11.0, keeping only the SDK-selected library folder and package metadata reduced logical Restore output by **69.1%**. The original archive stays in Bazel's repository cache. Build linked seven read-only files (8,499,954 bytes), regenerated the local metadata and copied no package payloads. The previous implementation copied every payload into each Build workspace.
+
+| Measure | Full tree (71a9197) | Selected folders |
+| --- | ---: | ---: |
+| Restore tree, files | 16 | 12 |
+| Restore tree, bytes | 27,591,785 | 8,525,684 |
+| Apply time, median | 5.65 ms | 4.36 ms |
+| Graph action, median | 1.858 s | 1.793 s |
+| Bazel elapsed, median | 4.194 s | 4.073 s |
+
+Repeat the edit protocol below on each revision with `cache_restore = True`, `profile_build = True`, separate workspaces and separate warmed output bases. Sum file sizes under `bazel-bin/app_restore.restore`. Compare all workspace outputs by SHA-256. All four files matched in each of five alternating pairs. An earlier five-pair run before the profiling correction saved 48 ms at the median. Treat timing differences as directional. SDK hashing alone took 934 ms versus 867 ms at the median, a change comparable to the graph time difference. The file hash profile now counts bytes read through links, so historical byte counters are incomparable.
+
+A fresh output base retrieved Restore from the local disk cache and recompiled edited source. All 12 Restore files matched the seed. A separate run with writable inputs copied all seven payloads privately. The offline three-project fixture copied the selected Newtonsoft.Json 13.0.3 DLL to the test output as an independent file. Both a package importing build props and `GeneratePathProperty` retained the full private layout. The sizes above exclude repository archives, sync outputs, caches and final binaries.
+
+### Separating Restore from compilation
+
 With [cache_restore](api.md#cache-locked-package-restore) enabled, a C# body edit ran only `MSBuildGraph`. Across five alternating pairs the median build saved 523 ms (11.3%). Each edited DLL differed from the previous edit and matched its ordinary Build counterpart byte-for-byte.
 
 | C# edit, median | Ordinary Build | Separate Restore |
@@ -10,7 +28,7 @@ With [cache_restore](api.md#cache-locked-package-restore) enabled, a C# body edi
 | Graph action duration | 2.341 s | 1.756 s |
 | Restore or apply time in graph report | 594 ms | 5.6 ms |
 
-The separate action stored 16 files (27,591,785 logical bytes) for one consumed package. The tree includes the expanded package and retained archive. A first Restore took 709 ms in the warmup. Larger packages can increase storage, transfer and private copy costs. These results cover incremental edits on one host.
+At 71a9197 the separate action stored 16 files (27,591,785 logical bytes) for one consumed package, including the expanded package and retained archive. A first Restore took 709 ms in the warmup. Larger packages can increase storage, transfer and private copy costs. These results cover incremental edits on one host.
 
 Reproduce on macOS ARM64 with Bazel 9.3.3, a Bazel-produced SDK 11.0.100 layout and the [ten-package inventory](#locked-nuget-inputs). Use a net11.0 library with Iced 1.17.0, its native lock and a method returning `typeof(Iced.Intel.Decoder).Assembly.GetName().Version!.Major + i` with a different literal for each pair. After sync, declare ordinary and cached targets from the same wrapper. Warm both once, then alternate target order for five edits with disk and remote caches disabled and the repository cache populated.
 

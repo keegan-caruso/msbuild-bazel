@@ -102,6 +102,10 @@ internal static class GraphRunner
             if (options.PartitionAssets is { } assets)
             {
                 contract = PartitionReferences.Prepare(contract);
+                if (contract.PackageDigests is { Length: > 0 })
+                {
+                    links = new(StringComparer.Ordinal);
+                }
                 contract = PartitionRestore.Apply(contract, root, sdkRoot, assets, links);
             }
             else if (preparedPath is null)
@@ -300,7 +304,7 @@ internal static class GraphRunner
                 evaluatedProjects = inputs.Graph.ProjectNodes.Count,
                 ownedOnly = inputs.OwnedOnly,
                 materialization = materializer.Report,
-                sandboxInputCount = links?.Count,
+                sandboxInputCount = sandboxReferences is null ? null : links?.Count,
                 operations = GraphProfile.Report,
                 evaluationProfile = inputs.EvaluationProfile,
                 evaluationState = evaluation?.Report,
