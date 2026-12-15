@@ -96,6 +96,9 @@ def actions(profile, output, sdk_actions=None):
                'operations': {key: value for key, value in (report.get('operations') or {}).items()
                               if key in ('restoreEntry', 'staticGraphRestore', 'batchRestore', 'projectEvaluation',
                                          'externalProjectLoad', 'partitionProjectLoad', 'projectLoad', 'sdkHash')},
+               'compilerSeconds': report.get('compilerSeconds'),
+               'runnerAllocatedBytes': report.get('runnerAllocatedBytes'),
+               'buildNodeEvaluations': report.get('buildNodeEvaluations'),
                'sandboxInputCount': report.get('sandboxInputCount'),
                'bazelCacheOnly': report.get('bazelCacheOnly', False),
                'snapshotSeconds': report['snapshotSeconds'],

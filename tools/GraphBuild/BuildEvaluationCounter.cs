@@ -8,6 +8,8 @@ internal sealed class BuildEvaluationCounter : ILogger
 {
     private long evaluations;
     private long compilerTasks;
+    private long compilerTicks;
+    internal double CompilerSeconds => TimeSpan.FromTicks(Interlocked.Read(ref compilerTicks)).TotalSeconds;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> compilerProjects = new(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, int> CompilerProjects => compilerProjects;
     internal long CompilerTasks => Interlocked.Read(ref compilerTasks);
@@ -20,10 +22,29 @@ internal sealed class BuildEvaluationCounter : ILogger
 
     public void Initialize(IEventSource source)
     {
+        // Use event timestamps because log delivery can lag behind execution.
+        // Concurrent task durations add up to more than wall time.
+        var starts = GraphProfile.Enabled
+            ? new System.Collections.Concurrent.ConcurrentDictionary<BuildEventContext, DateTime>()
+            : null;
+        if (starts is not null)
+        {
+            source.TaskFinished += (_, args) =>
+            {
+                if (args.BuildEventContext is { } key && starts.TryRemove(key, out var start))
+                {
+                    Interlocked.Add(ref compilerTicks, (args.Timestamp - start).Ticks);
+                }
+            };
+        }
         source.TaskStarted += (_, args) =>
         {
             if (args.TaskName is "Csc" or "Vbc" or "Fsc")
             {
+                if (starts is not null && args.BuildEventContext is { } key)
+                {
+                    starts[key] = args.Timestamp;
+                }
                 Interlocked.Increment(ref compilerTasks);
                 compilerProjects.AddOrUpdate(args.ProjectFile ?? "", 1, (_, count) => count + 1);
             }
