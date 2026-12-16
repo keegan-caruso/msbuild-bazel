@@ -18,13 +18,26 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from source_runtime.common import stage_source, digest, read_recipe, owned_output, save, selected_bazel_version, validate_bazel_version, project_cache_read_only, bazel_cache_read_only
 from source_runtime.linux import launcher, build_command
-from source_runtime import apple
+from source_runtime import apple, native
 sys.path.insert(0, str(ROOT / 'tests/graph_build/upstream'))
 from runtime_product_inventory import configure_sync, inventory
 import runtime_source_compatibility as compatibility
 
 
 class SourceRuntimeSetupTests(unittest.TestCase):
+    def test_native_snapshot_keeps_the_catalog_digest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = next(item for item in native.load_catalog('arm64')['packages'] if item['name'] == 'uuid-dev')
+            save(root / 'inputs.json', dict(source=dict(urls=['file:///source'], sha256='a' * 64,
+                                                        commit='b' * 40), packages=[package]))
+            native.declare_inputs(root, root)
+            declaration = next(line for line in (root / 'MODULE.bazel').read_text().splitlines()
+                               if line.startswith('http_file(name="runtime_tool_uuid_dev"'))
+            snapshot = package['url'].replace('archive.ubuntu.com/ubuntu/', 'snapshot.ubuntu.com/ubuntu/20261115T000000Z/')
+            self.assertIn('urls=' + json.dumps([package['url'], snapshot]), declaration)
+            self.assertIn('sha256=' + json.dumps(package['sha256']), declaration)
+
     def test_runtime_linker_adaptation_preserves_other_bytes_and_rejects_drift(self):
         original = b"prefix\nargBuilder.Append(new string('\\\\', numBackslash));\nsuffix\n"
         expected = b"prefix\nargBuilder.Append('\\\\', numBackslash);\nsuffix\n"
