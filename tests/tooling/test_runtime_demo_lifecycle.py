@@ -34,26 +34,15 @@ class ProducerLifecycle(unittest.TestCase):
         self.call = patch.object(setup, 'call').start()
         self.addCleanup(patch.stopall)
 
-    def test_demo_config_and_rehearsal_retain_project_cache_policy(self):
-        state = dict(self.state, projectCacheReadOnly='1', bazelVersion='9.3.3',
+    def test_demo_config_and_rehearsal_use_native_bazel(self):
+        state = dict(self.state, bazelVersion='9.3.3',
             cacheUrl='http://cache', options={'testCache': 'yes'})
         with patch.dict(os.environ, {}, clear=True):
             config = setup.demo_config(state, None)
-            self.assertEqual(config['projectCacheReadOnly'], '1')
+            self.assertEqual(config['cacheUrl'], 'http://cache')
             script = setup.rehearsal_script(state)
-            self.assertIn('export RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1\n', script)
-            self.assertIn('export RULES_MSBUILD_BAZELISK=/demo/project-cache-bazelisk.sh\n', script)
+            self.assertIn('export RULES_MSBUILD_BAZELISK=/demo/rules/.tools/bin/bazelisk\n', script)
             self.assertNotIn('remote_upload_local_results', script)
-        with patch.dict(os.environ, {'RULES_MSBUILD_PROJECT_CACHE_READ_ONLY': '0'}):
-            with self.assertRaisesRegex(ValueError, 'policy changed'):
-                setup.demo_config(state, None)
-
-    def test_demo_run_retains_saved_read_only(self):
-        self.state['projectCacheReadOnly'] = '1'
-        with patch.dict(os.environ, {}, clear=True):
-            command = self.run_consumer(seeded=None)
-        self.assertIn('RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1', command)
-
     def test_archive_persists_proof_before_delete_and_supports_missing_producer(self):
         def deleted(*command):
             saved = json.loads((self.root / 'setup.json').read_text())

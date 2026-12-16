@@ -1,7 +1,7 @@
 """Execute JIT tests with live source-runtime edges and independent cache recovery.
 
 The public prepared workflow consumes no products archive. A fixture-only Bazel
-input forces JIT project recovery while retaining normal caching of source-runtime
+input forces JIT graph execution while retaining normal caching of source-runtime
 producers. Reports distinguish cached producer counters from current execution.
 """
 import argparse
@@ -47,15 +47,14 @@ def main():
     assert not marker.exists() and marker.name not in original
     generated.write_text(prefix + '    msbuild_graph(\n' + action.replace('        srcs = [', '        srcs = ["jit-recovery-request.txt",', 1))
     marker.write_text('jit-live-seed')
-    endpoint = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
+    endpoint = os.environ['RULES_MSBUILD_BAZEL_CACHE_URL']
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
         '--output_base=' + str(args.output_base.resolve())]
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--strategy=RuntimeNative=standalone',
         '--disk_cache=', '--remote_cache=' + endpoint, '--remote_cache_async=false',
         '--remote_download_outputs=all', '--remote_upload_local_results=' + str(not expected).lower(),
-        '--nocache_test_results', '--test_output=all', '--lockfile_mode=error',
-        '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint]
+        '--nocache_test_results', '--test_output=all', '--lockfile_mode=error']
     if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):
         options += ['--repository_cache=' + os.environ['RULES_MSBUILD_TEST_REPOSITORY_CACHE']]
     rows = []
@@ -83,7 +82,7 @@ def main():
         references = inventory(source_output / 'references/net10.0')
         assert host and references and 'corerun' in host
         row = dict(case=label, executed=len(tests), outputs=outputs, sourceHost=host, sourceReferences=references,
-            hits=None if whole else report['hits'], misses=None if whole else report['misses'],
+            evaluatedProjects=report['evaluatedProjects'],
             reportOrigin='producer-cache' if whole else 'current-action')
         if expected:
             for key in ['outputs', 'sourceHost', 'sourceReferences']:
@@ -101,7 +100,7 @@ def main():
                 executed = [action for action in actions if not action.get('cacheHit')]
                 assert len(executed) == 1 and executed[0]['mnemonic'] == 'MSBuildGraph', executed
                 assert any(path.endswith('/graph.graph') and '/external/' not in path for path in executed[0]['listedOutputs']), executed
-                assert (report['hits'], report['misses']) == (expected['nodeCount'], 0), report
+                assert report['evaluatedProjects'] == expected['nodeCount'], report
         else:
             bounded = json.loads(args.bounded_seed.read_text())
             assert outputs == bounded['outputs'] and host == bounded['sourceHost'], 'Live producer differs from raw-qualified products'
@@ -116,7 +115,7 @@ def main():
         invoke('whole' if expected else 'seed', whole=bool(expected))
         if expected:
             marker.write_text(uuid.uuid4().hex)
-            invoke('project-recovery')
+            invoke('graph-rebuild')
     finally:
         generated.write_text(original)
         marker.unlink()

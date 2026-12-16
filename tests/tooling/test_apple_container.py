@@ -48,8 +48,7 @@ class AppleContainerTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             args = (root / 'args').read_text().splitlines()
             for expected in ('--rm', 'RULES_MSBUILD_CONTAINER_PREBUILT=1',
-                             'RULES_MSBUILD_SHARED_CACHE_URL=http://cache.invalid:8080',
-                             'RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1'):
+                             'RULES_MSBUILD_SHARED_CACHE_URL=http://cache.invalid:8080'):
                 self.assertIn(expected, args)
             self.assertIn('USE_BAZEL_VERSION=', args)
             pin='ubuntu@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96'
@@ -107,8 +106,7 @@ class AppleContainerTests(unittest.TestCase):
             subprocess.run(['bash', '-eu', '-c', configuration], env=env, check=True)
             rc = (root / '.bazelrc').read_text()
             self.assertIn('build --remote_cache=http://cache.invalid:8080\n', rc)
-            self.assertIn('build --action_env=RULES_MSBUILD_PROJECT_CACHE_URL=http://cache.invalid:8080\n', rc)
-            self.assertIn('build --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1\n', rc)
+            self.assertNotIn('RULES_MSBUILD_PROJECT_CACHE', rc)
             for option in ('--jobs=2', '--local_test_jobs=1', '--disk_cache=', '--remote_download_outputs=all'):
                 self.assertIn(option + '\n', rc)
             (root / '.bazelrc').unlink()

@@ -56,10 +56,10 @@ def main():
     assert sum(sum(c.values()) for c in baseline_cases.values()) == 119016
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
     environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
-    for name in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', 'RULES_MSBUILD_GRAPH_PROFILE']:
+    for name in ['RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
-    options = ['--jobs=1', '--local_test_jobs=1', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'],
+    options = ['--jobs=1', '--local_test_jobs=1',
                '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
     scratch = results / 'scratch'
     scratch.mkdir()
@@ -104,11 +104,7 @@ def main():
         events = results / (label + '.bep')
         invoke(bazel + ['test', '//:runtime_suites', *options, '--build_event_json_file=' + str(events)], label)
         report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
-        assert report['hits'] + report['misses'] == count and report['readOnlyPreparedPackages']
-        if restored and not resynced:
-            assert report['misses'] == 0, report
-        else:
-            assert (0 if restored else 1) <= report['misses'] < count, report
+        assert report['evaluatedProjects'] >= count and report['readOnlyPreparedPackages']
         assert cases() == baseline_cases, 'Changed test outcomes: ' + label
         graph_products = capture_compiled_products(root / 'bazel-bin/graph.graph/workspace', contract)
         raw_products = capture_compiled_products(raw, contract)
@@ -121,7 +117,7 @@ def main():
         records = [json.loads(line) for line in events.read_text().splitlines()]
         tests = [e['testResult'] for e in records if 'testResult' in e]
         assert len(tests) == 8 and all(t['status'] == 'PASSED' for t in tests)
-        return dict(case=label, hits=report['hits'], misses=report['misses'], compiledProducts=len(graph_products),
+        return dict(case=label, evaluatedProjects=report['evaluatedProjects'], compiledProducts=len(graph_products),
                     unchangedProducts=unchanged, testOutcomes=119016, testsCached=sum(bool(t.get('cachedLocally')) for t in tests))
     def observe(label, mode, assembly, key, value):
         producer = application['managed'][assembly + '.dll']['path']

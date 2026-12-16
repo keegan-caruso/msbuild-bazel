@@ -16,7 +16,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
-from runtime_full_source import capture_compiled_products, replay_omissions
+from runtime_full_source import capture_compiled_products
 from runtime_recovered_tests import edited_sources, normalize
 from runtime_suite_verify import proofs, trx_cases
 
@@ -105,7 +105,7 @@ def main():
     results.mkdir(parents=True)
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
     environment = dict(os.environ, DOTNET_ROOT=str(sdk), DOTNET_HOST_PATH=str(sdk / 'dotnet'), MSBUILDDISABLENODEREUSE='1')
-    for key in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', 'RULES_MSBUILD_GRAPH_PROFILE']:
+    for key in ['RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(key, None)
     scratch = results / 'scratch'
     scratch.mkdir()
@@ -198,8 +198,6 @@ def main():
         assert outcomes == Counter(passed=118952, skipped=64), outcomes
         assert 'Hello from source-built .NET' in (results / 'app.log').read_text()
         files = capture_compiled_products(raw, contract)
-        omitted = replay_omissions(contract)
-        files = {name: data for name, data in files.items() if name not in omitted}
         row = dict(case=args.case, freshOutputs=args.fresh_outputs, editToken=args.edit_token,
             contractSha256=digest(root / 'graph.generated.json'),
             sourceEdits={name: hashlib.sha256(data).hexdigest() for name, data in changes.items()},

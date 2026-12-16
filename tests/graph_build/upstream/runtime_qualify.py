@@ -1,7 +1,7 @@
-"""Compare Linux managed-graph HTTP replay with fresh native-sandbox outputs.
+"""Compare Linux managed-graph forced rebuilds with fresh native-sandbox outputs.
 
 An unused, declared fixture input forces graph execution without changing any
-project fingerprint. These are correctness controls, not scored benchmarks.
+project input. These are correctness controls, not scored benchmarks.
 """
 import argparse
 import hashlib
@@ -45,7 +45,7 @@ def main():
     directories = {directory for project in variants for directory in project['OutputDirectories']}
     files = {file for project in variants for file in project.get('OutputFiles', [])}
     count = sum(bool(project['OutputDirectories'] or project.get('OutputFiles')) for project in variants)
-    # Only optional SDK resource state is omitted, as in GraphCache.OutputFiles.
+    # Only optional SDK resource state is omitted.
     resource_states = {directory + '/' + Path(project).name + '.GenerateResource.cache'
                        for project, declaration in contract['Projects'].items()
                        for variant in declaration.get('Configurations') or [declaration]
@@ -61,18 +61,15 @@ def main():
     def build(label, version, strategy):
         output = args.output_base.resolve() / (version + '-' + strategy)
         env = dict(os.environ, USE_BAZEL_VERSION=version)
-        env.pop('RULES_MSBUILD_PROJECT_CACHE_URL', None)
-        env.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
         command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(output), 'build', '//:graph', '--jobs=4',
-                   '--spawn_strategy=linux-sandbox']
-        if strategy == 'http':
-            command.append('--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'])
+                   '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=']
         with (results / (label + '.log')).open('w') as log:
             subprocess.run(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
         report, outputs = capture()
+        assert report['evaluatedProjects'] == len(variants), report
         assert report['preparedRestore'] == bool(contract.get('Restore'))
         assert report['readOnlyPreparedPackages'] == bool(contract.get('Restore'))
-        rows.append(dict(case=label, version=version, strategy=strategy, hits=report['hits'], misses=report['misses'], files=len(outputs)))
+        rows.append(dict(case=label, version=version, strategy=strategy, evaluatedProjects=report['evaluatedProjects'], files=len(outputs)))
         (results / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')
         (results / (label + '.json')).write_text(json.dumps({'report': report, 'outputs': outputs}, indent=2) + '\n')
         print(json.dumps(rows[-1]), flush=True)
@@ -87,37 +84,34 @@ def main():
 
     generated = root / 'graph.generated.bzl'
     original = generated.read_bytes()
-    nonce = root / 'force-replay.txt'
+    nonce = root / 'force-rebuild.txt'
     assert not nonce.exists(), 'Refusing to overwrite a source'
     text = original.decode()
     prefix, action = text.split('    msbuild_graph(\n')
     assert action.count('        srcs = [') == 1
-    generated.write_text(prefix + '    msbuild_graph(\n' + action.replace('        srcs = [', '        srcs = ["force-replay.txt",', 1))
+    generated.write_text(prefix + '    msbuild_graph(\n' + action.replace('        srcs = [', '        srcs = ["force-rebuild.txt",', 1))
     baseline = None
     try:
         for version in args.versions:
             nonce.write_text('seed-' + version)
-            report, outputs = build('seed-' + version, version, 'http')
-            assert report['hits'] == 0 and report['misses'] == count, report
+            report, outputs = build('seed-' + version, version, 'primary')
             baseline = baseline or outputs
             assert outputs == baseline, 'Supported-version output parity failed'
-            nonce.write_text('replay-' + version)
-            report, outputs = build('replay-' + version, version, 'http')
-            assert report['hits'] == count and report['misses'] == 0, report
-            assert outputs == baseline, 'Full HTTP replay differs from seed'
+            nonce.write_text('rebuild-' + version)
+            report, outputs = build('rebuild-' + version, version, 'primary')
+            assert outputs == baseline, 'Forced rebuild differs from seed'
             nonce.write_text('native-' + version)
             report, outputs = build('native-' + version, version, 'linux-sandbox')
-            assert report['hits'] == 0 and report['misses'] == count, report
-            assert outputs == baseline, 'HTTP/native-sandbox output parity failed'
-            shutdown(version, 'http')
+            assert outputs == baseline, 'Independent base output parity failed'
+            shutdown(version, 'primary')
             shutdown(version, 'linux-sandbox')
     finally:
         generated.write_bytes(original)
         nonce.unlink(missing_ok=True)
         for version in args.versions:
-            shutdown(version, 'http')
+            shutdown(version, 'primary')
             shutdown(version, 'linux-sandbox')
-    print('PASS: complete replay and exact files/bytes/modes on supported versions')
+    print('PASS: complete rebuild and exact files/bytes/modes on supported versions')
 
 
 if __name__ == '__main__':

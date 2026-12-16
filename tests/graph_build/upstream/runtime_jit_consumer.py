@@ -1,6 +1,6 @@
 """Create a closed JIT consumer from declared sources and locked runtime products.
 
-Copies no Bazel output base or project snapshots. Relocate the resulting workspace
+Copies no Bazel output base. Relocate the resulting workspace
 to a fresh machine, stop the producer, and run runtime_jit.py --phase consumer.
 """
 import argparse
@@ -62,8 +62,7 @@ def main():
     declarations = [
         'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_output", "msbuild_graph_runner", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime")',
         'load(":runtime_jit_artifacts.bzl", "runtime_jit_products")',
-        'msbuild_graph_runner(name="graph_runner")',
-    ]
+        'msbuild_graph_runner(name="graph_runner")']
     for name, prefix in [('jit_refs', 'references'), ('jit_archived_host', 'core-root')]:
         declarations.append('runtime_jit_products(name=' + repr(name) + ',archive="source-products.tar.gz",sha256=' + repr(seed['sourceProductsSha256']) + ',prefix=' + repr(prefix) + ')')
     declarations += ['msbuild_layout(name="jit_core_root",paths={":jit_archived_host":"."})']

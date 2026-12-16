@@ -37,8 +37,7 @@ def main():
     suite = json.loads((root / 'suite.json').read_text())
     assert len(suite['tests']) == 8 and contract['SdkVersion'] == '11.0.100'
     environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
-    for key in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN',
-                'RULES_MSBUILD_GRAPH_PROFILE', 'RULES_MSBUILD_GRAPH_EVALUATION_PROFILE']:
+    for key in ['RULES_MSBUILD_GRAPH_PROFILE', 'RULES_MSBUILD_GRAPH_EVALUATION_PROFILE']:
         environment.pop(key, None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
 
@@ -47,14 +46,13 @@ def main():
             subprocess.run(command, cwd=root, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True)
 
     try:
-        invoke(bazel + ['test', '//:runtime_suites', '--jobs=1', '--local_test_jobs=1',
-            '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'], '--spawn_strategy=linux-sandbox',
+        invoke(bazel + ['test', '//:runtime_suites', '--jobs=1', '--local_test_jobs=1', '--spawn_strategy=linux-sandbox',
             # NativeBuild provides its own declared filesystem/network namespace.
             '--strategy=RuntimeNative=standalone',
             '--disk_cache=', '--remote_cache=',
             '--test_output=errors', '--noshow_progress'], 'seed')
         report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
-        assert (report['hits'], report['misses']) == (0, 481), report
+        assert report['evaluatedProjects'] >= 481, report
         assert report['preparedRestore'] and report['readOnlyPreparedPackages']
         graph = capture_compiled_products(root / 'bazel-bin/graph.graph/workspace', contract)
         original = capture_compiled_products(raw / 'raw-workspace', contract)
@@ -80,7 +78,7 @@ def main():
             outcomes=outcomes, controls=controls['rows'], parity=parity,
             scope='unscored complete eight-suite compatibility; native producers shared with raw')
         (results / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
-        print('PASS: full runtime suite seed, replay, edits, failures, raw parity and SDK-absent execution', flush=True)
+        print('PASS: full runtime suite seed, rebuild, edits, failures, raw parity and SDK-absent execution', flush=True)
     finally:
         if base.exists():
             invoke(bazel + ['shutdown'], 'shutdown')

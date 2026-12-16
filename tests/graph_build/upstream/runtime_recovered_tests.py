@@ -1,8 +1,8 @@
 """Seed and independently execute recovered runtime suites with current graph code.
 
 Requires the qualified public 481-compilation runtime workspace and a healthy
-Linux ARM64 machine. Producer publishes complete actions/project snapshots;
-consumer executes all tests, then forces project recovery and executes them again.
+Linux ARM64 machine. Producer publishes complete Bazel actions;
+consumer executes all tests, then forces a graph rebuild and executes them again.
 Use --demo for a whole-action recovery followed by separately timed actual tests.
 """
 import argparse
@@ -103,7 +103,7 @@ def main():
     parser.add_argument('--cache-url', required=True)
     parser.add_argument('--phase', choices=['producer', 'consumer'], required=True)
     parser.add_argument('--seed-report', type=Path)
-    parser.add_argument('--demo', action='store_true', help='consumer only: time build recovery and actual tests separately; skip forced project recovery')
+    parser.add_argument('--demo', action='store_true', help='consumer only: time build recovery and actual tests separately; skip forced graph rebuild')
     parser.add_argument('--body-edit', action='store_true', help='with --demo: rebuild and retest a unique Pipelines body edit, then restore the source and products')
     parser.add_argument('--api-edit', action='store_true', help='with --demo: also edit the implementation/reference API')
     parser.add_argument('--initial-edit', choices=['body', 'api'], help='with --demo: edit before the first build, without warming original graph outputs')
@@ -158,7 +158,7 @@ def main():
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--local_test_jobs=1', '--disk_cache=', '--remote_cache=' + args.cache_url, '--remote_cache_async=false',
         '--remote_download_outputs=' + args.download_outputs, '--remote_upload_local_results=' + str(args.phase == 'producer').lower(),
-        '--cache_test_results=' + args.test_cache, '--test_output=errors', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url]
+        '--cache_test_results=' + args.test_cache, '--test_output=errors']
     if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):
         options += ['--repository_cache=' + os.environ['RULES_MSBUILD_TEST_REPOSITORY_CACHE']]
     # Native producers create their own Bubblewrap namespace and declare no-sandbox.
@@ -241,11 +241,8 @@ def main():
             if whole:
                 restore = next(row for row in actions if row['mnemonic'] == 'MSBuildGraphRestore' and row['targetLabel'] == '//:graph_restore')
                 assert restore['cacheHit'] and restore['runner'] == 'remote cache hit', restore
-            if not whole:
-                misses = mutation['expectedMisses'][label] if label in ['body', 'api'] else 0
-                assert (report['hits'], report['misses']) == (481 - misses, misses), report
-        else:
-            assert report['hits'] + report['misses'] == 481
+                assert main['runner'] == 'remote cache hit', main
+        assert report['evaluatedProjects'] == len(nodes), report
         directories = {path for node in nodes for path in node['OutputDirectories']}
         outputs = {path for node in nodes for path in node.get('OutputFiles', [])}
         disposable = {directory + '/' + Path(project).name + '.GenerateResource.cache'
@@ -308,7 +305,7 @@ def main():
             testCachePolicy=args.test_cache, executedTests=test_counts['executed'], remoteTestHits=test_counts['remote'], localTestHits=test_counts['local'],
             outcomes=dict(outcomes), runtimeObservations=observations, wholeActionHit=bool(main.get('cacheHit')),
             reportOrigin='producer-cache' if main.get('cacheHit') else 'executed',
-            hits=None if main.get('cacheHit') else report['hits'], misses=None if main.get('cacheHit') else report['misses'], files=files, signatures=signatures)
+            evaluatedProjects=report['evaluatedProjects'], files=files, signatures=signatures)
         rows.append(row)
         (results / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')
         if args.phase == 'producer':
@@ -321,7 +318,7 @@ def main():
                 f"build + tests {row['buildAndTestSeconds']:.2f}s; audit download {audit_download_seconds:.2f}s; "
                 f"verification {row['verificationSeconds']:.2f}s", flush=True)
             if not whole:
-                print(f"Projects: {report['hits']} reused / {report['misses']} compiled; reference assembly " +
+                print(f"Evaluated {report['evaluatedProjects']} projects; reference assembly " +
                     ('unchanged' if label == 'body' else 'changed'), flush=True)
         print(json.dumps({k:v for k,v in row.items() if k not in ['files','signatures']}), flush=True)
 
@@ -347,7 +344,7 @@ def main():
                 assert hashlib.sha256((workspace / path).read_bytes()).hexdigest() == seed['files'][path]['sha256']
         if args.phase == 'consumer' and not args.demo:
             marker.write_text(uuid.uuid4().hex)
-            run('project-recovery')
+            run('graph-rebuild')
         completed = True
     finally:
         for path, content in originals.items():

@@ -32,8 +32,6 @@ def main():
     results.mkdir(parents=True, exist_ok=False)
     environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
-    environment.pop('RULES_MSBUILD_PROJECT_CACHE_URL', None)
-    environment.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
     def invoke(arguments, label):
         start = time.monotonic()
@@ -60,7 +58,6 @@ def main():
         options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                    '--disk_cache=', '--remote_cache=' + args.cache_url,
                    '--remote_download_outputs=all', '--test_output=errors', '--noshow_progress',
-                   '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url,
                    '--build_event_json_file=' + str(events)]
         options += ['--remote_upload_local_results=' + ('true' if args.phase == 'producer' else 'false')]
         seconds = invoke(['test', '//:app', '//:app_test', *options], 'build')

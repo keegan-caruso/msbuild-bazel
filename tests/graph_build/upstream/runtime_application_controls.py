@@ -12,7 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workspace', type=Path)
     parser.add_argument('results', type=Path)
-    parser.add_argument('--output-base', type=Path, required=True, help='warm successful app/test base; reuse its HTTP project cache')
+    parser.add_argument('--output-base', type=Path, required=True, help='warm successful app/test base')
     parser.add_argument('--version', choices=['9.3.3'], default='9.3.3')
     args = parser.parse_args()
     assert os.uname().sysname == 'Linux' and os.uname().machine == 'aarch64'
@@ -20,7 +20,7 @@ def main():
     results.mkdir(parents=True, exist_ok=False)
     repo = Path(__file__).resolve().parents[3]
     bazel = [str(repo / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()),
-             'test', '//:app_test', '--jobs=1', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'],
+             'test', '//:app_test', '--jobs=1',
              '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
     environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
     contract = json.loads((root / 'graph.generated.json').read_text())
@@ -54,14 +54,12 @@ def main():
                    appSha256=digest(root / 'bazel-bin/app_test.runtime/App.dll'), binaryHashes=binaries())
         if label in ['runtime-body', 'restored-runtime']:
             report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
-            misses = mutation['expectedMisses']['body'] if label == 'runtime-body' else 0
-            assert (report['hits'], report['misses']) == (count - misses, misses), report
-            row.update(hits=report['hits'], misses=report['misses'])
+            assert report['evaluatedProjects'] >= count, report
+            row.update(evaluatedProjects=report['evaluatedProjects'])
         if label in ['app-failure', 'restored-app']:
             report = json.loads((root / 'bazel-bin/app_build.graph/report.json').read_text())
-            expected = (0, 1) if label == 'app-failure' else (1, 0)
-            assert (report['hits'], report['misses']) == expected, report
-            row.update(hits=report['hits'], misses=report['misses'])
+            assert report['evaluatedProjects'] == 1, report
+            row.update(evaluatedProjects=report['evaluatedProjects'])
         rows.append(row)
         (results / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')
         print(json.dumps({key: value for key, value in row.items() if key != 'binaryHashes'}), flush=True)

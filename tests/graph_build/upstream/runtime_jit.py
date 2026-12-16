@@ -38,14 +38,12 @@ def main():
     parser.add_argument('--output-base', type=Path, required=True)
     parser.add_argument('--phase', choices=['producer', 'consumer'], required=True)
     parser.add_argument('--raw', type=Path)
-    parser.add_argument('--reuse-producer-cache', action='store_true', help='repeat producer controls from already published snapshots; default requires all misses')
     parser.add_argument('--seed-report', type=Path)
     parser.add_argument('--trim-between-rows', action='store_true', help='trim released guest blocks outside invocations')
     parser.add_argument('--host-space-path', type=Path, help='host bind mount; require 8 GiB free before each invocation')
     args = parser.parse_args()
     assert os.uname().sysname == 'Linux' and os.uname().machine == 'aarch64'
     assert (args.phase == 'consumer') == bool(args.seed_report)
-    assert not args.reuse_producer_cache or args.phase == 'producer'
     root, results = args.workspace.resolve(), args.results.resolve()
     results.mkdir(parents=True, exist_ok=False)
     for path, value in PINNED.items():
@@ -54,12 +52,11 @@ def main():
     original_build = build.read_text()
     source = root / CODE
     original = source.read_bytes()
-    endpoint = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                '--disk_cache=', '--remote_cache=',
                '--strategy=RuntimeNative=standalone', '--nocache_test_results', '--test_output=all',
-               '--lockfile_mode=off', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint]
+               '--lockfile_mode=off']
 
     def check_space():
         if args.trim_between_rows:
@@ -76,6 +73,7 @@ def main():
     else:
         # Materialize source-built producer edges through normal HTTP caching.
         # Runtime preparation is separate from this three-project recovery.
+        endpoint = os.environ['RULES_MSBUILD_BAZEL_CACHE_URL']
         preparation = [p for p in options if p not in ['--nocache_test_results', '--test_output=all']]
         preparation += ['--remote_cache=' + endpoint, '--remote_cache_async=false', '--remote_download_outputs=all']
         with (results / 'source-products.log').open('w') as log:
@@ -130,7 +128,7 @@ def main():
                    testExecuted=bool(outcomes))
         if success:
             report = json.loads((root / 'bazel-bin/jit_test_build.graph/report.json').read_text())
-            row.update(hits=report['hits'], misses=report['misses'], outputs=inventory(root / 'bazel-bin/jit_test_build.graph/workspace'),
+            row.update(evaluatedProjects=report['evaluatedProjects'], outputs=inventory(root / 'bazel-bin/jit_test_build.graph/workspace'),
                        sourceHost=inventory(root / 'bazel-bin/jit_core_root.layout'))
             row['assemblySha256'] = digest(root / 'bazel-bin/jit_test_build.graph/workspace' / TEST_OUTPUT / 'Add1_ro.dll')
         rows.append(row)
@@ -140,8 +138,7 @@ def main():
 
     try:
         seed = invoke('seed' if args.phase == 'producer' else 'recovery')
-        expected_counts = [(0, 3), (3, 0)] if args.reuse_producer_cache else [((0, 3) if args.phase == 'producer' else (3, 0))]
-        assert (seed['hits'], seed['misses']) in expected_counts, seed
+        assert seed['evaluatedProjects'] == 3, seed
         if args.seed_report:
             expected = json.loads(args.seed_report.read_text())
             assert seed['outputs'] == expected['outputs'], 'Recovered JIT products differ'
@@ -149,7 +146,7 @@ def main():
             metrics = next(json.loads(line)['buildMetrics']['actionSummary'] for line in
                            (results / 'recovery.bep').read_text().splitlines() if 'buildMetrics' in json.loads(line))
             assert sum(int(r.get('actionsExecuted', 0)) for r in metrics['actionData'] if r['mnemonic'] == 'MSBuildGraph') >= 1
-            print('PASS: independent JIT cache recovery and fresh source-runtime execution', flush=True)
+            print('PASS: independent JIT rebuild and fresh source-runtime execution', flush=True)
             return
         else:
             assert args.raw, 'Producer requires raw unchanged compilation'
@@ -176,7 +173,7 @@ def main():
         assert original.count(b'return x+1;') == 1
         source.write_bytes(original.replace(b'return x+1;', b'return unchecked(x+1);') + ('\n// Qualification body token: ' + uuid.uuid4().hex + '\n').encode())
         body = invoke('body')
-        assert (body['hits'], body['misses']) == (2, 1) and body['assemblySha256'] != seed['assemblySha256']
+        assert body['evaluatedProjects'] == 3 and body['assemblySha256'] != seed['assemblySha256']
         source.write_bytes(original.replace(b'return x+1;', b'return x+2;'))
         invoke('failure', success=False)
         log = (results / 'failure.log').read_text()
@@ -189,7 +186,7 @@ def main():
         try:
             generator.write_bytes(original_generator + b'\ninternal static class QualificationGeneratorInput {}\n')
             changed = invoke('wrapper-generator-edit')
-            assert (changed['hits'], changed['misses']) == (1, 2), changed
+            assert changed['evaluatedProjects'] == 3, changed
         finally:
             generator.write_bytes(original_generator)
         restored_generator = invoke('restored-wrapper-generator')

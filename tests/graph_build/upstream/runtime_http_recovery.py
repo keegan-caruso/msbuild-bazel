@@ -155,9 +155,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = 'http://127.0.0.1:' + str(server.server_port)
     environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3', DOTNET_CLI_USE_MSBUILD_SERVER='false',
-                       MSBUILDUSESERVER='0', RULES_MSBUILD_PROJECT_CACHE_READ_ONLY='1')
-    environment.pop('RULES_MSBUILD_PROJECT_CACHE_URL', None)
-    environment.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
+                       MSBUILDUSESERVER='0')
     version = subprocess.run([str(bazel), '--version'], cwd=source, env=environment, capture_output=True, text=True, timeout=120)
     if version.returncode or version.stdout.strip() != 'bazel 9.3.3':
         server.shutdown()
@@ -179,7 +177,7 @@ def main():
                    '--output_user_root=' + str(base) + '-user', '--ignore_all_rc_files', action, *targets,
                    '--override_module=rules_msbuild=' + str(rules), '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                    '--disk_cache=', '--remote_cache=' + url, '--remote_cache_async=false',
-                   '--action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1', '--execution_log_json_file=' + str(log), *extra]
+                   '--execution_log_json_file=' + str(log), *extra]
         if args.repository_cache:
             command.append('--repository_cache=' + str(args.repository_cache.resolve()))
         if args.distdir:

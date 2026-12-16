@@ -104,12 +104,12 @@ class ProxyTests(unittest.TestCase):
     def test_json_action_result_headers(self):
         proxy = self.proxy(self.start(ThreadingHTTPServer(('127.0.0.1', 0), JsonUpload)))
         connection = self.connection(proxy)
-        connection.request('PUT', '/rules-msbuild/ac/key', body=b'{"outputFiles":[]}',
+        connection.request('PUT', '/ac/key', body=b'{"outputFiles":[]}',
                            headers={'Content-Type': 'application/json', 'Content-Encoding': 'identity'})
         response = connection.getresponse()
         self.assertEqual(response.status, 200)
         response.read()
-        connection.request('GET', '/rules-msbuild/ac/key', headers={'Accept': 'application/json'})
+        connection.request('GET', '/ac/key', headers={'Accept': 'application/json'})
         response = connection.getresponse()
         self.assertEqual(response.status, 200)
         self.assertEqual(response.getheader('Content-Type'), 'application/json')
@@ -124,7 +124,7 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(response.read(), b'connection-delimited')
 
     @unittest.skipIf(os.name == 'nt', 'Unix-domain cache relay requires POSIX')
-    def test_private_cache_json_and_unix_transport(self):
+    def test_action_cache_json_and_unix_transport(self):
         with tempfile.TemporaryDirectory() as folder:
             upstream = self.start(Cache(Path(folder), 1024**2))
             path = str(Path(folder) / 'relay.sock')
@@ -135,7 +135,7 @@ class ProxyTests(unittest.TestCase):
             connection.sock.settimeout(5)
             connection.sock.connect(path)
             self.addCleanup(connection.close)
-            key = '/rules-msbuild/ac/' + 'a' * 64
+            key = '/ac/' + 'a' * 64
             payload = b'{"outputFiles":[]}'
             connection.request('PUT', key, body=payload, headers={'Content-Type': 'application/json'})
             response = connection.getresponse()

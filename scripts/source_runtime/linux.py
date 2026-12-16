@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-from .common import ROOT, digest, read_recipe, rules_identity, run, save, owned_output, selected_bazel_version, project_cache_read_only, bazel_cache_read_only
+from .common import ROOT, digest, read_recipe, rules_identity, run, save, owned_output, selected_bazel_version, bazel_cache_read_only
 from .acquisition import acquire_source
 from .native import prepare_inputs
 from native_environment import load_catalog
@@ -19,12 +19,10 @@ from native_environment import load_catalog
 PREPARE = ROOT / 'tests/graph_build/upstream'
 
 
-def launcher(path, bazelisk, registry, repository_cache, cache_url, distdir=None, read_only='0', bazel_read_only=False):
+def launcher(path, bazelisk, registry, repository_cache, cache_url, distdir=None, bazel_read_only=False):
     # Helpers call the repository launcher. Its explicit Bazelisk override keeps
     # common acquisition/cache options on every nested Bazel invocation as well.
-    if read_only not in ('0', '1'):
-        raise ValueError('RULES_MSBUILD_PROJECT_CACHE_READ_ONLY must be 0 or 1')
-    options = ['--action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=' + read_only]
+    options = []
     if registry:
         options.append('--registry=' + registry)
     if repository_cache:
@@ -33,8 +31,7 @@ def launcher(path, bazelisk, registry, repository_cache, cache_url, distdir=None
         options.append('--distdir=' + str(distdir))
     if cache_url:
         options += ['--remote_cache=' + cache_url, '--remote_cache_async=false',
-                    '--remote_max_connections=8', '--remote_timeout=60s',
-                    '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + cache_url]
+                    '--remote_max_connections=8', '--remote_timeout=60s']
     path.write_text('''#!/usr/bin/env bash
 set -euo pipefail
 args=()
@@ -71,7 +68,6 @@ def build_command(base, action, arguments=()):
             raise ValueError('Saved read-only Bazel wrapper is missing or changed')
     env = dict(os.environ, **state['environment'])
     env.update(DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0')
-    env['RULES_MSBUILD_PROJECT_CACHE_READ_ONLY'] = project_cache_read_only(state.get('identity', state))
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
                '--output_base=' + str(base / 'bazel'), action]
     if action == 'run':
@@ -116,7 +112,7 @@ def setup(args):
             catalog = json.dumps(load_catalog(architecture), indent=2) + '\n'
             catalog_sha256 = hashlib.sha256(catalog.encode()).hexdigest()
     bazel_readonly = bazel_cache_read_only(state['identity'] if state else None, getattr(args, 'bazel_cache_read_only', None))
-    identity = dict(systemBwrap=system_bwrap, bazelCacheReadOnly=bazel_readonly, projectCacheReadOnly=project_cache_read_only(state['identity'] if state else None), bazelVersion=selected_bazel_version(), recipe=recipe, rulesSha256=rules_identity(), registry=args.registry, cacheUrl=args.cache_url,
+    identity = dict(systemBwrap=system_bwrap, bazelCacheReadOnly=bazel_readonly, bazelVersion=selected_bazel_version(), recipe=recipe, rulesSha256=rules_identity(), registry=args.registry, cacheUrl=args.cache_url,
                     nativePackagesSha256=catalog_sha256,
                     nativeToolchainSha256=digest(args.native_toolchain) if args.native_toolchain else None,
                     sandboxSha256=digest(args.sandbox) if args.sandbox else None,
@@ -161,22 +157,16 @@ def setup(args):
         wrapper = base / 'bazelisk.sh'
         distdir = base / 'downloads/nuget-dist'
         distdir.mkdir(parents=True, exist_ok=True)
-        launcher(wrapper, bazelisk, args.registry, args.repository_cache, args.cache_url, distdir, read_only=identity['projectCacheReadOnly'], bazel_read_only=bazel_readonly)
+        launcher(wrapper, bazelisk, args.registry, args.repository_cache, args.cache_url, distdir, bazel_read_only=bazel_readonly)
         state['bazelWrapperSha256'] = digest(wrapper)
         env = dict(os.environ, DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0',
                    RULES_MSBUILD_DOTNET_ROOT=str(sdk), RULES_MSBUILD_BAZELISK=str(wrapper),
                    RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel-launcher.sh'),
                    USE_BAZEL_VERSION=identity['bazelVersion'], BAZELISK_HOME=os.environ.get('BAZELISK_HOME', str(ROOT / '.cache/bazelisk')))
-        env['RULES_MSBUILD_PROJECT_CACHE_READ_ONLY'] = identity['projectCacheReadOnly']
         if args.repository_cache:
             env['RULES_MSBUILD_TEST_REPOSITORY_CACHE'] = str(args.repository_cache.resolve())
-        if args.cache_url:
-            env['RULES_MSBUILD_PROJECT_CACHE_URL'] = args.cache_url
-        else:
-            env.pop('RULES_MSBUILD_PROJECT_CACHE_URL', None)
-            env.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
         state['environment'] = {key: value for key, value in env.items() if key in ['RULES_MSBUILD_DOTNET_ROOT',
-            'RULES_MSBUILD_PROJECT_CACHE_READ_ONLY','RULES_MSBUILD_BAZELISK','RULES_MSBUILD_BAZEL','RULES_MSBUILD_TEST_REPOSITORY_CACHE','RULES_MSBUILD_PROJECT_CACHE_URL','USE_BAZEL_VERSION','BAZELISK_HOME']}
+            'RULES_MSBUILD_BAZELISK','RULES_MSBUILD_BAZEL','RULES_MSBUILD_TEST_REPOSITORY_CACHE','USE_BAZEL_VERSION','BAZELISK_HOME']}
         save(state_path, state)
         stage('tools', ['bash', ROOT / 'scripts/check.sh', '--toolchain-only'])
         archive = acquire_source(base, recipe['source'], env, args.source_archive)
@@ -189,9 +179,7 @@ def setup(args):
             if not (managed / 'source/nuget.lock.json').exists() or (managed / 'workspace').exists():
                 shutil.rmtree(managed)
         managed_command = [sys.executable, PREPARE / 'runtime_downloaded_prepare.py', archive, managed,
-                           '--slice=runtime-product', '--evaluation-cache-mb=1024', '--nuget-http-cache=' + str(base/'downloads/nuget-http'), '--distdir=' + str(distdir), '--sdk-archive=' + str(recipe_path), '--architecture=' + architecture]
-        if args.cache_url:
-            managed_command.append('--qualification-cache')
+                           '--slice=runtime-product', '--nuget-http-cache=' + str(base/'downloads/nuget-http'), '--distdir=' + str(distdir), '--sdk-archive=' + str(recipe_path), '--architecture=' + architecture]
         if (managed / 'source/nuget.lock.json').exists() and not (managed / 'workspace').exists():
             managed_command.append('--resume')
         stage('managed', managed_command)

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from source_runtime.common import stage_source, digest, read_recipe, owned_output, save, selected_bazel_version, validate_bazel_version, project_cache_read_only, bazel_cache_read_only
+from source_runtime.common import stage_source, digest, read_recipe, owned_output, save, selected_bazel_version, validate_bazel_version, bazel_cache_read_only
 from source_runtime.linux import launcher, build_command
 from source_runtime import apple, native
 sys.path.insert(0, str(ROOT / 'tests/graph_build/upstream'))
@@ -48,33 +48,6 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                     compatibility.compatible_source(compatibility.LINKER_DRIVER, changed)
         self.assertEqual(compatibility.compatible_source('unrelated.cs', original), original)
 
-    def test_project_cache_policy_is_strict_and_retains_owned_state(self):
-        with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(project_cache_read_only(), '0')
-            self.assertEqual(project_cache_read_only({'projectCacheReadOnly': '1'}), '1')
-        for value in ('0', '1'):
-            with patch.dict(os.environ, {'RULES_MSBUILD_PROJECT_CACHE_READ_ONLY': value}):
-                self.assertEqual(project_cache_read_only(), value)
-                self.assertEqual(project_cache_read_only({'projectCacheReadOnly': value}), value)
-                with self.assertRaisesRegex(ValueError, 'policy changed'):
-                    project_cache_read_only({'projectCacheReadOnly': '1' if value == '0' else '0'})
-        for value in ('', 'true', '2', ' 1'):
-            with patch.dict(os.environ, {'RULES_MSBUILD_PROJECT_CACHE_READ_ONLY': value}):
-                with self.assertRaisesRegex(ValueError, 'must be 0 or 1'):
-                    project_cache_read_only()
-
-    def test_saved_runtime_commands_retain_read_only_and_reject_override(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            base = Path(temporary)
-            save(base/'setup.json', dict(workspace=str(base/'workspace'),
-                identity={'projectCacheReadOnly': '1'}, environment={}))
-            with patch.dict(os.environ, {}, clear=True):
-                _, _, env = build_command(base, 'build')
-                self.assertEqual(env['RULES_MSBUILD_PROJECT_CACHE_READ_ONLY'], '1')
-            with patch.dict(os.environ, {'RULES_MSBUILD_PROJECT_CACHE_READ_ONLY': '0'}):
-                with self.assertRaisesRegex(ValueError, 'policy changed'):
-                    build_command(base, 'run')
-
     def test_saved_runtime_commands_disable_ambient_msbuild_server(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -86,13 +59,13 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                     self.assertEqual(env['DOTNET_CLI_USE_MSBUILD_SERVER'], 'false')
                     self.assertEqual(env['MSBUILDUSESERVER'], '0')
 
-    def test_apple_setup_forwards_retained_project_cache_policy(self):
+    def test_apple_setup_forwards_retained_bazel_cache_policy(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             (base/'rules').mkdir()
             archive = base/'rules.tar'; archive.write_bytes(b'frozen')
             state = dict(version=1, kind='apple-source-runtime', requestedImage=None, cacheUrl=None,
-                projectCacheReadOnly='1', bazelVersion=(ROOT/'.bazelversion').read_text().strip(),
+                bazelCacheReadOnly=True, bazelVersion=(ROOT/'.bazelversion').read_text().strip(),
                 rulesSha256=digest(archive), id='owned', worker='worker', image='runtime@sha256:'+'a'*64)
             save(base/'setup.json', state)
             worker = dict(configuration=dict(labels={'rules-msbuild.source-runtime': 'owned'},
@@ -109,8 +82,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'captured'):
                     apple.setup(args)
                 command = execute.call_args.args[0]
-                self.assertIn('RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1', command)
-                self.assertEqual(command[command.index('RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1')-1], '--env')
+                self.assertIn('--bazel-cache-read-only', command)
 
     def test_bazel_read_only_wrapper_and_saved_identity(self):
         self.assertFalse(bazel_cache_read_only({}))
@@ -261,7 +233,6 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                      patch.object(apple.subprocess, 'Popen', side_effect=RuntimeError('captured')) as execute:
                     with self.assertRaisesRegex(RuntimeError, 'captured'):
                         apple.setup(args)
-                self.assertIn('--bazel-cache-read-only', execute.call_args.args[0])
                 calls = [call.args[0] for call in run.call_args_list]
                 self.assertIn(path+':'+apple.RELAY_SOCKET, calls[0])
                 self.assertEqual(calls[0][calls[0].index('--memory')+1], '12G')
@@ -342,20 +313,15 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 run.assert_not_called()
             self.assertEqual(json.loads((base/'setup.json').read_text())['bazelVersion'], 'old')
 
-    def test_restore_reuse_reviews_only_pinned_linux_compile_contents(self):
+    def test_prepared_restore_omits_retired_reuse_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)/'mappings.json'
             command = [sys.executable, str(ROOT/'tests/graph_build/upstream/runtime_contract.py'),
-                str(output), '--restore-reuse']
-            rejected = subprocess.run(command, text=True, capture_output=True)
-            self.assertEqual(rejected.returncode, 2)
-            self.assertIn('--prepared-restore and a Linux platform', rejected.stderr)
+                str(output)]
             self.assertFalse(output.exists())
             subprocess.run(command + ['--prepared-restore', '--platform=linux-arm64'], check=True)
             mapping = json.loads(output.read_text())
-            self.assertEqual(mapping['restoreReuseInputs'], [
-                'src/libraries/System.IO.Pipelines/ref/System.IO.Pipelines.cs',
-                'src/libraries/System.IO.Pipelines/src/System/IO/Pipelines/PipeOptions.cs'])
+            self.assertNotIn('restoreReuseInputs', mapping)
             self.assertNotIn('evaluationReuseInputs', mapping['projectDefaults'])
 
     def test_runtime_contract_declares_late_vb_resource_and_outer_tool_roles(self):
@@ -418,16 +384,14 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             self.assertEqual(overrides['Multi/Multi.csproj']['TargetFramework'],'net10.0-linux')
             self.assertEqual(json.loads(mapping.read_text())['entryProperties'],overrides)
 
-    def test_qualification_cache_requires_an_explicit_endpoint(self):
+    def test_removed_qualification_cache_option_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             base=Path(temporary)
-            environment=dict(os.environ)
-            environment.pop('RULES_MSBUILD_PROJECT_CACHE_URL',None)
             result=subprocess.run([sys.executable,str(ROOT/'tests/graph_build/upstream/runtime_downloaded_prepare.py'),
-                str(base/'source.tar.gz'),str(base/'output'),'--qualification-cache'],env=environment,
+                str(base/'source.tar.gz'),str(base/'output'),'--qualification-cache'],
                 text=True,capture_output=True)
             self.assertEqual(result.returncode,2)
-            self.assertIn('--qualification-cache requires RULES_MSBUILD_PROJECT_CACHE_URL',result.stderr)
+            self.assertIn('unrecognized arguments: --qualification-cache',result.stderr)
             self.assertFalse((base/'output').exists())
 
     def test_recipe_matches_bootstrap_pins(self):
@@ -512,7 +476,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             script = base/'wrapper'
             marker = base/'injected'
             cache = 'https://cache.invalid/$(touch ' + str(marker) + ')'
-            launcher(script, binary, 'file:///registry with spaces', base/'acquisition cache', cache, read_only='1')
+            launcher(script, binary, 'file:///registry with spaces', base/'acquisition cache', cache)
             result = subprocess.check_output([script,'--output_base=/base with spaces','run','//:sync','--','--check'],text=True)
             arguments = json.loads(result)
             self.assertEqual(arguments[:2], ['--output_base=/base with spaces','run'])
@@ -520,9 +484,8 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             self.assertIn('--remote_cache=' + cache,arguments)
             self.assertIn('--remote_max_connections=8', arguments)
             self.assertIn('--remote_timeout=60s', arguments)
-            self.assertIn('--action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1', arguments)
+            self.assertFalse(any(arg.startswith('--action_env=') for arg in arguments))
             self.assertFalse(any(arg.startswith('--remote_upload_local_results') for arg in arguments))
-            self.assertIn('--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + cache,arguments)
             self.assertEqual(arguments[-3:],['//:sync','--','--check'])
             self.assertFalse(marker.exists())
             self.assertEqual(json.loads(subprocess.check_output([script,'--version'],text=True)),['--version'])
@@ -548,14 +511,13 @@ class SourceRuntimeSetupTests(unittest.TestCase):
     def test_apple_run_starts_only_the_owned_worker_and_preserves_app_arguments(self):
         with tempfile.TemporaryDirectory() as temporary:
             base=Path(temporary)
-            state=dict(projectCacheReadOnly='1',kind='apple-source-runtime',ready=True,id='owned',worker='owned-worker',image='runtime@sha256:'+'a'*64)
+            state=dict(bazelCacheReadOnly=True,kind='apple-source-runtime',ready=True,id='owned',worker='owned-worker',image='runtime@sha256:'+'a'*64)
             save(base/'setup.json',state)
             worker={'configuration':{'labels':{'rules-msbuild.source-runtime':'owned'},'image':{'descriptor':{'digest':'sha256:'+'a'*64}},'resources':{'memoryInBytes':8*1024**3}},'status':{'state':'stopped'}}
             with patch.object(apple,'demo_helpers',return_value=SimpleNamespace(inspect=lambda name:worker)), patch.object(apple,'run') as action, patch.object(apple.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as execute:
                 self.assertEqual(apple.operate(SimpleNamespace(output=base,test=False),['--test','argument with spaces']),0)
                 action.assert_called_once_with(['container','start','owned-worker'])
-                self.assertIn('RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1', execute.call_args.args[0])
-                self.assertEqual(execute.call_args.args[0][-4:],['--run','--','--test','argument with spaces'])
+                self.assertEqual(execute.call_args.args[0][-5:],['--run','--bazel-cache-read-only','--','--test','argument with spaces'])
 
     def test_run_uses_the_prepared_workspace_and_forwards_arguments(self):
         with tempfile.TemporaryDirectory() as temporary:

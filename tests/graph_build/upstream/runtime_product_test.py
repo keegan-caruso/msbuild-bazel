@@ -36,7 +36,7 @@ def main():
     assert os.uname().sysname == 'Linux' and os.uname().machine == {'linux-arm64': 'aarch64', 'linux-x64': 'x86_64'}[platform]
     host=args.runtime.resolve(strict=True)
     app=args.app.resolve(strict=True)
-    graph=args.graph.resolve(strict=True)/'workspace'
+    graph=args.graph.resolve(strict=True)
     manifest=json.loads((host/'source-runtime.json').read_text())
     flags=['--describe-runtime','--verify-product']
     report=Path(os.environ['TEST_UNDECLARED_OUTPUTS_DIR'])/'runtime.json'

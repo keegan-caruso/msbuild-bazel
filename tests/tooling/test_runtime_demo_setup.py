@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import sys
 import tarfile
-import subprocess
 import tempfile
 import unittest
 
@@ -24,7 +23,7 @@ class RuntimeDemoInputs(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.base = Path(self.temp.name)
+        self.base = Path(self.temp.name).resolve()
         self.root = self.base / 'producer'
         self.root.mkdir()
         nodes = [dict(Inputs=['Source.cs'], OutputDirectories=['out/' + str(i)] if i < 481 else []) for i in range(543)]
@@ -80,20 +79,6 @@ class RuntimeDemoInputs(unittest.TestCase):
             self.assertEqual(request.call_count, 2)
             self.assertEqual(request.call_args_list[0].args[0].get_method(), 'PUT')
             self.assertIsInstance(request.call_args_list[1].args[0], str)
-
-    def test_demo_guest_injects_saved_policy_into_nested_bazel(self):
-        binary = self.root/'.tools/bin/bazelisk'
-        binary.parent.mkdir(parents=True)
-        binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-        binary.chmod(0o755)
-        with patch.object(demo, 'ROOT', self.root), patch.object(demo, 'BASE', self.base), patch.dict(os.environ):
-            os.environ.pop('RULES_MSBUILD_PROJECT_CACHE_READ_ONLY', None)
-            demo.configure_project_cache({'projectCacheReadOnly': '1'})
-            wrapper = os.environ['RULES_MSBUILD_BAZELISK']
-            args = subprocess.check_output([wrapper, 'build', '//:app'], text=True).splitlines()
-            self.assertIn('--action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1', args)
-            self.assertEqual(os.environ['RULES_MSBUILD_PROJECT_CACHE_READ_ONLY'], '1')
-            self.assertFalse(any(arg.startswith('--remote_upload_local_results') for arg in args))
 
     @unittest.skipUnless(hasattr(tarfile, 'data_filter'), 'Secure extraction requires the qualified Linux Python runtime')
     def test_round_trip_preserves_inputs_hardlinks_modes_and_rebases_rules(self):

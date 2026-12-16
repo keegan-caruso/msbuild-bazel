@@ -48,8 +48,6 @@ runtime_test_settings(name="empty",tool=":tool_layout",layout=":empty_layout",fi
 ''')
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base / 'output-base')]
     environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
-    for key in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN']:
-        environment.pop(key, None)
     def run(label, success=True):
         bep = base / (label + '.bep')
         with (base / (label + '.log')).open('w') as log:

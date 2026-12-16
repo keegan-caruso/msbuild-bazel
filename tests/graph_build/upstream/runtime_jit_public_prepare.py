@@ -104,11 +104,10 @@ def main():
             trace = base / (label + '.actions.json')
             options = ['--execution_log_json_file=' + str(trace)]
             if args.source_producer:
-                endpoint = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
+                endpoint = os.environ['RULES_MSBUILD_BAZEL_CACHE_URL']
                 options += ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                     '--strategy=RuntimeNative=standalone',
-                    '--remote_cache=' + endpoint, '--remote_cache_async=false', '--remote_download_outputs=all',
-                    '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint]
+                    '--remote_cache=' + endpoint, '--remote_cache_async=false', '--remote_download_outputs=all']
             separator = arguments.index('--') if '--' in arguments else len(arguments)
             subprocess.run((command if output_base is None else [command[0], '--output_base=' + str(output_base)]) +
                 arguments[:separator] + options + arguments[separator:], cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True)

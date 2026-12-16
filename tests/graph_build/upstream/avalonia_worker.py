@@ -1,4 +1,4 @@
-"""Qualify a prepared SimpleTheme public graph: HTTP replay and fresh controls.
+"""Qualify a prepared SimpleTheme public graph: rebuilds and fresh controls.
 
 The disposable workspace must contain graph.generated.json, an app_graph named
 'graph' with linux_stable_paths enabled, and its pinned package feed.
@@ -37,8 +37,6 @@ def main():
     assert count == 23, count
     prefix = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
     env = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
-    endpoint = env.pop('RULES_MSBUILD_PROJECT_CACHE_URL')
-    env.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
     probe = results / 'inspect'
     probe.mkdir(exist_ok=True)
     (probe / 'Program.cs').write_text((ROOT / 'tests/fixtures/Inspect.cs.txt').read_text())
@@ -63,16 +61,14 @@ def main():
         runtime = json.loads(subprocess.check_output([DOTNET, program, 'run', workspace / entry.parent / 'bin/Release/net8.0'], env=env, text=True))
         assert runtime['count'] == expected_count and runtime['resources'] == ['!AvaloniaResources'], runtime
         (results / (label + '.json')).write_text(json.dumps({'report': report, 'runtime': runtime, 'outputs': hashes}, indent=2) + '\n')
-        rows.append({'case': label, 'hits': report['hits'], 'misses': report['misses'], 'runtime': runtime})
+        rows.append({'case': label, 'evaluatedProjects': report['evaluatedProjects'], 'runtime': runtime})
         (results / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')
         print(json.dumps(rows[-1]), flush=True)
         return report, hashes
 
-    def build(label, expected_count, cached=True):
+    def build(label, expected_count):
         arguments = ['build', '//:graph', '--jobs=4',
-                     '--spawn_strategy=linux-sandbox']
-        if cached:
-            arguments.append('--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint)
+                     '--spawn_strategy=linux-sandbox', '--remote_cache=', '--disk_cache=']
         invoke(label, *arguments)
         return capture(label, expected_count)
 
@@ -85,7 +81,7 @@ def main():
             invoke('stop-seed-worker', 'shutdown')
         invoke('clean-seed', 'clean')
         replay, recovered = build('fresh-replay', 1)
-        assert replay['hits'] == count and recovered == seed, 'Fresh remote replay differs from seed'
+        assert replay['evaluatedProjects'] >= count and recovered == seed, 'Fresh rebuild differs from seed'
         edits = json.loads(Path(__file__).with_name('avalonia_edits.json').read_text())
         edits.insert(0, {'name': 'xaml', 'path': 'src/Avalonia.Themes.Simple/SimpleTheme.xaml', 'before': '</Styles>',
                          'after': '  <Style Selector="Button"><Setter Property="Opacity" Value="0.73" /></Style>\n</Styles>'})
@@ -100,19 +96,15 @@ def main():
                 path.write_bytes(original[path].replace(before, after))
                 expected_count = 2 if edit['name'] == 'xaml' else 1
                 report, cached = build(edit['name'], expected_count)
-                assert report['misses'] > 0, report
-                if edit['name'] == 'xaml':
-                    assert report['hits'] == count - 1 and report['misses'] == 1, report
                 invoke(edit['name'] + '-clean-control', 'clean')
-                control, fresh = build(edit['name'] + '-control', expected_count, cached=False)
-                assert control['hits'] == 0 and control['misses'] == count, control
+                control, fresh = build(edit['name'] + '-control', expected_count)
                 differences = {'missing': sorted(cached.keys() - fresh.keys()), 'extra': sorted(fresh.keys() - cached.keys()),
                                'changed': sorted(path for path in cached.keys() & fresh.keys() if cached[path] != fresh[path])}
                 (results / (edit['name'] + '-parity.json')).write_text(json.dumps(differences, indent=2) + '\n')
                 assert not any(differences.values()), differences
             finally:
                 path.write_bytes(original[path])
-        print('PASS: SimpleTheme remote replay, selected edits (' + ', '.join(args.only or ['xaml', 'body', 'api', 'tool']) + '), runtime execution and fresh native output parity')
+        print('PASS: SimpleTheme rebuild, selected edits (' + ', '.join(args.only or ['xaml', 'body', 'api', 'tool']) + '), runtime execution and fresh native output parity')
     finally:
         for path, content in original.items():
             path.write_bytes(content)

@@ -114,19 +114,6 @@ def unpack(archive, expected, destination):
     return root
 
 
-def configure_project_cache(config):
-    # Every nested repository launcher must retain the owned publication policy.
-    sys.path.insert(0, str(ROOT / 'scripts'))
-    from source_runtime.common import project_cache_read_only
-    from source_runtime.linux import launcher
-    read_only = project_cache_read_only(config)
-    wrapper = BASE / 'project-cache-bazelisk.sh'
-    launcher(wrapper, ROOT / '.tools/bin/bazelisk', None, None, None, read_only=read_only)
-    os.environ['RULES_MSBUILD_BAZELISK'] = str(wrapper)
-    os.environ['RULES_MSBUILD_PROJECT_CACHE_READ_ONLY'] = read_only
-    return read_only
-
-
 def probe_cache(cache_url, read_only='0'):
     probe = b'rules-msbuild-runtime-demo-cache-probe'
     url = cache_url.rstrip('/') + '/cas/' + hashlib.sha256(probe).hexdigest()
@@ -191,7 +178,7 @@ def main():
         print('PASS: ' + name, flush=True)
 
     step('tools', ['bash', str(ROOT / 'scripts/setup.sh'), '--toolchain-only'])
-    read_only = configure_project_cache(config)
+    read_only = '1' if args.mode == 'consumer' else '0'
     probe_cache(config['cacheUrl'], read_only)
     subprocess.run(['bwrap', '--unshare-all', '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', '/bin/true'], check=True)
     if args.mode == 'consumer':
@@ -208,7 +195,7 @@ def main():
             execution = BASE / 'evidence/acquisition.execution.json'
             try:
                 subprocess.run(command + ['build', '//:packages', '//:graph_runner', '--jobs=1', '--disk_cache=',
-                    '--remote_cache=' + config['cacheUrl'], '--remote_cache_async=false', '--remote_download_outputs=all',
+                    '--remote_cache=' + config['cacheUrl'], '--remote_cache_async=false', '--remote_download_outputs=all', '--remote_upload_local_results=false',
                     '--repository_cache=' + str(BASE / 'repository-cache'), '--lockfile_mode=error', '--execution_log_json_file=' + str(execution)],
                     cwd=BASE / 'consumer/workspace', stdout=log, stderr=subprocess.STDOUT, check=True)
                 from runtime_recovered_tests import graph_actions
