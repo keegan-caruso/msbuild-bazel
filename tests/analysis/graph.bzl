@@ -30,6 +30,9 @@ def _inputs(env, targets):
     env.expect.that_str(targets.tool[MSBuildToolInfo].directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
 
 def _node_policy(env, targets, restricted):
+    build = action(targets.prepared, "MSBuildGraph")
+    restore = action(targets.restore, "MSBuildGraphRestore")
+    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/safe_restore.restore")
     for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.prepared, "MSBuildGraph")]:
         setting = action(target, mnemonic).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")
         env.expect.that_str(setting).equals("1" if restricted else "")
