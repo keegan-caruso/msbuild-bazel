@@ -14,7 +14,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workspace', type=Path)
     parser.add_argument('contract', type=Path)
-    parser.add_argument('cache', type=Path)
     parser.add_argument('results', type=Path)
     parser.add_argument('--only', choices=['api', 'body'], default='api')
     parser.add_argument('--runner', type=Path)
@@ -32,7 +31,7 @@ def main():
             path=str(source.relative_to(args.workspace)), originalSha256=hashlib.sha256(original).hexdigest(),
             patchedSha256=hashlib.sha256(source.read_bytes()).hexdigest(),
             purpose='Isolate upstream generator nondeterminism; not an unmodified-upstream qualification'))+'\n')
-        sys.argv = ['upstream_edits', str(args.workspace), str(args.contract), str(args.cache),
+        sys.argv = ['upstream_edits', str(args.workspace), str(args.contract),
                     str(Path(__file__).with_name('orchard_edits.json')), str(args.results), '--only', args.only, '--profile']
         if args.runner is not None:
             sys.argv += ['--runner', str(args.runner)]

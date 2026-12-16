@@ -1,4 +1,4 @@
-"""Qualify normal Bazel Restore recovery and independent project-cache recovery.
+"""Qualify Bazel Restore and graph recovery with forced rebuilds.
 
 Use declared runtime inputs, a new output base, and an independent relocated
 consumer container. Stop the producer before running the consumer.
@@ -36,7 +36,7 @@ def main():
     parser.add_argument('--phase', choices=['producer', 'consumer'], required=True)
     parser.add_argument('--seed-evidence', type=Path)
     parser.add_argument('--diagnostics', action='store_true')
-    parser.add_argument('--edits', action='store_true', help='consumer-only body/API and recovery controls using HTTP snapshots')
+    parser.add_argument('--edits', action='store_true', help='consumer-only body/API and recovery controls using Bazel HTTP caching')
     parser.add_argument('--trim-between-rows', action='store_true', help='trim the disposable guest outside scored intervals')
     parser.add_argument('--host-space-path', type=Path, help='host bind mount to check for at least 4 GiB free before each invocation')
     args = parser.parse_args()
@@ -68,14 +68,11 @@ def main():
         assert count == mutation['compiled'] and contract['Entries'] == mutation['entries']
     environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
-    environment.pop('RULES_MSBUILD_PROJECT_CACHE_URL', None)
-    environment.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=' + args.cache_url,
                '--remote_cache_async=false', '--remote_download_outputs=all', '--noshow_progress',
-               '--remote_upload_local_results=' + str(args.phase == 'producer').lower(),
-               '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url]
+               '--remote_upload_local_results=' + str(args.phase == 'producer').lower()]
     if environment.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):
         options.append('--repository_cache=' + environment['RULES_MSBUILD_TEST_REPOSITORY_CACHE'])
     generated = root / 'graph.generated.bzl'
@@ -125,11 +122,10 @@ def main():
                 assert graph[0]['runner'] == 'remote cache hit'
                 assert report == seed['report'], 'Whole-action report must be identified as producer metadata'
             else:
-                misses = mutation['expectedMisses'][edit] if edit else 0
-                assert (report['hits'], report['misses']) == (count - misses, misses), report
+                assert graph[0]['runner'] == 'linux-sandbox', graph
         else:
             assert not restore[0].get('cacheHit') and not graph[0].get('cacheHit')
-            assert (report['hits'], report['misses']) == (0, count), report
+        assert report['evaluatedProjects'] == len(nodes), report
         phases = {row['mnemonic']: dict(cacheHit=row.get('cacheHit', False), runner=row['runner'],
                   seconds=float(row['metrics']['totalTime'].removesuffix('s')) if row.get('metrics', {}).get('totalTime') else None,
                   metrics=row.get('metrics', {}))
@@ -173,9 +169,9 @@ def main():
             build('seed')
         else:
             build('whole-action-recovery', whole=True)
-            fresh_base('project-recovery')
-            nonce.write_text('force-project-recovery')
-            build('project-recovery')
+            fresh_base('graph-rebuild')
+            nonce.write_text('force-graph-rebuild')
+            build('graph-rebuild')
             if mutation:
                 path, anchor = mutation['implementation'], mutation['bodyAnchor'].encode()
                 assert originals[path].count(anchor) == 1
@@ -211,8 +207,8 @@ def main():
                 # Profile compilation only; profiling Restore would alter its action key.
                 assert action.count('        profile_build = profile_build,') == 1
                 generated.write_text(prefix + '    msbuild_graph(\n' + action.replace('        profile_build = profile_build,', '        profile_build = True,'))
-                nonce.write_text('diagnostic-project-recovery')
-                build('project-recovery-diagnostic', profile=True)
+                nonce.write_text('diagnostic-graph-rebuild')
+                build('graph-rebuild-diagnostic', profile=True)
         print('PASS: independent complete-cache ' + args.phase, flush=True)
     finally:
         for path, content in originals.items():

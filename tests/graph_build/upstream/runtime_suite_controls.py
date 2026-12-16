@@ -1,4 +1,4 @@
-"""Qualify larger source-host replay, body/API boundaries and real-test failure.
+"""Qualify larger source-host rebuild, body/API boundaries and real-test failure.
 
 Use a seeded 474- or 481-compilation HTTP cache and a completed full-source raw
 Build. Runs include diagnostics and are correctness controls, not scored timing.
@@ -67,10 +67,10 @@ def main():
     prefix, action = original_generated.decode().split('    msbuild_graph(\n')
     assert action.count('        srcs = [') == 1
     environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
-    for name in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', 'RULES_MSBUILD_GRAPH_PROFILE']:
+    for name in ['RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()),
-             'test', '//:runtime_suites' if args.all_suites else '//:pipelines_suite', '--jobs=1', '--local_test_jobs=1', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'],
+             'test', '//:runtime_suites' if args.all_suites else '//:pipelines_suite', '--jobs=1', '--local_test_jobs=1',
              '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
     scratch = results / 'scratch'
@@ -105,7 +105,7 @@ def main():
         (results / 'summary.json').write_text(json.dumps(dict(platform='linux-arm64', version=args.version,
             compiled=count, scope='unscored correctness; raw diagnostics enable binary logging', rows=rows), indent=2) + '\n')
         print(json.dumps(row), flush=True)
-    def test(label, misses=None, failure=None):
+    def test(label, expect_graph=False, failure=None):
         events = results / (label + '.bep')
         extra = ['--test_env=QUALIFICATION_CORELIB_SHA256=' + '0' * 64] if failure == 'observer' else []
         process = invoke(bazel + ['--build_event_json_file=' + str(events)] + extra, label, root)
@@ -114,7 +114,7 @@ def main():
         metrics = next(e['buildMetrics']['actionSummary'] for e in records if 'buildMetrics' in e)
         actions = {r['mnemonic']: int(r.get('actionsExecuted', 0)) for r in metrics.get('actionData', [])}
         assert actions.get('RuntimeNative', 0) == actions.get('MSBuildGraphRestore', 0) == 0, actions
-        assert actions.get('MSBuildGraph', 0) == int(misses is not None), actions
+        assert actions.get('MSBuildGraph', 0) == int(expect_graph), actions
         outcomes = {e['id']['testResult']['label'].removeprefix('//:'): e['testResult']
                     for e in records if 'testResult' in e}
         assert set(outcomes) == set(labels), outcomes
@@ -141,11 +141,11 @@ def main():
             testCached=all(outcome.get('cachedLocally') for outcome in outcomes.values()),
             tests={name: dict(status=outcome['status'], cached=bool(outcome.get('cachedLocally')))
                 for name, outcome in outcomes.items()}, graphActions=actions.get('MSBuildGraph', 0))
-        if misses is not None:
+        if expect_graph:
             report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
-            assert (report['hits'], report['misses']) == (count - misses, misses), report
+            assert report['evaluatedProjects'] >= count, report
             assert report['preparedRestore'] and report['readOnlyPreparedPackages']
-            row.update(hits=report['hits'], misses=report['misses'])
+            row.update(evaluatedProjects=report['evaluatedProjects'])
         return row
     def restore():
         for p, content in originals.items():
@@ -160,8 +160,8 @@ def main():
         record(dict(case='baseline', files=len(baseline), compiledProducts=compare()))
         generated.write_text(prefix + '    msbuild_graph(\n' + action.replace('        srcs = [', '        srcs = ["suite-controls-request.txt",', 1))
         nonce.write_text(str(uuid.uuid4()))
-        row = test('forced-local-replay', 0)
-        assert capture() == baseline, 'Full replay files/bytes/modes differ'
+        row = test('forced-local-rebuild', expect_graph=True)
+        assert capture() == baseline, 'Full rebuild files/bytes/modes differ'
         record(row)
         assert invoke([str(sdk / 'dotnet'), 'build', str(reader / 'Reader.csproj'), '-c', 'Release',
                        '-p:UseSharedCompilation=false', '-p:NuGetAudit=false'], 'reader-build', ROOT).returncode == 0
@@ -186,7 +186,7 @@ def main():
             details = json.loads(subprocess.check_output([str(sdk / 'dotnet'), str(reader / 'bin/Release/net11.0/Reader.dll'), str(binlog)], env=environment, text=True))
             compiled = details['compiled']
             assert compiled and len({(c['project'], c['framework']) for c in compiled}) == len(compiled), compiled
-            row = test(case, len(compiled))
+            row = test(case, expect_graph=True)
             assert all(not test['cached'] for test in row['tests'].values()), 'Runtime edit must rerun dependency tests'
             row.update(rawCompilerCalls=compiled, comparedCompiledProducts=compare())
             edited = capture()
@@ -195,7 +195,7 @@ def main():
             record(row)
             restore()
             assert invoke(raw_command, case + '-raw-restored', raw).returncode == 0
-            row = test(case + '-restored', 0)
+            row = test(case + '-restored', expect_graph=True)
             assert capture() == baseline
             row['comparedCompiledProducts'] = compare()
             record(row)
@@ -209,13 +209,13 @@ def main():
         compiled = json.loads(subprocess.check_output([str(sdk / 'dotnet'), str(reader / 'bin/Release/net11.0/Reader.dll'),
             str(raw / '.qualification/assertion-suite.binlog')], env=environment, text=True))['compiled']
         assert len(compiled) == 1 and compiled[0]['project'].endswith('/System.IO.Pipelines.Tests.csproj'), compiled
-        row = test('assertion-failure', 1, failure='assertion')
+        row = test('assertion-failure', expect_graph=True, failure='assertion')
         assert marker in (results / 'assertion-failure.log').read_text()
         row.update(comparedCompiledProducts=compare(), rawCompilerCalls=compiled, passingCases=576, failingCases=1)
         record(row)
         restore()
         assert invoke(raw_command, 'assertion-raw-restored', raw).returncode == 0
-        row = test('assertion-restored', 0)
+        row = test('assertion-restored', expect_graph=True)
         assert capture() == baseline
         row['comparedCompiledProducts'] = compare()
         record(row)
@@ -224,7 +224,7 @@ def main():
         row = test('unchanged-cached')
         assert row['testCached'], 'Unchanged successful suite should be cached'
         record(row)
-        print('PASS: replay, raw compiler boundaries, test invalidation and deliberate failure', flush=True)
+        print('PASS: rebuild, raw compiler boundaries, test invalidation and deliberate failure', flush=True)
     finally:
         restore()
         generated.write_bytes(original_generated)

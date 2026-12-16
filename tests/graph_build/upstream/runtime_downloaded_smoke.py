@@ -14,7 +14,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('runtime_workspace', type=Path)
     parser.add_argument('output', type=Path, help='fresh owned app workspace')
-    parser.add_argument('--cache-url', required=True)
     args = parser.parse_args()
     runtime = args.runtime_workspace.resolve()
     digest = hashlib.sha256((runtime / 'bazel-bin/graph.graph/workspace' / PRODUCT).read_bytes()).hexdigest().upper()
@@ -53,7 +52,7 @@ return 0;
     base = root.parent / (root.name + '-bazel')
     assert not base.exists()
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
-    options = ['--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url, '--jobs=4',
+    options = ['--jobs=4',
                '--strategy=MSBuildGraph=linux-sandbox', '--remote_cache=', '--disk_cache=']
     if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):
         options += ['--repository_cache=' + os.environ['RULES_MSBUILD_TEST_REPOSITORY_CACHE']]

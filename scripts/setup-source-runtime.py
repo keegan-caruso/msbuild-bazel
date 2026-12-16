@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a pinned source runtime and run an app with the graph/plugin workflow."""
+"""Build a pinned source runtime and run an app with the MSBuild graph workflow."""
 import argparse
 import json
 from pathlib import Path

@@ -59,8 +59,7 @@ def main():
             '--remote_upload_local_results=' + str(not args.consumer).lower(),
             '--execution_log_json_file=' + str(trace), '--noshow_progress', '--jobs=1',
             '--strategy=MSBuildGraph=linux-sandbox',
-            '--strategy=RuntimeNative=standalone', '--remote_download_outputs=all',
-            '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url]
+            '--strategy=RuntimeNative=standalone', '--remote_download_outputs=all']
         if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):
             command.append('--repository_cache=' + os.environ['RULES_MSBUILD_TEST_REPOSITORY_CACHE'])
         if args.consumer:

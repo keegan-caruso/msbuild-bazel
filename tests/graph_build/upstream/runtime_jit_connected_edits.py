@@ -58,12 +58,12 @@ def main():
         assert expected['machine'] != socket.gethostname() and expected['workspace'] != str(root)
         assert not args.output_base.exists()
     results.mkdir(parents=True, exist_ok=False)
-    endpoint = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
+    endpoint = os.environ['RULES_MSBUILD_BAZEL_CACHE_URL']
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()), 'test', '//:jit_tests',
         '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--strategy=RuntimeNative=standalone', '--disk_cache=', '--remote_cache=' + endpoint, '--remote_cache_async=false',
         '--remote_download_outputs=all', '--remote_upload_local_results=' + str(not expected).lower(),
-        '--nocache_test_results', '--test_output=all', '--lockfile_mode=off', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint]
+        '--nocache_test_results', '--test_output=all', '--lockfile_mode=off']
     edit = json.loads((Path(__file__).with_name('runtime_source_host_edit.json')).read_text())
     paths = [source / edit['implementation'], source / edit['reference']]
     originals = {path: path.read_bytes() for path in paths}
@@ -96,14 +96,14 @@ def main():
         output = root / 'bazel-bin/external/jit_source_runtime+'
         source_report = json.loads((output / 'graph.graph/report.json').read_text())
         jit_report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
-        row = dict(case=label, executed=6, sourceMisses=source_report['misses'] if source_graph else None,
-            jitMisses=jit_report['misses'] if jit_graph else None, graphExecutions=len([action for action in ran if action['mnemonic'] == 'MSBuildGraph']),
+        row = dict(case=label, executed=6, sourceEvaluatedProjects=source_report['evaluatedProjects'] if source_graph else None,
+            jitEvaluatedProjects=jit_report['evaluatedProjects'] if jit_graph else None, graphExecutions=len([action for action in ran if action['mnemonic'] == 'MSBuildGraph']),
             nativeExecutions=len(native_actions), restoreExecutions=len(restore),
             sourceHost=inventory(output / 'core_root.layout'), sourceReferences=inventory(output / 'references/net10.0'),
             outputs=inventory(root / 'bazel-bin/graph.graph/workspace'))
         assert row['sourceHost'] and row['sourceReferences']
         if label in ['body', 'api']:
-            assert len(source_graph) == 1 and row['sourceMisses'] == edit['expectedMisses'][label], row['sourceMisses']
+            assert len(source_graph) == 1 and row['sourceEvaluatedProjects'] == 543, row['sourceEvaluatedProjects']
             assert not native_actions, ran
             assert not restore, ran
             assert row['sourceHost']['System.IO.Pipelines.dll'] != baseline['sourceHost']['System.IO.Pipelines.dll']
@@ -112,7 +112,7 @@ def main():
                 assert row['outputs'] == baseline['outputs']
             else:
                 assert row['sourceReferences'] != baseline['sourceReferences']
-                assert len(jit_graph) == 1 and row['jitMisses'] == 9, row['jitMisses']
+                assert len(jit_graph) == 1 and row['jitEvaluatedProjects'] == 9, row['jitEvaluatedProjects']
         elif label == 'native':
             assert len(native_actions) == 1 and not source_graph and not jit_graph and not restore, ran
             assert any(path.endswith('/native_support/runtime.generated/runtime.tar') for path in native_actions[0]['listedOutputs'])

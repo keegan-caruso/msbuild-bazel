@@ -28,15 +28,11 @@ def main():
     parser.add_argument('output', type=Path, help='fresh owned preparation directory')
     parser.add_argument('--architecture', choices=['arm64', 'x64'], default='arm64')
     parser.add_argument('--slice', choices=['loaded-common', 'runtime-suites', 'runtime-product'], default='loaded-common', help='four roots, the reviewed test graph, or the complete shared-framework developer product')
-    parser.add_argument('--qualification-cache', action='store_true', help='reuse qualified projects through RULES_MSBUILD_PROJECT_CACHE_URL')
     parser.add_argument('--distdir', type=Path, help='export verified NuGet archives for Bazel acquisition and the offline product inventory')
     parser.add_argument('--nuget-http-cache', type=Path, help='explicit native NuGet acquisition cache for update/check')
     parser.add_argument('--sdk-archive', type=Path, help='recipe containing immutable SDK archive facts instead of release-metadata resolution')
     parser.add_argument('--resume', action='store_true', help='recheck a retained preparation after a completed sync; consumer workspace must still be absent')
     args = parser.parse_args()
-    if args.qualification_cache and not os.environ.get('RULES_MSBUILD_PROJECT_CACHE_URL'):
-        parser.error('--qualification-cache requires RULES_MSBUILD_PROJECT_CACHE_URL')
-    qualification = 'qualification_cache=True,' if args.qualification_cache else ''
     product = args.slice == 'runtime-product'
     if product:
         entries = ['src/libraries/sfx-src.proj']
@@ -101,8 +97,7 @@ def main():
     # Avoid differently signed copies of the same package racing across feeds.
     pin_runtime_feeds(source / 'NuGet.config', packages=('Microsoft.TestPlatform.ObjectModel',))
     subprocess.run(['python3', str(Path(__file__).with_name('runtime_contract.py')), str(source / 'mappings.json'),
-                    '--platform', 'linux-' + args.architecture, '--prepared-restore', '--resolve-references']
-                    + (['--restore-reuse'] if args.qualification_cache else []), check=True)
+                    '--platform', 'linux-' + args.architecture, '--prepared-restore', '--resolve-references'], check=True)
     mapping_path = source / 'mappings.json'
     mapping = json.loads(mapping_path.read_text())
     overrides = {project: {'TargetFramework': framework} for project, framework in frameworks.items() if framework != 'net10.0'}
@@ -123,7 +118,7 @@ def main():
     update = ('load("@rules_msbuild//msbuild:sync.bzl","msbuild_nuget_update","msbuild_sync")\n'
               'entries=' + json.dumps(entries) + '\n'
               'msbuild_nuget_update(name="update_packages",projects=entries,framework="net10.0",mappings="mappings.json")\n')
-    sync = 'msbuild_sync(name="sync",projects=entries,framework="net10.0",mappings="mappings.json",package_lock="@nuget//:packages",package_build=True,resolve_references=True,' + qualification + SYNC_SRCS + ')\n'
+    sync = 'msbuild_sync(name="sync",projects=entries,framework="net10.0",mappings="mappings.json",package_lock="@nuget//:packages",package_build=True,resolve_references=True,' + SYNC_SRCS + ')\n'
     if args.resume:
         assert (source / 'MODULE.bazel').read_text() in [module, module + inventory]
         assert (source / 'BUILD.bazel').read_text().startswith(update)
@@ -167,7 +162,7 @@ def main():
                 Path(os.environ.get('RULES_MSBUILD_DOTNET_ROOT', ROOT/'.tools/dotnet')).resolve(),
                 base/'runtime-product.json', build_mapping, base, architecture=args.architecture)
             entries, overrides = configure_sync(base/'runtime-product.json', build_mapping)
-            sync = 'msbuild_sync(name="sync",projects=' + json.dumps(entries) + ',mappings="sync-mappings.json",package_lock="@nuget//:packages",package_build=True,resolve_references=True,' + qualification + SYNC_SRCS + ')\n'
+            sync = 'msbuild_sync(name="sync",projects=' + json.dumps(entries) + ',mappings="sync-mappings.json",package_lock="@nuget//:packages",package_build=True,resolve_references=True,' + SYNC_SRCS + ')\n'
             (source/'BUILD.bazel').write_text(update + sync)
         run('sync', '//:sync')
         run('sync-check', '//:sync', True)
@@ -213,7 +208,7 @@ def main():
             assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected[archive.name]
             shutil.copyfile(archive, feed / archive.name)
         shutil.copyfile(source / 'MODULE.bazel.lock', workspace / 'MODULE.bazel.lock')
-        summary = dict(resumed=args.resume, qualificationCache=args.qualification_cache, restoreReuseInputs=mapping.get('restoreReuseInputs'), commit=COMMIT, sourceSha256=SOURCE_SHA256, sdk='11.0.100', slice=args.slice, entries=entries,
+        summary = dict(resumed=args.resume, commit=COMMIT, sourceSha256=SOURCE_SHA256, sdk='11.0.100', slice=args.slice, entries=entries,
                        configurations=len(variants), compilations=compilations,
                        archives=len(manifest['packages']), nativeLocks=len(manifest['lockFiles']), inputs=len(paths), commands=rows)
         (base / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')

@@ -43,11 +43,9 @@ def main():
     node_count = sum(len(project.get("Configurations", [{}])) for project in contract["Projects"].values())
     for path, value in metadata['sourceDigests'].items():
         assert digest(root / path) == value, path
-    endpoint = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()), 'test', '//:jit_tests',
         '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
-        '--disk_cache=', '--remote_cache=', '--nocache_test_results', '--test_output=all', '--lockfile_mode=off',
-        '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint]
+        '--disk_cache=', '--remote_cache=', '--nocache_test_results', '--test_output=all', '--lockfile_mode=off']
     rows = []
 
     def invoke(label, success=True):
@@ -72,7 +70,8 @@ def main():
         if success:
             graph = root / 'bazel-bin/graph.graph'
             report = json.loads((graph / 'report.json').read_text())
-            row.update(hits=report['hits'], misses=report['misses'], outputs=inventory(graph / 'workspace'),
+            assert report['evaluatedProjects'] == node_count, report
+            row.update(evaluatedProjects=report['evaluatedProjects'], outputs=inventory(graph / 'workspace'),
                 sourceHost=inventory(root / 'bazel-bin/core_root.layout'))
         rows.append(row)
         (results / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')
@@ -82,18 +81,15 @@ def main():
     seed = invoke('recovery' if args.seed_report else 'seed')
     if args.seed_report:
         expected = json.loads(args.seed_report.read_text())
-        assert (seed['hits'], seed['misses']) == (node_count, 0)
         for key in ['outputs', 'sourceHost']:
             assert seed[key] == expected[key], key
         bootstrap_report = json.loads(next((root / 'bazel-bin/external').glob('*/bootstrap.graph/report.json')).read_text())
-        # Artifact-only ordinary SDK deployment is not a plugin compilation node.
-        # With Bazel's action cache disabled it runs again, without Csc.
-        assert (bootstrap_report['hits'], bootstrap_report['misses']) == (0, 0), bootstrap_report
+        assert bootstrap_report['evaluatedProjects'] > 0, bootstrap_report
         targeting = next((root / 'bazel-bin/external').glob('*/targeting/TargetingPack'))
         assert inventory(targeting) == expected['bootstrapOutputs'], 'Recovered bootstrap differs'
         metrics = next(event['buildMetrics']['actionSummary'] for event in records_from(results / 'recovery.bep') if 'buildMetrics' in event)
         assert sum(int(row.get('actionsExecuted', 0)) for row in metrics['actionData'] if row['mnemonic'] == 'MSBuildGraph') >= 2
-        print('PASS: independent public JIT recovery and actual source-runtime execution', flush=True)
+        print('PASS: independent public JIT rebuild and actual source-runtime execution', flush=True)
         return
     assert args.raw
     compiled = [path for path in seed['outputs'] if path.endswith(('.dll', '.pdb'))]
@@ -132,7 +128,6 @@ def main():
     try:
         source.write_bytes(original.replace(b'return x+1;', b'return unchecked(x+1);') + ('\n// Body token: ' + uuid.uuid4().hex + '\n').encode())
         body = invoke('body')
-        assert (body['hits'], body['misses']) == (node_count-1, 1)
         assert body['outputs'][TEST_OUTPUT + '/Add1_ro.dll'] != seed['outputs'][TEST_OUTPUT + '/Add1_ro.dll']
         source.write_bytes(original.replace(b'return x+1;', b'return x+2;'))
         invoke('failure', False)
@@ -144,7 +139,7 @@ def main():
         wrapper = 'src/tests/Common/XUnitWrapperGenerator/XUnitWrapperGenerator.csproj'
         generator_dependents = sum(wrapper in config.get('ImplementationDependencies', [])
             for project in contract['Projects'].values() for config in project.get('Configurations', []))
-        assert (changed['hits'], changed['misses']) == (node_count-generator_dependents-1, generator_dependents+1)
+        assert generator_dependents > 0 and changed['evaluatedProjects'] == node_count
         generator.write_bytes(original_generator)
         assert invoke('generator-restored')['outputs'] == seed['outputs']
         for case in cases:
@@ -169,12 +164,10 @@ def main():
                 assert before in helper_original
                 helper.write_bytes(helper_original.replace(before, b'return unchecked(x.m + y.m);') + ('\n// Body token: ' + uuid.uuid4().hex + '\n').encode())
                 dependency_body = invoke(case['name'] + '-dependency-body')
-                assert (dependency_body['hits'], dependency_body['misses']) == (node_count-2, 2)
                 assert dependency_body['outputs'][helper_output + '/helper.dll'] != seed['outputs'][helper_output + '/helper.dll']
                 assert dependency_body['outputs'][test_output + '/helper.dll'] == dependency_body['outputs'][helper_output + '/helper.dll']
                 helper.write_bytes(helper_original + ('\npublic static class QualificationApi_' + uuid.uuid4().hex + ' {}\n').encode())
                 dependency_api = invoke(case['name'] + '-dependency-api')
-                assert (dependency_api['hits'], dependency_api['misses']) == (node_count-2, 2)
             finally:
                 helper.write_bytes(helper_original)
             assert invoke(case['name'] + '-dependency-restored')['outputs'] == seed['outputs']
