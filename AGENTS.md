@@ -6,7 +6,7 @@ Use a separate Git worktree per change.
 
 ## Goal and current state
 
-Sole build interface: `msbuild/defs.bzl` / `msbuild/graph.bzl` with `tools/GraphBuild` and its MSBuild project-cache plugin. `ProjectSync` emits explicit graph contracts; `ArtifactTools` handles artifact extraction/composition and MTP/VSTest protocols. Baseline: Bazel 9.3.3. See `docs/api.md` and `docs/support.md` for scope/limits.
+Sole build interface: `msbuild/defs.bzl` / `msbuild/graph.bzl` with `tools/GraphBuild` executing fresh MSBuild graphs. Bazel owns cache reuse. `ProjectSync` emits explicit graph contracts; `ArtifactTools` handles artifact extraction/composition and MTP/VSTest protocols. Baseline: Bazel 9.3.3. See `docs/api.md` and `docs/support.md` for scope/limits.
 
 SDK toolchains consume verified archives or declared Bazel-produced artifacts; never add host-path SDK repositories. Historical commands require their recorded revisions (linked in `docs/support.md`). GitHub CI runs only when explicitly requested. Read `README.md` and `docs/support.md` before implementing changes.
 
@@ -25,7 +25,7 @@ Use wrappers and explicit tool overrides instead of PATH changes. Keep SDK/Bazel
 
 - Keep standard SDK-style `.csproj` files and MSBuild compilation; do not replace MSBuild with `rules_dotnet` without discussion.
 - Prefer explicit project inputs, dependency edges, and configuration in `BUILD` files.
-- Keep the graph/plugin model as the only backend (no native-batch or per-project backends); keep it independent of historical per-project and discovery/replay implementations.
+- Keep the MSBuild graph model as the only backend (no native-batch or per-project backends); keep it independent of historical per-project and discovery/replay implementations.
 - Identify graph nodes by project path + global properties. MSBuild result caches hold metadata, not artifact bytes.
 - Distinguish project-graph isolation from filesystem hermeticity; never claim remote-cache correctness from a warm local build.
 - Account explicitly for input discovery, restore assets, generated files, stable paths, and output staging; document limitations rather than disabling isolation/sandboxing.
