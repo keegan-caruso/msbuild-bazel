@@ -4,10 +4,9 @@ Authoritative work queue: update when assigning work, changing scope, finding bl
 
 ## Current status
 
-- Worker cleanup — lead, macOS ARM64, `worker-cleanup` (Rex unavailable). Retired both platform workers. [Output parity](docs/performance.md#platform-worker-retirement) passed. Requalify Linux stable paths and HTTP edit recovery. Host restrictions blocked nine Unix socket tests and formatter verification.
-- Roslyn probe — lead, macOS ARM64, `roslyn-reuse` (Rex unavailable). Public SDK analyzer loader, 211 requests, generator isolation and interrupt/retry [verified](docs/performance.md#worker-lifetime-and-isolation). Cross-command reuse blocked by denied process inspection. Requires a host with working `ps`.
+- Bazel owns graph and Restore cache reuse. See [migration](docs/api.md#graph-caching), [platform checks](docs/support.md#bazel-only-graph-validation) and [paired recovery measurements](docs/performance.md#bazel-only-recovery-after-project-cache-retirement).
 
-All initial release qualification gates passed (latest `main` at `9377a27`; evidence in `docs/support.md`, `docs/performance.md`, and `.cache/qualified-artifacts/`). Each host retains only its primary checkout (Azure VM deallocated).
+Earlier [cache and worker checkpoints](https://github.com/keegan-caruso/msbuild-bazel/blob/81bfa632/WORK_QUEUE.md) and historical qualification at `9377a27` describe prior implementations.
 
 **Open / deferred:**
 - Full Linux cross-host graph and source-runtime recovery remain open (native cross-host tiny-action reuse and same-host Linux whole-action recovery pass).
@@ -15,11 +14,11 @@ All initial release qualification gates passed (latest `main` at `9377a27`; evid
 
 ## Agreed release scope
 
-- Bazel **9.3.2** only (8.x dropped; qualify later 9.x explicitly; keep historical measurement pins intact).
+- Bazel **9.3.3** and SDK **11.0.100** (current `.bazelversion` / `global.json` pins; retain earlier pins for historical evidence).
 - Linux ARM64 in the qualified Ubuntu 26.04 environment, with stable paths and fresh graph actions.
 - Native macOS ARM64 with ordinary actions; native Linux x64 is not a launch blocker.
 - Downloaded SDKs and source-built SDK/runtime workflows (define exact producer/consumer/Build/test/Pack/Publish/execution boundaries; do not infer full upstream parity or signing).
-- Graph/plugin backend, declared toolchains, and explicit inputs only.
+- MSBuild graph backend, declared toolchains, and explicit inputs only.
 - GitHub CI is manual and requires explicit request.
 
 ## Dispatch and completion
@@ -42,4 +41,4 @@ Host addresses, service files, and client overrides stay outside Git (ignored `.
 
 ## Active work
 
-_(None currently queued.)_
+No active assignments. The [retirement qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md#active-work) preserves the gate sequence and evidence locations.
