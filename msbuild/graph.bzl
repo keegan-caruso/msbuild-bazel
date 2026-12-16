@@ -1,6 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "single_node")
+load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "graph_resources", "single_node", "single_node_resources")
 load("//msbuild/private:external_projects.bzl", "ProjectReferencesInfo", "declare_project_references", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
 load("//msbuild/private:partitions.bzl", "partition_targets")
@@ -154,15 +154,23 @@ def _graph_action(ctx, prepare = False):
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         if sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list()):
             matching_sdk = True
+    direct_build = ctx.attr.sandbox_inputs and not prepare
     coverage_sources = {}
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
-    args = ctx.actions.args()
-    args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "0", "-", "prepare" if prepare else "action", restore_root, "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
     sources = []
+    args = None
+    if not direct_build:
+        args = ctx.actions.args()
+        args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "0", "-", "prepare" if prepare else "action", restore_root, "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
+
+    def stage(file, destination):
+        sources.append(file)
+        if args != None:
+            args.add_all([file.path, destination])
+
     if selection:
         for destination, artifact in selection.compiler_inputs.items():
-            sources.append(artifact)
-            args.add_all([artifact.path, destination])
+            stage(artifact, destination)
     build_inputs = {path: True for paths in ctx.attr.project_inputs.values() for path in paths} if shared and prepare else {}
     for path in ctx.attr.project_definitions:
         build_inputs.pop(path, None)
@@ -184,8 +192,7 @@ def _graph_action(ctx, prepare = False):
             # Keep Exists() and Compile globs stable without keying the action on source bytes.
             args.add_all(["", relative])
             continue
-        sources.append(file)
-        args.add_all([file.path, relative])
+        stage(file, relative)
         if file.extension == "cs":
             coverage_sources[relative] = file.path
     for target, relative in ctx.attr.input_paths.items():
@@ -194,10 +201,9 @@ def _graph_action(ctx, prepare = False):
             fail("Graph input_paths requires one file or directory per label")
         if not _safe_relative_path(relative):
             fail("Graph input_paths requires safe workspace-relative paths")
-        args.add_all([files[0].path, relative])
+        stage(files[0], relative)
         if files[0].extension == "cs":
             coverage_sources[relative] = files[0].path
-    closures = []
     tool_properties = {}
     for index, target in enumerate(ctx.attr.bindings):
         binding = target[MSBuildBindingInfo]
@@ -205,24 +211,22 @@ def _graph_action(ctx, prepare = False):
             fail("Duplicate graph tool property: " + binding.property_name)
         tool_properties[binding.property_name] = ".graph-tools/" + str(index) + "/" + binding.tool.entry_point
         closure = binding.tool.directory
-        closures.append(closure)
-        args.add_all([closure.path, ".graph-tools/" + str(index)])
-    if closures:
+        stage(closure, ".graph-tools/" + str(index))
+    if tool_properties:
         bindings = ctx.actions.declare_file(ctx.label.name + ".graph-bindings.json")
         ctx.actions.write(bindings, json.encode(tool_properties))
-        closures.append(bindings)
-        args.add_all([bindings.path, ".graph-tools/bindings.json"])
+        stage(bindings, ".graph-tools/bindings.json")
 
     # The portable Restore tree already carries the consumed package layout.
     lock = ctx.attr.package_lock[MSBuildPackageLockInfo] if ctx.attr.package_lock and (not cached or prepare) else None
     packages = depset(ctx.files.packages, transitive = [lock.archives] if lock else []).to_list()
     for file in packages:
-        args.add_all([file.path, ".package-source/" + file.basename])
+        stage(file, ".package-source/" + file.basename)
 
     # Only synchronized plain shared-restore graphs have a known C# closure.
     sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
     contract_inputs = [ctx.file.contract, selection.plan] if selection and ctx.attr.sandbox_inputs else [contract]
-    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + contract_inputs + [runner[0]], transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
+    action_inputs = depset(sources + contract_inputs + [runner[0]], transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
@@ -236,7 +240,7 @@ def _graph_action(ctx, prepare = False):
         action_env[SINGLE_NODE_ENV] = "1"
     if ctx.attr.debug_source_root:
         action_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
-    if ctx.attr.sandbox_inputs and not prepare:
+    if direct_build:
         if not selection or not matching_sdk or ctx.attr.source_root or ctx.attr.debug_source_root:
             fail("sandbox_inputs requires an ordinary local partitioned Build with the matching SDK")
         if cached and not getattr(prepared, "scope", None):
@@ -286,6 +290,7 @@ def _graph_action(ctx, prepare = False):
             action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
         action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
         ctx.actions.run_shell(
+            resource_set = (single_node_resources if restricted else graph_resources) if not tc.is_windows else None,
             inputs = action_inputs,
             tools = [tc.dotnet],
             outputs = outputs,
