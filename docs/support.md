@@ -1,7 +1,5 @@
 # Support and limits
 
-Each uncached graph action starts a fresh MSBuild process.
-
 ## Qualified SDKs
 
 | SDK / project | Qualified behavior | Native suite (`//tests/integration:`) |
