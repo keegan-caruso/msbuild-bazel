@@ -6,6 +6,7 @@ def _toolchain(ctx):
     sdk = sdk_components(ctx.executable.dotnet, ctx.files.sdk, ctx.attr.sdk_version)
     return [platform_common.ToolchainInfo(
         dotnet = ctx.executable.dotnet,
+        runtime_identifier = ctx.attr.runtime_identifier,
         is_windows = ctx.attr.runtime_identifier.startswith("win-") if ctx.attr.runtime_identifier else ctx.executable.dotnet.extension == "exe",
         sdk = ctx.attr.sdk[DefaultInfo].files,
         runtime = sdk.runtime,

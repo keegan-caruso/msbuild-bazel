@@ -151,7 +151,7 @@ if [ -n "$mappings" ]; then set -- "$@" --mappings "$base/$mappings"; fi
 "$dotnet" "$runner" "$scratch/workspace" "$DOTNET_ROOT/sdk/$version" "$@" %s --inputs "$manifest" --runfiles "$scratch/runfiles"
 mkdir -p "$output"
 cp "$scratch/workspace/graph.generated.json" "$scratch/workspace/graph.generated.bzl" "$output/"
-""" % (" ".join([quote(flag) for flag in flags]))
+""" % " ".join([quote(flag) for flag in flags])
     ctx.actions.run_shell(
         arguments = [tc.dotnet.path, payload.path, stage.path, prepared.path, manifest.path, tc.sdk_version, ctx.file.mappings.path if ctx.file.mappings else ""] + ctx.attr.projects,
         command = command,

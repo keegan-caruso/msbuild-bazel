@@ -12,6 +12,26 @@ def _runtime_host(ctx):
         fail("No SDK runtime matches the target platform; declare a compatible SDK platform or runtime_host")
     return host
 
+_WRITABLE_OPTIONS = ["test_settings", "test_settings_output", "test_filter_argument", "allow_empty_tests", "test_diagnostics", "test_output_dirs", "test_working_directory", "test_runner", "test_adapters"]
+
+def supports_runfiles(ctx, test):
+    """Check the selected host and executable test requirements.
+
+    Args:
+        ctx: Launcher rule context.
+        test: Whether to check test settings.
+
+    Returns:
+        True when no writable or custom test layout is required.
+    """
+    if ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]):
+        return False
+    if test and (ctx.attr.test_protocol != "executable" or ctx.attr.direct_executable_smoke or ctx.attr.expected_exit_code != 0 or
+                 any([getattr(ctx.attr, name) for name in _WRITABLE_OPTIONS])):
+        return False
+    host = _runtime_host(ctx)
+    return host.launch_mode == "dotnet" and not host.environment
+
 def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_files = None):
     """Run executable outputs using only their declared runtime host.
 
@@ -34,7 +54,7 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
         mode = "native_runfiles" if app_files else "direct_executable_smoke"
         if ctx.attr.expected_exit_code != 0:
             fail(mode + " requires expected_exit_code = 0")
-        for attribute in ["test_settings", "test_settings_output", "test_filter_argument", "allow_empty_tests", "test_diagnostics", "test_output_dirs", "test_working_directory", "test_runner", "test_adapters", "data_paths"]:
+        for attribute in _WRITABLE_OPTIONS + ["data_paths"]:
             if getattr(ctx.attr, attribute) and not (app_files and attribute == "data_paths"):
                 fail(mode + " does not support " + attribute)
         if host.launch_mode != "dotnet":
