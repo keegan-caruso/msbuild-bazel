@@ -524,6 +524,27 @@ integration_suite(
 )
 
 integration_runner(
+    name = "pack_publish_hooks_runner",
+    srcs = ["pack_publish_hooks.sh"],
+)
+
+integration_case(
+    name = "pack_publish_hooks_cases",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+    test_runner = ":pack_publish_hooks_runner",
+    workspace_files = glob(["fixtures/worker/**"]),
+    workspace_path = "tests/integration/fixtures/worker",
+)
+
+integration_suite(
+    name = "pack_publish_hooks",
+    cases = ["pack_publish_hooks_cases"],
+)
+
+integration_runner(
     name = "compiler_inputs_runner",
     srcs = ["compiler_inputs.sh"],
 )
