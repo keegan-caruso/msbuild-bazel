@@ -17,6 +17,12 @@ from fixture_host import temporary_directory, WINDOWS, bazel_environment, bazel_
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def launcher_context(**kwargs):
+    attrs = kwargs.pop('attr', NS())
+    attrs._launcher_windows_constraint = {'constraint': 'windows'}
+    return NS(attr=attrs, target_platform_has_constraint=lambda value: WINDOWS and value == 'windows', **kwargs)
+
+
 def bash_executable():
     executable = os.environ.get('RULES_MSBUILD_BASH') or os.environ.get('BAZEL_SH') or shutil.which('bash')
     if not executable:
@@ -86,7 +92,7 @@ def runfiles_controls(scope, root, library):
     (directory / 'repo').mkdir()
     shutil.copyfile(physical, directory / logical)
     script = root / 'lookup'
-    ctx = NS(actions=NS(write=lambda output, content, **kwargs: output.write_text(content)))
+    ctx = launcher_context(actions=NS(write=lambda output, content, **kwargs: output.write_text(content)))
     scope['write_shell_script'](ctx, script, 'resolve_runfile "$1"\nprintf "%s\\0%s\\0%s\\0" "$RULES_MSBUILD_RESOLVED_RUNFILE" "$RULES_MSBUILD_NATIVE_RUNFILE" "$runfiles_context"\n')
     script.chmod(0o755)
     environment = {key: value for key, value in os.environ.items() if not key.startswith(('RUNFILES_', 'TEST_SRCDIR'))}
@@ -144,11 +150,11 @@ def main():
     print("Using pinned runfiles library SHA256=" + hashlib.sha256(library.read_bytes()).hexdigest(), flush=True)
     # Execute the production writer/prelude. Only PE/provider metadata is stubbed;
     # manifest lookup always comes from the actual pinned rules_shell library.
-    shell_scope = {'Label': lambda label: label}
+    shell_scope = {'Label': lambda label: label, 'platform_common': NS(ConstraintValueInfo='constraint')}
     source = (ROOT / 'msbuild/private/shell_launcher.bzl').read_text()
     exec('\n'.join(line for line in source.splitlines() if not line.startswith('load(')), shell_scope)
     source = (ROOT / 'msbuild/private/project_launch.bzl').read_text()
-    scope = {}
+    scope = {'platform_common': shell_scope['platform_common']}
     exec('\n'.join(line for line in source.splitlines() if not line.startswith('load(')), scope)
     scope.update(_quote=lambda s: "'" + s.replace("'", "'\"'\"'") + "'",
                  _runfile=lambda ctx, file: str(file),
@@ -175,6 +181,15 @@ def main():
         probe = host.with_suffix('.py') if WINDOWS else host
         probe.write_text('''#!/usr/bin/env python3
 import json, os, pathlib, subprocess, sys, time
+if "graceful" in sys.argv:
+    import signal
+    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+    print("ready", flush=True)
+    try:
+        time.sleep(30)
+    finally:
+        print("stopped", flush=True)
+    sys.exit(1)
 if "hang" in sys.argv:
     if os.environ.get("HOST_PID_FILE"):
         pathlib.Path(os.environ["HOST_PID_FILE"]).write_text(str(os.getpid()))
@@ -202,7 +217,7 @@ sys.exit(7 if "seven" in sys.argv else 0)
         attrs = dict(direct_executable_smoke=False, test_settings=None, test_settings_output='', test_output_dirs=[], test_working_directory='', expected_exit_code=0, env={}, test_protocol='executable', test_filter_argument='', allow_empty_tests=False, test_diagnostics=False, test_runner=None, test_adapters=[], data_paths={})
 
         def generate(test=True, data=()):
-            ctx = NS(attr=NS(**attrs), label=NS(name='launcher'), actions=actions, runfiles=lambda **kw: kw)
+            ctx = launcher_context(attr=NS(**attrs), label=NS(name='launcher'), actions=actions, runfiles=lambda **kw: kw)
             scope['create_executable_launcher'](ctx, 'App.dll', 'app', Files(data), test)
             script.chmod(0o755)
             subprocess.run(bash_command('-n', script), check=True)
@@ -308,6 +323,13 @@ sys.exit(7 if "seven" in sys.argv else 0)
         if WINDOWS:
             print('UNRUN: POSIX controlling-TTY and TTY-signal cases require pty.fork; native pipe/stdin and child cleanup are checked')
         else:
+            generate(False)
+            with subprocess.Popen([str(script), 'graceful'], env=environment, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, text=True) as graceful:
+                assert graceful.stdout.readline().strip() == 'ready'
+                graceful.send_signal(signal.SIGINT)
+                stdout, _ = graceful.communicate(timeout=5)
+                assert graceful.returncode == 130 and stdout.strip() == 'stopped', (graceful.returncode, stdout)
             # A real controlling TTY exercises foreground handoff and terminal stdin.
             import pty
             import select
