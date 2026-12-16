@@ -1,6 +1,6 @@
 # Support and limits
 
-Graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.3** only (Bazel 8.x dropped).
+Each uncached graph action starts a fresh MSBuild process.
 
 ## Qualified SDKs
 
