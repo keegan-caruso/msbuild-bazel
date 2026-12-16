@@ -62,8 +62,7 @@ finally
 CS
 options=(--remote_cache= --disk_cache=)
 if [[ -n "${RUNTIME_CACHE_URL:-}" ]]; then
-    options+=(--remote_cache="$RUNTIME_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all
-        --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$RUNTIME_CACHE_URL")
+    options+=(--remote_cache="$RUNTIME_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all)
 fi
 expect_failure() {
     if "$@" > "$TEST_TMPDIR/failure.log" 2>&1; then
@@ -124,16 +123,6 @@ products > "$TEST_TMPDIR/recovered.sha256"
 cmp "$TEST_TMPDIR/seed.sha256" "$TEST_TMPDIR/recovered.sha256"
 if [[ -n "${RUNTIME_CACHE_URL:-}" ]]; then
     assert_remote_hits "$TEST_TMPDIR/recovered.execution.json" MSBuildGraph=1
-    # Force graph execution to qualify the MSBuild project-cache recovery as well.
-    fresh project-recovery test //:future_test "${options[@]}" --noremote_accept_cached --remote_upload_local_results=false --lockfile_mode=error --test_output=all
-    python3 - <<'PY'
-import json
-from pathlib import Path
-report=json.loads(Path('bazel-bin/graph.graph/report.json').read_text())
-assert (report['hits'],report['misses'])==(3,0),report
-PY
-    products > "$TEST_TMPDIR/project-recovery.sha256"
-    cmp "$TEST_TMPDIR/seed.sha256" "$TEST_TMPDIR/project-recovery.sha256"
 fi
 case "$("$BIT_BAZEL_BINARY" --version)" in
     'bazel 9.3.'*)

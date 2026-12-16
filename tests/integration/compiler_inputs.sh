@@ -34,23 +34,16 @@ msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
 run() { bazel run //:app "${options[@]}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }; [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == 1 ]]; }
-counts() {
-    python3 - "$1" "$2" <<'PY'
-import json,sys
-r=json.load(open('bazel-bin/graph.graph/report.json'))
-assert (r['hits'],r['misses'])==(int(sys.argv[1]),int(sys.argv[2])),r
-PY
-}
 products() { (cd bazel-bin/graph.graph/workspace; find P*/bin P*/obj -type f \( -name '*.dll' -o -name '*.pdb' \) -print0 | sort -z | xargs -0 sha256sum); }
-run seed; counts 0 3
+run seed; assert_evaluated_projects 3
 printf 'public class P0 { public static int Value() => 1; public static int Added() => 2; }\n' > P0/Code.cs
-run api; counts 1 2
+run api; assert_evaluated_projects 3
 products > "$TEST_TMPDIR/api.sha256"
 bazel shutdown; bazel clean > "$TEST_TMPDIR/clean.log" 2>&1
-run fresh; counts 0 3
+run fresh; assert_evaluated_projects 3
 products > "$TEST_TMPDIR/fresh.sha256"
 cmp "$TEST_TMPDIR/api.sha256" "$TEST_TMPDIR/fresh.sha256"
-# Incomplete/stale inventories must fail before storing a new snapshot.
+# Incomplete/stale inventories must fail before publishing outputs.
 for mode in missing unused; do
     mapping "$mode"; sync "$mode"
     if bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/$mode.log" 2>&1; then echo "Accepted $mode compiler inventory" >&2; exit 1; fi
@@ -58,14 +51,14 @@ for mode in missing unused; do
 done
 mapping tool; sync tool; run tool-seed
 printf 'public class P0 { public static int Value() => 1 + 0; public static int Added() => 2; }\n' > P0/Code.cs
-run tool-body; counts 1 2
+run tool-body; assert_evaluated_projects 3
 # Add an explicit SDK-selected grandchild reference. It must invalidate P2
 # even when P1's own reference assembly remains unchanged.
 sed -i 's|<Target Name="DropUnusedCompilerReference".*</Target>||' P2/P2.csproj
 sed -i 's|</Project>|<ItemGroup><ProjectReference Include="../P0/P0.csproj" /></ItemGroup></Project>|' P2/P2.csproj
 mapping transitive; sync transitive; run transitive-seed
 printf 'public class P0 { public static int Value() => 1; public static int Added() => 2; public static int More() => 3; }\n' > P0/Code.cs
-run transitive-api; counts 0 3
+run transitive-api; assert_evaluated_projects 3
 products > "$TEST_TMPDIR/transitive.sha256"
 bazel shutdown; bazel clean > "$TEST_TMPDIR/transitive-clean.log" 2>&1
 run transitive-fresh

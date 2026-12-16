@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
+# Seed the exact download cache used by the offline consumer.
+RULES_MSBUILD_TEST_REPOSITORY_CACHE=${RULES_MSBUILD_TEST_REPOSITORY_CACHE:-$scratch/repository-cache}
 # Start with no handwritten package repositories or package inventory.
 python3 - <<'PY'
 import json,uuid
@@ -37,9 +39,8 @@ app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_output(name="proof", graph=":graph", path="Utility/out/proof.txt")
 BZL
 options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
-if [[ -z "${SDK_WEB_CACHE_URL:-}" ]]; then start_project_cache; fi
 if [[ -n "${SDK_WEB_CACHE_URL:-}" ]]; then
-    options+=(--remote_cache="$SDK_WEB_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$SDK_WEB_CACHE_URL")
+    options+=(--remote_cache="$SDK_WEB_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all)
 fi
 bazel build //:proof "${options[@]}"
 [[ "$(head -1 bazel-bin/graph.graph/workspace/Utility/out/proof.txt)" == 42 ]]
@@ -84,7 +85,7 @@ m=json.loads(Path('nuget.lock.json').read_text());ids={(p['id'],p['version']) fo
 assert ('Microsoft.Build.NoTargets','3.7.56') in ids and ('Microsoft.Build.NoTargets','3.7.0') not in ids
 before=json.loads(Path(sys.argv[1]).read_text());after=json.loads(Path('graph.generated.json').read_text())
 assert before['PackageDigests']!=after['PackageDigests']
-r=json.loads(Path('bazel-bin/graph.graph/report.json').read_text());assert r['misses']==3 and r['hits']==0,r
+r=json.loads(Path('bazel-bin/graph.graph/report.json').read_text());assert r['evaluatedProjects']>=3,r
 PY
 # Independent strict-lock consumer: no resolver downloads, recovered products match.
 (cd bazel-bin/graph.graph/workspace; find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$TEST_TMPDIR/products.before"

@@ -11,7 +11,7 @@ Path('NuGet.Config').write_text('<configuration><packageSources><clear/><add key
 p=Path('Library/Library.csproj');p.write_text(p.read_text().replace('</Project>','<ItemGroup><PackageReference Include="Newtonsoft.Json" Version="12.0.3" /></ItemGroup></Project>'))
 Path('Directory.Build.props').write_text('<Project><PropertyGroup><Deterministic>true</Deterministic></PropertyGroup></Project>')
 for name in ['Prerequisite','Excluded']:
-    Path(name).mkdir();Path(name+'/'+name+'.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
+    Path(name).mkdir();Path(name+'/'+name+'.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>')
     if name=='Prerequisite':
         p=Path(name+'/'+name+'.csproj');p.write_text(p.read_text().replace('</Project>','<ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup></Project>'))
     Path(name+'/Source.cs').write_text('invalid excluded source' if name=='Excluded' else 'public class Prerequisite {}')
@@ -78,12 +78,14 @@ BZL
 from pathlib import Path
 p=Path('BUILD.bazel');p.write_text(p.read_text().replace('app_graph(name="graph")','app_graph(name="graph", linux_stable_paths=True)'))
 PY
-        bazel test //:test --strategy=MSBuildGraph=linux-sandbox --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$SDK_CACHE_URL" --remote_cache= --disk_cache= --nocache_test_results --test_output=errors
+        graph_cache_options "$SDK_CACHE_URL" "$ext"
+        bazel test //:test --strategy=MSBuildGraph=linux-sandbox "${recovery_options[@]}" --nocache_test_results --test_output=errors
+        if [[ $phase == consumer ]]; then assert_remote_hits "$TEST_TMPDIR/$ext.execution.json" MSBuildGraph=1; fi
         python3 - "$phase" "$ext" "$SDK_CACHE_SEED" "$TEST_UNDECLARED_OUTPUTS_DIR/$phase.json" <<'PY'
 import json,hashlib,sys
 from pathlib import Path
 phase,ext,seed,output=sys.argv[1:]
-r=json.loads(Path('bazel-bin/graph.graph/report.json').read_text());assert (r['hits'],r['misses'])==((0,4) if phase=='producer' else (4,0)),r
+r=json.loads(Path('bazel-bin/graph.graph/report.json').read_text());assert r['evaluatedProjects']>=4 and 'hits' not in r,r
 root=Path('bazel-bin/graph.graph/workspace')
 files={str(p.relative_to(root)):{'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'mode':p.stat().st_mode&0o777} for p in sorted(root.rglob('*')) if p.is_file() and not p.name.endswith('.AssemblyReference.cache')}
 assert files
@@ -93,14 +95,15 @@ PY
         continue
     fi
     bazel test //:test --remote_cache= --disk_cache= --test_output=errors
-    [[ -f bazel-bin/graph.graph/workspace/Prerequisite/bin/Release/net10.0/Prerequisite.dll ]]
+    [[ -f bazel-bin/graph.graph/workspace/Prerequisite/bin/Release/net11.0/Prerequisite.dll ]]
     # Compare the same SDK's native graph products and configuration mapping.
     mkdir -p "$scratch/raw-$ext"
     cp -R App Library Tests Prerequisite Excluded Sample.* Directory.Build.props NuGet.Config global.json "$scratch/raw-$ext/"
-    (cd "$scratch/raw-$ext"; "$sdk/dotnet" msbuild "Sample.$ext" -restore -graphBuild -m:4 -p:Configuration=Release -p:UseSharedCompilation=false -p:PathMap="$scratch/raw-$ext=/_/workspace%2C$sdk=/_/sdk") > "$TEST_TMPDIR/raw-$ext.log" 2>&1 || { cat "$TEST_TMPDIR/raw-$ext.log"; exit 1; }
+    # Resolve /tmp symlinks before MSBuild combines solution and project paths.
+    (cd -P "$scratch/raw-$ext"; "$sdk/dotnet" msbuild "Sample.$ext" -restore -graphBuild -m:4 -p:Configuration=Release -p:UseSharedCompilation=false -p:PathMap="$PWD=/_/workspace%2C$sdk=/_/sdk") > "$TEST_TMPDIR/raw-$ext.log" 2>&1 || { cat "$TEST_TMPDIR/raw-$ext.log"; exit 1; }
     for project in App Library Tests Prerequisite; do
         config=Release; [[ $project != Library ]] || config=Debug
-        cmp "$scratch/raw-$ext/$project/bin/$config/net10.0/$project.dll" "bazel-bin/graph.graph/workspace/$project/bin/$config/net10.0/$project.dll"
+        cmp "$scratch/raw-$ext/$project/bin/$config/net11.0/$project.dll" "bazel-bin/graph.graph/workspace/$project/bin/$config/net11.0/$project.dll"
     done
     cp Library/Library.csproj "$scratch/library.before"
     python3 - <<'PY'

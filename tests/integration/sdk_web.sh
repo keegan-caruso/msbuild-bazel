@@ -71,8 +71,7 @@ sdk=$(dirname "$(realpath "$execroot/$(bazel cquery @dotnet//:files --output=fil
 cp -R "$scratch/consumer" "$scratch/authored"
 options=(--remote_cache= --disk_cache=)
 if [[ -n "${SDK_WEB_CACHE_URL:-}" ]]; then
-    options+=(--remote_cache="$SDK_WEB_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all
-        --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$SDK_WEB_CACHE_URL")
+    options+=(--remote_cache="$SDK_WEB_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all)
 fi
 python3 - <<'PY'
 from pathlib import Path
@@ -150,14 +149,5 @@ else
 fi
 if [[ -n "${SDK_WEB_CACHE_URL:-}" ]]; then
     assert_remote_hits "$TEST_TMPDIR/recovered.execution.json" MSBuildGraph=1
-    fresh project-recovery test //:published_test "${options[@]}" --noremote_accept_cached --remote_upload_local_results=false --lockfile_mode=error --test_output=all
-    python3 - <<'PY'
-import json
-from pathlib import Path
-report=json.loads(Path('bazel-bin/publish.graph/report.json').read_text())
-assert (report['hits'],report['misses'])==(3,0),report
-PY
-    publish_products bazel-bin/publish.graph/workspace > "$TEST_TMPDIR/project-recovery.sha256"
-    cmp "$TEST_TMPDIR/edited.sha256" "$TEST_TMPDIR/project-recovery.sha256"
 fi
 echo 'PASS: SDK-only Web/Razor Build/test/Publish, raw output parity, content edits and fresh-cache execution'

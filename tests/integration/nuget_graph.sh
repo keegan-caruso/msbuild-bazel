@@ -43,7 +43,7 @@ msbuild_graph_test(name="test", graph=":build", project="App/App.csproj")
 BZL
 options=(--disk_cache= --remote_cache=)
 if [[ -n "${SDK_WEB_CACHE_URL:-}" ]]; then
-    options+=(--remote_cache="$SDK_WEB_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$SDK_WEB_CACHE_URL")
+    options+=(--remote_cache="$SDK_WEB_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all)
 fi
 bazel test //:test "${options[@]}" --test_output=all > "$TEST_TMPDIR/graph.log" 2>&1 || { cat "$TEST_TMPDIR/graph.log" >&2; exit 1; }
 assert_contains "$TEST_TMPDIR/graph.log" 'PASS: central versions, transitive Options'

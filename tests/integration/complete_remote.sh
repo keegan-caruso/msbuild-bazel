@@ -4,12 +4,8 @@ set -euo pipefail
 runner_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$runner_dir/common.sh"
 phase=${COMPLETE_CACHE_PHASE:?Set producer or consumer}
-endpoint=${COMPLETE_CACHE_URL:?Set the Bazel/project HTTP cache URL}
+endpoint=${COMPLETE_CACHE_URL:?Set the Bazel HTTP cache URL}
 seed=${COMPLETE_CACHE_SEED:-}
-case "${COMPLETE_REPLAY_OMISSIONS:-0}" in
-    0|1) ;;
-    *) echo 'COMPLETE_REPLAY_OMISSIONS must be 0 or 1' >&2; exit 2 ;;
-esac
 [[ $phase == producer || $phase == consumer ]]
 if [[ $phase == consumer ]]; then
     token=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$seed")
@@ -27,7 +23,7 @@ cat > Directory.Build.targets <<'XML'
 </Project>
 XML
 python3 - <<'PY'
-import hashlib, json, os
+import hashlib, json
 from pathlib import Path
 p = Path('mappings.json'); mappings = json.loads(p.read_text())
 mappings['projectDefaults']['documents'] = {'Directory.Build.targets': {
@@ -37,9 +33,6 @@ mappings['projectDefaults']['documents'] = {'Directory.Build.targets': {
 # assemblies. Custom targets otherwise select conservative dependency keys.
 mappings['projects'] = {p: {'referenceBoundary': True} for p in [
     'src/Library/Library.csproj', 'src/App/App.csproj', 'tests/Tests/Tests.csproj']}
-if os.environ.get('COMPLETE_REPLAY_OMISSIONS') == '1':
-    for binding in mappings['projects'].values():
-        binding['replayOmissions'] = ['$(IntermediateOutputPath)$(TargetFileName)', '$(IntermediateOutputPath)$(TargetName).pdb']
 p.write_text(json.dumps(mappings))
 PY
 cp BUILD.bazel.in BUILD.bazel
@@ -59,7 +52,7 @@ Path('cache-request.txt').write_text('seed')
 PY
 bazel shutdown
 options=(--spawn_strategy=linux-sandbox --strategy=MSBuildGraph=linux-sandbox
-    --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$endpoint" --disk_cache= --remote_cache="$endpoint"
+    --disk_cache= --remote_cache="$endpoint"
     --remote_cache_async=false --remote_download_outputs=all --remote_upload_local_results="$([[ $phase == producer ]] && echo true || echo false)")
 run() {
     bazel test //:tests "${options[@]}" --nocache_test_results --test_output=errors \
@@ -73,8 +66,8 @@ if [[ $phase == consumer ]]; then
     bazel shutdown
     bazel clean > "$TEST_TMPDIR/clean.log" 2>&1
     printf 'forced-recovery\n' > cache-request.txt
-    run project-recovery
-    # A source edit must reuse Restore while rebuilding only the affected project.
+    run fresh-build
+    # A source edit must reuse Restore while rebuilding the graph.
     sed -i 's/=> 1/=> 2/' src/Library/Code.cs
     run body
     # Reuse prepared Restore for a reference-assembly change too.

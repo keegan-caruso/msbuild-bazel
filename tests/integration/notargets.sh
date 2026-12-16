@@ -38,13 +38,12 @@ app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_output(name="proof", graph=":graph", path="Utility/out/proof.txt")
 BUILD
 options=(--strategy=MSBuildGraph=linux-sandbox)
-start_project_cache
 report=bazel-bin/graph.graph/report.json
 build() {
     bazel build //:proof "${options[@]}" --build_event_json_file="$TEST_TMPDIR/$1.bep" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
     python3 - "$report" "$2" "$3" <<'PY'
 import json,sys
-r=json.load(open(sys.argv[1]));assert (r['hits'],r['misses'])==(int(sys.argv[2]),int(sys.argv[3])),r
+r=json.load(open(sys.argv[1]));assert r['evaluatedProjects']>0 and 'hits' not in r,r
 assert r['preparedRestore']
 PY
     [[ "$(head -1 bazel-bin/graph.graph/workspace/Utility/out/proof.txt)" == "$4" ]]
@@ -67,11 +66,11 @@ assert 'Utility.proj|net10.0' not in text and 'Empty.csproj|net10.0' not in text
 assert 'Utility/obj/project.assets.json' in c['Restore']['Outputs']
 PY
 [[ ! -e bazel-bin/graph.graph/workspace/Utility/bin && ! -e bazel-bin/graph.graph/workspace/Empty/bin && ! -e bazel-bin/graph.graph/workspace/Utility/input.txt ]]
-# Force another graph action to prove both assembly and non-assembly snapshots replay.
+# Force another graph action to prove both assembly and non-assembly products rebuild.
 sed -i 's/linux_stable_paths=True)/linux_stable_paths=True, profile_build=True)/' BUILD.bazel
 build replay 3 0 42
 cmp bazel-bin/graph.graph/workspace/Utility/out/proof.txt bazel-bin/graph.graph/workspace/Consumer/bin/Release/net10.0/proof.txt
-# Change only the declared text input: Library hits, utility regenerates, Restore reuses.
+# Change only the declared text input: the graph regenerates, Restore reuses.
 printf '43\n' > Utility/input.txt
 build input-edit 1 2 43
 cmp bazel-bin/graph.graph/workspace/Utility/out/proof.txt bazel-bin/graph.graph/workspace/Consumer/bin/Release/net10.0/proof.txt
@@ -87,7 +86,7 @@ build dependency-edit 0 3 43
 cmp bazel-bin/graph.graph/workspace/Utility/out/proof.txt bazel-bin/graph.graph/workspace/Consumer/bin/Release/net10.0/proof.txt
 if cmp -s "$TEST_TMPDIR/before-dependency.txt" bazel-bin/graph.graph/workspace/Consumer/bin/Release/net10.0/proof.txt; then echo "Stale dependency product" >&2; exit 1; fi
 # Public sync also accepts a NoTargets .proj as the graph entry.
-# Changing graph scope changes the prepared Restore contract and snapshot keys.
+# Changing graph scope changes the prepared Restore contract and action keys.
 sed -i 's/projects = \["dirs.proj"\]/projects = ["Utility\/Utility.proj"]/' BUILD.bazel
 sync_graph direct-entry
 build direct-entry 0 2 43
@@ -95,8 +94,7 @@ build direct-entry 0 2 43
 sed -i 's/projects = \["Utility\/Utility.proj"\]/projects = ["Empty\/Empty.csproj"]/' BUILD.bazel
 sync_graph empty-entry
 bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/empty.log" 2>&1 || { cat "$TEST_TMPDIR/empty.log" >&2; exit 1; }
-assert_contains "$report" '"hits":0'
-assert_contains "$report" '"misses":0'
+assert_contains "$report" '"evaluatedProjects":1'
 # Restore the utility graph for rejection/ownership controls.
 sed -i 's/projects = \["Empty\/Empty.csproj"\]/projects = ["Utility\/Utility.proj"]/' BUILD.bazel
 sync_graph restore-entry
@@ -130,6 +128,7 @@ assert_contains "$TEST_TMPDIR/missing-product.log" 'Missing declared output file
 cp "$scratch/mappings.json" mappings.json
 sync_graph restored
 # An uncached action regenerates the same utility products.
-options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
+bazel clean >/dev/null
+options+=(--remote_cache= --disk_cache=)
 build uncached 0 2 43
 echo 'PASS: NoTargets sync, explicit products, raw parity, replay, input/dependency edits, empty roots and rejection controls'
