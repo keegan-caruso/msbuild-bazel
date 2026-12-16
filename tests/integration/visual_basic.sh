@@ -28,6 +28,7 @@ run body 2
 bazel run //:sync_auto -- --check
 bazel test //:test "${options[@]}" --test_output=errors
 bazel shutdown
+find "$scratch/bazel" -type d -exec chmod u+w {} +
 rm -rf "$scratch/bazel"
 run independent-recovery 2 "--execution_log_json_file=$TEST_TMPDIR/independent-recovery.json"
 # A changed VB input must also invalidate a recovered whole-graph action.

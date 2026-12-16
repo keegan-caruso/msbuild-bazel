@@ -57,7 +57,6 @@ app_graph(name="graph", linux_stable_paths=True, profile_build=True)
 msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
-start_project_cache
 run() {
     bazel run //:app "${options[@]}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
     [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == "$2" ]]
@@ -70,12 +69,12 @@ root=Path('bazel-bin/graph.graph/workspace')
 Path(os.environ['TEST_TMPDIR'],'copy-modes.json').write_text(json.dumps({p:stat.S_IMODE((root/p/'bin/Release/net10.0/P0.dll').stat().st_mode) for p in ['P1','P2']}))
 PYMODE
 printf 'System.Console.WriteLine(P1.Value() + 1);\n' > P2/Code.cs
-run replay 8
+run edit 8
 python3 - <<'PY'
 import json,os,stat
 from pathlib import Path
 r=json.load(open('bazel-bin/graph.graph/report.json'))
-assert (r['hits'],r['misses'])==(2,1),r
+assert r['evaluatedProjects']==3,r
 root=Path('bazel-bin/graph.graph/workspace')
 package=Path(os.environ['PACKAGE_DLL']).read_bytes()
 for p in ['P1','P2']:
@@ -83,21 +82,36 @@ for p in ['P1','P2']:
     assert copied.read_bytes()==package,p
     assert stat.S_IMODE(copied.stat().st_mode)==json.load(open(Path(os.environ['TEST_TMPDIR'],'copy-modes.json')))[p],(p,copied.stat().st_mode)
 assert (root/'P0/bin/Release/net10.0/P0.dll').read_bytes()!=package
-print('PASS: package copy replay preserves locked bytes and consumer mode despite project basename collision')
+print('PASS: package copy edit preserves locked bytes and consumer mode despite project basename collision')
 PY
 products() { (cd bazel-bin/graph.graph/workspace; find P*/bin P*/obj -type f \( -name '*.dll' -o -name '*.pdb' \) -print0 | sort -z | xargs -0 sha256sum); }
-products > "$TEST_TMPDIR/replay.sha256"
+products > "$TEST_TMPDIR/edit.sha256"
 bazel shutdown
 bazel clean > "$TEST_TMPDIR/clean.log" 2>&1
-(options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=); run fresh 8)
+(bazel clean >/dev/null; options+=(--remote_cache= --disk_cache=); run fresh 8)
 products > "$TEST_TMPDIR/fresh.sha256"
-cmp "$TEST_TMPDIR/replay.sha256" "$TEST_TMPDIR/fresh.sha256"
+cmp "$TEST_TMPDIR/edit.sha256" "$TEST_TMPDIR/fresh.sha256"
 if [[ "${RESOLVE_REFERENCES:-0}" == 1 ]]; then
-    echo 'PASS: generic sync selects locked package bytes despite producer basename collisions; replay matches fresh bytes and modes'
+    echo 'PASS: generic sync selects locked package bytes despite producer basename collisions; edit matches fresh bytes and modes'
     exit 0
 fi
 sed -i 's|lib/net10.0/P0.dll|tools/wrong/P0.dll|g' copies.json
-bazel run //:sync > "$TEST_TMPDIR/mismatch-sync.log" 2>&1 || { cat "$TEST_TMPDIR/mismatch-sync.log" >&2; exit 1; }
+cp graph.generated.json "$TEST_TMPDIR/valid.json"
+if bazel run //:sync > "$TEST_TMPDIR/mismatch-sync.log" 2>&1; then echo 'Sync accepted the wrong package copy' >&2; exit 1; fi
+assert_contains "$TEST_TMPDIR/mismatch-sync.log" 'Explicit dependency copy differs from SDK selection'
+cmp graph.generated.json "$TEST_TMPDIR/valid.json"
+# Bypass sync in this disposable workspace to exercise the independent Build check.
+python3 - <<'TAMPER'
+import json
+from pathlib import Path
+path = Path('graph.generated.json')
+contract = json.loads(path.read_text())
+copies = contract['Projects']['P1/P1.csproj']['Configurations'][0]['DependencyCopies']
+destination = 'P1/bin/Release/net10.0/P0.dll'
+assert copies[destination] == '.nuget/fixture.copy/1.0.0/lib/net10.0/P0.dll'
+copies[destination] = '.nuget/fixture.copy/1.0.0/tools/wrong/P0.dll'
+path.write_text(json.dumps(contract))
+TAMPER
 if bazel run //:app "${options[@]}" > "$TEST_TMPDIR/mismatch.log" 2>&1; then echo 'Accepted mismatched package bytes' >&2; exit 1; fi
 assert_contains "$TEST_TMPDIR/mismatch.log" 'Declared dependency copy does not match its producer'
-echo 'PASS: fresh and replayed package-copy products match; unlocked sources and mismatched bytes fail closed'
+echo 'PASS: fresh and edited package-copy products match; unlocked sources and mismatched bytes fail closed'

@@ -24,7 +24,6 @@ if [[ -n "$(find "$scratch/msbuild-bazel" -type l -print -quit)" ]]; then
 fi
 # Keep the public example's ../msbuild-bazel override unchanged.
 cd "$scratch/consumer"
-unset RULES_MSBUILD_PROJECT_CACHE_URL RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN
 # Nested builds own a separate server and output base; always stop it on exit.
 bazel() {
     # macOS ships Bash 3.2, where an empty array is unset under set -u.
@@ -39,21 +38,21 @@ bazel() {
 }
 # Edit tests need a private AC/CAS across independent graph actions.
 cache_pid=
-start_project_cache() {
+start_bazel_cache() {
     local attempt ready="$TEST_TMPDIR/cache-url"
     python3 - "$integration_dir/../graph_build" "$TEST_TMPDIR" > "$ready" <<'PYTHON' &
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from linux_action_recovery import Cache
-with Cache(Path(sys.argv[2]) / 'snapshots', 1024**3) as cache:
+with Cache(Path(sys.argv[2]) / 'bazel-cache', 1024**3) as cache:
     print('http://127.0.0.1:' + str(cache.server_port), flush=True)
     cache.serve_forever()
 PYTHON
     cache_pid=$!
     for ((attempt=0; attempt<100; attempt++)); do
         if [[ -s "$ready" ]]; then
-            options+=("--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=$(cat "$ready")")
+            options+=("--remote_cache=$(cat "$ready")" --remote_cache_async=false --remote_download_outputs=all)
             return
         fi
         kill -0 "$cache_pid" || return 1
@@ -72,6 +71,15 @@ cleanup() {
 trap cleanup EXIT
 assert_contains() {
     if ! grep -Fq -- "$2" "$1"; then cat "$1" >&2; echo "Missing: $2" >&2; exit 1; fi
+}
+
+assert_evaluated_projects() {
+    python3 - "$1" <<'COUNT'
+import json, sys
+with open('bazel-bin/graph.graph/report.json') as stream:
+    report = json.load(stream)
+assert report['evaluatedProjects'] == int(sys.argv[1]), report
+COUNT
 }
 
 # Assert exact mnemonic counts and real whole-action remote hits.
@@ -98,13 +106,13 @@ assert_build_report() {
     python3 - "$@" "$TEST_TMPDIR" <<'PY'
 import json,sys,time
 from pathlib import Path
-report,row,hits,misses,start,logs=sys.argv[1:]
+report,row,start,logs=sys.argv[1:]
 result=json.load(open(report))
-assert (result['hits'],result['misses'])==(int(hits),int(misses)),(row,result)
+assert result['evaluatedProjects']>0 and 'hits' not in result and 'misses' not in result,(row,result)
 assert result['preparedRestore']
 Path(logs,row+'-report.json').write_text(json.dumps(result))
 with open(Path(logs,'timings.tsv'),'a') as output:
-    output.write(f'{row}\t{time.monotonic()-float(start):.3f}\t{hits}\t{misses}\n')
+    output.write(f'{row}\t{time.monotonic()-float(start):.3f}\t{result["evaluatedProjects"]}\n')
 PY
 }
 
@@ -143,4 +151,13 @@ left,left_digest=inventory(expected);right,right_digest=inventory(actual)
 assert left==right,(expected,actual,left,right)
 assert manifest(expected_endpoints,left_digest)==manifest(actual_endpoints,right_digest)
 PY
+}
+
+# The caller sets phase and uses a fresh output base for each process.
+graph_cache_options() {
+    recovery_options=(--disk_cache= --remote_cache="$1" --remote_cache_async=false
+        --remote_download_outputs=all --execution_log_json_file="$TEST_TMPDIR/$2.execution.json")
+    if [[ $phase == consumer ]]; then
+        recovery_options+=(--remote_upload_local_results=false)
+    fi
 }

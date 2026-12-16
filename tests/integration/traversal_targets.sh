@@ -3,7 +3,7 @@
 sync_graph pack
 sed -i 's/linux_stable_paths=True)/linux_stable_paths=True, target="Pack")/' BUILD.bazel
 bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/pack.log" 2>&1 || { cat "$TEST_TMPDIR/pack.log" >&2; exit 1; }
-assert_contains "$report" '"misses":3'
+assert_contains "$report" '"preparedRestore":true'
 # Raw graph Pack uses the same restored inputs and namespace as the compilation control.
 cp src/Library/Code.cs "$scratch/raw/graph/src/Library/Code.cs"
 bash "$runner_dir/raw_namespace.sh" "$sdk" "$scratch/raw/graph" "$scratch/raw/graph-scratch" \
@@ -27,12 +27,12 @@ load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_output")
 msbuild_graph_output(name="library_package", graph=":graph", path="src/Library/bin/Release/Library.1.0.0.nupkg")
 BUILD
 bazel build //:library_package "${options[@]}" > "$TEST_TMPDIR/pack-export.log" 2>&1
-# Pack snapshots restore package bytes without compiling/repacking.
+# Profiling creates a new action key and exercises a fresh SDK Pack.
 sed -i 's/target="Pack"/target="Pack", profile_build=True/' BUILD.bazel
 bazel build //:library_package "${options[@]}" > "$TEST_TMPDIR/pack-replay.log" 2>&1 || { cat "$TEST_TMPDIR/pack-replay.log" >&2; exit 1; }
-assert_contains "$report" '"hits":3'
+assert_contains "$report" '"preparedRestore":true'
 read_compilation bazel-bin/graph.graph/report.binlog > "$TEST_TMPDIR/pack-replay-compiled.json"
-assert_contains "$TEST_TMPDIR/pack-replay-compiled.json" '[]'
+python3 -c 'import json,sys; assert len(json.load(open(sys.argv[1])))==3' "$TEST_TMPDIR/pack-replay-compiled.json"
 # Publish, run and test the children without changing the contract.
 sed -i 's/target="Pack", profile_build=True/target="Publish"/' BUILD.bazel
 run_app publish 1
@@ -46,9 +46,10 @@ bash "$runner_dir/raw_namespace.sh" "$sdk" "$scratch/raw/graph" "$scratch/raw/gr
 (cd bazel-bin/graph.graph/workspace; find . -path '*/publish/*' -type f -print0 | sort -z | xargs -0 sha256sum) > "$TEST_TMPDIR/publish-graph.sha256"
 cmp "$TEST_TMPDIR/publish-raw.sha256" "$TEST_TMPDIR/publish-graph.sha256"
 # Also verify an uncached action publishes the same products.
-options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
+bazel clean >/dev/null
+options+=(--remote_cache= --disk_cache=)
 run_app publish-uncached 1
-assert_contains "$report" '"misses":3'
+assert_contains "$report" '"preparedRestore":true'
 (cd bazel-bin/graph.graph/workspace; find . -path '*/publish/*' -type f -print0 | sort -z | xargs -0 sha256sum) > "$TEST_TMPDIR/publish-uncached.sha256"
 cmp "$TEST_TMPDIR/publish-graph.sha256" "$TEST_TMPDIR/publish-uncached.sha256"
-echo 'PASS: traversal Pack payload/export/replay and Publish raw parity/run/test/uncached action'
+echo 'PASS: traversal Pack payload/export/rebuild and Publish raw parity/run/test/uncached action'

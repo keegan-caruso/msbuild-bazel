@@ -27,29 +27,28 @@ msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
 msbuild_graph_test(name="bounded_worker", graph=":graph", project="App/App.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=linux-sandbox)
-start_project_cache
 build() {
     local start; start=$(python3 -c 'import time;print(time.monotonic())')
     bazel run //:app "${options[@]}" --build_event_json_file="$TEST_TMPDIR/$1.bep" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
-    assert_contains "$TEST_TMPDIR/$1.log" "WORKER:$4:$5"
-    assert_build_report bazel-bin/graph.graph/report.json "$1" "$2" "$3" "$start"
+    assert_contains "$TEST_TMPDIR/$1.log" "WORKER:$2:$3"
+    assert_build_report bazel-bin/graph.graph/report.json "$1" "$start"
 }
-build seed 0 2 1 42
+build seed 1 42
 assert_product_parity "$TEST_TMPDIR/raw-graph.sha256" "$TEST_TMPDIR/seed.sha256" bazel-bin/graph.graph/workspace App/bin/Release/net10.0/App.{dll,pdb} Library/bin/Release/net10.0/Library.{dll,pdb} App/bin/Release/net10.0/appsettings.json
-build noop 0 2 1 42
+build noop 1 42
 python3 - "$TEST_TMPDIR/noop.bep" <<'PY'
 import json,sys
 m=next(json.loads(l)['buildMetrics'] for l in open(sys.argv[1]) if 'buildMetrics' in json.loads(l))
 assert not any(int(a.get('actionsExecuted',0)) for a in m['actionSummary'].get('actionData',[]) if a['mnemonic'] in ['MSBuildGraph','MSBuildGraphRestore'])
 PY
 sed -i 's/linux_stable_paths=True/linux_stable_paths=True, profile_build=True/' BUILD.bazel
-build replay 2 0 1 42
+build replay 1 42
 sed -i 's/Value() => 1/Value() => 2/' Library/Code.cs
-build body 1 1 2 42
+build body 2 42
 printf 'public class Library { public static int Value() => 2; public static int Extra() => 3; }\n' > Library/Code.cs
-build api 0 2 2 42
+build api 2 42
 sed -i 's/42/43/' App/appsettings.json
-build config 1 1 2 43
+build config 2 43
 python3 - "$TEST_TMPDIR" <<'PY'
 import json,sys
 from pathlib import Path
@@ -60,18 +59,19 @@ PY
 # SDK elements use the same MSBuild imports and product model as the root attribute.
 sed -i 's/<Project Sdk="Microsoft.NET.Sdk.Worker">/<Project><Sdk Name="Microsoft.NET.Sdk.Worker" \/>/' App/App.csproj
 bazel run //:sync > "$TEST_TMPDIR/element-sync.log" 2>&1 || { cat "$TEST_TMPDIR/element-sync.log" >&2; exit 1; }
-build sdk-element 0 2 2 43
+build sdk-element 2 43
 sed -i 's/linux_stable_paths=True/linux_stable_paths=True, target="Publish"/' BUILD.bazel
-build publish 0 2 2 43
+build publish 2 43
 [[ -f bazel-bin/graph.graph/workspace/App/bin/Release/net10.0/publish/appsettings.json ]]
 bazel test //:bounded_worker "${options[@]}" --test_output=errors > "$TEST_TMPDIR/test.log" 2>&1 || { cat "$TEST_TMPDIR/test.log" >&2; exit 1; }
-options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
-build uncached 0 2 2 43
+bazel clean >/dev/null
+options+=(--remote_cache= --disk_cache=)
+build uncached 2 43
 printf 'invalid C#\n' > Library/Code.cs
 if bazel run //:app "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then echo 'Invalid source succeeded' >&2; exit 1; fi
 assert_contains "$TEST_TMPDIR/failure.log" 'error CS'
 printf 'public class Library { public static int Value() => 3; }\n' > Library/Code.cs
-build recovery 0 2 3 43
+build recovery 3 43
 cat "$TEST_TMPDIR/timings.tsv"
 echo 'PASS: Worker SDK raw parity, root/element sync, body/API/config edits, Publish, bounded execution and failure recovery'
 # Generate the official template from the verified SDK; keep its project/source unchanged.

@@ -44,24 +44,16 @@ app_graph(name="graph", linux_stable_paths=True, profile_build=True)
 msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
-start_project_cache
 run() { bazel run //:app "${options[@]}" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }; [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == "$2" ]]; }
-counts() {
-    python3 - "$1" "$2" <<'PY'
-import json,sys
-r=json.load(open('bazel-bin/graph.graph/report.json'))
-assert (r['hits'],r['misses'])==(int(sys.argv[1]),int(sys.argv[2])),r
-PY
-}
 products() { (cd bazel-bin/graph.graph/workspace; find P*/bin P*/obj -type f \( -name '*.dll' -o -name '*.pdb' \) -print0 | sort -z | xargs -0 sha256sum); }
-run seed 1; counts 0 3
+run seed 1; assert_evaluated_projects 3
 printf 'public class P0 { public static int Value() => 2; }\n' > P0/Code.cs
-run body 2; counts 2 1
+run body 2; assert_evaluated_projects 3
 printf 'public class P0 { public static int Value() => 2; public static int Added() => 3; }\n' > P0/Code.cs
-run api 2; counts 1 2
+run api 2; assert_evaluated_projects 3
 products > "$TEST_TMPDIR/api.sha256"
 bazel shutdown; bazel clean > "$TEST_TMPDIR/clean.log" 2>&1
-(options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=); run fresh 2); products > "$TEST_TMPDIR/fresh.sha256"
+(bazel clean >/dev/null; options+=(--remote_cache= --disk_cache=); run fresh 2); products > "$TEST_TMPDIR/fresh.sha256"
 cmp "$TEST_TMPDIR/api.sha256" "$TEST_TMPDIR/fresh.sha256"
 # Capture an implementation DLL selected by the SDK, rather than hardcoding it.
 sed -i 's|</PropertyGroup>|<ProduceReferenceAssembly>false</ProduceReferenceAssembly></PropertyGroup>|' P1/P1.csproj
@@ -74,16 +66,16 @@ assert p['CompilerReferences']=={'P1/P1.csproj':'P1/bin/Release/net10.0/P1.dll'}
 PY
 run implementation-seed 2
 printf 'public class P0 { public static int Value() => 2 + 0; public static int Added() => 3; }\n' > P0/Code.cs
-run implementation-body 2; counts 2 1
+run implementation-body 2; assert_evaluated_projects 3
 printf 'public class P1 { public static int Value() => P0.Value() + 0; }\n' > P1/Code.cs
-run implementation-producer 2; counts 1 2
+run implementation-producer 2; assert_evaluated_projects 3
 products > "$TEST_TMPDIR/implementation.sha256"
 bazel shutdown; bazel clean > "$TEST_TMPDIR/implementation-clean.log" 2>&1
-(options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=); run implementation-fresh 2); products > "$TEST_TMPDIR/implementation-fresh.sha256"
+(bazel clean >/dev/null; options+=(--remote_cache= --disk_cache=); run implementation-fresh 2); products > "$TEST_TMPDIR/implementation-fresh.sha256"
 cmp "$TEST_TMPDIR/implementation.sha256" "$TEST_TMPDIR/implementation-fresh.sha256"
 mapping tool; sync tool; run tool-seed 2
 printf 'public class P0 { public static int Value() => 2 + 0 + 0; public static int Added() => 3; }\n' > P0/Code.cs
-run tool-body 2; counts 1 2
+run tool-body 2; assert_evaluated_projects 3
 # Outer dispatchers evaluate analyzer items but schedule only inner builds.
 # Keep the implementation edge on each inner consumer and exercise real codegen.
 python3 - <<'OUTER'
@@ -113,8 +105,8 @@ app_graph(name="graph",linux_stable_paths=True)
 msbuild_graph_binary(name="multi",graph=":graph",project="Multi/Multi.csproj",framework="net10.0")
 BUILD
 bazel run //:multi "${options[@]}" > "$TEST_TMPDIR/outer-seed.log" 2>&1 || { cat "$TEST_TMPDIR/outer-seed.log" >&2; exit 1; }
-[[ "$(tail -1 "$TEST_TMPDIR/outer-seed.log")" == 1 ]]; counts 0 3
+[[ "$(tail -1 "$TEST_TMPDIR/outer-seed.log")" == 1 ]]; assert_evaluated_projects 4
 sed -i 's/Value = 1/Value = 2/' Generator/Code.cs
 bazel run //:multi "${options[@]}" > "$TEST_TMPDIR/outer-generator.log" 2>&1 || { cat "$TEST_TMPDIR/outer-generator.log" >&2; exit 1; }
-[[ "$(tail -1 "$TEST_TMPDIR/outer-generator.log")" == 2 ]]; counts 0 3
+[[ "$(tail -1 "$TEST_TMPDIR/outer-generator.log")" == 2 ]]; assert_evaluated_projects 4
 echo 'PASS: SDK compiler/copy selections, body/API parity, static tool roles, outer dispatch and generator implementation invalidation'

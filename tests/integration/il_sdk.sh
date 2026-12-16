@@ -40,25 +40,24 @@ msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
 msbuild_graph_test(name="il_consumer", graph=":graph", project="App/App.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=linux-sandbox)
-start_project_cache
 build() {
     local start; start=$(python3 -c 'import time;print(time.monotonic())')
     bazel run //:app "${options[@]}" --build_event_json_file="$TEST_TMPDIR/$1.bep" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
-    assert_contains "$TEST_TMPDIR/$1.log" "IL:$4"
-    assert_build_report bazel-bin/graph.graph/report.json "$1" "$2" "$3" "$start"
+    assert_contains "$TEST_TMPDIR/$1.log" "IL:$2"
+    assert_build_report bazel-bin/graph.graph/report.json "$1" "$start"
 }
-build seed 0 2 1
+build seed 1
 assert_product_parity "$TEST_TMPDIR/raw-graph.sha256" "$TEST_TMPDIR/seed.sha256" bazel-bin/graph.graph/workspace App/bin/Release/net10.0/App.{dll,pdb} Library/bin/Release/net10.0/Library.dll
 [[ ! -f bazel-bin/graph.graph/workspace/Library/obj/Release/net10.0/ref/Library.dll ]]
-build noop 0 2 1
+build noop 1
 sed -i 's/linux_stable_paths=True/linux_stable_paths=True, profile_build=True/' BUILD.bazel
-build replay 2 0 1
+build replay 1
 sed -i 's/ldc.i4.1/ldc.i4.2/' Library/Code.il
-build body 0 2 2
+build body 2
 sed -i 's/.maxstack 1/.maxstack 2/' Library/Code.il
-build stack 0 2 2
+build stack 2
 sed -i 's/^}/  .method public static int32 Extra() cil managed { .maxstack 1 ldc.i4.3 ret }\n}/' Library/Code.il
-build api 0 2 2
+build api 2
 python3 - "$TEST_TMPDIR" <<'PY'
 import json,sys
 from pathlib import Path
@@ -67,15 +66,16 @@ for row in ['body','stack','api']:
  assert not any(int(a.get('actionsExecuted',0)) for a in m['actionSummary'].get('actionData',[]) if a['mnemonic']=='MSBuildGraphRestore'),row
 PY
 sed -i 's/linux_stable_paths=True/linux_stable_paths=True, target="Publish"/' BUILD.bazel
-build publish 0 2 2
+build publish 2
 bazel test //:il_consumer "${options[@]}" --test_output=errors > "$TEST_TMPDIR/test.log" 2>&1 || { cat "$TEST_TMPDIR/test.log" >&2; exit 1; }
-options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
-build uncached 0 2 2
+bazel clean >/dev/null
+options+=(--remote_cache= --disk_cache=)
+build uncached 2
 printf 'invalid IL\n' > Library/Code.il
 if bazel run //:app "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then echo 'Invalid IL succeeded' >&2; exit 1; fi
 assert_contains "$TEST_TMPDIR/failure.log" 'error'
 cp "$scratch/authored/Library/Code.il" Library/Code.il
-build recovery 0 2 1
+build recovery 1
 # The tool packages are mandatory even though the SDK itself is present.
 python3 - <<'PY'
 import json
@@ -90,7 +90,7 @@ bazel run //:sync > "$TEST_TMPDIR/il-root-sync.log" 2>&1 || { cat "$TEST_TMPDIR/
 bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/il-root-build.log" 2>&1 || { cat "$TEST_TMPDIR/il-root-build.log" >&2; exit 1; }
 python3 - <<'PYROOT'
 import json
-r=json.load(open('bazel-bin/graph.graph/report.json'));assert (r['hits'],r['misses'])==(0,1),r
+r=json.load(open('bazel-bin/graph.graph/report.json'));assert r['evaluatedProjects']==1,r
 assert list(json.load(open('graph.generated.json'))['Projects'])==['Library/Library.ilproj']
 PYROOT
 cat "$TEST_TMPDIR/timings.tsv"

@@ -30,7 +30,6 @@ cat >> BUILD.bazel <<'BZL'
     srcs = glob(["App/*", "Library/*", "Tests/*", "global.json", "NuGet.Config"]),
     package_lock = "@nuget//:packages",
     mappings = "inferred.json",
-    qualification_cache = False,
     infer_references = infer,
 ) for name, infer in [("full_sync", False), ("inferred_sync", True)]]
 BZL
@@ -99,23 +98,25 @@ while log:
     actions.append(row['mnemonic'])
     if row['mnemonic'] in ('MSBuildGraph', 'MSBuildGraphRestore'):
         digests = [item for item in row['inputs'] if item['path'].endswith('.sdk.sha256')]
-        assert len(digests) == int(row['mnemonic'] == 'MSBuildGraph'), digests
+        assert not digests, digests
     log = log[end:].lstrip()
-assert actions.count('MSBuildSdkDigest') == int(sys.argv[3] == 'initial'), actions
+assert 'MSBuildSdkDigest' not in actions, actions
 assert actions.count('MSBuildGraphRestore') == int(sys.argv[2]), actions
 assert actions.count('MSBuildGraph') == 1, actions
 package = Path('bazel-bin/cached_restore.restore/.nuget/newtonsoft.json/13.0.3')
 selected = package / 'lib/net6.0/Newtonsoft.Json.dll'
 assert selected.is_file() and selected.with_suffix('.xml').is_file()
 graph = Path('bazel-bin/cached.graph')
-# Exercise the project-cache copy check against an explicitly qualified package.
+# Exercise the copy ownership check against an explicitly qualified package.
 contract = json.loads(Path('graph.generated.json').read_text())
 copies = contract['Projects']['Tests/Tests.csproj']['Configurations'][0]['DependencyCopies']
 destination = 'Tests/bin/Release/net11.0/Newtonsoft.Json.dll'
 assert copies[destination] == '.nuget/newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll'
 runtime = graph / 'workspace' / destination
 assert not runtime.is_symlink() and runtime.read_bytes() == selected.read_bytes()
-operations = json.loads((graph / 'report.json').read_text())['operations']
+report = json.loads((graph / 'report.json').read_text())
+assert report['evaluatedProjects'] > 0 and 'snapshotSeconds' not in report, report
+operations = report['operations']
 assert 'sdkHash' not in operations, operations
 if sys.argv[3] == 'exposed':
     assert (package / 'lib/net45').is_dir() and list(package.glob('*.nupkg'))

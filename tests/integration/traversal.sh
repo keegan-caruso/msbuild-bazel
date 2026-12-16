@@ -20,12 +20,10 @@ msbuild_graph_binary(name="app", graph=":graph", project="src/App/App.csproj")
 msbuild_graph_test(name="tests", graph=":graph", project="tests/Tests/Tests.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=linux-sandbox)
-start_project_cache
 bazel run //:app "${options[@]}" > "$TEST_TMPDIR/seed.log" 2>&1 || { cat "$TEST_TMPDIR/seed.log" >&2; exit 1; }
 [[ "$(tail -1 "$TEST_TMPDIR/seed.log")" == 1 ]]
 report=bazel-bin/graph.graph/report.json
-assert_contains "$report" '"hits":0'
-assert_contains "$report" '"misses":3'
+assert_contains "$report" '"preparedRestore":true'
 (cd bazel-bin/graph.graph/workspace; find . -path '*/bin/*' -type f \( -name '*.dll' -o -name '*.pdb' \) -print0 | sort -z | xargs -0 sha256sum) > "$TEST_TMPDIR/graph.sha256"
 cmp "$scratch/raw/graph.sha256" "$TEST_TMPDIR/graph.sha256"
 bazel test //:tests "${options[@]}" --nocache_test_results --test_output=errors

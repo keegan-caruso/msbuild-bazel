@@ -139,8 +139,7 @@ for p in Path('.').glob('*/*.csproj'):
 PY
 options=(--remote_cache= --disk_cache=)
 if [[ -n "${RUNTIME_CACHE_URL:-}" ]]; then
-    options+=(--remote_cache="$RUNTIME_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all
-        --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$RUNTIME_CACHE_URL")
+    options+=(--remote_cache="$RUNTIME_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all)
 fi
 bazel run //:sync
 bazel run //:patched_app "${options[@]}" > "$TEST_TMPDIR/patched.log" 2>&1

@@ -394,29 +394,6 @@ integration_suite(
 )
 
 integration_runner(
-    name = "traversal_remote_runner",
-    srcs = ["traversal_remote.sh"],
-)
-
-integration_case(
-    name = "traversal_remote_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "TRAVERSAL_CACHE_PHASE",
-        "TRAVERSAL_CACHE_URL",
-        "TRAVERSAL_CACHE_SEED",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":traversal_remote_runner",
-    workspace_files = glob(["fixtures/traversal/**"]),
-    workspace_path = "tests/integration/fixtures/traversal",
-)
-
-integration_runner(
     name = "notargets_runner",
     srcs = ["notargets.sh"],
     data = [
@@ -439,29 +416,6 @@ integration_case(
 integration_suite(
     name = "notargets",
     cases = ["notargets_cases"],
-)
-
-integration_runner(
-    name = "notargets_remote_runner",
-    srcs = ["notargets_remote.sh"],
-)
-
-integration_case(
-    name = "notargets_remote_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "NOTARGETS_CACHE_PHASE",
-        "NOTARGETS_CACHE_URL",
-        "NOTARGETS_CACHE_SEED",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":notargets_remote_runner",
-    workspace_files = glob(["fixtures/notargets/**"]),
-    workspace_path = "tests/integration/fixtures/notargets",
 )
 
 integration_runner(
@@ -490,30 +444,6 @@ integration_suite(
 )
 
 integration_runner(
-    name = "sdk_remote_runner",
-    srcs = ["sdk_remote.sh"],
-)
-
-integration_case(
-    name = "worker_sdk_remote_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "SDK_CACHE_PHASE",
-        "SDK_CACHE_URL",
-        "SDK_CACHE_SEED",
-    ],
-    env = {"SDK_CACHE_NODES": "2"},
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":sdk_remote_runner",
-    workspace_files = glob(["fixtures/worker_sdk/**"]),
-    workspace_path = "tests/integration/fixtures/worker_sdk",
-)
-
-integration_runner(
     name = "il_sdk_runner",
     srcs = ["il_sdk.sh"],
     data = [
@@ -536,25 +466,6 @@ integration_case(
 integration_suite(
     name = "il_sdk",
     cases = ["il_sdk_cases"],
-)
-
-integration_case(
-    name = "il_sdk_remote_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "SDK_CACHE_PHASE",
-        "SDK_CACHE_URL",
-        "SDK_CACHE_SEED",
-    ],
-    env = {"SDK_CACHE_NODES": "2"},
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":sdk_remote_runner",
-    workspace_files = glob(["fixtures/il_sdk/**"]),
-    workspace_path = "tests/integration/fixtures/il_sdk",
 )
 
 integration_runner(
@@ -580,25 +491,6 @@ integration_case(
 integration_suite(
     name = "arcade_sdk",
     cases = ["arcade_sdk_cases"],
-)
-
-integration_case(
-    name = "arcade_sdk_remote_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "SDK_CACHE_PHASE",
-        "SDK_CACHE_URL",
-        "SDK_CACHE_SEED",
-    ],
-    env = {"SDK_CACHE_NODES": "2"},
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":sdk_remote_runner",
-    workspace_files = glob(["fixtures/arcade_sdk/**"]),
-    workspace_path = "tests/integration/fixtures/arcade_sdk",
 )
 
 integration_runner(
@@ -652,80 +544,6 @@ integration_suite(
 )
 
 integration_runner(
-    name = "replay_omissions_runner",
-    srcs = ["replay_omissions.sh"],
-)
-
-integration_case(
-    name = "replay_omissions_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":replay_omissions_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "replay_omissions",
-    cases = ["replay_omissions_cases"],
-)
-
-integration_runner(
-    name = "complete_remote_runner",
-    srcs = ["complete_remote.sh"],
-    data = [
-        "common.sh",
-        "complete_remote_check.py",
-    ],
-)
-
-integration_case(
-    name = "complete_remote_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "COMPLETE_CACHE_PHASE",
-        "COMPLETE_CACHE_URL",
-        "COMPLETE_CACHE_SEED",
-        "COMPLETE_REPLAY_OMISSIONS",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":complete_remote_runner",
-    workspace_files = glob(["fixtures/traversal/**"]),
-    workspace_path = "tests/integration/fixtures/traversal",
-)
-
-integration_runner(
-    name = "snapshot_replay_runner",
-    srcs = ["snapshot_replay.sh"],
-    data = [
-        "SnapshotReplay.cs.txt",
-        "common.sh",
-    ],
-)
-
-integration_case(
-    name = "snapshot_replay_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":snapshot_replay_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "snapshot_replay",
-    cases = ["snapshot_replay_cases"],
-)
-
-integration_runner(
     name = "package_copies_runner",
     srcs = ["package_copies.sh"],
 )
@@ -744,6 +562,27 @@ integration_case(
 integration_suite(
     name = "package_copies",
     cases = ["package_copies_cases"],
+)
+
+integration_runner(
+    name = "pack_publish_hooks_runner",
+    srcs = ["pack_publish_hooks.sh"],
+)
+
+integration_case(
+    name = "pack_publish_hooks_cases",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+    test_runner = ":pack_publish_hooks_runner",
+    workspace_files = glob(["fixtures/worker/**"]),
+    workspace_path = "tests/integration/fixtures/worker",
+)
+
+integration_suite(
+    name = "pack_publish_hooks",
+    cases = ["pack_publish_hooks_cases"],
 )
 
 integration_runner(
@@ -955,27 +794,6 @@ integration_suite(
     cases = ["solutions_cases"],
 )
 
-integration_case(
-    name = "solutions_remote_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "SDK_CACHE_PHASE",
-        "SDK_CACHE_URL",
-        "SDK_CACHE_SEED",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":solutions_runner",
-)
-
-integration_suite(
-    name = "solutions_remote",
-    cases = ["solutions_remote_cases"],
-)
-
 integration_runner(
     name = "nuget_shared_projects_runner",
     srcs = ["nuget_shared_projects.sh"],
@@ -997,109 +815,6 @@ integration_suite(
 )
 
 integration_runner(
-    name = "qualification_cache_runner",
-    srcs = ["qualification_cache.sh"],
-)
-
-integration_case(
-    name = "qualification_cache_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "QUALIFICATION_CACHE_URL",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":qualification_cache_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "qualification_cache",
-    cases = ["qualification_cache_cases"],
-)
-
-integration_runner(
-    name = "qualification_seed_runner",
-    srcs = ["qualification_seed.sh"],
-)
-
-integration_case(
-    name = "qualification_seed_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "QUALIFICATION_CACHE_URL",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":qualification_seed_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_runner(
-    name = "qualification_seed_targets_runner",
-    srcs = ["qualification_seed_targets.sh"],
-)
-
-integration_case(
-    name = "qualification_seed_targets_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "QUALIFICATION_CACHE_URL",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":qualification_seed_targets_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "qualification_seed",
-    cases = [
-        "qualification_seed_cases",
-        "qualification_seed_packages_cases",
-        "qualification_seed_targets_cases",
-    ],
-)
-
-integration_runner(
-    name = "qualification_seed_packages_runner",
-    srcs = ["qualification_seed_packages.sh"],
-)
-
-integration_case(
-    name = "qualification_seed_packages_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "QUALIFICATION_CACHE_URL",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":qualification_seed_packages_runner",
-    workspace_files = glob(["fixtures/notargets/**"]),
-    workspace_path = "tests/integration/fixtures/notargets",
-)
-
-integration_suite(
-    name = "qualification_seed_packages",
-    cases = ["qualification_seed_packages_cases"],
-)
-
-integration_runner(
     name = "visual_basic_runner",
     srcs = ["visual_basic.sh"],
 )
@@ -1114,35 +829,4 @@ integration_case(
 integration_suite(
     name = "visual_basic",
     cases = ["visual_basic_cases"],
-)
-
-integration_runner(
-    name = "defaults_runner",
-    srcs = ["defaults.sh"],
-)
-
-integration_case(
-    name = "defaults_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "QUALIFICATION_CACHE_URL",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":defaults_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "defaults",
-    cases = ["defaults_cases"],
-)
-
-integration_suite(
-    name = "qualification_seed_targets",
-    cases = ["qualification_seed_targets_cases"],
 )

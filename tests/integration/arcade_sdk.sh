@@ -31,14 +31,13 @@ msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
 msbuild_graph_test(name="arcade_consumer", graph=":graph", project="App/App.csproj")
 BUILD
 options=(--strategy=MSBuildGraph=linux-sandbox)
-start_project_cache
 build() {
     local start; start=$(python3 -c 'import time;print(time.monotonic())')
     bazel run //:app "${options[@]}" --build_event_json_file="$TEST_TMPDIR/$1.bep" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
-    assert_contains "$TEST_TMPDIR/$1.log" "ARCADE:$4:${5:-1.2.3-dev}"
-    assert_build_report bazel-bin/graph.graph/report.json "$1" "$2" "$3" "$start"
+    assert_contains "$TEST_TMPDIR/$1.log" "ARCADE:$2:${3:-1.2.3-dev}"
+    assert_build_report bazel-bin/graph.graph/report.json "$1" "$start"
 }
-build seed 0 2 1
+build seed 1
 assert_product_parity "$TEST_TMPDIR/raw-graph.sha256" "$TEST_TMPDIR/seed.sha256" bazel-bin/graph.graph/workspace artifacts/bin/App/Release/net10.0/App.dll artifacts/bin/Library/Release/net10.0/Library.dll
 python3 - "$scratch/raw-ordinary" "$scratch/raw-graph" bazel-bin/graph.graph/workspace <<'PYCOMPARE'
 import sys,zipfile
@@ -49,13 +48,13 @@ for root in sys.argv[1:]:
  payloads.append({n:z.read(n) for n in z.namelist() if n.endswith(('.dll','.pdb','.nuspec','.png'))})
 assert payloads[0]==payloads[1]==payloads[2],'Pack payloads differ'
 PYCOMPARE
-build noop 0 2 1
+build noop 1
 sed -i 's/linux_stable_paths=True/linux_stable_paths=True, profile_build=True/' BUILD.bazel
-build replay 2 0 1
+build replay 1
 sed -i 's/Value() => 1/Value() => 2/' Library/Code.cs
-build body 1 1 2
+build body 2
 printf 'public class Library { public static int Value() => 2; public static int Extra() => 3; }\n' > Library/Code.cs
-build api 0 2 2
+build api 2
 # A cold Pack must build first; GeneratePackageOnBuild instead assumes existing outputs.
 python3 - <<'PYPACKPROPS'
 import json
@@ -68,7 +67,7 @@ sed -i 's/linux_stable_paths=True/linux_stable_paths=True, target="Pack"/' BUILD
 bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/pack.log" 2>&1 || { cat "$TEST_TMPDIR/pack.log" >&2; exit 1; }
 python3 - <<'PYPACK'
 import json
-r=json.load(open('bazel-bin/graph.graph/report.json'));assert (r['hits'],r['misses'])==(0,1),r
+r=json.load(open('bazel-bin/graph.graph/report.json'));assert r['evaluatedProjects']==1,r
 PYPACK
 # Version metadata is an authored input, not ambient Git or today's date.
 sed -i 's/<PatchVersion>3/<PatchVersion>4/' Directory.Build.props
@@ -84,12 +83,12 @@ PYPACKPROPS
 sed -i 's/projects = \["Library\/Library.csproj"\]/projects = ["App\/App.csproj"]/' BUILD.bazel
 sed -i 's/target="Pack"/target="Build"/' BUILD.bazel
 bazel run //:sync > "$TEST_TMPDIR/version-sync.log" 2>&1 || { cat "$TEST_TMPDIR/version-sync.log" >&2; exit 1; }
-build version 0 2 2 1.2.4-dev
+build version 2 1.2.4-dev
 # Exercise Arcade's date-derived official versions with a declared build ID.
 sed -i 's/<MajorVersion>/<OfficialBuild>true<\/OfficialBuild><OfficialBuildId>20261003.1<\/OfficialBuildId><MajorVersion>/' Directory.Build.props
 sed -i 's/Library.1.2.4-dev.nupkg/Library.1.2.4-dev.26503.1.nupkg/' mappings.json
 bazel run //:sync > "$TEST_TMPDIR/official-sync.log" 2>&1 || { cat "$TEST_TMPDIR/official-sync.log" >&2; exit 1; }
-build official 0 2 2 1.2.4-dev.26503.1
+build official 2 1.2.4-dev.26503.1
 cp -R "$scratch/authored" "$scratch/raw-official"
 cp Directory.Build.props "$scratch/raw-official/"
 cp Library/Code.cs "$scratch/raw-official/Library/"
@@ -103,18 +102,19 @@ done
 sed -i 's/<OfficialBuild>true<\/OfficialBuild><OfficialBuildId>20261003.1<\/OfficialBuildId>//' Directory.Build.props
 sed -i 's/Library.1.2.4-dev.26503.1.nupkg/Library.1.2.4-dev.nupkg/' mappings.json
 bazel run //:sync > "$TEST_TMPDIR/local-sync.log" 2>&1 || { cat "$TEST_TMPDIR/local-sync.log" >&2; exit 1; }
-build local-version 0 2 2 1.2.4-dev
+build local-version 2 1.2.4-dev
 [[ ! -f bazel-bin/graph.graph/workspace/artifacts/packages/Release/Shipping/Library.1.2.4-dev.26503.1.nupkg ]]
 sed -i 's/target="Build"/target="Publish"/' BUILD.bazel
-build publish 0 2 2 1.2.4-dev
+build publish 2 1.2.4-dev
 bazel test //:arcade_consumer "${options[@]}" --test_output=errors > "$TEST_TMPDIR/test.log" 2>&1 || { cat "$TEST_TMPDIR/test.log" >&2; exit 1; }
-options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
-build uncached 0 2 2 1.2.4-dev
+bazel clean >/dev/null
+options+=(--remote_cache= --disk_cache=)
+build uncached 2 1.2.4-dev
 printf 'invalid C#\n' > Library/Code.cs
 if bazel run //:app "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then echo 'Invalid source succeeded' >&2; exit 1; fi
 assert_contains "$TEST_TMPDIR/failure.log" 'error CS'
 cp "$scratch/authored/Library/Code.cs" Library/Code.cs
-build recovery 0 2 1 1.2.4-dev
+build recovery 1 1.2.4-dev
 # Export the Arcade package as a Bazel product and consume it through a fresh graph.
 cp graph.generated.json producer.generated.json
 sed 's/graph.generated.json/producer.generated.json/g' graph.generated.bzl > producer.generated.bzl
