@@ -1,8 +1,71 @@
 # Support and limits
 
+## Bazel-only graph validation
+
+The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.
+
+- **macOS ARM64** on the MacBook Pro. After the Release builds, source `scripts/env.sh` and run `python3 tests/graph_build/acceptance.py NEW_DIRECTORY`. All 16 slices and native quickstart passed, including Build, Pack, Publish, custom products, signing, MTP and VSTest. The repeat included the Restore fixes through `4e2765b3` and the package fallback in `a948d47c`. With two Bazel jobs and one local test, `//tests/analysis/...`, quickstart and nuget_hierarchy passed (83 total including cached tests). Linux-only cached_sync was skipped. The separate graph_layouts, source_globs, visual_basic and solutions integrations passed. At `169911e6` the solution test resolved the physical root for NuGet and matched all four DLLs against native MSBuild for both solution formats. The scaffold and analysis scripts passed, including execution requirements. With `RULES_MSBUILD_PYTHON` selecting Python 3.14, `bash scripts/check-dotnet.sh` built all four tools without warnings and verified formatting and passed 263 tests with four platform skips (one Windows path, two Linux package assembly, one non-POSIX rejection).
+
+The following standalone probes also passed on macOS through `5e293c4b`. The consumer test counts six output-producing nodes and two coordinating nodes. It removes generated NuGet imports before checking a rejected version. Mixed-framework copies require explicit mappings when two producers would otherwise share a destination.
+
+```sh
+source scripts/env.sh
+for probe in analyzers compiler_references configurations consumer_references entry_properties \
+  external_projects initial_targets input_directories input_integrity invalidation managed_inputs \
+  output_files packages prepared_restore profiling reference_roles replay resource_state \
+  reviewed_dependencies temporary_outputs web; do
+  python3.14 "tests/graph_build/$probe.py" || exit 1
+done
+```
+
+- **Ubuntu 26.04.1 ARM64** in Apple Container (4 CPUs, 6 GiB). At `18e3f7e3` the quickstart producer executed one graph action and stopped. A fresh read-only consumer recovered it from the loopback HTTP cache, with six AC reads, 427 CAS reads and zero writes. Both phases executed the test. All 46 graph tree entries matched by path, content and mode. Run from the clean checkout after setup.
+
+```sh
+python3 tests/graph_build/linux_action_recovery.py "$evidence" \
+  --rules "$PWD" --bazel "$PWD/scripts/bazel-launcher.sh" \
+  --expected-revision "$(git rev-parse HEAD)"
+```
+
+The Ubuntu guest also passed `linux_sandbox.py`, `linux_paths.py` and `mappings.py` under `tests/graph_build`. Run `linux_prepared_restore.py --directory NEW_DIRECTORY` separately with no extra option, `--package` and `--generated`. At `701b7f36` the launcher restored package modes before read-only staging. At `c09107df` the POSIX launcher forwarded INT and TERM to its private process group and allowed up to two seconds for graceful shutdown. The Worker SDK cancellation check passed. At `c1f837b4` traversal Pack and Publish passed with prepared Restore validated against the synchronized contract. The package-copy mismatch and offline SDK controls also passed. See [stable Linux partitions](performance.md#stable-linux-partitions) for HTTP recovery.
+
+Across the checkpoints, 21 Ubuntu ARM64 integration cases passed. At `4e2765b3` the Restore input test changed an ordinary producer without resyncing. Its bytes keyed Restore. Build-only inputs retained layout checks without keying Restore on content. Imports still require a fresh sync when changed.
+
+Run these targets in bounded groups. For the last six at `be35b449`, the guest used a dedicated repository cache and a temporary 2 GiB loopback HTTP cache. The aggregate traffic includes uploads and does not establish independent recovery.
+
+```sh
+bash scripts/bazel.sh test --jobs=2 --local_test_jobs=1 --test_output=errors \
+  //tests/integration:{il_sdk,worker_sdk,arcade_sdk,notargets,traversal,pack_publish_hooks} \
+  //tests/integration:{source_globs,dynamic_sources,cached_sync,compiler_inputs,sdk_versions,nuget_sdks,package_copies} \
+  //tests/integration:{restore_inputs,resolved_inputs}
+RULES_MSBUILD_TEST_REPOSITORY_CACHE="$downloads" SDK_WEB_CACHE_URL="$url" RUNTIME_CACHE_URL="$url" \
+  bash scripts/bazel.sh test --jobs=2 --local_test_jobs=1 --test_output=errors \
+  //tests/integration:{runtime_locks,aspnet_runtimes,sdk_web,catalog_web,nuget_graph,resolved_package_copies}
+```
+
+- **Examples** at `18e3f7e3`, macOS ARM64. In separate copies of quickstart (11.0.100) and catalog-web (10.0.400) beside the rules checkout, run `bazel --batch run //:sync --jobs=2` and repeat with `-- --check`. Both generated files in each copy matched Git byte for byte.
+- **Windows x64 and ARM64** at `389ad528`. Server 2025 x64 build 26100 used Python 3.14.4. Windows 11 ARM64 build 26300 used Python 3.13.9. Build GraphBuild in Release and run `python tests/graph_build/windows_isolation_smoke.py NEW_DIRECTORY`. The embedded interpreter needed the checkout's fixture directory first on its import path. Native ABI checks, two-project isolated sync and build, app execution, sync check and lease cleanup passed. Both hosts recorded local misses for both actions and generated identical JSON and Starlark hashes. This positive smoke does not repeat the full [filesystem isolation matrix](#windows-graph-filesystem-isolation).
+
+### Source-runtime product on ARM64
+
+On the Mac mini, Apple Container ran Ubuntu 26.04 ARM64 with four CPUs and 12 GiB. The setup at `edfdb39a` used runtime source `60629d14374c56f1cb51819049ad1fa529307f8d`. Package update, sync and both checks passed. The build completed all 46 actions. Reproduce on a fresh output path with the current checkout.
+
+```sh
+python3 scripts/setup-source-runtime.py "$output" --worker-memory-gib 12 \
+  --image docker.io/library/rules-msbuild-source-runtime@sha256:610e05eac80fd22a8d36909d30d0ae7f6d5121ef3af78c5c2a8d0ec828309a9d
+bash "$output/run.sh" --describe-runtime --verify-product
+```
+
+The measured run used two resumes. After a live Ubuntu package URL returned 404, the guest received 194 SHA-256-verified catalog files through Bazel's download directory, including 31 from the November 15, 2026 snapshot. The generated fallback in `a948d47c` independently recovered `uuid-dev` with a fresh repository cache. The initial product test appended an extra `workspace` directory. For the second resume, only the generated verifier changed to the exact bytes of `4b798ad0`. The producer outputs were retained. This run did not repeat setup from scratch on the final branch tip.
+
+Both `//:app_test` and `//:runtime_test` passed. The verifier checked 172 managed assemblies and 16 native files against their producers, verified the archive bytes and executable modes, ran the app without an SDK using both the layout and extracted package, and rejected a missing CoreCLR (exit 135). The exported archive SHA-256 was `667664c057d300c8cf227a987b5879cb8df87e8737c1214fa0aa1a27bee5ba83`. This covers the unsigned IL developer product and selected APIs. Signing and the full upstream test suite remain outside this check.
+
+## Historical qualification
+
+**Retirement branch status:** the qualification evidence below is historical. Project snapshot, qualification-cache and Build-seed commands require the [pre-retirement rules revision](https://github.com/keegan-caruso/msbuild-bazel/tree/a7c86358984de8c60915fca651fb8a525895a0f3) or the specific earlier revision recorded with the measurement. They do not qualify the new Bazel-only cache implementation. See the work queue for review status and the API for current usage.
+
 Each uncached graph action starts a fresh MSBuild process. Previous platform-worker qualifications and commands apply to revision `e51c0e0`. See [graph caching](api.md#graph-caching) for migration. The [previous qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/6cb6a95/docs/support.md) covers the retired platform workers.
 
-Graph/plugin is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.3** only (Bazel 8.x dropped). Adapter compilation requires MSBuild 18+ and its stable `Microsoft.Build.ProjectCache` API (SDK 10+; SDK 8/9 unsupported; repository resolution controls may still use synthetic older names without compiling adapters).
+MSBuild graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.3** only (Bazel 8.x dropped). Adapter compilation requires MSBuild 18+ (SDK 10+; SDK 8/9 unsupported; repository resolution controls may still use synthetic older names without compiling adapters).
 
 `USE_BAZEL_VERSION` overrides `.bazelversion`; source-runtime setup records it and rejects resume with a different version. Native macOS ARM64 passed all 54 Bazel analysis tests and the execution-requirements checks on 9.3.3. Historical measurements below retain the Bazel version used for each run; release gates are tracked in [the work queue](../WORK_QUEUE.md). Distribution is a reviewed Git commit via `git_override` (no BCR release or cross-revision API/cache guarantee; see [pinning and rollback](api.md#pin-update-and-roll-back-the-rules)).
 
@@ -26,13 +89,13 @@ Earlier 481-compilation runtime baseline and historical source-SDK component con
 
 ## Cache diagnosis
 
-Record exact rules commit, SDK/Bazel versions, platform, and command. Keep the first failure before retrying; use a fresh disposable output base for recovery checks; separate SDK acquisition, whole-action hits, and project snapshot hits.
+Record exact rules commit, SDK/Bazel versions, platform, and command. Keep the first failure before retrying; use a fresh disposable output base for recovery checks; track SDK acquisition separately from Bazel action hits.
 
 | Symptom | Evidence to inspect | Next check |
 | --- | --- | --- |
 | Unchanged Bazel action runs again | Execution log `mnemonic`, `runner`, `cacheHit`; changed command/action env | Compare declared inputs, flags, and SDK/rules pins (a cache endpoint flag change alters the experiment). |
-| Graph runs with zero project hits | Graph `report.json` hits/misses, prepared Restore | Confirm the HTTP project cache endpoint; compare input bytes, Unix modes, membership, global properties, and SDK inventory. |
-| Sync or Restore repeats compilation | `PROJECT_SYNC_CACHE` and `PROJECT_SYNC_RESTORE_CACHE` diagnostics | Confirm qualified execution and explicit sources; compare pre/post-build observations; restore original file mode on rollback (don't assume `0644`). |
+| Graph recompiles after an edit | Compare `MSBuildGraph` execution logs and profiled `compilerTasks` | Check partition boundaries, direct inputs, compiler references and runtime copies. |
+| Restore runs after a source edit | Inspect `MSBuildGraphRestore` inputs and `preparedRestore` | Check membership, package locks, project definitions and the declared Restore contract. |
 | TLS handshake/body timeout | First client error and cache/relay connection counts | Confirm guest TLS trust and reachability, then bound concurrent connections. Keep verification enabled. |
 
 For graph diagnostics, set `profile_build = True` and build the graph with `--output_groups=+diagnostics --execution_log_json_file=PATH`. Keep `bazel-bin/NAME.graph/report.json`, the sibling binlog and the execution log. Profiling adds work and some phases overlap. Remote counters cover successful logical payloads only. An unchanged cache size or read-only mode alone cannot establish zero network PUTs. For sync diagnostics, set both the launcher and action environment variables below.
@@ -42,7 +105,7 @@ RULES_MSBUILD_SYNC_PROFILE=1 bazel run //:sync \
   --action_env=RULES_MSBUILD_SYNC_PROFILE=1
 ```
 
-Retain `PROJECT_SYNC_PROFILE` phase records from the log (launcher reads process env; cached preparation reads `--action_env`). The project-cache HTTP deadline is **2 min** (including streamed reads). Keep bounded evidence bundles outside Git (pins, command, first failure + controlled retry, summaries, needed logs; separate wall time, exit code, peak memory method, and disk growth; inspect logs before sharing and exclude tokens/private cache config/full workspaces).
+Retain `PROJECT_SYNC_PROFILE` phase records from the log (launcher reads process env; cached preparation reads `--action_env`). Keep logs and binlogs outside Git.
 
 ## Dependency updates and security triage
 
@@ -64,7 +127,7 @@ bash scripts/run-apple-container.sh bash scripts/bazel.sh test \
   //tests/integration:quickstart --test_output=errors
 ```
 
-When set, the wrapper configures guest-only Bazel defaults: same URL for action cache and `RULES_MSBUILD_PROJECT_CACHE_URL`, no disk cache, sync uploads, all downloads, 2 jobs, 1 local test (CLI flags override, `RULES_MSBUILD_CONTAINER_PREBUILT=1` forwarded for matching prebuilt images).
+When set, the wrapper configures guest-only Bazel defaults: HTTP action cache, no disk cache, synchronous uploads, all downloads, 2 jobs, 1 local test (CLI flags override, `RULES_MSBUILD_CONTAINER_PREBUILT=1` forwarded for matching prebuilt images).
 
 If guests cannot route directly to HTTPS, set `RULES_MSBUILD_SHARED_CACHE_SOCKET` to a running host UNIX socket forwarding raw bytes: wrapper mounts it and starts an opt-in Python 3 guest TCP relay mapping `/etc/hosts` to loopback (TLS verifies original DNS hostname without terminating TLS or URL credentials; lifetime follows disposable container).
 
@@ -72,16 +135,7 @@ Run one heavy container per host (default 4 CPUs / 6 GiB); check `df -h` (remote
 
 ### Cross-host downloaded-SDK graph recovery
 
-The [three-phase quickstart fixture](../tests/graph_build/cross_host_recovery.py) compares Bazel action recovery with MSBuild project snapshot recovery. Use the same checkout, an Ubuntu ARM64 guest on each physical host, and one reachable HTTP cache supporting both Bazel and JSON project-cache requests. Place the rules and workspace outside the sandbox’s private `/tmp`. Select a fresh nonce per run. Keep the revision, nonce and rules path identical across phases.
-
-On Ubuntu 26.04 ARM64 / Bazel **9.3.2** / downloaded SDK **11.0.100**, a MacBook guest compiled three projects, published snapshots and stopped. Two fresh Mac mini guests read from the same frozen HTTP cache with `linux_stable_paths = True` (Bubblewrap) and workers disabled. Both executed the test and app and attempted zero PUTs.
-
-| Consumer | Build/test wall | HTTP response-body bytes | Result |
-| --- | ---: | ---: | --- |
-| Bazel whole-action recovery | 127.13 s | 135,342,887 | All five build actions hit. All 82 files and 29 directories matched the producer. One GET connection was retried. |
-| MSBuild project snapshots; Bazel action reads disabled | 13.75 s | 152,341 | Three project hits, zero compiler calls. All 109 replayable entries matched; the two cold `obj/*.AssemblyReference.cache` files are excluded from snapshots. |
-
-Times are single observations with SDK downloads prepared, and exclude the subsequent app invocation. File comparisons cover bytes and modes; timing reports and binlogs are excluded. A separate control using ordinary sandbox paths missed all three projects.
+The [quickstart recovery fixture](../tests/graph_build/cross_host_recovery.py) checks that a fresh consumer recovers the producer’s Bazel actions and runs the tests. Set `RULES_MSBUILD_SHARED_CACHE_URL` in each guest. Use the same rules revision and nonce for both phases. See the [historical snapshot comparison](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/support.md#cross-host-downloaded-sdk-graph-recovery) for the retired third phase.
 
 For repeat runs, the Apple Container wrapper accepts a host download directory in `RULES_MSBUILD_CONTAINER_ACQUISITION`; pass `--acquisition /acquisition` to reuse verified SDK downloads in the guest. Each host can prepare its own downloads.
 
@@ -93,12 +147,10 @@ python3 tests/graph_build/cross_host_recovery.py seed /qualification \
 cp /qualification/report.json /evidence/seed.json
 ```
 
-Transfer only `seed.json` to the consumer. Run each command in its own fresh guest on the second host with the report at `/evidence/seed.json`:
+Transfer only `seed.json` to the consumer. Run the consumer in a fresh guest on the second host with the report at `/evidence/seed.json`:
 
 ```sh
 python3 tests/graph_build/cross_host_recovery.py action /qualification \
-  --rules "$PWD" --revision "$REVISION" --nonce "$NONCE" --seed /evidence/seed.json
-python3 tests/graph_build/cross_host_recovery.py project /qualification \
   --rules "$PWD" --revision "$REVISION" --nonce "$NONCE" --seed /evidence/seed.json
 ```
 
@@ -156,17 +208,17 @@ The runtime cache's 14,104 files / 3,079,201,746 logical bytes were unchanged af
 
 The [read-only phase guard](../tests/graph_build/read_only_cache_proxy.py) requires POSIX process groups; its CLI rejects unsupported hosts before starting a command. It rejects writes and stops only its owned Bazel process group before returning an upstream miss. Positive, miss, transport-failure and signal-ignoring-child controls accompany it. `python3 -m unittest discover -s tests/tooling -p test_read_only_cache_proxy.py -v` passes six cases on macOS (one native-only skip) and Windows ARM64 (four POSIX-only skips); the latter executes HTTP byte/write controls and verifies that unsupported CLI execution starts no producer. Forced phases use `--nocache_test_results` plus the TestRunner-only `no-remote-cache` modifier, so source-action misses remain prohibited while actual tests execute. The measured guard revision is `f69afb3`.
 
-To repeat the SDK recovery check, prepare the pinned SDK fixture on the consumer. Set `GUARD` to the absolute path of [the read-only proxy](../tests/graph_build/read_only_cache_proxy.py), `CACHE` to the frozen HTTP endpoint, `BAZEL` to the pinned executable, `BASE` to a fresh output base and `OUT` to an existing directory for receipts. Unset ambient `RULES_MSBUILD_PROJECT_CACHE_URL` and `RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN`; these source-product gates test Bazel whole-action recovery. From the fixture root, run each phase separately:
+To repeat the SDK recovery check, prepare the pinned SDK fixture on the consumer. Set `GUARD` to the absolute path of [the read-only proxy](../tests/graph_build/read_only_cache_proxy.py), `CACHE` to the frozen HTTP endpoint, `BAZEL` to the pinned executable, `BASE` to a fresh output base and `OUT` to an existing directory for receipts. From the fixture root, run each phase separately:
 
 ```sh
 python3 "$GUARD" --cache "$CACHE" --report "$OUT/recover.json" -- \
   "$BAZEL" --batch --output_base="$BASE" --ignore_all_rc_files build //:smoke \
   --disk_cache= --remote_download_outputs=all --experimental_remote_require_cached \
-  --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1 --execution_log_json_file="$OUT/build.json"
+  --execution_log_json_file="$OUT/build.json"
 python3 "$GUARD" --cache "$CACHE" --phase smoke --report "$OUT/smoke.json" -- \
   "$BAZEL" --batch --output_base="$BASE" --ignore_all_rc_files test //:smoke \
   --disk_cache= --nocache_test_results --modify_execution_info=TestRunner=+no-remote-cache \
-  --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1 --execution_log_json_file="$OUT/test.json"
+  --execution_log_json_file="$OUT/test.json"
 ```
 
 For runtime recovery, use the [pinned native x64 source-to-app recipe](../examples/source-runtime-app/README.md#native-linux-x64). Close the producer's inputs and retain its seed inventory with [the product recovery helper](../tests/graph_build/upstream/runtime_product_recovery.py), then transfer that input-only closure and the pinned rules to the independent consumer. Set `RULES`, `BASE`, `USER_ROOT`, `ACQUISITION` and `OUT` to consumer-local paths; `BASE` and `USER_ROOT` start empty, and `ACQUISITION` contains only verified repository download archives. From the transferred workspace:
@@ -178,7 +230,7 @@ python3 "$GUARD" --cache "$CACHE" --report "$OUT/recover.json" -- \
   --override_module=rules_msbuild="$RULES" --jobs=1 \
   --strategy=MSBuildGraph=linux-sandbox --disk_cache= \
   --repository_cache="$ACQUISITION" --repo_contents_cache= --remote_download_outputs=all \
-  --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1 --execution_log_json_file="$OUT/build.json"
+  --execution_log_json_file="$OUT/build.json"
 python3 "$GUARD" --cache "$CACHE" --phase forced-tests --report "$OUT/tests.json" -- \
   "$BAZEL" --batch --output_base="$BASE" --output_user_root="$USER_ROOT" \
   --ignore_all_rc_files test //:app_test //:runtime_test \
@@ -186,7 +238,7 @@ python3 "$GUARD" --cache "$CACHE" --phase forced-tests --report "$OUT/tests.json
   --strategy=MSBuildGraph=linux-sandbox --disk_cache= \
   --repository_cache="$ACQUISITION" --repo_contents_cache= --remote_download_outputs=all \
   --nocache_test_results --modify_execution_info=TestRunner=+no-remote-cache \
-  --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1 --execution_log_json_file="$OUT/test.json"
+  --execution_log_json_file="$OUT/test.json"
 ```
 
 These runtime tests require the exact generic amd64 Bubblewrap binary [recorded with the native product](#complete-source-runtime-product). The measured consumer bound it read-only at `/usr/bin/bwrap` in a private mount namespace and dropped to UID/GID 1000 before Bazel; the live system package was unchanged. Inspect every build spawn: only the documented toolchain unpack may execute locally. Check producer/consumer file and archive parity, and require distinct real `app_test` and `runtime_test` spawns in the forced phase. The product helper's mnemonic checks alone do not exclude extra local execution.
@@ -366,42 +418,7 @@ Limits: qualifies a C# method-body edit, explicit restart and automatic restart-
 
 ## Project qualification cache
 
-Configured-project keys use versioned structural records preserving ordinal property casing/values and separating embedded `;`, `=`, and `|`. Fingerprint epochs changed (old snapshots cold-miss). Qualification seed proofs are v2 (rerun sync to replace v1); retained Linux state v1 migrates cold (clears validated outputs, rewrites v2; other mismatches fail). Graph contract schemas are unchanged.
-
-Closed sync enables HTTP project reuse automatically when complete `srcs`, package/ref qualification, qualified Linux execution, and a project HTTP endpoint are available (`qualification_cache = True` forces Linux; `False` disables; see [default eligibility](api.md#sync)). Linux ARM64 / SDK **10.0.400** passed small controls on both Bazel pins (declaration parity, forced empty-cache prep, body/API invalidation, independent-branch reuse, app execution, Newtonsoft.Json **13.0.3** materialization/recovery; ProjectSync controls cover props/mode changes, multi-target, impl/ref DLLs, XML copies, failures, corruption, relocation, aliases, overlapping owners).
-
-Environment fingerprinting reuses content digests for file links to the same target inside the immutable SDK within one pass (logical names, order, and modes stay keyed; later passes reread; external targets bypass reuse; dir aliases/hard links may miss). Ubuntu 26.04 ARM64 warm-cache complete-env medians (4 alternating legacy/production pairs; fingerprint timings only):
-
-| SDK layout | Legacy median | Production median |
-| --- | ---: | ---: |
-| Downloaded SDK 11.0.100 | 0.326 s | 0.253 s |
-| Retained source SDK 10.0.100 (`e043c131`) | 0.704 s | 0.554 s |
-
-Run `python3 tests/graph_build/qualification_environment.py --full` on Linux (`RULES_MSBUILD_DOTNET_ROOT` + `/usr/bin/bwrap`; omit `--full` on macOS).
-
-Conditional-default fixture passed on Linux ARM64 / SDK **10.0.400** (both pins: package-free closed sync, fallback, disable/force, auto qualification/seeding, portable consumers; 3-project Build recovered all seeded snapshots, body/API kept **2 / 1** hits matching uncached bytes; inferred Restore keys source contents without making them shared Build inputs):
-
-```sh
-QUALIFICATION_CACHE_URL=http://cache:8080 bash scripts/bazel.sh test \
-  //tests/integration:defaults --test_output=errors
-```
-
-Complete source-runtime graph passed on 9.3: all 563 projects replayed over HTTP; Pipelines body/API ran 11/26 Csc tasks with identical declarations. With `--cache-url`, source-runtime setup enables reviewed Restore reuse for `PipeOptions.cs` + ref source (launcher caps remote connections at 8, 60 s timeout; `--bazel-cache-read-only` disables Bazel uploads; `RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1` disables project uploads; names/modes/defs/packages/other contents stay keyed; see [timings](performance.md#source-runtime-product)).
-
-Verified Restore snapshots passed small controls (compiler-only edits, membership/modes, failures, corruption, Restore-hook inputs, empty generated dirs, synthetic package-SDK resolution; serial/parallel multi-target keeps SDK selections; root `restoreReuseInputs` requires review; stopped-producer relocated VM recovered Restore + 4 projects over HTTP with 0 compilations). Both qualification and consumer sandboxes disable CLI/MSBuild servers (must match for seed reuse).
-
-Build snapshot seeding (`seed_build_cache = True` or auto with qualified execution) passed 3-project, 5-node/2-framework, query-only coordinator, glob, and generated-file controls on Linux ARM64 (SDK **10.0.400**, 8.8.0 / 9.3.0): first Builds recovered all snapshots (0 compilations), fresh consumer recovered over HTTP with Bazel caching off (matching uncached bytes except `AssemblyReference.cache`), body/API missed 1/2 projects, config/failure/Restore-mutating targets rejected reuse, and Traversal **4.1.82** / NoTargets **3.7.0** controls passed. On 9.3, the complete managed runtime graph (631 configs) recovered all 563 seeded snapshots with matching keys/manifests and 0 Csc/Vbc calls or build-node evaluations.
-
-On Ubuntu 26.04 ARM64 with SDK **10.0.400** and Bazel **9.3.2**, the [Pack/Publish handoff fixture](../tests/integration/qualification_seed_targets.sh) consumed three Build snapshots from qualification with Bazel action caching disabled. Both targets ran their own hooks and made **zero** compiler calls. Each cold control compiled all three projects. The packaged DLL, PDB, and nuspec contents and the published files matched between runs. Editing a dependency method body recompiled one project, and editing its public API recompiled two. The published app returned the edited value. A separate macOS ARM64 SDK **11.0.100** control matched cold and seeded package contents and publish files, ran the published app, and rejected a changed output path. Run `QUALIFICATION_CACHE_URL=http://cache:8080 bash scripts/bazel.sh test //tests/integration:qualification_seed_targets --test_output=errors`. See [consumer configuration](api.md#compiler-selections).
-
-Requires qualified Linux/bwrap with user namespaces and writable `/proc` (as in `scripts/run-apple-container.sh`; stable-path isolation only—declare custom inputs/tools; non-assembly projects run normally; overlapping owners skip reuse; see [configuration](api.md#compiler-selections) and [measurements](performance.md#project-qualification-reuse)):
-
-```sh
-QUALIFICATION_CACHE_URL=http://cache:8080 bash scripts/bazel.sh test \
-  //tests/integration:{qualification_cache,qualification_seed} --test_output=errors
-```
-
-Legacy acceptance still rejects synthetic `Fixture.Sdk` and stops at archive/lock hash mismatches; use the native command above.
+Bazel caches declared sync preparation. See [graph caching](api.md#graph-caching) for current options. The [qualification, replay and Build-seed experiments](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/support.md#project-qualification-cache) require the pre-retirement revision.
 
 ## Downloaded SDK and runtime sources
 
@@ -579,7 +596,7 @@ Historical `//tests/integration:native_preparation` (8.8 / 9.3, Ubuntu 22.04) ve
 
 ### Connected source-runtime workflow
 
-Set `RULES_MSBUILD_PROJECT_CACHE_URL` and prepare (qualified Linux ARM64 container, nested namespaces, Python, download access, 12 GiB headroom; `--resume` validates inputs; pins `Microsoft.TestPlatform.ObjectModel` to `dotnet-public`):
+Prepare (qualified Linux ARM64 container, nested namespaces, Python, download access, 12 GiB headroom; `--resume` validates inputs; pins `Microsoft.TestPlatform.ObjectModel` to `dotnet-public`):
 
 ```sh
 python3 tests/graph_build/upstream/runtime_checkout_prepare.py SOURCE_ARCHIVE PREPARATION \
@@ -612,29 +629,7 @@ Omit `--case` for body + API + native. Bounded graph only (no full repo bootstra
 
 ## Project-cache publication
 
-Use serialized publishers per endpoint/namespace and explicit read-only consumers (HTTP AC lacks compare-and-swap for divergent writers; default is read-write; see [cache configuration](api.md#graph-caching)).
-
-Native macOS ARM64 / SDK **10.0.400** passes `remote_publication.py` and `remote.py` (identical writers, concurrent readers, divergence rejection, no-PUT consumers, 3-project HTTP recovery, eviction, interrupted downloads, corruption). The native macOS synthetic snapshot check (stopped MacBook publisher → read-only Mac mini consumer) matched SHA-256 over HTTPS. For Linux guests, see the [two-host quickstart](#cross-host-downloaded-sdk-graph-recovery) and [native x64 controls](#native-linux-x64-controls).
-
-## Bounded native regression controls
-
-- **Streaming & publication**: 64 KiB buffers, 1 transfer budget/store (default 8); uploads verify staged payloads, downloads verify streamed digests + deduplicate; up to 2 async publications overlap serial capture and drain before exit.
-- **Qualification & mappings**: shares content/mode observations within each pre/post-Build phase (never across); immutable multi-owner path index; 63 ProjectSync controls pass on Ubuntu 26.04 x64 / SDK 11.0.100; mapping controls reject duplicate JSON keys and case-ambiguous fields (300 merged/explicit comparisons byte-identical).
-- **Shared path & tree helpers**: span-based relative-path validation (10,023 differential paths matched; 10,000 validations: 3,680,000 B → 0 B); `input_integrity.py` passes; shared tree traversal matches all 4 former callers across 32 cases; indexed layout selection + staged ZIP package extraction pass.
-
-Portable controls:
-
-```sh
-python3 tests/graph_build/publication_queue.py
-python3 tests/graph_build/remote_streaming.py
-python3 tests/graph_build/remote_publication.py
-```
-
-Streaming control fetches eight 8 MiB payloads with budget 2 (see [bounded cache controls](performance.md#bounded-cache-controls)).
-
-## Snapshot materialization defaults
-
-`FileMaterializer` passed XFS reflink and ext4 copy-fallback controls on Linux ARM64 / SDK **10.0.400** (bytes, modes, timestamps, writable isolation, corruption rejection). Default clone mode on XFS passed body/API/Publish replay (**54 / 40 / 23** clones; Publish **64**; unsupported FS falls back to copies). Reproduce: `RULES_MSBUILD_GRAPH_PROFILE=1 python3 tests/graph_build/replay.py` (put `TMPDIR` on reflink FS; `RULES_MSBUILD_GRAPH_COPY_MODE=copy` forces copies).
+The [publication, streaming and snapshot materialization controls](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/support.md#project-cache-publication) apply to the retired project store. For Bazel HTTP recovery see [cross-host qualification](#cross-host-downloaded-sdk-graph-recovery).
 
 ## Limits
 

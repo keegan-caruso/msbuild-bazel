@@ -17,7 +17,7 @@ git_override(
 
 `0.0.0` is a placeholder, not a release/compatibility promise; the commit selects the source. Commit both the pin and `MODULE.bazel.lock`. On update: refresh/review the lockfile, run sync, review generated graph changes, and validate builds/tests. On rollback: restore the previous commit, lockfile, and matching generated declarations, then rerun checks. Keep the revision reachable via its Git remote or mirror.
 
-API, contracts, runner, and project-cache format may change between commits (no cross-revision compatibility guarantee; Bazel action keys and project-cache fingerprints do not guarantee every revision change invalidates every entry). Until a compatibility policy exists, use separate action and project-cache namespaces/endpoints per reviewed rules revision and keep the old namespace for rollback (operational recommendation, not automatic enforcement). Keep SDK, Bazel, and package pins with each reviewed consumer state.
+API, contracts and runner may change between commits. Pin a reviewed rules revision, SDK, Bazel and packages; use separate Bazel cache namespaces per reviewed revision where rollback isolation is required.
 
 ## SDK action inputs
 
@@ -52,8 +52,6 @@ Patterns are workspace-relative `directory/*.cs`, `directory/**/*.cs`, `*.cs`, o
 | `package_build`, `package_inputs` | Offline Restore/package evaluation (defaults on with closed package inventory or complete `srcs`; extra task reads remain explicit) |
 | `resolve_references` | Defaults on with `package_build`; private Build captures compiler/copy selections at supported boundaries |
 | `infer_references` | Opt into [reference inference](#reference-inference) for reviewed locked graphs |
-| `qualification_cache` | Auto-enabled with complete `srcs`, reference qualification, qualified execution platform, and HTTP project cache |
-| `seed_build_cache` | Defaults on with eligible `qualification_cache`; consumers need matching Linux stable paths |
 | `bindings` | Complete tool layouts bound to MSBuild properties |
 | `mappings` | Reviewed JSON contracts for custom inputs, outputs, and dependency roles |
 
@@ -86,28 +84,11 @@ msbuild_sync(
 
 `srcs` defines everything MSBuild sees (include imports, data, locks, implicit configs; omit generated declarations and build outputs; declare cached sync and its sources in the main workspace root package; use `inputs`, `build_inputs`, and `bindings` for generated artifacts/tools; empty authored dirs cannot be represented). Bazel keys preparation on `srcs`, SDK/runner, settings, mappings, packages, and producers. The launcher accepts only `--check` (change other settings in the target). Publication protects authored files and checks both declarations before replacing either. NuGet update remains a separate resolving command.
 
-On POSIX, Bazel runs ProjectSync directly with a parameter file listing the declared sources. ProjectSync links those files into a private directory, stages producer and package bindings when present, and writes the two declarations directly to the Bazel output tree. Restore and compiler qualification still use a writable private copy. Windows and Linux project-cache qualification keep their existing staging paths.
+On POSIX, Bazel runs ProjectSync directly with a parameter file listing the declared sources. ProjectSync links those files into a private directory, stages producer and package bindings when present, and writes the two declarations directly to the Bazel output tree. Restore and compiler qualification still use a writable private copy. Windows uses its separate staging path.
 
-Closed sync reuses individual projects after source edits when `--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=http://cache:8080` is set (optional `RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN` via `--action_env`). Requires Linux with `/usr/bin/bwrap`, user namespaces, and the qualified execution image declared on the **execution** platform (SDK toolchain must also support it). Add `bazel_dep(name = "platforms", version = "1.0.0")` to `MODULE.bazel` if absent, then in root `BUILD.bazel`:
+Bazel caches the complete declared sync preparation action. On a miss, ProjectSync performs fresh offline Restore and compiler qualification in a private writable workspace. There is no separate qualification store or Build seeding. Configure Bazel's remote cache as described in [graph caching](#graph-caching).
 
-```starlark
-platform(
-    name = "qualified_linux",
-    constraint_values = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-        "@rules_msbuild//msbuild:qualified_linux_bwrap",
-    ],
-)
-```
-
-For the qualified native Ubuntu x64 environment, use `@platforms//cpu:x86_64` instead of `aarch64`. Select via `--extra_execution_platforms=//:qualified_linux` (target-platform OS constraint alone does not enable it; optional capability toolchain registers automatically). Missing capability/endpoint falls back to ordinary qualification. Explicit `qualification_cache = True` forces Linux/bwrap and rejects missing inputs/endpoint; `False` disables automatic options. No endpoint is inferred from Bazel's remote cache.
-
-Package/tool runfiles materialize before entering a fixed private namespace; authored sources are read-only; publication runs after qualification succeeds. Keys use pre-contract evaluated inputs (SDK/runner bytes, declared inputs, package archives, Restore assets, targets, conservative dep source/product hashes); hits restore verified owned artifacts and SDK compiler/copy metadata. Restore has its own verified snapshot (evaluation stays fresh; by default all source contents invalidate Restore unless exempted via root `restoreReuseInputs`). Misses run normal SDK Build; shared inputs invalidate affected keys; overlapping output owners and consumers skip reuse. Does not infer precise reference boundaries before qualification.
-
-Eligible qualification also publishes ordinary Build snapshots to the same HTTP cache (`seed_build_cache`, defaults on with declared execution capability; disable via `seed_build_cache = False`). Consumers auto-use stable paths on that execution platform (or set `linux_stable_paths = True`) with matching SDK, runner, config, and inputs. Qualification retains intermediate outputs; the ordinary runner verifies SDK/input/output bytes, evaluated properties/items, target results, and compiler selections, reusing verified Restore products with no second compilation (incompatible handoffs fail before declaration publication). Runs only when qualification executes (whole-action hits do not refill evicted project entries). See [qualified scope](support.md#project-qualification-cache).
-
-Complete inventories exclude unselected compiler edges from invalidation while keeping graph execution and noncompiler dep roles. New snapshots verify `ReferencePathWithRefAssemblies`; SDK and declared package/file inputs keep byte hashes. Custom task reads and Pack/Publish-specific selections still need contracts; unsupported boundaries keep conservative keys.
+Complete inventories exclude unselected compiler edges from invalidation while keeping graph execution and noncompiler dep roles. Fresh builds verify `ReferencePathWithRefAssemblies`; SDK and declared package/file inputs remain declared action inputs. Custom task reads and Pack/Publish-specific selections still need contracts; unsupported boundaries keep conservative keys.
 
 ### Pack and Publish outputs
 
@@ -124,18 +105,16 @@ msbuild_graph_output(
 
 For custom nuspecs or target-time package naming, supply the exact archives through `outputFiles` in a Pack-specific mapping. Explicit archive mappings take precedence over inference and remain required for every action using that contract.
 
-For a packaging action that can run after a separate Build, set `reuse_build_cache = True` on `app_graph` or `msbuild_graph`. Rerun sync to add the option to an existing generated wrapper.
+Pack and Publish use their ordinary SDK target graphs in fresh Bazel actions. Bazel can cache each entire action independently. The former `reuse_build_cache` option is retired; remove it and regenerate wrappers.
 
 ```starlark
-app_graph(name = "package", target = "Pack", reuse_build_cache = True)
-app_graph(name = "publish", target = "Publish", reuse_build_cache = True)
+app_graph(name = "package", target = "Pack")
+app_graph(name = "publish", target = "Publish")
 ```
-
-The first phase requests normal Build results. A matching project snapshot supplies its outputs, and a miss executes the project's Build. The second phase executes the requested SDK target with `NoBuild=true` in the same staged workspace. Bazel can cache the complete packaging action. Use a fresh graph and keep the configured project references and product paths stable across both phases. The Build phase must produce all explicit `outputFiles` entries. Only the second phase requires the generated Pack or Publish products. This mode requires all Build intermediates, so it rejects contracts with replay omissions. The graph report records Build-phase reuse in `buildSeedHits` and `buildSeedMisses`.
 
 ### Mappings
 
-Use `projectDefaults`, project-path `projects`, `frameworkOverrides`, and root `entryProperties` (graph-wide properties go in `projectDefaults.properties`). Unknown/duplicate fields, unsafe paths, and changed document attestations fail. With qualification caching, root `restoreReuseInputs` lists reviewed workspace-relative Compile files whose contents cannot affect Restore (names/modes stay keyed; definitions, explicit Restore inputs, and other files cannot be exempt).
+Use `projectDefaults`, project-path `projects`, `frameworkOverrides`, and root `entryProperties` (graph-wide properties go in `projectDefaults.properties`). Unknown/duplicate fields, unsafe paths, and changed document attestations fail.
 
 | Contract fields | Purpose |
 | --- | --- |
@@ -146,13 +125,12 @@ Use `projectDefaults`, project-path `projects`, `frameworkOverrides`, and root `
 | `compilerReference`, `compilerReferences`, `compilerReferencesComplete` | Producer artifact, consumer selections, complete-inventory assertion |
 | `dependencyCopies` | Consumer DLL/PDB/XML destinations mapped to graph/locked-package sources |
 | `compileGlobs` | Reviewed C# source membership per configured project |
-| `replayOmissions` | Reviewed disposable intermediates |
 
 Existing workspace files named by reviewed `evaluationItems` are definition inputs for Build and prepared Restore (preserving glob membership outside the graph; scalars stay metadata).
 
 Manual `compilerReferencesComplete: true` requires `referenceBoundary: true` and all SDK-selected project DLLs (partial maps keep conservative transitive keys). Implementation DLLs belong in `compilerReferences` when Csc reads them; extra task/tool reads belong in `implementationDependencies`.
 
-`dependencyCopies` accepts MSBuild expressions (package sources require prepared Restore) and describes replay only (MSBuild still chooses build copies). Omitted files remain stored/verified in snapshots; required references, outputs, copies, and target-result paths cannot be omitted (qualified for Build only).
+`dependencyCopies` accepts MSBuild expressions (package sources require prepared Restore) and declares the expected dependency-copy ownership. The SDK still chooses build copies; the runner verifies the resulting products.
 
 ## Build and artifacts
 
@@ -269,7 +247,7 @@ Each target builds its entries and their reachable dependencies, excluding proje
 
 All targets must share the synchronized contract and SDK. Two paths through a diamond may share one producer. Conflicting producers, unused dependencies and externally supplied entries fail. A library with `ProduceReferenceAssembly=false` supplies its implementation to the compiler. By default, when transitive project references are disabled, dependency resolution also needs the implementations and copy indexes of external libraries with dependencies. Edits to those implementations can rerun consumers. See the [measurements](performance.md#external-project-dependencies).
 
-This option covers plain SDK C# Build graphs with explicit source files, a single configuration per project path, fresh Restore and standard library references. Use the whole graph for solutions, multi-targeting, packages, analyzer project references, custom reference metadata or outputs, prepared Restore, retained intermediates and build-cache reuse. ProjectSync omits the selection parameters for ineligible graph shapes. Unsupported bindings detected during analysis or execution fail the build.
+This option covers plain SDK C# Build graphs with explicit source files, a single configuration per project path, fresh Restore and standard library references. Use the whole graph for solutions, multi-targeting, packages, analyzer project references, custom reference metadata or outputs, prepared Restore, retained intermediates. ProjectSync omits the selection parameters for ineligible graph shapes. Unsupported bindings detected during analysis or execution fail the build.
 
 ### Explicit partitions
 
@@ -291,11 +269,13 @@ Choose names using letters, digits, underscores and hyphens. Assign each project
 
 Partitions use the [external project dependency](#external-project-dependencies) requirements and enable split outputs automatically. Omit `entry_projects` and `external_projects`. A grouping change alone needs no sync. Keeping a frequently edited branch separate can reduce its rebuild cost, while each extra group adds Restore and evaluation work. See [measured results](performance.md#explicit-partitions).
 
-Set `share_restore = True` on a partitioned `app_graph` to run one Bazel restore action for the synchronized graph. Each original entry still runs offline NuGet restore. The action consumes the SDK, runner, contract, shared files and project definitions. Source body edits reuse its portable assets. Re-sync after changing definitions or file membership. This opt-in requires ordinary POSIX actions, default `obj` paths and plain single-configuration `Microsoft.NET.Sdk` projects with no packages, custom imports, targets, explicit Restore settings or source-dependent restore inputs. Leave it off for stable paths, Windows, or a plan that stays whole.
+Set `share_restore = True` on a partitioned `app_graph` to cache offline Restore. If the groups have no dependencies on each other, Bazel restores them independently from their selected contracts. Otherwise the graph shares a single Restore action. Projects in separate top-level folders publish individual `obj` trees so each build consumes only reachable projects' assets. Restore consumes the SDK, runner, contract, shared files and project definitions. Source body edits reuse its portable assets. Re-sync after changing definitions or file membership. This opt-in requires ordinary POSIX actions, default `obj` paths and plain single-configuration `Microsoft.NET.Sdk` projects with no packages, custom imports, targets, explicit Restore settings or source-dependent restore inputs. Leave it off for stable paths, Windows, or a plan that stays whole.
 
 For shared restore, sync also records the SDK-expanded project references when every project uses the same framework, default reference metadata and no documentation file. Eligible consumers load only their own projects and pass external products to SDK assembly resolution. The report exposes `ownedOnly` and `evaluatedProjects`. Older contracts and ineligible references retain SDK project evaluation.
 
-With `DisableTransitiveProjectReferences=true`, shared restore can also keep intermediate implementations and copy indexes off a single consuming project's compile action. This requires unique assembly names, reference assemblies throughout, and external libraries whose own references are leaves. Producers publish the project assembly names used by their IL in metadata order. The SDK uses these names to include indirect runtime dependencies without exposing them to C# as direct references. A body edit preserving those edges and the public surface only refreshes the runtime layout downstream. Changing the edges or the reference DLL invalidates the consuming action. Deeper closures and mixed ownership retain SDK probing.
+With `DisableTransitiveProjectReferences=true`, shared restore can also keep intermediate implementations and copy indexes off a single consuming project's compile action. This requires unique assembly names, reference assemblies throughout, and external libraries whose own references are leaves. Producers publish the project assembly names used by their IL in metadata order. The SDK uses these names to include indirect runtime dependencies without exposing them to C# as direct references. A body edit preserving those edges and the public surface only refreshes the runtime layout downstream. Changing the edges or a direct reference DLL invalidates the consuming action. Deeper closures and mixed ownership retain SDK probing.
+
+With a complete compiler reference inventory, the consumer can report private indirect reference DLLs through Bazel’s `unused_inputs_list`. The SDK still reads the DLLs when the action runs. Producer manifests track their assembly identities and file versions for `deps.json`. A change to either still invalidates the consumer. Compiler-selected references and types exposed by direct reference assemblies retain their full DLL inputs. The runtime layout continues to use the actual implementations and symbols. See [the API edit comparison](performance.md#pruning-private-transitive-references).
 
 With the default per-group restore, a group with one entry, external dependencies and at least 32 projects in its dependency closure can use NuGet static graph Restore. This applies to plain `Microsoft.NET.Sdk` graphs without package references, extra definitions, custom targets or explicit Restore settings. Older contracts keep their previous Restore behavior. To opt out, set `RestoreUseStaticGraphEvaluation` to `"false"` in `projectDefaults.properties` and sync again. On macOS and Linux, newly synchronized plain SDK selections with multiple roots and identical global properties can share one ordinary NuGet walk. A global `RestoreUseStaticGraphEvaluation=false` permits this. Other Restore settings, custom targets, locks, unsupported paths or a long argument list keep per-root Restore.
 
@@ -303,10 +283,13 @@ With `profile_build = True`, the group report distinguishes `staticGraphRestore`
 
 ### Direct sandbox inputs
 
-For trusted plain C# or qualified locked partitions on a local Mac, regenerate the graph and set `sandbox_inputs = True` on the partitioned `app_graph` call. Bazel runs GraphBuild directly. MSBuild reads the declared source files through Bazel's input links and writes `bin`, `obj` and NuGet state in the disposable action directory. Bazel writes each partition's selection manifest. The direct build action
-validates it against the synchronized contract and publishes the selected
-contract alongside the build outputs. Changes to the full contract may
-invalidate all direct partitions. The runner copies generated cross-partition references to their expected paths. The report's `sandboxInputCount` counts direct source reads by path per action.
+After `bazel run //:sync`, eligible partitions using the macOS ARM64 execution SDK default to direct sandbox builds with `share_restore = True` or `cache_restore = True`. Existing wrappers retain their previous defaults until regenerated. Set `sandbox_inputs = False` to stage private copies, or `True` to require direct execution. An automatic plan that stays whole uses staging by default.
+
+Bazel runs GraphBuild directly. MSBuild reads declared sources through sandbox links and writes `bin`, `obj` and NuGet state in the disposable action directory. One Bazel action validates the selection and emits a separate contract for each partition. Each build consumes its own contract. Shared inputs and Restore products can still invalidate multiple groups.
+
+For synchronized references with shared or cached Restore, the runner also reads reference assemblies and dependency metadata through Bazel input links. SDK probing that needs adjacent implementation DLLs retains staging. Reports count direct source inputs in `sandboxInputCount` and directly bound generated inputs in `directReferenceCount`.
+
+Portable partitions use one MSBuild node per action. Bazel schedules the groups with an estimate of one CPU and 1 GiB per action. These are scheduling estimates, not process limits. Whole-graph and isolated builds retain their node policies.
 
 Direct sandbox actions honor `--action_env=DOTNET_PROCESSOR_COUNT=1` to
 limit how many processors the .NET runtime reports to each runner and compiler.
@@ -315,15 +298,11 @@ This setting affects the graph action key and is visible to MSBuild tasks.
 Omit it to use the runtime's normal processor detection.
 
 Combine with `share_restore = True` for package-free graphs or `cache_restore = True` for [qualified locked graphs](#partitioning-a-locked-graph) to reuse one Restore across all groups.
-For these fresh actions Bazel owns reuse. The runner reports `bazelCacheOnly = true`,
-checks source digests, compiler references, declared products and copy ownership,
-and skips project fingerprints and snapshot storage. Contracts with replay
-omissions keep the plugin for target-result validation. Unsplit graphs,
-retained state and remote project caches retain their existing paths.
+Bazel owns reuse of direct and staged graph actions. The runner reports direct sandbox input and reference counts and verifies declared products.
 
-This experiment requires a local symlink sandbox under the default Bazel output base, a fresh Build, one project directory per top-level folder, standard `bin` and `obj` paths and a synchronized graph eligible for batched Restore or partitioned package Restore. Shared inputs are limited to `global.json` and, for locked partitions, native NuGet lock files. Use ordinary staging for custom targets, generated sources, remapped inputs, stable paths, external project caches, remote execution or Windows. The option rejects unsupported layouts. An automatic plan that stays whole also needs ordinary staging.
+Direct execution requires a local symlink sandbox under the default Bazel output base, a fresh Build, one project directory per top-level folder, standard `bin` and `obj` paths and a synchronized graph eligible for batched Restore or partitioned package Restore. Shared inputs are limited to `global.json` and, for locked partitions, native NuGet lock files. Use ordinary staging for custom targets, generated sources, remapped inputs, stable paths, remote execution or Windows. Direct actions can use Bazel’s remote cache. Explicit direct execution rejects unsupported layouts.
 
-The runner checks input links against the expected execroot paths and verifies input digests again after MSBuild. A writable target behind a symlink can still be changed by a task. Use the default staged mode if a build could write to its sources. See [benchmark and checks](performance.md#direct-reads-in-the-bazel-sandbox).
+The runner checks input links against the expected execroot paths and verifies input digests again after MSBuild. A writable target behind a symlink can still be changed by a task. Set `sandbox_inputs = False` if a build could write to its sources or if the local sandbox is disabled. See [benchmark and checks](performance.md#direct-reads-in-the-bazel-sandbox).
 
 ### Automatic partitions
 
@@ -335,7 +314,7 @@ app_graph(name = "graph", partitions = "auto")
 
 ProjectSync emits the [chosen ownership](#planning-partitions) into the generated wrapper. Bazel uses the same rules, assembly boundaries, labels and aggregate outputs as [explicit partitions](#explicit-partitions). Keep consumers on `:graph`. Generated group names may disappear after a resync. Pin groups in the mappings to keep particular members together under a stable name. A dictionary passed to `partitions` replaces the plan for that target. Omitting the option keeps the original whole graph.
 
-Automatic selection uses plain synchronized C# graphs on fresh Build. It falls back to a whole graph for unsupported inputs, other targets, retained intermediates and build-cache reuse. A small or unprofitable selectable Build stays whole with split outputs so artifact consumers still work. Do not combine automatic selection with `entry_projects` or `external_projects`. Run ProjectSync with `--check` to detect a stale plan. Source-body edits and host concurrency do not change the generated grouping.
+Automatic selection uses plain synchronized C# graphs on fresh Build. It falls back to a whole graph for unsupported inputs, other targets, retained intermediates. A small or unprofitable selectable Build stays whole with split outputs so artifact consumers still work. Do not combine automatic selection with `entry_projects` or `external_projects`. Run ProjectSync with `--check` to detect a stale plan. Source-body edits and host concurrency do not change the generated grouping.
 
 ### Planning partitions
 
@@ -380,7 +359,7 @@ To tune an automatic plan, place a versioned `profile` object inside `partitioni
 
 Use consistent relative units for per-action setup, per-external-project staging and project compilation. Omitted costs use the [static estimates](performance.md#partition-workload-and-graph-report). Edit frequencies are relative weights, defaulting to nine body edits and one API edit per project. All weights are integers through 1,000,000. Setup and compile costs must be positive. Staging and edit weights may be zero, with at least one edit across the graph. Unknown projects, incompatible graph IDs, unknown fields and invalid values fail sync. Regenerate the profile after a graph change. The ID covers project paths, references and artifact boundary flags. Reassess measurements when the toolchain or execution environment changes.
 
-With a profile the planner also tries isolating up to eight unpinned, single-consumer libraries whose body edit rate exceeds twice the graph average and whose consumers can use a reference assembly. It scores each cumulative cut using the supplied costs and edit mix. Estimated clean cost must stay within 5% of the regular candidate. The report marks profiled plans and identifies a selected isolation. No timing files or local history are read during sync. See [calibration instructions](performance.md#calibrating-a-partition-profile).
+With a profile the planner considers up to eight unpinned, single-consumer libraries whose combined body and API edit frequency exceeds twice the graph average and whose consumers can use a reference assembly. It scores isolating these libraries cumulatively (`profile isolation`). When API edits have positive weight, it also tries keeping each library with its consumer and moving the other members of their group into a separate action (`profile pair`). This lets an API edit rebuild both projects together. Each pair is evaluated independently against the regular plan. Estimated clean cost must stay within 5% of the regular candidate. No timing files or local history are read during sync. See [calibration instructions](performance.md#calibrating-a-partition-profile).
 
 ### Cache locked package Restore
 
@@ -405,8 +384,6 @@ The default retains selected XML files.
 
 Treat the [reduced tree](performance.md#cached-package-restore) as an internal Build input. Use `@nuget//:archives` for original packages. If a project needs the whole package, set `GeneratePathProperty="true"` on its package reference and resync. An exposed package path, package build logic, analyzers, native assets or an unrecognized layout keeps the entire graph on the full private-copy path. With `profile_build = True`, inspect `operations.packageLink` and `operations.packageCopy` in the graph report for counts and logical bytes.
 
-Build also reuses a [Bazel-cached SDK fingerprint](performance.md#sdk-fingerprint-reuse). The default runner computes it once for its declared SDK and can share it across targets using the same `runner`. Restore can run in parallel. A runner without matching SDK information falls back to hashing inside Build. With profiling enabled, `sdkHash` appears only when the graph computes the hash itself.
-
 Sync still runs its own qualification. The graph report sets `cachedPackageRestore` when using this tree. Check the Bazel execution log for actual hits.
 
 This option covers ordinary POSIX Build with a nonempty locked inventory, standard `Microsoft.NET.Sdk` C# projects, one configuration per project path and default `obj` asset paths. Sync omits the option for unsupported shapes such as custom Restore hooks, solutions, dynamic Compile mappings, explicit prepared Restore or tool bindings. Retained intermediates, Pack and Publish use their existing paths.
@@ -425,13 +402,15 @@ overrides and multiple entry points remain outside this opt-in.
 
 In this mode `.cs` paths in `srcs` must be plain Compile inputs. Sync sees names and empty placeholders for globbing. Build gets the real files. Editing C# content reuses Sync, while adding or removing files changes its key. Use full qualification if evaluation, Restore or other items depend on source contents. The inferred path rejects authored property functions and C# files used as resources.
 
-This mode uses the evaluated SDK reference assembly paths for direct references and the SDK's `ResolveLockFileCopyLocalFiles` target for entry package copies. It assumes all reachable libraries contribute standard DLL and PDB runtime copies. The runner still checks compiler inputs against actual Build results. Use full qualification for custom targets, nonstandard references, extra imports, multi-targeting, qualification caches or packages with build logic. Unsupported shapes fail with a diagnostic. See the [measured scope](performance.md#sync-without-compilation).
+This mode uses the evaluated SDK reference assembly paths for direct references and the SDK's `ResolveLockFileCopyLocalFiles` target for entry package copies. It assumes all reachable libraries contribute standard DLL and PDB runtime copies. The runner still checks compiler inputs against actual Build results. Use full qualification for custom targets, nonstandard references, extra imports, multi-targeting or packages with build logic. Unsupported shapes fail with a diagnostic. See the [measured scope](performance.md#sync-without-compilation).
 
 #### Partitioning a locked graph
 
 For a reviewed single-framework library graph, set `projectDefaults.referenceBoundary` to `true` in the sync mappings, keep compiler reference qualification enabled, and resync. Use `app_graph(name = "app", cache_restore = True, partitions = "auto")` or supply an [explicit plan](#explicit-partitions). All groups share `:app_restore`. Resync to give each group only its own project `obj` trees and the package trees NuGet resolved for those projects, including transitive packages. Leave `share_restore` for package-free graphs. Without a supported automatic plan the graph stays whole.
 
-Use this opt-in only for standard managed references with default project metadata, matching target frameworks and no XML documentation outputs. All packages must qualify for the reduced library layout. If Restore detects a package requiring the full tree, remove the partition plan. The runner checks the actual compiler inputs and assembles runtime copies from their producing targets. For trusted local builds, resync and add `sandbox_inputs = True` to run the partition directly inside [Bazel’s sandbox](#direct-sandbox-inputs). See the [locked graph benchmark](performance.md#locked-graph-partitions).
+On the qualified Linux platform, use `linux_stable_paths = True` with explicit partitions and omit `cache_restore` to run locked Restore inside each graph action. Regenerate the sync wrapper before using this [stable Linux plan](performance.md#stable-linux-partitions).
+
+Use this opt-in only for standard managed references with default project metadata, matching target frameworks and no XML documentation outputs. All packages must qualify for the reduced library layout. If Restore detects a package requiring the full tree, remove the partition plan. The runner checks the actual compiler inputs and assembles runtime copies from their producing targets. See [direct sandbox defaults](#direct-sandbox-inputs) for eligible Mac builds. See the [locked graph benchmark](performance.md#locked-graph-partitions).
 
 ### NuGet updates
 
@@ -553,20 +532,11 @@ For source-runtime builds: export a reference tree via `msbuild_graph_output`, b
 
 Supports `data_paths`, `env`, `test_working_directory`, `test_output_dirs`, `test_settings`/`test_settings_output`, and `--test_filter` (MTP supports `test_filter_argument`). Empty selections fail unless `allow_empty_tests` is set. MTP/VSTest collect TRX and emit Bazel XML; failures, crashes, timeouts, and missing/malformed results fail. Sharding unsupported. See [test attributes](../msbuild/private/test_options.bzl).
 
-For read-only POSIX apps and executable tests, set `native_runfiles = True` on
-`msbuild_graph_binary` or `msbuild_graph_test` with a split Build graph, a
-framework-dependent DLL, `UseAppHost=false`, and a dotnet host without custom
-environment. Bazel links dependencies and `data_paths` beside the entry DLL.
-The app runs there and must keep writes outside its runtime. With a registered
-SDK runtime, the launcher resolves the declared dotnet executable and its
-host and shared framework runfiles directly. Explicit directory exports,
-custom runtime layouts and test adapters still use their declared trees. Test restrictions
-match direct smoke below except that data paths are supported. Leave this off
-for Windows, dynamic copy-local selection, additional SDK output files, MTP,
-VSTest or writable layouts. Unexpected extra files or a partial copy index
-fail the build to prevent incomplete or stale probing.
+After sync, the public `msbuild_graph_binary` and `msbuild_graph_test` macros automatically use read-only Bazel runfiles for eligible split POSIX applications and executable tests. Use `native_runfiles = False` for programs that write beside their executable, for a writable working directory or for dynamic copy selection. The staged mode gives each invocation a private writable copy.
 
-Binaries and executable tests run their selected runtime directly (staging app + data in a private writable dir by default); MTP/VSTest use a managed adapter. For read-only executable smoke tests, `direct_executable_smoke = True` on `msbuild_graph_test` runs the DLL in place (args/exit pass through; must run from Bazel test working dir without a writable copy beside the DLL; requires `executable`, exit 0, dotnet host, and no custom host env, settings, adapters, data paths, custom test dirs, filtering, or sharding).
+Automatic selection requires a standard framework-dependent SDK DLL with `UseAppHost=false`, a dotnet host without custom environment, and a predictable runtime layout. Bazel links declared project products and `data_paths` beside the physical entry DLL, its two manifests and any synchronized package files. The metadata action checks the SDK directory and copy index. A mismatch fails the build with instructions to use staging. Set `native_runfiles = True` to require the read-only path explicitly.
+
+Windows, MTP, VSTest, custom hosts with environment settings and executable tests requiring output collection or nonzero exit handling retain their existing launchers. `direct_executable_smoke = True` remains available for an in-place executable smoke test without data, custom working directories, filtering or output collection.
 
 For MTP and VSTest tests, set Bazel's `shard_count` on `msbuild_graph_test`. Each shard discovers the filtered suite, deterministically selects a subset and executes only that subset. MTP requires version **2.3 or later**, structured JSON discovery and framework support for UID filters; it partitions stable display names, keeping duplicate names together. VSTest partitions fully qualified names case-insensitively, keeping parameterized cases with the same name together. Test identities must remain stable across processes. If a VSTest filter resolves no identities during discovery (for example, a runtime-only data-row display name), shard 0 runs the original filter once and other shards return empty results. This preserves filtering and the ordinary zero-test policy while giving up parallelism for that run. Empty partitions succeed; an empty discovered suite still follows `allow_empty_tests`. Executable tests remain unsharded.
 
@@ -615,44 +585,33 @@ To try the same mode without defining a platform, use `--action_env=RULES_MSBUIL
 
 ## Graph caching
 
-Bazel caches unchanged graph actions. Reusing individual project snapshots inside a changed graph requires an HTTP project cache. Stable paths default on only on the declared qualified execution platform above (portable platforms use ordinary actions). Closed bundled `Microsoft.NET.Sdk` graphs without package tasks, custom documents, or dynamic Compile globs infer a conservative Restore contract keying all declared source bytes (`preparedRestore: false` disables globally or per project; custom Restore hooks/outputs need explicit contracts). These generated prepared Restore actions fall back to ordinary Restore on portable platforms or with `linux_stable_paths = False`. [Cached package Restore](#cache-locked-package-restore) is a separate opt-in for ordinary builds.
+Bazel owns all action caching: sync preparation, Restore, graph Builds, Pack/Publish, and downstream actions. A miss executes a fresh MSBuild graph; a hit restores the action's declared products. There is no custom project cache, snapshot replay, or per-project seeding. Use partitions to narrow invalidation after edits.
 
-Snapshot replay defaults to filesystem clones with verified private-copy fallback (`RULES_MSBUILD_GRAPH_COPY_MODE=copy` forces copies for diagnosis; read before MSBuild evaluation).
+Stable paths default on only on the declared qualified execution platform (portable platforms use ordinary actions). Closed bundled `Microsoft.NET.Sdk` graphs without package tasks, custom documents, or dynamic Compile globs infer a conservative Restore contract keying all declared source bytes (`preparedRestore: false` disables globally or per project; custom Restore hooks/outputs need explicit contracts). Generated prepared Restore falls back to ordinary Restore on portable platforms or with `linux_stable_paths = False`. [Cached package Restore](#cache-locked-package-restore) is a separate opt-in for ordinary builds.
 
-On native Windows x64 or ARM64 with a matching native SDK, `app_graph(name = "graph", windows_isolation = True)` selects AppContainer isolation for that graph build. Regenerate older wrappers with `bazel run //:sync` to expose the option. It requires local NTFS control storage and uses one MSBuild node with private SDK, runner, workspace and scratch copies. Prepared Restore and external or retained project caches are unsupported. The option isolates the MSBuild graph build. Sync and application/test execution use their separate launchers. See the [native controls and limits](support.md#windows-graph-filesystem-isolation).
+On native Windows x64 or ARM64 with a matching native SDK, `app_graph(name = "graph", windows_isolation = True)` selects AppContainer isolation for that graph build. Regenerate older wrappers with `bazel run //:sync` to expose the option. It requires local NTFS control storage and uses one MSBuild node with private SDK, runner, workspace and scratch copies. Prepared Restore is unsupported. The option isolates the MSBuild graph build. Sync and application/test execution use their separate launchers. See the [native controls and limits](support.md#windows-graph-filesystem-isolation).
 
 To isolate sync evaluation too, set `windows_isolation = True` on `msbuild_sync` and list the complete authored workspace in `srcs`. Bazel stages those files, declared bindings and the SDK in a private AppContainer. A successful run publishes the two generated graph declarations. The Windows sync action uses fresh local qualification. Native x64 `python tests/graph_build/windows_sync.py` qualified a two-project build, a generated-file check and a denied undeclared file read. Both published files retained their original contents after the denial. Native ARM64 qualification is limited to the positive C# SDK build/sync and normal-cleanup smoke described in the support document; ARM64 denial and failure/recovery controls remain unqualified.
 
-Regenerate wrappers with `bazel run //:sync` after removing `linux_worker`, `macos_worker`, `worker_cache_mb` and `evaluation_cache_mb` from BUILD files and `evaluationReuseInputs` from mappings. If the old wrapper prevents package loading, remove its obsolete keyword arguments before running sync. Remove any forced MSBuildGraph worker strategy from your Bazel configuration. Each action starts a fresh MSBuild process.
-
-Enable both cache layers against a trusted HTTP AC/CAS service (optional `RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN`):
+Configure a trusted Bazel AC/CAS service:
 
 ```sh
-bazel build //:graph --remote_cache=http://cache:9090 \
-  --action_env=RULES_MSBUILD_PROJECT_CACHE_URL=http://cache:9090 \
-  --remote_download_outputs=all
+bazel build //:graph --remote_cache=http://cache:9090 --remote_download_outputs=all
 ```
 
-Both caches have separate keys; Restore hits skip preparation; SDK/package acquisition is separate. Missing blobs rebuild; corruption fails; transfers retry/verify. Read-only independent consumer:
+For read-only consumers add `--remote_upload_local_results=false` and use server-side read-only credentials where appropriate. SDK/package acquisition is separate. Cache recovery is neither remote execution nor proof of filesystem hermeticity.
 
-```sh
-bazel build //:graph --remote_cache=http://cache:9090 \
-  --remote_upload_local_results=false \
-  --action_env=RULES_MSBUILD_PROJECT_CACHE_URL=http://cache:9090 \
-  --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1
-```
+### Migrating from project caches and workers
 
-`RULES_MSBUILD_PROJECT_CACHE_READ_ONLY` (`0` default, `1` read-only) fetches snapshots and builds misses locally without sending project-cache PUTs or repairing missing entries; applies to prepared sync qualification and cache seeding too (direct `ProjectSync` uses `--qualification-cache-read-only` with `--qualification-cache`). Source-runtime setup persists this mode (changing requires a fresh output).
+Remove `qualification_cache`, `seed_build_cache`, and `reuse_build_cache` from BUILD files and generated wrappers (legacy True settings are rejected). Remove `restoreReuseInputs` and `replayOmissions` from mappings. Remove `RULES_MSBUILD_PROJECT_CACHE_*` and `RULES_MSBUILD_GRAPH_COPY_MODE` settings from action environments. Remove retired worker options and forced worker strategies, then regenerate declarations with `bazel run //:sync`. Standalone GraphBuild action invocations no longer accept a cache-directory argument: pass workspace, contract, report and optional target.
 
-Publication policy requires serialized publishing processes per shared endpoint/key namespace across all hosts/containers (a single host alone does not serialize processes; use separate read-only credentials where supported—the client flag is not access control). Concurrent identical writes keep complete content-addressed snapshots; serialized divergent outputs fail before replacing pointers. Ordinary Bazel HTTP AC lacks conditional-write atomicity, so racing divergent writers are unsupported (local locks or post-upload checks do not establish cross-machine atomicity). Failed uploads may leave unreferenced CAS blobs; action pointers publish only after all payloads and manifests complete.
-
-Cache recovery is neither remote execution nor proof of filesystem hermeticity.
+The previous per-project recovery and qualification-cache measurements are historical, not qualifications of this implementation. See [support and limits](support.md).
 
 ## Local Debug source paths and watch
 
 `app_graph(name = "graph", debug_source_root = "/absolute/checkout")` records an explicit local source directory in Debug PDBs. Regenerate older wrappers with `bazel run //:sync`. Configure sync with `configuration = "Debug"`; every configured project must remain Debug. Compilation still reads staged declared inputs. The directory is a metadata destination, not another input root. The default remains the portable `/_/workspace` mapping.
 
-This option supports ordinary fresh Build actions. Filesystem-isolated modes, prepared Restore and other targets are rejected. Use the physical checkout path that watch evaluates (for example, `pwd -P`). The root must be absolute and cannot contain commas, equals signs, semicolons or newlines; spaces work. Both Bazel action identity and project-cache fingerprints include the mapping. Different checkout paths produce different PDBs. Coverage retains its portable-PDB workflow; combining coverage with this local debugging option is unqualified.
+This option supports ordinary fresh Build actions. Filesystem-isolated modes, prepared Restore and other targets are rejected. Use the physical checkout path that watch evaluates (for example, `pwd -P`). The root must be absolute and cannot contain commas, equals signs, semicolons or newlines; spaces work. Bazel action identity includes the mapping. Different checkout paths produce different PDBs. Coverage retains its portable-PDB workflow; combining coverage with this local debugging option is unqualified.
 
 The [watch fixture](../tests/graph_build/watch.py) provides a reproducible two-project development handoff on native macOS ARM64:
 

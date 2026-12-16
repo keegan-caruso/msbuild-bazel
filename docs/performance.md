@@ -1,5 +1,67 @@
 # Performance versus raw MSBuild
 
+## Bazel-only recovery after project-cache retirement
+
+On macOS ARM64, the fresh consumer at `389ad528` recovered all 10 or 12 graph actions and the single Restore action over HTTP in every plan. At `a7c8635`, direct graphs used `no-remote`, so the consumer repeated all 73 compilations. The new `no-remote-exec` permits cache reads and writes while keeping execution local. Staged graphs already recovered at baseline.
+
+Each cell gives **baseline / retirement**. Wall seconds include batch startup and synchronous cache traffic. One run per case on the same Mac mini (macOS 27.2.1, 10 CPUs, 16 GiB, four Bazel jobs, CPU limit four) shows the recovery difference. Edit times varied in both directions.
+
+| Plan | Seed | Recovery | No-op | Body | API | Graph hits on recovery |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 direct | 26.78 / 26.20 | 19.74 / 5.27 | 2.46 / 2.29 | 7.12 / 7.48 | 8.20 / 7.17 | 0 / 10 |
+| 10 staged | 29.36 / 28.05 | 5.31 / 5.38 | 2.38 / 2.28 | 8.47 / 7.89 | 9.41 / 7.51 | 10 / 10 |
+| 12 split | 26.56 / 25.97 | 19.65 / 5.28 | 2.46 / 2.30 | 4.13 / 4.59 | 5.96 / 5.13 | 0 / 12 |
+
+The seed ran 73 compiler tasks. Allocation is the sum of managed bytes allocated across seed graph runners. Peak RSS is the maximum resident size reported by macOS `/usr/bin/time -l` for the Bazel invocation. It excludes aggregate process-tree memory. Split-plan peak RSS increased, even as the GraphBuild DLL shrank from 376,832 to 266,752 bytes (runner directory 14,033,644 to 13,902,392 bytes).
+
+| Plan | Seed allocation (MB) | Seed peak RSS (MiB) | Recovery compiles | Body compiles | API compiles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 direct | 1,303.1 / 1,306.6 | 598 / 523 | 73 / 0 | 8 / 8 | 9 / 8 |
+| 10 staged | 1,457.2 / 1,364.4 | 672 / 502 | 0 / 0 | 8 / 8 | 9 / 8 |
+| 12 split | 1,348.4 / 1,352.7 | 567 / 691 | 73 / 0 | 1 / 1 | 3 / 2 |
+
+All 8,700 paired path, SHA-256 and mode comparisons matched across 15 cases. Each workspace had 580 files totaling 20,190,865 bytes (20,190,949 after the API edit). Each producer exited before a fresh read-only consumer started. The new consumers recorded 17/17/19 AC and 5,506/5,506/5,516 CAS reads respectively. Neither revision repeated Restore after edits or executed graph actions on a no-op. This was same-host recovery with primed downloads and an empty loopback HTTP store per plan.
+
+Prepare the [locked 73-project workspace](#locked-graph-partitions) in each checkout with `--infer-references`, SDK 11.0.100, Bazel 9.3.3 and an inventory containing only Iced 1.17.0 (archive SHA-256 `ebfe44e6fe66a921bbca2136cc750285965e0b8ecd4602f34050f8fbb6ea29a5`). Run sync and append targets as below. Use the [paired harness](../tests/graph_build/cache_recovery.py) from `2c46eb76` or later. The current run used the earlier harness from `fef02c65` before baseline report parsing and historical misses were handled.
+
+```sh
+python3 tests/graph_build/cache_recovery.py "$work" "$evidence"
+python3 tests/graph_build/cache_recovery.py "$old_work" "$old_evidence" --baseline-rules "$old_rules"
+```
+
+### Stable Linux partitions
+
+On Ubuntu 26.04.1 ARM64 at `fd70ced2`, all three fresh consumers recovered every graph action. All 580 files matched by path, digest and mode across plans for each case, and the app executed each time. The stable path runs Restore inside each executing graph. There is no separate Restore hit. The first two lanes repeat the same ten groups because stable paths use the same staging in both. The baseline lacks the locked partition metadata for this mode, so these are single-revision observations.
+
+| Groups | Seed seconds | Recovery seconds | No-op seconds | Body seconds | API seconds | Body / API compiles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 51.21 | 37.28 | 2.91 | 10.09 | 13.28 | 8 / 9 |
+| 10 repeat | 49.03 | 37.43 | 3.11 | 9.90 | 14.68 | 8 / 9 |
+| 12 split | 48.45 | 37.33 | 2.82 | 5.84 | 11.85 | 1 / 3 |
+
+Seeds ran 73 compilers and allocated 1,132 / 1,132 / 1,176 MB across graph runners. Recovery and no-op ran zero compilers. Recovery read 16 / 16 / 18 AC and 6,298 / 6,298 / 6,308 CAS entries. No peak RSS measurement was taken on Linux.
+
+Use the same fixture with the Linux ARM64 SDK archive, sync with `--extra_execution_platforms=//:restricted` and run `python3 tests/graph_build/cache_recovery.py "$work" "$evidence" --stable`. The Apple Container guest had four CPUs and 6 GiB. Set `DOTNET_PROCESSOR_COUNT=2` and point `RULES_MSBUILD_BAZEL` to a wrapper appending `--jobs=2 --local_test_jobs=1` to the launcher arguments.
+
+**Historical evidence:** the remaining measurements predate complete project-cache retirement. Run historical commands against the recorded revision (or the [pre-retirement baseline](https://github.com/keegan-caruso/msbuild-bazel/tree/a7c86358984de8c60915fca651fb8a525895a0f3)).
+
+## Bazel ownership of staged Builds
+
+On macOS ARM64, we compared `a7c8635` with the staged Build change on the [locked 73-project fixture](#locked-graph-partitions). The ten partitions allocated 1,527,047,144 → 1,424,403,912 managed bytes in total during the initial Build (6.7% less). This measures cumulative runner allocations, not peak resident memory. Snapshot time summed over parallel partitions fell from 1.248 seconds to zero. The runner DLL shrank from 376,832 to 367,104 bytes, or 574,960 to 559,652 bytes including symbols and JSON.
+
+| Bazel elapsed | Baseline | Bazel-only | Graph actions on both |
+| --- | ---: | ---: | ---: |
+| Initial build | 26.221 s | 25.919 s | 10 |
+| No-op | 2.270 s | 2.324 s | 0 |
+| Leaf1 body | 7.747 s | 7.638 s | 1 |
+| Leaf1 public API | 9.601 s | 9.961 s | 2 |
+
+One matched pair with warm SDK setup shows mixed wall time. Both initial builds executed one Restore and one runner bootstrap. No edit reran Restore. All 580 workspace files matched by relative path and SHA-256 in each case. The final workspace totaled 20,190,949 bytes. The unpartitioned Build also matched the initial partitioned workspace and executed 73 compiler tasks without snapshots. The removed snapshots lived in scratch space.
+
+Use the locked fixture commands below with Bazel 9.3.3, SDK 11.0.100, `//:parts`, `--jobs=4 --local_resources=cpu=4` and `--action_env=DOTNET_PROCESSOR_COUNT=2`. Alternate revisions with `--override_module=rules_msbuild=$rules` in one warmed output base. Repeat unchanged, change Leaf1 from 1 to 42, then add a public method. Count executed actions from JSON execution logs. Sum `runnerAllocatedBytes` and `snapshotSeconds` from the ten initial partition reports only. On this host Bazel reported success before a denied shutdown sysctl.
+
+With a local HTTP fixture, the same body edit rebuilt one partition with zero project hits and eight misses. Its output matched the Bazel-only build. The standalone HTTP control recovered all three projects after clearing its local cache. Stable-path recovery on Linux still needs a comparison before removing HTTP transport.
+
 ## Platform worker retirement
 
 On macOS ARM64 with Bazel 9.3.3 and SDK 11.0.100, we built the locked 73-project fixture below with `--output_groups=+workspace --jobs=4 --local_resources=cpu=4 --extra_execution_platforms=//:restricted`. Both staged and direct partition builds reproduced the pre-removal direct baseline byte for byte across 580 workspace paths (20,190,865 bytes).
@@ -38,6 +100,32 @@ bazel --batch build "//:$target" --jobs=2 --output_groups=+workspace \
 ```
 
 Build once, repeat unchanged, change the return value in `Leaf1/Code.cs` from 1 to 2, then add `public static int Api() => 1;` to Leaf1. Compare `bazel-bin/<target>.graph/workspace` after each step. The seven-project control uses `--width 2`.
+
+#### Partition recovery with Bazel HTTP caching
+
+The original [recovery comparison](../tests/graph_build/cache_recovery.py) at `2d42f39` used one empty loopback HTTP store per plan. Bazel cached all three plans. The second plan also enabled the MSBuild project cache on that store. Each producer exits before a read-only Bazel consumer builds in a fresh output base. The consumer then edits Leaf1's implementation and adds a public method, with uploads enabled again.
+
+| Plan | Initial build | Fresh recovery | Body (compilations) | API (compilations) | Final store |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 groups | 37.29 s | 6.22 s | 12.23 s (8) | 12.72 s (9) | 317.32 MB |
+| 10 groups plus project cache | 38.58 s | 5.76 s | 11.12 s (8) | 13.28 s (9) | 318.45 MB |
+| 12 groups | 37.26 s | 5.29 s | 5.94 s (1) | 9.70 s (3) | 317.20 MB |
+
+One macOS ARM64 run per plan, SDK 11.0.100, Bazel 9.3.3 in batch mode, four jobs, two logical processors per .NET process. Times include Bazel startup, synchronous uploads and shutdown. The local launcher accepted exit 37 only after a successful build and the known shutdown sysctl failure. Store sizes include SDK and action data. These local measurements do not establish cross-host or Linux reuse.
+
+All three consumers recovered every graph action with zero compilations. The project cache had zero hits in 17 edit lookups. All 580 workspace files matched by relative path and SHA-256 across plans for each case. The application returned 80 before editing and 121 after either edit. Compared with ten groups using only Bazel, twelve groups reduced cumulative runner allocations from 158.5 to 39.9 MB on the body edit and 207.2 to 130.1 MB on the API edit. Initial allocations increased from 1,467.9 to 1,514.4 MB.
+
+The split moves Leaf1 and Middle0 into separate actions, leaving the other six projects together. This baseline predates [private reference pruning](#pruning-private-transitive-references), so an API change also invalidated Entry. This experiment selects the edit site in advance. Use measured edit frequencies before changing default groups.
+
+Generate the locked workspace above with `--infer-references`, run sync and append the generated targets. From the rules checkout, use a disposable workspace and a new evidence directory per run. The script restores the edited source and BUILD file on exit.
+
+```sh
+python3 tests/graph_build/cache_recovery.py "$work" "$evidence"
+# In the qualified Ubuntu ARM64 environment with its matching SDK fixture
+python3 tests/graph_build/cache_recovery.py "$linux_work" "$linux_evidence" --stable
+```
+
+Stable paths use in-action Restore because `cache_restore` excludes that mode. Compare plans within each environment.
 
 #### Sync without compilation
 
@@ -410,7 +498,7 @@ Both generated graph files matched byte for byte. Initial Sync took 44.997 s ver
 
 #### Direct sandbox Build for locked groups
 
-On the same 73 projects, `sandbox_inputs = True` lets each Build action validate its selection in process and read the declared source files through Bazel's sandbox links. It eliminates ten MSBuildGraphContract actions and one MSBuildSdkDigest. The ten groups still publish their selected contracts. All six builds compiled exactly 73 projects and matched the whole graph's 580 files. Every direct group reported `bazelCacheOnly = true` and zero snapshot time.
+Before [batched contract selection](#partition-contracts-and-direct-inputs), direct Builds validated selections in process. These measurements used ten groups and skipped ten MSBuildGraphContract actions and one MSBuildSdkDigest. All six builds compiled exactly 73 projects and matched the whole graph's 580 files. Every direct group reported `bazelCacheOnly = true` and zero snapshot time.
 
 | Initial Build after Sync, median of three | Staged groups | Direct groups |
 | --- | ---: | ---: |
@@ -743,6 +831,8 @@ With synchronized reference metadata, the same diamond evaluated just one app pr
 
 A separate 73-project run used the archive-backed SDK fixture at `f817ac3`, automatic partitions, restricted IPC, two jobs, a managed SDK layout and `share_restore = True`. The one restore action took 3.79 s on the first build. The no-op and three source edits executed zero restore actions. All 148 runtime files matched the retained reference hashes in each case. Local checks used a pinned offline archive and verified successful Bazel completion and output contents before a host restriction on JVM shutdown (`sysctl`, exit 37). These runs do not qualify remote reuse or other platforms.
 
+Run `python3 tests/graph_build/independent_restore.py` for two independent groups. The initial build executed two restores. After editing only Other's project definition and rerunning sync, one restore and one partition build executed. The complete workspace matched the whole build both times. The connected diamond still shared one restore, and its leaf action received only the leaf's restored assets. Both `--shared` and `--reference-inputs` passed with the cached SDK archive and restricted platform.
+
 ### Intermediate implementation edits
 
 Run `python3 tests/graph_build/partitions.py --reference-inputs` for the diamond control with transitive project references disabled. It checks the entry action's declared inputs, compares runtime and workspace bytes with a whole build, and exercises a middle body edit, a public API edit, and removal of a private dependency.
@@ -828,6 +918,83 @@ For the profile we used the 18 graph actions from the 146.54 s automatic clean r
 | Shared leaf body | 6.78 | 6.87 | 1 / 1 |
 
 These are single Bazel elapsed times on macOS ARM64, Bazel 9.3.3 in batch mode, restricted IPC, two jobs, SDK 11.0.100, with fresh output directories and cached downloads. Both used compact target names. We built the aggregate, diagnostics and entry layout, recording the Bazel profile and execution log without binary logs. Edits were cumulative in table order. All 547 layout files matched the manual control after each step. The sum of the seven builds fell from 253.43 s to 248.66 s (1.9%). Isolating the private leaf saved 58% on its body edit. Its API change reached the same projects and required one extra graph action (+5.7%).
+
+### Choosing a partition for frequent API edits
+
+Before private reference pruning, ProjectSync compared three automatic plans on the [locked 73-project fixture](#locked-graph-partitions) on macOS ARM64. The body profile isolated Leaf1. The API profile grouped Leaf1 with its only direct consumer, Middle0, and gave the six remaining leaves their own group. The table shows wall time and compiler task count for each successive edit.
+
+| Edit | Default (10 groups) | Body profile (11) | API profile (11) |
+| --- | ---: | ---: | ---: |
+| Leaf1 body | 9.62 s (8) | 5.49 s (1) | 6.31 s (2) |
+| Leaf1 API | 11.83 s (9) | 12.81 s (9) | 8.61 s (3) |
+| Leaf2 body, same branch | 9.53 s (8) | 8.98 s (7) | 8.49 s (6) |
+| Leaf8 body, different branch | 10.06 s (9) | 10.13 s (9) | 10.20 s (9) |
+
+All 580 workspace files matched by path and SHA-256 across plans at every revision. The app printed 80, 121, 121, 162 and 203. For the Leaf1 API edit, cumulative managed allocations across executed graph actions fell from 202.8 MB with the default plan to 106.6 MB with the pair. The body profile saved one more compilation on the body edit. The unrelated branch's compilation count stayed constant. These are individual observations with warm setup, not a clean-build comparison.
+
+To reproduce, generate the locked fixture with `--infer-references`. Use the default mapping, then set [profile weights](api.md#profile-guided-planning) for `Leaf1/Leaf1.csproj` to 500 body and 1 API, or 9 body and 500 API. Keep all other defaults. Sync each mapping from the original sources. Add `app_graph(name="edit", profile_build=True, cache_restore=True, partitions="auto")` to the generated targets and build once before editing.
+
+```sh
+bazel --batch build //:edit --jobs=4 --local_resources=cpu=4 --extra_execution_platforms=//:restricted \
+  --output_groups=+workspace,+diagnostics --action_env=DOTNET_PROCESSOR_COUNT=2 \
+  --disk_cache= --remote_cache= --execution_log_json_file="$log"
+```
+
+Use a new execution log per invocation. Change Leaf1's return value from 1 to 42, add `public static int Extra() => 123;` to Leaf1, then change Leaf2 and Leaf8 from 1 to 42 in separate builds. Include only executed MSBuildGraph actions in report totals. The local launcher handled the shutdown sysctl failure as in the recovery comparison.
+
+### Pruning private transitive references
+
+Repeat the [API profile](#choosing-a-partition-for-frequent-api-edits) above on the same 73-project fixture. Adding a method to Leaf1 changed neither Middle0’s public surface nor the runtime version information needed by Entry. Bazel skipped Entry and rebuilt only the group containing Leaf1 and Middle0.
+
+| Leaf1 API edit | Graph actions | Compilations | Managed allocations | Wall time |
+| --- | ---: | ---: | ---: | ---: |
+| API profile at `bec17ea` | 2 | 3 | 106.6 MB | 8.61 s |
+| With pruning | 1 | 2 | 58.6 MB | 5.24 s |
+| With pruning and `sandbox_inputs=True` | 1 | 2 | 56.6 MB | 4.78 s |
+
+These are single macOS ARM64 observations with Bazel 9.3.3 in batch mode and SDK 11.0.100. Allocations sum executed graph actions and do not measure peak memory. The staged run matched all 580 workspace files by path and SHA-256 through all five revisions. The direct sandbox run matched through the API edit. Both ran the app after each build.
+
+Repeating the [HTTP cache comparison](#partition-recovery-with-bazel-http-caching) recovered all 12 split actions in a fresh output base in 4.87 s with zero compilations. The body edit compiled Leaf1 alone. The API edit compiled Leaf1 and Middle0 in separate actions in 6.42 s with 81.3 MB allocated. The 580 files matched across all three plans at each revision. This covers local loopback recovery only. Linux stable paths remain untested.
+
+Run `python3 tests/graph_build/partitions.py --reference-inputs` to compare a diamond against a whole build. All nine cases passed locally with the cached SDK archive and restricted execution platform. Changing only the leaf file version or editing an API exposed through an intermediate library still rebuilt the app.
+
+### Partition contracts and direct inputs
+
+Repeat the [API profile](#choosing-a-partition-for-frequent-api-edits) after regenerating with ProjectSync. Leave `sandbox_inputs` unset on the macOS ARM64 SDK. The 11 groups read 94 generated inputs through Bazel links, including 80 for Entry. These counts include metadata as well as DLLs. Across five revisions all 580 workspace files matched the previous control by path and SHA-256. The final API edit took 5.227 s and 57.1 MB of managed allocations for two compilations in one action. This single observation is close to the previous staged run and slower than the previous explicit direct run. It does not establish a speedup. One contract action replaces 11 staged selection actions. Compared with the previous direct path this adds a single .NET startup on a cold contract and isolates subsequent invalidation.
+
+Run `python3 tests/graph_build/partitions.py --reference-inputs` for ten checks against an unpartitioned build. Editing the app project file and synchronizing again recompiled only the app. The run used the verified SDK archive and restricted execution platform. The previous nine cases still passed.
+
+The [HTTP cache command](#partition-recovery-with-bazel-http-caching) now exercises the default, explicit staging with project cache settings, and the finer split. All three recovered every graph action in a fresh output base without invoking the MSBuild project store. All 580 files matched across plans at each revision. The app returned 80 before editing and 121 after both edits.
+
+| Plan | Recovered graph actions | Body compilations | API compilations | Final HTTP store |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 10/10 | 8 | 8 | 317.16 MB |
+| Explicit staging | 10/10 | 8 | 8 | 317.28 MB |
+| Default, split | 12/12 | 1 | 2 | 317.01 MB |
+
+Single loopback runs with Bazel 9.3.3, SDK 11.0.100 and restricted IPC. The split recovered in 5.436 s. Its body and API edits took 5.373 s and 6.195 s. Other tests ran concurrently, so use these measurements for action counts and output parity. Linux stable paths, cross-host recovery and Windows remain unverified for this change.
+
+### Automatic runtime runfiles
+
+On the [locked API profile](#choosing-a-partition-for-frequent-api-edits), add the following targets after regenerating. Run each binary with `bazel --batch run` and the test with `bazel --batch test --nocache_test_results`. Use the same four-job restricted platform and SDK settings as the graph build.
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
+msbuild_graph_binary(name = "run_auto", graph = ":edit", project = "Entry/Entry.csproj")
+msbuild_graph_binary(name = "run_copy", graph = ":edit", project = "Entry/Entry.csproj", native_runfiles = False)
+msbuild_graph_test(name = "run_test", graph = ":edit", project = "Entry/Entry.csproj")
+```
+
+Both binaries and the executable test printed 80. All 149 relative paths and SHA-256 hashes matched across the three layouts. The automatic layouts linked 145 files each and retained Entry.dll, Entry.deps.json, Entry.runtimeconfig.json and Iced.dll as regular files.
+
+| Application directory | Regular-file bytes | Allocated KiB |
+| --- | ---: | ---: |
+| `run_copy.runtime` | 7,658,620 | 7,736 |
+| `run_auto.app` | 1,901,476 | 1,864 |
+
+Measure allocated blocks with `du -sk bazel-bin/run_copy.runtime bazel-bin/run_auto.app`. This 76% saving covers one application directory on macOS ARM64. It excludes linked producers, the SDK, the Bazel cache and other outputs. It does not measure total physical disk savings.
+
+The five graph revisions matched all 580 control files. The API edit compiled two projects with 56.9 MB of managed allocations in 6.78 s while other fixtures ran. The restricted host already required a single MSBuild node, so these timings cannot establish the scheduling effect on an unrestricted executor. Publication, replay and missing-output controls passed with `output_files.py`, `packaging_outputs.py` and `replay.py` in `tests/graph_build` under a clean single-node environment.
 
 ### Calibrating a partition profile
 
@@ -1551,7 +1718,7 @@ Sync diagnostics: `bazel run //:sync --action_env=RULES_MSBUILD_SYNC_PROFILE=1` 
 - [Preparation](../tests/graph_build/upstream/runtime_prepare.py): `python3 tests/graph_build/upstream/runtime_prepare.py SOURCE FEED WORKSPACE --slice runtime-suites --prepared-restore --resolve-references`.
 - [Paired edits](../tests/graph_build/upstream/runtime_benchmark.py): matching `--qualified-raw-results RAW_RESULTS`, reviewed `--reference-bindings BINDINGS` (from [binding preparation](../tests/graph_build/upstream/runtime_reference_bindings.py)), `--samples 3 --evaluation-reuse --replay-omissions`, [six-file evaluation inventory](../tests/graph_build/upstream/runtime_evaluation_inputs.json), [LINQ edit case](../tests/graph_build/upstream/runtime_linq_edit.json).
 - [Normal remote recovery](../tests/graph_build/upstream/runtime_complete_remote.py): `--phase producer --cache-url URL`, stop producer, fresh consumer `--phase consumer --seed-evidence PRODUCER/seed.json` (`--edits --evaluation-reuse` checks retention/failure reset).
-- [Project-only HTTP recovery](../tests/graph_build/upstream/runtime_remote.py): fresh consumer/base with both Bazel action caches disabled.
+- [Project-only HTTP recovery](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/tests/graph_build/upstream/runtime_remote.py): fresh consumer/base with both Bazel action caches disabled.
 - [Verification probes](../tests/graph_build/package_verification.py) and [replay probes](../tests/graph_build/replay.py): child reads, corruption, and parity.
 
 Drivers accept `--help`. Full historical tables/commands: [versioned record](https://github.com/keegan-caruso/msbuild-bazel/blob/fa2764b55f630ae0462e836aa3163b0807f07f7f/docs/performance.md). See [support](support.md) for limits.
@@ -1603,7 +1770,7 @@ body edits and a Leaf1 API edit. Times are Bazel elapsed seconds.
 Direct runfiles removed the 2.34 s `DotnetSdkRuntime` copy action. Consuming
 Bazel's selection manifests inside the direct builds removed ten separate
 `MSBuildGraphContract` actions and .NET startups. All ten selected contracts
-matched byte for byte. Staged and worker builds retain standalone selection.
+matched byte for byte. Current partition builds batch contract selection in one action.
 
 Sharing reduced `SourceSdkLayout` actions from two to one and removed
 505,004,134 bytes of regular files from the target layout, excluding symlinks.
