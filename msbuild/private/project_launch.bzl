@@ -137,9 +137,22 @@ cleanup() {
   [[ "$copy_status" = 0 ]] || fail 'Failed to collect test output directories'
 }
 trap cleanup EXIT
-cancel() { trap '' TERM INT; exit "$1"; }
-trap 'cancel 143' TERM
-trap 'cancel 130' INT
+cancel() {
+  trap '' TERM INT
+  # A non-interactive POSIX child owns a separate process group. Give it a
+  # bounded chance to shut down before EXIT cleans up any surviving members.
+  if [[ "$rules_msbuild_platform" = posix && "$private_group" = 1 && -n "$child" ]]; then
+    kill -"$2" -- "-$child" 2>/dev/null || true
+    local attempt
+    for ((attempt=0; attempt<40; attempt++)); do
+      kill -0 -- "-$child" 2>/dev/null || break
+      sleep 0.05
+    done
+  fi
+  exit "$1"
+}
+trap 'cancel 143 TERM' TERM
+trap 'cancel 130 INT' INT
 copy_input() {
   mkdir -p -- "$(dirname -- "$2")"
   if [[ -e "$2" || -L "$2" ]]; then
