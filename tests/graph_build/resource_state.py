@@ -1,9 +1,9 @@
-"""SDK resource state is regenerated; actual resources and explicit outputs replay."""
+"""SDK resource state is regenerated; actual resources and explicit outputs rebuild."""
 import json
 from pathlib import Path
 import shutil
 import tempfile
-from qualify import DOTNET, ENV, RUNNER, fixture, run
+from qualify import DOTNET, RUNNER, fixture, run
 
 
 def main():
@@ -26,33 +26,30 @@ def main():
         path = base / 'contract.json'
         path.write_text(json.dumps(contract))
         report = base / 'report.json'
-        cache = base / 'cache'
-        command = [DOTNET, RUNNER, 'action', root, path, report, cache]
+        command = [DOTNET, RUNNER, 'action', root, path, report]
         state = root / 'P0/obj/Release/net11.0/P0.csproj.GenerateResource.cache'
         def clear():
             for name in ['P0', 'P1', 'P2']:
                 for directory in ['bin', 'obj']:
                     shutil.rmtree(root / name / directory, ignore_errors=True)
-        def build(hits, value):
+        def build(value):
             clear()
             run(*command)
-            assert json.loads(report.read_text())['hits'] == hits
+            assert json.loads(report.read_text())['evaluatedProjects'] == 3
             result = run(DOTNET, root / 'P2/bin/Release/net11.0/P2.dll')
             assert result.stdout.strip() == str(value), result.stdout
             assert (root / owned).read_text().strip() == 'owned'
-        build(0, 1)
-        assert state.exists(), 'SDK should generate dependency state on a miss'
+        build(1)
+        assert state.exists(), 'SDK should generate dependency state on a fresh build'
         before = (root / 'P0/bin/Release/net11.0/P0.dll').read_bytes()
-        manifests = [json.loads(p.read_text()) for p in cache.glob('*/manifest.json')]
-        assert all('P0/obj/Release/net11.0/P0.csproj.GenerateResource.cache' not in p['Files'] for p in manifests)
-        build(3, 1)
-        assert not state.exists(), 'Cache hits do not need SDK resource state'
+        build(1)
+        assert state.exists()
         assert (root / 'P0/bin/Release/net11.0/P0.dll').read_bytes() == before
         resource.write_text(resource.read_text().replace('<value>1</value>', '<value>2</value>'))
-        build(0, 2)
+        build(2)
         assert state.exists(), 'Changed resources must regenerate dependency state'
         assert (root / 'P0/bin/Release/net11.0/P0.dll').read_bytes() != before
-        build(3, 2)
+        build(2)
         print('PASS: resource invalidation, state recreation, runtime values and explicit cache-named outputs')
 
 

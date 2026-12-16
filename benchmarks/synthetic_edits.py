@@ -64,7 +64,7 @@ def main():
                                 actions.append(action['targetLabel'])
                         assert len(actions) == {'cold': 1, 'noop': 0, 'body': 1, 'resource': 1, 'api': 1}[case], (case, actions)
                         row['graphActions'] = actions
-                        row['projectCache'] = json.loads((source/'bazel-bin/benchmark.graph/report.json').read_text())
+                        row['graphReport'] = json.loads((source/'bazel-bin/benchmark.graph/report.json').read_text())
                     previous = row
                     records.append(row)
                     (output/'results.json').write_text(json.dumps(records, indent=2)+'\n')

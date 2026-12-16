@@ -1,6 +1,6 @@
 """Repeated real catalog-app edits, HTTP/tests and Publish with resource evidence.
 
-This measures one application and HTTP project snapshot reuse. It does
+This measures one application and local Bazel action reuse. It does
 not benchmark source-runtime production or compare raw MSBuild/Bazel speedups.
 """
 import argparse
@@ -63,11 +63,9 @@ def main():
     data['projectDefaults']['preparedRestore'] = True
     mapping.write_text(json.dumps(data)+'\n')
     environment = dict(os.environ)
-    for name in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN']:
-        environment.pop(name, None)
     launcher = environment.get('RULES_MSBUILD_BAZEL', str(ROOT/'scripts/bazel-launcher.sh'))
     common = ['--jobs=2', '--local_test_jobs=1',
-              '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'], '--remote_cache=', '--disk_cache=', '--noshow_progress']
+              '--remote_cache=', '--disk_cache=', '--noshow_progress']
     rows = []
     framework = ET.parse(work/'Directory.Build.props').findtext('.//TargetFramework')
     assert framework
@@ -77,8 +75,7 @@ def main():
                     targetFramework=framework, onlineCpus=os.cpu_count(), samplesPerCase=args.samples, timingScope='Bazel command including app smoke execution where applicable',
                     memoryScope='whole guest, sampled; RSS sums double-count shared pages',
                     diskScope='owned consumer/output-base allocated blocks at command boundaries; includes SDK/repository expansions under output base; excludes external image/preinstalled tools and other host state',
-                    projectCache='HTTP',
-                    publishState='first Publish initializes that target; remaining Publish observations can reuse HTTP snapshots',
+                    publishState='first Publish initializes that target; subsequent observations use the same output base',
                     sourceProduction=False)
     (reports/'metadata.json').write_text(json.dumps(metadata, indent=2)+'\n')
 
@@ -127,10 +124,7 @@ def main():
                 source.write_text(text)
                 row = invoke(f'{case}-{index}', 'run', ['//:app'], ['--', '--smoke'], 'HTTP: '+value)
                 report = json.loads((work/'bazel-bin/build.graph/report.json').read_text())
-                if case == 'body':
-                    assert (report['hits'], report['misses']) == (4, 1), report
-                else:
-                    assert report['misses'] > 1 and report['hits'] >= 1, report
+                assert report['evaluatedProjects'] == 5, report
                 row['graph'] = report
                 row['referenceSha256'] = hashlib.sha256(reference.read_bytes()).hexdigest()
                 assert (row['referenceSha256'] == seed_reference) == (case == 'body'), row

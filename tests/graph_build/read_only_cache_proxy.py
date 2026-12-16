@@ -93,7 +93,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
         self.forward('GET')
 
     def forward(self, method):
-        if not re.fullmatch(r'/(?:ac|cas|rules-msbuild/ac)/[0-9a-f]{64}', self.path):
+        if not re.fullmatch(r'/(?:ac|cas)/[0-9a-f]{64}', self.path):
             self.server.stop_on_miss(method, self.path, 400)
             self.record(method, 400)
             self.reply_error(400)

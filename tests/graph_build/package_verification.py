@@ -52,7 +52,6 @@ def main():
     parser.add_argument('--runner', type=Path, default=RUNNER)
     parser.add_argument('--compare-runner', type=Path, action='append', default=[], help='additional --apply candidates; rotate their order each sample')
     parser.add_argument('--samples', type=int, default=5, help='fresh probe process per sample')
-    parser.add_argument('--materialize', action='store_true', help='measure private copy/reuse and child integrity controls')
     parser.add_argument('--apply', action='store_true', help='measure full Apply in a read-only Linux child; excludes setup/evaluation')
     parser.add_argument('--profile', action='store_true', help='opt-in operation counters for --apply; do not score these rows')
     parser.add_argument('--cold', action='store_true', help='drop guest page caches before each --apply sample; requires disposable Linux VM/root')
@@ -73,7 +72,7 @@ def main():
         '-p:UseSharedCompilation=false', '-p:NuGetAudit=false', '-warnaserror')
     (base / 'build.log').write_text(build.stdout + build.stderr)
     if args.apply:
-        assert sys.platform == 'linux' and not args.materialize
+        assert sys.platform == 'linux'
         contract = json.loads(args.contract.read_text())
         workspace, prepared = base / 'workspace', base / 'artifact/prepared'
         workspace.mkdir()
@@ -123,18 +122,13 @@ def main():
         print((base / 'report.json').read_text())
         return
     rows = []
-    materialization = []
     for sample in range(args.samples):
         report = base / f'sample-{sample}.json'
         run(DOTNET, driver / 'bin/Release/net11.0/Probe.dll', args.runner.resolve(), args.workspace.resolve(),
-            args.contract.resolve(), args.sdk.resolve(), args.prepared.resolve(), report,
-            *([base / f'broker-copy-{sample}'] if args.materialize else []))
+            args.contract.resolve(), args.sdk.resolve(), args.prepared.resolve(), report)
         data = json.loads(report.read_text())
         rows.extend(dict(row, sample=sample) for row in data['rows'])
-        if data['materialization']:
-            materialization.append(dict(data['materialization'], sample=sample))
-            shutil.rmtree(base / f'broker-copy-{sample}')
-    data.update(rows=rows, materialization=materialization, freshProcessPerSample=True,
+    data.update(rows=rows, freshProcessPerSample=True,
         immutableControl=immutable_control(base),
         runnerSha256=hashlib.sha256(args.runner.read_bytes()).hexdigest(),
         contractSha256=hashlib.sha256(args.contract.read_bytes()).hexdigest())

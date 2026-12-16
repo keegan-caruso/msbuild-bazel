@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify quickstart whole-action recovery on Linux x64 with a local HTTP cache.
+"""Qualify quickstart whole-action recovery on Linux ARM64 or x64 with a local HTTP cache.
 
 The HTTP service remains up between phases. The producer is the first Bazel
 server/action process; it is stopped before the fresh read-only consumer starts.
@@ -29,6 +29,7 @@ class Cache(ThreadingHTTPServer):
         self.root, self.limit, self.used, self.reserved = root, limit, 0, 0
         self.request_limit = request_limit
         self.phase = 'seed'
+        self.reads = collections.Counter()
         self.counts = collections.Counter()
         self.lock = threading.Lock()
 
@@ -46,7 +47,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def key(self):
         path = urllib.parse.urlsplit(self.path).path
-        if not re.fullmatch(r'/(?:ac|cas|rules-msbuild/ac)/[0-9a-f]{64}', path):
+        if not re.fullmatch(r'/(?:ac|cas)/[0-9a-f]{64}', path):
             return None
         return self.server.root / path.lstrip('/')
 
@@ -58,6 +59,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.key()
         if path is None or not path.is_file():
             self.record('GET', 404); self.reply(404); return
+        with self.server.lock:
+            self.server.reads[self.server.phase, path.parent.name] += 1
         self.record('GET', 200)
         self.reply(200, path.stat().st_size)
         with path.open('rb') as f:
@@ -154,8 +157,8 @@ def main():
     parser.add_argument('--repository-cache', type=Path, help='existing or new Bazel repository download cache')
     parser.add_argument('--expected-revision', required=True, help='full reviewed rules commit ID')
     args = parser.parse_args()
-    if platform.system() != 'Linux' or platform.machine() != 'x86_64':
-        parser.error('This control requires native Linux x86_64')
+    if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'aarch64'):
+        parser.error('This control requires native Linux x86_64 or aarch64')
     rules, bazel, folder = args.rules.resolve(), args.bazel.resolve(), args.directory.resolve()
     if not bazel.is_file():
         parser.error('Specify an existing launcher')
@@ -181,15 +184,15 @@ def main():
     server = Cache(cache_dir, 1024**3)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     url = 'http://127.0.0.1:' + str(server.server_port)
-    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3',
-                       RULES_MSBUILD_PROJECT_CACHE_URL=url, RULES_MSBUILD_PROJECT_CACHE_READ_ONLY='1')
-    environment.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
+    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
     snapshots = {}
     pins = json.loads((rules / 'scripts/toolchains.json').read_text())
     if pins['dotnet']['version'] != '11.0.100':
         raise ValueError('Rules checkout SDK pin differs from quickstart')
-    report = {'rulesRevision': revision, 'sdk': '11.0.100',
-              'sdkArchiveSha256': pins['dotnet']['sha256'], 'bazel': '9.3.3', 'phases': {}}
+    arm = platform.machine() == 'aarch64'
+    archive = pins['dotnet']['platforms']['linux-arm64'] if arm else pins['dotnet']
+    report = {'architecture': platform.machine(), 'rulesRevision': revision, 'sdk': '11.0.100',
+              'sdkArchiveSha256': archive['sha256'], 'bazel': '9.3.3', 'phases': {}}
     try:
         version = subprocess.run([str(bazel), '--version'], cwd=workspace, env=environment,
                                  capture_output=True, text=True, timeout=120)
@@ -220,9 +223,7 @@ def main():
             flags = ['--jobs=2', '--local_test_jobs=1',
                      '--disk_cache=', '--remote_cache=' + url, '--remote_max_connections=8',
                      '--remote_timeout=60s', '--remote_cache_async=false', '--remote_download_outputs=all',
-                     '--remote_upload_local_results=' + ('true' if phase == 'seed' else 'false'),
-                     '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + url,
-                     '--action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1']
+                     '--remote_upload_local_results=' + ('true' if phase == 'seed' else 'false')]
             if args.repository_cache:
                 flags.append('--repository_cache=' + str(args.repository_cache.resolve()))
             phase_rows = []
@@ -268,6 +269,9 @@ def main():
         with server.lock:
             counts = {'|'.join(map(str, k)): v for k, v in sorted(server.counts.items())}
             report['httpRequests'] = counts
+            report['consumerReads'] = {kind: server.reads['consumer', kind] for kind in ('ac', 'cas')}
+            if not all(report['consumerReads'].values()):
+                raise AssertionError('Missing successful HTTP AC or CAS reads')
             report['cacheBytes'] = server.used
             if any(k[0] == 'consumer' and k[1] == 'PUT' for k in server.counts):
                 raise AssertionError('Read-only consumer attempted an HTTP PUT')
@@ -275,7 +279,7 @@ def main():
                 raise AssertionError('Seed did not publish to the HTTP cache')
         report['outputTreesMatch'] = True
         (folder / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
-        print('PASS: x64 quickstart seed stopped; fresh read-only consumer recovered graph and ran tests')
+        print('PASS: Linux quickstart seed stopped; fresh read-only consumer recovered graph and ran tests')
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=10)
         # Persist counts even on failure for diagnosis.

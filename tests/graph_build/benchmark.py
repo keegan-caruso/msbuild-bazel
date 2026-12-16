@@ -15,16 +15,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--projects', type=int, default=32)
     parser.add_argument('--samples', type=int, default=3)
-    parser.add_argument("--copy-mode", choices=["copy", "clone"], default="copy")
     parser.add_argument("--generated", action="store_true")
-    parser.add_argument("--retained-state", action="store_true", help="Opt-in Linux owned-output reuse; Restore is still outside this benchmark")
     parser.add_argument("--conservative", action="store_true")
     args = parser.parse_args()
-    ENV["RULES_MSBUILD_GRAPH_COPY_MODE"] = args.copy_mode
     ENV["RULES_MSBUILD_GRAPH_PROFILE"] = "1"
     with tempfile.TemporaryDirectory(prefix='graph-timing-') as temporary:
         work = Path(temporary).resolve()
-        roots = {name: work / name for name in ('cached', 'raw')}
+        roots = {name: work / name for name in ('graph', 'raw')}
         for root in roots.values():
             root.mkdir()
             contract = fixture(root, args.projects)
@@ -35,12 +32,12 @@ def main():
                 props.write_text(props.read_text().replace('</PropertyGroup>',
                     '<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences></PropertyGroup>'))
             run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll',
-                roots['cached'], SDK / 'sdk/11.0.100', f'P{args.projects - 1}/P{args.projects - 1}.csproj', )
-            contract = json.loads((roots['cached'] / 'graph.generated.json').read_text())
+                roots['graph'], SDK / 'sdk/11.0.100', f'P{args.projects - 1}/P{args.projects - 1}.csproj', )
+            contract = json.loads((roots['graph'] / 'graph.generated.json').read_text())
             # Restore is outside this timing, so bind its existing files explicitly.
             for path, project in contract['Projects'].items():
-                restored = roots['cached'] / Path(path).parent / 'obj'
-                project['Inputs'].extend(file.relative_to(roots['cached']).as_posix()
+                restored = roots['graph'] / Path(path).parent / 'obj'
+                project['Inputs'].extend(file.relative_to(roots['graph']).as_posix()
                                          for file in restored.iterdir() if file.is_file())
             if args.conservative:
                 for project in contract['Projects'].values():
@@ -63,24 +60,20 @@ def main():
 
         def build(name):
             root = roots[name]
-            if name == 'cached':
-                if args.retained_state:
-                    ENV['RULES_MSBUILD_GRAPH_LOCAL_STATE'] = str(work / 'state')
-                else:
-                    for project in contract['Projects'].values():
-                        for configuration in project.get('Configurations', [project]):
-                            for path in configuration['OutputDirectories']:
-                                shutil.rmtree(root / path, ignore_errors=True)
-                command = [DOTNET, RUNNER, 'build', root, manifest, report, work / 'cache']
+            if name == 'graph':
+                for project in contract['Projects'].values():
+                    for configuration in project.get('Configurations', [project]):
+                        for path in configuration['OutputDirectories']:
+                            shutil.rmtree(root / path, ignore_errors=True)
+                command = [DOTNET, RUNNER, 'build', root, manifest, report]
             else:
-                ENV.pop('RULES_MSBUILD_GRAPH_LOCAL_STATE', None)
                 command = [DOTNET, 'msbuild', root / contract['Entry'], '-graphBuild', '-m:4', '-t:Build',
                            '-p:Configuration=Release', '-p:UseSharedCompilation=false',
                            '-p:DisableTransitiveProjectReferences=true', '-nologo', '-verbosity:quiet']
             start = time.monotonic()
             run(*command)
             row = {'engine': name, 'wallSeconds': time.monotonic() - start}
-            if name == 'cached':
+            if name == 'graph':
                 row.update(json.loads(report.read_text()))
             return row
 
@@ -92,13 +85,11 @@ def main():
                     extra = f'public static int Added{sample}() => 3;' if edit == 'api' else ''
                     (root / 'P0/Code.cs').write_text(f'public class P0 {{ public static int Value() => {sample + 2}; {extra} }}')
                     row = dict(build(name), edit=edit)
-                    if name == 'cached' and not args.conservative:
-                        assert row['misses'] == (1 if edit == 'body' else 2), row
                     assert run(DOTNET, root / f'P{args.projects - 1}/bin/Release/net11.0/P{args.projects - 1}.dll').stdout.strip() == str(sample + 2)
                     rows.append(row)
         medians = {edit: {name: statistics.median(r['wallSeconds'] for r in rows if r['edit'] == edit and r['engine'] == name)
                          for name in roots} for edit in ('body', 'api')}
-        print(json.dumps({'generated': args.generated, 'conservative': args.conservative, 'copyMode': args.copy_mode, 'retainedState': args.retained_state, 'restoreIncluded': False, 'projects': args.projects, 'samples': args.samples, 'medians': medians, 'runs': rows}, indent=2))
+        print(json.dumps({'generated': args.generated, 'conservative': args.conservative, 'restoreIncluded': False, 'projects': args.projects, 'samples': args.samples, 'medians': medians, 'runs': rows}, indent=2))
 
 
 if __name__ == '__main__':

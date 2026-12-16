@@ -1,4 +1,4 @@
-"""Explicit root properties retain mixed frameworks and invalidate selected nodes."""
+"""Explicit root properties select mixed frameworks and their dependency copies."""
 import hashlib
 import json
 from pathlib import Path
@@ -28,27 +28,50 @@ def main():
         mapping = base / 'mapping.json'
         declarations = {'A/A.csproj': {}, 'B/B.csproj': {'TargetFramework': 'net11.0-windows'}}
         sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
-        cache, report = base / 'cache', base / 'report.json'
+        report = base / 'report.json'
+        projects = {}
+
         def generate(success=True, scratch=False):
             defaults = {'inputDirectories': ['empty-input']}
             if scratch:
                 defaults['temporaryDirectories'] = ['$(IntermediateOutputPath)temporary']
-            mapping.write_text(json.dumps({'entryProperties': declarations, 'projectDefaults': defaults}))
+            mapping.write_text(json.dumps({'entryProperties': declarations, 'projectDefaults': defaults, 'projects': projects}))
             return run(DOTNET, sync, root, SDK / 'sdk/11.0.100', *entries, '--framework', 'net11.0',
                        '--mappings', mapping, success=success)
         def build(success=True):
             for folder in ['A', 'B', 'Common']:
                 for directory in ['bin', 'obj/Release']:
                     shutil.rmtree(root / folder / directory, ignore_errors=True)
-            result = run(DOTNET, RUNNER, 'action', root, root / 'graph.generated.json', report, cache, success=success)
-            return json.loads(report.read_text()) if success else result.stderr
+            result = run(DOTNET, RUNNER, 'action', root, root / 'graph.generated.json', report, success=success)
+            if not success:
+                return result.stderr
+            # A and B each have one selected configuration. Common also has
+            # an outer evaluation coordinating its two inner builds.
+            assert json.loads(report.read_text())['evaluatedProjects'] == 5, report.read_text()
+            for consumer, framework in [('A', 'net11.0'), ('B', declarations['B/B.csproj']['TargetFramework'])]:
+                for extension in ['dll', 'pdb']:
+                    path = f'bin/Release/{framework}/Common.{extension}'
+                    assert (root / consumer / path).read_bytes() == (root / 'Common' / path).read_bytes(), path
+
+        # Both Common configurations reach the same destination through the
+        # outer node. Require an explicit producer for each consumer framework.
+        assert 'Ambiguous graph dependency copy' in generate(False).stderr
+        for name in ['A', 'B']:
+            projects[f'{name}/{name}.csproj'] = {
+                'referenceBoundary': True,
+                'dependencyCopies': {
+                    f'{name}/bin/Release/$(TargetFramework)/{folder}Common.{extension}':
+                    f'Common/bin/Release/$(TargetFramework)/Common.{extension}'
+                    for folder in ['', 'publish/'] for extension in ['dll', 'pdb', 'xml']
+                },
+            }
         generate()
         contract = json.loads((root / 'graph.generated.json').read_text())
         assert contract['Version'] == 6 and contract['EntryProperties'] == declarations
         assert contract['InputDirectories'] == ['empty-input']
         variants = [value for project in contract['Projects'].values() for value in project['Configurations']]
         assert sum(bool(value['OutputDirectories']) for value in variants) == 4, variants
-        assert build()['misses'] == 4
+        build()
         baseline = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in
                     ['A/bin/Release/net11.0/A.dll', 'B/bin/Release/net11.0-windows/B.dll',
                      'Common/bin/Release/net11.0/Common.dll', 'Common/bin/Release/net11.0-windows/Common.dll']}
@@ -62,20 +85,19 @@ def main():
                 shutil.rmtree(root / folder / directory, ignore_errors=True)
         run(DOTNET, driver / 'bin/Release/net11.0/Raw.dll', root, root / 'graph.generated.json', 'build')
         assert all(hashlib.sha256((root / name).read_bytes()).hexdigest() == digest for name, digest in baseline.items()), 'Raw mixed-root byte parity failed'
-        assert build()['hits'] == 4
+        build()
         assert all(hashlib.sha256((root / name).read_bytes()).hexdigest() == digest for name, digest in baseline.items())
         declarations['B/B.csproj']['TargetFramework'] = 'net11.0'
         generate()
-        observed = build()
-        assert (observed['hits'], observed['misses']) == (3, 1), observed
+        build()
         assert hashlib.sha256((root / 'A/bin/Release/net11.0/A.dll').read_bytes()).hexdigest() == baseline['A/bin/Release/net11.0/A.dll']
         assert hashlib.sha256((root / 'B/bin/Release/net11.0/B.dll').read_bytes()).hexdigest() != baseline['B/bin/Release/net11.0-windows/B.dll']
         generate(scratch=True)
         combined = json.loads((root / 'graph.generated.json').read_text())
         assert combined['Version'] == 6 and combined['InputDirectories'] == ['empty-input']
         assert len(combined['TemporaryDirectories']) == 4
-        assert build()['misses'] == 4, 'Changing the global cleanup contract must invalidate snapshots'
-        assert build()['hits'] == 4
+        build()
+        build()
         for key in ['PathMap', 'RestoreSources', 'MSBuildSDKsPath', 'UseSharedCompilation', 'NetCoreSdkRoot']:
             declarations['A/A.csproj'][key] = 'forbidden'
             assert 'graph entry property' in generate(False).stderr
@@ -96,7 +118,7 @@ def main():
         before = (root / 'graph.generated.bzl').read_bytes()
         assert 'ambiguous across configured nodes' in generate(False).stderr
         assert (root / 'graph.generated.bzl').read_bytes() == before
-        print('PASS: mixed entry frameworks, configured dependency identity, full replay, selective property invalidation and fail-closed overrides')
+        print('PASS: mixed entry frameworks, configured dependency identity, configured copy parity, property edits and fail-closed overrides')
 
 
 if __name__ == '__main__':

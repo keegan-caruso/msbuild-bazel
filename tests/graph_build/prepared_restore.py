@@ -49,24 +49,24 @@ def main():
                     path.chmod(0o555)  # Bazel tree-artifact permission normalization.
         ENV['RULES_MSBUILD_GRAPH_PREPARED_RESTORE'] = str(prepared)
         try:
-            def build(hits=None, failure=None):
+            def build(failure=None):
                 for i in range(3):
                     shutil.rmtree(root / f'P{i}/bin', ignore_errors=True)
                     shutil.rmtree(root / f'P{i}/obj/Release', ignore_errors=True)
-                result = run(DOTNET, RUNNER, 'action', root, manifest, report, work / 'cache', success=failure is None)
+                result = run(DOTNET, RUNNER, 'action', root, manifest, report, success=failure is None)
                 if failure:
                     assert failure in result.stderr, result.stderr
                     return
                 measured = json.loads(report.read_text())
-                assert measured['preparedRestore'] and measured['hits'] == hits, measured
+                assert measured['preparedRestore'] and measured['evaluatedProjects'] == 3, measured
                 return measured
-            build(0)
+            build()
             (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
-            build(2)
+            build()
             # Recover the complete Restore outputs without running Restore again.
             for path in contract['Restore']['Outputs']:
                 (root / path).unlink()
-            build(3)
+            build()
             assert run(DOTNET, root / 'P2/bin/Release/net11.0/P2.dll').stdout.strip() == '2'
             data.write_text('changed custom input')
             build(failure='Prepared Restore inputs changed')
@@ -149,10 +149,10 @@ def main():
                 reject_payload(changed, 'Symlinks are not supported')
                 link.unlink()
             prepared_manifest.write_bytes(original_manifest)
-            build(3)
+            build()
             relocated = work / 'relocated'
             shutil.copytree(root, relocated)
-            result = run(DOTNET, RUNNER, 'action', relocated, manifest, report, work / 'cache', success=False)
+            result = run(DOTNET, RUNNER, 'action', relocated, manifest, report, success=False)
             assert 'Prepared Restore inputs changed' in result.stderr, result.stderr
             contract['Restore']['Inputs'].remove('Directory.Build.props')
             manifest.write_text(json.dumps(contract))

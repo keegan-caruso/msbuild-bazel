@@ -18,8 +18,17 @@ def check(base, shared=False, reference_inputs=False):
     flags = []
     if reference_inputs:
         (root / 'mappings.json').write_text(json.dumps({'projectDefaults': {'properties': {
-            'DisableTransitiveProjectReferences': 'true'}}}))
+            'DisableTransitiveProjectReferences': 'true'}}, 'projects': {'App/App.csproj': {
+                'referenceBoundary': True, 'compilerReferencesComplete': True,
+                'compilerReferences': {f'{p}/{p}.csproj': f'{p}/obj/Release/net11.0/ref/{p}.dll'
+                                       for p in ['Left', 'Right']}}}}))
         flags = ['--mappings', 'mappings.json']
+        project = root / 'Leaf/Leaf.csproj'
+        project.write_text(project.read_text().replace('</PropertyGroup>',
+            '<GenerateAssemblyFileVersionAttribute>false</GenerateAssemblyFileVersionAttribute></PropertyGroup>'))
+        leaf_source = root / 'Leaf/Code.cs'
+        leaf_source.write_text('[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]\n' +
+                               leaf_source.read_text() + 'public class Payload {}\n')
     run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj', *flags)
     startup = bazel_startup('--batch', '--output_base=' + str(base / 'bazel'))
     output = root / 'bazel-bin'
@@ -59,14 +68,18 @@ def check(base, shared=False, reference_inputs=False):
             if record['mnemonic'] != 'MSBuildGraph' or record.get('cacheHit'):
                 continue
             target = record['listedOutputs'][0].split('.graph/')[0].rsplit('/', 1)[-1]
+            report = json.loads((output / (target + '.graph/report.json')).read_text())
             if target == 'whole':
                 continue
             assert target.startswith('grouped__'), target
-            report = json.loads((output / (target + '.graph/report.json')).read_text())
+            assert 'sdkHash' not in report['operations'], report
             assert report['partitionRestore'] == shared
             assert report['runnerAllocatedBytes'] > 0, report
             if report['compilerTasks']:
                 assert report['compilerSeconds'] > 0, report
+            if shared and target == 'grouped__shared':
+                assets = [item['path'] for item in record['inputs'] if '_partition_restore.restore/' in item['path']]
+                assert assets and all('/Leaf/obj/' in path for path in assets), assets
             if shared:
                 assert report['evaluatedProjects'] == report['compilerTasks'], report
                 assert report['ownedOnly'] == bool(report['externalProjects']), report
@@ -81,8 +94,7 @@ def check(base, shared=False, reference_inputs=False):
                 assert operations['externalProjectLoad']['calls'] == 1
             actual[target.removeprefix('grouped__')] = report['compilerTasks']
         assert restores == int(shared and name in ('seed', 'definition')), (name, restores)
-        if sys.platform == 'darwin':
-            assert digest_actions == int(name == 'seed'), (name, digest_actions)
+        assert digest_actions == 0, (name, digest_actions)
         assert actual == counts, (name, actual, counts)
         print('PASS', name, actual, flush=True)
 
@@ -90,7 +102,18 @@ def check(base, shared=False, reference_inputs=False):
     all_groups = {'app': 1, 'middle': 2, 'shared': 1}
     build('seed', 2, all_groups)
     if reference_inputs:
+        leaf_source.write_text(leaf_source.read_text().replace('class Payload {}', 'class Payload { public int X; }'))
+        build('private-leaf-api', 2, {'shared': 1, 'middle': 2})
+        leaf_source.write_text(leaf_source.read_text().replace('1.0.0.0', '2.3.4.5'))
+        build('leaf-file-version', 2, all_groups)
         source = root / 'Left/Code.cs'
+        original = source.read_text()
+        source.write_text(original.replace('{ public', '{ public static Payload Get() => null; public'))
+        build('expose-leaf', 2, {'middle': 2, 'app': 1})
+        leaf_source.write_text(leaf_source.read_text().replace('int X', 'int Y'))
+        build('public-leaf-api', 2, all_groups)
+        source.write_text(original)
+        build('hide-leaf', 2, {'middle': 2, 'app': 1})
         source.write_text(source.read_text().replace('=> Leaf.Value()', '=> 1 + Leaf.Value()'))
         build('middle-body', 3, {'middle': 2})
         source.write_text(source.read_text().replace('{ public', '{ public const int NewValue = 42; public'))
@@ -100,6 +123,11 @@ def check(base, shared=False, reference_inputs=False):
             source = root / name / 'Code.cs'
             source.write_text(source.read_text().replace('Leaf.Value()', '2'))
         build('removed-dependency', 5, {'middle': 2, 'app': 1})
+        # Refresh the authoritative contract without changing upstream definitions.
+        entry = root / app
+        entry.write_text(entry.read_text().replace('</Project>', '<!-- entry only --></Project>'))
+        run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', app, *flags)
+        build('definition', 5, {'app': 1})
         return
     declare({'shared': [leaf], 'middle': [right, left], 'app': [app]})
     build('reordered', 2, {})
@@ -111,7 +139,7 @@ def check(base, shared=False, reference_inputs=False):
     # Moving Left into the app group leaves the same runtime and just one local entry.
     declare({'app': [left, app], 'middle': [right], 'shared': [leaf]})
     build('regroup', 4, {'app': 2, 'middle': 1})
-    selection = json.loads((output / 'grouped__app.selection.json').read_text())
+    selection = json.loads((output / 'grouped__app.contract.json').read_text())
     assert selection['Entries'] == [app], selection
 
     if shared:

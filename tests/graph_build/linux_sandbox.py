@@ -16,6 +16,12 @@ def main():
             (root / name).mkdir(parents=True)
         (root / 'sdk/dotnet').write_text('''#!/bin/bash
 set -eu
+if [[ $3 == stage-packages ]]; then
+    mkdir -p "$5/.nuget"
+    cp "$4/.nuget/payload" "$5/.nuget/payload"
+    exit 0
+fi
+test ! -e /__rules_msbuild_graph/scratch/staged
 readlink /proc/self/ns/pid > /__rules_msbuild_graph/output/self-pid.txt
 readlink /proc/1/ns/pid > /__rules_msbuild_graph/output/init-pid.txt
 printf scratch > /__rules_msbuild_graph/scratch/writable
@@ -39,7 +45,7 @@ if touch /__rules_msbuild_graph/prepared/prepared/.nuget/should-not-write 2>/dev
         assert not (root / 'sdk/should-not-write').exists()
         assert not (root / 'prepared/prepared/.nuget/should-not-write').exists()
         assert (root / 'prepared/prepared/.nuget/payload').read_text() == 'original'
-        assert (root / 'scratch/writable').read_text() == 'scratch'
+        assert (root / 'scratch/child/writable').read_text() == 'scratch'
         print(json.dumps({'host': host, 'sandbox': current}))
         print('PASS: separate PID namespace, private proc view, read-only SDK/package mounts and writable scratch')
 

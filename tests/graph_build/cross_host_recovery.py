@@ -97,12 +97,10 @@ def compare_outputs(seed, recovered):
 
 
 def workload_identity(report, graph):
-    # Read-only/cache location are transport controls removed by GraphRunOptions.
     # Preserve every declared graph input digest and actual command argument.
     record = {key: report[key] for key in ('revision', 'nonce', 'inputTree', 'toolchainPins')}
     record.update({key: graph[key] for key in ('commandArgs', 'inputs', 'listedOutputs')})
-    record['environment'] = [item for item in graph['environmentVariables']
-                             if not item['name'].startswith('RULES_MSBUILD_PROJECT_CACHE_')]
+    record['environment'] = graph['environmentVariables']
     return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
@@ -122,16 +120,16 @@ def seed_workload_identity(seed, report_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('phase', choices=['seed', 'action', 'project'])
+    parser.add_argument('phase', choices=['seed', 'action'])
     parser.add_argument('output', type=Path)
     parser.add_argument('--rules', type=Path, required=True)
-    parser.add_argument('--seed', type=Path, help='frozen seed JSON, required for action/project; current reports are self-contained')
+    parser.add_argument('--seed', type=Path, help='frozen seed JSON, required for action; current reports are self-contained')
     parser.add_argument('--revision', required=True)
     parser.add_argument('--nonce', required=True)
-    parser.add_argument('--acquisition', type=Path, help='download-only mount; no action/project outputs')
+    parser.add_argument('--acquisition', type=Path, help='download-only mount; no action outputs')
     args = parser.parse_args()
     if args.phase != 'seed' and (args.seed is None or not args.seed.is_file()):
-        parser.error('--seed is required for action/project and must name an existing report')
+        parser.error('--seed is required for action and must name an existing report')
     if not re.fullmatch(r'[0-9a-f]{40}', args.revision):
         parser.error('--revision requires a full commit ID')
     if os.uname().sysname != 'Linux' or os.uname().machine != 'aarch64':
@@ -156,17 +154,12 @@ def main():
     proxy.lock = threading.Lock()
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
     url = 'http://127.0.0.1:18723'
-    env = dict(os.environ, USE_BAZEL_VERSION='9.3.3', RULES_MSBUILD_PROJECT_CACHE_URL=url,
-               RULES_MSBUILD_PROJECT_CACHE_READ_ONLY='0' if args.phase == 'seed' else '1')
-    # Keep declared action environment identical between seed and consumers;
-    # the counting proxy enforces read-only access for both cache protocols.
+    env = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
     base = [str(rules / '.tools/bin/bazelisk'), '--ignore_all_rc_files', '--host_jvm_args=-Xmx1024m',
             '--output_base=' + str(output / 'bazel')]
     flags = ['--jobs=2', '--local_test_jobs=1', '--disk_cache=', '--remote_cache=' + url,
              '--remote_max_connections=4', '--remote_cache_async=false', '--remote_download_outputs=all',
-             '--remote_upload_local_results=' + ('true' if args.phase == 'seed' else 'false'),
-             '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + url,
-             '--action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=' + ('1' if args.phase == 'project' else '0')]
+             '--remote_upload_local_results=' + ('true' if args.phase == 'seed' else 'false')]
     if args.acquisition:
         acquisition = args.acquisition.resolve()
         pins = json.loads((rules / 'scripts/toolchains.json').read_text())['dotnet']['platforms']['linux-arm64']
@@ -181,7 +174,7 @@ def main():
         if not named.exists():
             named.symlink_to(archive.name)
         flags += ['--distdir=' + str(archive.parent), '--repository_cache=' + str(acquisition / 'repositories')]
-    if args.phase in ('seed', 'project'):
+    if args.phase == 'seed':
         flags += ['--remote_accept_cached=false']
     report = {'revision': args.revision, 'phase': args.phase, 'nonce': args.nonce, 'platform': os.uname().sysname + '/' + os.uname().machine}
     report['inputTree'] = tree(workspace)
@@ -218,13 +211,6 @@ def main():
         report['graphActions'] = len(graph)
         report['graphHits'] = sum(bool(r.get('cacheHit')) for r in graph)
         report['executedTests'] = len(tests)
-        if args.phase == 'seed' and (report['graphReport']['hits'] != 0 or report['graphReport']['misses'] != 3):
-            raise AssertionError('Expected 0 project hits / 3 cold misses')
-        if args.phase == 'project' and (report['graphReport']['hits'] != 3 or report['graphReport']['misses'] != 0):
-            raise AssertionError('Expected 3 project hits / 0 misses')
-        if args.phase == 'project':
-            if report['graphReport']['compilerTasks'] != 0 or report['graphReport']['remote']['downloads'] <= 0:
-                raise AssertionError('Project recovery did not demonstrate downloads without compilation')
         app_started = time.monotonic()
         app = subprocess.run(base + ['run', '//:app'] + flags, cwd=workspace, env=env, capture_output=True, text=True)
         (output / 'app.log').write_text(app.stdout + app.stderr)

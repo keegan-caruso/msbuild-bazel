@@ -1,4 +1,4 @@
-"""Signing keys outside the project directory are declared and invalidate replay."""
+"""Signing keys outside the project directory are declared and change signed products."""
 
 import json
 from pathlib import Path
@@ -30,22 +30,22 @@ def main():
         contract = root / 'graph.generated.json'
         assert 'keys/test.snk' in contract.read_text()
         report = base / 'report.json'
-        def build(hits):
+        def build():
             for name in ['bin', 'obj']:
                 shutil.rmtree(root / 'Library' / name, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / 'cache')
-            assert json.loads(report.read_text())['hits'] == hits
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+
             return (root / 'Library/bin/Release/net11.0/Library.dll').read_bytes()
-        before = build(0)
-        assert build(1) == before
+        before = build()
+        assert build() == before
         new_key()
         run(*sync, '--check')
-        after = build(0)
+        after = build()
         assert after != before
-        assert build(1) == after
+        assert build() == after
         key.unlink()
         assert 'Missing signing key input' in run(*sync, success=False).stderr
-        print('PASS: signed build/replay, key change invalidation and missing-key rejection')
+        print('PASS: repeatable signed builds, key change invalidation and missing-key rejection')
 
 
 if __name__ == '__main__':

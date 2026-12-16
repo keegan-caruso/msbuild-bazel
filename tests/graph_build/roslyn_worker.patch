@@ -20,8 +20,8 @@ index 876a85b..13e5971 100644
 +            tools = depset([tc.dotnet, runner[0]], transitive = [sdk_inputs]),
              inputs = action_inputs,
 @@ -336,3 +341,3 @@ def _graph_action(ctx, prepare = False):
-             env = action_env,
--            execution_requirements = {"no-remote": "1"},
+             resource_set = resources,
+-            execution_requirements = {"no-remote-exec": "1"},
 +            execution_requirements = {"no-remote": "1", "supports-workers": "1", "requires-worker-protocol": "json"},
              mnemonic = "MSBuildGraph",
 diff --git a/tools/GraphBuild/GraphBuild.csproj b/tools/GraphBuild/GraphBuild.csproj
@@ -77,15 +77,15 @@ index b86522a..77130cb 100644
              project.Configurations?.Any(config => config.ReplayOmissions is { Length: > 0 }) == true);
 -        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
 +        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly,
-+            probeCompiler: bazelCacheOnly && options.SingleNode && options.Profile && contract.SdkVersion == "11.0.100");
++            probeCompiler: sandboxReferences is not null && bazelCacheOnly && options.SingleNode && options.Profile && contract.SdkVersion == "11.0.100");
          var inputs = initialInputs;
 @@ -260,3 +261,9 @@ internal static class GraphRunner
              }
 -            using var manager = new BuildManager();
 +            // One manager per serial probe process. Start every Build with fresh results.
-+            using var ownedManager = bazelCacheOnly ? null : new BuildManager();
++            using var ownedManager = sandboxReferences is not null && bazelCacheOnly ? null : new BuildManager();
 +            var manager = ownedManager ?? BuildManager.DefaultBuildManager;
-+            if (bazelCacheOnly)
++            if (ownedManager is null)
 +            {
 +                parameters.ResetCaches = true;
 +            }
@@ -260,8 +260,8 @@ index b0f26bc..4a83627 100644
      {
 @@ -37,3 +89,3 @@ internal static class SandboxBuild
              var result = await GraphRunner.Run(["action", root, contract, Path.Combine(scratch, "report.json"), Path.Combine(scratch, "cache"), "Build"],
--                GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[firstReference..]);
-+                retained ?? GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[firstReference..]);
+-                GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: inputs);
++                retained ?? GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: inputs);
              if (result == 0)
 @@ -50,4 +102,11 @@ internal static class SandboxBuild
 

@@ -25,22 +25,22 @@ def main():
             for directory in ['bin', 'obj']:
                 shutil.rmtree(root / directory, ignore_errors=True)
             manifest.write_text(json.dumps(contract))
-            result = run(DOTNET, RUNNER, 'action', root, manifest, report, base / 'cache', success=failure is None)
+            result = run(DOTNET, RUNNER, 'action', root, manifest, report, success=failure is None)
             if failure:
                 assert failure in result.stderr, result.stderr
                 return
             return json.loads(report.read_text())
-        assert build()['hits'] == 0
+        assert build()['evaluatedProjects'] == 1
         discovery = root / 'obj/Release/net11.0/staticwebassets.build.json'
         baseline = json.loads(discovery.read_text())
         assert any(p['ContentRoot'] == str(root / 'wwwroot') + '/' for p in baseline['DiscoveryPatterns'])
         (root / 'wwwroot').rmdir()
-        assert build()['hits'] == 1
+        assert build()['evaluatedProjects'] == 1
         assert json.loads(discovery.read_text()) == baseline
         run(DOTNET, 'msbuild', root / 'Web.csproj', '-graphBuild', '-t:Build', '-p:Configuration=Release', '-p:UseSharedCompilation=false')
         assert json.loads(discovery.read_text()) == baseline
         contract['InputDirectories'].append('other-empty')
-        assert build()['hits'] == 0
+        assert build()['evaluatedProjects'] == 1
         mapping = base / 'mapping.json'
         mapping.write_text(json.dumps({'projectDefaults': {'inputDirectories': ['wwwroot']}}))
         run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
@@ -62,7 +62,7 @@ def main():
         project.write_text(project.read_text().replace('</Project>',
             '<Target Name="DeleteInputDirectory" AfterTargets="Build"><RemoveDir Directories="wwwroot" /></Target></Project>'))
         build('Declared input directory is missing')
-        print('PASS: empty web root discovery, fresh replay/raw parity, directory-contract invalidation, generated mapping, ownership/file/link rejection and final existence check')
+        print('PASS: empty web root discovery, fresh rebuild/raw parity, directory-contract invalidation, generated mapping, ownership/file/link rejection and final existence check')
 
 
 if __name__ == '__main__':

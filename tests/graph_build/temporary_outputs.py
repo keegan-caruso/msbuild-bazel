@@ -26,27 +26,23 @@ def main():
                     'TemporaryDirectories': ['obj/Release/net11.0/temporary'], 'InputDirectories': ['empty-input'],
                     'Projects': {'Library.csproj': {'Inputs': ['Library.csproj', 'Code.cs'],
                                 'OutputDirectories': ['bin/Release/net11.0', 'obj/Release/net11.0']}}}
-        manifest, report, cache = base / 'contract.json', base / 'report.json', base / 'cache'
+        manifest, report = base / 'contract.json', base / 'report.json'
         def build(failure=None):
             for directory in ['bin', 'obj/Release']:
                 shutil.rmtree(root / directory, ignore_errors=True)
             manifest.write_text(json.dumps(contract))
-            before = set(cache.glob('*/manifest.json'))
-            result = run(DOTNET, RUNNER, 'action', root, manifest, report, cache, success=failure is None)
+            result = run(DOTNET, RUNNER, 'action', root, manifest, report, 'Build', success=failure is None)
             if failure:
                 assert failure in result.stderr, result.stderr
-                assert set(cache.glob('*/manifest.json')) == before, 'Failure published a snapshot'
                 return
             assert not (root / 'obj/Release/net11.0/temporary').exists()
             return json.loads(report.read_text())
         assert build()['temporaryDirectoriesRemoved'] == 1
         product = root / 'bin/Release/net11.0/Library.dll'
         baseline = hashlib.sha256(product.read_bytes()).hexdigest()
-        replay = build()
-        assert replay['hits'] == 1 and replay['temporaryDirectoriesRemoved'] == 0
         assert hashlib.sha256(product.read_bytes()).hexdigest() == baseline
         contract['TemporaryDirectories'] += ['obj/Release/net11.0/other-temporary']
-        assert build()['misses'] == 1, 'Cleanup contract changes must invalidate replay'
+        assert build()['temporaryDirectoriesRemoved'] == 1
         mapping = base / 'mapping.json'
         mapping.write_text(json.dumps({'projectDefaults': {
             'documents': {'Library.csproj': {'sha256': hashlib.sha256(project.read_bytes()).hexdigest(),
@@ -81,7 +77,7 @@ def main():
         # Build's reset deletes ordinary outputs, so test constructor validation
         # directly with the protected input still in place.
         manifest.write_text(json.dumps(contract))
-        result = run(DOTNET, RUNNER, 'action', root, manifest, report, cache, success=False)
+        result = run(DOTNET, RUNNER, 'action', root, manifest, report, success=False)
         assert 'Output directory contains a declared input' in result.stderr, result.stderr
         contract['Projects']['Library.csproj']['Inputs'].pop()
         contract['Version'] = 4
@@ -106,7 +102,7 @@ def main():
             '<WriteLinesToFile File="Code.cs" Lines="changed" Overwrite="true"/></Target></Project>'))
         build('Build modified a declared input')
         dependent_projects()
-        print('PASS: scratch cleanup, full replay, contract invalidation, generated mapping, input/product/ownership/version/result rejection and unchanged input guard')
+        print('PASS: scratch cleanup, contract invalidation, generated mapping, input/product/ownership/version/result rejection and unchanged input guard')
 
 
 def dependent_projects():
@@ -125,20 +121,15 @@ def dependent_projects():
             '<MakeDir Directories="$(IntermediateOutputPath)temporary"/>'
             '<WriteLinesToFile File="$(IntermediateOutputPath)temporary/$([System.Guid]::NewGuid()).txt" Lines="scratch"/>'
             '</Target></Project>'))
-        manifest, report, cache = base / 'contract.json', base / 'report.json', base / 'cache'
+        manifest, report = base / 'contract.json', base / 'report.json'
         manifest.write_text(json.dumps(contract))
-        for read in ['no-read', 'no-read', 'read']:
+        for _ in range(2):
             for index in range(3):
                 for directory in ['bin', 'obj/Release']:
                     shutil.rmtree(root / f'P{index}' / directory, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, manifest, report, cache, 'Build', read)
-            observed = json.loads(report.read_text())
-            assert observed['hits'] == (3 if read == 'read' else 0), observed
-            assert observed['misses'] == (0 if read == 'read' else 3), observed
+            run(DOTNET, RUNNER, 'action', root, manifest, report, 'Build')
+            assert json.loads(report.read_text())['temporaryDirectoriesRemoved'] == 1
             assert not (root / contract['TemporaryDirectories'][0]).exists()
-        snapshots = [json.loads(path.read_text()) for path in cache.glob('*/manifest.json')]
-        assert len(snapshots) == 3, 'Random scratch changed dependency fingerprints'
-        assert all('/temporary/' not in path for snapshot in snapshots for path in snapshot['Files'])
 
 
 if __name__ == '__main__':

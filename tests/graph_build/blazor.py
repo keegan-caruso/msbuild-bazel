@@ -1,4 +1,4 @@
-"""Bounded Blazor SSR + real server-circuit control on the graph/plugin backend.
+"""Bounded Blazor SSR + real server-circuit control on the MSBuild graph backend.
 
 Requires Release-built ProjectSync/GraphBuild, RULES_MSBUILD_DOTNET_ROOT,
 and HTTPS access to acquire the pinned SDK 11 implicit static-asset package.
@@ -13,13 +13,10 @@ import shutil
 import tempfile
 import urllib.request
 
-from qualify import DOTNET, ENV, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, ROOT, RUNNER, SDK, run
 
 
 def main():
-    for key in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN',
-                'RULES_MSBUILD_PROJECT_CACHE_READ_ONLY']:
-        ENV.pop(key, None)
     with tempfile.TemporaryDirectory(prefix='graph-blazor-') as temporary:
         base = Path(temporary)
         root = base / 'workspace'
@@ -50,21 +47,19 @@ def main():
             SDK / 'sdk/11.0.100', 'App/App.csproj', '--inputs', inputs, '--runfiles', base, '--package-build')
         contract = root / 'graph.generated.json'
         report = base / 'report.json'
-        def build(hits, marker):
+        def build(marker):
             for name in ['bin', 'obj']:
                 shutil.rmtree(app / name, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / 'cache')
-            result = json.loads(report.read_text())
-            assert result['hits'] == hits and result['misses'] == 1 - hits, result
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+            assert json.loads(report.read_text())['evaluatedProjects'] == 1
             output = run(DOTNET, app / 'bin/Release/net11.0/App.dll', marker).stdout
             assert 'PASS: SSR ' + marker + '; server circuit opened' in output, output
-            print(f"{marker}: hits={result['hits']} misses={result['misses']}; SSR + server circuit", flush=True)
             return (app / 'bin/Release/net11.0/App.dll').read_bytes()
-        original = build(0, 'blazor-v1')
-        assert build(1, 'blazor-v1') == original
+        original = build('blazor-v1')
+        assert build('blazor-v1') == original
         page.write_text(page.read_text().replace('blazor-v1', 'blazor-v2'))
-        assert build(0, 'blazor-v2') != original
-        print('PASS: Blazor SSR, actual StartCircuit, snapshot replay, Razor edit invalidation')
+        assert build('blazor-v2') != original
+        print('PASS: Blazor SSR, actual StartCircuit, fresh rebuild, Razor edit invalidation')
 
 
 if __name__ == '__main__':

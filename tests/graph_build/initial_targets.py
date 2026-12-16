@@ -1,4 +1,4 @@
-"""A partial replay must satisfy a cached dependency's initial targets."""
+"""Fresh builds execute dependency initial targets once."""
 
 import json
 from pathlib import Path
@@ -18,7 +18,7 @@ def main():
         targets.write_text(
             '<Project InitialTargets="ValidateOnce;SkippedValidation"><Target Name="ValidateOnce">'
             '<Error Condition="Exists(\'$(IntermediateOutputPath)validated.txt\')" '
-            'Text="Initial target repeated after replay" />'
+            'Text="Initial target repeated after rebuild" />'
             '<MakeDir Directories="$(IntermediateOutputPath)" />'
             '<WriteLinesToFile File="$(IntermediateOutputPath)validated.txt" Lines="validated" />'
             '</Target><Target Name="SkippedValidation" Condition="false">'
@@ -27,38 +27,32 @@ def main():
         manifest = base / 'contract.json'
         manifest.write_text(json.dumps(contract))
         report = base / 'report.json'
-        cache = base / 'cache'
 
-        def build(hits, expected):
+        def build(expected, validation='validated'):
             for project in contract['Projects'].values():
                 for directory in project['OutputDirectories']:
                     shutil.rmtree(root / directory, ignore_errors=True)
-            run(DOTNET, RUNNER, 'build', root, manifest, report, cache)
-            result = json.loads(report.read_text())
-            assert (result['hits'], result['misses']) == (hits, 3 - hits), result
+            run(DOTNET, RUNNER, 'build', root, manifest, report)
+            assert json.loads(report.read_text())['evaluatedProjects'] == 3
+            for project in contract['Projects'].values():
+                assert (root / project['OutputDirectories'][1] / 'validated.txt').read_text().strip() == validation
             assert run(DOTNET, root / 'P2/bin/Release/net11.0/P2.dll').stdout.strip() == expected
 
-        build(0, '1')
-        build(3, '1')
+        build('1')
+        build('1')
         (root / 'P2/Code.cs').write_text('System.Console.WriteLine(P1.Value() + 1);')
-        build(2, '2')
-        build(3, '2')
-        for path in cache.glob('*/manifest.json'):
-            names = [target['Name'] for target in json.loads(path.read_text())['Targets']]
-            assert names.count('ValidateOnce') == 1, names
-            assert names.count('SkippedValidation') == 1, names
-        # Changed validation logic must invalidate every project, rather than
-        # reusing a previously successful initial target result.
+        build('2')
+        build('2')
         # Change an executed task input, without changing the target names.
         targets.write_text(targets.read_text().replace('Lines="validated"', 'Lines="changed"'))
-        build(0, '2')
+        build('2', 'changed')
         targets.write_text(targets.read_text().replace('Condition="false"', 'Condition="true"'))
         for project in contract['Projects'].values():
             for directory in project['OutputDirectories']:
                 shutil.rmtree(root / directory, ignore_errors=True)
-        failure = run(DOTNET, RUNNER, 'build', root, manifest, report, cache, success=False)
+        failure = run(DOTNET, RUNNER, 'build', root, manifest, report, success=False)
         assert 'Changed initial condition executed' in failure.stdout + failure.stderr
-        print('PASS: initial-target replay, partial consumer edit and validation-input invalidation')
+        print('PASS: initial-target rebuild, partial consumer edit and validation-input invalidation')
 
 
 if __name__ == '__main__':

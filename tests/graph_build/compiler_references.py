@@ -35,48 +35,48 @@ def main():
             mapping_path.write_text(json.dumps(mapping))
             return run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
                        SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping_path, success=success)
-        def build(hits, value, cache):
+        def build(value):
             for name in ['P0', 'P1', 'P2', 'Api']:
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(root / name / folder, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / cache)
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+            assert json.loads(report.read_text())['evaluatedProjects'] == 4
             assert run(DOTNET, root / 'P2/bin/Release/net11.0/P2.dll').stdout.strip() == str(value)
             return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
                     for name in ['P0', 'P1', 'P2', 'Api'] for folder in ['bin', 'obj/Release']
                     for p in (root / name / folder).rglob('*') if p.is_file() and not p.name.endswith('.AssemblyReference.cache')}
         sync()
-        build(0, 1, 'conservative')
+        build(1)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
         # The ordinary fallback hashes the implementation because TargetRefPath is absent.
-        build(1, 2, 'conservative')
+        build(2)
         mapping['projects'] = {'P0/P0.csproj': {'referenceBoundary': True,
             'compilerReference': 'Api/bin/$(Configuration)/$(TargetFramework)/P0.dll',
             'documents': mapping['projectDefaults']['documents']}}
         sync()
         assert json.loads(contract.read_text())['Version'] == 7
         assert json.loads(contract.read_text())['Projects']['P0/P0.csproj']['Configurations'][0]['CompilerReference'] == 'Api/bin/Release/net11.0/P0.dll'
-        build(0, 2, 'explicit')
-        build(4, 2, 'explicit')
+        build(2)
+        build(2)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 3; }')
-        outputs = build(3, 3, 'explicit')
-        assert outputs == build(0, 3, 'body-control')
+        outputs = build(3)
+        assert outputs == build(3)
         api.write_text('public class P0 { public static int Value() => throw null!; public static int Added() => throw null!; }')
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 3; public static int Added() => 4; }')
-        assert build(0, 3, 'explicit') == build(0, 3, 'api-control')
+        assert build(3) == build(3)
         mapping['projects']['P1/P1.csproj'] = {'referenceBoundary': True,
             'implementationDependencies': ['P0/P0.csproj'], 'documents': mapping['projectDefaults']['documents']}
         sync()
-        build(0, 3, 'implementation')
+        build(3)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 4; public static int Added() => 4; }')
-        assert build(2, 4, 'implementation') == build(0, 4, 'implementation-control')
+        assert build(4) == build(4)
         # A stale schema must fail before publishing a report.
         current = contract.read_text()
         old = json.loads(current)
         old['Version'] = 6
         contract.write_text(json.dumps(old))
         report.unlink()
-        assert 'require graph contract version 7' in run(DOTNET, RUNNER, 'action', root, contract, report, base / 'legacy', success=False).stderr
+        assert 'require graph contract version 7' in run(DOTNET, RUNNER, 'action', root, contract, report, success=False).stderr
         assert not report.exists()
         contract.write_text(current)
         missing = json.loads(current)
@@ -86,8 +86,12 @@ def main():
         for name in ['P0', 'P1', 'P2', 'Api']:
             for folder in ['bin', 'obj']:
                 shutil.rmtree(root / name / folder, ignore_errors=True)
-        failed = run(DOTNET, RUNNER, 'action', root, contract, report, base / 'missing-artifact', success=False)
-        assert 'Missing declared compiler reference' in failed.stdout + failed.stderr, failed.stdout + failed.stderr
+        failed = run(DOTNET, RUNNER, 'action', root, contract, report, success=False)
+        # Both producer and consumer checks reject this absent product. The graph
+        # result dictionary does not guarantee which node is verified first.
+        failure = failed.stdout + failed.stderr
+        assert 'absent.dll' in failure and any(message in failure for message in (
+            'Missing declared output file', 'Missing declared compiler reference')), failure
         assert not report.exists()
         contract.write_text(current)
         for path, message in [('Api/bin/Release/net11.0/P0.pdb', 'configured managed DLL'),
@@ -106,9 +110,9 @@ def main():
         sync()
         data = json.loads(contract.read_text())
         assert data['Version'] == 7 and data['InputDirectories'] == ['present'] and data['TemporaryDirectories'] and data['EntryProperties']
-        build(0, 4, 'composition')
-        build(4, 4, 'composition')
-        print('PASS: declared compiler artifacts preserve replay/body/API parity, implementation roles, output ownership, schema guards and contract composition')
+        build(4)
+        build(4)
+        print('PASS: declared compiler artifacts preserve rebuild/body/API parity, implementation roles, output ownership, schema guards and contract composition')
 
 
 if __name__ == '__main__':

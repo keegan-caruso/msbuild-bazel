@@ -231,12 +231,10 @@ def main():
         if case != 'seed':
             assert not sdk_actions, sdk_actions
         if args.sandbox_inputs:
-            assert not any(name.startswith('MSBuildGraphContract ') for name in sdk_actions), sdk_actions
+            assert sum(name.startswith('MSBuildGraphContract ') for name in sdk_actions) == int(case == 'seed'), sdk_actions
             assert all(a['sandboxInputCount'] for a in records), records
             if args.share_restore:
                 assert not any(name.startswith('MSBuildSdkDigest ') for name in sdk_actions), sdk_actions
-                assert all(a['bazelCacheOnly'] and not a['snapshotRequests'] and not a['snapshotSeconds']
-                           and 'sdkHash' not in a['operations'] for a in records), records
         tasks = sum(a['compilerTasks'] for a in records)
         if case == 'seed':
             assert tasks == len(graph['projects']), records

@@ -34,26 +34,26 @@ def main():
         contract = root / 'graph.generated.json'
         assert not any('/bin/' in file for project in json.loads(contract.read_text())['Projects'].values() for config in project['Configurations'] for file in config['Inputs'])
         report = base / 'report.json'
-        def build(value, hits):
+        def build(value):
             for name in ['Generator', 'App']:
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(root / name / folder, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / 'cache')
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+            assert json.loads(report.read_text())['evaluatedProjects'] == 2
             assert run(DOTNET, root / 'App/bin/Release/net11.0/App.dll').stdout.strip() == str(value)
-        build(1, 0)
-        build(1, 2)
+        build(1)
+        build(1)
         # Sync must also exclude an already-built producer output.
         run(*sync, '--check')
         generator.write_text(code(2))
-        build(2, 0)
-        build(2, 2)
+        build(2)
+        build(2)
         authored = root / 'Generator/Generator.csproj'
         original = authored.read_text()
         (root / 'Generator/external.dll').write_bytes(b'undeclared assembly')
         authored.write_text(original.replace('$(MSBuildBinPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll', '$(MSBuildProjectDirectory)/external.dll'))
-        assert 'SDK/package-owned assembly references' in run(*sync, success=False).stderr
-        print('PASS: source-built analyzer scheduling, stale-bin exclusion, replay and body-edit invalidation')
+        assert 'SDK/package-owned or label-bound assembly references' in run(*sync, success=False).stderr
+        print('PASS: source-built analyzer scheduling, stale-bin exclusion, rebuild and body-edit invalidation')
 
 
 if __name__ == '__main__':

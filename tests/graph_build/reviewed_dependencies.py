@@ -56,27 +56,27 @@ def main():
         sync()
         assert json.loads(contract.read_text())['Version'] == 3
         assert all(c['ReferenceBoundary'] for p in json.loads(contract.read_text())['Projects'].values() for c in p['Configurations'])
-        def build(hits, value, cache='cache'):
+        def build(value):
             for name in ['P0', 'P1', 'P2', 'Generator']:
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(root / name / folder, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / cache)
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+
             assert run(DOTNET, root / 'P2/bin/Release/net11.0/P2.dll').stdout.strip() == str(value)
             return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
                     for name in ['P0', 'P1', 'P2', 'Generator'] for folder in ['bin', 'obj/Release']
                     for p in (root / name / folder).rglob('*') if p.is_file() and not p.name.endswith('.AssemblyReference.cache')}
-        build(0, 11)
-        build(4, 11)
+        build(11)
+        build(11)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
-        outputs = build(3, 12)
-        assert outputs == build(0, 12, 'body-control')
+        outputs = build(12)
+        assert outputs == build(12)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; public static int Added() => 3; }')
-        outputs = build(1, 12)
-        assert outputs == build(0, 12, 'api-control')
+        outputs = build(12)
+        assert outputs == build(12)
         generator(20)
-        outputs = build(2, 22)
-        assert outputs == build(0, 22, 'generator-control')
+        outputs = build(22)
+        assert outputs == build(22)
         # A reviewed custom task can explicitly require a normal reference's implementation.
         mapping['projects'] = {'P1/P1.csproj': {'implementationDependencies': ['P0/P0.csproj']}}
         sync()
@@ -84,26 +84,26 @@ def main():
         legacy = json.loads(current_contract)
         legacy['Version'] = 2
         contract.write_text(json.dumps(legacy))
-        failure = run(DOTNET, RUNNER, 'action', root, contract, report, base / 'legacy-cache', success=False).stderr
+        failure = run(DOTNET, RUNNER, 'action', root, contract, report, success=False).stderr
         assert 'require graph contract version 3' in failure, failure
         contract.write_text(current_contract)
-        build(2, 22)
+        build(22)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 3; public static int Added() => 3; }')
-        outputs = build(2, 23)
-        assert outputs == build(0, 23, 'implementation-control')
+        outputs = build(23)
+        assert outputs == build(23)
         # Conventional XML beside a dependency DLL also supports reviewed boundaries.
         p0 = root / 'P0/P0.csproj'
         before_documentation = p0.read_text()
         p0.write_text(before_documentation.replace('</Project>', '<PropertyGroup><GenerateDocumentationFile>true</GenerateDocumentationFile><DocumentationFile>bin/$(Configuration)/$(TargetFramework)/P0.xml</DocumentationFile><NoWarn>$(NoWarn);1591</NoWarn></PropertyGroup></Project>'))
         mapping['projects'] = {}
         sync()
-        build(0, 23, 'documentation-cache')
-        build(4, 23, 'documentation-cache')
+        build(23)
+        build(23)
         documentation = root / 'P2/bin/Release/net11.0/P0.xml'
         assert documentation.read_bytes() == (root / 'P0/bin/Release/net11.0/P0.xml').read_bytes()
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 4; public static int Added() => 3; }')
-        outputs = build(3, 24, 'documentation-cache')
-        assert outputs == build(0, 24, 'documentation-body-control')
+        outputs = build(24)
+        assert outputs == build(24)
         # A custom documentation filename is still outside the standard copy contract.
         p0.write_text(p0.read_text().replace('bin/$(Configuration)/$(TargetFramework)/P0.xml', 'bin/$(Configuration)/$(TargetFramework)/custom.xml'))
         assert 'standard managed outputs' in sync(False).stderr
@@ -117,15 +117,15 @@ def main():
         data = root / 'P0/data.txt'
         data.write_text('first')
         sync()
-        build(0, 23)
+        build(23)
         data.write_text('second')
-        outputs = build(1, 23)
+        outputs = build(23)
         assert (root / 'P2/bin/Release/net11.0/data.txt').read_text() == 'second'
-        assert outputs == build(0, 23, 'content-control')
+        assert outputs == build(23)
         # A file consumed both as Compile and AdditionalFiles is not compiler-only.
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 4; public static int Added() => 3; }')
-        outputs = build(1, 24)
-        assert outputs == build(0, 24, 'additional-control')
+        outputs = build(24)
+        assert outputs == build(24)
         mapping['projects'] = {'P1/P1.csproj': {'implementationDependencies': ['P2/P2.csproj']}}
 
         assert 'direct ProjectReference' in sync(False).stderr
@@ -152,19 +152,19 @@ def multitarget():
         run(*command)
         contract = root / 'graph.generated.json'
         report = base / 'report.json'
-        def build(hits, value):
+        def build(value):
             for project in root.glob('P*'):
                 for tree in ['bin', 'obj']:
                     shutil.rmtree(project / tree, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / 'cache')
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+
             for framework in ['net11.0']:
                 assert run(DOTNET, root / f'P2/bin/Release/{framework}/P2.dll').stdout.strip() == str(value)
-        build(0, 1)
-        build(3, 1)
+        build(1)
+        build(1)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
-        build(2, 2)
-        print('PASS: reviewed outer-node coordination, replay, body edit and ambiguous-copy rejection')
+        build(2)
+        print('PASS: reviewed outer-node coordination, repeated builds, body edit and ambiguous-copy rejection')
 
 
 def tool_closure():
@@ -198,29 +198,29 @@ def tool_closure():
             assert copies[f'{name}/bin/Release/net11.0/P0.dll'] == 'P0/bin/Release/net11.0/P0.dll'
             assert not any(path.startswith(('Generator/', 'ToolDependency/')) for path in copies.values())
         report = base / 'report.json'
-        def build(hits, value, cache='cache'):
+        def build(value):
             for name in ['P0', 'P1', 'P2', 'Generator', 'ToolDependency']:
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(root / name / folder, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / cache)
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+
             assert run(DOTNET, root / 'P2/bin/Release/net11.0/P2.dll').stdout.strip() == str(value)
             assert (root / 'P2/bin/Release/net11.0/P0.dll').read_bytes() == (root / 'P0/bin/Release/net11.0/P0.dll').read_bytes()
             return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
                     for name in ['P0', 'P1', 'P2', 'Generator', 'ToolDependency'] for folder in ['bin', 'obj/Release']
                     for p in (root / name / folder).rglob('*') if p.is_file() and not p.name.endswith('.AssemblyReference.cache')}
-        build(0, 11)
-        build(5, 11)
+        build(11)
+        build(11)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
-        assert build(4, 12) == build(0, 12, 'body-control')
+        assert build(12) == build(12)
         generator(20)
-        assert build(3, 22) == build(0, 22, 'generator-control')
+        assert build(22) == build(22)
         # An analyzer that is also a compiler reference retains runtime-copy
         # semantics; conflicting producers must still fail qualification.
         p1.write_text(p1.read_text().replace('ReferenceOutputAssembly="false"', 'ReferenceOutputAssembly="true"'))
         assert 'Ambiguous graph dependency copy' in run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
             SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping, success=False).stderr
-        print('PASS: analyzer dependency closures do not own application copies; replay, body and generator edits match fresh compilation')
+        print('PASS: analyzer dependency closures do not own application copies; repeated builds, body and generator edits match fresh compilation')
 
 
 def private_copies(workspace_name='workspace', record_path=False):
@@ -248,29 +248,29 @@ def private_copies(workspace_name='workspace', record_path=False):
         contract = root / 'graph.generated.json'
         assert all(not variant['DependencyCopies'] for project in json.loads(contract.read_text())['Projects'].values() for variant in project['Configurations'])
         report = base / 'report.json'
-        def build(hits, cache='cache'):
+        def build():
             for name in ['P0', 'P1', 'P2']:
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(root / name / folder, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / cache)
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+
             assert not (root / 'P1/bin/Release/net11.0/P0.dll').exists()
             assert not (root / 'P2/bin/Release/net11.0/P0.dll').exists()
             assert not (root / 'P2/bin/Release/net11.0/P1.dll').exists()
             return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
                     for name in ['P0', 'P1', 'P2'] for folder in ['bin', 'obj/Release']
                     for p in (root / name / folder).rglob('*') if p.is_file() and not p.name.endswith('.AssemblyReference.cache')}
-        build(0)
-        build(3)
+        build()
+        build()
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
-        assert build(2) == build(0, 'body-control')
+        assert build() == build()
         # Private output suppression also applies to outer/inner coordination.
         for project in root.glob('P*/*.csproj'):
             project.write_text(project.read_text().replace('<TargetFramework>net11.0</TargetFramework>', '<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>'))
         run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
             SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping)
         assert all(not variant['DependencyCopies'] for project in json.loads(contract.read_text())['Projects'].values() for variant in project['Configurations'])
-        print('PASS: Private=false omits DLL copy ownership; replay/body outputs match fresh compilation and multi-target copy declarations remain empty')
+        print('PASS: Private=false omits DLL copy ownership; repeated build/body outputs match fresh compilation and multi-target copy declarations remain empty')
 
 
 def short_view_lifecycle():

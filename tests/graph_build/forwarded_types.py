@@ -21,8 +21,6 @@ def main():
     root.mkdir(parents=True, exist_ok=False)
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
     env = dict(os.environ)
-    for key in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN']:
-        env.pop(key, None)
     project = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><DefaultItemExcludes>$(DefaultItemExcludes);request.txt</DefaultItemExcludes></PropertyGroup><ItemGroup><AdditionalFiles Include="types.txt" /><ForwardedType Include="$([System.IO.File]::ReadAllText(\'$(MSBuildProjectDirectory)/types.txt\'))"><Namespace>Qualification</Namespace></ForwardedType></ItemGroup><Import Project="Gen.targets" /></Project>'
     (root / 'Probe.csproj').write_text(project)
     (root / 'types.txt').write_text('Generated')
@@ -69,24 +67,24 @@ def main():
         '--strategy=MSBuildGraph=linux-sandbox', '--disk_cache=', '--remote_cache=']
     rows = []
     try:
-        for label, generated, hits in [('baseline', 'Generated', 0), ('edit', 'EditedGenerated', 0),
-                ('restore', 'Generated', 1)]:
+        for label, generated in [('baseline', 'Generated'), ('edit', 'EditedGenerated'),
+                ('restore', 'Generated')]:
             (root / 'types.txt').write_text(generated)
             (root / 'request.txt').write_text(str(uuid.uuid4()))
             with root.with_name(root.name + '-' + label + '.log').open('w') as log:
                 subprocess.run(bazel, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
             artifact = root / 'bazel-bin/graph.graph'
             report = json.loads((artifact / 'report.json').read_text())
-            assert (report['hits'], report['misses']) == (hits, 1 - hits), report
+            assert report['evaluatedProjects'] == 1, report
             output = artifact / 'workspace'
             assert 'public class ' + generated + ' ' in (output / 'obj/Release/net11.0/Forwarded.cs').read_text()
             digest = hashlib.sha256((output / 'bin/Release/net11.0/Probe.dll').read_bytes()).hexdigest()
-            rows.append(dict(case=label, hits=hits, misses=1 - hits, assemblySha256=digest))
+            rows.append(dict(case=label, assemblySha256=digest))
         assert rows[0]['assemblySha256'] != rows[1]['assemblySha256'] and rows[0]['assemblySha256'] == rows[2]['assemblySha256']
         root.with_name(root.name + '-summary.json').write_text(json.dumps(dict(rows=rows, changedDocumentRejected=True), indent=2) + '\n')
     finally:
         (root / 'types.txt').write_text('Generated')
-    print('PASS: metadata-driven generation, edit, replay restoration and document guard', flush=True)
+    print('PASS: metadata-driven generation, edit, restoration and document guard', flush=True)
 
 
 if __name__ == '__main__':

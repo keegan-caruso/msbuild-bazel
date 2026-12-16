@@ -50,7 +50,7 @@ def inspect(root, contract, success=True):
     result = run(DOTNET, RUNNER, 'inspect', root, manifest, report, success=success)
     if not success:
         return result.stderr
-    return {node['project']: node['fingerprint'] for node in json.loads(report.read_text())}
+    return {node['project']: node['properties'] for node in json.loads(report.read_text())}
 
 
 def main():
@@ -59,18 +59,18 @@ def main():
         root.mkdir()
         contract = fixture(root)
         base = inspect(root, contract)
+        assert set(base) == set(contract['Projects'])
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
-        edited = inspect(root, contract)
-        assert [p for p in base if base[p] != edited[p]] == ['P0/P0.csproj']
-        (root / 'Directory.Build.props').write_text('<Project><PropertyGroup><LangVersion>preview</LangVersion></PropertyGroup></Project>')
-        imported = inspect(root, contract)
-        assert all(imported[p] != edited[p] for p in edited)
+        assert inspect(root, contract) == base
+        (root / 'P0/Extra.cs').write_text('public class Extra {}')
+        assert 'Undeclared graph input' in inspect(root, contract, success=False)
+        (root / 'P0/Extra.cs').unlink()
         contract['SharedInputs'] = []
         assert 'Undeclared graph input' in inspect(root, contract, success=False)
         contract['SharedInputs'] = ['Directory.Build.props']
         contract['Projects']['P1/P1.csproj']['OutputDirectories'].append('P0/bin/Release/net11.0')
         assert 'Overlapping output' in inspect(root, contract, success=False)
-        print('PASS: source/import invalidation, undeclared imports, output ownership')
+        print('PASS: graph membership, undeclared Compile/import inputs, output ownership')
 
 
 if __name__ == '__main__':

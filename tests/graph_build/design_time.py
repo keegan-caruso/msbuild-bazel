@@ -79,7 +79,7 @@ def main():
         manifest = base / 'contract.json'
         manifest.write_text(json.dumps(contract))
         report = base / 'editor.json'
-        run(DOTNET, RUNNER, 'build', root, manifest, report, base / 'cache', 'DesignTimeBuild')
+        run(DOTNET, RUNNER, 'build', root, manifest, report, 'DesignTimeBuild')
         result = json.loads(report.read_text())
         assert result['designTimeBuild'] and result['version'] == 1, result
         assert len(result['projects']) == 3, result
@@ -106,7 +106,7 @@ def main():
         contract['Projects']['P2/P2.csproj']['Inputs'].append('P2/Added.cs')
         props.write_text(props.read_text().replace('EDITOR_SYMBOL', 'EDITED_SYMBOL'))
         manifest.write_text(json.dumps(contract))
-        run(DOTNET, RUNNER, 'build', root, manifest, report, base / 'cache', 'DesignTimeBuild')
+        run(DOTNET, RUNNER, 'build', root, manifest, report, 'DesignTimeBuild')
         edited = json.loads(report.read_text())['projects'][2]
         assert 'Added.cs' in edited['compile'], edited
         assert 'EDITED_SYMBOL' in edited['defineConstants'].split(';'), edited
@@ -114,7 +114,7 @@ def main():
         contract['Version'] = 6
         contract['EntryProperties'] = {contract['Entry']: {'SkipCompilerExecution': 'false'}}
         manifest.write_text(json.dumps(contract))
-        failure = run(DOTNET, RUNNER, 'build', root, manifest, report, base / 'cache',
+        failure = run(DOTNET, RUNNER, 'build', root, manifest, report,
                       'DesignTimeBuild', success=False)
         assert 'cannot be overridden' in failure.stdout + failure.stderr
         contract.pop('EntryProperties')

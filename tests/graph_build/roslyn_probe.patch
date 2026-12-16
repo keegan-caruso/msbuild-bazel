@@ -48,7 +48,7 @@ index b86522a..9d91809 100644
              project.Configurations?.Any(config => config.ReplayOmissions is { Length: > 0 }) == true);
 -        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
 +        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly,
-+            probeCompiler: bazelCacheOnly && options.SingleNode && options.Profile && contract.SdkVersion == "11.0.100");
++            probeCompiler: sandboxReferences is not null && bazelCacheOnly && options.SingleNode && options.Profile && contract.SdkVersion == "11.0.100");
          var inputs = initialInputs;
 diff --git a/tools/GraphBuild/Probe.cs b/tools/GraphBuild/Probe.cs
 new file mode 100644

@@ -54,8 +54,8 @@ def main():
                 return {node.attrib['id']: dict(node.attrib) for node in spec.iter()
                         if node.tag.rsplit('}', 1)[-1] == 'dependency'}
 
-        run(DOTNET, RUNNER, 'action', root, manifest, report, directory / 'cache', 'Pack')
-        assert json.loads(report.read_text())['misses'] == 1
+        run(DOTNET, RUNNER, 'action', root, manifest, report, 'Pack')
+
         metadata = dependencies(archive)
         assert set(metadata) == {'PublicDependency', 'SelectiveDependency'}, metadata
         assert all(item['version'] == '1.0.0' for item in metadata.values()), metadata
@@ -63,13 +63,12 @@ def main():
         assert set(metadata['SelectiveDependency']['include'].split(',')) == {
             'Runtime', 'Build', 'Native', 'ContentFiles', 'Analyzers', 'BuildTransitive'}, metadata
         assert 'exclude' not in metadata['SelectiveDependency'], metadata
-        packed = archive.read_bytes()
-        # Clean outputs and recover the Pack snapshot, including its declared archive.
+        # Clean outputs and repeat Pack with fresh execution.
         shutil.rmtree(root / 'bin')
         shutil.rmtree(root / 'obj/Release')
-        run(DOTNET, RUNNER, 'action', root, manifest, report, directory / 'cache', 'Pack')
-        assert json.loads(report.read_text())['hits'] == 1
-        assert archive.read_bytes() == packed
+        run(DOTNET, RUNNER, 'action', root, manifest, report, 'Pack')
+
+        assert dependencies(archive) == metadata
         # Raw SDK Pack provides a metadata parity control using an independent package cache.
         raw = directory / 'raw'
         raw.mkdir()
@@ -119,7 +118,7 @@ def main():
             code.write_text(f'System.Console.WriteLine({name}.Value);')
             failure = run(DOTNET, 'build', app, '-c', 'Release', '--no-restore', '-p:UseSharedCompilation=false', success=False)
             assert 'CS0103' in failure.stdout and name in failure.stdout, failure.stdout
-        print('PASS: graph Pack/replay and raw nuspec parity; offline consumer runs public dependency; private all and compile APIs rejected (CS0103), selective runtime retained')
+        print('PASS: graph Pack/rebuild and raw nuspec parity; offline consumer runs public dependency; private all and compile APIs rejected (CS0103), selective runtime retained')
 
 
 if __name__ == '__main__':
