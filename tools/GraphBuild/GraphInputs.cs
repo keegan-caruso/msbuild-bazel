@@ -16,12 +16,8 @@ internal sealed class GraphInputs : IDisposable
     private readonly Dictionary<string, string> inputDigests;
     private readonly bool readOnlyPackages;
     private readonly Dictionary<string, string> resolvedInputs;
-    private readonly string runnerDigest;
-    private readonly string sharedDigest;
-    private readonly Dictionary<ProjectGraphNode, string> dependencyFingerprints;
     private readonly HashSet<string> sharedPaths;
     private readonly Dictionary<string, string[]> packagePathAliases;
-    private readonly Dictionary<ProjectGraphNode, string> baseFingerprints;
     private readonly Dictionary<ProjectGraphNode, ProjectContract> projects = [];
     private readonly List<ProjectConfiguration> packaging = [];
     private readonly Lazy<HashSet<ProjectGraphNode>> implementationReferenceNodes;
@@ -41,15 +37,11 @@ internal sealed class GraphInputs : IDisposable
     {
         get;
     }
-    internal string SdkDigest
-    {
-        get;
-    }
     internal ProjectCollection Collection => collection;
     internal bool OwnedOnly => contract.OwnedOnly;
     internal object? EvaluationProfile => evaluationProfile?.Report;
 
-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false)
+    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Files = new(root, sdkRoot, links);
@@ -220,29 +212,6 @@ internal sealed class GraphInputs : IDisposable
         EvaluationSeconds = timer.Elapsed.TotalSeconds;
         timer.Restart();
         inputDigests = resolvedInputs.ToDictionary(pair => pair.Key, pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
-        baseFingerprints = [];
-        dependencyFingerprints = [];
-        if (bazelCacheOnly)
-        {
-            // Input digests above still guard against writes during execution.
-            // No project key, runner hash or SDK tree hash is consumed here.
-            SdkDigest = runnerDigest = sharedDigest = string.Empty;
-            InputHashSeconds = timer.Elapsed.TotalSeconds;
-            return;
-        }
-        var verifiedSdk = immutableSdkDigest ?? prepared?.SdkDigest;
-        if (verifiedSdk is null)
-        {
-            using var timing = GraphProfile.Measure("sdkHash");
-            verifiedSdk = ContractFiles.TreeDigest(sdkRoot);
-        }
-        SdkDigest = verifiedSdk;
-        runnerDigest = ContractFiles.Digest(typeof(GraphInputs).Assembly.Location);
-        sharedDigest = ContractFiles.Hash(contract.SharedInputs.Distinct().Order(StringComparer.Ordinal).Select(path => path + ":" + inputDigests[path]));
-        foreach (var node in Graph.ProjectNodes)
-        {
-            ComputeFingerprints(node);
-        }
         InputHashSeconds = timer.Elapsed.TotalSeconds;
     }
 
@@ -260,7 +229,7 @@ internal sealed class GraphInputs : IDisposable
         {
             return project;
         }
-        if (contract.Version is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13) || project.OutputDirectories.Length != 0 || project.OutputFiles?.Length > 0 || project.ReferenceBoundary || project.DependencyCopies?.Count > 0 || project.ImplementationDependencies?.Length > 0 || project.CompilerReference is not null || project.CompilerReferences?.Count > 0 || project.CompilerReferencesComplete || project.ReplayOmissions?.Length > 0)
+        if (contract.Version is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13) || project.OutputDirectories.Length != 0 || project.OutputFiles?.Length > 0 || project.ReferenceBoundary || project.DependencyCopies?.Count > 0 || project.ImplementationDependencies?.Length > 0 || project.CompilerReference is not null || project.CompilerReferences?.Count > 0 || project.CompilerReferencesComplete)
         {
             throw new InvalidDataException("Configured projects require version 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 or 13 and configuration-owned outputs: " + Relative(node));
         }
@@ -277,7 +246,7 @@ internal sealed class GraphInputs : IDisposable
             packaging.Add(selected);
         }
         return new ProjectContract(project.Inputs.Concat(selected.Inputs).Distinct().ToArray(),
-            selected.OutputDirectories, selected.ReferenceBoundary, selected.DependencyCopies, OutputFiles: selected.OutputFiles, ImplementationDependencies: selected.ImplementationDependencies, CompilerReference: selected.CompilerReference, CompilerReferences: selected.CompilerReferences, ReplayOmissions: selected.ReplayOmissions, CompilerReferencesComplete: selected.CompilerReferencesComplete, CompileGlobs: (project.CompileGlobs ?? []).Concat(selected.CompileGlobs ?? []).ToArray());
+            selected.OutputDirectories, selected.ReferenceBoundary, selected.DependencyCopies, OutputFiles: selected.OutputFiles, ImplementationDependencies: selected.ImplementationDependencies, CompilerReference: selected.CompilerReference, CompilerReferences: selected.CompilerReferences, CompilerReferencesComplete: selected.CompilerReferencesComplete, CompileGlobs: (project.CompileGlobs ?? []).Concat(selected.CompileGlobs ?? []).ToArray());
     }
     private ProjectContract RestoreInputs(ProjectGraphNode node, ProjectContract project)
     {
@@ -377,11 +346,10 @@ internal sealed class GraphInputs : IDisposable
         using var timing = GraphProfile.Measure("compilerReferenceVerification");
         var selected = new HashSet<string>(StringComparer.Ordinal);
         var allowed = For(node).Inputs.Select(path => resolvedInputs[path]).ToHashSet(StringComparer.Ordinal);
-        var externalRoot = OwnedOnly ? Path.Combine(Files.Root, ".graph-refs") + Path.DirectorySeparatorChar : null;
         foreach (var item in references)
         {
             var path = Path.GetFullPath(item.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!);
-            if (OutputOwner(path) is not null || externalRoot is not null && path.StartsWith(externalRoot, StringComparison.Ordinal))
+            if (OutputOwner(path) is not null || OwnedOnly && Files.IsExternalReference(path))
             {
                 selected.Add(path);
             }
@@ -402,68 +370,9 @@ internal sealed class GraphInputs : IDisposable
     internal bool OwnsOutput(ProjectGraphNode node, string path) => OutputOwner(path) == node;
     internal ProjectGraphNode? OutputOwner(string path) => ownership.Owner(path);
 
-    internal string Fingerprint(ProjectGraphNode node) => baseFingerprints[node];
-
-    internal string DependencyFingerprint(ProjectGraphNode node) => dependencyFingerprints[node];
-
     internal bool IsDeclaredCopyInput(string path) =>
         sharedPaths.Contains(path) && (path.StartsWith(Path.Combine(Files.Root, ".nuget") + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-            OwnedOnly && path.StartsWith(Path.Combine(Files.Root, ".graph-refs") + Path.DirectorySeparatorChar, StringComparison.Ordinal));
-
-    private void ComputeFingerprints(ProjectGraphNode node)
-    {
-        var project = node.ProjectInstance;
-        var records = new List<string> { "graph-input-v3", Files.Root, Files.Sdk, SdkDigest, runnerDigest, sharedDigest, Relative(node) };
-        records.AddRange((contract.TemporaryDirectories ?? []).Order(StringComparer.Ordinal).Select(path => "temporary-directory:" + path));
-        records.AddRange((contract.InputDirectories ?? []).Order(StringComparer.Ordinal).Select(path => "input-directory:" + path));
-        records.AddRange((contract.InputTrees ?? []).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => "input-tree:" + pair.Key + ":" + System.Text.Json.JsonSerializer.Serialize(pair.Value)));
-        records.AddRange(project.Properties.OrderBy(p => p.Name, StringComparer.Ordinal)
-            .Select(p => p.Name + "=" + (p.Name.Equals("MSBuildAllProjects", StringComparison.OrdinalIgnoreCase)
-                ? GraphImportState.FingerprintValue(project, imports[ConfiguredProjectKey.Create(project)], p.EvaluatedValue)
-                : p.EvaluatedValue)));
-        records.AddRange(project.Items.Select(item => System.Text.Json.JsonSerializer.Serialize(new
-        {
-            item.ItemType,
-            item.EvaluatedInclude,
-            metadata = item.Metadata.OrderBy(m => m.Name, StringComparer.Ordinal).Select(m => new { m.Name, m.EvaluatedValue }).ToArray(),
-        })));
-        records.AddRange(For(node).OutputDirectories.Select(p => "output:" + p));
-        records.AddRange((For(node).OutputFiles ?? []).Order(StringComparer.Ordinal).Select(p => "output-file:" + p));
-        records.AddRange((For(node).ReplayOmissions ?? []).Order(StringComparer.Ordinal).Select(p => "replay-omission:" + p));
-        records.Add("referenceBoundary:" + For(node).ReferenceBoundary);
-        records.Add("compilerReferencesComplete:" + For(node).CompilerReferencesComplete);
-        if (For(node).CompilerReference is not null)
-        {
-            records.Add("compiler-reference:" + For(node).CompilerReference);
-        }
-        records.AddRange((For(node).DependencyCopies ?? []).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => "copy:" + p.Key + "=" + p.Value));
-        records.AddRange((For(node).ImplementationDependencies ?? []).Order(StringComparer.Ordinal).Select(path => "implementation:" + path));
-        records.AddRange((For(node).CompilerReferences ?? []).OrderBy(binding => binding.Key, StringComparer.Ordinal).Select(binding => "compiler-reference-binding:" + binding.Key + "=" + binding.Value));
-        var compileInputs = project.GetItems("Compile").Select(item => Path.GetFullPath(item.EvaluatedInclude.Replace('\\', '/'), Path.GetDirectoryName(project.FullPath)!)).ToHashSet(StringComparer.Ordinal);
-        // A source also consumed as content or analyzer data is not a compiler-only input.
-        compileInputs.ExceptWith(new[] { "EmbeddedResource", "Content", "None", "AdditionalFiles", "Analyzer", "EditorConfigFiles", "GlobalAnalyzerConfigFiles", "RazorGenerate" }
-            .SelectMany(project.GetItems).Select(item => Path.GetFullPath(item.EvaluatedInclude.Replace('\\', '/'), Path.GetDirectoryName(project.FullPath)!)));
-        var paths = For(node).Inputs.Distinct().Order(StringComparer.Ordinal)
-            .Where(path => !sharedPaths.Contains(resolvedInputs[path])).ToArray();
-        baseFingerprints[node] = ContractFiles.Hash(records.Concat(paths.Select(path => path + ":" + inputDigests[path])));
-        dependencyFingerprints[node] = ContractFiles.Hash(records.Concat(paths
-            .Where(path => !compileInputs.Contains(resolvedInputs[path])).Select(path => path + ":" + inputDigests[path])));
-    }
-
-    internal void VerifySeedInputs(RulesMSBuild.ProjectCache.BuildSeed seed)
-    {
-        foreach (var (relative, path) in resolvedInputs)
-        {
-            if (path.StartsWith(Files.Sdk + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            {
-                continue;
-            }
-            if (!seed.Inputs.TryGetValue(relative, out var digest) || RulesMSBuild.ProjectCache.BuildSeedProof.Digest(path) != digest)
-            {
-                throw new InvalidDataException("Qualification seed omits or changes an ordinary input: " + relative);
-            }
-        }
-    }
+            OwnedOnly && Files.IsExternalReference(path));
 
     internal void VerifyUnchangedInputs()
     {

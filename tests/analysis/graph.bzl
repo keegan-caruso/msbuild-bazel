@@ -105,6 +105,9 @@ def _artifact_consumers(env, targets):
         env.expect.that_collection(inputs).contains_exactly(expected)
 
 def _processor_budget(env, target):
+    inputs = paths(action(target, "MSBuildGraph").inputs)
+    env.expect.that_collection(inputs).contains("tests/analysis/cpu_graph__app.contract.json")
+    env.expect.that_collection(inputs).not_contains("tests/analysis/contract.json")
     settings = action(target, "MSBuildGraph").env
     env.expect.that_str(settings.get("DOTNET_PROCESSOR_COUNT", "")).equals("1")
     env.expect.that_bool("UNRELATED_ACTION_SETTING" in settings).equals(False)
@@ -144,6 +147,7 @@ def _external_projects(env, targets):
 
 def _partitions(env, targets):
     prefix = "tests/analysis/grouped__"
+    env.expect.that_str(action(targets.app, "MSBuildGraph").env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")).equals("1")
     lib = prefix + "lib.graph/files/obj/ref/Library.dll"
     impl = prefix + "lib.graph/files/lib/Library.dll"
     app = prefix + "app.graph/files/app/App.dll"
@@ -164,7 +168,8 @@ def _partitions(env, targets):
 
 def _project_edges(env, targets):
     # Both branches need Leaf. Spare shares their partition but is unrelated.
-    selection = request(targets.app, ".selection.json")
+    plans = request(targets.contracts, ".selection.json")
+    selection = [plan for output, plan in plans.items() if output.endswith("/diamond__app.contract.json")][0]
     env.expect.that_collection(selection["Projects"]).contains_exactly(["App.csproj", "Left.csproj", "Right.csproj", "Leaf.csproj"])
     env.expect.that_collection(selection["ExternalProjects"].keys()).contains_exactly(["Left.csproj", "Right.csproj", "Leaf.csproj"])
     inputs = paths(action(targets.app, "MSBuildGraph").inputs)
@@ -397,7 +402,7 @@ def graph_tests(name):
         },
         **common
     )
-    analysis_test(name = name + "_project_edges", targets = {"app": ":diamond__app", "root": ":diamond__projects/App.csproj"}, impl = _project_edges)
+    analysis_test(name = name + "_project_edges", targets = {"app": ":diamond__app", "contracts": ":diamond__contracts", "root": ":diamond__projects/App.csproj"}, impl = _project_edges)
     planned = dict(boundary, automatic_partitions = groups, split_outputs = False)
     msbuild_graph(name = "automatic", partitions = "auto", **planned)
     msbuild_graph(name = "ordinary", **planned)

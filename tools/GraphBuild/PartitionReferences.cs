@@ -8,10 +8,59 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class PartitionReferences
 {
+    private sealed record Dependencies(string[] Names, Dictionary<string, string> Versions);
+
+    internal static string RuntimeIdentity(string path)
+    {
+        var version = System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
+        return $"{AssemblyName.GetAssemblyName(path).FullName}|{version.FileMajorPart}.{version.FileMinorPart}.{version.FileBuildPart}.{version.FilePrivatePart}";
+    }
+
+    // Only the runtime identity of a private transitive DLL reaches deps.json.
+    // Keep the full input for direct, compiler-selected or publicly exposed types.
+    internal static IEnumerable<string> Unused(GraphContract contract, ContractFiles files, Dictionary<string, string> indirect)
+    {
+        var external = contract.ExternalProjects!;
+        var configuration = contract.Projects.Single(p => !external.ContainsKey(p.Key)).Value.Configurations!.Single();
+        if (!configuration.CompilerReferencesComplete || contract.PartitionReferences is null)
+        {
+            yield break;
+        }
+        var exposed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var covered = new Dictionary<string, string>();
+        foreach (var binding in external.Values.Where(b => b.ReferenceOnly))
+        {
+            using var image = new PEReader(File.OpenRead(files.Resolve(binding.ReferenceInput)));
+            var metadata = image.GetMetadataReader();
+            foreach (var handle in metadata.AssemblyReferences)
+            {
+                exposed.Add(metadata.GetString(metadata.GetAssemblyReference(handle).Name));
+            }
+            foreach (var (child, identity) in ReadDependencies(files, binding).Versions)
+            {
+                covered[child] = identity;
+            }
+        }
+        foreach (var (path, input) in indirect)
+        {
+            var binding = external[path];
+            if (configuration.CompilerReferences?.ContainsKey(path) != true &&
+                !exposed.Contains(Path.GetFileNameWithoutExtension(binding.Implementation)) &&
+                covered.TryGetValue(path, out var version) && version == RuntimeIdentity(files.Resolve(binding.ReferenceInput)))
+            {
+                yield return input;
+            }
+        }
+    }
+
+    private static Dependencies ReadDependencies(ContractFiles files, ExternalProject binding) =>
+        JsonSerializer.Deserialize<Dependencies>(File.ReadAllText(files.Resolve(binding.DependenciesPath)))
+            ?? throw new InvalidDataException("Missing assembly references: " + binding.Implementation);
+
     // Implementation IL can mention libraries absent from the public surface.
     // Persist assembly names in metadata order so a body edit that keeps the
     // same dependencies leaves the consumer action and its deps.json stable.
-    internal static void WriteDependencies(string assembly, string[] candidates, string destination)
+    internal static void WriteDependencies(string assembly, string[] candidates, string destination, Dictionary<string, string> versions)
     {
         using var image = new PEReader(File.OpenRead(assembly));
         var metadata = image.GetMetadataReader();
@@ -20,7 +69,7 @@ internal static class PartitionReferences
         var names = metadata.AssemblyReferences.Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name))
             .Where(projects.Contains);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        File.WriteAllText(destination, JsonSerializer.Serialize(names));
+        File.WriteAllText(destination, JsonSerializer.Serialize(new Dependencies(names.ToArray(), versions)));
     }
 
     internal static GraphContract Prepare(GraphContract contract)
@@ -73,7 +122,7 @@ internal static class PartitionReferences
                 }
             }
         }
-        // Every external byte participates in snapshot identity even though its
+        // Verify the declared external inputs even though their
         // producer is no longer a ProjectGraph node in this invocation.
         return contract with
         {
@@ -157,9 +206,7 @@ internal static class PartitionReferences
             }
             var candidates = contract.PartitionReferences![path].ToDictionary(
                 child => Path.GetFileNameWithoutExtension(external[child].Implementation), StringComparer.OrdinalIgnoreCase);
-            var names = JsonSerializer.Deserialize<string[]>(File.ReadAllText(files.Resolve(product.DependenciesPath)))
-                ?? throw new InvalidDataException("Missing assembly references: " + path);
-            foreach (var name in names)
+            foreach (var name in ReadDependencies(files, product).Names)
             {
                 if (!candidates.TryGetValue(name, out var child) || !seen.Add(child))
                 {

@@ -96,6 +96,41 @@ internal static class PreparedRestore
         }
     }
 
+    // Bazel can normalize tree artifact permissions to 0555. Never chmod the
+    // shared artifact. Stage packages only when their original modes differ.
+    // Apply still verifies every digest, read-only bind and file identity.
+    internal static void StagePackages(string source, string staging)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            throw new PlatformNotSupportedException();
+        }
+        var manifest = JsonSerializer.Deserialize<RestoreManifest>(File.ReadAllText(Path.Combine(source, "manifest.json")))
+            ?? throw new InvalidDataException("Missing prepared Restore manifest");
+        var inputs = new ContractFiles(source, source).ResolveInputs(manifest.Files.Keys.Where(ReadOnlyPackageTree.Contains));
+        var stage = false;
+        foreach (var (relative, path) in inputs)
+        {
+            var mode = manifest.Files[relative].Mode;
+            if ((mode & ~0x1FF) != 0)
+            {
+                throw new InvalidDataException("Invalid prepared package mode: " + relative);
+            }
+            stage |= (int)File.GetUnixFileMode(path) != mode;
+        }
+        if (!stage)
+        {
+            return;
+        }
+        foreach (var (relative, path) in inputs)
+        {
+            var target = Path.Combine(staging, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(path, target);
+            File.SetUnixFileMode(target, (UnixFileMode)manifest.Files[relative].Mode);
+        }
+    }
+
     internal static RestoredInputs Apply(GraphContract contract, string root, string sdk, string source, bool readOnlyPackages = false)
     {
         var files = new ContractFiles(root, sdk);

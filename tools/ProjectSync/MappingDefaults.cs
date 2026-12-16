@@ -28,15 +28,14 @@ internal static class MappingDefaults
         }
         foreach (var (name, _) in root)
         {
-            if (name is not ("projectDefaults" or "projects" or "entryProperties" or "restoreReuseInputs" or "partitioning"))
+            if (name is not ("projectDefaults" or "projects" or "entryProperties" or "partitioning"))
             {
                 throw new InvalidDataException("Graph mappings do not support section: " + name);
             }
         }
-        if (root.TryGetPropertyValue("entryProperties", out var entries) && entries is not JsonObject ||
-            root.TryGetPropertyValue("restoreReuseInputs", out var reuse) && reuse is not JsonArray)
+        if (root.TryGetPropertyValue("entryProperties", out var entries) && entries is not JsonObject)
         {
-            throw new InvalidDataException("Expected mapping objects and restoreReuseInputs array");
+            throw new InvalidDataException("Expected mapping objects");
         }
         Members(root, "mappings");
         if (root.TryGetPropertyValue("partitioning", out var partitioning))
@@ -138,7 +137,7 @@ internal static class MappingDefaults
         Members(value, path);
         foreach (var (name, node) in value)
         {
-            if (name is not ("frameworkOverrides" or "documents" or "inputItems" or "evaluationItems" or "compileGlobs" or "outputFiles" or "replayOmissions" or "referenceBoundary" or "implementationDependencies" or "compilerReference" or "compilerReferences" or "compilerReferencesComplete" or "dependencyCopies" or "preparedRestore" or "restoreInputs" or "restoreOutputs" or "inputDirectories" or "temporaryDirectories") && !(defaults && name == "properties"))
+            if (name is not ("frameworkOverrides" or "documents" or "inputItems" or "evaluationItems" or "compileGlobs" or "outputFiles" or "referenceBoundary" or "implementationDependencies" or "compilerReference" or "compilerReferences" or "compilerReferencesComplete" or "dependencyCopies" or "preparedRestore" or "restoreInputs" or "restoreOutputs" or "inputDirectories" or "temporaryDirectories") && !(defaults && name == "properties"))
             {
                 throw new InvalidDataException("Graph mapping requires explicit contract transfer for: " + name);
             }

@@ -250,23 +250,13 @@ internal sealed class WorkspaceView : IDisposable
         return identities;
     }
 
-    internal IEnumerable<string> GraphPackageArchives() => GraphPackageIdentities(true).Select(identity => packageSources[identity].Archive);
-
-    private string[]? packageDigests;
-    internal string[] GraphPackageDigests()
+    internal string[] GraphPackageDigests() => GraphPackageArchives().Select(archive =>
     {
-        if (QualificationSandbox.Inside && packageDigests is not null)
-        {
-            return packageDigests;
-        }
-        var result = GraphPackageArchives().Select(archive => RulesMSBuild.ProjectCache.SnapshotPayloads.Digest(archive))
-            .Order(StringComparer.Ordinal).ToArray();
-        if (QualificationSandbox.Inside)
-        {
-            packageDigests = result;
-        }
-        return result;
-    }
+        using var stream = File.OpenRead(archive);
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+    }).Order(StringComparer.Ordinal).ToArray();
+
+    internal IEnumerable<string> GraphPackageArchives() => GraphPackageIdentities(true).Select(identity => packageSources[identity].Archive);
 
     internal void SelectPackageLock(string? label)
     {

@@ -1,12 +1,10 @@
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Execution;
 using Microsoft.Build.Graph;
-using Microsoft.Build.ProjectCache;
-using RulesMSBuild.ProjectCache;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed record QualifiedGraph(Dictionary<ProjectGraphNode, ResolvedGraphInputs> Selections, BuildSeed? Seed)
+internal sealed record QualifiedGraph(Dictionary<ProjectGraphNode, ResolvedGraphInputs> Selections)
 {
     // The SDK can probe a transitive assembly beside an intermediate DLL.
     // Follow qualified copies to the actual producer across partition boundaries.
@@ -38,8 +36,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
     internal static QualifiedGraph Build(ProjectGraph graph, ProjectCollection collection,
         string root, string sdkRoot, ProjectGraphNode[] selected, Func<ProjectGraphNode, IEnumerable<string>> products,
         Func<ProjectGraphNode, IEnumerable<ProjectGraphNode>> dependencies, IEnumerable<string> inputs, HashSet<string> packages,
-        Func<ProjectGraphNode, IEnumerable<string>> consumerInputs, QualificationOptions? cacheOptions = null,
-        Func<ProjectGraphNode, string>? cacheConfiguration = null, IEnumerable<string>? packageDigests = null, QualificationEnvironment? environment = null, bool singleNode = false, bool inferReferences = false)
+        Func<ProjectGraphNode, IEnumerable<string>> consumerInputs, bool singleNode = false, bool inferReferences = false)
     {
         using var profile = SyncProfile.Measure("compiler-inventory");
         if (selected.Length == 0)
@@ -61,32 +58,8 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             }
         }
         var declared = inputs.ToHashSet(StringComparer.Ordinal);
-        if (cacheOptions is not null)
-        {
-            foreach (var name in new[] { ".nuget", ".graph-tools" })
-            {
-                var directory = Path.Combine(root, name);
-                if (Directory.Exists(directory))
-                {
-                    declared.UnionWith(Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-                        .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')));
-                }
-            }
-        }
-        var observations = declared.ToDictionary(path => path, path => FileObservation.Read(Path.Combine(root, path)), StringComparer.Ordinal);
-        var digests = observations.ToDictionary(pair => pair.Key, pair => pair.Value.QualificationDigest, StringComparer.Ordinal);
-        using var cache = cacheOptions is null ? null : new QualificationCache(new QualificationInputs(graph, root, environment!,
-            digests, consumerInputs, products, cacheConfiguration!, packageDigests!, complete: cacheOptions.GraphRunner is not null), cacheOptions);
-        var counter = cache is null && !SyncProfile.Enabled && !inferReferences ? null : new QualificationCounter();
-        var seedContexts = cacheOptions?.GraphRunner is null ? null : graph.ProjectNodes.ToDictionary(node => node, node => BuildSeedProof.Context(node.ProjectInstance));
-        var seedInputs = seedContexts is null ? null : declared.Concat(graph.ProjectNodes
-            .Select(node => node.ProjectInstance).Where(project => project.GetPropertyValue("MSBuildProjectExtensionsPath").Length != 0)
-            .Select(project => Full(project, project.GetPropertyValue("MSBuildProjectExtensionsPath"))).Distinct(StringComparer.Ordinal)
-            .Where(Directory.Exists).SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)).Select(Relative))
-            .Distinct(StringComparer.Ordinal).ToDictionary(path => path, path =>
-                (observations.TryGetValue(path, out var observed) ? observed : FileObservation.Read(Path.Combine(root, path))).SeedDigest, StringComparer.Ordinal);
-        observations.Clear();
-        var seedSdk = seedContexts is null ? null : BuildSeedProof.TreeDigest(sdkRoot);
+        var digests = declared.ToDictionary(path => path, path => Digest(Path.Combine(root, path)), StringComparer.Ordinal);
+        var counter = !SyncProfile.Enabled && !inferReferences ? null : new QualificationCounter();
         var oldDirectory = Directory.GetCurrentDirectory();
         var oldPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         GraphBuildResult result;
@@ -104,7 +77,6 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 // Task assemblies remain mapped in an in-process Windows node.
                 // Dispose worker nodes before deleting the private package tree.
                 DisableInProcNode = OperatingSystem.IsWindows() && !singleNode,
-                ProjectCacheDescriptor = cache is null ? null : ProjectCacheDescriptor.FromInstance(cache),
                 Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)]
             };
             if (counter is not null)
@@ -146,23 +118,25 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             throw new InvalidDataException("Compiler input qualification Build failed: " + result.Exception);
         }
         // Observe each file once again after Build; never reuse pre-Build facts.
-        var verified = new Dictionary<string, FileObservation>(StringComparer.Ordinal);
         foreach (var (path, digest) in digests)
         {
-            if (!File.Exists(Path.Combine(root, path)) || (verified[path] = FileObservation.Read(Path.Combine(root, path))).QualificationDigest != digest)
+            if (!File.Exists(Path.Combine(root, path)) || Digest(Path.Combine(root, path)) != digest)
             {
                 throw new InvalidDataException("Qualification Build modified a declared input: " + path);
             }
         }
-        foreach (var (path, digest) in seedInputs ?? [])
+        // Qualification reads owned compiler/copy products; do not traverse
+        // links created by targets when deriving the published contract.
+        foreach (var directory in graph.ProjectNodes.SelectMany(node => new[] { "OutputPath", "IntermediateOutputPath" }
+            .Select(node.ProjectInstance.GetPropertyValue).Where(path => path.Length != 0)
+            .Select(path => Path.TrimEndingDirectorySeparator(Full(node.ProjectInstance, path))))
+            .Distinct(StringComparer.Ordinal))
         {
-            if (!File.Exists(Path.Combine(root, path)) ||
-                (verified.TryGetValue(path, out var observed) ? observed : FileObservation.Read(Path.Combine(root, path))).SeedDigest != digest)
+            if (Path.Exists(directory))
             {
-                throw new InvalidDataException("Qualification Build modified a seeded input: " + path);
+                _ = NoLinkTree.Entries(directory, "Qualification output symlink: ").Count();
             }
         }
-        verified.Clear();
         var owners = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance))
             .SelectMany(node => products(node).Where(path => Path.GetExtension(path) == ".dll").Select(path => (path, node)))
             .GroupBy(pair => pair.path, StringComparer.Ordinal).ToDictionary(group => group.Key,
@@ -180,8 +154,8 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             // projects are reviewed libraries without copy-local package assets.
             var evaluated = inferReferences && !graph.EntryPointNodes.Contains(node)
                 ? node.ProjectInstance : result.ResultsByNode.GetValueOrDefault(node)?.ProjectStateAfterBuild;
-            var state = cache is null ? QualificationState.From(evaluated
-                ?? throw new InvalidDataException("Missing resolved compiler state: " + Relative(node.ProjectInstance.FullPath))) : cache.State(node, result);
+            var state = QualificationState.From(evaluated
+                ?? throw new InvalidDataException("Missing resolved compiler state: " + Relative(node.ProjectInstance.FullPath)));
             var closure = dependencies(node).ToHashSet();
             var allowed = consumerInputs(node).ToHashSet(StringComparer.Ordinal);
             // Out-of-process result state can omit FullPath. Resolve its item
@@ -271,7 +245,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                     {
                         throw new InvalidDataException("Unowned resolved dependency copy: " + path);
                     }
-                    continue; // SDK copies retain SDK input hashes and fixed snapshot payloads.
+                    continue; // SDK copies are covered by the declared SDK inputs.
                 }
                 var subdirectory = item.Subdirectory.Replace('\\', '/');
                 if (subdirectory.Length != 0)
@@ -303,32 +277,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             }
             selections.Add(node, new(references, copies));
         }
-        cache?.Save(result, counter!.Compilations);
-        BuildSeed? seed = null;
-        if (seedContexts is not null)
-        {
-            var files = graph.ProjectNodes
-                .SelectMany(node => (GraphProjectKind.HasAssembly(node.ProjectInstance) ? new[] { "OutputPath", "IntermediateOutputPath" } : []).Select(node.ProjectInstance.GetPropertyValue)
-                    .Where(value => value.Length != 0).Select(value => Full(node.ProjectInstance, value))
-                    .Where(Directory.Exists).SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
-                    .Concat(products(node).Where(File.Exists))).Distinct(StringComparer.Ordinal);
-            seed = new BuildSeed(BuildSeedProof.Version, root, sdkRoot, seedSdk!, seedInputs!, files.ToDictionary(path => Relative(path), BuildSeedProof.Digest, StringComparer.Ordinal),
-                graph.ProjectNodes.Select(Describe).ToArray());
-
-            SeedProject Describe(ProjectGraphNode node)
-            {
-                var requested = cache!.Requested(node);
-                if (!GraphProjectKind.HasAssembly(node.ProjectInstance) || requested.Length == 0)
-                {
-                    return new(ConfiguredProjectKey.Create(node.ProjectInstance), seedContexts[node], [], [], []);
-                }
-                return new(ConfiguredProjectKey.Create(node.ProjectInstance), seedContexts[node], requested,
-                    cache.Results(node, result).Select(target => new SeedTarget(target.Name,
-                        target.Items.Select(item => new SeedItem(item.Include, item.Metadata)).ToArray())).ToArray(),
-                    cache.State(node, result).References);
-            }
-        }
-        return new(selections, seed);
+        return new(selections);
 
         string Relative(string path) => WorkspaceView.Safe(Path.GetRelativePath(root, path).Replace('\\', '/'));
         bool IsSdk(string path) => path.StartsWith(sdkRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);
@@ -370,5 +319,13 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
     private static string Full(ProjectInstance project, string value) =>
         Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(project.FullPath)!);
 
-    private static string Digest(string path) => FileObservation.Read(path).QualificationDigest;
+    private static string Digest(string path) => FileObservation.Read(path).Digest;
+}
+
+internal sealed record QualificationItem(string Include, string Subdirectory);
+internal sealed record QualificationState(string TargetPath, string PublishDir, string[] References, QualificationItem[] Copies)
+{
+    internal static QualificationState From(ProjectInstance state) => new(state.GetPropertyValue("TargetPath"),
+        state.GetPropertyValue("PublishDir"), state.GetItems("ReferencePathWithRefAssemblies").Select(item => item.EvaluatedInclude).ToArray(),
+        state.GetItems("ReferenceCopyLocalPaths").Select(item => new QualificationItem(item.EvaluatedInclude, item.GetMetadataValue("DestinationSubDirectory"))).ToArray());
 }

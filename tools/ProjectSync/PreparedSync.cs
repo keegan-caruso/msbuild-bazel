@@ -66,7 +66,7 @@ internal sealed class PreparedWorkspace : IDisposable
 }
 
 // Bazel owns cache identity. This tool stages only declared artifacts and publishes
-// the resulting declarations. Per-project SDK reuse belongs to QualificationCache.
+// the resulting declarations. Bazel owns reuse of the preparation action.
 internal static class PreparedSync
 {
     internal static void Stage(string manifest, string destination, bool copyRunfiles = false)

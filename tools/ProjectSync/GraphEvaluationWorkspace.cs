@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Xml.Linq;
-using RulesMSBuild.ProjectCache;
 
 namespace RulesMSBuild.ProjectSync;
 
@@ -12,30 +11,10 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
         get;
     }
     private readonly bool ownsRoot;
-    private readonly QualificationRestoreCache? restoreCache;
-
-    internal void SaveRestore() => restoreCache?.Save();
-
-    private static string CreateRoot()
-    {
-        if (!QualificationSandbox.Inside)
-        {
-            return WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("graph-sync-").FullName);
-        }
-        var path = QualificationSandbox.SeedRunner is null ? QualificationSandbox.Base + "/scratch/evaluation" : BuildSeedProof.Root;
-        if (QualificationSandbox.SeedRunner is not null && Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
-        {
-            return path;
-        }
-        if (Directory.Exists(path))
-        {
-            throw new InvalidDataException("Qualification requires a fresh private evaluation workspace");
-        }
-        return Directory.CreateDirectory(path).FullName;
-    }
+    private static string CreateRoot() => WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("graph-sync-").FullName);
 
     internal GraphEvaluationWorkspace(string source, string sdk, IEnumerable<string> entries,
-        Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties = null, Dictionary<string, Dictionary<string, string>>? entryProperties = null, QualificationOptions? cache = null, GraphMappings? mappings = null, QualificationEnvironment? environment = null, bool singleNode = false)
+        Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties = null, Dictionary<string, Dictionary<string, string>>? entryProperties = null, bool singleNode = false)
     {
         // AppContainer task assemblies may stay mapped until the child exits.
         // The parent removes its scratch after the entire Windows job is empty.
@@ -71,30 +50,17 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 GraphGenerator.ValidateToolProperty(name, properties);
                 properties.Add(name, Path.Combine(Root, path));
             }
-            restoreCache = cache is null ? null : new QualificationRestoreCache(Root, environment!, entries, properties, view, mappings!, cache);
             var feed = Path.Combine(Root, ".package-source");
             Directory.CreateDirectory(feed);
             foreach (var archive in view.GraphPackageArchives())
             {
                 var destination = Path.Combine(feed, Path.GetFileName(archive));
                 SyncFiles.Copy(archive, destination);
-                if (cache?.GraphRunner is not null && !OperatingSystem.IsWindows())
-                {
-                    // Tree artifacts normalize modes. SDK bootstrap copies the
-                    // archive into NuGet's cache; stage it as data, not a tool.
-                    File.SetUnixFileMode(destination, File.GetUnixFileMode(destination) &
-                        ~(UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute));
-                }
             }
-            var config = QualificationSandbox.SeedRunner is null ? Path.Combine(Root, ".graph.nuget.config") : Path.Combine(feed, "NuGet.Config");
+            var config = Path.Combine(Root, ".graph.nuget.config");
             File.WriteAllText(config, "<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
             // Package SDK resolution happens before generated NuGet imports.
-            // Restore replay must establish the same package root as a fresh run.
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(Root, ".nuget"));
-            if (restoreCache?.Restore() == true)
-            {
-                return;
-            }
             using var packageSdks = RulesMSBuild.PackageSdks.Prepare(Root);
             var roots = entries.ToArray();
             var coordinator = Root + ".restore.proj";
@@ -132,10 +98,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     }
                 }
                 start.Environment["DOTNET_ROOT"] = sdkRoot;
-                if (QualificationSandbox.SeedRunner is null)
-                {
-                    start.Environment["DOTNET_CLI_HOME"] = Path.Combine(Root, ".cli");
-                }
+                start.Environment["DOTNET_CLI_HOME"] = Path.Combine(Root, ".cli");
                 start.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
                 start.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
                 start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
@@ -155,7 +118,6 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             }
 
             packageSdks?.Dispose();
-            restoreCache?.Capture();
 
             Dictionary<string, string> RestoreProperties(string entry)
             {
@@ -205,7 +167,6 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
 
     public void Dispose()
     {
-        restoreCache?.Dispose();
         if (ownsRoot)
         {
             Directory.Delete(Root, true);

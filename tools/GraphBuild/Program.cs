@@ -16,21 +16,14 @@ if (args.Length > 0 && args[0] is ("windows-sandbox" or "windows-sync"))
         return 1;
     }
 }
-if (args.Length > 0 && args[0] == "seed")
+if (args is ["stage-packages", var prepared, var packages])
 {
-    try
-    {
-        return await GraphSeed.Run(args[1..], GraphRunOptions.Read());
-    }
-    catch (Exception error)
-    {
-        Console.Error.WriteLine(error.Message);
-        return 1;
-    }
+    PreparedRestore.StagePackages(prepared, packages);
+    return 0;
 }
-if (args is ["select", var originalContract, var selection, var selectedContract])
+if (args is ["select", var originalContract, var selection])
 {
-    ProjectSelection.Write(originalContract, selection, selectedContract);
+    ProjectSelection.Write(originalContract, selection);
     return 0;
 }
 if (args is ["publish", var contract, var staging, var output, var target, var retain, ..] && args.Length <= 7)
@@ -38,24 +31,13 @@ if (args is ["publish", var contract, var staging, var output, var target, var r
     GraphPublication.Publish(contract, staging, output, target, retain == "1", args.ElementAtOrDefault(6));
     return 0;
 }
-if (args is ["sdk-digest", var sdkRoot, var digestOutput])
-{
-    File.WriteAllText(digestOutput, ContractFiles.TreeDigest(Path.GetFullPath(sdkRoot), 2));
-    return 0;
-}
 if (args is ["sandbox-action", ..])
 {
-    return await SandboxBuild.Run(args[1..]);
+    return SandboxBuild.Run(args[1..]);
 }
-string? sdkDigest = null;
-if (args is ["action", _, _, _, _, "Build", "--publish", _, _, _, "--sdk-digest", var digestFile])
+var result = GraphRunner.Run(args, GraphRunOptions.Read());
+if (result == 0 && args is ["action", _, var manifest, var report, var requested, "--publish", var destination, var keep, ..] && args.Length <= 9)
 {
-    sdkDigest = ContractFiles.ReadSdkDigest(digestFile);
-    args = args[..^2];
-}
-var result = await GraphRunner.Run(args, GraphRunOptions.Read(), sdkDigest: sdkDigest);
-if (result == 0 && args is ["action", _, var manifest, var report, _, var requested, "--publish", var destination, var keep, ..] && args.Length <= 10)
-{
-    GraphPublication.Publish(manifest, Path.GetDirectoryName(report)!, destination, requested, keep == "1", args.ElementAtOrDefault(9));
+    GraphPublication.Publish(manifest, Path.GetDirectoryName(report)!, destination, requested, keep == "1", args.ElementAtOrDefault(8));
 }
 return result;

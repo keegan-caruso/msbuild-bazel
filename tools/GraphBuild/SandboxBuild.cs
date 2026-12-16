@@ -1,23 +1,29 @@
 namespace RulesMSBuild.GraphBuild;
 
-// Experimental local Build. MSBuild writes to real directories in the disposable
+// Retain the logical contract paths for output verification and publication.
+// Only declared generated inputs may redirect to a file in bazel-out.
+internal sealed class SandboxInputs(string[] pairs) : Dictionary<string, string>(StringComparer.Ordinal)
+{
+    internal string[] Pairs => pairs;
+    internal Dictionary<string, string> References { get; } = new(StringComparer.Ordinal);
+}
+
+// Local Build. MSBuild writes to real directories in the disposable
 // sandbox. Only the files declared by the Bazel action are read through links.
 internal static class SandboxBuild
 {
-    internal static async Task<int> Run(string[] args)
+    internal static int Run(string[] args)
     {
-        var select = args is [_, _, _, _, _, "--select", _, _, ..];
-        var firstReference = select ? 8 : 5;
+        const int firstReference = 4;
         if (args.Length < firstReference || (args.Length - firstReference) % 2 != 0)
         {
-            throw new InvalidDataException("Expected SDK, contract, output, plan, digest and reference path pairs");
+            throw new InvalidDataException("Expected SDK, contract, output, plan and reference path pairs");
         }
         var root = Directory.GetCurrentDirectory();
         var sdk = Path.GetFullPath(args[0]);
         var contract = Path.GetFullPath(args[1]);
         var output = Path.GetFullPath(args[2]);
         var plan = Path.GetFullPath(args[3]);
-        var digest = args[4] == "-" ? null : ContractFiles.ReadSdkDigest(args[4]);
         var scratch = Directory.CreateTempSubdirectory().FullName;
         try
         {
@@ -27,18 +33,12 @@ internal static class SandboxBuild
             {
                 Environment.SetEnvironmentVariable(key, scratch);
             }
-            if (select)
-            {
-                // Share the runner startup with the build. Keep the exact same
-                // validated contract as a declared product for graph exports.
-                RequireSandbox(root);
-                ProjectSelection.Write(args[6], args[7], contract);
-            }
-            var result = await GraphRunner.Run(["action", root, contract, Path.Combine(scratch, "report.json"), Path.Combine(scratch, "cache"), "Build"],
-                GraphRunOptions.Read(), sdkDigest: digest, sandboxReferences: args[firstReference..]);
+            var inputs = new SandboxInputs(args[firstReference..]);
+            var result = GraphRunner.Run(["action", root, contract, Path.Combine(scratch, "report.json"), "Build"],
+                GraphRunOptions.Read(), sandboxReferences: inputs);
             if (result == 0)
             {
-                GraphPublication.Publish(contract, scratch, output, "Build", false, plan, root);
+                GraphPublication.Publish(contract, scratch, output, "Build", false, plan, root, inputs);
             }
             return result;
         }
@@ -64,7 +64,7 @@ internal static class SandboxBuild
         return Path.Combine(sandbox.Parent.FullName, "execroot", workspace.Name);
     }
 
-    internal static Dictionary<string, string> Prepare(GraphContract contract, string root, string[] referencePaths, bool restored)
+    internal static Dictionary<string, string> Prepare(GraphContract contract, string root, SandboxInputs links, bool restored)
     {
         var execroot = RequireSandbox(root);
         var locked = restored && contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null;
@@ -74,24 +74,23 @@ internal static class SandboxBuild
         {
             throw new InvalidDataException("sandbox_inputs requires a plain synchronized SDK selection");
         }
-        var links = new Dictionary<string, string>(StringComparer.Ordinal);
+        var referencePaths = links.Pairs;
+        // SDK probing of implementation assemblies still requires adjacent DLLs.
+        var direct = restored && contract.PartitionReferences is not null &&
+            contract.ExternalProjects.Values.All(binding => !binding.ResolveDependencies || binding.ReferenceOnly);
         var references = contract.ExternalProjects.Values.SelectMany(project => project.Inputs()).ToHashSet(StringComparer.Ordinal);
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         var files = new ContractFiles(root, root, links);
         var inputs = contract.SharedInputs.ToHashSet(StringComparer.Ordinal);
+        var folders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (project, declaration) in contract.Projects)
         {
+            if (declaration.Configurations is not [var configuration] || declaration.OutputDirectories.Length != 0 ||
+                !GraphProjectKind.HasSandboxLayout(project, configuration.OutputDirectories, folders))
+            {
+                throw new InvalidDataException("sandbox_inputs requires separate top-level projects with standard bin and obj directories: " + project);
+            }
             var folder = Path.GetDirectoryName(project);
-            if (string.IsNullOrEmpty(folder) || folder.Contains('/') || folder is "bazel-out" or "external" || folder.StartsWith('.'))
-            {
-                throw new InvalidDataException("sandbox_inputs requires separate top-level project directories: " + project);
-            }
-            if (declaration.Configurations is not [var configuration] ||
-                declaration.OutputDirectories.Length != 0 || configuration.OutputDirectories.Any(path =>
-                    !path.StartsWith(folder + "/bin/", StringComparison.Ordinal) && !path.StartsWith(folder + "/obj/", StringComparison.Ordinal)))
-            {
-                throw new InvalidDataException("Expected standard bin and obj directories: " + project);
-            }
             inputs.Add(project);
             inputs.UnionWith(declaration.Inputs);
             inputs.UnionWith(configuration.Inputs);
@@ -136,12 +135,26 @@ internal static class SandboxBuild
             {
                 throw new InvalidDataException("Unexpected sandbox reference: " + relative);
             }
-            copies.Add(relative, path);
+            if (direct)
+            {
+                var target = Path.Combine(execroot, path);
+                if (!File.Exists(target) || new FileInfo(target).LinkTarget is not null)
+                {
+                    throw new InvalidDataException("Expected a regular sandbox reference: " + relative);
+                }
+                links.Add(relative, target);
+                links.References.Add(relative, Path.Combine(root, path));
+            }
+            else
+            {
+                copies.Add(relative, path);
+            }
         }
         if (references.Count != 0)
         {
             throw new InvalidDataException("Missing sandbox references");
         }
+        files.ResolveInputs(links.References.Keys);
         foreach (var (relative, source) in copies)
         {
             var destination = files.Resolve(relative);

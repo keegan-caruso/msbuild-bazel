@@ -1,21 +1,20 @@
 using System.Text.Json;
-using RulesMSBuild.ProjectCache;
 
 namespace RulesMSBuild.ProjectSync;
 
-// Private writable copies must not share inodes with declared inputs or the CAS.
+// Private writable copies must not share inodes with declared inputs.
 // CoW clones preserve that boundary; unsupported filesystems use ordinary copies.
 internal static class SyncFiles
 {
     private static readonly FileMaterializer Materializer = new(true, Environment.GetEnvironmentVariable("RULES_MSBUILD_SYNC_PROFILE") == "1");
 
-    internal static void Copy(string source, string destination, bool overwrite = false, string? expectedDigest = null)
+    internal static void Copy(string source, string destination, bool overwrite = false)
     {
         if (!overwrite && Path.Exists(destination))
         {
             throw new IOException("Sync copy destination already exists: " + destination);
         }
-        Materializer.Copy(source, destination, expectedDigest);
+        Materializer.Copy(source, destination);
         if (OperatingSystem.IsWindows())
         {
             // File.Copy preserves the Bazel output's read-only attribute. Only

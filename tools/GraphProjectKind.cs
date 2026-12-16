@@ -7,6 +7,16 @@ namespace RulesMSBuild;
 // Keep evaluated properties intact; only artifact/cache classification differs.
 internal static class GraphProjectKind
 {
+    // Sync selects the default and the runner rechecks this before writing.
+    internal static bool HasSandboxLayout(string project, string[] outputs, HashSet<string> folders)
+    {
+        var folder = Path.GetDirectoryName(project);
+        return !string.IsNullOrEmpty(folder) && !folder.Contains('/') && !folder.Contains('\\') &&
+            !folder.StartsWith('.') && folder is not ("external" or "bazel-out") && folders.Add(folder) &&
+            outputs.All(path => path.StartsWith(folder + "/bin/", StringComparison.Ordinal) ||
+                path.StartsWith(folder + "/obj/", StringComparison.Ordinal));
+    }
+
     // F# inline bodies and optimization metadata live in implementation DLLs.
     internal static HashSet<ProjectGraphNode> ImplementationReferenceNodes(ProjectGraph graph)
     {

@@ -48,13 +48,14 @@ internal static class GraphPublication
 
     private sealed record Report(IntermediateOutput[]? intermediates);
 
-    private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null);
+    private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null,
+        Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null);
 
-    internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null, string? sandboxRoot = null)
+    internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null, string? sandboxRoot = null, SandboxInputs? inputs = null)
     {
         var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
             ?? throw new InvalidDataException("Missing graph publication contract");
-        var source = new ContractFiles(sandboxRoot ?? Path.Combine(staging, "workspace"), staging);
+        var source = new ContractFiles(sandboxRoot ?? Path.Combine(staging, "workspace"), staging, inputs);
         var split = planPath is not (null or "-");
         if (!split && contract.ExternalProjects is { Count: > 0 })
         {
@@ -127,11 +128,7 @@ internal static class GraphPublication
             var extras = new ContractFiles(Path.Combine(output, "extras"), output);
             foreach (var file in plan.Files)
             {
-                if (!File.Exists(products.Resolve(file)))
-                {
-                    throw new InvalidDataException("Missing declared assembly product, rerun sync: " + file);
-                }
-                MoveFile(products, artifacts, file);
+                MoveFile(products, artifacts, file, required: true);
             }
             foreach (var implementation in plan.References ?? [])
             {
@@ -141,7 +138,23 @@ internal static class GraphPublication
                 }
                 var destination = new ContractFiles(Path.Combine(output, "references"), output).Resolve(implementation + ".json");
                 var candidates = plan.Copies?.GetValueOrDefault(Path.GetDirectoryName(implementation)!) ?? [];
-                PartitionReferences.WriteDependencies(artifacts.Resolve(implementation), candidates, destination);
+                var versions = new Dictionary<string, string>();
+                foreach (var (child, reference) in plan.Versions?.GetValueOrDefault(implementation) ?? [])
+                {
+                    if (contract.ExternalProjects?.TryGetValue(child, out var binding) == true)
+                    {
+                        versions[child] = PartitionReferences.RuntimeIdentity(source.Resolve(binding.ReferenceInput));
+                    }
+                    else if (plan.Files.Contains(reference))
+                    {
+                        versions[child] = PartitionReferences.RuntimeIdentity(artifacts.Resolve(reference));
+                    }
+                }
+                PartitionReferences.WriteDependencies(artifacts.Resolve(implementation), candidates, destination, versions);
+            }
+            if (plan.Indirect is { Count: > 0 })
+            {
+                File.WriteAllLines(Path.Combine(output, "unused.txt"), PartitionReferences.Unused(contract, source, plan.Indirect));
             }
             foreach (var directory in plan.Directories)
             {
@@ -288,14 +301,22 @@ internal static class GraphPublication
         }
     }
 
-    private static void MoveFile(ContractFiles source, ContractFiles destination, string relative)
+    private static void MoveFile(ContractFiles source, ContractFiles destination, string relative, bool required = false)
     {
         var path = source.Resolve(relative);
-        if (File.Exists(path))
+        if (!required && !File.Exists(path))
         {
-            var target = destination.Resolve(relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            return;
+        }
+        var target = destination.Resolve(relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        try
+        {
             File.Move(path, target);
+        }
+        catch (IOException error) when (required && error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidDataException("Missing declared assembly product, rerun sync: " + relative, error);
         }
     }
 }

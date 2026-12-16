@@ -46,6 +46,68 @@ def declare_project_references(name, references):
         )
     return labels
 
+def _selection(ctx, entries, reachable, external):
+    # A single downstream consumer can reconstruct indirect runtime edges
+    # for a two-level fan-out from its producers' assembly reference tables.
+    # Keep SDK probing for mixed ownership or deeper closures.
+    indirect = ctx.attr.reference_inputs and len(reachable) == len(external) + 1 and all([
+        not reachable[child]
+        for path in external
+        for child in reachable[path]
+    ])
+
+    bindings = {}
+    for key, value in ctx.attr.project_outputs.items():
+        project, framework = key.split("|")
+        if project in external:
+            directory, assembly, _kind = value
+            reference, symbols = ctx.attr.project_artifacts[key]
+            resolve = ctx.attr.resolve_external_dependencies and bool(reachable[project])
+            bindings[project] = {"Framework": framework, "Implementation": directory + "/" + assembly, "Reference": reference, "Symbols": symbols, "ResolveDependencies": resolve, "ReferenceOnly": resolve and indirect}
+    return {"Entries": entries, "Projects": sorted(reachable), "ExternalProjects": bindings}
+
+def _write_contracts(ctx, runner, tc, plans):
+    plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
+    ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
+    ctx.actions.run(
+        executable = tc.dotnet,
+        arguments = ["exec", runner.path + "/GraphBuild.dll", "select", ctx.file.contract.path, plan.path],
+        inputs = depset([runner, ctx.file.contract, plan], transitive = [tc.runtime]),
+        outputs = plans.keys(),
+        mnemonic = "MSBuildGraphContract",
+    )
+
+PartitionContractsInfo = provider("Selected contracts by partition target.", fields = ["files", "bindings"])
+
+def _contracts(ctx):
+    roots = {root[ProjectReferencesInfo].project: root[ProjectReferencesInfo].edges for root in ctx.attr.project_roots}
+    plans = {}
+    files = {}
+    for name, entries in ctx.attr.entries.items():
+        reachable = dict(depset(transitive = [roots[path] for path in entries]).to_list())
+        external = {path: True for path in reachable if path not in ctx.attr.owners[name]}
+        file = ctx.actions.declare_file(name + ".contract.json")
+        files[name] = file
+        plans[file] = _selection(ctx, entries, reachable, external)
+    _write_contracts(ctx, ctx.file.runner, ctx.toolchains["//msbuild:toolchain_type"], plans)
+    return [PartitionContractsInfo(files = files, bindings = {name: plans[file]["ExternalProjects"] for name, file in files.items()})]
+
+partition_contracts = rule(
+    implementation = _contracts,
+    attrs = {
+        "contract": attr.label(allow_single_file = [".json"], mandatory = True),
+        "runner": attr.label(allow_single_file = True, cfg = "exec", mandatory = True),
+        "entries": attr.string_list_dict(),
+        "owners": attr.string_list_dict(),
+        "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
+        "project_outputs": attr.string_list_dict(),
+        "project_artifacts": attr.string_list_dict(),
+        "reference_inputs": attr.bool(),
+        "resolve_external_dependencies": attr.bool(),
+    },
+    toolchains = ["//msbuild:toolchain_type"],
+)
+
 def select_projects(ctx, graphs, runner, tc):
     """Bind reachable producer products and project the synchronized contract.
 
@@ -65,7 +127,8 @@ def select_projects(ctx, graphs, runner, tc):
         return None
     if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.restore or ctx.attr.retain_intermediates:
         fail("Project selection requires split_outputs on Build with fresh Restore and no intermediate export")
-    if ctx.attr.bindings or ctx.attr.input_paths or ctx.attr.packages or (ctx.attr.package_lock and not ctx.attr.cache_restore):
+    stable_partition = ctx.attr.linux_stable_paths and ctx.attr.partition_contracts
+    if ctx.attr.bindings or ctx.attr.input_paths or ctx.attr.packages or (ctx.attr.package_lock and not (ctx.attr.cache_restore or stable_partition)):
         fail("Project selection requires plain synchronized SDK projects")
 
     # Materialize once where the action needs a flat contract and input map.
@@ -92,21 +155,28 @@ def select_projects(ctx, graphs, runner, tc):
         if not used:
             fail("External graph has no owned project reachable from this selection")
 
-    # A single downstream consumer can reconstruct indirect runtime edges
-    # for a two-level fan-out from its producers' assembly reference tables.
-    # Keep SDK probing for mixed ownership or deeper closures.
-    indirect = ctx.attr.reference_inputs and len(reachable) == len(external) + 1 and all([
-        not reachable[child]
-        for path in external
-        for child in reachable[path]
-    ])
+    if ctx.attr.partition_contracts:
+        batch = ctx.attr.partition_contracts[PartitionContractsInfo]
+        target = ctx.attr.restore_partition or ctx.label.name
+        contract = batch.files[target]
+        bindings = batch.bindings[target]
+    else:
+        contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
+        selection = _selection(ctx, entries, reachable, external)
+        bindings = selection["ExternalProjects"]
+        _write_contracts(ctx, runner, tc, {contract: selection})
+
+    # In a two-level graph, the SDK still reads indirect DLLs for runtime
+    # versions and copy-local. Producer manifests key those observations.
+    prune = any([b["ReferenceOnly"] for b in bindings.values()])
+    direct = reachable[entries[0]] if prune else []
+    runtime_inputs = {}
     outputs = {}
-    bindings = {}
     compiler_inputs = {}
     runtime_files = {}
     directories = {}
     for key, value in ctx.attr.project_outputs.items():
-        project, framework = key.split("|")
+        project, _framework = key.split("|")
         if project not in reachable:
             continue
         directory, assembly, kind = value
@@ -119,16 +189,14 @@ def select_projects(ctx, graphs, runner, tc):
             fail("Expected a matching external library configuration: " + key)
         implementation = directory + "/" + assembly
         reference, symbols = ctx.attr.project_artifacts[key]
-        resolve = ctx.attr.resolve_external_dependencies and bool(reachable[project])
-        bindings[project] = {"Framework": framework, "Implementation": implementation, "Reference": reference, "Symbols": symbols, "ResolveDependencies": resolve}
+        binding = bindings[project]
         staged = ".graph-refs/" + implementation
-        if resolve and indirect:
+        if binding["ReferenceOnly"]:
             if not product.compile.reference or not product.compile.dependencies:
                 fail("Missing partition reference products: " + key)
-            bindings[project]["ReferenceOnly"] = True
             compiler_inputs[staged] = product.compile.reference
             compiler_inputs[staged + ".references.json"] = product.compile.dependencies
-        elif resolve:
+        elif binding["ResolveDependencies"]:
             if not product.runtime.index:
                 fail("Missing copy index for external assembly resolution: " + key)
             compiler_inputs[staged] = product.runtime.implementation
@@ -137,6 +205,8 @@ def select_projects(ctx, graphs, runner, tc):
                 compiler_inputs[".graph-refs/" + reference] = product.compile.reference
         else:
             compiler_inputs[staged] = product.compile.reference or product.runtime.implementation
+        if prune and project not in direct and product.compile.reference:
+            runtime_inputs[project] = product.compile.reference.path
         runtime_files[implementation] = product.runtime.implementation
         if product.runtime.symbols:
             runtime_files[symbols] = product.runtime.symbols
@@ -150,28 +220,14 @@ def select_projects(ctx, graphs, runner, tc):
             if project not in external or path in definitions:
                 excluded.pop(path, None)
 
-    plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
-    ctx.actions.write(plan, json.encode({"Entries": entries, "Projects": sorted(reachable), "ExternalProjects": bindings}))
-    contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
-
-    # Direct partitions consume the selection alongside their other Bazel
-    # inputs. Staged builds still need a standalone contract.
-    if not ctx.attr.sandbox_inputs:
-        ctx.actions.run(
-            executable = tc.dotnet,
-            arguments = ["exec", runner.path + "/GraphBuild.dll", "select", ctx.file.contract.path, plan.path, contract.path],
-            inputs = depset([runner, ctx.file.contract, plan], transitive = [tc.runtime]),
-            outputs = [contract],
-            mnemonic = "MSBuildGraphContract",
-        )
     return struct(
         contract = contract,
-        plan = plan,
         excluded = excluded,
         references = reachable,
         outputs = outputs,
         external = external,
         compiler_inputs = compiler_inputs,
+        runtime_inputs = runtime_inputs,
         runtime_files = runtime_files,
         copies = {directory: copies for directory, copies in ctx.attr.runtime_copies.items() if directory in directories},
     )

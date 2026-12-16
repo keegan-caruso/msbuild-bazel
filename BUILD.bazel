@@ -82,7 +82,6 @@ filegroup(
         "//tools/ArtifactTools:sources",
         "//tools/GraphBuild:BUILD.bazel",
         "//tools/GraphBuild:sources",
-        "//tools/ProjectCache:BUILD.bazel",
         "//tools/ProjectSync:BUILD.bazel",
         "//tools/ProjectSync:sources",
     ],

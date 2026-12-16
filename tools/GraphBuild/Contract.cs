@@ -19,7 +19,7 @@ internal sealed record GraphContract(
     }
 
     // Select before validating ownership, computing fingerprints or staging
-    // outputs. A Build snapshot must never promise the products of a later Pack.
+    // outputs. A Build action must never promise the products of a later Pack.
     internal GraphContract ForTarget(string target)
     {
         if (target is not ("Pack" or "Publish"))
@@ -44,13 +44,13 @@ internal sealed record RestoreContract(string[] Inputs, string[] Outputs, string
 // directories or required files relative to the workspace; dependency copies are handled separately.
 internal sealed record ProjectContract(string[] Inputs, string[] OutputDirectories,
     bool ReferenceBoundary = false, Dictionary<string, string>? DependencyCopies = null,
-    ProjectConfiguration[]? Configurations = null, string[]? OutputFiles = null, string[]? ImplementationDependencies = null, string? CompilerReference = null, Dictionary<string, string>? CompilerReferences = null, string[]? ReplayOmissions = null, bool CompilerReferencesComplete = false, string[]? CompileGlobs = null);
+    ProjectConfiguration[]? Configurations = null, string[]? OutputFiles = null, string[]? ImplementationDependencies = null, string? CompilerReference = null, Dictionary<string, string>? CompilerReferences = null, bool CompilerReferencesComplete = false, string[]? CompileGlobs = null);
 
 // Selectors match global properties, including an empty value for an absent
 // property (for example the outer node of a multi-targeted project).
 internal sealed record ProjectConfiguration(Dictionary<string, string> Properties,
     string[] Inputs, string[] OutputDirectories, bool ReferenceBoundary = false,
-    Dictionary<string, string>? DependencyCopies = null, string[]? OutputFiles = null, string[]? ImplementationDependencies = null, string? CompilerReference = null, Dictionary<string, string>? CompilerReferences = null, string[]? ReplayOmissions = null, bool CompilerReferencesComplete = false, string[]? CompileGlobs = null,
+    Dictionary<string, string>? DependencyCopies = null, string[]? OutputFiles = null, string[]? ImplementationDependencies = null, string? CompilerReference = null, Dictionary<string, string>? CompilerReferences = null, bool CompilerReferencesComplete = false, string[]? CompileGlobs = null,
     string[]? PackOutputFiles = null, string? PublishDirectory = null)
 {
     internal ProjectConfiguration ForTarget(string target) => target switch
@@ -78,8 +78,16 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
 
     internal string ResolveInput(string relative) => links is null ? Resolve(relative) : ResolveInputs([relative])[relative];
 
+    internal bool IsExternalReference(string path) =>
+        path.StartsWith(Path.Combine(Root, ".graph-refs") + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+        links is SandboxInputs sandbox && sandbox.References.ContainsValue(path);
+
     internal string Resolve(string relative)
     {
+        if (links is SandboxInputs sandbox && sandbox.References.ContainsKey(relative))
+        {
+            return ResolveInput(relative);
+        }
         if (!RelativePathComponents.IsSafeRelative(relative))
         {
             throw new InvalidDataException("Expected a workspace-relative path: " + relative);
@@ -111,7 +119,11 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
             var first = path;
             if (allowInputLinks && links is not null && links.TryGetValue(relative, out var target))
             {
-                // Only exact Bazel source leaves may be links. Check again after
+                if (links is SandboxInputs sandbox && sandbox.References.TryGetValue(relative, out var generated))
+                {
+                    path = generated;
+                }
+                // Only exact Bazel input leaves may be links. Check again after
                 // MSBuild, including the target, and never exempt the parent.
                 if (new FileInfo(path).LinkTarget != target)
                 {
@@ -155,16 +167,6 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
         JsonSerializer.Serialize(stream, records,
             records.TryGetNonEnumeratedCount(out var count) && count <= 2 ? SmallHashOptions : null);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
-    }
-
-    internal static string ReadSdkDigest(string path)
-    {
-        var digest = File.ReadAllText(path);
-        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigitLower))
-        {
-            throw new InvalidDataException("Expected a SHA-256 SDK digest");
-        }
-        return digest;
     }
 
     internal static string TreeDigest(string directory, int parallelism = 1)

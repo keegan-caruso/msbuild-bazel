@@ -11,7 +11,7 @@ assert version in (expected, expected + '- (@non-git)'), (version, expected)
 print('Checking execution requirements with ' + version)
 result = subprocess.check_output([
     'bash', 'scripts/bazel.sh', 'aquery',
-    'mnemonic("MSBuild(Graph|Layout)", set(//tests/analysis:graph //tests/analysis:worker //tests/analysis:tool_layout))',
+    'mnemonic("MSBuild(Graph|Layout)", set(//tests/analysis:graph //tests/analysis:tool_layout))',
     '--output=jsonproto', '--lockfile_mode=off',
 ], cwd=ROOT, text=True)
 graph = json.loads(result)
@@ -19,7 +19,6 @@ labels = {row['id']: row['label'] for row in graph['targets']}
 expected = {
     '//tests/analysis:tool_layout': {},
     '//tests/analysis:graph': {},
-    '//tests/analysis:worker': {'supports-workers': '1', 'requires-worker-protocol': 'json', 'supports-worker-cancellation': '1'},
 }
 seen = set()
 for action in graph['actions']:
