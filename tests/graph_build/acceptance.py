@@ -8,7 +8,7 @@ import sys
 from fixture_host import bazel_environment, bazel_startup
 
 ROOT = Path(__file__).resolve().parents[2]
-SLICES = ["qualify", "sandbox_inputs", "runfiles", "design_time", "replay", "reviewed_dependencies", "source_groups", "output_ownership", "payload_concurrency", "shared_payloads", "publication_queue", "remote_streaming", "remote", "remote_publication", "signing", "package_sdks", "private_assets", "packaging_outputs", "tools", "native_tools", "protocols", "direct_executable_smoke", "executable_launcher"]
+SLICES = ["qualify", "sandbox_inputs", "runfiles", "design_time", "reviewed_dependencies", "source_groups", "output_ownership", "signing", "package_sdks", "private_assets", "packaging_outputs", "tools", "native_tools", "protocols", "direct_executable_smoke", "executable_launcher"]
 
 
 def main():
@@ -16,11 +16,7 @@ def main():
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=False)
-    # These controls compare cold/warm local caches. Ambient HTTP project
-    # recovery can turn their fresh-cache correctness controls into hits.
     local_env = bazel_environment()
-    for key in ("RULES_MSBUILD_PROJECT_CACHE_URL", "RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN", "RULES_MSBUILD_PROJECT_CACHE_READ_ONLY"):
-        local_env.pop(key, None)
     for name in SLICES:
         with (args.directory / (name + ".log")).open("w") as log:
             result = subprocess.run([sys.executable, str(ROOT / "tests/graph_build" / (name + ".py"))], cwd=ROOT, env=local_env, stdout=log, stderr=subprocess.STDOUT)

@@ -13,7 +13,6 @@ import platform
 import pty
 import shlex
 import signal
-import stat
 import subprocess
 import sys
 import time
@@ -52,9 +51,6 @@ def main():
         DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='false', DOTNET_GENERATE_ASPNET_CERTIFICATE='false',
         DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE='true', DOTNET_CLI_USE_MSBUILD_SERVER='false',
         MSBUILDUSESERVER='0', MSBUILDDISABLENODEREUSE='1', UseSharedCompilation='false')
-    for key in list(env):
-        if key.startswith('RULES_MSBUILD_PROJECT_CACHE_'):
-            del env[key]
 
     def run(name, command, expected=0, timeout=600):
         with (base / (name + '.log')).open('w') as log:
@@ -276,30 +272,7 @@ with (base / 'handoffs.jsonl').open('a') as log:
                 except subprocess.TimeoutExpired:
                     os.killpg(process.pid, signal.SIGKILL)
                     process.wait(timeout=15)
-        # Different local PDB destinations must have different action products
-        # and project-cache fingerprints, even for identical declared sources.
-        runner_file = next(line for line in run('runner', startup + ['cquery', 'deps(//:graph, 1)', '--output=files']).splitlines()
-                           if line.endswith('graph_runner.runner'))
-        runner = Path(execution_root) / runner_file / 'GraphBuild.dll'
-        cache_workspace = base / 'cache workspace'
-        import shutil
-        cache_workspace.mkdir()
-        shutil.copy(workspace / 'global.json', cache_workspace)
-        for project in ('Library', 'App'):
-            shutil.copytree(workspace / project, cache_workspace / project, ignore=shutil.ignore_patterns('bin', 'obj'))
-        cache_results = []
-        for index, mapping in enumerate((str(workspace), str(workspace), str(base / 'another source directory'), str(base / 'another source directory'))):
-            for project in ('Library', 'App'):
-                for directory in ('bin', 'obj'):
-                    if (cache_workspace / project / directory).exists():
-                        shutil.rmtree(cache_workspace / project / directory)
-            env['RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT'] = mapping
-            cache_report = base / ('cache-' + str(index) + '.json')
-            run('cache-' + str(index), [sdk / 'dotnet', runner, 'action', cache_workspace,
-                workspace / 'graph.generated.json', cache_report, base / 'project-cache'])
-            cache_results.append(json.loads(cache_report.read_text()))
-        del env['RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT']
-        assert [(r['hits'], r['misses']) for r in cache_results] == [(0, 2), (2, 0), (0, 2), (2, 0)], cache_results
+        # Different local PDB destinations must have different action products.
         previous_pdb = artifacts(graph)
         graph_declaration(str(base / 'another source directory'))
         run('different-mapping', startup + ['build', '//:graph', '--jobs=2'])
@@ -336,8 +309,7 @@ with (base / 'handoffs.jsonl').open('a') as log:
         run('restore-interactive-copy', [sys.executable, callback])
         result['invalidRootsRejected'] = 4
         result['unsupportedCombinationsRejected'] = 7
-        result['mappingChangesFingerprintAndPdb'] = True
-        result['cacheHitsMisses'] = [[r['hits'], r['misses']] for r in cache_results]
+        result['mappingChangesPdb'] = True
         result['sourceFiles'] = {path: digest(ROOT / path) for path in (
             'msbuild/graph.bzl', 'tools/GraphBuild/GraphInputs.cs', 'tools/GraphBuild/GraphRunOptions.cs',
             'tools/GraphBuild/GraphRunner.cs', 'tools/ProjectSync/GraphGenerator.cs',

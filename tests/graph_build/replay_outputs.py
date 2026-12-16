@@ -1,4 +1,4 @@
-"""Compare a staged upstream graph's snapshot output set with a clean replay."""
+"""Compare a staged upstream graph's output set with a clean rebuild."""
 
 import argparse
 import hashlib
@@ -13,7 +13,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workspace', type=Path)
     parser.add_argument('contract', type=Path)
-    parser.add_argument('cache', type=Path)
     parser.add_argument('report', type=Path)
     parser.add_argument('--seed', action='store_true', help='build a clean seed with the same runner and environment first')
     args = parser.parse_args()
@@ -32,7 +31,6 @@ def main():
                 assert not path.is_symlink() and path.resolve().is_relative_to(root) and path.resolve() != root
                 directories.add(path)
 
-    # GraphCache deliberately excludes MSBuild's local assembly-resolution cache.
     def outputs():
         return {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
                 for path in files | {path for directory in directories for path in directory.rglob('*')}
@@ -47,18 +45,17 @@ def main():
 
     if args.seed:
         clear_outputs()
-        run(DOTNET, RUNNER, 'action', root, args.contract.resolve(), args.report.resolve().with_suffix('.seed.json'), args.cache.resolve())
+        run(DOTNET, RUNNER, 'action', root, args.contract.resolve(), args.report.resolve().with_suffix('.seed.json'))
     seed = outputs()
-    assert seed, 'Build the staged workspace once before checking replay'
+    assert seed, 'Build the staged workspace once before checking rebuild'
     clear_outputs()
-    run(DOTNET, RUNNER, 'action', root, args.contract.resolve(), args.report.resolve(), args.cache.resolve())
+    run(DOTNET, RUNNER, 'action', root, args.contract.resolve(), args.report.resolve())
     report = json.loads(args.report.read_text())
-    assert report['misses'] == 0, report
-    replay = outputs()
-    assert seed == replay, {'missing': sorted(seed.keys() - replay.keys()),
-                            'extra': sorted(replay.keys() - seed.keys()),
-                            'changed': [path for path in seed.keys() & replay.keys() if seed[path] != replay[path]][:20]}
-    print(f"PASS: {report['hits']} project hits; all {len(seed)} snapshot output files match the seed")
+    rebuild = outputs()
+    assert seed == rebuild, {'missing': sorted(seed.keys() - rebuild.keys()),
+                            'extra': sorted(rebuild.keys() - seed.keys()),
+                            'changed': [path for path in seed.keys() & rebuild.keys() if seed[path] != rebuild[path]][:20]}
+    print(f"PASS: {report['evaluatedProjects']} configured projects; all {len(seed)} output files match the seed")
 
 
 if __name__ == '__main__':

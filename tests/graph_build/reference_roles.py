@@ -1,4 +1,4 @@
-"""Authored compile aliases and non-copying project references survive graph replay."""
+"""Authored compile aliases and non-copying project references survive graph rebuild."""
 
 import json
 from pathlib import Path
@@ -27,22 +27,22 @@ def main():
         contract = root / 'graph.generated.json'
         report = base / 'report.json'
 
-        def build(value, hits):
+        def build(value):
             for index in range(3):
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(root / f'P{index}' / folder, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / 'cache')
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+            assert json.loads(report.read_text())['evaluatedProjects'] == 3
             output = root / 'P2/bin/Release/net11.0'
             assert not (output / 'P0.dll').exists()
             assert not (root / 'P1/bin/Release/net11.0/P0.dll').exists()
             assert run(DOTNET, output / 'P2.dll').stdout.strip() == str(value)
-        build(1, 0)
-        build(1, 3)
+        build(1)
+        build(1)
         (root / 'P0/Code.cs').write_text('public class P0 { public const int Value = 2; }')
-        build(2, 0)
-        build(2, 3)
-        print('PASS: compile aliases, Private=false, reference constant invalidation and replay')
+        build(2)
+        build(2)
+        print('PASS: compile aliases, Private=false, reference constant invalidation and rebuild')
 
 
 if __name__ == '__main__':

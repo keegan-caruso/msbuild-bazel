@@ -27,20 +27,19 @@ def main():
             SDK / 'sdk/11.0.100', 'App/App.csproj', )
         contract = root / 'graph.generated.json'
         report = base / 'report.json'
-        def build(hits):
+        def build():
             for project in ['App', 'Views']:
                 for directory in ['bin', 'obj']:
                     shutil.rmtree(root / project / directory, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / 'cache')
-            result = json.loads(report.read_text())
-            assert result['hits'] == hits, result
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+            assert json.loads(report.read_text())['evaluatedProjects'] == 2
             assert run(DOTNET, root / 'App/bin/Release/net11.0/App.dll').stdout.strip() == 'web graph'
             return (root / 'Views/bin/Release/net11.0/Views.dll').read_bytes()
-        original = build(0)
-        assert build(2) == original
+        original = build()
+        assert build() == original
         (root / 'Views/Page.cshtml').write_text('@{ var message = "second"; }<p>@message</p>')
-        assert build(0) != original
-        print('PASS: Web/Razor graph compile, replay, Razor edit invalidation, AssemblyAttribute')
+        assert build() != original
+        print('PASS: Web/Razor graph compile, rebuild, Razor edit invalidation, AssemblyAttribute')
 
 
 if __name__ == '__main__':

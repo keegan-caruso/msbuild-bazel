@@ -1,4 +1,4 @@
-"""Generate graph contracts from SDK evaluation, then execute and replay them."""
+"""Generate graph contracts from SDK evaluation, then execute and rebuild them."""
 
 import json
 from pathlib import Path
@@ -38,14 +38,13 @@ def main():
         assert 'stale' in run(*command, '--check', success=False).stderr
         run(*command)
         report = directory / 'report.json'
-        cache = directory / 'cache'
-        run(DOTNET, RUNNER, 'action', root, contract, report, cache)
-        assert json.loads(report.read_text())['misses'] == 3
+        run(DOTNET, RUNNER, 'action', root, contract, report)
+        assert json.loads(report.read_text())['evaluatedProjects'] == 3
         for project in root.glob('P*'):
             shutil.rmtree(project / 'bin')
             shutil.rmtree(project / 'obj/Release')
-        run(DOTNET, RUNNER, 'action', root, contract, report, cache)
-        assert json.loads(report.read_text())['hits'] == 3
+        run(DOTNET, RUNNER, 'action', root, contract, report)
+        assert json.loads(report.read_text())['evaluatedProjects'] == 3
         assert run(DOTNET, root / 'P2/bin/Release/net11.0/P2.dll').stdout.strip() == '1'
         run(*command, '--check')
         # A stale definition must fail before Restore can run a newly added task.
@@ -53,7 +52,7 @@ def main():
         original_entry = entry.read_text()
         entry.write_text(original_entry.replace('</Project>', '<Target Name="RestoreMarker" BeforeTargets="Restore">'
             '<WriteLinesToFile File="$(MSBuildProjectDirectory)/restore-ran.txt" Lines="ran" /></Target></Project>'))
-        failure = run(DOTNET, RUNNER, 'action', root, contract, report, cache, success=False)
+        failure = run(DOTNET, RUNNER, 'action', root, contract, report, success=False)
         assert 'Graph definition changed' in failure.stderr
         assert not (root / 'P2/restore-ran.txt').exists()
         entry.write_text(original_entry)
@@ -87,8 +86,8 @@ def main():
         staged.mkdir()
         for name in ['Library.csproj', 'Code.cs', 'Helper.cs', 'Outer.cs', 'Directory.Build.targets']:
             shutil.copyfile(multi / name, staged / name)
-        run(DOTNET, RUNNER, 'action', staged, multi / 'graph.generated.json', report, directory / 'multi-cache')
-        assert json.loads(report.read_text())['misses'] == 2
+        run(DOTNET, RUNNER, 'action', staged, multi / 'graph.generated.json', report)
+        assert json.loads(report.read_text())['evaluatedProjects'] == 2
         (multi / 'Helper.cs').unlink()
         missing = run(DOTNET, SYNC, multi, SDK / 'sdk/11.0.100', 'Library.csproj', success=False)
         assert 'Helper.cs' in missing.stderr and 'no project producer' in missing.stderr
@@ -100,10 +99,10 @@ def main():
         (mixed / 'App/App.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0-windows</TargetFramework><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../Library/Library.csproj" /></ItemGroup></Project>')
         (mixed / 'App/Code.cs').write_text('System.Console.WriteLine(Library.Value);')
         run(DOTNET, SYNC, mixed, SDK / 'sdk/11.0.100', 'App/App.csproj', '--framework', 'net11.0-windows')
-        run(DOTNET, RUNNER, 'action', mixed, mixed / 'graph.generated.json', report, directory / 'mixed-cache')
+        run(DOTNET, RUNNER, 'action', mixed, mixed / 'graph.generated.json', report)
         assert run(DOTNET, mixed / 'App/bin/Release/net11.0-windows/App.dll').stdout.strip() == '42'
         assert (mixed / 'Library/bin/Release/net11.0/Library.dll').is_file()
-        print('PASS: generated graph build/replay, freshness, custom/package rejection, authored-file protection')
+        print('PASS: generated graph build/rebuild, freshness, custom/package rejection, authored-file protection')
 
 
 if __name__ == '__main__':

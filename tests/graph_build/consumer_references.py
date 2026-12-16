@@ -39,13 +39,17 @@ def main():
             return run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
                        SDK / 'sdk/11.0.100', 'P0/P0.csproj', 'P2/P2.csproj', '--mappings', mapping_path, success=success)
 
-        def build(hits, value, cache):
+        def clean():
             for name in ['P0', 'P1', 'P2', 'Api']:
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(root / name / folder, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, contract, report, base / cache)
-            data = json.loads(report.read_text())
-            assert (data['hits'], data['misses']) == (hits, 6 - hits), data
+
+        def build(value):
+            clean()
+            run(DOTNET, RUNNER, 'action', root, contract, report)
+            # Six inner projects plus the Api and P0 coordination nodes.
+            observed = json.loads(report.read_text())
+            assert observed['evaluatedProjects'] == 8, observed
             # Compiler selection is independent of runtime composition. The
             # non-copying producer is supplied explicitly to this execution control.
             execution = base / 'execution'
@@ -64,43 +68,47 @@ def main():
 
         sync()
         # SDK transitive CopyLocal can differ from a grandchild's Private=false.
-        # An undeclared implementation copy must fail before saving a snapshot.
-        failed = run(DOTNET, RUNNER, 'action', root, contract, report, base / 'unmapped-copy', success=False)
+        # An undeclared implementation copy must fail during graph validation.
+        failed = run(DOTNET, RUNNER, 'action', root, contract, report, success=False)
         assert 'Undeclared dependency copy' in failed.stdout + failed.stderr, failed.stdout + failed.stderr
         assert not report.exists()
         p2 = root / 'P2/P2.csproj'
         p2.write_text(p2.read_text().replace('</Project>', '<ItemGroup><ProjectReference Include="../P0/P0.csproj" Private="false" /></ItemGroup></Project>'))
         sync()
-        build(0, 1, 'conservative')
+        build(1)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
-        build(2, 2, 'conservative')
+        build(2)
         references = {'P0/P0.csproj': 'Api/bin/$(Configuration)/net11.0/P0.dll',
                       'Api/Api.csproj': 'Api/bin/$(Configuration)/net11.0/P0.dll'}
         for consumer in ['P1', 'P2']:
             mapping['projects'][f'{consumer}/{consumer}.csproj'] = {'referenceBoundary': True, 'documents': document, 'compilerReferences': references}
         sync()
         assert json.loads(contract.read_text())['Version'] == 8
-        build(0, 2, 'selected')
-        build(6, 2, 'selected')
+        build(2)
+        build(2)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 3; }')
-        equal(build(4, 3, 'selected'), build(0, 3, 'body-control'))
-        # The unused API configuration still builds, without recompiling net10 consumers.
+        equal(build(3), build(3))
+        # The unused API configuration also participates in each fresh build.
         api.write_text('public class P0 { public static int Value() => throw null!;\n#if WINDOWS\npublic static int Unused() => throw null!;\n#endif\n}')
-        equal(build(2, 3, 'selected'), build(0, 3, 'unused-api-control'))
+        equal(build(3), build(3))
         api.write_text(api.read_text().replace('public class P0 {', 'public class P0 { public static int Added() => throw null!;'))
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 3; public static int Added() => 4; }')
-        equal(build(0, 3, 'selected'), build(0, 3, 'api-control'))
+        equal(build(3), build(3))
         mapping['projects']['P1/P1.csproj']['implementationDependencies'] = ['P0/P0.csproj']
         sync()
-        build(0, 3, 'implementation')
+        build(3)
         (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 4; public static int Added() => 4; }')
-        equal(build(3, 4, 'implementation'), build(0, 4, 'implementation-control'))
+        equal(build(4), build(4))
         current = contract.read_text()
         invalid = json.loads(current)
         invalid['Version'] = 7
         contract.write_text(json.dumps(invalid))
         report.unlink()
-        assert 'require graph contract version 8' in run(DOTNET, RUNNER, 'inspect', root, contract, report, success=False).stderr
+        # Inspect evaluates before Restore. Keep generated NuGet imports out
+        # of this contract-version control regardless of node visitation order.
+        clean()
+        rejected = run(DOTNET, RUNNER, 'inspect', root, contract, report, success=False)
+        assert 'require graph contract version 8' in rejected.stderr, rejected.stderr
         assert not report.exists()
         contract.write_text(current)
         for producer, artifact, message in [('P2/P2.csproj', 'P2/bin/Release/net11.0/P2.dll', 'producer dependency closure'),
@@ -122,8 +130,8 @@ def main():
         sync()
         composed = json.loads(contract.read_text())
         assert composed['Version'] == 8 and composed['InputDirectories'] and composed['TemporaryDirectories'] and composed['EntryProperties']
-        build(0, 4, 'composition')
-        build(6, 4, 'composition')
+        build(4)
+        build(4)
         print('PASS: all configured builds retained, selected body/API and unused-framework edits, implementation roles, exact fresh parity and fail-closed consumer contracts')
 
 

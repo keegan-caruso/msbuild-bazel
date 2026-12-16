@@ -30,9 +30,6 @@ def main():
     module = workspace / 'MODULE.bazel'
     module.write_text(module.read_text().replace('"RULES_PATH"', json.dumps(str(ROOT))))
     env = bazel_environment()
-    for key in list(env):
-        if key.startswith('RULES_MSBUILD_PROJECT_CACHE_'):
-            env.pop(key)
     startup = bazel_startup('--ignore_all_rc_files', f'--output_base={base / "bazel"}')
     receipts = []
 

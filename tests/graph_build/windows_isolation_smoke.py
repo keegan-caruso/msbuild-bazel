@@ -20,9 +20,7 @@ def main():
     base = args.directory.resolve()
     base.mkdir()
     environment = bazel_environment()
-    for name in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN',
-                 'RULES_MSBUILD_PROJECT_CACHE_READ_ONLY', 'RULES_MSBUILD_GRAPH_LOCAL_STATE',
-                 'RULES_MSBUILD_GRAPH_PREPARED_RESTORE', 'RULES_MSBUILD_GRAPH_READONLY_PACKAGES']:
+    for name in ['RULES_MSBUILD_GRAPH_PREPARED_RESTORE', 'RULES_MSBUILD_GRAPH_READONLY_PACKAGES']:
         environment.pop(name, None)
     receipts = []
 
@@ -83,7 +81,7 @@ def main():
         build.write_text('load(":graph.generated.bzl","app_graph")\n' + sync + 'app_graph(name="graph",windows_isolation=True)\n')
         run('graph', [*prefix, 'build', *uncached, '--execution_log_json_file=' + str(base / 'graph-execution.json'), '//:graph'], workspace)
         graph_action = executed(base / 'graph-execution.json', 'MSBuildGraph')
-        # run_shell passes $0 after the -c command, then the eleven graph options
+        # run_shell passes $0 after the -c command, then the graph options
         # followed by source/destination pairs. Isolation is option eleven.
         parameters = graph_action['commandArgs'][graph_action['commandArgs'].index('-c') + 3:]
         assert len(parameters) >= 11 and parameters[10] == '1', parameters

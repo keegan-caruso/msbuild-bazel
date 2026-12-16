@@ -31,16 +31,16 @@ def main():
 
         def invoke(value, mode='inspect', success=True):
             manifest.write_text(json.dumps(value))
-            return run(DOTNET, RUNNER, mode, root, manifest, report, directory / 'cache', success=success)
+            return run(DOTNET, RUNNER, mode, root, manifest, report, success=success)
 
         invoke(contract, 'build')
-        assert json.loads(report.read_text())['misses'] == 2
+        assert json.loads(report.read_text())['evaluatedProjects'] == 3
         for framework in ['net11.0', 'net11.0-windows']:
             assert (root / f'bin/Release/{framework}/Library.dll').is_file()
         shutil.rmtree(root / 'bin')
         shutil.rmtree(root / 'obj/Release')
         invoke(contract, 'build')
-        assert json.loads(report.read_text())['hits'] == 2
+        assert json.loads(report.read_text())['evaluatedProjects'] == 3
         ambiguous = copy.deepcopy(contract)
         ambiguous['Projects']['Library.csproj']['Configurations'].append(
             {'Properties': {'Configuration': 'Release'}, 'Inputs': [], 'OutputDirectories': []})
@@ -63,13 +63,13 @@ def main():
         contract['SharedInputs'] = ['Directory.Build.props']
         contract['Projects']['Library.csproj']['Inputs'] = ['Library.csproj', 'Code.cs']
         invoke(contract, 'action')
-        assert json.loads(report.read_text())['misses'] == 2
+        assert json.loads(report.read_text())['evaluatedProjects'] == 3
         assert (root / 'restore/Library/project.assets.json').is_file()
         shutil.rmtree(root / 'bin')
         shutil.rmtree(root / 'obj')
         invoke(contract, 'action')
-        assert json.loads(report.read_text())['hits'] == 2
-        print('PASS: multi-target build/replay, custom restore layout, configuration rejection controls')
+        assert json.loads(report.read_text())['evaluatedProjects'] == 3
+        print('PASS: multi-target build/rebuild, custom restore layout, configuration rejection controls')
 
 
 if __name__ == '__main__':

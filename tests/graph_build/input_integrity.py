@@ -23,9 +23,8 @@ def main():
             '</Target></Project>'))
         manifest = work / 'contract.json'
         manifest.write_text(json.dumps(contract))
-        failure = run(DOTNET, RUNNER, 'build', root, manifest, work / 'report.json', work / 'cache', success=False)
+        failure = run(DOTNET, RUNNER, 'build', root, manifest, work / 'report.json', success=False)
         assert 'Build modified a declared input: P0/data.txt' in failure.stderr, failure.stderr
-        assert not list((work / 'cache').glob('*/manifest.json'))
 
         # The ownership plan exists before targets run. A later output symlink
         # must still fail the real artifact path check before external bytes publish.
@@ -42,7 +41,7 @@ def main():
             '&quot; &quot;$(TargetDir)foreign&quot;" /></Target></Project>'))
         linked_manifest = work / 'linked-contract.json'
         linked_manifest.write_text(json.dumps(linked_contract))
-        failure = run(DOTNET, RUNNER, 'build', linked_root, linked_manifest, work / 'linked-report.json', work / 'linked-cache', success=False)
+        failure = run(DOTNET, RUNNER, 'build', linked_root, linked_manifest, work / 'linked-report.json', success=False)
         assert 'Symlinks are not supported' in failure.stderr, failure.stderr
         assert marker.read_text() == 'outside'
 
@@ -51,11 +50,11 @@ def main():
         harness = work / 'harness'
         harness.mkdir()
         (harness / 'Harness.csproj').write_text(
-            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
-            '<OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
-            '</PropertyGroup><ItemGroup>' + ''.join(f'<Compile Include="{ROOT}/tools/GraphBuild/{name}.cs" />'
-            for name in ['Contract', 'GraphProfile']) +
-            f'<Compile Include="{ROOT}/tools/RelativePathComponents.cs" /></ItemGroup></Project>')
+            '<Project Sdk="Microsoft.NET.Sdk">'
+            f'<Import Project="{ROOT}/tools/MSBuildAdapter.props" />'
+            '<PropertyGroup><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>'
+            f'<ItemGroup><Compile Include="{ROOT}/tools/GraphBuild/*.cs" '
+            f'Exclude="{ROOT}/tools/GraphBuild/Program.cs" /></ItemGroup></Project>')
         (harness / 'Program.cs').write_text('''
 using System.Security.Cryptography;
 using System.Text;

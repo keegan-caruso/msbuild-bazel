@@ -33,7 +33,6 @@ def main():
     args = parser.parse_args()
     assert os.uname().sysname == 'Linux'
     assert not args.package or not args.generated, 'Package control uses the explicit fixture'
-    cache = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
     with contextlib.nullcontext(str(args.directory)) if args.directory else tempfile.TemporaryDirectory(prefix='graph-bazel-preparation-') as temporary, contextlib.ExitStack() as cleanup:
         base = Path(temporary).resolve()
         base.mkdir(parents=True, exist_ok=True)
@@ -96,7 +95,7 @@ def main():
                 'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")\n'
                 'app_graph(name="graph",linux_stable_paths=True)\n'
                 'msbuild_graph_binary(name="app",graph=":graph",project="P2/P2.csproj")\n')
-        for name, value, hits, prepare_runs in [('seed', 1, 0, 1), ('body', 2, 2, 0), ('cache-config', 2, 3, 0), ('props', 2, 0, 1)]:
+        for name, value, prepare_runs in [('seed', 1, 1), ('body', 2, 0), ('noop', 2, 0), ('props', 2, 1)]:
             if name == 'body':
                 (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
             elif name == 'props':
@@ -107,14 +106,14 @@ def main():
             execution = base / (name + '.execution.json')
             command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base / 'bazel'),
                 'run', '//:app', '--spawn_strategy=linux-sandbox', '--jobs=2',
-                '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + (cache + '/' if name == 'cache-config' else cache), '--execution_log_json_file=' + str(execution)]
+                '--execution_log_json_file=' + str(execution)]
             if name == 'seed':
                 cleanup.callback(lambda: subprocess.run(command[:2] + ['shutdown'], cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=args.version), capture_output=True))
             result = subprocess.run(command, cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=args.version), text=True, capture_output=True)
             assert result.returncode == 0, result.stdout + result.stderr
             assert result.stdout.strip().endswith(str(value)), result.stdout
             report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
-            assert report['preparedRestore'] and report['hits'] == hits, report
+            assert report['preparedRestore'] and report['evaluatedProjects'] == 3, report
             if args.package:
                 assert report['readOnlyPreparedPackages'], report
             if args.package:

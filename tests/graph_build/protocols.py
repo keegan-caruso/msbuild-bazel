@@ -201,12 +201,11 @@ def main():
                 xml = ET.parse(workspace / 'bazel-testlogs/tests/test.xml').getroot()
                 assert len(xml.findall('.//failure')) == 1, ET.tostring(xml)
                 report = json.loads((workspace / 'bazel-bin/graph.graph/report.json').read_text())
-                expected = (0, 2)
-                assert (report['hits'], report['misses']) == expected, report
+                assert report['evaluatedProjects'] > 0, report
                 assert reference.read_bytes() == reference_bytes
                 dependency_source.write_text(original_dependency)
                 bazel('test', '//:tests', '--test_output=errors')
-                print('PASS:', protocol, 'dependency body invalidates tests', 'with a fresh local snapshot cache', flush=True)
+                print('PASS:', protocol, 'dependency body invalidates tests', 'with Bazel-only caching', flush=True)
             finally:
                 bazel('shutdown')
 

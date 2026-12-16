@@ -1,13 +1,12 @@
-"""Generated packaging targets own only their selected products, including on replay."""
+"""Generated packaging targets own only their selected products, on fresh execution."""
 
 import json
 import os
 from pathlib import Path
 import shutil
 import tempfile
-from unittest.mock import patch
 
-from qualify import DOTNET, ENV, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, ROOT, RUNNER, SDK, run
 
 SYNC = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
 EXPORT = ROOT / 'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'
@@ -184,13 +183,12 @@ def check(properties, target, products):
         else:
             assert configuration['PublishDirectory'] == 'dist'
 
-        def build(name, reuse=False, success=True):
+        def build(name, success=True):
             for directory in (library / 'bin', library / 'obj', root / 'dist', root / 'packages', published):
                 if directory.exists():
                     shutil.rmtree(directory)
-            with patch.dict(ENV, RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE='1' if reuse else '0'):
-                result = run(DOTNET, RUNNER, 'action', root, contract, base / 'report.json', base / 'cache', name,
-                             '--publish', published, '0', success=success)
+            result = run(DOTNET, RUNNER, 'action', root, contract, base / 'report.json', name,
+                         '--publish', published, '0', success=success)
             return json.loads(report.read_text()) if success else result.stderr
 
         def export(product, name, success=True):
@@ -204,14 +202,14 @@ def check(properties, target, products):
                 return output.read_bytes()
             assert 'Graph output is not declared' in result.stderr, result.stderr
 
-        assert build('Build')['misses'] == 1
+        assert build('Build')['evaluatedProjects'] == 1
         workspace = published / 'workspace'
         assert (workspace / 'Library/obj/Release/net11.0/ref/Library.dll').is_file()
         assert not (workspace / 'Library/Library.csproj').exists()
         assert not (workspace / 'Library/obj/project.assets.json').exists()
         assert not (published / 'intermediates').exists()
         assert not any((published / 'workspace' / product).exists() for product in products)
-        assert build(target)['misses'] == 1
+        assert build(target)['evaluatedProjects'] == 1
         cold = {product: export(product, target) for product in products}
         # Even when bytes exist, Build and sibling archives do not acquire ownership.
         export(products[0], 'Build', success=False)
@@ -219,18 +217,24 @@ def check(properties, target, products):
             sibling = str(Path(products[0]).with_name('Unrelated.nupkg'))
             (published / 'workspace' / sibling).write_bytes(b'unrelated')
             export(sibling, target, success=False)
-        replay = build(target)
-        assert (replay['hits'], replay['misses']) == (1, 0), replay
-        assert cold == {product: export(product, target) for product in products}
-        handoff = build(target, reuse=True)
-        assert (handoff['buildSeedHits'], handoff['buildSeedMisses']) == (1, 0), handoff
+        build(target)
         for product in products:
-            export(product, target)
+            # SDK Pack can add nondeterministic ZIP metadata. Verify archive
+            # members, not container timestamps, on independent executions.
+            actual = export(product, target)
+            if Path(product).suffix in ('.nupkg', '.snupkg'):
+                import io
+                import zipfile
+                with zipfile.ZipFile(io.BytesIO(actual)) as left, zipfile.ZipFile(io.BytesIO(cold[product])) as right:
+                    stable = lambda z: {n: z.read(n) for n in z.namelist() if n.endswith(('.dll', '.pdb', '.nuspec'))}
+                    assert stable(left) == stable(right)
+            else:
+                assert actual == cold[product]
         if not properties or target == 'Publish':
-            # The handoff has no packaging plugin to catch a stale declaration.
+            # Fresh packaging must reject a stale declaration.
             declared = products[0] if target == 'Pack' else 'dist'
             contract.write_text(contract.read_text().replace('"' + declared + '"', '"missing-product"'))
-            assert 'Missing SDK ' + target + ' output' in build(target, reuse=True, success=False)
+            assert 'Missing SDK ' + target + ' output' in build(target, success=False)
 
 
 if __name__ == '__main__':
@@ -246,4 +250,4 @@ if __name__ == '__main__':
     check('<OutputFileNamesWithoutVersion>true</OutputFileNamesWithoutVersion><IncludeSymbols>true</IncludeSymbols>',
           'Pack', ['Library/bin/Release/Library.nupkg', 'Library/bin/Release/Library.symbols.nupkg'])
     check('<PublishDir>../dist/</PublishDir>', 'Publish', ['dist/Library.dll', 'dist/Library.deps.json'])
-    print('PASS: generated Pack, symbols and custom Publish export, clean replay and Build handoff')
+    print('PASS: generated Pack, symbols and custom Publish export, repeat fresh execution and stale output rejection')

@@ -88,27 +88,27 @@ public class Generate : ITask {
             runtime = root / 'bazel-bin/task_layout.layout'
             stage_tool_replay(root, replay, runtime)
 
-            def replay_build(value, hits):
+            def replay_build(value):
                 for name in ['bin', 'obj']:
                     shutil.rmtree(replay / 'App' / name, ignore_errors=True)
                 report = base / 'report.json'
-                run(DOTNET, RUNNER, 'action', replay, root / 'graph.generated.json', report, base / 'snapshots')
-                assert json.loads(report.read_text())['hits'] == hits
+                run(DOTNET, RUNNER, 'action', replay, root / 'graph.generated.json', report)
+
                 assert run(DOTNET, replay / 'App/bin/Release/net11.0/App.dll').stdout.strip() == str(value)
-            replay_build(41, 0)
-            replay_build(41, 1)
+            replay_build(41)
+            replay_build(41)
             put('Helper/Code.cs', 'public static class Helper { public static int Value() => Number.Value+1; }')
             assert '42' in bazel('run', '//:app').splitlines()
             bazel('build', '//:task_layout')
             shutil.copy(runtime / 'Helper.dll', replay / '.graph-tools/0/Helper.dll')
-            replay_build(42, 0)
-            replay_build(42, 1)
+            replay_build(42)
+            replay_build(42)
             put('delta.txt', '2')
             data_result = bazel('run', '//:app')
             bazel('build', '//:task_layout')
             assert '43' in data_result.splitlines(), data_result + '\n' + (root / 'bazel-bin/graph.graph/report.json').read_text() + '\ndata=' + (runtime / 'delta.txt').read_text()
             (replay / '.graph-tools/0/delta.txt').write_text('2')
-            replay_build(43, 0)
+            replay_build(43)
             bazel('run', '//:sync', '--', '--check')
             assert all((runtime / name).is_file() for name in ['Tasks.dll', 'Helper.dll', 'Number.dll', 'delta.txt'])
             current_build = (root / 'BUILD.bazel').read_text()

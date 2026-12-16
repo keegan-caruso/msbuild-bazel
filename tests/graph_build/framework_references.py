@@ -33,16 +33,16 @@ def main():
             archive = packages / name / '1.0.3' / (name + '.1.0.3.nupkg')
             shutil.copy2(archive, feed / archive.name)
         report = base / 'report.json'
-        def build(hits):
+        def build():
             for folder in ['bin', 'obj']:
                 shutil.rmtree(root / 'Library' / folder, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, root / 'graph.generated.json', report, base / 'cache')
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            run(DOTNET, RUNNER, 'action', root, root / 'graph.generated.json', report)
+            assert json.loads(report.read_text())['evaluatedProjects'] == 1
             return (root / 'Library/bin/Release/net462/Library.dll').read_bytes()
-        assert build(0) == build(1)
+        assert build() == build()
         project.write_text(project.read_text().replace('</Project>', '<ItemGroup><Reference Include="UnownedAssembly" /></ItemGroup></Project>'))
         assert 'SDK/package-owned assembly references' in run(*sync, success=False).stderr
-        print('PASS: package-owned Framework references, offline build/replay, undeclared assembly rejection')
+        print('PASS: package-owned Framework references, offline build/rebuild, undeclared assembly rejection')
 
 
 if __name__ == '__main__':

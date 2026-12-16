@@ -1,4 +1,4 @@
-"""Offline package compilation, buildTransitive generation, replay and upgrades."""
+"""Offline package compilation, buildTransitive generation, rebuild and upgrades."""
 
 import json
 from pathlib import Path
@@ -33,13 +33,12 @@ def main():
         root = directory / 'workspace'
         manifest = directory / 'contract.json'
         report = directory / 'report.json'
-        cache = directory / 'snapshots'
         manifest.write_text(json.dumps({'Version': 1, 'Entry': 'App.csproj', 'SdkVersion': '11.0.100',
             'Properties': {'Configuration': 'Release'}, 'SharedInputs': [],
             'Projects': {'App.csproj': {'Inputs': ['App.csproj', 'Program.cs'],
                                       'OutputDirectories': ['bin/Release/net11.0', 'obj/Release/net11.0']}}}))
 
-        def build(version, expected, selected_cache=cache):
+        def build(version, expected):
             if root.exists():
                 shutil.rmtree(root)
             root.mkdir()
@@ -50,23 +49,21 @@ def main():
                 '<TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>'
                 f'<ItemGroup><PackageReference Include="Fixture.Tools" Version="{version}" /></ItemGroup></Project>')
             (root / 'Program.cs').write_text('System.Console.WriteLine(PackageApi.Value + GeneratedApi.Extra);')
-            run(DOTNET, RUNNER, 'action', root, manifest, report, selected_cache)
+            run(DOTNET, RUNNER, 'action', root, manifest, report)
             assert run(DOTNET, root / 'bin/Release/net11.0/App.dll').stdout.strip() == str(expected)
             assert (root / 'obj/Release/net11.0/Package.g.cs').is_file()
             assert (root / 'bin/Release/net11.0/Fixture.Tools.dll').is_file()
-            return json.loads(report.read_text()), {str(p.relative_to(root)): p.read_bytes()
+            assert json.loads(report.read_text())['evaluatedProjects'] == 1
+            return {str(p.relative_to(root)): p.read_bytes()
                 for path in [root / 'bin/Release', root / 'obj/Release'] for p in path.rglob('*')
                 if p.is_file() and not p.name.endswith('.AssemblyReference.cache')}
 
-        base, _ = build('1.0.0', 10)
-        replay, _ = build('1.0.0', 10)
-        assert base['misses'] == 1 and replay['hits'] == 1
-        upgrade, outputs = build('2.0.0', 11)
-        recovered, recovered_outputs = build('2.0.0', 11)
-        control, control_outputs = build('2.0.0', 11, directory / 'control')
-        assert upgrade['misses'] == 1 and recovered['hits'] == 1 and control['misses'] == 1
+        assert build('1.0.0', 10) == build('1.0.0', 10)
+        outputs = build('2.0.0', 11)
+        recovered_outputs = build('2.0.0', 11)
+        control_outputs = build('2.0.0', 11)
         assert outputs == recovered_outputs == control_outputs
-        print('PASS: offline package assembly, buildTransitive generation, clean replay, upgrade, fresh output parity')
+        print('PASS: offline package assembly, buildTransitive generation, clean rebuild, upgrade, fresh output parity')
 
 
 if __name__ == '__main__':

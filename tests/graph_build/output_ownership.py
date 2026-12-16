@@ -43,21 +43,21 @@ def main():
             return {str(path.relative_to(root)): path.read_bytes() for directory in root.glob('P*')
                     for path in directory.glob('bin/Release/net11.0/*') if path.suffix in ['.dll', '.pdb']}
 
-        for case, code, misses in [('seed', '=> 1;', 4), ('body', '=> 2;', 1),
-                                   ('api', '=> 2; public static int Added() => 3;', 3)]:
+        for case, code in [('seed', '=> 1;'), ('body', '=> 2;'),
+                                   ('api', '=> 2; public static int Added() => 3;')]:
             (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() ' + code + ' }')
             clear()
-            run(DOTNET, RUNNER, 'action', root, manifest, report, base / 'cache')
+            run(DOTNET, RUNNER, 'action', root, manifest, report)
             result = json.loads(report.read_text())
-            assert result['misses'] == misses and result['hits'] == 4 - misses, result
-            cached = products()
+            assert result['evaluatedProjects'] == 4, result
+            built = products()
             clear()
             run(DOTNET, 'msbuild', root / 'P3/P3.csproj', '-graphBuild', '-m:4', '-t:Build',
                 '-p:Configuration=Release', '-p:UseSharedCompilation=false', '-p:DisableTransitiveProjectReferences=true',
                 '-p:NETCoreSdkBundledVersionsProps=' + str(SDK / 'sdk/11.0.100/Microsoft.NETCoreSdk.BundledVersions.props'),
                 '-p:PathMap=' + str(root) + '=/_/workspace%2C' + str(SDK) + '=/_/sdk')
-            assert products() == cached, case
-        print('PASS: diamond seed/body/API raw compiler-output parity and expected cache boundaries')
+            assert products() == built, case
+        print('PASS: diamond seed/body/API raw compiler-output parity')
 
 
 if __name__ == '__main__':

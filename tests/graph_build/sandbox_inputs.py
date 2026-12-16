@@ -22,31 +22,17 @@ def check(base):
                         dict(Properties={}, Inputs=[path], OutputDirectories=['App/bin/Release/net11.0'])])},
                     ExternalProjects={}, BatchRestoreEligible=True)
     manifest = base / 'contract.json'
-    digest = base / 'digest'
-    digest.write_text('0' * 64)
-
     def rejected(message, cwd=root, *references, env=ENV):
         manifest.write_text(json.dumps(contract))
         result = subprocess.run([DOTNET, RUNNER, 'sandbox-action', SDK, manifest, base / 'out', base / 'plan',
-                                 digest, *references], cwd=cwd, env=env, text=True, capture_output=True)
+                                 *references], cwd=cwd, env=env, text=True, capture_output=True)
         assert result.returncode and message in result.stderr, result.stderr
         for directory in [outer, root]:
             for private in ('.nuget', '.package-source', '.graph-refs', 'App/obj'):
                 assert not (directory / private).exists(), private
         assert (outer / path).read_text() == '<Project />'
 
-    for settings in [{}, {'RULES_MSBUILD_GRAPH_LOCAL_STATE': str(base / 'state')},
-                     {'RULES_MSBUILD_PROJECT_CACHE_URL': 'http://localhost:1'},
-                     {'RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE': '1'}]:
-        env = dict(ENV, **settings)
-        if settings:
-            env['RULES_MSBUILD_PARTITION_ASSETS'] = str(base / 'assets')
-        result = subprocess.run([DOTNET, RUNNER, 'sandbox-action', SDK, manifest, base / 'out', base / 'plan', '-'],
-                                cwd=root, env=env, text=True, capture_output=True)
-        assert result.returncode and 'Bazel-only caching requires' in result.stderr, result.stderr
     rejected('requires a local Bazel sandbox', outer)
-    # An inline selection must not write its contract from a standalone action.
-    rejected('requires a local Bazel sandbox', outer, '--select', manifest, base / 'missing-selection')
     rejected('Unexpected sandbox reference', root, 'bazel-out/unexpected', '.graph-refs/App.dll')
     contract['BatchRestoreEligible'] = False
     rejected('requires a plain synchronized SDK selection')
@@ -61,6 +47,16 @@ def check(base):
     rejected('requires a plain synchronized SDK selection', env=assets)
     contract['SharedInputs'].pop()
     rejected('Expected a regular sandbox source: App/packages.lock.json', env=assets)
+    # A generated reference must be the exact execroot leaf declared by Bazel.
+    contract['SharedInputs'] = []
+    contract['ExternalProjects'] = {'Lib/Lib.csproj': dict(Framework='net11.0', Implementation='Lib/Lib.dll',
+                                                         Reference='Lib/ref/Lib.dll', Symbols='')}
+    for folder in (outer, root):
+        (folder / 'bazel-out').mkdir()
+    (outer / 'bazel-out/Lib.dll').write_bytes(b'input')
+    (root / 'bazel-out/Lib.dll').symlink_to(manifest)
+    rejected('Sandbox input link changed', root, 'bazel-out/Lib.dll', '.graph-refs/Lib/Lib.dll', env=assets)
+    contract['ExternalProjects'] = {}
     contract.pop('PartitionReferences')
     contract.pop('PackageDigests')
     contract.update(BatchRestoreEligible=True, SharedInputs=[])

@@ -7,10 +7,10 @@ using System.Text.Json.Nodes;
 using Microsoft.Build.Graph;
 
 // Qualification only: run the production constructor and capture evaluated shape.
-// No Restore, targets, compiler, project-cache lookup or output replay runs here.
+// No Restore, targets, or compiler runs here.
 var root = Path.GetFullPath(args[1]);
 var sdkRoot = Path.GetFullPath(args[3]);
-var sdk = Path.Combine(sdkRoot, "sdk", "10.0.400");
+var sdk = Path.Combine(sdkRoot, "sdk", "11.0.100");
 System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (context, name) =>
     File.Exists(Path.Combine(sdk, name.Name + ".dll")) ? context.LoadFromAssemblyPath(Path.Combine(sdk, name.Name + ".dll")) : null;
 Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
@@ -36,19 +36,18 @@ if (args.Length > 6)
 }
 var contract = JsonSerializer.Deserialize(data.ToJsonString(), contractType)!;
 contract = assembly.GetType("RulesMSBuild.GraphBuild.GraphTools", true)!.GetMethod("Bind", flags)!.Invoke(null, [contract, root, sdkRoot])!;
-var files = Activator.CreateInstance(filesType, [root, sdkRoot])!;
+var files = Activator.CreateInstance(filesType, [root, sdkRoot, null])!;
 assembly.GetType("RulesMSBuild.GraphBuild.GraphDirectories", true)!.GetMethod("Prepare", flags)!.Invoke(null, [contract, files, false]);
 profileType.GetProperty("Enabled", flags)!.SetValue(null, args[5] != "off");
 profileType.GetProperty("EvaluationEnabled", flags)!.SetValue(null, args[5] == "evaluation");
 var timer = Stopwatch.StartNew();
-using var inputs = (IDisposable)Activator.CreateInstance(inputsType, flags, null, [contract, root, sdkRoot, true, null], null)!;
+using var inputs = (IDisposable)Activator.CreateInstance(inputsType, flags, null, [contract, root, sdkRoot, true, null, null, null], null)!;
 var constructorSeconds = timer.Elapsed.TotalSeconds;
 var graph = (ProjectGraph)inputsType.GetProperty("Graph", flags)!.GetValue(inputs)!;
 string Key(Microsoft.Build.Execution.ProjectInstance project) => project.FullPath + ":" + JsonSerializer.Serialize(
     project.GlobalProperties.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray());
 var imports = (System.Collections.Concurrent.ConcurrentDictionary<string, string[]>)inputsType.GetField("imports", flags)!.GetValue(inputs)!;
-var nodeKey = inputsType.GetMethod("Key", flags)!;
-var fingerprint = inputsType.GetMethod("Fingerprint", flags)!;
+var nodeKey = assembly.GetType("RulesMSBuild.ConfiguredProjectKey", true)!.GetMethod("Create", flags, [typeof(Microsoft.Build.Execution.ProjectInstance)])!;
 var nodes = graph.ProjectNodes.OrderBy(node => Key(node.ProjectInstance), StringComparer.Ordinal).Select(node => new
 {
     key = Key(node.ProjectInstance),
@@ -60,7 +59,6 @@ var nodes = graph.ProjectNodes.OrderBy(node => Key(node.ProjectInstance), String
     }),
     references = node.ProjectReferences.Select(reference => Key(reference.ProjectInstance)).Order(StringComparer.Ordinal).ToArray(),
     imports = imports[(string)nodeKey.Invoke(null, [node.ProjectInstance])!].Order(StringComparer.Ordinal).ToArray(),
-    fingerprint = (string)fingerprint.Invoke(inputs, [node])!,
     initialTargets = node.ProjectInstance.InitialTargets.ToArray(),
     defaultTargets = node.ProjectInstance.DefaultTargets.ToArray(),
     targets = node.ProjectInstance.Targets.Keys.Order(StringComparer.Ordinal).ToArray()

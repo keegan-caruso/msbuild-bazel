@@ -37,32 +37,21 @@ def main():
             assert config['OutputFiles'] == [f'shared/{name}.dll'], config
             assert not config['ReferenceBoundary']
         report = base / 'report.json'
-        cache = base / 'cache'
-        command = [DOTNET, RUNNER, 'action', root, contract_path, report, cache]
+        command = [DOTNET, RUNNER, 'action', root, contract_path, report]
         def clear():
             for name in ['Library', 'App']:
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(root / name / folder, ignore_errors=True)
             shutil.rmtree(root / 'shared', ignore_errors=True)
-        def build(hits):
+        def build():
             clear()
             run(*command)
-            assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+            assert json.loads(report.read_text())['evaluatedProjects'] == 2
             for name in ['Library', 'App']:
                 assert (root / f'shared/{name}.dll').read_bytes() == (root / name / f'bin/Release/net11.0/{name}.dll').read_bytes()
             return (root / 'shared/Library.dll').read_bytes()
-        before = build(0)
-        assert build(2) == before
-        # An ownership index must still reject a cached file owned by another node.
-        snapshot = next(path for path in cache.glob('*/manifest.json')
-                        if 'App/bin/Release/net11.0/App.dll' in json.loads(path.read_text())['Files'])
-        original_snapshot = snapshot.read_text()
-        forged = json.loads(original_snapshot)
-        forged['Files']['Library/bin/Release/net11.0/foreign.dll'] = next(iter(forged['Files'].values()))
-        snapshot.write_text(json.dumps(forged))
-        clear()
-        assert 'Snapshot output escaped project ownership' in run(*command, success=False).stderr
-        snapshot.write_text(original_snapshot)
+        before = build()
+        assert build() == before
         # Resolving real accesses still rejects output-directory symlinks.
         clear()
         outside = base / 'outside'
@@ -72,10 +61,10 @@ def main():
         assert 'Symlinks are not supported' in run(*command, success=False).stderr
         (root / 'shared').unlink()
         assert (outside / 'App.dll').read_text() == 'outside'
-        assert build(2) == before
+        assert build() == before
         (root / 'Library/Code.cs').write_text('public class Library { public static int Value() => 2; }')
-        assert build(0) != before
-        build(2)
+        assert build() != before
+        build()
         clear()
         (root / 'shared').mkdir()
         (root / 'shared/App.dll').write_text('old output')
@@ -90,7 +79,7 @@ def main():
             contract_path.write_text(json.dumps(changed))
             clear()
             assert error in run(*command, success=False).stderr, error
-        print('PASS: shared output ownership, replay, edit invalidation, conflicts, input overlap and missing/preexisting output rejection')
+        print('PASS: shared output ownership, rebuild, edit invalidation, conflicts, input overlap and missing/preexisting output rejection')
 
 
 if __name__ == '__main__':

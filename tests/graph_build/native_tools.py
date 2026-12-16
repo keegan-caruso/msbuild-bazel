@@ -64,24 +64,24 @@ def main():
             output = subprocess.check_output(prefix + ['info', 'bazel-bin'], cwd=root, env=bazel_environment(), text=True)
             stage_tool_replay(root, replay, Path(output.strip()) / 'layout.layout')
 
-            def build(value, hits):
+            def build(value):
                 for folder in ['bin', 'obj']:
                     shutil.rmtree(replay / 'App' / folder, ignore_errors=True)
                 report = base / 'report.json'
-                run(DOTNET, RUNNER, 'action', replay, root / 'graph.generated.json', report, base / 'cache')
-                assert json.loads(report.read_text())['hits'] == hits, report.read_text()
+                run(DOTNET, RUNNER, 'action', replay, root / 'graph.generated.json', report)
+
                 assert run(DOTNET, replay / 'App/bin/Release/net11.0/App.dll').stdout.strip() == str(value)
-            build(41, 0)
-            build(41, 1)
+            build(41)
+            build(41)
             (root / data_name).write_text('42')
             assert '42' in bazel('run', '//:app').splitlines()
             (replay / '.graph-tools/0/bin' / data_name).write_text('42')
-            build(42, 0)
+            build(42)
             compile_tool(1)
             assert '43' in bazel('run', '//:app').splitlines()
             shutil.copy(root / executable_name, replay / '.graph-tools/0/bin' / executable_name)
-            build(43, 0)
-            build(43, 1)
+            build(43)
+            build(43)
             executable = replay / '.graph-tools/0/bin' / executable_name
             if os.name == 'nt':
                 executable.write_bytes(b'invalid Windows executable')
@@ -90,11 +90,11 @@ def main():
                 executable.chmod(mode & ~0o111)
             for folder in ['bin', 'obj']:
                 shutil.rmtree(replay / 'App' / folder, ignore_errors=True)
-            failed = run(DOTNET, RUNNER, 'action', replay, root / 'graph.generated.json', base / 'report.json', base / 'cache', success=False)
+            failed = run(DOTNET, RUNNER, 'action', replay, root / 'graph.generated.json', base / 'report.json', success=False)
             message = failed.stdout + failed.stderr
             assert ('MSB3073' if os.name == 'nt' else 'Permission denied') in message, message
             shutil.copy2(root / executable_name, executable)
-            build(43, 1)
+            build(43)
             bazel('run', '//:sync', '--', '--check')
             print('PASS: native generator closure, executable mode, replay, data and binary invalidation')
         finally:

@@ -90,7 +90,7 @@ def check(base):
             actions.add(graph)
             if graph != 'leaf':
                 report = json.loads((output / (graph + '.graph/report.json')).read_text())
-                assert report['compilerTasks'] == 1 and report['misses'] == 1, report
+                assert report['compilerTasks'] == 1, report
                 assert not any(item['path'].endswith('Leaf/Code.cs') for item in record['inputs'])
         assert actions == changed, (name, actions, changed)
         print('PASS', name, sorted(actions), flush=True)

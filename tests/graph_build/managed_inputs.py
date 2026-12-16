@@ -43,7 +43,6 @@ def main():
         sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
         run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
         manifest = root / 'graph.generated.json'
-        contract = json.loads(manifest.read_text())
         shutil.copytree(root, raw)
         for entry in ['App/App.csproj', 'Unrelated/Unrelated.csproj']:
             run(DOTNET, 'restore', raw / entry, '--configfile', raw / 'NuGet.Config', '-p:NuGetAudit=false')
@@ -59,39 +58,38 @@ def main():
         shutil.copyfile(fixtures / 'RawTimingLog.cs.txt', reader / 'Program.cs')
         shutil.copyfile(fixtures / 'Inventory.csproj.txt', reader / 'Reader.csproj')
         run(DOTNET, 'build', reader / 'Reader.csproj', '-c', 'Release', '-p:UseSharedCompilation=false')
-        report, cache = base / 'report.json', base / 'cache'
+        report = base / 'report.json'
 
         def products(workspace):
             return {str(p.relative_to(workspace)): p.read_bytes() for folder in ['P0', 'P1', 'App', 'Unrelated']
                     for tree in ['bin/Release', 'obj/Release'] for p in (workspace / folder / tree).rglob('*')
                     if p.is_file() and p.suffix in ['.dll', '.pdb', '.resources']}
 
-        def build(label, misses, value, raw_compilers=None):
+        def build(label, raw_compilers, value):
             for folder in ['P0', 'P1', 'App', 'Unrelated']:
                 for tree in ['bin/Release', 'obj/Release']:
                     shutil.rmtree(root / folder / tree, ignore_errors=True)
-            run(DOTNET, RUNNER, 'action', root, manifest, report, cache)
+            run(DOTNET, RUNNER, 'action', root, manifest, report)
             result = json.loads(report.read_text())
             observed = run(DOTNET, root / 'App/bin/Release/net11.0/App.dll').stdout.strip()
             assert observed == value, (label, observed, value)
             binlog = base / (label + '.binlog')
             run(DOTNET, driver / 'bin/Release/net11.0/Raw.dll', raw, manifest, 'build', binlog)
             compiled = json.loads(run(DOTNET, reader / 'bin/Release/net11.0/Reader.dll', binlog).stdout)['compiled']
-            print(json.dumps({'case': label, 'graphMisses': result['misses'], 'rawCompilerProjects': [c['project'] for c in compiled], 'referenceSha256': hashlib.sha256((root / 'P0/obj/Release/net11.0/ref/P0.dll').read_bytes()).hexdigest()}), flush=True)
-            assert (result['hits'], result['misses']) == (4 - misses, misses), result
-            expected = misses if raw_compilers is None else raw_compilers
-            assert len(compiled) == expected, (label, compiled)
+            print(json.dumps({'case': label, 'evaluatedProjects': result['evaluatedProjects'], 'rawCompilerProjects': [c['project'] for c in compiled], 'referenceSha256': hashlib.sha256((root / 'P0/obj/Release/net11.0/ref/P0.dll').read_bytes()).hexdigest()}), flush=True)
+            assert result['evaluatedProjects'] == 4
+            assert len(compiled) == raw_compilers, (label, compiled)
             assert products(root) == products(raw), label
             return products(root)
 
         original_value = 'shared-one/resource-one/metadata-one/property-one;shared-one'
         baseline = build('seed', 4, original_value)
-        assert baseline == build('replay', 0, original_value)
-        cases = [('shared-source', 'Shared/Code.cs', 'shared-one', 'shared-two', 2, 2),
-                 ('resource', 'P0/Resource.resx', 'resource-one', 'resource-two', 2, 1),
-                 ('generated-metadata', 'P0/meta.txt', 'metadata-one', 'metadata-two', 2, 1),
-                 ('imported-property', 'P0/Options.props', 'property-one', 'property-two', 2, 1)]
-        for label, path, before, after, misses, raw_compilers in cases:
+        assert baseline == build('rebuild', 0, original_value)
+        cases = [('shared-source', 'Shared/Code.cs', 'shared-one', 'shared-two', 2),
+                 ('resource', 'P0/Resource.resx', 'resource-one', 'resource-two', 1),
+                 ('generated-metadata', 'P0/meta.txt', 'metadata-one', 'metadata-two', 1),
+                 ('imported-property', 'P0/Options.props', 'property-one', 'property-two', 1)]
+        for label, path, before, after, raw_compilers in cases:
             original = (root / path).read_bytes()
             assert original.count(before.encode()) == 1
             for workspace in [root, raw]:
@@ -100,10 +98,10 @@ def main():
             # generator inputs and imports. Record the conservative consumer miss
             # separately from raw compilation; never claim equal boundaries here.
             if label == 'imported-property':
-                rejected = run(DOTNET, RUNNER, 'action', root, manifest, report, cache, success=False)
+                rejected = run(DOTNET, RUNNER, 'action', root, manifest, report, success=False)
                 assert 'Graph definition changed; rerun sync: P0/Options.props' in rejected.stderr
                 run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
-            changed = build(label, misses, original_value.replace(before, after), raw_compilers)
+            changed = build(label, raw_compilers, original_value.replace(before, after))
             assert changed['Unrelated/bin/Release/net11.0/Unrelated.dll'] == baseline['Unrelated/bin/Release/net11.0/Unrelated.dll']
             assert changed['App/bin/Release/net11.0/App.dll'] == baseline['App/bin/Release/net11.0/App.dll']
             assert changed['P0/obj/Release/net11.0/ref/P0.dll'] == baseline['P0/obj/Release/net11.0/ref/P0.dll']
@@ -112,8 +110,8 @@ def main():
             if label == 'imported-property':
                 run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
             # Resync restores the original definition digests, so the original
-            # project snapshots should be reusable for every restored input.
-            assert build(label + '-restored', 0, original_value, raw_compilers=raw_compilers) == baseline
+            # fresh graph outputs must match the original inputs.
+            assert build(label + '-restored', raw_compilers, original_value) == baseline
             print('PASS:', label, 'owner invalidation, unchanged consumer/reference bytes, current runtime value, raw byte parity and exact restoration', flush=True)
 
 

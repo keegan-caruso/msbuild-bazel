@@ -100,9 +100,6 @@ def actions(profile, output, sdk_actions=None):
                'runnerAllocatedBytes': report.get('runnerAllocatedBytes'),
                'buildNodeEvaluations': report.get('buildNodeEvaluations'),
                'sandboxInputCount': report.get('sandboxInputCount'),
-               'bazelCacheOnly': report.get('bazelCacheOnly', False),
-               'snapshotSeconds': report['snapshotSeconds'],
-               'snapshotRequests': report['hits'] + report['misses'],
                'externalCount': len(report['externalProjects'] or []),
                **{key: report[key] for key in ['compilerTasks', 'restoreSeconds', 'evaluationSeconds', 'executionSeconds']}}
 

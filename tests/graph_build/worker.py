@@ -1,7 +1,6 @@
 """Run one fixed-path graph action on an independently prepared worker."""
 
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -25,7 +24,7 @@ if variant == 'body':
 manifest = root.parent / 'contract.json'
 manifest.write_text(json.dumps(contract))
 report = root.parent / 'report.json'
-run(DOTNET, RUNNER, 'build', root, manifest, report, root.parent / 'snapshots')
+run(DOTNET, RUNNER, 'build', root, manifest, report)
 result = json.loads(report.read_text())
 assert run(DOTNET, root / 'P2/bin/Release/net11.0/P2.dll').stdout.strip() == ('2' if variant == 'body' else '1')
 print(json.dumps(result))
