@@ -55,7 +55,13 @@ def declare_inputs(root, preparation):
     packages={}
     for item in value.get('packages',[]):
         name='runtime_tool_'+item['name'].replace('-','_').replace('+','p')
-        module.append('http_file(name='+json.dumps(name)+',url='+json.dumps(item['url'])+',sha256='+json.dumps(item['sha256'])+',downloaded_file_path='+json.dumps(item['name']+'.deb')+')')
+        # Ubuntu removes superseded builds from the live pool. The snapshot
+        # matches the ARM64 catalog and Bazel checks the same digest for both.
+        urls = [item['url']]
+        prefix = 'https://archive.ubuntu.com/ubuntu/'
+        if architecture == 'arm64' and item['url'].startswith(prefix):
+            urls.append('https://snapshot.ubuntu.com/ubuntu/20261115T000000Z/' + item['url'][len(prefix):])
+        module.append('http_file(name='+json.dumps(name)+',urls='+json.dumps(urls)+',sha256='+json.dumps(item['sha256'])+',downloaded_file_path='+json.dumps(item['name']+'.deb')+')')
         packages['@'+name+'//file']=item['sha256']
     if packages:
         toolchain=':toolchain';sandbox=':bwrap'
