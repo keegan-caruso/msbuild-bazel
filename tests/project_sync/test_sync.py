@@ -189,17 +189,14 @@ class GraphSyncTests(unittest.TestCase):
                     workspace = base / 'workspace'
                     shutil.copytree(app, workspace / 'App')
                     result = subprocess.run([DOTNET, runner, mode, workspace, self.root / 'graph.generated.json',
-                        base / 'report.json', base / 'output'], env=dict(os.environ, DOTNET_ROOT=str(SDK)),
+                        base / 'report.json', *([base / 'output'] if mode == 'prepare' else [])], env=dict(os.environ, DOTNET_ROOT=str(SDK)),
                         capture_output=True, text=True, timeout=90)
                     self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
-    def test_project_cache_read_only_mode_is_validated_and_hidden(self):
-        (self.root / "App.csproj").write_text(self.project.replace('</Project>',
-            """<Import Project="missing-policy-input.props" Condition="'$(RULES_MSBUILD_PROJECT_CACHE_READ_ONLY)' != ''" /></Project>"""))
-        with patch.dict(os.environ, {"RULES_MSBUILD_PROJECT_CACHE_READ_ONLY": "1"}):
-            self.sync()
+    def test_retired_cache_environment_does_not_control_sync(self):
+        self.sync()
         with patch.dict(os.environ, {"RULES_MSBUILD_PROJECT_CACHE_READ_ONLY": "yes"}):
-            self.assertIn("RULES_MSBUILD_PROJECT_CACHE_READ_ONLY must be 0 or 1", self.sync(success=False))
+            self.sync(flags=["--check"])
 
     def test_closed_standard_restore_infers_conservative_inputs_and_false_disables_it(self):
         flags=['--package-build']
@@ -509,10 +506,14 @@ class GraphSyncTests(unittest.TestCase):
                 {'path': 'single.txt', 'label': '@producer//:file', 'runfile': 'single.txt', 'buildOnly': True}], 'packages': []}))
             flags = ['--inputs', str(manifest), '--runfiles', str(base)]
             self.assertIn('requires preparedRestore', self.sync(flags=flags, success=False))
-            mapping = {'projectDefaults': {'preparedRestore': True}}
+            self.project = self.project.replace('</Project>',
+                '<ItemGroup><ProducerFiles Include="producer/*.txt;single.txt" /></ItemGroup></Project>')
+            (self.root / 'App.csproj').write_text(self.project)
+            mapping = {'projectDefaults': {'preparedRestore': True, 'evaluationItems': ['ProducerFiles']}}
             self.sync(mapping, flags=flags)
             contract = json.loads((self.root / 'graph.generated.json').read_text())
             self.assertEqual(contract['Version'], 13)
+            self.assertFalse(set(contract['DefinitionDigests']) & set(contract['Restore']['BuildInputs']))
             self.assertEqual(contract['Restore']['BuildInputs'], ['producer/data.txt', 'single.txt'])
             self.assertFalse(set(contract['Restore']['Inputs']) & set(contract['Restore']['BuildInputs']))
             self.assertEqual(contract['InputTrees']['producer']['Directories'], ['producer/empty'])
@@ -562,10 +563,10 @@ class GraphSyncTests(unittest.TestCase):
                 (self.root / 'producer/data.txt').write_text(content)
                 for name in ['bin', 'obj/Release']:
                     shutil.rmtree(self.root / name, ignore_errors=True)
-                result = subprocess.run(command + ['action', str(self.root), str(payload), str(report), str(base / 'cache')],
+                result = subprocess.run(command + ['action', str(self.root), str(payload), str(report)],
                     env=environment, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(json.loads(report.read_text())['misses'], 1)
+                self.assertEqual(json.loads(report.read_text())['evaluatedProjects'], 1)
             shutil.rmtree(self.root / 'producer')
             (self.root / 'single.txt').unlink()
             for name in ['bin', 'obj']:
@@ -584,6 +585,21 @@ class GraphSyncTests(unittest.TestCase):
             self.assertIn('explicit Restore input', self.sync(mapping, flags=flags, success=False))
             mapping['projectDefaults'].pop('restoreInputs')
             self.assertIn('package task input', self.sync(mapping, flags=flags + ['--package-input', 'producer/data.txt'], success=False))
+            # Ordinary producer bytes still key Restore without becoming
+            # definitions that require another sync after every producer edit.
+            original = manifest.read_text()
+            sources = json.loads(original)
+            for source in sources['inputs']:
+                source['buildOnly'] = False
+            manifest.write_text(json.dumps(sources))
+            self.sync(mapping, flags=flags)
+            conservative = json.loads((self.root / 'graph.generated.json').read_text())
+            for path in ['producer/data.txt', 'single.txt']:
+                self.assertIn(path, conservative['Restore']['Inputs'])
+                self.assertNotIn(path, conservative['DefinitionDigests'])
+            (base / 'single.txt').write_text('third single content')
+            self.sync(mapping, flags=flags + ['--check'])
+            manifest.write_text(original)
             # Imported definitions cannot be declared content-independent.
             (base / 'single.txt').write_text('<Project><PropertyGroup><Extra>true</Extra></PropertyGroup></Project>')
             (self.root / 'App.csproj').write_text(self.project.replace('</Project>', '<Import Project="single.txt" /></Project>'))
@@ -622,22 +638,22 @@ class GraphSyncTests(unittest.TestCase):
             (self.root / 'empty-tree').mkdir()
             graph_runner = ROOT / 'tools/GraphBuild/bin/Release/net11.0/GraphBuild.dll'
             def build(failure=None):
-                # Clear products so each row must run the project-cache decision.
+                # Clear products so each row executes a fresh graph.
                 for path in ['bin', 'obj']:
                     shutil.rmtree(self.root / path, ignore_errors=True)
                 result = subprocess.run([str(DOTNET), str(graph_runner), 'action', str(self.root),
-                    str(contract), str(base / 'report.json'), str(base / 'cache')], capture_output=True, text=True,
+                    str(contract), str(base / 'report.json')], capture_output=True, text=True,
                     env=dict(os.environ, DOTNET_ROOT=str(SDK)))
                 self.assertEqual(result.returncode == 0, failure is None, result.stdout + result.stderr)
                 if failure:
                     self.assertIn(failure, result.stdout + result.stderr)
                 else:
                     return json.loads((base / 'report.json').read_text())
-            self.assertEqual(build()['misses'], 1)
-            self.assertEqual(build()['hits'], 1)
-            # Even a member consumed only by a reviewed task affects cache identity.
+            self.assertEqual(build()['evaluatedProjects'], 1)
+            self.assertEqual(build()['evaluatedProjects'], 1)
+            # A changed input remains legal, while tree membership is reviewed.
             (self.root / 'inputs/data.txt').write_text('two')
-            self.assertEqual(build()['misses'], 1)
+            self.assertEqual(build()['evaluatedProjects'], 1)
             (self.root / 'inputs/new.txt').write_text('new')
             build('membership changed; rerun sync')
             (self.root / 'inputs/new.txt').unlink()
@@ -870,7 +886,7 @@ class GraphSyncTests(unittest.TestCase):
                  ('{"projects":[]}', "Expected a projects mapping object"),
                  ('{"projectDefaults":null}', "projectDefaults must be an object"),
                  ('{"entryProperties":null}', "Expected mapping objects"),
-                 ('{"restoreReuseInputs":null}', "Expected mapping objects"),
+                 ('{"restoreReuseInputs":null}', "do not support section"),
                  ('{"projects":{"App.csproj":null}}', "Expected a project mapping object"),
                  ('{"projects":{"App.csproj":{"frameworkOverrides":{"net11.0":null}}}}', "Null mapping entry")]
         for text, expected in cases:
@@ -984,145 +1000,22 @@ class GraphSyncTests(unittest.TestCase):
         self.assertIn('qualification Build failed', self.sync(flags=flags, success=False))
         self.assertEqual((self.root / 'graph.generated.json').read_bytes(), before)
 
-    @unittest.skipUnless(os.path.isfile("/usr/bin/bwrap"), "Linux qualification sandbox required")
-    def test_qualification_cache_reuses_projects_and_preserves_sdk_inventory(self):
-        for name, dependency in [('C', None), ('B', 'C'), ('D', None)]:
-            directory = self.root / name
-            directory.mkdir()
-            reference = '<ItemGroup><ProjectReference Include="../C/C.csproj" /></ItemGroup>' if dependency else ''
-            (directory / (name + '.csproj')).write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
-                '<TargetFramework>net11.0</TargetFramework><GenerateDocumentationFile>true</GenerateDocumentationFile>'
-                '<ProduceReferenceAssembly>false</ProduceReferenceAssembly></PropertyGroup>' + reference + '</Project>')
-            (directory / 'Code.cs').write_text('public static class ' + name + ' { public static int Value() => 1; }')
-        (self.root / 'App.csproj').write_text(self.project.replace('</Project>',
-            '<ItemGroup><Compile Remove="B/**;C/**;D/**" /><ProjectReference Include="B/B.csproj" /></ItemGroup></Project>'))
-        flags = ['D/D.csproj', '--package-build', '--resolve-references']
-        self.sync(flags=flags)
-        expected = [(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']]
-        cache = tempfile.TemporaryDirectory(prefix='qualification-cache-')
-        self.addCleanup(cache.cleanup)
-
-        def run(*extra, success=True):
-            output = self.sync(flags=flags + ['--qualification-cache', cache.name] + list(extra), success=success)
-            reports = [json.loads(line.split(' ', 1)[1]) for line in output.splitlines() if line.startswith('PROJECT_SYNC_CACHE ')]
-            return reports[-1] if success else output
-
-        with patch.dict(os.environ, {'RULES_MSBUILD_SYNC_PROFILE': '1'}):
-            output = self.sync(flags=flags + ['--qualification-cache', cache.name])
-        report = next(json.loads(line.split(' ', 1)[1]) for line in output.splitlines() if line.startswith('PROJECT_SYNC_CACHE '))
-        self.assertEqual(report, {'hits': 0, 'misses': 4, 'uncacheable': 0, 'compilations': 4})
-        evaluation = next(json.loads(line.split(' ', 1)[1]) for line in output.splitlines() if line.startswith('PROJECT_SYNC_EVALUATION '))
-        self.assertEqual(evaluation['workerEvaluations'], 0)
-        self.assertEqual([(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']], expected)
-        self.assertEqual(run('--check'), {'hits': 4, 'misses': 0, 'uncacheable': 0, 'compilations': 0})
-        original = (self.root / 'C/Code.cs').read_text()
-        (self.root / 'C/Code.cs').write_text(original.replace('=> 1', '=> 2'))
-        self.assertEqual(run()['hits'], 1)
-        self.assertEqual(run('--check')['compilations'], 0)
-        (self.root / 'C/Code.cs').write_text(original.replace('public static int Value()', 'public static int Added() => 3; public static int Value()'))
-        self.assertEqual(run()['compilations'], 3)
-        (self.root / 'C/Code.cs').write_text(original)
-        self.assertEqual(run('--check')['compilations'], 0)
-        for name, data in zip(['graph.generated.json', 'graph.generated.bzl'], expected):
-            self.assertEqual((self.root / name).read_bytes(), data)
-        mode = stat.S_IMODE((self.root / 'C/Code.cs').stat().st_mode)
-        (self.root / 'C/Code.cs').chmod(mode | stat.S_IXUSR)
-        self.assertEqual(run()['compilations'], 3)
-        (self.root / 'C/Code.cs').chmod(mode)
-        self.assertEqual(run('--check')['compilations'], 0)
-        # Shared evaluation inputs affect every project. Failed builds publish nothing.
-        props = self.root / 'Directory.Build.props'
-        props.write_text('<Project><PropertyGroup><DefineConstants>CHANGED</DefineConstants></PropertyGroup></Project>')
-        self.assertEqual(run()['compilations'], 4)
-        self.assertEqual(run('--check')['compilations'], 0)
-        props.unlink()
-        self.assertEqual(run()['compilations'], 0)
-        (self.root / 'C/Code.cs').write_text('invalid C#')
-        entries = set(Path(cache.name).glob('*/manifest.json'))
-        self.assertIn('qualification Build failed', run(success=False))
-        self.assertEqual(set(Path(cache.name).glob('*/manifest.json')), entries)
-        (self.root / 'C/Code.cs').write_text(original)
-        self.assertEqual(run('--check')['compilations'], 0)
-        # A relocated source and fresh private build recover the same metadata.
-        relocated = Path(tempfile.mkdtemp(prefix='qualification-relocated-'))
-        self.addCleanup(shutil.rmtree, relocated)
-        for path in self.root.iterdir():
-            if path.is_dir():
-                shutil.copytree(path, relocated / path.name)
-            else:
-                shutil.copyfile(path, relocated / path.name)
-        prior = self.root
-        self.root = relocated
-        try:
-            self.assertEqual(run('--check')['compilations'], 0)
-        finally:
-            self.root = prior
-        # Verify artifact bytes even when the manifest and metadata are intact.
-        artifacts = {path: path.read_bytes() for path in Path(cache.name).glob('*/outputs/**/*.dll')}
-        self.assertTrue(artifacts)
-        for path, data in artifacts.items():
-            path.write_bytes(data + b'corrupt')
-        self.assertIn('Corrupt qualification snapshot', run(success=False))
-        for path, data in artifacts.items():
-            path.write_bytes(data)
-        self.assertEqual(run('--check')['compilations'], 0)
-        # Inventory is a verified payload too. Corruption preserves both outputs.
-        for state in Path(cache.name).glob('*/state.json'):
-            state.write_text(state.read_text() + ' ')
-        self.assertIn('Corrupt qualification snapshot', run(success=False))
-        for name, data in zip(['graph.generated.json', 'graph.generated.bzl'], expected):
-            self.assertEqual((self.root / name).read_bytes(), data)
-
-    @unittest.skipUnless(os.path.isfile("/usr/bin/bwrap"), "Linux qualification sandbox required")
-    def test_qualification_restore_cache_reviews_contents_but_keeps_membership(self):
+    def test_retired_cache_options_fail_without_publication(self):
         flags = ['--package-build', '--resolve-references']
         self.sync(flags=flags)
-        with tempfile.TemporaryDirectory(prefix='qualification-restore-') as directory:
-            flags += ['--qualification-cache', directory]
-            mapping = {'restoreReuseInputs': ['Program.cs']}
+        names = ['graph.generated.json', 'graph.generated.bzl']
+        expected = [(self.root / name).read_bytes() for name in names]
+        for options in [['--qualification-cache', '/unused'], ['--qualification-cache-url', 'http://invalid'],
+                        ['--qualification-cache-read-only'], ['--seed-build-cache', '/unused']]:
+            self.assertIn('Unknown or incomplete option', self.sync(flags=flags + options, success=False))
+        self.assertIn('do not support section', self.sync({'restoreReuseInputs': ['Program.cs']}, flags=flags, success=False))
+        self.assertIn('explicit contract', self.sync({'projectDefaults': {'replayOmissions': ['discard.txt']}}, flags=flags, success=False))
+        self.assertEqual([(self.root / name).read_bytes() for name in names], expected)
+        # Restore the original input set before checking the unchanged declarations.
+        (self.root / 'mappings.json').unlink()
+        self.sync(flags=flags + ['--check'])
 
-            def run(success=True):
-                return self.sync(mapping, flags=flags, success=success)
-
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE miss', run())
-            expected = [(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']]
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE hit', run())
-            (self.root / 'Program.cs').write_text('System.Console.WriteLine(2);')
-            output = run()
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE hit', output)
-            self.assertIn('"compilations":1', output)
-            self.assertEqual([(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']], expected)
-            (self.root / 'Added.cs').write_text('public class Added {}')
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE miss', run())
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE hit', run())
-            (self.root / 'Added.cs').unlink()
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE hit', run())
-            mode = stat.S_IMODE((self.root / 'Program.cs').stat().st_mode)
-            (self.root / 'Program.cs').chmod(mode | stat.S_IXUSR)
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE miss', run())
-            (self.root / 'Program.cs').chmod(mode)
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE hit', run())
-            # Failed compilation cannot add a prepared Restore entry.
-            (self.root / 'Program.cs').write_text('invalid C#')
-            (self.root / 'new.txt').write_text('new layout')
-            before = set(Path(directory).glob('restore/*/manifest.json'))
-            self.assertIn('qualification Build failed', run(success=False))
-            self.assertEqual(set(Path(directory).glob('restore/*/manifest.json')), before)
-            (self.root / 'new.txt').unlink()
-            (self.root / 'Program.cs').write_text('System.Console.WriteLine(2);')
-            # Definitions cannot use the content exemption.
-            mapping['restoreReuseInputs'] = ['App.csproj']
-            self.assertIn('must name authored Compile', run(success=False))
-            mapping['restoreReuseInputs'] = ['Program.cs']
-            # Verified Restore metadata and products fail closed before publication.
-            generated = [(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']]
-            for path in Path(directory).glob('restore/*/outputs/**/project.assets.json'):
-                path.write_text('corrupt')
-            self.assertIn('Corrupt Restore snapshot', run(success=False))
-            self.assertEqual([(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']], generated)
-
-    @unittest.skipUnless(os.path.isfile("/usr/bin/bwrap"), "Linux qualification sandbox required")
-    def test_qualification_restore_cache_keeps_custom_restore_inputs(self):
+    def test_fresh_qualification_keeps_custom_restore_inputs(self):
         targets = ('<Project><Target Name="RestoreProbe" BeforeTargets="Restore">'
             '<Message Importance="High" Text="RESTORE_HOOK_RAN" />'
             "<Error Condition=\"'$([System.IO.File]::ReadAllText(`restore-input.txt`))' == 'fail'\" Text=\"RESTORE_INPUT_CHANGED\" />"
@@ -1132,23 +1025,21 @@ class GraphSyncTests(unittest.TestCase):
             '</Target></Project>')
         (self.root / 'Directory.Build.targets').write_text(targets)
         (self.root / 'restore-input.txt').write_text('pass')
-        mapping = {'restoreReuseInputs': ['Program.cs'], 'projectDefaults': {'referenceBoundary': True, 'documents': {'Directory.Build.targets': {
+        mapping = {'projectDefaults': {'referenceBoundary': True, 'documents': {'Directory.Build.targets': {
             'sha256': hashlib.sha256(targets.encode()).hexdigest(), 'targets': ['RestoreProbe', 'CheckRestoreProduct'],
             'tasks': [], 'inputs': ['restore-input.txt']}}}}
         with tempfile.TemporaryDirectory(prefix='qualification-restore-hooks-') as directory:
-            flags = ['--package-build', '--resolve-references', '--qualification-cache', directory]
+            flags = ['--package-build', '--resolve-references']
             first = self.sync(mapping, flags=flags)
             self.assertIn('RESTORE_HOOK_RAN', first)
             second = self.sync(mapping, flags=flags)
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE hit', second)
-            self.assertNotIn('RESTORE_HOOK_RAN', second)
+            self.assertIn('RESTORE_HOOK_RAN', second)
             (self.root / 'restore-input.txt').write_text('fail')
             before = (self.root / 'graph.generated.json').read_bytes()
             self.assertIn('RESTORE_INPUT_CHANGED', self.sync(mapping, flags=flags, success=False))
             self.assertEqual((self.root / 'graph.generated.json').read_bytes(), before)
 
-    @unittest.skipUnless(os.path.isfile("/usr/bin/bwrap"), "Linux qualification sandbox required")
-    def test_qualification_restore_cache_keeps_package_sdk_resolution(self):
+    def test_fresh_qualification_keeps_package_sdk_resolution(self):
         (self.root / 'global.json').write_text(json.dumps({'sdk': {'version': '11.0.100'},
             'msbuild-sdks': {'Microsoft.DotNet.Arcade.Sdk': '1.0.0'}}))
         (self.root / 'App.csproj').write_text(self.project.replace('<PropertyGroup>',
@@ -1172,63 +1063,19 @@ class GraphSyncTests(unittest.TestCase):
             flags = ['--package-build', '--resolve-references', '--inputs', str(manifest), '--runfiles', str(base / 'runfiles')]
             self.sync(flags=flags)
             expected = [(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']]
-            flags += ['--qualification-cache', str(base / 'cache')]
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE miss', self.sync(flags=flags))
-            output = self.sync(flags=flags)
-            self.assertIn('PROJECT_SYNC_RESTORE_CACHE hit', output)
-            self.assertIn('"compilations":0', output)
+            self.sync(flags=flags + ['--check'])
             self.assertEqual([(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']], expected)
 
-    @unittest.skipUnless(os.path.isfile("/usr/bin/bwrap"), "Linux qualification sandbox required")
-    def test_qualification_cache_skips_both_overlapping_owners_and_consumers(self):
-        for name in ['A', 'B', 'D']:
-            directory = self.root / name
-            directory.mkdir()
-            (directory / (name + '.csproj')).write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
-                '<TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>')
-            (directory / 'Code.cs').write_text('public class ' + name + ' {}')
-        (self.root / 'App.csproj').write_text(self.project.replace('</Project>', '<ItemGroup>'
-            '<Compile Remove="A/**;B/**;D/**" /><ProjectReference Include="B/B.csproj" /></ItemGroup></Project>'))
-        target = ('<Project><Target Name="SharedProduct" AfterTargets="Build" Condition="&apos;$(MSBuildProjectName)&apos; == &apos;B&apos;">'
-            '<MakeDir Directories="$(MSBuildThisFileDirectory)A/bin/Release/net11.0" />'
-            '<WriteLinesToFile File="$(MSBuildThisFileDirectory)A/bin/Release/net11.0/shared.txt" Lines="shared" Overwrite="true" />'
-            '</Target></Project>')
-        (self.root / 'Directory.Build.targets').write_text(target)
-        mapping = {'projectDefaults': {'referenceBoundary': True, 'documents': {'Directory.Build.targets': {
-            'sha256': hashlib.sha256(target.encode()).hexdigest(), 'targets': ['SharedProduct'], 'tasks': [], 'inputs': []}}},
-            'projects': {'B/B.csproj': {'outputFiles': ['A/bin/Release/net11.0/shared.txt']}}}
-        with tempfile.TemporaryDirectory(prefix='qualification-overlap-') as directory:
-            for warm in [False, True]:
-                output = self.sync(mapping, flags=['A/A.csproj', 'D/D.csproj', '--package-build', '--resolve-references', '--qualification-cache', directory])
-                report = next(json.loads(line.split(' ', 1)[1]) for line in output.splitlines() if line.startswith('PROJECT_SYNC_CACHE '))
-                self.assertEqual(report, {'hits': int(warm), 'misses': int(not warm), 'uncacheable': 0, 'compilations': 3 if warm else 4})
-
-    @unittest.skipUnless(os.path.isfile("/usr/bin/bwrap"), "Linux qualification sandbox required")
-    def test_qualification_cache_rejects_source_and_sdk_aliases(self):
-        with tempfile.TemporaryDirectory(prefix='qualification-alias-') as directory:
-            link = Path(directory) / 'cache'
-            ancestor = Path(directory) / 'ancestor'
-            ancestor.symlink_to(SDK.parent, target_is_directory=True)
-            for target in [self.root, SDK, ancestor / SDK.name]:
-                link.symlink_to(target, target_is_directory=True)
-                try:
-                    output = self.sync(flags=['--package-build', '--resolve-references', '--qualification-cache', str(link)], success=False)
-                    self.assertIn('Qualification cache requires a separate directory on Linux', output)
-                finally:
-                    link.unlink()
-            self.assertEqual({path.name for path in self.root.iterdir()}, {'App.csproj', 'Program.cs'})
-
-    @unittest.skipUnless(os.path.isfile("/usr/bin/bwrap"), "Linux qualification sandbox required")
-    def test_qualification_cache_rejects_output_directory_symlinks(self):
+    @unittest.skipIf(os.name == 'nt', 'POSIX symbolic link fixture')
+    def test_qualification_rejects_output_directory_symlinks(self):
         (self.root / 'Directory.Build.targets').write_text('<Project><Target Name="LinkOutput" AfterTargets="Build">'
             '<Exec Command="ln -s /tmp &quot;$(OutputPath)escape&quot;" /></Target></Project>')
         with tempfile.TemporaryDirectory(prefix='qualification-links-') as directory:
             mapping = {'projectDefaults': {'referenceBoundary': True, 'documents': {'Directory.Build.targets': {
                 'sha256': hashlib.sha256((self.root / 'Directory.Build.targets').read_bytes()).hexdigest(),
                 'targets': ['LinkOutput'], 'tasks': [], 'inputs': []}}}}
-            output = self.sync(mapping, flags=['--package-build', '--resolve-references', '--qualification-cache', directory], success=False)
+            output = self.sync(mapping, flags=['--package-build', '--resolve-references'], success=False)
             self.assertIn('Qualification output symlink', output)
-            self.assertFalse(list(Path(directory).glob('*/manifest.json')))
             self.assertFalse((self.root / 'graph.generated.json').exists())
 
     def test_custom_task_assembly_is_released_before_private_workspace_cleanup(self):
@@ -1279,6 +1126,35 @@ class GraphSyncTests(unittest.TestCase):
             line = next(line for line in declaration.splitlines() if 'project_artifacts = ' in line)
             self.assertEqual(json.loads(line.split(' = ')[1].rstrip(','))['App.csproj|net11.0'], [reference, symbols])
 
+    def test_runfiles_default_requires_a_fixed_runtime(self):
+        wrapper = self.root / 'graph.generated.bzl'
+        self.sync()
+        self.assertNotIn('runfiles_extras', wrapper.read_text())
+        project = self.root / 'App.csproj'
+        xml = self.project.replace('<PropertyGroup>', '<PropertyGroup><UseAppHost>false</UseAppHost>')
+        project.write_text(xml)
+        self.sync()
+        self.assertIn('runfiles_extras', wrapper.read_text())
+        (self.root / 'data.txt').write_text('content')
+        project.write_text(xml.replace('</Project>',
+            '<ItemGroup><None Update="data.txt" CopyToOutputDirectory="Always" /></ItemGroup></Project>'))
+        self.sync()
+        self.assertNotIn('runfiles_extras', wrapper.read_text())
+
+    def test_sandbox_default_requires_separate_standard_project_directories(self):
+        for name in ('App', 'Lib'):
+            (self.root / name).mkdir()
+        (self.root / 'Lib/Lib.csproj').write_text(self.project.replace('<OutputType>Exe</OutputType>', ''))
+        app = self.root / 'App/App.csproj'
+        app.write_text(self.project.replace('</Project>',
+            '<ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup></Project>'))
+        wrapper = self.root / 'graph.generated.bzl'
+        self.sync(entry='App/App.csproj')
+        self.assertIn('automatic_sandbox_inputs = sandbox_inputs == None', wrapper.read_text())
+        app.write_text(app.read_text().replace('</PropertyGroup>', '<OutputPath>custom/</OutputPath></PropertyGroup>'))
+        self.sync(entry='App/App.csproj')
+        self.assertNotIn('automatic_sandbox_inputs', wrapper.read_text())
+
     def test_external_projects_static_restore_eligibility(self):
         library = self.root / 'Library'
         library.mkdir()
@@ -1307,6 +1183,7 @@ class GraphSyncTests(unittest.TestCase):
         self.assertEqual(eligible(settings), (True, True))
         wrapper = self.root / 'graph.generated.bzl'
         self.assertIn('reference_inputs = share_restore', wrapper.read_text())
+        self.assertNotIn('automatic_sandbox_inputs', wrapper.read_text())
         project.write_text(xml.replace('</PropertyGroup>',
             '<ProduceReferenceAssembly>false</ProduceReferenceAssembly></PropertyGroup>'))
         self.assertEqual(eligible(settings), (True, True))
@@ -1394,13 +1271,7 @@ class GraphSyncTests(unittest.TestCase):
             'Second/bin/Release/net11.0/Second.xml')
         self.assertFalse((self.root / 'bin').exists())
         self.assertFalse((self.root / 'First/obj').exists())
-        if os.path.isfile('/usr/bin/bwrap'):
-            with tempfile.TemporaryDirectory(prefix='qualification-multi-') as directory:
-                for hits in [False, True]:
-                    output = self.sync(flags=['--package-build', '--resolve-references', '--qualification-cache', directory])
-                    report = next(json.loads(line.split(' ', 1)[1]) for line in output.splitlines() if line.startswith('PROJECT_SYNC_CACHE '))
-                    self.assertEqual(report['compilations'] == 0, hits)
-                    self.assertEqual([(self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']], expected)
+        self.sync(flags=['--package-build', '--resolve-references', '--check'])
 
     def test_multiple_roots_share_restore_walk_and_keep_root_hooks(self):
         for name in ['Library', 'Peer']:

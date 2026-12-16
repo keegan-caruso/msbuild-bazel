@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixed paths for a single graph action. Network remains available for cache IO.
+# Fixed paths for a single graph action.
 set -euo pipefail
 if [[ $OSTYPE != linux* || ! -x /usr/bin/bwrap ]]; then
     echo 'linux_stable_paths requires Linux and /usr/bin/bwrap' >&2
@@ -19,7 +19,7 @@ for path in /usr /bin /lib /lib64 /etc/ld.so.cache /etc/os-release /etc/passwd /
 done
 args+=(--ro-bind "$sdk" "$base/sdk" --ro-bind "$runner" "$base/runner"
        --bind "$output" "$base/output"
-       --bind "$scratch" "$base/scratch" --chdir "$base/output/workspace")
+       --chdir "$base/output/workspace")
 args+=(--ro-bind "$contract" "$base/contract.json")
 contract_path="$base/contract.json"
 for pair in "DOTNET_ROOT=$base/sdk" "HOME=$base/scratch" "DOTNET_CLI_HOME=$base/scratch" \
@@ -36,15 +36,25 @@ if [[ $prepared != - ]]; then
            --setenv RULES_MSBUILD_GRAPH_PREPARED_RESTORE "$base/prepared/prepared")
     if [[ -d $prepared/prepared/.nuget ]]; then
         mkdir -p "$output/workspace/.nuget"
-        args+=(--ro-bind "$prepared/prepared/.nuget" "$base/output/workspace/.nuget"
+        packages="$prepared/prepared/.nuget"
+        "$sdk/dotnet" exec "$runner/GraphBuild.dll" stage-packages "$prepared/prepared" "$scratch/staged"
+        if [[ -d $scratch/staged/.nuget ]]; then
+            # Never expose the writable staging location to the build.
+            packages="$scratch/staged/.nuget"
+            args+=(--ro-bind "$packages" "$base/prepared/prepared/.nuget")
+            scratch="$scratch/child"
+            mkdir -p "$scratch/.local/share"
+        fi
+        args+=(--ro-bind "$packages" "$base/output/workspace/.nuget"
                --setenv RULES_MSBUILD_GRAPH_READONLY_PACKAGES 1)
     fi
 fi
-for key in RULES_MSBUILD_GRAPH_SINGLE_NODE RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE RULES_MSBUILD_PROJECT_CACHE_URL RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN RULES_MSBUILD_PROJECT_CACHE_READ_ONLY; do
+args+=(--bind "$scratch" "$base/scratch")
+for key in RULES_MSBUILD_GRAPH_SINGLE_NODE; do
     if value=$(printenv "$key"); then args+=(--setenv "$key" "$value"); fi
 done
 if [[ ${9:-0} == 1 ]]; then args+=(--setenv RULES_MSBUILD_GRAPH_PROFILE 1); fi
-cache="$base/scratch/cache"
-if [[ $mode == prepare ]]; then cache="$base/output/prepared"; fi
+destination="$target"
+if [[ $mode == prepare ]]; then destination="$base/output/prepared"; fi
 exec /usr/bin/bwrap "${args[@]}" -- "$base/sdk/dotnet" exec "$base/runner/GraphBuild.dll" \
-    "$mode" "$base/output/workspace" "$contract_path" "$base/output/report.json" "$cache" "$target"
+    "$mode" "$base/output/workspace" "$contract_path" "$base/output/report.json" "$destination"

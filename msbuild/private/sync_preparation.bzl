@@ -1,6 +1,6 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
-load(":defaults.bzl", "SINGLE_NODE_ENV", "graph_resources", "single_node", "stable_paths")
+load(":defaults.bzl", "SINGLE_NODE_ENV", "graph_resources", "single_node")
 load(":paths.bzl", "quote", "runfile")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
 
@@ -22,18 +22,9 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         fail("Cached sync publishes in the main workspace; declare it in that workspace's root package")
     if not ctx.files.srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
-    configured = bool(ctx.attr.resolve_references and ctx.attr.package_build and ctx.configuration.default_shell_env.get("RULES_MSBUILD_PROJECT_CACHE_URL"))
-    eligible = configured and stable_paths(ctx)
-    qualification_cache = eligible if ctx.attr.qualification_cache == -1 else ctx.attr.qualification_cache == 1
-    if qualification_cache and not configured:
-        fail("qualification_cache requires complete srcs, resolve_references, package_build, a qualified Linux execution platform and RULES_MSBUILD_PROJECT_CACHE_URL in --action_env")
-    seed_cache = qualification_cache and stable_paths(ctx) if ctx.attr.seed_build_cache == -1 else ctx.attr.seed_build_cache == 1
-    if seed_cache and not qualification_cache:
-        fail("seed_build_cache requires eligible qualification_cache")
 
-    # Windows isolation and the Linux qualification sandbox need materialized
-    # inputs across the isolation boundary.
-    direct = not (tc.is_windows or ctx.attr.windows_isolation or qualification_cache)
+    # Windows needs materialized inputs across the isolation boundary.
+    direct = not (tc.is_windows or ctx.attr.windows_isolation)
     if ctx.attr.infer_references and not direct:
         fail("infer_references requires direct POSIX Sync preparation")
     sources = []
@@ -60,7 +51,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         producer_trees = {file: True for target in ctx.attr.inputs | ctx.attr.build_inputs for file in target[DefaultInfo].files.to_list() if file.is_directory}
         ctx.actions.write(stage, json.encode({
             "sources": sources,
-            "runfiles": [{"path": path, "file": file.path, "tree": qualification_cache or file in producer_trees} for path, file in {runfile(ctx, file): file for file in bound_files}.items()],
+            "runfiles": [{"path": path, "file": file.path, "tree": file in producer_trees} for path, file in {runfile(ctx, file): file for file in bound_files}.items()],
         }))
     prepared = ctx.actions.declare_directory(ctx.label.name + ".sync-prepared")
     flags = ["--configuration", ctx.attr.configuration]
@@ -82,7 +73,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         inputs.append(stage)
     if ctx.file.mappings:
         inputs.append(ctx.file.mappings)
-    if seed_cache or ctx.attr.windows_isolation:
+    if ctx.attr.windows_isolation:
         inputs.extend(ctx.files.seed_runner)
     action = dict(
         inputs = depset(inputs, transitive = [tc.sdk, validations]),
@@ -122,7 +113,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
             **action
         )
     else:
-        _staged_sync(ctx, tc, payload, stage, prepared, manifest, flags, qualification_cache, seed_cache, environment, action)
+        _staged_sync(ctx, tc, payload, stage, prepared, manifest, flags, environment, action)
 
     launcher = ctx.actions.declare_file(ctx.label.name)
     write_shell_script(ctx, launcher, """#!/usr/bin/env bash
@@ -146,15 +137,7 @@ exec "$dotnet" "$runner" publish "$prepared" "$workspace" "$@"
     ))
     return DefaultInfo(files = depset([prepared]), executable = shell_launcher(ctx, launcher), runfiles = shell_runfiles(ctx, files = [launcher, payload, prepared, tc.dotnet], transitive_files = tc.sdk))
 
-def _staged_sync(ctx, tc, payload, stage, prepared, manifest, flags, qualification_cache, seed_cache, environment, action):
-    cache_command = ""
-    if qualification_cache:
-        for key in ["RULES_MSBUILD_PROJECT_CACHE_URL", "RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN", "RULES_MSBUILD_PROJECT_CACHE_READ_ONLY"]:
-            if key in ctx.configuration.default_shell_env:
-                environment[key] = ctx.configuration.default_shell_env[key]
-        cache_command = 'set -- "$@" --qualification-cache "$scratch/project-cache" --qualification-cache-url "${RULES_MSBUILD_PROJECT_CACHE_URL:?Set the qualification project-cache URL through --action_env}"'
-    if seed_cache:
-        cache_command += "\nseed_runner=" + quote(ctx.file.seed_runner.path) + '\nset -- "$@" --seed-build-cache "$base/$seed_runner"'
+def _staged_sync(ctx, tc, payload, stage, prepared, manifest, flags, environment, action):
     command = """set -eu
 base="$PWD"
 dotnet="$base/$1"; runner="$base/$2/ProjectSync.dll"; stage="$base/$3"; output="$base/$4"
@@ -168,11 +151,10 @@ export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_
 export DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_MULTILEVEL_LOOKUP=0
 "$dotnet" "$runner" stage "$stage" "$scratch"
 if [ -n "$mappings" ]; then set -- "$@" --mappings "$base/$mappings"; fi
-%s
 "$dotnet" "$runner" "$scratch/workspace" "$DOTNET_ROOT/sdk/$version" "$@" %s --inputs "$manifest" --runfiles "$scratch/runfiles"
 mkdir -p "$output"
 cp "$scratch/workspace/graph.generated.json" "$scratch/workspace/graph.generated.bzl" "$output/"
-""" % (cache_command, " ".join([quote(flag) for flag in flags]))
+""" % " ".join([quote(flag) for flag in flags])
     if ctx.attr.windows_isolation:
         command = """set -eu
 export MSYS2_ARG_CONV_EXCL='*'

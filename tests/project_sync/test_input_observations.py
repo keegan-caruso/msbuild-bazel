@@ -16,7 +16,7 @@ class InputObservationTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(prefix="sync-observations-")
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.directory = Path(cls.temporary.name)
-        sources = ["tools/ProjectCache/FileObservation.cs", "tools/OutputOwnershipIndex.cs", "tools/GraphBuild/OutputOwnership.cs", "tools/NoLinkTree.cs", "tools/ConfiguredProjectKey.cs", "tools/ProjectCache/BuildSeed.cs"]
+        sources = ["tools/ProjectSync/FileObservation.cs", "tools/OutputOwnershipIndex.cs", "tools/GraphBuild/OutputOwnership.cs", "tools/NoLinkTree.cs", "tools/ConfiguredProjectKey.cs"]
         (cls.directory / "Controls.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
             '<TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
             '</PropertyGroup><ItemGroup>' + ''.join(f'<Compile Include="{ROOT / source}" />' for source in sources) +
@@ -57,10 +57,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Reflection;
-using System.Text;
 using RulesMSBuild;
 using RulesMSBuild.GraphBuild;
-using RulesMSBuild.ProjectCache;
+using RulesMSBuild.ProjectSync;
 
 static void Check(bool value, string message)
 {
@@ -81,16 +80,14 @@ if (args[0] == "digests")
                 var observed = FileObservation.Read(path);
                 var content = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
                 var actualMode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(path);
-                Check(observed.QualificationDigest == content.ToLowerInvariant() + ":" + (actualMode & 511).ToString(CultureInfo.InvariantCulture), "qualification encoding");
-                var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content + ":" + actualMode.ToString(CultureInfo.InvariantCulture)))).ToLowerInvariant();
-                Check(observed.SeedDigest == expected, "seed encoding including special mode bits");
+                Check(observed.Digest == content.ToLowerInvariant() + ":" + (actualMode & 511).ToString(CultureInfo.InvariantCulture), "qualification encoding");
             }
         }
         var before = FileObservation.Read(path);
         var timestamp = File.GetLastWriteTimeUtc(path);
         var bytes = File.ReadAllBytes(path); bytes[0] ^= 1; File.WriteAllBytes(path, bytes); File.SetLastWriteTimeUtc(path, timestamp);
         var after = FileObservation.Read(path);
-        Check(before.QualificationDigest != after.QualificationDigest && before.SeedDigest != after.SeedDigest, "same-size/time mutation");
+        Check(before.Digest != after.Digest, "same-size/time mutation");
     }
     finally { File.Delete(path); }
 }
@@ -221,11 +218,8 @@ if (args[0] == "keys")
             Check(ConfiguredProjectKey.Create(state) == ConfiguredProjectKey.Create(new Microsoft.Build.Execution.BuildRequestData(state, new[] { "Build" })), "Special value node/request mismatch");
             Check(specialKeys.Add(ConfiguredProjectKey.Create(state)), "Empty/absent or special values collided");
         }
-        BuildSeedProof.RequireVersion(BuildSeedProof.Version);
-        try { BuildSeedProof.RequireVersion(1); throw new Exception("Legacy seed accepted"); }
-        catch (InvalidDataException error) { Check(error.Message.Contains("rerun your sync target"), "Legacy seed regeneration guidance missing"); }
     }
     finally { Directory.Delete(root, recursive: true); }
-    Console.WriteLine("PASS: actual configured-node collision, request parity, order, special values and legacy-seed regeneration");
+    Console.WriteLine("PASS: actual configured-node collision, request parity, order, special values");
 }
 '''

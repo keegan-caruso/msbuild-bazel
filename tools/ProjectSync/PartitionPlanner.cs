@@ -88,7 +88,7 @@ internal static class PartitionPlanner
             .Where(limit => limit <= options.MaxProjectsPerPartition).Distinct().ToArray();
         foreach (var limit in limits)
         {
-            Consider(limit, []);
+            Consider(Assign(graph, options, pins, parents, limit, []), pins.Count > 0 ? "pinned" : "estimated savings");
         }
 
         // Price the regular candidates with the same profile as the new
@@ -99,18 +99,32 @@ internal static class PartitionPlanner
             var isolated = new HashSet<string>(StringComparer.Ordinal);
             foreach (var path in costs.HotProjects(graph, pins))
             {
+                // An API edit rebuilds the consumer too. Try keeping the pair
+                // together and moving the rest of their group to one action.
+                var parent = parents[path].Path;
+                if (costs.Edits(path).Api > 0 && regular.Groups.Count < options.MaxPartitions)
+                {
+                    var (name, members) = regular.Groups.First(group => group.Value.Contains(path));
+                    if (members.Length > 2 && members.Contains(parent))
+                    {
+                        Consider(new SortedDictionary<string, string[]>(regular.Groups, StringComparer.Ordinal)
+                        {
+                            [name] = [.. members.Where(p => p == path || p == parent)],
+                            [name + "_deps"] = [.. members.Where(p => p != path && p != parent)]
+                        }, "profile pair", regular.Estimate.Clean);
+                    }
+                }
                 isolated.Add(path);
                 foreach (var limit in limits)
                 {
-                    Consider(limit, isolated, regular.Estimate.Clean);
+                    Consider(Assign(graph, options, pins, parents, limit, isolated), "profile isolation", regular.Estimate.Clean);
                 }
             }
         }
         return best ?? throw new InvalidDataException("Pinned partitions require a legal acyclic library split within the configured limits");
 
-        void Consider(int limit, HashSet<string> isolated, long? cleanLimit = null)
+        void Consider(SortedDictionary<string, string[]>? groups, string reason, long? cleanLimit = null)
         {
-            var groups = Assign(graph, options, pins, parents, limit, isolated);
             if (groups is null || (groups.Count == 1 && pins.Count == 0))
             {
                 return;
@@ -124,7 +138,6 @@ internal static class PartitionPlanner
             if (best is null || estimate.Score < best.Estimate.Score ||
                 (estimate.Score == best.Estimate.Score && groups.Count < best.Groups?.Count))
             {
-                var reason = isolated.Count > 0 ? "profile isolation" : pins.Count > 0 ? "pinned" : "estimated savings";
                 best = new(reason, whole, estimate, groups, options.Profile is not null);
             }
         }

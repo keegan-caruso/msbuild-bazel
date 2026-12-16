@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.Build.Construction;
 
 namespace RulesMSBuild.ProjectSync;
@@ -20,10 +19,6 @@ internal sealed class GraphMappings
     }
 
     internal PartitionOptions? Partitioning => mappings.Partitioning;
-
-    internal string[] RestoreReuseInputs => mappings.RestoreReuseInputs;
-
-    internal string CacheIdentity => JsonSerializer.Serialize(mappings);
 
     internal Dictionary<string, Dictionary<string, string>> EntryProperties => mappings.EntryProperties;
 

@@ -6,12 +6,20 @@ namespace RulesMSBuild.GraphBuild;
 // definition digests, including the ones needed to restore external projects.
 internal sealed record ProjectSelection(string[] Entries, string[] Projects, Dictionary<string, ExternalProject> ExternalProjects)
 {
-    internal static void Write(string contractPath, string selectionPath, string output)
+    internal static void Write(string contractPath, string selectionPath)
     {
         var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
             ?? throw new InvalidDataException("Missing graph contract");
-        var selection = JsonSerializer.Deserialize<ProjectSelection>(File.ReadAllText(selectionPath))
+        var selections = JsonSerializer.Deserialize<Dictionary<string, ProjectSelection>>(File.ReadAllText(selectionPath))
             ?? throw new InvalidDataException("Missing project selection");
+        foreach (var (output, selection) in selections)
+        {
+            File.WriteAllText(output, JsonSerializer.Serialize(selection.Select(contract)));
+        }
+    }
+
+    private GraphContract Select(GraphContract contract)
+    {
         if (contract.Restore is not null || contract.EntryProperties?.Count > 0 ||
             contract.PackageDigests?.Length > 0 && contract.PartitionReferences is null ||
             contract.InputTrees?.Count > 0 || contract.ToolProperties?.Count > 0 ||
@@ -22,7 +30,7 @@ internal sealed record ProjectSelection(string[] Entries, string[] Projects, Dic
         var projects = new Dictionary<string, ProjectContract>(StringComparer.Ordinal);
         var definitions = contract.DefinitionDigests ?? [];
         var inputs = contract.SharedInputs.ToHashSet(StringComparer.Ordinal);
-        foreach (var path in selection.Projects)
+        foreach (var path in Projects)
         {
             if (!contract.Projects.TryGetValue(path, out var project) || !path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
                 project.Configurations is not { Length: 1 } configurations || !definitions.ContainsKey(path))
@@ -32,11 +40,11 @@ internal sealed record ProjectSelection(string[] Entries, string[] Projects, Dic
             var configuration = configurations[0];
             if (!configuration.ReferenceBoundary || configuration.ImplementationDependencies?.Length > 0 ||
                 configuration.OutputFiles?.Length > 0 || configuration.CompileGlobs?.Length > 0 ||
-                configuration.ReplayOmissions?.Length > 0 || project.CompileGlobs?.Length > 0)
+                project.CompileGlobs?.Length > 0)
             {
                 throw new InvalidDataException("Project requires a standard reference boundary: " + path);
             }
-            if (selection.ExternalProjects.TryGetValue(path, out var external))
+            if (ExternalProjects.TryGetValue(path, out var external))
             {
                 project = project with
                 {
@@ -54,20 +62,19 @@ internal sealed record ProjectSelection(string[] Entries, string[] Projects, Dic
                 Configurations = [configuration]
             });
         }
-        if (selection.Entries.Length == 0 || selection.Entries.Any(path => !projects.ContainsKey(path) || selection.ExternalProjects.ContainsKey(path)) ||
-            selection.ExternalProjects.Keys.Any(path => !projects.ContainsKey(path)))
+        if (Entries.Length == 0 || Entries.Any(path => !projects.ContainsKey(path) || ExternalProjects.ContainsKey(path)) ||
+            ExternalProjects.Keys.Any(path => !projects.ContainsKey(path)))
         {
             throw new InvalidDataException("Project selection requires owned entries and reachable external projects");
         }
-        var selected = contract with
+        return contract with
         {
-            Entry = selection.Entries[0],
-            Entries = selection.Entries,
+            Entry = Entries[0],
+            Entries = Entries,
             Projects = projects,
             DefinitionDigests = definitions.Where(pair => inputs.Contains(pair.Key)).ToDictionary(StringComparer.Ordinal),
             PartitionReferences = contract.PartitionReferences?.Where(pair => projects.ContainsKey(pair.Key)).ToDictionary(StringComparer.Ordinal),
-            ExternalProjects = selection.ExternalProjects
+            ExternalProjects = ExternalProjects
         };
-        File.WriteAllText(output, JsonSerializer.Serialize(selected));
     }
 }

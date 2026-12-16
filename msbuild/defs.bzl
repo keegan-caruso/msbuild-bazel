@@ -34,9 +34,14 @@ msbuild_tool = _msbuild_tool
 msbuild_graph = _msbuild_graph
 msbuild_graph_restore = _msbuild_graph_restore
 msbuild_graph_runner = _msbuild_graph_runner
-msbuild_graph_test = _msbuild_graph_test
 
-msbuild_graph_binary = _msbuild_graph_binary
+def msbuild_graph_test(name, native_runfiles = None, **kwargs):
+    """Run a graph test, automatically using qualified read-only runfiles."""
+    _msbuild_graph_test(name = name, native_runfiles = native_runfiles, automatic_runfiles = native_runfiles == None, **kwargs)
+
+def msbuild_graph_binary(name, native_runfiles = None, **kwargs):
+    """Launch a graph application, automatically using qualified read-only runfiles."""
+    _msbuild_graph_binary(name = name, native_runfiles = native_runfiles, automatic_runfiles = native_runfiles == None, **kwargs)
 
 msbuild_graph_layout = _msbuild_graph_layout
 msbuild_graph_layouts = _msbuild_graph_layouts

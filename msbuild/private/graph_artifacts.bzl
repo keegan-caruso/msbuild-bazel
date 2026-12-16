@@ -33,6 +33,7 @@ def declare_artifacts(ctx, prefix, selection):
     outputs = selection.outputs if selection else ctx.attr.project_outputs
     projects = {}
     references = {}
+    versions = {}
     for key, values in sorted(outputs.items()):
         directory, assembly, kind = values
         directory = _safe(directory)
@@ -52,6 +53,12 @@ def declare_artifacts(ctx, prefix, selection):
         trees[directory] = ctx.actions.declare_directory(prefix + "extras/" + directory)
         if selection and ctx.attr.reference_inputs and kind == "Library" and selection.references[key.split("|")[0]]:
             references[implementation] = ctx.actions.declare_file(prefix + "references/" + implementation + ".json")
+            project, framework = key.split("|")
+            versions[implementation] = {
+                child: ctx.attr.project_artifacts[child + "|" + framework][0]
+                for child in selection.references[project]
+                if not selection.references[child]
+            }
         projects[key] = struct(
             dependencies = references.get(implementation),
             implementation = files[implementation],
@@ -90,10 +97,12 @@ def declare_artifacts(ctx, prefix, selection):
             seen[file.basename] = True
             runtime[directory].append((file, file.basename, index))
 
+    indirect = selection.runtime_inputs if selection else {}
+    unused = ctx.actions.declare_file(prefix + "unused.txt") if indirect else None
     plan = ctx.actions.declare_file(ctx.label.name + ".publication.json")
-    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": copies, "References": references.keys()}))
+    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": copies, "References": references.keys(), "Versions": versions, "Indirect": indirect}))
     other = [ctx.actions.declare_directory(prefix + "other")]
-    return struct(plan = plan, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, other = other, outputs = files.values() + trees.values() + other + indexes.values() + references.values())
+    return struct(plan = plan, runfiles_extras = ctx.attr.runfiles_extras, unused = unused, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, other = other, outputs = files.values() + trees.values() + other + indexes.values() + references.values())
 
 def merge_artifacts(parts):
     """Expose split products from all partitions without copying any files.
@@ -122,7 +131,7 @@ def merge_artifacts(parts):
         runtime.update(part.runtime)
         indexes.update(part.indexes)
     _check_directories(trees)
-    return struct(files = files, trees = trees, other = [tree for part in parts for tree in part.other], projects = projects, runtime = runtime, indexes = indexes)
+    return struct(runfiles_extras = parts[0].runfiles_extras, files = files, trees = trees, other = [tree for part in parts for tree in part.other], projects = projects, runtime = runtime, indexes = indexes)
 
 def runtime_inputs(artifacts, directory, destination):
     """Select only files that belong in this configured runtime directory.

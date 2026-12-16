@@ -12,9 +12,9 @@ internal static class WindowsSandbox
         {
             throw new ArgumentException("Windows sandbox requires SDK RUNNER OUTPUT CONTRACT TARGET MODE PREPARED PROFILE");
         }
-        if (options.RemoteUrl is not null || options.BearerToken is not null || options.LocalState is not null || options.ReadOnlyPackages)
+        if (options.ReadOnlyPackages)
         {
-            throw new InvalidDataException("Windows filesystem isolation does not yet support remote cache, retained state or read-only prepared packages");
+            throw new InvalidDataException("Windows filesystem isolation does not yet support read-only prepared packages");
         }
         return await RunWindows(args, options);
     }
@@ -47,7 +47,6 @@ internal static class WindowsSandbox
         }
         var environment = WindowsExecution.Prepare(lease);
         var root = lease.Root;
-        environment["RULES_MSBUILD_GRAPH_COPY_MODE"] = "copy";
         environment["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = "1";
         if (profile || options.Profile)
         {
@@ -57,10 +56,6 @@ internal static class WindowsSandbox
         {
             environment["RULES_MSBUILD_GRAPH_EVALUATION_PROFILE"] = "1";
         }
-        if (options.ReuseBuildCache)
-        {
-            environment["RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE"] = "1";
-        }
         if (prepared != "-")
         {
             environment["RULES_MSBUILD_GRAPH_PREPARED_RESTORE"] = root + "prepared\\prepared";
@@ -68,12 +63,8 @@ internal static class WindowsSandbox
         var arguments = new List<string>
         {
             "exec", root + "runner\\GraphBuild.dll", mode, root + "output\\workspace", root + "contract.json", root + "output\\report.json",
-            root + (mode == "prepare" ? "output\\prepared" : "scratch\\cache")
+            mode == "prepare" ? root + @"output\prepared" : target
         };
-        if (mode != "prepare")
-        {
-            arguments.Add(target);
-        }
         var result = await WindowsExecution.Run(lease, arguments, root + "output\\workspace", environment);
         if (result == 0)
         {

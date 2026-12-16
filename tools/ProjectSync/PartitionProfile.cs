@@ -67,18 +67,19 @@ internal sealed class PartitionCosts(PartitionProfile? profile)
 
     // Isolating a frequently edited private library may avoid recompiling
     // its entire branch. Only consider a bounded set with above-average
-    // body edit frequency, then let the normal cost and legality checks decide.
+    // edit frequency, then let the normal cost and legality checks decide.
     internal string[] HotProjects(PartitionGraph graph, Dictionary<string, string> pins)
     {
         if (profile is null)
         {
             return [];
         }
-        long total = graph.Projects.Keys.Sum(p => (long)Edits(p).Body);
+        long Frequency(string path) => Edits(path).Body + Edits(path).Api;
+        long total = graph.Projects.Keys.Sum(Frequency);
         return graph.Projects.Values
             .Where(p => p.Consumers == 1 && p.Library && !p.NeedsImplementation && !pins.ContainsKey(p.Path) &&
-                (long)Edits(p.Path).Body * graph.Projects.Count > 2 * total)
-            .OrderByDescending(p => Edits(p.Path).Body)
+                Frequency(p.Path) * graph.Projects.Count > 2 * total)
+            .OrderByDescending(p => Frequency(p.Path))
             .ThenBy(p => p.Path, StringComparer.Ordinal)
             .Take(8).Select(p => p.Path).ToArray();
     }

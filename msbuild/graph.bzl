@@ -1,11 +1,11 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
 load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "graph_resources", "single_node", "single_node_resources", "stable_paths")
-load("//msbuild/private:external_projects.bzl", "ProjectReferencesInfo", "declare_project_references", "project_boundary", "select_projects")
+load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
-load("//msbuild/private:project_launch.bzl", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
+load("//msbuild/private:project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "MSBuildPackageLockInfo", "MSBuildRuntimeInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
@@ -25,7 +25,7 @@ def _project_key(graph, project, framework):
 def _project_output(graph, project, framework):
     return graph.projects[_project_key(graph, project, framework)]
 
-_RunnerSdkInfo = provider("The runner toolchain and its optional shared SDK fingerprint.", fields = ["dotnet", "files", "digest", "managed_digest"])
+_RunnerSdkInfo = provider("The runner toolchain identity.", fields = ["dotnet", "files"])
 
 def _runner(ctx):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
@@ -41,25 +41,7 @@ def _runner(ctx):
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies,
     )
 
-    # Partitions and cached-Restore builds can reuse the same immutable SDK
-    # fingerprint across source edits. Bazel only builds requested digests.
-    def fingerprint(suffix, files):
-        digest = ctx.actions.declare_file(ctx.label.name + suffix)
-        ctx.actions.run(
-            executable = tc.dotnet,
-            arguments = ["exec", output.path + "/GraphBuild.dll", "sdk-digest", tc.dotnet.dirname, digest.path],
-            inputs = depset([output], transitive = [files]),
-            outputs = [digest],
-            mnemonic = "MSBuildSdkDigest",
-        )
-        return digest
-
-    return [DefaultInfo(files = depset([output])), _RunnerSdkInfo(
-        dotnet = tc.dotnet,
-        files = tc.sdk,
-        digest = fingerprint(".sdk.sha256", tc.sdk),
-        managed_digest = fingerprint(".managed.sha256", tc.managed),
-    )]
+    return [DefaultInfo(files = depset([output])), _RunnerSdkInfo(dotnet = tc.dotnet, files = tc.sdk)]
 
 msbuild_graph_runner = rule(
     implementation = _runner,
@@ -76,14 +58,26 @@ def _restore_outputs(ctx):
     # Keep NuGet's logical layout. Each owned project consumes its own obj
     # tree and its resolved packages, shared by File identity across groups.
     prefix = ctx.label.name + ".restore/"
-    marker = ctx.actions.declare_file(prefix + "managed-libraries")
+    inputs = ctx.attr.project_packages
+    if ctx.attr.share_restore:
+        # A plain SDK Restore has no package marker. Each project's obj tree
+        # can be consumed independently when the directories do not overlap.
+        inputs = {project: [] for project in ctx.attr.project_inputs}
+        folders = {project.rpartition("/")[0]: True for project in inputs}
+        if not inputs or "" in folders or len(folders) != len(inputs) or any(["/" in folder for folder in folders]):
+            return None
+    marker = ctx.actions.declare_file(prefix + "managed-libraries") if ctx.attr.cache_restore else None
     packages = {}
     projects = {}
-    outputs = [marker]
-    for project, paths in ctx.attr.project_packages.items():
+    root = marker.dirname if marker else None
+    outputs = [marker] if marker else []
+    for project, paths in inputs.items():
         if not _safe_relative_path(project):
             fail("Invalid Restore project: " + project)
-        obj = ctx.actions.declare_directory(prefix + "/".join(project.split("/")[:-1] + ["obj"]))
+        relative = "/".join(project.split("/")[:-1] + ["obj"])
+        obj = ctx.actions.declare_directory(prefix + relative)
+        if not root:
+            root = obj.path.removesuffix("/" + relative)
         outputs.append(obj)
         for path in paths:
             if not _safe_relative_path(path) or len(path.split("/")) != 2:
@@ -92,7 +86,7 @@ def _restore_outputs(ctx):
                 packages[path] = ctx.actions.declare_directory(prefix + ".nuget/" + path)
                 outputs.append(packages[path])
         projects[project] = depset([obj] + [packages[path] for path in paths])
-    return struct(marker = marker, projects = projects, outputs = outputs)
+    return struct(root = root, marker = marker, projects = projects, outputs = outputs)
 
 def _graph_action(ctx, prepare = False):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
@@ -115,7 +109,7 @@ def _graph_action(ctx, prepare = False):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
     if prepare and not linux_stable_paths and ctx.attr.optional_restore:
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
-    if prepare and (ctx.attr.entry_projects or ctx.attr.external_projects):
+    if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
         fail("Project selection does not support prepared Restore")
     selection = select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], runner[0], tc)
     contract = selection.contract if selection else ctx.file.contract
@@ -123,10 +117,10 @@ def _graph_action(ctx, prepare = False):
     artifacts = None
     diagnostics = []
     intermediates = None
-    scope = _restore_outputs(ctx) if prepare and cached and ctx.attr.project_packages else None
+    scope = _restore_outputs(ctx) if prepare and (cached and ctx.attr.project_packages or shared and not selection) else None
     if scope:
         output = None
-        root = scope.marker.dirname
+        root = scope.root
         outputs = scope.outputs
     elif prepare:
         output = ctx.actions.declare_directory(ctx.label.name + ".restore")
@@ -154,9 +148,12 @@ def _graph_action(ctx, prepare = False):
     if prepared and getattr(prepared, "scope", None):
         if not selection:
             fail("Scoped Restore requires a project selection")
-        owned = [path for path in selection.references if path not in selection.external]
-        restore_inputs = depset([prepared.scope.marker], transitive = [prepared.scope.projects[path] for path in owned])
-        restore_root = prepared.scope.marker.dirname
+
+        # SDK evaluation can consume external obj files on plain graphs
+        # without owned-only reference binding. Keep the full reachable set.
+        required = [path for path in selection.references if shared or path not in selection.external]
+        restore_inputs = depset([prepared.scope.marker] if prepared.scope.marker else [], transitive = [prepared.scope.projects[path] for path in required])
+        restore_root = prepared.scope.root
     elif prepared and prepared.directory:
         restore_inputs = depset([prepared.directory])
         restore_root = prepared.directory.path
@@ -174,23 +171,26 @@ def _graph_action(ctx, prepare = False):
         fail("Prepared Restore requires linux_stable_paths for relocation")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
-    if ctx.attr.reuse_build_cache and (prepare or ctx.attr.target not in ["Pack", "Publish"]):
-        fail("reuse_build_cache requires a fresh Pack or Publish action")
-    sdk_digest = None
+    if ctx.attr.reuse_build_cache:
+        fail("reuse_build_cache was retired; Pack and Publish execute as fresh Bazel actions")
 
-    # Restore itself never reads the fingerprint and can run in parallel.
-    if not prepare and (selection or cached) and not (linux_stable_paths or ctx.attr.windows_isolation) and _RunnerSdkInfo in ctx.attr.runner:
+    # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
+    portable_partition = selection and not (linux_stable_paths or ctx.attr.windows_isolation)
+    automatic = (ctx.attr.automatic_sandbox_inputs and selection and (shared or cached) and
+                 tc.runtime_identifier == "osx-arm64" and not ctx.attr.source_root and
+                 not ctx.attr.debug_source_root and all([file.is_source and not file.is_directory and file.path == file.short_path for file in ctx.files.srcs]))
+    matching_sdk = False
+    if portable_partition and _RunnerSdkInfo in ctx.attr.runner:
         sdk = ctx.attr.runner[_RunnerSdkInfo]
-        if sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list()):
-            sdk_digest = sdk.managed_digest if shared else sdk.digest
-    direct_build = ctx.attr.sandbox_inputs and not prepare
+        matching_sdk = sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list())
+    direct_build = not prepare and (ctx.attr.sandbox_inputs or (automatic and matching_sdk and (shared or getattr(prepared, "scope", None) != None)))
     coverage_sources = {}
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
     sources = []
     args = None
     if not direct_build:
         args = ctx.actions.args()
-        args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path if linux_stable_paths else "-", "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-", sdk_digest.path if sdk_digest else "-"])
+        args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path if linux_stable_paths else "-", "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
 
     def stage(file, destination):
         sources.append(file)
@@ -213,7 +213,7 @@ def _graph_action(ctx, prepare = False):
         relative = path[len(prefix):]
         if relative in build_inputs or (selection and relative in selection.excluded):
             continue
-        if ctx.attr.sandbox_inputs and (not file.is_source or file.path != relative or file.is_directory):
+        if direct_build and (not file.is_source or file.path != relative or file.is_directory):
             fail("sandbox_inputs requires regular source files at their workspace paths")
         if relative.startswith("/") or any([part in ["", ".", ".."] for part in relative.split("/")]):
             fail("Graph source requires a safe workspace-relative destination: " + relative)
@@ -254,30 +254,30 @@ def _graph_action(ctx, prepare = False):
 
     # Only synchronized plain shared-restore graphs have a known C# closure.
     sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
-    contract_inputs = [ctx.file.contract, selection.plan] if selection and ctx.attr.sandbox_inputs else [contract]
-    action_inputs = depset(sources + contract_inputs + [runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []), transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
+    action_inputs = depset(sources + [contract, runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []), transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
-    # A fresh direct action with shared restore has no reusable project
-    # snapshot store. Its SDK files already participate in the Bazel key.
-    bazel_cache_only = ctx.attr.sandbox_inputs and (shared or cached) and not prepare
-    if sdk_digest and not bazel_cache_only:
-        action_inputs = depset([sdk_digest], transitive = [action_inputs])
+    # Bazel owns caching and keys all declared action inputs.
+    action_env = {}
 
-    # Offline preparation never reads or publishes project snapshots.
-    action_env = {} if prepare else {key: value for key, value in ctx.configuration.default_shell_env.items() if key.startswith("RULES_MSBUILD_PROJECT_CACHE_")}
-    restricted = single_node(ctx)
+    # Schedule independent partitions in Bazel instead of nesting another
+    # four-node scheduler in every local partition action.
+    restricted = single_node(ctx) or bool(ctx.attr.partition_contracts and portable_partition)
+    resources = single_node_resources if restricted else graph_resources
     if restricted:
         action_env[SINGLE_NODE_ENV] = "1"
     if ctx.attr.debug_source_root:
         action_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
+    unused = artifacts.unused if artifacts else None
+    if unused:
+        outputs = outputs + [unused]
     if direct_build:
-        if not selection or not sdk_digest or ctx.attr.source_root or ctx.attr.debug_source_root or action_env.get("RULES_MSBUILD_PROJECT_CACHE_URL"):
-            fail("sandbox_inputs requires an ordinary local partitioned Build with the matching SDK and no external project cache")
+        if not selection or not matching_sdk or not artifacts or ctx.attr.source_root or ctx.attr.debug_source_root or ctx.attr.target != "Build":
+            fail("sandbox_inputs requires an ordinary local partitioned Build with split outputs and the matching SDK")
         if cached and not getattr(prepared, "scope", None):
             fail("sandbox_inputs with cache_restore requires synchronized per-project Restore outputs")
-        if bazel_cache_only:
+        if shared or cached:
             action_env["RULES_MSBUILD_PARTITION_ASSETS"] = restore_root
 
         # A direct action has no shell environment. Let Bazel key an
@@ -286,9 +286,7 @@ def _graph_action(ctx, prepare = False):
         if processors:
             action_env["DOTNET_PROCESSOR_COUNT"] = processors
         direct = ctx.actions.args()
-        direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path, "-" if bazel_cache_only else sdk_digest.path])
-
-        direct.add_all(["--select", ctx.file.contract.path, selection.plan.path])
+        direct.add_all(["exec", runner[0].path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path])
 
         # The contract already names all source files. Only generated boundary
         # references have a different physical path in the execroot.
@@ -308,15 +306,15 @@ def _graph_action(ctx, prepare = False):
             executable = tc.dotnet,
             arguments = [direct],
             inputs = action_inputs,
-            outputs = outputs + [contract],
+            outputs = outputs,
+            unused_inputs_list = unused,
             env = action_env,
-            execution_requirements = {"no-remote": "1"},
+            resource_set = resources,
+            execution_requirements = {"no-remote-exec": "1"},
             mnemonic = "MSBuildGraph",
         )
     else:
-        if ctx.attr.reuse_build_cache:
-            action_env["RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE"] = "1"
-        if scope:
+        if scope and cached:
             action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
 
             # NuGet can skip XML documentation before it reaches the package tree.
@@ -325,20 +323,12 @@ def _graph_action(ctx, prepare = False):
         if shared or cached:
             action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
         action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
-        ctx.actions.run_shell(
-            resource_set = (single_node_resources if restricted else graph_resources) if linux_stable_paths else None,
-            inputs = action_inputs,
-            tools = [tc.dotnet],
-            outputs = outputs,
-            arguments = [args],
-            env = action_env,
-            command = """set -eu
+        command = """set -eu
     dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; isolated="$6"; sandbox="$PWD/$7"; mode="$8"; prepared="$9"; profile="${10}"; windows_isolated="${11}"; retain="${12}"
     if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
     plan="${13}"
     if test "$plan" != -; then plan="$PWD/$plan"; fi
-    sdk_digest="${14}"
-    shift 14
+    shift 13
     scratch=$(mktemp -d)
     staging=""
     trap 'rm -rf "$scratch"; if test -n "$staging"; then rm -rf "$staging"; fi' EXIT
@@ -413,19 +403,29 @@ def _graph_action(ctx, prepare = False):
         # Ordinary builds publish in-process after MSBuild releases the workspace.
         set --
         if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
-        if test "$sdk_digest" != -; then
-            set -- "$@" --sdk-digest "$(native_path "$PWD/$sdk_digest")"
-        fi
-        "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$(native_path "$scratch/cache")" "$target" "$@"
+        "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
         exit 0
     fi
     # Isolated builds publish only after leaving the inner sandbox.
     if test -n "$staging"; then
         "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" publish "$(native_path "$contract")" "$(native_path "$staging")" "$(native_path "$output")" "$target" "$retain" "$(native_path "$plan")"
     fi
-    """,
+    """
+        action = dict(
+            resource_set = resources if linux_stable_paths or ctx.attr.partition_contracts or shared or cached else None,
+            inputs = action_inputs,
+            tools = [tc.dotnet],
+            outputs = outputs,
+            arguments = [args],
+            env = action_env,
             mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
         )
+        if unused:
+            launcher = ctx.actions.declare_file(ctx.label.name + ".build.sh")
+            ctx.actions.write(launcher, "#!/bin/bash\n" + command, is_executable = True)
+            ctx.actions.run(executable = launcher, unused_inputs_list = unused, **action)
+        else:
+            ctx.actions.run_shell(command = command, **action)
     if prepare:
         return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, scope = scope, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     return [
@@ -456,27 +456,31 @@ _GRAPH_ATTRS = {
     "packages": attr.label_list(allow_files = [".nupkg"]),
     "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
     "source_root": attr.string(),
-    "sandbox_inputs": attr.bool(doc = "Experimental direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
+    "automatic_sandbox_inputs": attr.bool(),
+    "sandbox_inputs": attr.bool(doc = "Direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),
     "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
     "project_inputs": attr.string_list_dict(),
+    "restore_partition": attr.string(),
+    "partition_contracts": attr.label(providers = [PartitionContractsInfo]),
     "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
     "project_definitions": attr.string_list(),
     "resolve_external_dependencies": attr.bool(),
     "reference_inputs": attr.bool(),
     "project_outputs": attr.string_list_dict(),
+    "runfiles_extras": attr.string_list_dict(),
     "runtime_copies": attr.string_list_dict(doc = "Possible copy-local products per configured runtime directory."),
     "project_artifacts": attr.string_list_dict(doc = "Reference and symbol paths per configured project, empty when absent."),
     "split_outputs": attr.bool(doc = "Publish Build assemblies separately and compose the full workspace on request."),
     "publish_outputs": attr.string_list_dict(),
-    "reuse_build_cache": attr.bool(default = False, doc = "Build first using project snapshots, then execute Pack/Publish with NoBuild=true. Review the two-phase semantics before opting in."),
+    "reuse_build_cache": attr.bool(default = False, doc = "Retired. True is rejected; Pack and Publish run as fresh actions."),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
     "profile_build": attr.bool(default = False, doc = "Opt-in runner operation timings; profiling is disabled by default."),
     "automatic_stable_paths": attr.bool(default = True),
     "optional_restore": attr.bool(default = False),
-    "linux_stable_paths": attr.bool(default = False, doc = "Use bubblewrap on Linux for stable graph paths; cache transport retains network access."),
-    "windows_isolation": attr.bool(default = False, doc = "Opt in to native Windows x64 or ARM64 AppContainer filesystem isolation for a fresh graph. Requires a matching native SDK and local NTFS control storage; prepared Restore and external project caches are unsupported."),
+    "linux_stable_paths": attr.bool(default = False, doc = "Use bubblewrap on Linux for stable graph paths."),
+    "windows_isolation": attr.bool(default = False, doc = "Opt in to native Windows x64 or ARM64 AppContainer filesystem isolation for a fresh graph. Requires a matching native SDK and local NTFS control storage; prepared Restore is unsupported."),
     "_linux_stable_paths": attr.label(default = "//msbuild:graph-sandbox.sh", allow_single_file = True),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }
@@ -584,12 +588,34 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         _msbuild_graph(name = name, **kwargs)
         return
 
-    if kwargs.get("share_restore"):
+    # Disconnected groups have no common Restore work. Reuse each group's
+    # selected contract and let Bazel cache its NuGet walk independently.
+    independent = kwargs.get("share_restore") and len(targets) > 1 and not any([
+        part["external_projects"]
+        for part in targets.values()
+    ])
+    if kwargs.get("share_restore") and not independent:
         _msbuild_graph_restore(name = name + "_partition_restore", **kwargs)
         kwargs["partition_assets"] = ":" + name + "_partition_restore"
+
+    # Project the authoritative contract once. Each Build keys only its own file.
+    partition_contracts(
+        name = name + "__contracts",
+        owners = {name + "__" + group: projects for group, projects in partitions.items()},
+        entries = {target: part["entry_projects"] for target, part in targets.items()},
+        project_roots = [labels[path] for part in targets.values() for path in part["entry_projects"]],
+        tags = ["manual"],
+        visibility = ["//visibility:private"],
+        **{key: kwargs[key] for key in ["contract", "runner", "project_outputs", "project_artifacts", "reference_inputs", "resolve_external_dependencies", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
+    )
+    kwargs["partition_contracts"] = ":" + name + "__contracts"
     for target, selection in targets.items():
         roots = [labels[path] for path in selection["entry_projects"]]
-        _msbuild_graph(name = target, project_roots = roots, **(kwargs | selection))
+        attrs = kwargs | selection
+        if independent:
+            _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **attrs)
+            attrs["partition_assets"] = ":" + target + "__restore"
+        _msbuild_graph(name = target, project_roots = roots, **attrs)
     _partitioned_graph(
         name = name,
         parts = [":" + target for target in targets],
@@ -640,31 +666,37 @@ def _native_runtime(ctx, graph, directory, assembly, data):
         fail("Entry assembly is not a declared split output: " + assembly)
 
     # Tree children have no individual File at analysis time. Only expose the
-    # two manifests, and reject any layout that needs dynamic copy selection.
+    # manifests and synchronized package files. Reject dynamic copy selection.
     stem = assembly.removesuffix(".dll")
     metadata = [ctx.actions.declare_file(ctx.label.name + ".app/" + stem + suffix) for suffix in [".deps.json", ".runtimeconfig.json"]]
 
+    for name in graph.artifacts.runfiles_extras.get(directory, []):
+        if not _safe_relative_path(name) or "/" in name or name in files:
+            fail("Invalid runfile metadata: " + name)
+        metadata.append(ctx.actions.declare_file(ctx.label.name + ".app/" + name))
+
     # dotnet canonicalizes the entry point before probing for its siblings.
-    # Keep just this assembly and its manifests physical. Bazel links the rest.
+    # Keep the entry and tree members physical. Bazel links declared products.
     entry = ctx.actions.declare_file(ctx.label.name + ".app/" + assembly)
     original = files.pop(assembly)
     ctx.actions.run_shell(
         inputs = [tree, original] + ([index] if index else []),
         outputs = metadata + [entry],
-        arguments = [tree.path, index.path if index else "", json.encode(sorted(copies))] + [f.path for f in metadata] + [original.path, entry.path],
+        arguments = [tree.path, index.path if index else "", json.encode(sorted(copies)), original.path, entry.dirname] + [f.basename for f in metadata],
         mnemonic = "MSBuildRunfilesMetadata",
         command = """
 set -eu
 unsupported() { echo "Dynamic runtime layout requires native_runfiles = False" >&2; exit 1; }
 if [[ -n "$2" && "$(<"$2")" != "$3" ]]; then unsupported; fi
+tree="$1" entry="$4" output="$5"
+shift 5
 shopt -s nullglob dotglob
-entries=("$1"/*)
-[[ ${#entries[@]} = 2 ]] || unsupported
-for output in "$4" "$5"; do
-    source="$1/${output##*/}"
-    [[ -f "$source" ]] || unsupported
+entries=("$tree"/*)
+[[ ${#entries[@]} = $# ]] || unsupported
+for name in "$@"; do
+    [[ -f "$tree/$name" ]] || unsupported
 done
-cp "$1/${4##*/}" "$1/${5##*/}" "$6" "${7%/*}/"
+cp "$entry" "${entries[@]}" "$output/"
 """,
     )
     files[assembly] = entry
@@ -713,7 +745,9 @@ def _runtime(ctx, test = False):
         if len(target[DefaultInfo].files.to_list()) != 1 or target[DefaultInfo].files.to_list()[0].is_directory:
             fail("data_paths requires one file per label")
     data = depset([struct(file = target[DefaultInfo].files.to_list()[0], destination = path) for target, path in ctx.attr.data_paths.items()])
-    if ctx.attr.native_runfiles:
+    automatic = (ctx.attr.automatic_runfiles and graph.artifacts and directory in graph.artifacts.runfiles_extras and
+                 assembly.endswith(".dll") and supports_runfiles(ctx, test))
+    if ctx.attr.native_runfiles or automatic:
         if test and (ctx.attr.test_protocol != "executable" or ctx.attr.direct_executable_smoke):
             fail("native_runfiles requires an executable test without direct_executable_smoke")
         files = _native_runtime(ctx, graph, directory, assembly, data)
@@ -730,6 +764,7 @@ def _test(ctx):
     return _runtime(ctx, test = True) + [coverage_common.instrumented_files_info(ctx, dependency_attributes = ["graph"])]
 
 _RUNTIME_ATTRS = {
+    "automatic_runfiles": attr.bool(),
     "native_runfiles": attr.bool(doc = "Use a read-only POSIX split runtime in Bazel runfiles."),
     "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
     "project": attr.string(),

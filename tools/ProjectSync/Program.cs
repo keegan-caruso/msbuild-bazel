@@ -34,7 +34,7 @@ internal static class Program
             }
             if (args.Length < 3)
             {
-                throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.fsproj|project.ilproj|dirs.proj>... [--check] [--partition-report] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json] [--qualification-cache DIR [--qualification-cache-url URL] [--qualification-cache-read-only]]");
+                throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.fsproj|project.ilproj|dirs.proj>... [--check] [--partition-report] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json]");
             }
             using var profile = SyncProfile.Measure("sync-total");
             using var sdkDirectory = new SdkDirectory(OperatingSystem.IsWindows() ? args[1] : WorkspaceView.PhysicalPath(args[1]));
@@ -51,12 +51,6 @@ internal static class Program
             var packageBuild = false;
             var resolveReferences = false;
             var inferReferences = false;
-            var qualificationReadOnly = RulesMSBuild.ProjectCache.ProjectCachePolicy.ReadOnly(
-                Environment.GetEnvironmentVariable("RULES_MSBUILD_PROJECT_CACHE_READ_ONLY"));
-            Environment.SetEnvironmentVariable("RULES_MSBUILD_PROJECT_CACHE_READ_ONLY", null);
-            string? qualificationDirectory = null;
-            string? qualificationUrl = null;
-            string? graphRunner = null;
             var packageInputs = new List<string>();
             var configuration = "Release";
             var framework = "";
@@ -83,30 +77,6 @@ internal static class Program
                 else if (args[i] == "--resolve-references")
                 {
                     resolveReferences = true;
-                }
-                else if (args[i] == "--qualification-cache-read-only")
-                {
-                    qualificationReadOnly = true;
-                }
-                else if (args[i] is "--qualification-cache" or "--qualification-cache-url" or "--seed-build-cache")
-                {
-                    var option = args[i];
-                    if (++i == args.Length || args[i].Length == 0)
-                    {
-                        throw new ArgumentException(option + " requires a value");
-                    }
-                    if (option == "--qualification-cache")
-                    {
-                        qualificationDirectory = WorkspaceView.PhysicalPath(args[i]);
-                    }
-                    else if (option == "--seed-build-cache")
-                    {
-                        graphRunner = Path.GetDirectoryName(WorkspaceView.PhysicalPath(Path.Combine(args[i], "GraphBuild.dll")))!;
-                    }
-                    else
-                    {
-                        qualificationUrl = args[i];
-                    }
                 }
                 else if (args[i] == "--package-input")
                 {
@@ -165,49 +135,17 @@ internal static class Program
                     projects.Add(args[i]);
                 }
             }
-            if ((qualificationDirectory is not null && !resolveReferences) || (qualificationUrl is not null && qualificationDirectory is null))
-            {
-                throw new ArgumentException("Qualification caching requires --resolve-references and --qualification-cache");
-            }
-            if (graphRunner is not null && qualificationDirectory is null)
-            {
-                throw new ArgumentException("--seed-build-cache requires --qualification-cache");
-            }
-            var inside = QualificationSandbox.Inside;
-            var bearerToken = Environment.GetEnvironmentVariable("RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN");
-            if (inside && graphRunner is not null)
-            {
-                foreach (var name in new[] { "RULES_MSBUILD_SYNC_SANDBOX", "RULES_MSBUILD_SYNC_SEED_RUNNER", "DOTNET_GENERATE_ASPNET_CERTIFICATE", "DOTNET_MULTILEVEL_LOOKUP", "MSBuildEnableWorkloadResolver", "RULES_MSBUILD_SYNC_PROFILE", "RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN" })
-                {
-                    Environment.SetEnvironmentVariable(name, null);
-                }
-            }
             var root = WorkspaceView.PhysicalPath(args[0]);
-            if (qualificationDirectory is not null && (QualificationInputs.Overlaps(root, qualificationDirectory) ||
-                QualificationInputs.Overlaps(Path.GetDirectoryName(Path.GetDirectoryName(sdk))!, qualificationDirectory) || OperatingSystem.IsWindows()))
-            {
-                throw new ArgumentException("Qualification cache requires a separate directory on Linux");
-            }
-            if (qualificationDirectory is not null && !QualificationSandbox.Inside)
-            {
-                return QualificationSandbox.Run(root, sdk, projects.ToArray(), check, configuration, framework,
-                    packageInputs.ToArray(), mappings, inputs, runfiles, new QualificationOptions(qualificationDirectory, qualificationUrl, graphRunner, bearerToken, qualificationReadOnly));
-            }
             // Consume the runner setting before MSBuild imports environment variables as properties.
             var singleNode = isolatedOutput is not null || Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1";
             Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE", null);
             using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.Create(root, inputs, runfiles, parentScratch));
-            if (graphRunner is not null)
-            {
-                Environment.SetEnvironmentVariable("NUGET_HTTP_CACHE_PATH", null);
-            }
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");
             }
             GraphGenerator.Run(view.Root, sdk, projects.ToArray(), check, root, configuration, framework, view, packageBuild, packageInputs.ToArray(), new GraphMappings(mappings), resolveReferences,
-                qualificationDirectory is null ? null : new QualificationOptions(qualificationDirectory, qualificationUrl, graphRunner, bearerToken, qualificationReadOnly),
-                QualificationSandbox.Inside ? QualificationSandbox.Base + "/output" : isolatedOutput ?? preparation?.Output, singleNode: singleNode, partitionReport: partitionReport, declaredSources: preparation?.Sources, inferReferences: inferReferences);
+                isolatedOutput ?? preparation?.Output, singleNode: singleNode, partitionReport: partitionReport, declaredSources: preparation?.Sources, inferReferences: inferReferences);
             return 0;
         }
         catch (Exception error)

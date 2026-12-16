@@ -38,7 +38,7 @@ internal static class GraphGenerator
         }
     }
 
-    internal static void Run(string root, string sdk, string[] entries, bool check, string outputRoot, string configuration = "Release", string framework = "", WorkspaceView? view = null, bool packageBuild = false, string[]? packageInputs = null, GraphMappings? mappings = null, bool resolveReferences = false, QualificationOptions? qualificationCache = null, string? publicationRoot = null, bool singleNode = false, bool partitionReport = false, IReadOnlySet<string>? declaredSources = null, bool inferReferences = false)
+    internal static void Run(string root, string sdk, string[] entries, bool check, string outputRoot, string configuration = "Release", string framework = "", WorkspaceView? view = null, bool packageBuild = false, string[]? packageInputs = null, GraphMappings? mappings = null, bool resolveReferences = false, string? publicationRoot = null, bool singleNode = false, bool partitionReport = false, IReadOnlySet<string>? declaredSources = null, bool inferReferences = false)
     {
         if (resolveReferences && !packageBuild)
         {
@@ -55,9 +55,8 @@ internal static class GraphGenerator
         }
         GraphEntryProperties.Validate(entries, mappings.EntryProperties, (view?.GraphToolProperties ?? []).Keys);
         var solution = GraphSolutions.Validate(root, entries, properties.Keys.Concat(mappings.EntryProperties.Values.SelectMany(values => values.Keys)).Concat((view?.GraphToolProperties ?? []).Keys));
-        var qualificationEnvironment = qualificationCache is null ? null : QualificationEnvironment.Create(sdkRoot, singleNode);
         using var restored = packageBuild ? new GraphEvaluationWorkspace(root, sdk, entries, properties,
-            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings.EntryProperties, qualificationCache, mappings, qualificationEnvironment, singleNode) : null;
+            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings.EntryProperties, singleNode) : null;
         if (restored is not null)
         {
             root = restored.Root;
@@ -68,6 +67,7 @@ internal static class GraphGenerator
         var deferred = new System.Collections.Concurrent.ConcurrentDictionary<string, List<string>>();
         var outputs = new System.Collections.Concurrent.ConcurrentDictionary<string, string[]>();
         var definitions = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+        var evaluationProducers = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var customRestoreDocuments = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var standardSdkRestore = true;
         // Only an explicit global choice on a single reviewed entry can
@@ -95,11 +95,6 @@ internal static class GraphGenerator
         {
             ValidateToolProperty(name, evaluationProperties);
             evaluationProperties.Add(name, Path.Combine(root, path));
-        }
-        if (QualificationSandbox.SeedRunner is not null)
-        {
-            evaluationProperties.Remove("ImportProjectExtensionProps");
-            evaluationProperties.Remove("ImportProjectExtensionTargets");
         }
         var entry = WorkspaceView.Safe(entries[0]);
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
@@ -249,7 +244,17 @@ internal static class GraphGenerator
                     {
                         var relative = Relative(member);
                         declared.Add(relative);
-                        definitions.TryAdd(relative, 0);
+                        // Bazel tracks producer bytes. Restore needs their
+                        // membership and, unless build-only, their contents.
+                        // Actual imports remain definitions above.
+                        if (view?.Labels.ContainsKey(relative) == true)
+                        {
+                            evaluationProducers.TryAdd(relative, 0);
+                        }
+                        else
+                        {
+                            definitions.TryAdd(relative, 0);
+                        }
                     }
                 }
                 foreach (var input in taskInputs)
@@ -373,7 +378,7 @@ internal static class GraphGenerator
         {
             definitions.TryAdd(nativeLock, 0);
         }
-        var shared = (File.Exists(Path.Combine(root, "global.json")) ? new[] { "global.json" } : []).Concat(packageInputs ?? []).Concat(view?.InputTrees.Values.SelectMany(tree => tree.Files) ?? []).Concat(view?.BuildInputs ?? []).Concat(nativeLocks).Concat(solution ? entries : []).Distinct().Order(StringComparer.Ordinal).ToArray();
+        var shared = (File.Exists(Path.Combine(root, "global.json")) ? new[] { "global.json" } : []).Concat(packageInputs ?? []).Concat(view?.InputTrees.Values.SelectMany(tree => tree.Files) ?? []).Concat(view?.BuildInputs ?? []).Concat(evaluationProducers.Keys).Concat(nativeLocks).Concat(solution ? entries : []).Distinct().Order(StringComparer.Ordinal).ToArray();
         foreach (var path in shared)
         {
             if (!File.Exists(Path.Combine(root, WorkspaceView.Safe(path))))
@@ -399,21 +404,6 @@ internal static class GraphGenerator
                 {
                     throw new InvalidDataException("Missing declared Restore input: " + path);
                 }
-            }
-        }
-        if (mappings.RestoreReuseInputs.Length != 0)
-        {
-            if (qualificationCache is null)
-            {
-                throw new InvalidDataException("restoreReuseInputs requires qualification caching");
-            }
-            var authoredCompile = graph.ProjectNodes.SelectMany(node => node.ProjectInstance.GetItems("Compile")
-                .Select(item => Path.GetFullPath(item.EvaluatedInclude.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!)))
-                .Where(path => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')).ToHashSet(StringComparer.Ordinal);
-            if (mappings.RestoreReuseInputs.Any(path => !authoredCompile.Contains(path) || definitions.ContainsKey(path) || shared.Contains(path) || (restore?.Inferred != true && restore?.Inputs.Contains(path) == true)))
-            {
-                throw new InvalidDataException("restoreReuseInputs must name authored Compile files outside Restore inputs and definitions");
             }
         }
         var globOutputDirectories = !graph.ProjectNodes.Any(node => mappings.ForProject(Relative(node.ProjectInstance.FullPath),
@@ -446,7 +436,7 @@ internal static class GraphGenerator
             graph.ProjectNodes.All(node => implementationDependencies[node].Length == 0 &&
                 node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
             graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1;
-        if (inferReferences && (!partitionPackages || qualificationCache is not null || declaredSources is null ||
+        if (inferReferences && (!partitionPackages || declaredSources is null ||
             mappings.Properties.Keys.Any(key => key is not ("DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries") &&
                 !(lockedStaticRestore && key == "RestoreUseStaticGraphEvaluation")) ||
             graph.ProjectNodes.Any(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences") != "true" ||
@@ -468,13 +458,13 @@ internal static class GraphGenerator
         var qualification = qualificationNodes.Length != 0 ? ResolvedGraphInputs.Build(graph, collection, root, sdkRoot,
             qualificationNodes, CompilerProducts, Dependencies,
             inputs.Values.SelectMany(paths => paths).Concat(shared), packageIdentities,
-            node => inputs[ConfiguredProjectKey.Create(node.ProjectInstance)].Concat(shared), qualificationCache,
-            node => JsonSerializer.Serialize(mappings.ForProject(Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework"))),
-            qualificationCache is null ? [] : view?.GraphPackageDigests(), qualificationEnvironment, singleNode, inferReferences) : null;
+            node => inputs[ConfiguredProjectKey.Create(node.ProjectInstance)].Concat(shared), singleNode, inferReferences) : null;
         var resolved = qualification?.Selections;
         var copySources = partitionPackages ? qualification!.CopySources() : null;
         var packaging = new PackagingOutputs(graph, Relative);
         var declarations = new SortedDictionary<string, object>(StringComparer.Ordinal);
+        var sandboxFolders = new HashSet<string>(StringComparer.Ordinal);
+        var sandboxLayout = true;
         var dependencyCopies = new List<KeyValuePair<string, string>>();
         foreach (var group in graph.ProjectNodes.GroupBy(node => Relative(node.ProjectInstance.FullPath)))
         {
@@ -491,9 +481,6 @@ internal static class GraphGenerator
                 OutputFiles = outputs[ConfiguredProjectKey.Create(node.ProjectInstance)],
                 PackOutputFiles = packaging.PackFiles(node, outputs[ConfiguredProjectKey.Create(node.ProjectInstance)]),
                 PublishDirectory = packaging.PublishDirectory(node),
-                ReplayOmissions = mappings.ForProject(group.Key, node.ProjectInstance.GetPropertyValue("TargetFramework")).ReplayOmissions
-                    .Select(path => Relative(Path.GetFullPath(node.ProjectInstance.ExpandString(path).Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!)))
-                    .Distinct().Order(StringComparer.Ordinal).ToArray(),
                 ReferenceBoundary = CanUseReferenceBoundary(node),
                 ImplementationDependencies = implementationDependencies[node],
                 CompilerReference = CompilerReference(node),
@@ -511,6 +498,8 @@ internal static class GraphGenerator
                         return Relative(Path.TrimEndingDirectorySeparator(Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!)));
                     }).Distinct().ToArray()
             }).ToArray();
+            sandboxLayout = sandboxLayout && configurations.Length == 1 &&
+                GraphProjectKind.HasSandboxLayout(group.Key, configurations[0].OutputDirectories, sandboxFolders);
             foreach (var configured in configurations)
             {
                 dependencyCopies.AddRange(configured.DependencyCopies);
@@ -615,10 +604,6 @@ internal static class GraphGenerator
                 {
                     declaration.Remove("CompilerReferencesComplete");
                 }
-                if (declaration["ReplayOmissions"]!.AsArray().Count == 0)
-                {
-                    declaration.Remove("ReplayOmissions");
-                }
             }
         }
         var sources = inputs.Values.SelectMany(files => files).Concat(shared).Concat(restore?.Inputs ?? []).Distinct().Order(StringComparer.Ordinal).ToArray();
@@ -692,6 +677,29 @@ internal static class GraphGenerator
             }
             sourcesToCopy.Add(source);
         }
+        // Only fixed framework-dependent outputs can be named as Bazel runfiles.
+        // The metadata action rechecks the actual directory and copy index.
+        var runfiles = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+        if (standardSdkRestore && plainReferences && customRestoreDocuments.IsEmpty && (!packageBuild || partitionPackages) &&
+            graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0 &&
+                !node.ProjectInstance.Items.Any(item => item.GetMetadataValue("CopyToOutputDirectory") is "Always" or "PreserveNewest" or "IfDifferent")))
+        {
+            foreach (var node in graph.ProjectNodes)
+            {
+                var project = node.ProjectInstance;
+                var key = Relative(project.FullPath) + "|" + project.GetPropertyValue("TargetFramework");
+                if (!runtimeOutputs.TryGetValue(key, out var info) || info[2] is not ("Exe" or "WinExe") ||
+                    project.GetPropertyValue("UseAppHost") != "false" || project.GetPropertyValue("RuntimeIdentifier").Length != 0 ||
+                    project.GetPropertyValue("GenerateRuntimeConfigurationFiles") == "false" ||
+                    project.GetPropertyValue("GenerateDependencyFile") == "false" ||
+                    project.GetPropertyValue("DisableTransitiveProjectReferences") == "true" && !partitionPackages)
+                {
+                    continue;
+                }
+                runfiles[info[0]] = dependencyCopies.Where(pair => pair.Value.StartsWith(".nuget/", StringComparison.Ordinal) &&
+                    Path.GetDirectoryName(pair.Key) == info[0]).Select(pair => Path.GetFileName(pair.Key)).Order(StringComparer.Ordinal).ToArray();
+            }
+        }
         var publishOutputs = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) &&
             node.ProjectInstance.GetPropertyValue("TargetFramework").Length != 0 && node.ProjectInstance.GetPropertyValue("PublishDir").Length != 0)
             .OrderBy(node => ConfiguredProjectKey.Create(node.ProjectInstance), StringComparer.Ordinal).ToDictionary(
@@ -756,7 +764,7 @@ internal static class GraphGenerator
             }
             if (!cachedPackages)
             {
-                selectionParameters = ", entry_projects = [], external_projects = [], partitions = None, share_restore = False, sandbox_inputs = False";
+                selectionParameters = ", entry_projects = [], external_projects = [], partitions = None, share_restore = False, sandbox_inputs = None";
             }
             // ProjectGraph has already expanded SDK transitive references.
             // Preserve that exact closure only where all edges use the default protocol.
@@ -788,10 +796,12 @@ internal static class GraphGenerator
                 runtimeOutputs.Values.Select(value => value[1]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == runtimeOutputs.Count &&
                 artifacts.Values.All(value => value[0].Length != 0) &&
                 graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
-            var selected = cachedPackages ? "cache_restore and partitions != None" : "entry_projects or partitions != None";
+            // Stable Linux partitions run Restore inside each graph action.
+            // They still need the synchronized project closure and lock inputs.
+            var selected = cachedPackages ? "(cache_restore or linux_stable_paths == True) and partitions != None" : "entry_projects or partitions != None";
             if (cachedPackages)
             {
-                selectionParameters += ", sandbox_inputs = False";
+                selectionParameters += ", sandbox_inputs = None";
                 selectionArguments += "        sandbox_inputs = sandbox_inputs,\n";
                 var projectPackages = projectInputs.Keys.ToDictionary(path => path, path => NuGetLocks.PackagePaths(Path.Combine(root, path)));
                 selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(projectPackages) + " if " + selected + " else {},\n";
@@ -802,6 +812,14 @@ internal static class GraphGenerator
                 selectionArguments = (referenceInputs ? "        reference_inputs = share_restore,\n" : "") +
                     "        share_restore = share_restore,\n        sandbox_inputs = sandbox_inputs,\n" +
                     "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n";
+            }
+            // Only opt in layouts for which the sandbox can keep bin and obj
+            // private. The action checks the execution toolchain and source paths.
+            if ((partitionPackages || contractData["BatchRestoreEligible"] is not null) &&
+                sandboxLayout && inputDirectories.Length == 0 && temporaryDirectories.Length == 0 &&
+                shared.All(path => path == "global.json" || partitionPackages && NuGetLocks.IsLockFile(path)))
+            {
+                selectionArguments += "        automatic_sandbox_inputs = sandbox_inputs == None,\n";
             }
             selectionArguments += (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
                 "        project_inputs = " + StarlarkLiteral.Serialize(projectInputs) + " if " + selected + " else {},\n" +
@@ -814,17 +832,13 @@ internal static class GraphGenerator
             selectionArguments += "        automatic_partitions = " + StarlarkLiteral.Serialize(plan.Groups) + ",\n";
         }
         var text = Header + "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_graph\", \"msbuild_graph_runner\"" + (restore is null ? "" : ", \"msbuild_graph_restore\"") + ")\n" + sourceGlobs.Load + "\n" +
-            "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", profile_build = False, reuse_build_cache = False, windows_isolation = False, debug_source_root = \"\", retain_intermediates = False, split_outputs = False" + selectionParameters + ", runner = None):\n    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
-            "    if runner == None:\n        msbuild_graph_runner(name = name + \"_runner\")\n    else:\n        native.alias(name = name + \"_runner\", actual = runner)\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        linux_stable_paths = linux_stable_paths,\n        windows_isolation = windows_isolation,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        split_outputs = split_outputs,\n" + selectionArguments + "        profile_build = profile_build,\n        target = target,\n        reuse_build_cache = reuse_build_cache,\n        runner = \":\" + name + \"_runner\",\n" +
+            "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", profile_build = False, windows_isolation = False, debug_source_root = \"\", retain_intermediates = False, split_outputs = False" + selectionParameters + ", runner = None):\n    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
+            "    if runner == None:\n        msbuild_graph_runner(name = name + \"_runner\")\n    else:\n        native.alias(name = name + \"_runner\", actual = runner)\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        linux_stable_paths = linux_stable_paths,\n        windows_isolation = windows_isolation,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        split_outputs = split_outputs,\n" + selectionArguments + "        profile_build = profile_build,\n        target = target,\n        runner = \":\" + name + \"_runner\",\n" +
             (restore is null ? "" : "        restore = \":\" + name + \"_restore\",\n") +
+            (runfiles.Count == 0 ? "" : "        runfiles_extras = " + StarlarkLiteral.Serialize(runfiles) + ",\n") +
             "        contract = \"" + ContractName + "\",\n        srcs = " + sourceGlobs.Expression + ",\n        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(sources.Concat(inputDirectories)) ?? []) + ",\n        project_outputs = " + StarlarkLiteral.Serialize(runtimeOutputs) + ",\n        project_artifacts = " + StarlarkLiteral.Serialize(artifacts) + ",\n        runtime_copies = " + StarlarkLiteral.Serialize(runtimeCopies) + ",\n        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" + (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
         var contract = contractData.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
-        if (qualification?.Seed is not null)
-        {
-            QualificationSeed.Publish(qualification.Seed, root, sdkRoot, contract, qualificationCache!);
-        }
         Publish(publicationRoot ?? outputRoot, check, contract, text);
-        restored?.SaveRestore();
         if (partitionReport)
         {
             PartitionGraph.Report(partitionGraph, plan);

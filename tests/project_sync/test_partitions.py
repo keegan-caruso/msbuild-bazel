@@ -172,6 +172,22 @@ class PartitionTests(unittest.TestCase):
         self.settings['partitioning']['pinnedGroups'] = {'pair': [hot, 'Leaf1_1/Leaf1_1.csproj']}
         self.assertEqual([hot, 'Leaf1_1/Leaf1_1.csproj'], self.report()['plan']['groups']['pair'])
 
+    def test_api_edits_keep_leaf_and_consumer_together(self):
+        self.fanout(8)
+        graph = self.report()
+        hot, parent = 'Leaf1_0/Leaf1_0.csproj', 'Branch1/Branch1.csproj'
+        self.settings['partitioning'] = {'profile': {'version': 1, 'graphId': graph['graphId'],
+            'projects': {hot: {'apiEdits': 500}}}}
+        plan = self.report()['plan']
+        groups = plan['groups']
+        self.assertEqual('profile pair', plan['reason'])
+        self.assertIn(sorted([hot, parent]), groups.values())
+        self.assertIn([f'Leaf1_{i}/Leaf1_{i}.csproj' for i in range(1, 8)], groups.values())
+        self.assertEqual(plan, self.report('--check')['plan'])
+        self.assertLessEqual(plan['estimate']['clean'] * 100, graph['plan']['estimate']['clean'] * 105)
+        self.settings['partitioning']['maxPartitions'] = len(graph['plan']['groups'])
+        self.assertEqual(graph['plan']['groups'], self.report()['plan']['groups'])
+
     def test_hot_profile_respects_the_regular_clean_budget(self):
         self.fanout()
         graph = self.report()

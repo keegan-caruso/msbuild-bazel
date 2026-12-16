@@ -1,30 +1,24 @@
 using System.Text.Json;
 using Microsoft.Build.Execution;
 using Microsoft.Build.Graph;
-using Microsoft.Build.ProjectCache;
-using RulesMSBuild.ProjectCache;
 
 namespace RulesMSBuild.GraphBuild;
 
 internal static class GraphRunner
 {
-    internal static async Task<int> Run(string[] args, GraphRunOptions options, string? sdkDigest = null, string[]? sandboxReferences = null)
+    internal static int Run(string[] args, GraphRunOptions options, SandboxInputs? sandboxReferences = null)
     {
         if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare" or "partition-restore"))
         {
-            Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT CACHE [TARGET] [no-read]");
+            Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT [TARGET]");
             return 2;
         }
-        var bazelCacheOnly = sandboxReferences is not null && sdkDigest is null;
-        if (bazelCacheOnly && (options.PartitionAssets is null || options.RemoteUrl is not null || options.LocalState is not null ||
-            options.Prepared is not null || options.ReuseBuildCache || args[0] != "action" ||
-            args.Length != 6 || args[5] != "Build"))
+        if (args[0] == "inspect" && args.Length != 4 ||
+            args[0] is "prepare" or "partition-restore" && args.Length != 5 ||
+            args[0] == "build" && args.Length > 5 ||
+            args[0] == "action" && args.Length > 5 && (args.Length is not (8 or 9) || args[5] != "--publish"))
         {
-            throw new InvalidDataException("Bazel-only caching requires a fresh direct partition Build with shared restore");
-        }
-        if (options.LocalState is not null && args[0] is not ("build" or "action"))
-        {
-            throw new InvalidDataException("Retained state supports build/action only");
+            throw new InvalidDataException("Unexpected graph runner arguments");
         }
         if (options.ReadOnlyPackages && (options.Prepared is null || args[0] != "action"))
         {
@@ -37,29 +31,25 @@ internal static class GraphRunner
         var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", contract.SdkVersion));
         MSBuildContext.Bind(selectedSdk.Path);
-        return await RunBound(args, options, sdkDigest, sandboxReferences, contract, selectedSdk.Path, totalTimer, bazelCacheOnly);
+        return RunBound(args, options, sandboxReferences, contract, selectedSdk.Path, totalTimer);
     }
 
     // The JIT can load MSBuild types before the first instruction in this method.
-    private static async Task<int> RunBound(string[] args, GraphRunOptions options,
-        string? sdkDigest, string[]? sandboxReferences, GraphContract contract, string sdk, System.Diagnostics.Stopwatch totalTimer, bool bazelCacheOnly)
+    private static int RunBound(string[] args, GraphRunOptions options,
+        SandboxInputs? sandboxReferences, GraphContract contract, string sdk, System.Diagnostics.Stopwatch totalTimer)
     {
-        var remoteUrl = options.RemoteUrl;
-        var bearerToken = options.BearerToken;
-        var localStatePath = options.LocalState;
         var preparedPath = options.Prepared;
         var readOnlyPackages = options.ReadOnlyPackages;
         var profile = options.Profile;
         var allocatedBefore = profile ? GC.GetTotalAllocatedBytes(precise: true) : 0;
-        var copyMode = options.CopyMode;
         var root = args[1];
         var report = Path.GetFullPath(args[3]);
-        var cache = args.Length > 4 ? Path.GetFullPath(args[4]) : null;
+        var destination = args[0] is "prepare" or "partition-restore" && args.Length > 4 ? Path.GetFullPath(args[4]) : null;
         using var workspace = new ShortDirectory(root, workingDirectory: true);
         root = Directory.GetCurrentDirectory();
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences, options.PartitionAssets is not null);
-        var sandboxInputCount = links?.Count;
+        var sandboxInputCount = links?.Count - sandboxReferences?.References.Count;
         var contractFiles = new ContractFiles(root, sdkRoot, links);
         foreach (var (path, digest) in contract.DefinitionDigests ?? [])
         {
@@ -79,22 +69,20 @@ internal static class GraphRunner
             throw new InvalidDataException("Entry properties require graph contract version 6, 7, 8, 9, 10, 11, 12 or 13");
         }
         RulesMSBuild.GraphEntryProperties.Validate(contract.Entries ?? [contract.Entry], contract.EntryProperties ?? [], (contract.ToolProperties ?? []).Keys);
-        var target = args[0] is "build" or "action" && args.Length > 5 ? args[5] : "Build";
-        contract = GraphTools.Bind(contract, root, sdkRoot);
-        if (!options.ReuseBuildCache)
-        {
-            contract = contract.ForTarget(target);
-        }
-        using var localState = localStatePath is null ? null : new LocalGraphState(localStatePath, contract, contractFiles);
+        var target = args[0] is "build" or "action" && args.Length > 4 ? args[4] : "Build";
+        // Restore keys the full synchronized contract before target-specific
+        // output selection. Check directory overlaps against the requested target.
+        var restoreContract = GraphTools.Bind(contract, root, sdkRoot);
+        contract = restoreContract.ForTarget(target);
         GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare" or "partition-restore");
         if (args[0] == "partition-restore")
         {
-            PartitionRestore.Create(contract, root, sdkRoot, cache ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode);
+            PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode);
             return 0;
         }
         if (args[0] == "prepare")
         {
-            PreparedRestore.Create(contract, root, sdkRoot, cache ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode);
+            PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode);
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
                 preparationSeconds = totalTimer.Elapsed.TotalSeconds
@@ -117,29 +105,26 @@ internal static class GraphRunner
             else if (preparedPath is null)
             {
                 contract = Restore.Run(contract, root, sdkRoot, options.SingleNode);
+                // Stable locked partitions restore the complete reachable closure,
+                // then compile only the projects owned by this Bazel action.
+                if (contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
+                {
+                    contract = PartitionReferences.Prepare(contract);
+                }
             }
             else
             {
-                prepared = PreparedRestore.Apply(contract, root, sdkRoot, preparedPath, readOnlyPackages);
-                contract = prepared.Contract;
+                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, preparedPath, readOnlyPackages);
+                contract = prepared.Contract.ForTarget(target);
             }
         }
         restoreTimer.Stop();
         var designTime = target == "DesignTimeBuild";
         if (designTime)
         {
-            if (localState is not null)
-            {
-                throw new InvalidDataException("DesignTimeBuild requires a fresh graph");
-            }
             contract = DesignTimeBuild.Configure(contract);
         }
-        // Replay omissions are validated against actual requested targets by
-        // the plugin. Keep that path for contracts which opt into them.
-        bazelCacheOnly &= !contract.Projects.Values.Any(project => project.ReplayOmissions is { Length: > 0 } ||
-            project.Configurations?.Any(config => config.ReplayOmissions is { Length: > 0 }) == true);
-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
-        var inputs = initialInputs;
+        using var inputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, debugSourceRoot: options.DebugSourceRoot, links: links);
         if (designTime)
         {
             return DesignTimeBuild.Run(inputs, root, report);
@@ -155,24 +140,23 @@ internal static class GraphRunner
             {
                 throw new InvalidDataException("The graph runner currently qualifies Build, Pack and Publish; execute tests through Bazel test actions");
             }
-            localState?.Prepare(inputs, target);
             foreach (var directory in inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories))
             {
-                if (localState is null && Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
+                if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
                 {
                     throw new InvalidDataException("Graph execution requires empty declared output directories: " + directory);
                 }
             }
             foreach (var path in inputs.Graph.ProjectNodes.SelectMany(inputs.DeclaredOutputFiles))
             {
-                if (localState is null && Path.Exists(path))
+                if (Path.Exists(path))
                 {
                     throw new InvalidDataException("Graph execution requires absent declared output files: " + path);
                 }
             }
             if (contract.ExternalProjects is { Count: > 0 } external)
             {
-                if (target != "Build" || localState is not null || options.ReuseBuildCache)
+                if (target != "Build")
                 {
                     throw new InvalidDataException("External projects require an ordinary Build");
                 }
@@ -186,16 +170,11 @@ internal static class GraphRunner
                 }
             }
             var timer = System.Diagnostics.Stopwatch.StartNew();
-            var payloads = new SnapshotPayloads(cache ?? throw new InvalidDataException("Cache directory is required"));
-            using var remote = remoteUrl is null ? null : new RemoteSnapshotStore(new Uri(remoteUrl.TrimEnd('/') + "/"), bearerToken: bearerToken, profile: profile, contentStore: payloads, readOnly: options.RemoteReadOnly);
-            var materializer = new FileMaterializer(copyMode == "clone", profile);
-            var plugin = new GraphCache(inputs, cache ?? throw new InvalidDataException("Cache directory is required"), args.Length < 7 || args[6] != "no-read", remote, materializer, payloads, temporaryOutputs, localState);
             var buildEvaluation = profile || contract.ExternalProjects is not null ? new BuildEvaluationCounter() : null;
             var parameters = new BuildParameters(inputs.Collection)
             {
                 MaxNodeCount = options.SingleNode ? 1 : 4,
                 EnableNodeReuse = false,
-                ProjectCacheDescriptor = bazelCacheOnly ? null : ProjectCacheDescriptor.FromInstance(plugin),
                 Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)],
             };
             if (buildEvaluation is not null)
@@ -209,56 +188,8 @@ internal static class GraphRunner
                     Parameters = Path.ChangeExtension(report, ".binlog") + ";ProjectImports=None"
                 });
             }
-            var buildSeedHits = 0;
-            var buildSeedMisses = 0;
-            if (options.ReuseBuildCache)
-            {
-                if (target is not ("Pack" or "Publish") || localState is not null)
-                {
-                    throw new InvalidDataException("Build cache handoff requires a fresh Pack or Publish action");
-                }
-                if (inputs.Graph.ProjectNodes.Any(node => inputs.For(node).ReplayOmissions is { Length: > 0 }))
-                {
-                    throw new InvalidDataException("Build cache handoff does not support replay omissions");
-                }
-                using var buildManager = new BuildManager();
-                var build = buildManager.Build(parameters, new GraphBuildRequestData(inputs.Graph, ["Build"], null,
-                    BuildRequestDataFlags.ProvideProjectStateAfterBuild));
-                if (build.OverallResult != BuildResultCode.Success)
-                {
-                    Console.Error.WriteLine(build.Exception);
-                    return 1;
-                }
-                inputs.VerifyUnchangedInputs();
-                temporaryOutputs.Discard(build);
-                await plugin.SaveAsync(build);
-                buildSeedHits = plugin.Hits;
-                buildSeedMisses = plugin.Misses;
-            }
-            using var targetInputs = options.ReuseBuildCache ? new GraphInputs(contract.ForTarget(target) with
-            {
-                Properties = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase) { ["NoBuild"] = "true" }
-            }, root, sdkRoot, restored: true, prepared: prepared, immutableSdkDigest: inputs.SdkDigest, debugSourceRoot: options.DebugSourceRoot) : null;
-            if (targetInputs is not null)
-            {
-                var expected = inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories).ToHashSet(StringComparer.Ordinal);
-                if (target == "Publish")
-                {
-                    expected.UnionWith(inputs.PublishDirectories);
-                }
-                if (!expected.SetEquals(targetInputs.Graph.ProjectNodes.SelectMany(targetInputs.OutputDirectories)))
-                {
-                    throw new InvalidDataException("Build cache handoff changes declared output directories with NoBuild=true");
-                }
-                RequireHandoffOutputs(inputs, targetInputs);
-                inputs = targetInputs;
-                temporaryOutputs = new TemporaryOutputs(contract, inputs);
-                // Build snapshots do not qualify Pack/Publish products or hooks.
-                // Cache the complete two-phase action through Bazel instead.
-                parameters.ProjectCacheDescriptor = null;
-            }
             using var manager = new BuildManager();
-            var flags = !options.ReuseBuildCache && inputs.Graph.ProjectNodes.Any(node => inputs.For(node).CompilerReferencesComplete)
+            var flags = inputs.Graph.ProjectNodes.Any(node => inputs.For(node).CompilerReferencesComplete)
                 ? BuildRequestDataFlags.ProvideProjectStateAfterBuild : BuildRequestDataFlags.None;
             var result = manager.Build(parameters, new GraphBuildRequestData(inputs.Graph, [target], null, flags));
             if (result.OverallResult != BuildResultCode.Success)
@@ -285,53 +216,33 @@ internal static class GraphRunner
             inputs.VerifyUnchangedInputs();
             var temporaryDirectoriesRemoved = temporaryOutputs.Discard(result);
             inputs.VerifyPackagingOutputs(target);
-            if (bazelCacheOnly)
-            {
-                plugin.VerifyFreshBuild(result);
-            }
+            new GraphVerification(inputs, temporaryOutputs).VerifyFreshBuild(result);
             verificationTimer.Stop();
-            var snapshotTimer = System.Diagnostics.Stopwatch.StartNew();
-            if (!options.ReuseBuildCache && !bazelCacheOnly)
-            {
-                await plugin.SaveAsync(result);
-                plugin.DiscardReplayOmissions();
-            }
-            snapshotTimer.Stop();
-            localState?.Complete();
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
                 intermediates = GraphPublication.Intermediates(inputs, target),
                 externalProjects = contract.ExternalProjects?.Keys,
                 evaluatedProjects = inputs.Graph.ProjectNodes.Count,
                 ownedOnly = inputs.OwnedOnly,
-                materialization = materializer.Report,
                 sandboxInputCount,
+                directReferenceCount = sandboxReferences?.References.Count,
                 operations = GraphProfile.Report,
                 evaluationProfile = inputs.EvaluationProfile,
-                remote = remote?.Report,
                 restoreSeconds = restoreTimer.Elapsed.TotalSeconds,
                 preparedRestore = prepared is not null,
                 partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
                 cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
                 readOnlyPreparedPackages = prepared?.ReadOnlyPackages == true,
-                retainedState = localState?.Reusable ?? false,
                 executionSeconds,
                 verificationSeconds = verificationTimer.Elapsed.TotalSeconds,
                 temporaryDirectoriesRemoved,
-                bazelCacheOnly,
-                snapshotSeconds = bazelCacheOnly ? 0 : snapshotTimer.Elapsed.TotalSeconds,
-                buildSeedHits,
-                buildSeedMisses,
-                hits = options.ReuseBuildCache ? 0 : plugin.Hits,
-                misses = options.ReuseBuildCache ? 0 : plugin.Misses,
-                buildAndSnapshotSeconds = timer.Elapsed.TotalSeconds,
-                evaluationSeconds = inputs.EvaluationSeconds + (targetInputs is null ? 0 : initialInputs.EvaluationSeconds),
+                evaluationSeconds = inputs.EvaluationSeconds,
                 buildNodeEvaluations = buildEvaluation?.Evaluations,
                 compilerTasks = buildEvaluation?.CompilerTasks,
                 compilerSeconds = profile ? buildEvaluation?.CompilerSeconds : null,
                 runnerAllocatedBytes = profile ? GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore : (long?)null,
                 compilerProjects = buildEvaluation?.CompilerProjects,
-                inputHashSeconds = inputs.InputHashSeconds + (targetInputs is null ? 0 : initialInputs.InputHashSeconds),
+                inputHashSeconds = inputs.InputHashSeconds,
                 totalSeconds = totalTimer.Elapsed.TotalSeconds
             }));
             return 0;
@@ -340,43 +251,7 @@ internal static class GraphRunner
         {
             project = inputs.Relative(node),
             properties = node.ProjectInstance.GlobalProperties,
-            fingerprint = inputs.Fingerprint(node),
         }), new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
-    private static void RequireHandoffOutputs(GraphInputs build, GraphInputs target)
-    {
-        string Key(ProjectGraphNode node) => ConfiguredProjectKey.Create(node.ProjectInstance.FullPath,
-            node.ProjectInstance.GlobalProperties.Where(pair => !pair.Key.Equals("NoBuild", StringComparison.OrdinalIgnoreCase)));
-        var nodes = target.Graph.ProjectNodes.ToDictionary(Key, StringComparer.Ordinal);
-        if (!nodes.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(build.Graph.ProjectNodes.Select(Key)))
-        {
-            throw new InvalidDataException("Build cache handoff changes configured projects with NoBuild=true");
-        }
-        foreach (var node in build.Graph.ProjectNodes)
-        {
-            var other = nodes[Key(node)];
-            if (!other.ProjectInstance.GetPropertyValue("NoBuild").Equals("true", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException("Build cache handoff requires effective NoBuild=true: " + other.ProjectInstance.FullPath);
-            }
-            foreach (var property in new[] { "TargetPath", "TargetRefPath", "OutputPath", "IntermediateOutputPath", "PublishDir", "PackageOutputPath" })
-            {
-                string PathValue(ProjectGraphNode project)
-                {
-                    var value = project.ProjectInstance.GetPropertyValue(property);
-                    return value.Length == 0 ? "" : Path.TrimEndingDirectorySeparator(Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(project.ProjectInstance.FullPath)!));
-                }
-                if (PathValue(node) != PathValue(other))
-                {
-                    throw new InvalidDataException("Build cache handoff changes " + property + " with NoBuild=true: " + node.ProjectInstance.FullPath);
-                }
-            }
-            if (!node.ProjectReferences.Select(Key).ToHashSet(StringComparer.Ordinal).SetEquals(other.ProjectReferences.Select(Key)))
-            {
-                throw new InvalidDataException("Build cache handoff changes project references with NoBuild=true");
-            }
-        }
-    }
-
 }
