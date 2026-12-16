@@ -177,8 +177,8 @@ def main():
         log = folder / (name + '.execution.json')
         command = [str(bazel), '--batch', '--host_jvm_args=-Xmx1024m', '--output_base=' + str(base),
                    '--output_user_root=' + str(base) + '-user', '--ignore_all_rc_files', action, *targets,
-                   '--override_module=rules_msbuild=' + str(rules), '--jobs=1', '--strategy=MSBuildGraph=worker',
-                   '--worker_sandboxing', '--disk_cache=', '--remote_cache=' + url, '--remote_cache_async=false',
+                   '--override_module=rules_msbuild=' + str(rules), '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
+                   '--disk_cache=', '--remote_cache=' + url, '--remote_cache_async=false',
                    '--action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1', '--execution_log_json_file=' + str(log), *extra]
         if args.repository_cache:
             command.append('--repository_cache=' + str(args.repository_cache.resolve()))

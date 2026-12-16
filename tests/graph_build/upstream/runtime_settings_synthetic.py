@@ -39,7 +39,7 @@ def main():
     (workspace / 'BUILD.bazel').write_text('''load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_layout","msbuild_layout")
 load(":settings.bzl","runtime_test_settings")
 msbuild_graph_runner(name="runner")
-msbuild_graph(name="tool",runner=":runner",contract="tool/contract.json",source_root="tool",srcs=["tool/Settings.csproj","tool/Program.cs"],linux_stable_paths=True,linux_worker=True,project_outputs={"Settings.csproj|net10.0":["bin/Release/net10.0","Settings.dll","Exe"]})
+msbuild_graph(name="tool",runner=":runner",contract="tool/contract.json",source_root="tool",srcs=["tool/Settings.csproj","tool/Program.cs"],linux_stable_paths=True,project_outputs={"Settings.csproj|net10.0":["bin/Release/net10.0","Settings.dll","Exe"]})
 msbuild_graph_layout(name="tool_layout",graph=":tool",project="Settings.csproj",framework="net10.0")
 msbuild_layout(name="filtered_layout",paths={"filtered.runsettings":".runsettings"})
 msbuild_layout(name="empty_layout",paths={"empty.runsettings":".runsettings"})
@@ -53,8 +53,8 @@ runtime_test_settings(name="empty",tool=":tool_layout",layout=":empty_layout",fi
     def run(label, success=True):
         bep = base / (label + '.bep')
         with (base / (label + '.log')).open('w') as log:
-            result = subprocess.run(bazel + ['build', '//:filtered', '//:empty', '--jobs=1', '--worker_sandboxing',
-                '--strategy=MSBuildGraph=worker', '--worker_max_instances=MSBuildGraph=1', '--remote_cache=', '--disk_cache=',
+            result = subprocess.run(bazel + ['build', '//:filtered', '//:empty', '--jobs=1',
+                '--strategy=MSBuildGraph=linux-sandbox', '--remote_cache=', '--disk_cache=',
                 '--build_event_json_file=' + str(bep)], cwd=workspace, env=environment, stdout=log, stderr=subprocess.STDOUT)
         assert (result.returncode == 0) == success, label
         events = [json.loads(line) for line in bep.read_text().splitlines()]

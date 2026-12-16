@@ -28,12 +28,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, help='Preserve a new disposable workspace and execution logs')
     parser.add_argument('--generated', action='store_true')
-    parser.add_argument('--worker', action='store_true')
     parser.add_argument('--package', action='store_true', help='Include package assembly/build targets and reject package writes')
     parser.add_argument('--version', choices=['9.3.3'], default='9.3.3')
     args = parser.parse_args()
     assert os.uname().sysname == 'Linux'
-    assert not args.package or (args.worker and not args.generated), 'Package control uses the explicit worker fixture'
+    assert not args.package or not args.generated, 'Package control uses the explicit fixture'
     cache = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
     with contextlib.nullcontext(str(args.directory)) if args.directory else tempfile.TemporaryDirectory(prefix='graph-bazel-preparation-') as temporary, contextlib.ExitStack() as cleanup:
         base = Path(temporary).resolve()
@@ -97,18 +96,6 @@ def main():
                 'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")\n'
                 'app_graph(name="graph",linux_stable_paths=True)\n'
                 'msbuild_graph_binary(name="app",graph=":graph",project="P2/P2.csproj")\n')
-        if args.worker:
-            build_file = root / 'BUILD.bazel'
-            text = build_file.read_text()
-            if args.generated:
-                text = text.replace('app_graph(name="graph",linux_stable_paths=True)', 'app_graph(name="graph",linux_stable_paths=True,linux_worker=True)')
-            else:
-                text = text.replace('restore=":prepare",linux_stable_paths=True', 'restore=":prepare",linux_stable_paths=True,linux_worker=True')
-            build_file.write_text(text)
-        preparation_paths = None
-        def worker_preparations():
-            return set((Path(tempfile.gettempdir()) / ('rules-msbuild-workers-' + str(os.geteuid()))).glob('*/preparations/*/prepared/manifest.json'))
-        before_preparations = worker_preparations()
         for name, value, hits, prepare_runs in [('seed', 1, 0, 1), ('body', 2, 2, 0), ('cache-config', 2, 3, 0), ('props', 2, 0, 1)]:
             if name == 'body':
                 (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
@@ -123,26 +110,13 @@ def main():
                 '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + (cache + '/' if name == 'cache-config' else cache), '--execution_log_json_file=' + str(execution)]
             if name == 'seed':
                 cleanup.callback(lambda: subprocess.run(command[:2] + ['shutdown'], cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=args.version), capture_output=True))
-            if args.worker:
-                command += ['--strategy=MSBuildGraph=worker', '--worker_sandboxing']
             result = subprocess.run(command, cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=args.version), text=True, capture_output=True)
             assert result.returncode == 0, result.stdout + result.stderr
             assert result.stdout.strip().endswith(str(value)), result.stdout
             report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
             assert report['preparedRestore'] and report['hits'] == hits, report
-            if args.worker:
+            if args.package:
                 assert report['readOnlyPreparedPackages'], report
-                current = worker_preparations() - before_preparations
-                if name == 'seed':
-                    assert len(current) == 1, current
-                    preparation_paths = current
-                elif name == 'body':
-                    assert current == preparation_paths, 'Bazel request did not reuse the existing private preparation'
-                elif name == 'cache-config':
-                    assert len(current) == 2 and preparation_paths <= current, current
-                    preparation_paths = current
-                else:
-                    assert len(current) == len(preparation_paths) + 1 and preparation_paths <= current, current
             if args.package:
                 assert (root / 'bazel-bin/graph.graph/workspace/P2/bin/Release/net11.0/Package.dll').is_file()
             executed = [row for row in actions(execution) if row.get('mnemonic') == 'MSBuildGraphRestore' and not row.get('cacheHit')]

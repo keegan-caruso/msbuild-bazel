@@ -89,7 +89,7 @@ def normalize_reference_bindings(contract, previous, references):
     assert selected == references['compiledNodes'] == 481
 
 
-def validate_raw_contract(contract, raw_results, allow_replay_omissions=False, evaluation_reuse_inputs=None,
+def validate_raw_contract(contract, raw_results, allow_replay_omissions=False,
                           reference_bindings=None):
     """Allow inventoried outputs and explicitly reviewed replay/evaluation controls."""
     previous = json.loads((raw_results / 'raw-workspace/graph.generated.json').read_text())
@@ -97,15 +97,8 @@ def validate_raw_contract(contract, raw_results, allow_replay_omissions=False, e
     candidate = copy.deepcopy(contract)
     if reference_bindings:
         normalize_reference_bindings(candidate, previous, reference_bindings)
-    if evaluation_reuse_inputs is not None:
-        assert contract['Version'] in [9, 10, 11] and previous['Version'] <= 11
-        assert previous.get('EvaluationReuseInputs') in [None, sorted(evaluation_reuse_inputs)], 'Unexpected raw evaluation exemption'
-        assert contract['EvaluationReuseInputs'] == sorted(evaluation_reuse_inputs), 'Unexpected evaluation exemption'
     def semantics(value):
         value = copy.deepcopy(value)
-        if evaluation_reuse_inputs is not None:
-            value.pop('EvaluationReuseInputs', None)
-            value['Version'] = previous['Version']
         for project in value['Projects'].values():
             for variant in [project] + project.get('Configurations', []):
                 variant.pop('OutputFiles', None)

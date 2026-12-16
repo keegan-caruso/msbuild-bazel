@@ -22,11 +22,12 @@ bazel run //:sync > "$TEST_TMPDIR/sync.log" 2>&1 || { cat "$TEST_TMPDIR/sync.log
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-app_graph(name="graph", linux_worker=True, linux_stable_paths=True)
+app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
 msbuild_graph_test(name="bounded_worker", graph=":graph", project="App/App.csproj")
 BUILD
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1)
+options=(--strategy=MSBuildGraph=linux-sandbox)
+start_project_cache
 build() {
     local start; start=$(python3 -c 'import time;print(time.monotonic())')
     bazel run //:app "${options[@]}" --build_event_json_file="$TEST_TMPDIR/$1.bep" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
@@ -41,7 +42,7 @@ import json,sys
 m=next(json.loads(l)['buildMetrics'] for l in open(sys.argv[1]) if 'buildMetrics' in json.loads(l))
 assert not any(int(a.get('actionsExecuted',0)) for a in m['actionSummary'].get('actionData',[]) if a['mnemonic'] in ['MSBuildGraph','MSBuildGraphRestore'])
 PY
-sed -i 's/linux_worker=True,/linux_worker=True, profile_build=True,/' BUILD.bazel
+sed -i 's/linux_stable_paths=True/linux_stable_paths=True, profile_build=True/' BUILD.bazel
 build replay 2 0 1 42
 sed -i 's/Value() => 1/Value() => 2/' Library/Code.cs
 build body 1 1 2 42
@@ -60,11 +61,11 @@ PY
 sed -i 's/<Project Sdk="Microsoft.NET.Sdk.Worker">/<Project><Sdk Name="Microsoft.NET.Sdk.Worker" \/>/' App/App.csproj
 bazel run //:sync > "$TEST_TMPDIR/element-sync.log" 2>&1 || { cat "$TEST_TMPDIR/element-sync.log" >&2; exit 1; }
 build sdk-element 0 2 2 43
-sed -i 's/linux_worker=True,/linux_worker=True, target="Publish",/' BUILD.bazel
+sed -i 's/linux_stable_paths=True/linux_stable_paths=True, target="Publish"/' BUILD.bazel
 build publish 0 2 2 43
 [[ -f bazel-bin/graph.graph/workspace/App/bin/Release/net10.0/publish/appsettings.json ]]
 bazel test //:bounded_worker "${options[@]}" --test_output=errors > "$TEST_TMPDIR/test.log" 2>&1 || { cat "$TEST_TMPDIR/test.log" >&2; exit 1; }
-sed -i 's/profile_build=True/profile_build=True, worker_cache_mb=0/' BUILD.bazel
+options+=(--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=)
 build uncached 0 2 2 43
 printf 'invalid C#\n' > Library/Code.cs
 if bazel run //:app "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then echo 'Invalid source succeeded' >&2; exit 1; fi

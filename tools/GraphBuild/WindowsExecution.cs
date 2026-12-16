@@ -54,7 +54,7 @@ internal static class WindowsExecution
     internal static async Task<int> Run(WindowsSandboxLease lease, IReadOnlyList<string> arguments, string workingDirectory,
         Dictionary<string, string> environment)
     {
-        using var stop = new CancellationTokenSource(WorkerProcess.RequestTimeout);
+        using var stop = new CancellationTokenSource(TimeSpan.FromHours(1));
         ConsoleCancelEventHandler cancel = (_, eventArgs) => { eventArgs.Cancel = true; stop.Cancel(); };
         Console.CancelKeyPress += cancel;
         try

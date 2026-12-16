@@ -72,7 +72,7 @@ def main():
         sdk_bytes = sum(path.stat().st_size for path in sdk.rglob('*') if path.is_file())
         assert shutil.disk_usage(base).free > sdk_bytes + 512 * 1024 * 1024, 'Insufficient free space for the private SDK control'
     (control / 'secret.txt').write_text('existing undeclared host sentinel', encoding='utf-8')
-    sources = [ROOT / 'tools/GraphBuild' / name for name in ['WindowsProcess.cs', 'WorkerProcess.cs', 'WorkerOutput.cs']]
+    sources = [ROOT / 'tools/GraphBuild' / name for name in ['WindowsProcess.cs']]
     sources.append(ROOT / 'tools/NoLinkTree.cs')
     (harness / 'Program.cs').write_text((ROOT / 'tests/graph_build/WindowsProcess.cs.txt').read_text(encoding='utf-8'), encoding='utf-8')
     items = '<Compile Include="Program.cs" />' + ''.join(f'<Compile Include="{escape(str(source))}" />' for source in sources)

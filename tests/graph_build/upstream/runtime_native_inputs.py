@@ -43,8 +43,8 @@ def main():
     for name in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', 'RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
-    options = ['--jobs=1', '--local_test_jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing',
-               '--worker_max_instances=MSBuildGraph=1', '--disk_cache=' + str((args.action_cache or results / 'action-cache').resolve()), '--remote_cache=',
+    options = ['--jobs=1', '--local_test_jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
+               '--disk_cache=' + str((args.action_cache or results / 'action-cache').resolve()), '--remote_cache=',
                '--test_output=errors', '--remote_download_outputs=all', '--noshow_progress']
     native_targets = sorted({'//' + p['producer'] + ':runtime' for p in application['native'].values()})
     # Disk-cache dependency outputs may remain on demand after downstream cache

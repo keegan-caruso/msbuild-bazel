@@ -97,7 +97,7 @@ exec "$root/dotnet" "$@"
         package('suite_adapter_archive', 'xunit.runner.visualstudio', version, adapter.relative_to(root)),
         'msbuild_test_tool(name="suite_runner",package=":suite_runner_archive",path="contentFiles/any/net9.0/vstest.console.dll")',
         'msbuild_test_tool(name="suite_adapter",package=":suite_adapter_archive",path=' + json.dumps(next(iter(paths))) + ')',
-        'msbuild_graph(name="suite_probe",runner=":graph_runner",contract="suite-probe/contract.json",source_root="suite-probe",srcs=["suite-probe/Probe.csproj","suite-probe/StartupHook.cs"],linux_stable_paths=True,linux_worker=True,project_outputs={"Probe.csproj|net10.0":["bin/Release/net10.0","Probe.dll","Library"]})',
+        'msbuild_graph(name="suite_probe",runner=":graph_runner",contract="suite-probe/contract.json",source_root="suite-probe",srcs=["suite-probe/Probe.csproj","suite-probe/StartupHook.cs"],linux_stable_paths=True,project_outputs={"Probe.csproj|net10.0":["bin/Release/net10.0","Probe.dll","Library"]})',
         'msbuild_graph_layout(name="suite_probe_layout",graph=":suite_probe",project="Probe.csproj",framework="net10.0")',
         'msbuild_layout(name="suite_source_runtime",paths={":app_source_runtime":".",":suite_probe_layout":"probe","suite-host/host.sh":"host.sh","suite-host/runtime-inventory.json":"runtime-inventory.json"})',
         'msbuild_runtime(name="suite_host",layout=":suite_source_runtime",entry_point="host.sh",runtime_identifier="linux-arm64",version="10.0.0")']
@@ -111,7 +111,7 @@ exec "$root/dotnet" "$@"
             Properties=dict(Configuration='Release'), SharedInputs=[], Projects={'Settings.csproj': dict(Inputs=['Settings.csproj', 'Program.cs'],
             OutputDirectories=['bin/Release/net10.0', 'obj/Release/net10.0'])}), indent=2) + '\n')
         lines += ['load(":runtime_test_settings.bzl","runtime_test_settings")',
-            'msbuild_graph(name="suite_settings_tool",runner=":graph_runner",contract="suite-settings-tool/contract.json",source_root="suite-settings-tool",srcs=["suite-settings-tool/Settings.csproj","suite-settings-tool/Program.cs"],linux_stable_paths=True,linux_worker=True,project_outputs={"Settings.csproj|net10.0":["bin/Release/net10.0","Settings.dll","Exe"]})',
+            'msbuild_graph(name="suite_settings_tool",runner=":graph_runner",contract="suite-settings-tool/contract.json",source_root="suite-settings-tool",srcs=["suite-settings-tool/Settings.csproj","suite-settings-tool/Program.cs"],linux_stable_paths=True,project_outputs={"Settings.csproj|net10.0":["bin/Release/net10.0","Settings.dll","Exe"]})',
             'msbuild_graph_layout(name="suite_settings_tool_layout",graph=":suite_settings_tool",project="Settings.csproj",framework="net10.0")']
     for test in tests:
         label = test['target'].removeprefix('//:')

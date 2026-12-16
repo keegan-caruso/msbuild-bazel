@@ -76,9 +76,9 @@ BZL
     if [[ -n "$phase" ]]; then
         python3 - <<'PY'
 from pathlib import Path
-p=Path('BUILD.bazel');p.write_text(p.read_text().replace('app_graph(name="graph")','app_graph(name="graph", linux_worker=True, linux_stable_paths=True)'))
+p=Path('BUILD.bazel');p.write_text(p.read_text().replace('app_graph(name="graph")','app_graph(name="graph", linux_stable_paths=True)'))
 PY
-        bazel test //:test --strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$SDK_CACHE_URL" --remote_cache= --disk_cache= --nocache_test_results --test_output=errors
+        bazel test //:test --strategy=MSBuildGraph=linux-sandbox --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$SDK_CACHE_URL" --remote_cache= --disk_cache= --nocache_test_results --test_output=errors
         python3 - "$phase" "$ext" "$SDK_CACHE_SEED" "$TEST_UNDECLARED_OUTPUTS_DIR/$phase.json" <<'PY'
 import json,hashlib,sys
 from pathlib import Path

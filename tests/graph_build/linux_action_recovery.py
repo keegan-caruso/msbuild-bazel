@@ -3,7 +3,7 @@
 
 The HTTP service remains up between phases. The producer is the first Bazel
 server/action process; it is stopped before the fresh read-only consumer starts.
-No project-snapshot recovery, worker-default or cross-host claim is made.
+No project-snapshot recovery or cross-host claim is made.
 """
 import argparse
 import collections
@@ -217,7 +217,7 @@ def main():
                 server.phase = phase
             base = [str(bazel), '--ignore_all_rc_files', '--host_jvm_args=-Xmx1024m',
                     '--output_base=' + str(folder / (phase + '-base'))]
-            flags = ['--jobs=2', '--local_test_jobs=1', '--worker_max_instances=MSBuildGraph=1',
+            flags = ['--jobs=2', '--local_test_jobs=1',
                      '--disk_cache=', '--remote_cache=' + url, '--remote_max_connections=8',
                      '--remote_timeout=60s', '--remote_cache_async=false', '--remote_download_outputs=all',
                      '--remote_upload_local_results=' + ('true' if phase == 'seed' else 'false'),

@@ -1,7 +1,7 @@
-"""Qualify a prepared SimpleTheme public graph: worker replay and fresh controls.
+"""Qualify a prepared SimpleTheme public graph: HTTP replay and fresh controls.
 
 The disposable workspace must contain graph.generated.json, an app_graph named
-'graph' with linux_stable_paths/linux_worker enabled, and its pinned package feed.
+'graph' with linux_stable_paths enabled, and its pinned package feed.
 """
 import argparse
 import hashlib
@@ -68,10 +68,10 @@ def main():
         print(json.dumps(rows[-1]), flush=True)
         return report, hashes
 
-    def build(label, expected_count, worker=True):
-        arguments = ['build', '//:graph', '--jobs=4', '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1',
-                     '--strategy=MSBuildGraph=' + ('worker' if worker else 'linux-sandbox'), '--spawn_strategy=linux-sandbox']
-        if worker:
+    def build(label, expected_count, cached=True):
+        arguments = ['build', '//:graph', '--jobs=4',
+                     '--spawn_strategy=linux-sandbox']
+        if cached:
             arguments.append('--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint)
         invoke(label, *arguments)
         return capture(label, expected_count)
@@ -104,7 +104,7 @@ def main():
                 if edit['name'] == 'xaml':
                     assert report['hits'] == count - 1 and report['misses'] == 1, report
                 invoke(edit['name'] + '-clean-control', 'clean')
-                control, fresh = build(edit['name'] + '-control', expected_count, worker=False)
+                control, fresh = build(edit['name'] + '-control', expected_count, cached=False)
                 assert control['hits'] == 0 and control['misses'] == count, control
                 differences = {'missing': sorted(cached.keys() - fresh.keys()), 'extra': sorted(fresh.keys() - cached.keys()),
                                'changed': sorted(path for path in cached.keys() & fresh.keys() if cached[path] != fresh[path])}

@@ -75,11 +75,11 @@ def build_command(base, action, arguments=()):
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
                '--output_base=' + str(base / 'bazel'), action]
     if action == 'run':
-        command += ['//:app', '--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--', *arguments]
+        command += ['//:app', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox', '--', *arguments]
     elif action == 'test':
-        command += ['//:app_test', '//:runtime_test', '--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--nocache_test_results', '--test_output=errors']
+        command += ['//:app_test', '//:runtime_test', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox', '--nocache_test_results', '--test_output=errors']
     else:
-        command += ['//:app', '//:runtime_package', '--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing']
+        command += ['//:app', '//:runtime_package', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox']
     return command, workspace, env
 
 

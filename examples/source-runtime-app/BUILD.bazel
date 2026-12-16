@@ -10,7 +10,6 @@ msbuild_graph(
     ],
     contract = "contract.json",
     linux_stable_paths = True,
-    linux_worker = True,
     project_outputs = {"App.csproj|net10.0": [
         "bin/Release/net10.0",
         "App.dll",

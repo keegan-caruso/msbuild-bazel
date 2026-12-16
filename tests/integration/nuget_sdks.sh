@@ -33,10 +33,11 @@ bazel run //:sync -- --check
 cat >> BUILD.bazel <<'BZL'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_output")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True)
+app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_output(name="proof", graph=":graph", path="Utility/out/proof.txt")
 BZL
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --disk_cache= --remote_cache=)
+options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
+if [[ -z "${SDK_WEB_CACHE_URL:-}" ]]; then start_project_cache; fi
 if [[ -n "${SDK_WEB_CACHE_URL:-}" ]]; then
     options+=(--remote_cache="$SDK_WEB_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$SDK_WEB_CACHE_URL")
 fi

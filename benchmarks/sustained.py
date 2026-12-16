@@ -1,6 +1,6 @@
 """Repeated real catalog-app edits, HTTP/tests and Publish with resource evidence.
 
-This measures one application and explicitly selected worker retention. It does
+This measures one application and HTTP project snapshot reuse. It does
 not benchmark source-runtime production or compare raw MSBuild/Bazel speedups.
 """
 import argparse
@@ -56,8 +56,8 @@ def main():
     module.write_text(text.replace('path = "../msbuild-bazel"', 'path = '+json.dumps(str(ROOT))))
     build = work/'BUILD.bazel'
     build.write_text(build.read_text().replace('app_graph(name = "build")',
-        'app_graph(name = "build", linux_stable_paths=True, linux_worker=True)').replace(
-        'name = "publish",', 'name = "publish", linux_stable_paths=True, linux_worker=True,'))
+        'app_graph(name = "build", linux_stable_paths=True)').replace(
+        'name = "publish",', 'name = "publish", linux_stable_paths=True,'))
     mapping = work/'mappings.json'
     data = json.loads(mapping.read_text())
     data['projectDefaults']['preparedRestore'] = True
@@ -66,8 +66,8 @@ def main():
     for name in ['RULES_MSBUILD_PROJECT_CACHE_URL', 'RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN']:
         environment.pop(name, None)
     launcher = environment.get('RULES_MSBUILD_BAZEL', str(ROOT/'scripts/bazel-launcher.sh'))
-    common = ['--jobs=2', '--local_test_jobs=1', '--worker_max_instances=MSBuildGraph=1',
-              '--worker_sandboxing', '--remote_cache=', '--disk_cache=', '--noshow_progress']
+    common = ['--jobs=2', '--local_test_jobs=1',
+              '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + os.environ['RULES_MSBUILD_PROJECT_CACHE_URL'], '--remote_cache=', '--disk_cache=', '--noshow_progress']
     rows = []
     framework = ET.parse(work/'Directory.Build.props').findtext('.//TargetFramework')
     assert framework
@@ -77,8 +77,8 @@ def main():
                     targetFramework=framework, onlineCpus=os.cpu_count(), samplesPerCase=args.samples, timingScope='Bazel command including app smoke execution where applicable',
                     memoryScope='whole guest, sampled; RSS sums double-count shared pages',
                     diskScope='owned consumer/output-base allocated blocks at command boundaries; includes SDK/repository expansions under output base; excludes external image/preinstalled tools and other host state',
-                    workerSelection='explicit Build and Publish workers; one instance per worker key',
-                    publishState='first Publish initializes that target; remaining Publish observations retain worker state',
+                    projectCache='HTTP',
+                    publishState='first Publish initializes that target; remaining Publish observations can reuse HTTP snapshots',
                     sourceProduction=False)
     (reports/'metadata.json').write_text(json.dumps(metadata, indent=2)+'\n')
 

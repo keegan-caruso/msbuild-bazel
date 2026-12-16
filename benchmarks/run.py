@@ -48,7 +48,6 @@ def main():
     p.add_argument('--target', action='append', help='Repeat for selected roots; required for runtime')
     p.add_argument('--output-groups')
     p.add_argument('--jobs', type=int)
-    p.add_argument('--workers', type=int)
     a = p.parse_args()
     for key, value in workloads[a.workload].items():
         if getattr(a, key) is None:
@@ -57,8 +56,8 @@ def main():
         p.error('Declare selected runtime roots with --target; whole-runtime support is not implied')
     if isinstance(a.target, str):
         a.target = [a.target]
-    if a.runs < 1 or a.jobs < 1 or a.workers < 0 or len(set(a.versions)) != len(a.versions):
-        p.error('Use positive runs/jobs, nonnegative workers and unique versions')
+    if a.runs < 1 or a.jobs < 1 or len(set(a.versions)) != len(a.versions):
+        p.error('Use positive runs/jobs, unique versions')
     source, output = a.source.resolve(), a.output.resolve()
     if output.is_relative_to(source) or output.is_relative_to(ROOT):
         p.error('Output must be outside source and rules checkout')
@@ -86,8 +85,6 @@ def main():
             flags.append('--output_groups='+a.output_groups)
         if a.mode == 'analysis':
             flags.append('--nobuild')
-        if a.workers:
-            flags += ['--worker_sandboxing', '--strategy=MSBuildGraph=worker', '--worker_max_instances=MSBuildGraph='+str(a.workers)]
         command = ['--output_base='+str(output/('base-'+version)), '--ignore_all_rc_files', 'build', *flags, *a.target]
         units.append(dict(bazel_binary=str(launcher), command=shlex.join(command)))
     config = dict(global_options=dict(project_source=str(source), project_commit=commit,
@@ -102,7 +99,7 @@ def main():
         cgroupMemoryLimit=Path('/sys/fs/cgroup/memory.max').read_text().strip() if Path('/sys/fs/cgroup/memory.max').exists() else None,
         sdkVersion=subprocess.check_output([str(Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])/'dotnet'), '--version'], cwd=ROOT, text=True).strip(),
         harnessRunnerSha256=hashlib.sha256((ROOT/'tools/GraphBuild/bin/Release/net10.0/GraphBuild.dll').read_bytes()).hexdigest(),
-        mode=a.mode, jobs=a.jobs, workers=a.workers,
+        mode=a.mode, jobs=a.jobs,
         timingScope='server-startup-excluded', memoryScope='Bazel JVM heap after GC; not process-tree peak',
         cacheState='warm acquisition and filesystem; external disk/remote action caches disabled',
         warmup='one full unmeasured command per unit; clean/shutdown afterward except noop')

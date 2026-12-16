@@ -70,14 +70,7 @@ else:
         assert not any(not row.get('cacheHit') for row in restore), restore
         assert len(graph) == 1 and not graph[0].get('cacheHit') and (report['hits'], report['misses']) == (0, 3), report
         assert files['src/Library/obj/Release/net10.0/ref/Library.dll'] != expected['files']['src/Library/obj/Release/net10.0/ref/Library.dll']
-if os.environ.get('COMPLETE_EVALUATION_REUSE') == '1':
-    assert contract['EvaluationReuseInputs'], 'Missing reviewed compiler inputs'
-    if case != 'consumer':
-        state = report['evaluationState']
-        loaded = 0 if case in ['body', 'api'] else 5
-        assert (state['loaded'], state['reused']) == (loaded, 5 - loaded), state
-        assert report['buildNodeEvaluations'] in [None, 0], report
-record = {'machine': socket.gethostname(), 'workspace': str(Path.cwd()), 'omittedIntermediates': omitted, 'evaluationState': report['evaluationState'], 'token': token, 'case': case, 'files': files, 'hits': report['hits'], 'misses': report['misses'],
+record = {'machine': socket.gethostname(), 'workspace': str(Path.cwd()), 'omittedIntermediates': omitted, 'token': token, 'case': case, 'files': files, 'hits': report['hits'], 'misses': report['misses'],
           'restore': [{'cacheHit': r.get('cacheHit', False), 'runner': r['runner']} for r in restore],
           'graph': [{'cacheHit': r.get('cacheHit', False), 'runner': r['runner']} for r in graph]}
 results.mkdir(parents=True, exist_ok=True)

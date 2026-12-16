@@ -14,8 +14,7 @@ from qualify import DOTNET, ROOT, RUNNER, run
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--graph-worker', action='store_true')
-    options = parser.parse_args()
+    parser.parse_args()
     with temporary_directory(prefix='graph-native-tools-') as temporary:
         base = Path(temporary).resolve()
         root = base / 'workspace'
@@ -53,15 +52,12 @@ def main():
         (root / 'BUILD.bazel').write_text(authored)
         prefix = bazel_startup(f'--output_base={base / "bazel"}')
         def bazel(*args):
-            if options.graph_worker and args[0] in ('run', 'build'):
-                args = args[:1] + ('--strategy=MSBuildGraph=worker', '--worker_sandboxing') + args[1:]
             result = subprocess.run(prefix + list(args), cwd=root, env=bazel_environment(), text=True, capture_output=True)
             assert result.returncode == 0, result.stdout + result.stderr
             return result.stdout + result.stderr
         try:
             bazel('run', '//:sync')
-            graph_options = ',linux_stable_paths=True,linux_worker=True' if options.graph_worker else ''
-            (root / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph"' + graph_options + ')\nmsbuild_graph_binary(name="app",graph=":graph",project="App/App.csproj")\n')
+            (root / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph")\nmsbuild_graph_binary(name="app",graph=":graph",project="App/App.csproj")\n')
             assert '41' in bazel('run', '//:app').splitlines()
             replay = base / 'replay'
             bazel('build', '//:layout')

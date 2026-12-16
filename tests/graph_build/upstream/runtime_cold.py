@@ -6,7 +6,6 @@ observation, distinct from SDK acquisition and repository/bootstrap setup.
 """
 import argparse
 from collections import Counter
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,7 +26,6 @@ def main():
     parser.add_argument('--results', type=Path, help='separate results root; leave the preceding scorecard unchanged')
     parser.add_argument('--output-base', type=Path, required=True, help='scorecard output base, stopped by its harness')
     parser.add_argument('--qualified-raw-results', type=Path, help='full-source raw baseline used by a runtime-suite scorecard')
-    parser.add_argument('--retain-worker', action='store_true', help='retain the final qualified cold seed for a following warm scorecard')
     parser.add_argument('--profile', action='store_true', help='separate diagnostic run, excluded from scored cold observations')
     parser.add_argument('--sample', type=int, default=1, help='positive observation index; preserves earlier results')
     args = parser.parse_args()
@@ -142,8 +140,8 @@ def main():
     def graph_build():
         generated.write_text(prefix + '    msbuild_graph(\n' + action.replace('        srcs = [', '        srcs = ["force-cold.txt",', 1))
         nonce.write_text(str(time.time_ns()))
-        seconds = execute(bazel + ['build', '//:graph', '--jobs=1', '--strategy=MSBuildGraph=worker', '--spawn_strategy=linux-sandbox', '--strategy=RuntimeNative=standalone',
-                          '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=', '--noshow_progress',
+        seconds = execute(bazel + ['build', '//:graph', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox', '--spawn_strategy=linux-sandbox', '--strategy=RuntimeNative=standalone',
+                          '--disk_cache=', '--remote_cache=', '--noshow_progress',
                           '--build_event_json_file=' + str(destination / 'graph.bep')], 'graph-build', root)
         return seconds
 
@@ -151,8 +149,8 @@ def main():
     try:
         if args.profile:
             main_line = next(line for line in original_build.splitlines() if line.startswith(b'app_graph(name="graph",'))
-            assert main_line.count(b'linux_worker=True') == 1
-            build.write_bytes(original_build.replace(main_line, main_line.replace(b'linux_worker=True', b'linux_worker=True,profile_build=True')))
+            assert main_line.count(b'linux_stable_paths=True') == 1
+            build.write_bytes(original_build.replace(main_line, main_line.replace(b'linux_stable_paths=True', b'linux_stable_paths=True,profile_build=True')))
         # Stop any producer broker before forcing an otherwise identical action.
         execute(bazel + ['shutdown'], 'stop-producer', root)
         for directory in directories:
@@ -178,11 +176,11 @@ def main():
         report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
         assert report['hits'] == 0 and report['misses'] == count, report
         if args.profile:
-            assert report['operations'] and report['worker']
+            assert report['operations']
             shutil.copyfile(root / 'bazel-bin/graph.graph/report.binlog', destination / 'graph.binlog')
             shutil.copyfile(diagnostic / 'cold.binlog', destination / 'raw.binlog')
         else:
-            assert report['operations'] is None and 'worker' not in report
+            assert report['operations'] is None
         outputs = capture_compiled_products(root / 'bazel-bin/graph.graph/workspace', contract)
         raw_outputs = capture_compiled_products(raw, contract)
         assert len(outputs) == len(raw_outputs) == next(iter(compared_counts)), 'Cold product scope changed'
@@ -203,8 +201,7 @@ def main():
             config.unlink(missing_ok=True)
         else:
             config.write_bytes(original_config)
-        if not (args.retain_worker and qualified):
-            subprocess.run(bazel + ['shutdown'], cwd=root, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(bazel + ['shutdown'], cwd=root, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 if __name__ == '__main__':

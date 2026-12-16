@@ -56,8 +56,8 @@ def main():
     original = source.read_bytes()
     endpoint = os.environ['RULES_MSBUILD_PROJECT_CACHE_URL']
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
-    options = ['--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing',
-               '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=',
+    options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
+               '--disk_cache=', '--remote_cache=',
                '--strategy=RuntimeNative=standalone', '--nocache_test_results', '--test_output=all',
                '--lockfile_mode=off', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint]
 

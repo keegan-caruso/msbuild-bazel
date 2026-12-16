@@ -313,7 +313,7 @@ class GraphSyncTests(unittest.TestCase):
         (directory / "With space.cs").write_text("public class WithSpace {}")
         sources = ["App.csproj", "Program.cs"] + [p.relative_to(self.root).as_posix() for p in directory.iterdir()]
         original = {path: (self.root / path).read_bytes() for path in sources}
-        for defaults in [{}, {"preparedRestore": True, "evaluationReuseInputs": ["@(Compile)"],
+        for defaults in [{}, {"preparedRestore": True,
                               "compileGlobs": ["LongDirectoryPrefix/Sources/*.cs"]}]:
             with self.subTest(defaults=defaults), tempfile.TemporaryDirectory() as scratch:
                 output = Path(scratch) / "prepared"
@@ -735,14 +735,12 @@ class GraphSyncTests(unittest.TestCase):
 
     def test_reviewed_compile_globs_keep_generated_files_stable(self):
         directory = self.source_group()
-        defaults = {"preparedRestore": True, "evaluationReuseInputs": ["@(Compile)"],
+        defaults = {"preparedRestore": True,
                     "compileGlobs": ["LongDirectoryPrefix/Sources/*.cs"]}
         self.sync({"projectDefaults": defaults})
         before = {name: (self.root / name).read_bytes() for name in ["graph.generated.bzl", "graph.generated.json"]}
         contract = json.loads(before["graph.generated.json"])
         self.assertEqual(contract["Version"], 11)
-        self.assertEqual(contract["EvaluationReuseGlobs"], defaults["compileGlobs"])
-        self.assertEqual(contract["EvaluationReuseInputs"], ["Program.cs"])
         self.assertNotIn('BuildInputs', contract['Restore'])
         selected = contract["Projects"]["App.csproj"]["Configurations"][0]
         self.assertEqual(selected["CompileGlobs"], defaults["compileGlobs"])
@@ -759,13 +757,10 @@ class GraphSyncTests(unittest.TestCase):
         for name, content in before.items():
             self.assertEqual((self.root / name).read_bytes(), content)
 
-    def test_root_compile_glob_can_retain_an_empty_reviewed_inventory(self):
-        defaults = {"preparedRestore": True, "evaluationReuseInputs": ["@(Compile)"], "compileGlobs": ["*.cs"]}
+    def test_root_compile_glob_tracks_new_sources_without_resync(self):
+        defaults = {"preparedRestore": True, "compileGlobs": ["*.cs"]}
         (self.root / "BUILD.bazel").write_text('exports_files([])')
         self.sync({"projectDefaults": defaults})
-        contract = json.loads((self.root / "graph.generated.json").read_text())
-        self.assertEqual(contract["EvaluationReuseInputs"], [])
-        self.assertEqual(contract["EvaluationReuseGlobs"], ["*.cs"])
         (self.root / "Extra.cs").write_text("public class Extra {}")
         self.sync({"projectDefaults": defaults}, flags=["--check"])
 
@@ -793,7 +788,7 @@ class GraphSyncTests(unittest.TestCase):
 
     def test_recursive_compile_globs_track_new_directories(self):
         directory = self.source_group()
-        mappings = {"projectDefaults": {"preparedRestore": True, "evaluationReuseInputs": ["@(Compile)"],
+        mappings = {"projectDefaults": {"preparedRestore": True,
                                         "compileGlobs": ["LongDirectoryPrefix/**/*.cs"]}}
         self.sync(mappings)
         before = {name: (self.root / name).read_bytes() for name in ["graph.generated.bzl", "graph.generated.json"]}
@@ -917,16 +912,6 @@ class GraphSyncTests(unittest.TestCase):
     def test_invalid_paths_and_restore_contracts_fail(self):
         for mappings in [{"projects": {"../App.csproj": {}}}, {"projects": {"App.csproj": {"restoreInputs": ["props.xml"]}}}]:
             self.sync(mappings, success=False)
-
-    def test_evaluation_reuse_requires_prepared_declared_compile_inputs(self):
-        self.assertIn("preparedRestore", self.sync({"projectDefaults": {"evaluationReuseInputs": ["Program.cs"]}}, success=False))
-        defaults = {"preparedRestore": True, "evaluationReuseInputs": ["@(Compile)"]}
-        self.sync({"projectDefaults": defaults})
-        contract = json.loads((self.root / "graph.generated.json").read_text())
-        self.assertEqual(contract["Version"], 9)
-        self.assertEqual(contract["EvaluationReuseInputs"], ["Program.cs"])
-        defaults["evaluationReuseInputs"] = ["App.csproj"]
-        self.assertIn("Compile", self.sync({"projectDefaults": defaults}, success=False))
 
     def test_owned_paths_cannot_be_overridden(self):
         for name in ["NetCoreSdkRoot", "NETCoreSdkBundledVersionsProps", "PathMap", "RestoreSources"]:

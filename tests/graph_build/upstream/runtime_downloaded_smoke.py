@@ -54,7 +54,7 @@ return 0;
     assert not base.exists()
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
     options = ['--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url, '--jobs=4',
-               '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1', '--remote_cache=', '--disk_cache=']
+               '--strategy=MSBuildGraph=linux-sandbox', '--remote_cache=', '--disk_cache=']
     if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):
         options += ['--repository_cache=' + os.environ['RULES_MSBUILD_TEST_REPOSITORY_CACHE']]
     try:
@@ -62,7 +62,7 @@ return 0;
             subprocess.run(command + ['run', '//:sync', *options], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
         (root / 'BUILD.bazel').write_text(build + 'load(":graph.generated.bzl","app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_test")\n'
-            'app_graph(name="graph",linux_worker=True,linux_stable_paths=True)\n'
+            'app_graph(name="graph",linux_stable_paths=True)\n'
             'msbuild_graph_test(name="test",graph=":graph",project="App.csproj",env={"EXPECTED_PIPELINES_SHA256":' + json.dumps(digest) + '})\n')
         with (root / 'test.log').open('w') as log:
             subprocess.run(command + ['test', '//:test', *options, '--nocache_test_results', '--test_output=all'], cwd=root,

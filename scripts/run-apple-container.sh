@@ -91,7 +91,6 @@ build --disk_cache=
 build --remote_download_outputs=all
 build --remote_cache_async=false
 build --jobs=2
-build --worker_max_instances=MSBuildGraph=1
 test --local_test_jobs=1
 CACHE
 fi

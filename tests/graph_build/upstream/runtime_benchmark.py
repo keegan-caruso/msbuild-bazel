@@ -9,7 +9,6 @@ from collections import Counter
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import shutil
 import statistics
@@ -73,15 +72,11 @@ def main():
     parser.add_argument('--continue-api-from', type=Path, help='completed no-op/body scorecard with retained raw state; record remaining cases separately')
     parser.add_argument('--qualified-raw-results', type=Path, help='completed raw control or scorecard; reuse its verified warm outputs in place')
     parser.add_argument('--replay-omissions', action='store_true', help='compare all required products while checking explicit optional intermediates are absent; runtime-suites only')
-    parser.add_argument('--evaluation-reuse', action='store_true', help='require retained evaluation for a reviewed compiler-only inventory and qualified raw outputs')
-    parser.add_argument('--qualify-evaluation-only', action='store_true', help='profile broader retention correctness; report conservative extra compilations without matched-work scores')
     parser.add_argument('--edit-case', type=Path, help='reviewed runtime-suites edit descriptor; overrides the default Pipelines scenario')
-    parser.add_argument('--reviewed-evaluation-inputs', type=Path, help='explicit reviewed compiler-only input list, including both edit sources')
     parser.add_argument('--reference-bindings', type=Path, help='qualify the reviewed full raw Build compiler/copy selections')
-    parser.add_argument('--project-cache-url', help='recover baseline project snapshots through HTTP instead of a retained local worker')
-    parser.add_argument('--compare-fresh-evaluation', action='store_true', help='pair retained edits with unique equivalent edits using evaluation_cache_mb=0')
+    parser.add_argument('--project-cache-url', required=True, help='HTTP snapshot store, empty for a cold seed')
     parser.add_argument('--failure-recovery', action='store_true', help='fail a compiler request, then compare a unique valid edit with raw MSBuild')
-    parser.add_argument('--reseed-worker', action='store_true', help='with qualified raw outputs, require a fresh all-miss runner seed before scoring')
+    parser.add_argument('--reseed-cache', action='store_true', help='with qualified raw outputs, require a fresh all-miss runner seed before scoring')
     parser.add_argument('--diagnostics', action='store_true', help='profile separate unique edits after the scored series')
     parser.add_argument('--diagnostics-only', action='store_true', help='with --continue-api-from and --diagnostics, validate compiler sets separately from completed scores')
     parser.add_argument('--trim-between-rows', action='store_true', help='Trim the owned Linux VM filesystem between observations, outside scored intervals; requires fstrim privileges')
@@ -90,17 +85,12 @@ def main():
     assert os.uname().sysname == 'Linux' and os.uname().machine == 'aarch64'
     assert args.samples > 0 and args.memory_gib > 0
     assert not args.diagnostics_only or (args.diagnostics and args.continue_api_from)
-    assert not args.cold_build or not (args.continue_api_from or args.qualified_raw_results or args.project_cache_url)
-    assert not args.body_only or (args.qualified_raw_results and not args.continue_api_from and not args.qualify_evaluation_only)
+    assert not args.cold_build or not (args.continue_api_from or args.qualified_raw_results)
+    assert not args.body_only or (args.qualified_raw_results and not args.continue_api_from)
     assert not args.replay_omissions or args.qualified_raw_results
-    assert not args.evaluation_reuse or args.qualified_raw_results
-    assert not args.qualify_evaluation_only or (args.edit_case and args.evaluation_reuse and args.diagnostics and args.samples == 1 and not args.compare_fresh_evaluation and not args.failure_recovery)
     assert not args.edit_case or args.slice == 'runtime-suites'
     assert not args.reference_bindings or args.qualified_raw_results
-    assert not args.reviewed_evaluation_inputs or args.evaluation_reuse
-    assert not args.project_cache_url or args.qualified_raw_results or args.continue_api_from
-    assert not args.compare_fresh_evaluation or args.evaluation_reuse
-    assert not args.reseed_worker or args.qualified_raw_results, 'Reseeding requires qualified raw outputs'
+    assert not args.reseed_cache or args.qualified_raw_results, 'Reseeding requires qualified raw outputs'
     assert not (args.continue_api_from and args.qualified_raw_results)
     assert args.slice != 'runtime-suites' or args.qualified_raw_results, 'Larger timing requires the qualified full-source raw workspace'
     root, results = args.workspace.resolve(), args.results.resolve()
@@ -129,11 +119,6 @@ def main():
         implementation, reference = mutation['implementation'], mutation['reference']
         assert all(type(value) is int and 0 < value <= compiled for value in mutation['expectedMisses'].values())
         assert set(mutation['expectedMisses']) == {'body', 'api'}
-    reviewed_inputs = sorted([implementation, reference])
-    if args.reviewed_evaluation_inputs:
-        reviewed_inputs = json.loads(args.reviewed_evaluation_inputs.read_text())
-        assert reviewed_inputs == sorted(set(reviewed_inputs)) and set(reviewed_inputs) <= declared
-        assert {implementation, reference} <= set(reviewed_inputs)
     assert {implementation, reference} <= declared
     assert compiled == mutation['compiled'], 'Unexpected configured compilation scope'
     assert (contract.get('Entries') or [contract['Entry']]) == mutation['entries'], 'Unexpected roots'
@@ -147,7 +132,6 @@ def main():
         assert prior != results and not results.is_relative_to(prior) and not prior.is_relative_to(results)
         if (prior / 'binplace.json').is_file():
             validate_raw_contract(contract, prior, allow_replay_omissions=args.replay_omissions,
-                                  evaluation_reuse_inputs=reviewed_inputs if args.evaluation_reuse else None,
                                   reference_bindings=references)
         else:
             assert args.slice != 'runtime-suites' and not references and not args.replay_omissions
@@ -157,18 +141,11 @@ def main():
             assert previous['bazelVersion'] == '9.3.0'
             assert previous['cpus'] == 4 and previous['memoryGiB'] == args.memory_gib
             assert any(row['case'] == 'api-summary' for row in previous['rows']), 'Require completed edit parity'
-            if args.evaluation_reuse:
-                assert contract['EvaluationReuseInputs'] == reviewed_inputs
-                assert contract['Version'] in [9, 10, 11]
         raw = prior / 'raw-workspace'
         raw_contract = json.loads((raw / 'graph.generated.json').read_text())
         comparison_contract = json.loads(json.dumps(contract))
         if references:
             normalize_reference_bindings(comparison_contract, raw_contract, references)
-        if args.evaluation_reuse:
-            comparison_contract.pop('EvaluationReuseInputs')
-            raw_contract.pop('EvaluationReuseInputs', None)
-            comparison_contract['Version'] = raw_contract['Version']
         if args.replay_omissions:
             for p in comparison_contract['Projects'].values():
                 for v in [p] + p.get('Configurations', []):
@@ -178,7 +155,7 @@ def main():
         expansion_seconds = None
         qualified = dict(priorResults=str(prior), rawContractSha256=hashlib.sha256((raw / 'graph.generated.json').read_bytes()).hexdigest(),
                          contractSha256=hashlib.sha256((root / 'graph.generated.json').read_bytes()).hexdigest(),
-                         reseedWorker=args.reseed_worker, interpretation='qualified raw outputs; worker seed/restoration excluded from scored edits')
+                         reseedCache=args.reseed_cache, interpretation='qualified raw outputs; cache seed/restoration excluded from scored edits')
     elif args.continue_api_from:
         prior = args.continue_api_from.resolve()
         assert prior != results and not results.is_relative_to(prior)
@@ -198,7 +175,7 @@ def main():
         shutil.copytree(prior / 'raw-workspace', raw, ignore=shutil.ignore_patterns('bazel-*', '.cache', '.cli'))
         expansion_seconds = None
         continuation = dict(priorResults=str(prior), priorSummarySha256=hashlib.sha256(summary_path.read_bytes()).hexdigest(),
-                            priorHarnessSha256=previous['harnessSha256'], interpretation='retained raw outputs/packages; restarted worker is reseeded before scoring; no cold/setup timing')
+                            priorHarnessSha256=previous['harnessSha256'], interpretation='retained raw outputs/packages; project cache is reseeded before scoring; no cold/setup timing')
     else:
         shutil.copytree(root, raw, ignore=shutil.ignore_patterns('bazel-*', '.nuget', '.cache', '.cli'))
         expansion_seconds = expand_raw_packages(raw)
@@ -223,10 +200,9 @@ def main():
               '-p:PathMap=' + stable + '=/_/workspace%2C' + stable_sdk + '=/_/sdk']
     raw_command = raw_host + ['msbuild', stable + '/' + contract['Entry'], '-graphBuild', '-m:4', '-t:Build', '-nologo', *common, *properties]
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()),
-             'build', '//:graph', '--jobs=4', '--strategy=MSBuildGraph=worker', '--spawn_strategy=linux-sandbox',
-             '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=', '--noshow_progress']
-    if args.project_cache_url:
-        bazel += ['--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.project_cache_url]
+             'build', '//:graph', '--jobs=4', '--strategy=MSBuildGraph=linux-sandbox', '--spawn_strategy=linux-sandbox',
+             '--disk_cache=', '--remote_cache=', '--noshow_progress']
+    bazel += ['--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.project_cache_url]
     rows = []
     memory_samples = {}
     mode_counts = {}
@@ -237,16 +213,6 @@ def main():
     build = root / 'BUILD.bazel'
     original_build = build.read_bytes()
     main_line = next(line for line in original_build.decode().splitlines() if line.startswith('app_graph(name="graph",'))
-    def build_settings(fresh=False, profile=False):
-        line = main_line
-        if fresh:
-            line = re.sub(r',\s*evaluation_cache_mb\s*=\s*\d+', '', line)
-            assert line.count('linux_worker=True') == 1
-            line = line.replace('linux_worker=True', 'linux_worker=True,evaluation_cache_mb=0')
-        if profile:
-            line = line.replace('linux_worker=True', 'linux_worker=True,profile_build=True')
-        return original_build.decode().replace(main_line, line, 1)
-    fresh_build_text = build_settings(fresh=True) if args.compare_fresh_evaluation else None
     nonce = root / 'force-recovery.txt'
     assert not nonce.exists()
     token = str(time.time_ns())
@@ -300,7 +266,7 @@ def main():
         actions = sum(int(row.get('actionsExecuted', 0)) for row in metrics.get('actionData', []) if row['mnemonic'] == 'MSBuildGraph')
         assert actions in [0, 1] if expected_action is None else actions == int(expected_action), (label, actions)
         preparations = sum(int(row.get('actionsExecuted', 0)) for row in metrics.get('actionData', []) if row['mnemonic'] == 'MSBuildGraphRestore')
-        if label == 'graph-seed' or (args.reseed_worker and label == 'continued-graph-baseline'):
+        if label == 'graph-seed' or (args.reseed_cache and label == 'continued-graph-baseline'):
             assert preparations == int(bool(contract.get('Restore'))), (label, preparations)
         elif label == 'continued-graph-baseline':
             # Changing the reviewed contract can invalidate preparation once.
@@ -377,12 +343,10 @@ def main():
         summary = dict(platform='linux-arm64', cpus=4, memoryGiB=args.memory_gib, msbuildNodes=4, graphProjects=compiled,
                        sdkVersion=contract['SdkVersion'], bazelVersion='9.3.0', slice=args.slice, entries=mutation['entries'], rawNamespace='same stable paths and isolation as graph',
                        harnessSha256=harness_sha256, packageExpansionSeconds=expansion_seconds,
-                       continuation=continuation, qualifiedWarmBaseline=qualified, retainedEvaluation=args.evaluation_reuse,
-                       editCase=str(args.edit_case) if args.edit_case else 'pipelines', reviewedEvaluationInputs=reviewed_inputs if args.evaluation_reuse else None,
+                       continuation=continuation, qualifiedWarmBaseline=qualified,
+                       editCase=str(args.edit_case) if args.edit_case else 'pipelines',
                        referenceBindingsSha256=hashlib.sha256(args.reference_bindings.read_bytes()).hexdigest() if args.reference_bindings else None,
-                       evaluationQualificationOnly=args.qualify_evaluation_only,
                        bodyOnly=args.body_only,
-                       comparedFreshEvaluation=args.compare_fresh_evaluation,
                        omittedIntermediateFiles=len(omitted), trimBetweenRows=args.trim_between_rows, memorySamples=memory_samples, rows=rows)
         (results / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
         print(json.dumps({key: value for key, value in row.items()
@@ -396,7 +360,6 @@ def main():
             assert (raw / '.qualification/Raw.dll').is_file()
             raw_command = raw_host + [stable + '/.qualification/Raw.dll', stable, stable + '/graph.generated.json', 'build']
             seed_raw = execute(raw_command, 'continued-raw-baseline', raw)
-            # Worker-local snapshots are process-owned and disappear on shutdown.
             # A unique declared input forces baseline execution even if Bazel's
             # whole-action cache already contains the original result.
             generated.write_text(force_input('force-recovery.txt'))
@@ -404,9 +367,9 @@ def main():
             seed_graph, report = graph('continued-graph-baseline')
             assert report['hits'] + report['misses'] == compiled
             if qualified:
-                expected_seed = (0, compiled) if args.reseed_worker else (compiled, 0)
-                assert (report['hits'], report['misses']) == expected_seed, 'Expected fresh seed or retained qualified worker'
-            assert report['operations'] is None and 'worker' not in report
+                expected_seed = (0, compiled) if args.reseed_cache else (compiled, 0)
+                assert (report['hits'], report['misses']) == expected_seed, 'Expected fresh seed or qualified HTTP cache'
+            assert report['operations'] is None
             assert report['preparedRestore'] == bool(contract.get('Restore'))
             assert report['readOnlyPreparedPackages'] == bool(contract.get('Restore'))
             baseline = compare()
@@ -440,7 +403,7 @@ def main():
             seed_raw = execute(raw_command, 'raw-seed', raw)
             seed_graph, report = graph('graph-seed')
             assert report['hits'] == 0 and report['misses'] == compiled, report
-            assert report['operations'] is None and 'worker' not in report
+            assert report['operations'] is None
             assert report['preparedRestore'] == bool(contract.get('Restore'))
             assert report['readOnlyPreparedPackages'] == bool(contract.get('Restore'))
             baseline = compare()
@@ -448,15 +411,9 @@ def main():
                         rawWorkflowSeconds=restore_seconds + seed_raw, graphWorkflowSeconds=seed_graph, bootstrapSeconds=bootstrap_seconds,
                         comparedDllPdbResourceFiles=len(baseline), interpretation='fresh outputs/snapshots, declared tools/packages available; one cold observation' if args.cold_build else 'setup includes Bazel bootstrap/package actions; not a scored cold row'))
         cases = ['no-op', 'body'] if args.body_only else ['no-op', 'body', 'api']
-        for case in ([] if args.qualify_evaluation_only or args.diagnostics_only else ['api'] if continuation else cases):
+        for case in ([] if args.diagnostics_only else ['api'] if continuation else cases):
             pairs = []
-            fresh_pairs = []
             for sample in range(args.samples):
-                if args.evaluation_reuse and case != 'no-op':
-                    # A unique baseline primes retention even after worker restart
-                    # or budget changes. Whole-action hits cannot establish state.
-                    generated.write_text(force_input('force-recovery.txt'))
-                    nonce.write_text(token + '-retained-' + case + '-' + str(sample))
                 restore_sources()
                 graph(case + '-baseline-' + str(sample), expected_action=None)
                 execute(raw_command, case + '-raw-baseline-' + str(sample), raw)
@@ -472,9 +429,6 @@ def main():
                 outputs = compare()
                 if case != 'no-op':
                     assert report['misses'] == mutation['expectedMisses'][case], report
-                    if args.evaluation_reuse:
-                        assert report['evaluationState'] == dict(loaded=0, reused=len(variants), configuredProjects=len(variants)), report
-                        assert report['buildNodeEvaluations'] == 0, report
                     assert outputs[mutation['implDll']] != baseline[mutation['implDll']]
                     assert (outputs[mutation['refDll']] == baseline[mutation['refDll']]) == (case == 'body')
                 pairs.append(dict(rawSeconds=raw_seconds, graphSeconds=graph_seconds))
@@ -482,40 +436,16 @@ def main():
                             **pairs[-1], projectHits=report['hits'] if case != 'no-op' else None,
                             projectMisses=report['misses'] if case != 'no-op' else None, wholeGraphActionHit=case == 'no-op',
                             comparedDllPdbResourceFiles=len(outputs), runner=report if case != 'no-op' else None))
-                if args.compare_fresh_evaluation and case != 'no-op':
-                    build.write_text(fresh_build_text)
-                    edit(case, sample + 1000)
-                    label = case + '-fresh-' + str(sample)
-                    if sample % 2:
-                        raw_seconds = execute(raw_command, label + '-raw', raw)
-                        graph_seconds, report = graph(label + '-graph')
-                    else:
-                        graph_seconds, report = graph(label + '-graph')
-                        raw_seconds = execute(raw_command, label + '-raw', raw)
-                    assert report['evaluationState'] is None and report['misses'] == mutation['expectedMisses'][case], report
-                    outputs = compare()
-                    assert outputs[mutation['implDll']] != baseline[mutation['implDll']]
-                    assert (outputs[mutation['refDll']] == baseline[mutation['refDll']]) == (case == 'body')
-                    fresh_pairs.append(dict(rawSeconds=raw_seconds, graphSeconds=graph_seconds))
-                    record(dict(case=case + '-fresh', sample=sample, order='raw-first' if sample % 2 else 'graph-first',
-                                **fresh_pairs[-1], projectHits=report['hits'], projectMisses=report['misses'],
-                                comparedDllPdbResourceFiles=len(outputs), runner=report))
-                    build.write_bytes(original_build)
             record(dict(case=case + '-summary', rawMedianSeconds=statistics.median(p['rawSeconds'] for p in pairs),
                         graphMedianSeconds=statistics.median(p['graphSeconds'] for p in pairs),
                         rawRangeSeconds=[min(p['rawSeconds'] for p in pairs), max(p['rawSeconds'] for p in pairs)],
                         graphRangeSeconds=[min(p['graphSeconds'] for p in pairs), max(p['graphSeconds'] for p in pairs)]))
-            if fresh_pairs:
-                record(dict(case=case + '-fresh-summary', rawMedianSeconds=statistics.median(p['rawSeconds'] for p in fresh_pairs),
-                            graphMedianSeconds=statistics.median(p['graphSeconds'] for p in fresh_pairs),
-                            rawRangeSeconds=[min(p['rawSeconds'] for p in fresh_pairs), max(p['rawSeconds'] for p in fresh_pairs)],
-                            graphRangeSeconds=[min(p['graphSeconds'] for p in fresh_pairs), max(p['graphSeconds'] for p in fresh_pairs)]))
         restore_sources()
         execute(raw_command, 'raw-original-restoration', raw)
         graph('graph-original-restoration', expected_action=None)
         assert compare() == baseline
         generated.write_text(force_input('force-recovery.txt'))
-        for sample in range(0 if args.qualify_evaluation_only or args.diagnostics_only else args.samples):
+        for sample in range(0 if args.diagnostics_only else args.samples):
             nonce.write_text(token + '-' + str(sample))
             seconds, report = graph('local-recovery-' + str(sample))
             assert report['hits'] == compiled and report['misses'] == 0, report
@@ -531,8 +461,6 @@ def main():
             raw_seconds = execute(raw_command, 'failure-recovery-raw', raw)
             graph_seconds, report = graph('failure-recovery-graph')
             assert report['misses'] == mutation['expectedMisses']['body'], report
-            if args.evaluation_reuse:
-                assert report['evaluationState'] == dict(loaded=len(variants), reused=0, configuredProjects=len(variants)), report
             outputs = compare()
             record(dict(case='failure-recovery', rawSeconds=raw_seconds, graphSeconds=graph_seconds,
                         projectHits=report['hits'], projectMisses=report['misses'],
@@ -544,7 +472,8 @@ def main():
         if args.diagnostics:
             generated.write_bytes(original_generated)
             assert b'profile_build = False' in original_generated, 'Regenerate with the profiling-capable ProjectSync first'
-            build.write_text(build_settings(profile=True))
+            profiled = main_line.replace('linux_stable_paths=True', 'linux_stable_paths=True,profile_build=True')
+            build.write_text(original_build.decode().replace(main_line, profiled, 1))
             reader = results / 'binlog-reader'
             reader.mkdir()
             fixture = ROOT / 'tests/runtime'
@@ -555,15 +484,8 @@ def main():
                 details = json.loads(subprocess.check_output([dotnet, str(reader / 'bin/Release/net11.0/Reader.dll'), str(path)], env=environment, text=True))
                 return details['compiled']
             edits = ['body'] if args.body_only else ['body', 'api']
-            controls = [(case, False) for case in edits]
-            if args.compare_fresh_evaluation:
-                controls += [(case, True) for case in edits]
-            for sample, (case, fresh) in enumerate(controls, start=args.samples):
-                build.write_text(build_settings(fresh=fresh, profile=True))
-                label = case + ('-fresh' if fresh else '') + '-diagnostic'
-                if args.evaluation_reuse:
-                    generated.write_text(force_input('force-recovery.txt'))
-                    nonce.write_text(token + '-diagnostic-baseline-' + str(sample))
+            for sample, case in enumerate(edits, start=args.samples):
+                label = case + '-diagnostic'
                 restore_sources()
                 execute(raw_command, label + '-raw-baseline', raw)
                 graph(label + '-graph-baseline', expected_action=None)
@@ -576,11 +498,8 @@ def main():
                 raw_seconds = execute(raw_command + logging, label + '-raw', raw)
                 shutil.copyfile(raw_binlog, results / (label + '-raw.binlog'))
                 seconds, report = graph(label + '-graph')
-                assert report['operations'] and report['worker']
+                assert report['operations']
                 assert report['buildNodeEvaluations'] == 0, report
-                if args.evaluation_reuse:
-                    expected_state = None if fresh else dict(loaded=0, reused=len(variants), configuredProjects=len(variants))
-                    assert report['evaluationState'] == expected_state, report
                 shutil.copyfile(root / 'bazel-bin/graph.graph/report.binlog', results / (label + '-graph.binlog'))
                 outputs = compare()
                 assert outputs[mutation['implDll']] != baseline[mutation['implDll']]
@@ -589,14 +508,11 @@ def main():
                 graph_compilers = compilation(results / (label + '-graph.binlog'))
                 expected = mutation['expectedMisses'][case]
                 assert len(raw_compilers) == expected, (case, raw_compilers)
-                assert len(graph_compilers) == (report['misses'] if args.qualify_evaluation_only else expected), (case, graph_compilers)
+                assert len(graph_compilers) == expected, (case, graph_compilers)
                 def compiler_set(calls):
                     return Counter((call['project'], call['framework'], call['task']) for call in calls)
                 equivalent = compiler_set(raw_compilers) == compiler_set(graph_compilers)
-                if args.qualify_evaluation_only:
-                    assert not (compiler_set(raw_compilers) - compiler_set(graph_compilers)), (case, raw_compilers, graph_compilers)
-                else:
-                    assert equivalent, (case, raw_compilers, graph_compilers)
+                assert equivalent, (case, raw_compilers, graph_compilers)
                 record(dict(case=label, graphSeconds=seconds, rawSeconds=raw_seconds, compilerWorkEquivalent=equivalent,
                             comparedDllPdbResourceFiles=len(outputs), implementationDigest=outputs[mutation['implDll']]['sha256'], referenceDigest=outputs[mutation['refDll']]['sha256'],
                             runner=report, rawCompilerCalls=raw_compilers,

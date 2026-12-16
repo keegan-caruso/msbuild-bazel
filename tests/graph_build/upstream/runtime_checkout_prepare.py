@@ -69,7 +69,7 @@ def main():
         print('PASS: ' + name, flush=True)
 
     run('managed-sync', ['python3', str(HERE / 'runtime_downloaded_prepare.py'), str(args.source_archive), str(managed),
-        '--slice=runtime-suites', '--evaluation-reuse', '--evaluation-cache-mb=1024'] +
+        '--slice=runtime-suites'] +
         (['--resume'] if (managed / 'source/graph.generated.json').exists() and not (managed / 'workspace').exists() else []),
         owned=managed if managed.exists() and (not (managed / 'source/graph.generated.json').exists() or (managed / 'workspace').exists()) else None)
     native.mkdir(exist_ok=True)

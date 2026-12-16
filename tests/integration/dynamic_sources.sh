@@ -25,12 +25,13 @@ if [[ "${DYNAMIC_SOURCE_RECURSIVE:-0}" == 1 ]]; then
         printf '#error IgnoredTreeFailure\n' > "Library/Sources/Ignored/$directory/Deep/IgnoredTree.cs"
     done
 fi
-printf '{"projectDefaults":{"preparedRestore":true,"evaluationReuseInputs":["@(Compile)"]},"projects":{"Library/Library.csproj":{"compileGlobs":["%s"]}}}\n' "$pattern" > mappings.json
+printf '{"projectDefaults":{"preparedRestore":true},"projects":{"Library/Library.csproj":{"compileGlobs":["%s"]}}}\n' "$pattern" > mappings.json
 sed -i 's/name = "sync",/name = "sync", mappings = "mappings.json",/' BUILD.bazel
 bazel run //:sync
-sed -i 's/app_graph(name = "graph")/app_graph(name = "graph", linux_stable_paths = True, linux_worker = True, profile_build = True)/' BUILD.bazel
+sed -i 's/app_graph(name = "graph")/app_graph(name = "graph", linux_stable_paths = True, profile_build = True)/' BUILD.bazel
 sha256sum graph.generated.json graph.generated.bzl > "$TEST_TMPDIR/generated.sha256"
-options=(--strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1 --disk_cache= --remote_cache=)
+options=(--strategy=MSBuildGraph=linux-sandbox --disk_cache= --remote_cache=)
+if [[ -z "${DYNAMIC_SOURCE_CACHE_URL:-}" ]]; then start_project_cache; fi
 if [[ -n "${DYNAMIC_SOURCE_CACHE_URL:-}" ]]; then
     options+=(--remote_cache="$DYNAMIC_SOURCE_CACHE_URL" --remote_cache_async=false --remote_download_outputs=all
         --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$DYNAMIC_SOURCE_CACHE_URL")
@@ -41,12 +42,11 @@ run() {
     echo "CASE: $1"
     bazel run //:app "${options[@]}" --execution_log_json_file="$TEST_TMPDIR/$1.execution.json" > "$TEST_TMPDIR/$1.log" 2>&1 || { cat "$TEST_TMPDIR/$1.log" >&2; exit 1; }
     [[ "$(tail -1 "$TEST_TMPDIR/$1.log")" == "$2" ]]
-    python3 - "$report" "$3" "$4" <<'PY'
+    python3 - "$report" "$3" <<'PY'
 import json,sys
 r=json.load(open(sys.argv[1]))
 assert (r['hits'],r['misses'])==(int(sys.argv[2]),3-int(sys.argv[2])),r
-s=r['evaluationState'];assert (s['loaded'],s['reused'])==(int(sys.argv[3]),3-int(sys.argv[3])),r
-print('PASS:',s,'plugin',r['hits'],r['misses'])
+print('PASS: plugin',r['hits'],r['misses'])
 PY
     sha256sum -c "$TEST_TMPDIR/generated.sha256"
     cp "$report" "$TEST_TMPDIR/$1.json"
@@ -66,7 +66,7 @@ products() {
     (cd bazel-bin/graph.graph/workspace
      find App/bin Library/bin Tests/bin -type f -print0 | sort -z | xargs -0 sha256sum)
 }
-run seed 1 0 3
+run seed 1 0
 if [[ "${DYNAMIC_SOURCE_RECURSIVE:-0}" == 1 ]]; then
     if grep -q 'IgnoredTree.cs' "$TEST_TMPDIR/seed.execution.json"; then exit 1; fi
 fi
@@ -75,32 +75,30 @@ mkdir -p "$(dirname "$added")"
 cat > "$added" <<'CS'
 public static partial class SourceValue { static partial void Added(ref int value) { value = 2; } }
 CS
-run added 2 0 3
+run added 2 0
 unchanged_restore added
 sed -i 's/value = 2/value = 3/' "$added"
-run body 3 2 0
+run body 3 2
 unchanged_restore body
 mkdir -p "$(dirname "$renamed")"
 mv "$added" "$renamed"
-run renamed 3 0 3
+run renamed 3 0
 unchanged_restore renamed
 rm "$renamed"
 printf '\n// removed member\n' >> Library/Sources/Value.cs
-run removed 1 2 3
+run removed 1 2
 unchanged_restore removed
 # An empty glob is valid and removes every previous staged member.
 printf 'System.Console.WriteLine(4);\n' > App/Program.cs
 rm Library/Sources/Value.cs
-run empty 4 0 3
+run empty 4 0
 unchanged_restore empty
 bazel run //:sync "${options[@]}" -- --check
-products > "$TEST_TMPDIR/worker.sha256"
+products > "$TEST_TMPDIR/cached.sha256"
 # A fresh sandbox must produce identical app outputs.
-sed -i 's/linux_worker = True/linux_worker = False/' BUILD.bazel
-bazel run //:app "${options[@]}" --strategy=MSBuildGraph=linux-sandbox > "$TEST_TMPDIR/fresh.log" 2>&1 || { cat "$TEST_TMPDIR/fresh.log" >&2; exit 1; }
+bazel run //:app "${options[@]}" --action_env=RULES_MSBUILD_PROJECT_CACHE_URL= > "$TEST_TMPDIR/fresh.log" 2>&1 || { cat "$TEST_TMPDIR/fresh.log" >&2; exit 1; }
 products > "$TEST_TMPDIR/fresh.sha256"
-cmp "$TEST_TMPDIR/worker.sha256" "$TEST_TMPDIR/fresh.sha256"
-sed -i 's/linux_worker = False/linux_worker = True/' BUILD.bazel
+cmp "$TEST_TMPDIR/cached.sha256" "$TEST_TMPDIR/fresh.sha256"
 # Reviewed patterns reject a new member excluded by MSBuild's item conditions.
 printf 'public class Excluded {}\n' > Library/Sources/Excluded.cs
 if bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/excluded.log" 2>&1; then exit 1; fi
@@ -111,17 +109,16 @@ if bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then 
 assert_contains "$TEST_TMPDIR/failure.log" DynamicSourceFailure
 rm Library/Sources/Failure.cs
 printf '\n// after failed member\n' >> Library/Message.cs
-run recovery 4 2 3
+run recovery 4 2
 unchanged_restore recovery
 products > "$TEST_TMPDIR/recovery.sha256"
 if [[ -n "${DYNAMIC_SOURCE_CACHE_URL:-}" ]]; then
-    # Drop broker snapshots and local action results; recover in a new output base.
+    # Drop local action results; recover in a new output base.
     bazel shutdown
     scratch="$scratch/fresh-cache-client"
     mkdir -p "$scratch"
-    sed -i 's/profile_build = True/profile_build = True, evaluation_cache_mb = 256/' BUILD.bazel
-    options+=(--remote_upload_local_results=false)
-    run remote-recovery 4 3 3
+    options+=(--remote_upload_local_results=false --action_env=RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1)
+    run remote-recovery 4 3
     products > "$TEST_TMPDIR/remote.sha256"
     cmp "$TEST_TMPDIR/recovery.sha256" "$TEST_TMPDIR/remote.sha256"
     python3 - "$TEST_TMPDIR/remote-recovery.execution.json" <<'PY'
@@ -184,11 +181,11 @@ printf 'System.Console.WriteLine(NewValue.Value());\n' > App/Program.cs
 bazel run //:sync "${options[@]}"
 sed -i 's/app_graph(name = "graph".*)/app_graph(name = "graph")/' BUILD.bazel
 sha256sum graph.generated.json graph.generated.bzl > "$TEST_TMPDIR/generated.sha256"
-bazel run //:app "${options[@]}" --strategy=MSBuildGraph=linux-sandbox > "$TEST_TMPDIR/default-added.log" 2>&1 || { cat "$TEST_TMPDIR/default-added.log" >&2; exit 1; }
+bazel run //:app "${options[@]}" --action_env=RULES_MSBUILD_PROJECT_CACHE_URL= > "$TEST_TMPDIR/default-added.log" 2>&1 || { cat "$TEST_TMPDIR/default-added.log" >&2; exit 1; }
 [[ "$(tail -1 "$TEST_TMPDIR/default-added.log")" == 5 ]]
 rm Library/Sources/NewValue.cs
 printf 'System.Console.WriteLine(6);\n' > App/Program.cs
-bazel run //:app "${options[@]}" --strategy=MSBuildGraph=linux-sandbox > "$TEST_TMPDIR/default-removed.log" 2>&1 || { cat "$TEST_TMPDIR/default-removed.log" >&2; exit 1; }
+bazel run //:app "${options[@]}" --action_env=RULES_MSBUILD_PROJECT_CACHE_URL= > "$TEST_TMPDIR/default-removed.log" 2>&1 || { cat "$TEST_TMPDIR/default-removed.log" >&2; exit 1; }
 [[ "$(tail -1 "$TEST_TMPDIR/default-removed.log")" == 6 ]]
 sha256sum -c "$TEST_TMPDIR/generated.sha256"
 bazel run //:sync "${options[@]}" -- --check
@@ -216,8 +213,8 @@ msbuild_sync(name = "sync", projects = ["App.csproj"], mappings = "mappings.json
 app_graph(name = "graph")
 msbuild_graph_binary(name = "app", graph = ":graph", project = "App.csproj")
 BUILD
-    bazel run //:app "${options[@]}" --strategy=MSBuildGraph=linux-sandbox > "$TEST_TMPDIR/root.log" 2>&1 || { cat "$TEST_TMPDIR/root.log" >&2; exit 1; }
+    bazel run //:app "${options[@]}" --action_env=RULES_MSBUILD_PROJECT_CACHE_URL= > "$TEST_TMPDIR/root.log" 2>&1 || { cat "$TEST_TMPDIR/root.log" >&2; exit 1; }
     [[ "$(tail -1 "$TEST_TMPDIR/root.log")" == 7 ]]
     bazel run //:sync "${options[@]}" -- --check
 fi
-echo 'PASS: dynamic source additions/body edits/rename/removal/empty set, Restore reuse, evaluation reset, byte parity and failure recovery'
+echo 'PASS: dynamic source additions/body edits/rename/removal/empty set, Restore reuse, byte parity and failure recovery'

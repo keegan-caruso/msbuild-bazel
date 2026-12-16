@@ -10,10 +10,6 @@ case "${COMPLETE_REPLAY_OMISSIONS:-0}" in
     0|1) ;;
     *) echo 'COMPLETE_REPLAY_OMISSIONS must be 0 or 1' >&2; exit 2 ;;
 esac
-case "${COMPLETE_EVALUATION_REUSE:-0}" in
-    0|1) ;;
-    *) echo 'COMPLETE_EVALUATION_REUSE must be 0 or 1' >&2; exit 2 ;;
-esac
 [[ $phase == producer || $phase == consumer ]]
 if [[ $phase == consumer ]]; then
     token=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$seed")
@@ -37,8 +33,6 @@ p = Path('mappings.json'); mappings = json.loads(p.read_text())
 mappings['projectDefaults']['documents'] = {'Directory.Build.targets': {
     'sha256': hashlib.sha256(Path('Directory.Build.targets').read_bytes()).hexdigest(),
     'targets': ['RecordImportState'], 'tasks': [], 'inputs': []}}
-if os.environ.get('COMPLETE_EVALUATION_REUSE') == '1':
-    mappings['projectDefaults']['evaluationReuseInputs'] = ['@(Compile)']
 # The reviewed target only records imports; managed consumers still use reference
 # assemblies. Custom targets otherwise select conservative dependency keys.
 mappings['projects'] = {p: {'referenceBoundary': True} for p in [
@@ -53,7 +47,7 @@ bazel run //:sync > "$TEST_TMPDIR/sync.log" 2>&1 || { cat "$TEST_TMPDIR/sync.log
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True, retain_intermediates=True)
+app_graph(name="graph", linux_stable_paths=True, retain_intermediates=True)
 msbuild_graph_test(name="tests", graph=":graph", project="tests/Tests/Tests.csproj")
 BUILD
 # Only the compilation action sees this nonce. Restore's declared inputs stay intact.
@@ -64,7 +58,7 @@ p.write_text(prefix+'    msbuild_graph(\n'+graph.replace('        srcs = [','   
 Path('cache-request.txt').write_text('seed')
 PY
 bazel shutdown
-options=(--spawn_strategy=linux-sandbox --strategy=MSBuildGraph=worker --worker_sandboxing --worker_max_instances=MSBuildGraph=1
+options=(--spawn_strategy=linux-sandbox --strategy=MSBuildGraph=linux-sandbox
     --action_env=RULES_MSBUILD_PROJECT_CACHE_URL="$endpoint" --disk_cache= --remote_cache="$endpoint"
     --remote_cache_async=false --remote_download_outputs=all --remote_upload_local_results="$([[ $phase == producer ]] && echo true || echo false)")
 run() {
@@ -75,7 +69,7 @@ run() {
 }
 run "$phase"
 if [[ $phase == consumer ]]; then
-    # No retained broker or local Bazel action cache may satisfy this control.
+    # No local Bazel action cache may satisfy this control.
     bazel shutdown
     bazel clean > "$TEST_TMPDIR/clean.log" 2>&1
     printf 'forced-recovery\n' > cache-request.txt
@@ -83,21 +77,19 @@ if [[ $phase == consumer ]]; then
     # A source edit must reuse Restore while rebuilding only the affected project.
     sed -i 's/=> 1/=> 2/' src/Library/Code.cs
     run body
-    # Reuse the same broker/preparation for a reference-assembly change too.
+    # Reuse prepared Restore for a reference-assembly change too.
     sed -i 's/=> 2/=> 2; public static int Added() => 3/' src/Library/Code.cs
     run api
-    if [[ ${COMPLETE_EVALUATION_REUSE:-0} == 1 ]]; then
-        printf '#error IndependentRecoveryFailure\n' > src/Library/Code.cs
-        if bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then
-            echo 'Compiler failure unexpectedly succeeded' >&2; exit 1
-        fi
-        assert_contains "$TEST_TMPDIR/failure.log" IndependentRecoveryFailure
-        assert_contains "$TEST_TMPDIR/failure.log" 'error CS1029'
-        printf 'public class Library { public static int Value() => 3; }\n' > src/Library/Code.cs
-        run failure-recovery
-        bazel shutdown
-        bazel clean > "$TEST_TMPDIR/failure-clean.log" 2>&1
-        printf 'fresh-failure-control\n' > cache-request.txt
-        run failure-fresh
+    printf '#error IndependentRecoveryFailure\n' > src/Library/Code.cs
+    if bazel build //:graph "${options[@]}" > "$TEST_TMPDIR/failure.log" 2>&1; then
+        echo 'Compiler failure unexpectedly succeeded' >&2; exit 1
     fi
+    assert_contains "$TEST_TMPDIR/failure.log" IndependentRecoveryFailure
+    assert_contains "$TEST_TMPDIR/failure.log" 'error CS1029'
+    printf 'public class Library { public static int Value() => 3; }\n' > src/Library/Code.cs
+    run failure-recovery
+    bazel shutdown
+    bazel clean > "$TEST_TMPDIR/failure-clean.log" 2>&1
+    printf 'fresh-failure-control\n' > cache-request.txt
+    run failure-fresh
 fi

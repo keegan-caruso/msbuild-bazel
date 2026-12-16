@@ -38,14 +38,6 @@ if (args is ["publish", var contract, var staging, var output, var target, var r
     GraphPublication.Publish(contract, staging, output, target, retain == "1", args.ElementAtOrDefault(6));
     return 0;
 }
-if (args.Length > 0 && args[0] == "worker")
-{
-    return await GraphWorker.Run(args[1..]);
-}
-if (args.Length > 0 && args[0] == "engine")
-{
-    return await GraphEngine.Run(args[1..], GraphRunOptions.Read());
-}
 if (args is ["sdk-digest", var sdkRoot, var digestOutput])
 {
     File.WriteAllText(digestOutput, ContractFiles.TreeDigest(Path.GetFullPath(sdkRoot), 2));

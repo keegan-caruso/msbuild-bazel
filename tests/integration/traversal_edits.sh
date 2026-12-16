@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by the native integration test. Diagnostics establish work counts, not scores.
-sed -i 's/linux_worker=True)/linux_worker=True, profile_build=True)/' BUILD.bazel
+sed -i 's/linux_stable_paths=True)/linux_stable_paths=True, profile_build=True)/' BUILD.bazel
 run_app profile-replay 1
 assert_contains "$report" '"hits":3'
 bazel run //:app "${options[@]}" --build_event_json_file="$TEST_TMPDIR/no-op.bep" > "$TEST_TMPDIR/no-op.log" 2>&1

@@ -58,7 +58,7 @@ def main():
             '--remote_cache=' + args.cache_url, '--disk_cache=', '--remote_cache_async=false',
             '--remote_upload_local_results=' + str(not args.consumer).lower(),
             '--execution_log_json_file=' + str(trace), '--noshow_progress', '--jobs=1',
-            '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1',
+            '--strategy=MSBuildGraph=linux-sandbox',
             '--strategy=RuntimeNative=standalone', '--remote_download_outputs=all',
             '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url]
         if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):

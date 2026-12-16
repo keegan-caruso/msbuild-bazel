@@ -1,6 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "single_node", "stable_paths")
+load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "graph_resources", "single_node", "single_node_resources", "stable_paths")
 load("//msbuild/private:external_projects.bzl", "ProjectReferencesInfo", "declare_project_references", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
 load("//msbuild/private:partitions.bzl", "partition_targets")
@@ -72,14 +72,6 @@ msbuild_graph_runner = rule(
 
 MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["directory", "contract", "runner", "sdk", "scope"])
 
-# Reserve one CPU and 1 GiB per MSBuild node for local scheduling. These
-# estimates are independent of the on-disk snapshot and evaluation budgets.
-def _worker_resources(_os_name, _input_size):
-    return {"cpu": 4, "memory": 4096}
-
-def _single_node_worker_resources(_os_name, _input_size):
-    return {"cpu": 1, "memory": 1024}
-
 def _restore_outputs(ctx):
     # Keep NuGet's logical layout. Each owned project consumes its own obj
     # tree and its resolved packages, shared by File identity across groups.
@@ -114,12 +106,12 @@ def _graph_action(ctx, prepare = False):
         fail("Windows filesystem isolation does not support prepared Restore")
     cached = ctx.attr.cache_restore
     if cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
-                   linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or
+                   linux_stable_paths or ctx.attr.windows_isolation or
                    ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
                    ctx.attr.share_restore or ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
     shared = ctx.attr.share_restore
-    if shared and (tc.is_windows or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
+    if shared and (tc.is_windows or linux_stable_paths or ctx.attr.windows_isolation or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
     if prepare and not linux_stable_paths and ctx.attr.optional_restore:
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
@@ -172,9 +164,9 @@ def _graph_action(ctx, prepare = False):
         prepared = None
     if cached and not prepare and not prepared:
         fail("cache_restore requires a Restore action")
-    if ctx.attr.debug_source_root and (prepare or prepared or linux_stable_paths or ctx.attr.linux_worker or ctx.attr.macos_worker or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
+    if ctx.attr.debug_source_root and (prepare or prepared or linux_stable_paths or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
         fail("debug_source_root requires an ordinary fresh Build")
-    if ctx.attr.windows_isolation and (linux_stable_paths or ctx.attr.linux_worker or prepared):
+    if ctx.attr.windows_isolation and (linux_stable_paths or prepared):
         fail("Windows filesystem isolation requires a fresh graph without Linux execution or prepared Restore")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
@@ -182,35 +174,32 @@ def _graph_action(ctx, prepare = False):
         fail("Prepared Restore requires linux_stable_paths for relocation")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
-    if ctx.attr.linux_worker and (prepare or not linux_stable_paths):
-        fail("Graph workers require linux_stable_paths and build actions")
-    if ctx.attr.linux_worker and ctx.attr.target == "DesignTimeBuild":
-        fail("DesignTimeBuild requires a fresh non-worker graph")
-    if ctx.attr.worker_cache_mb < 0:
-        fail("worker_cache_mb must be nonnegative")
-    if ctx.attr.evaluation_cache_mb < 0 or ctx.attr.evaluation_cache_mb > 4096:
-        fail("evaluation_cache_mb must be between zero and 4096")
-    if ctx.attr.reuse_build_cache and (prepare or ctx.attr.target not in ["Pack", "Publish"] or ctx.attr.linux_worker):
+    if ctx.attr.reuse_build_cache and (prepare or ctx.attr.target not in ["Pack", "Publish"]):
         fail("reuse_build_cache requires a fresh Pack or Publish action")
-    linux_worker = ctx.attr.linux_worker or (ctx.attr.automatic_worker and not prepare and ctx.attr.target == "Build" and linux_stable_paths and stable_paths(ctx))
     sdk_digest = None
 
     # Restore itself never reads the fingerprint and can run in parallel.
-    if not prepare and (selection or cached) and not (linux_worker or ctx.attr.macos_worker or linux_stable_paths or ctx.attr.windows_isolation) and _RunnerSdkInfo in ctx.attr.runner:
+    if not prepare and (selection or cached) and not (linux_stable_paths or ctx.attr.windows_isolation) and _RunnerSdkInfo in ctx.attr.runner:
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         if sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list()):
             sdk_digest = sdk.managed_digest if shared else sdk.digest
-    worker_sources = []
+    direct_build = ctx.attr.sandbox_inputs and not prepare
     coverage_sources = {}
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
-    args = ctx.actions.args()
-    args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path, "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-", sdk_digest.path if sdk_digest else "-"])
     sources = []
+    args = None
+    if not direct_build:
+        args = ctx.actions.args()
+        args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path if linux_stable_paths else "-", "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-", sdk_digest.path if sdk_digest else "-"])
+
+    def stage(file, destination):
+        sources.append(file)
+        if args != None:
+            args.add_all([file.path, destination])
+
     if selection:
         for destination, artifact in selection.compiler_inputs.items():
-            sources.append(artifact)
-            args.add_all([artifact.path, destination])
-            worker_sources.append({"path": artifact.path, "destination": destination})
+            stage(artifact, destination)
     build_inputs = {path: True for paths in ctx.attr.project_inputs.values() for path in paths} if shared and prepare else {}
     for path in ctx.attr.project_definitions:
         build_inputs.pop(path, None)
@@ -232,9 +221,7 @@ def _graph_action(ctx, prepare = False):
             # Keep Exists() and Compile globs stable without keying the action on source bytes.
             args.add_all(["", relative])
             continue
-        sources.append(file)
-        args.add_all([file.path, relative])
-        worker_sources.append({"path": file.path, "destination": relative})
+        stage(file, relative)
         if file.extension == "cs":
             coverage_sources[relative] = file.path
     for target, relative in ctx.attr.input_paths.items():
@@ -243,11 +230,9 @@ def _graph_action(ctx, prepare = False):
             fail("Graph input_paths requires one file or directory per label")
         if not _safe_relative_path(relative):
             fail("Graph input_paths requires safe workspace-relative paths")
-        args.add_all([files[0].path, relative])
-        worker_sources.append({"path": files[0].path, "destination": relative})
+        stage(files[0], relative)
         if files[0].extension == "cs":
             coverage_sources[relative] = files[0].path
-    closures = []
     tool_properties = {}
     for index, target in enumerate(ctx.attr.bindings):
         binding = target[MSBuildBindingInfo]
@@ -255,27 +240,22 @@ def _graph_action(ctx, prepare = False):
             fail("Duplicate graph tool property: " + binding.property_name)
         tool_properties[binding.property_name] = ".graph-tools/" + str(index) + "/" + binding.tool.entry_point
         closure = binding.tool.directory
-        closures.append(closure)
-        args.add_all([closure.path, ".graph-tools/" + str(index)])
-        worker_sources.append({"path": closure.path, "destination": ".graph-tools/" + str(index)})
-    if closures:
+        stage(closure, ".graph-tools/" + str(index))
+    if tool_properties:
         bindings = ctx.actions.declare_file(ctx.label.name + ".graph-bindings.json")
         ctx.actions.write(bindings, json.encode(tool_properties))
-        closures.append(bindings)
-        args.add_all([bindings.path, ".graph-tools/bindings.json"])
-        worker_sources.append({"path": bindings.path, "destination": ".graph-tools/bindings.json"})
+        stage(bindings, ".graph-tools/bindings.json")
 
     # The portable Restore tree already carries the consumed package layout.
     lock = ctx.attr.package_lock[MSBuildPackageLockInfo] if ctx.attr.package_lock and (not cached or prepare) else None
     packages = depset(ctx.files.packages, transitive = [lock.archives] if lock else []).to_list()
     for file in packages:
-        args.add_all([file.path, ".package-source/" + file.basename])
-        worker_sources.append({"path": file.path, "destination": ".package-source/" + file.basename})
+        stage(file, ".package-source/" + file.basename)
 
     # Only synchronized plain shared-restore graphs have a known C# closure.
     sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
     contract_inputs = [ctx.file.contract, selection.plan] if selection and ctx.attr.sandbox_inputs else [contract]
-    action_inputs = depset(sources + [file for target in ctx.attr.input_paths for file in target[DefaultInfo].files.to_list()] + packages + closures + contract_inputs + [runner[0], ctx.file._linux_stable_paths], transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
+    action_inputs = depset(sources + contract_inputs + [runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []), transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
@@ -292,11 +272,7 @@ def _graph_action(ctx, prepare = False):
         action_env[SINGLE_NODE_ENV] = "1"
     if ctx.attr.debug_source_root:
         action_env["RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"] = ctx.attr.debug_source_root
-    if ctx.attr.macos_worker and action_env.get("RULES_MSBUILD_PROJECT_CACHE_URL"):
-        fail("macos_worker supports fresh local qualification; an external project cache is unsupported")
-    if ctx.attr.macos_worker and (prepare or prepared or linux_stable_paths or linux_worker or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
-        fail("macos_worker requires an ordinary Build with fresh Restore on native macOS")
-    if ctx.attr.sandbox_inputs and not prepare:
+    if direct_build:
         if not selection or not sdk_digest or ctx.attr.source_root or ctx.attr.debug_source_root or action_env.get("RULES_MSBUILD_PROJECT_CACHE_URL"):
             fail("sandbox_inputs requires an ordinary local partitioned Build with the matching SDK and no external project cache")
         if cached and not getattr(prepared, "scope", None):
@@ -337,42 +313,6 @@ def _graph_action(ctx, prepare = False):
             execution_requirements = {"no-remote": "1"},
             mnemonic = "MSBuildGraph",
         )
-    elif linux_worker or ctx.attr.macos_worker:
-        worker_sandbox = ctx.file._macos_sandbox if ctx.attr.macos_worker else ctx.file._linux_stable_paths
-        request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
-        ctx.actions.write(request, json.encode({
-            "contract": contract.path,
-            "output": root,
-            "publicationPlan": artifacts.plan.path if artifacts else None,
-            "retainIntermediates": ctx.attr.retain_intermediates,
-            "target": ctx.attr.target,
-            "prepared": prepared.directory.path if prepared else None,
-            "sources": worker_sources,
-            "profileBuild": ctx.attr.profile_build,
-            # Retained evaluation requires an out-of-process build node.
-            "evaluationCacheMb": 0 if restricted else ctx.attr.evaluation_cache_mb,
-        }))
-
-        # Keep target paths out of the startup command so compatible actions
-        # share a Bazel worker pool. The request is already a declared file.
-        ctx.actions.run(
-            executable = tc.dotnet,
-            arguments = [
-                "exec",
-                runner[0].path + "/GraphBuild.dll",
-                "worker",
-                worker_sandbox.path,
-                str(ctx.attr.worker_cache_mb),
-                "--flagfile=" + request.path,
-            ],
-            resource_set = _single_node_worker_resources if restricted or ctx.attr.macos_worker else _worker_resources,
-            inputs = depset([request], transitive = [action_inputs]),
-            tools = depset([tc.dotnet, runner[0], worker_sandbox], transitive = [tc.sdk]),
-            outputs = outputs,
-            env = action_env,
-            execution_requirements = {"supports-workers": "1", "requires-worker-protocol": "json", "supports-worker-cancellation": "1"},
-            mnemonic = "MSBuildGraph",
-        )
     else:
         if ctx.attr.reuse_build_cache:
             action_env["RULES_MSBUILD_GRAPH_REUSE_BUILD_CACHE"] = "1"
@@ -386,6 +326,7 @@ def _graph_action(ctx, prepare = False):
             action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
         action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
         ctx.actions.run_shell(
+            resource_set = (single_node_resources if restricted else graph_resources) if linux_stable_paths else None,
             inputs = action_inputs,
             tools = [tc.dotnet],
             outputs = outputs,
@@ -459,7 +400,7 @@ def _graph_action(ctx, prepare = False):
     if test "$windows_isolated" = 1; then
         "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" windows-sandbox "$(native_path "$(dirname "$dotnet")")" "$(native_path "$runner")" "$(native_path "$build_root")" "$(native_path "$contract")" "$target" "$mode" - "$profile"
     elif test "$isolated" = 1; then
-        bash "$sandbox" "$(dirname "$dotnet")" "$runner" "$build_root" "$contract" "$scratch" "$target" "$mode" "$prepared" - 0 "$profile"
+        bash "$sandbox" "$(dirname "$dotnet")" "$runner" "$build_root" "$contract" "$scratch" "$target" "$mode" "$prepared" "$profile"
         if test "$mode" = prepare; then rm -rf "$workspace"; rm -f "$build_root/report.json"; fi
     else
         if test "$profile" = 1; then export RULES_MSBUILD_GRAPH_PROFILE=1; fi
@@ -531,13 +472,7 @@ _GRAPH_ATTRS = {
     "publish_outputs": attr.string_list_dict(),
     "reuse_build_cache": attr.bool(default = False, doc = "Build first using project snapshots, then execute Pack/Publish with NoBuild=true. Review the two-phase semantics before opting in."),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
-    "profile_build": attr.bool(default = False, doc = "Opt-in runner operation and worker staging timings; profiling is disabled by default."),
-    "evaluation_cache_mb": attr.int(default = 512, doc = "Retained evaluation heap budget in MiB for reviewed compiler-only contracts; zero uses fresh engines. Retire between requests above this live-heap budget or max(256 MiB, three times this limit) resident memory; these are not peak-memory caps."),
-    "worker_cache_mb": attr.int(default = 4096, doc = "Conservative logical snapshot-cache budget in MiB; zero discards between requests."),
-    "linux_worker": attr.bool(default = False, doc = "Use the Linux graph worker; None selects it on the declared qualified execution platform."),
-    "macos_worker": attr.bool(default = False),
-    "_macos_sandbox": attr.label(default = "//msbuild:macos-worker.sh", allow_single_file = True),
-    "automatic_worker": attr.bool(default = False),
+    "profile_build": attr.bool(default = False, doc = "Opt-in runner operation timings; profiling is disabled by default."),
     "automatic_stable_paths": attr.bool(default = True),
     "optional_restore": attr.bool(default = False),
     "linux_stable_paths": attr.bool(default = False, doc = "Use bubblewrap on Linux for stable graph paths; cache transport retains network access."),
@@ -609,22 +544,17 @@ _partitioned_graph = rule(
     toolchains = [_TOOLCHAIN],
 )
 
-def msbuild_graph(name, linux_stable_paths = None, linux_worker = None, partitions = None, automatic_partitions = None, **kwargs):
+def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_partitions = None, **kwargs):
     """Build one graph or a set of named partitions sharing one runner.
 
     Args:
       name: Graph target exposed to consumers.
       linux_stable_paths: Override the toolchain's stable path selection.
-      linux_worker: Override automatic Linux worker selection.
       partitions: Explicit project groups, "auto" for the synchronized plan, or None.
       automatic_partitions: Optional ownership dictionary supplied by ProjectSync.
       **kwargs: Graph configuration and inputs supplied by ProjectSync.
     """
-    if kwargs.get("macos_worker", False):
-        kwargs["exec_compatible_with"] = kwargs.get("exec_compatible_with", []) + [Label("@platforms//os:macos"), Label("@platforms//cpu:aarch64")]
     kwargs.update(
-        linux_worker = linux_worker if linux_worker != None else False,
-        automatic_worker = linux_worker == None,
         linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False,
         automatic_stable_paths = linux_stable_paths == None,
     )

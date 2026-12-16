@@ -9,7 +9,6 @@ namespace RulesMSBuild.GraphBuild;
 internal sealed class GraphInputs : IDisposable
 {
     private readonly ProjectCollection collection;
-    private readonly bool ownsCollection;
     private readonly GraphEvaluationProfile? evaluationProfile;
     private readonly OutputOwnership<ProjectGraphNode> ownership;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string[]> imports = new(StringComparer.Ordinal);
@@ -50,27 +49,13 @@ internal sealed class GraphInputs : IDisposable
     internal bool OwnedOnly => contract.OwnedOnly;
     internal object? EvaluationProfile => evaluationProfile?.Report;
 
-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, EvaluationSession? evaluation = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false)
+    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? immutableSdkDigest = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, bool bazelCacheOnly = false)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Files = new(root, sdkRoot, links);
         GraphTrees.Verify(contract, Files);
         contract = CompileGlobInputs.Expand(contract, Files);
         this.contract = contract;
-        Dictionary<string, string>? verifiedInputs = null;
-        // Only same-action handoffs may reuse an already verified immutable SDK.
-        string? verifiedSdk = immutableSdkDigest;
-        if (evaluation is not null)
-        {
-            var paths = Files.ResolveInputs(contract.SharedInputs.Concat(contract.Projects.Values.SelectMany(project => project.Inputs
-                .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.Inputs)))).Concat(contract.Restore?.Outputs ?? []));
-            using (GraphProfile.Measure("evaluationIdentity"))
-            {
-                verifiedInputs = paths.ToDictionary(pair => pair.Key, pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
-                verifiedSdk = prepared?.SdkDigest ?? ContractFiles.TreeDigest(sdkRoot, 4);
-                evaluation.Prepare(contract, Files, verifiedSdk, verifiedInputs);
-            }
-        }
         string sdk;
         Dictionary<string, string> properties;
         EvaluationContext evaluationContext;
@@ -97,8 +82,7 @@ internal sealed class GraphInputs : IDisposable
             }
             Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
             Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
-            ownsCollection = evaluation is null;
-            collection = evaluation?.Collection ?? new ProjectCollection();
+            collection = new ProjectCollection();
             properties = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase);
             if (properties.ContainsKey("PathMap") || properties.ContainsKey("UseSharedCompilation") || properties.ContainsKey("NetCoreSdkRoot") || properties.ContainsKey("NETCoreSdkBundledVersionsProps") || properties.ContainsKey("DOTNET_HOST_PATH"))
             {
@@ -113,7 +97,7 @@ internal sealed class GraphInputs : IDisposable
                 Files.Sdk + "=/_/sdk," + Files.Root + "=" + sourceDestination;
             properties["UseSharedCompilation"] = "false";
             properties["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props");
-            evaluationContext = evaluation?.Context ?? EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
+            evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
             evaluationProfile = GraphProfile.Enabled && GraphProfile.EvaluationEnabled ? new GraphEvaluationProfile(Files) : null;
             if (evaluationProfile is not null)
             {
@@ -139,7 +123,7 @@ internal sealed class GraphInputs : IDisposable
                     };
                     ProjectInstance instance;
                     IEnumerable<string> imported;
-                    if (contract.ExternalProjects is not null && evaluation is null && evaluationProfile is null)
+                    if (contract.ExternalProjects is not null && evaluationProfile is null)
                     {
                         // Fresh C# selections need only the build instance. Retained
                         // evaluations and detailed profiling still use the mutable model.
@@ -153,7 +137,7 @@ internal sealed class GraphInputs : IDisposable
                         Project project;
                         using (GraphProfile.Measure("projectLoad"))
                         {
-                            project = evaluation?.Load(path, globals, options) ?? Project.FromFile(path, options);
+                            project = Project.FromFile(path, options);
                         }
                         using (GraphProfile.Measure("projectInstance"))
                         {
@@ -209,23 +193,6 @@ internal sealed class GraphInputs : IDisposable
                 projects.Add(node, restored ? RestoreInputs(node, Select(node)) : Select(node));
             }
         }
-        if (contract.EvaluationReuseInputs is not null)
-        {
-            if (contract.Version is not (9 or 10 or 11 or 12 or 13))
-            {
-                throw new InvalidDataException("Evaluation reuse inputs require graph contract version 9, 10, 11, 12 or 13");
-            }
-            var compiler = Graph.ProjectNodes.SelectMany(node => node.ProjectInstance.GetItems("Compile")
-                .Select(item => RelativePathComponents.LogicalRelative(Files.Root, Path.GetFullPath(item.EvaluatedInclude.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!))))
-                .ToHashSet(StringComparer.Ordinal);
-            var other = Graph.ProjectNodes.SelectMany(node => new[] { "EmbeddedResource", "Content", "None", "AdditionalFiles", "Analyzer", "EditorConfigFiles", "GlobalAnalyzerConfigFiles", "RazorGenerate" }
-                .SelectMany(node.ProjectInstance.GetItems).Select(item => RelativePathComponents.LogicalRelative(Files.Root, Path.GetFullPath(item.EvaluatedInclude.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!))))
-                .ToHashSet(StringComparer.Ordinal);
-            if (contract.EvaluationReuseInputs!.Any(path => !compiler.Contains(path) || other.Contains(path)))
-            {
-                throw new InvalidDataException("Evaluation reuse inputs must occur only as reviewed Compile items");
-            }
-        }
         readOnlyPackages = prepared?.ReadOnlyPackages == true;
         using (GraphProfile.Measure("inputPathValidation"))
         {
@@ -252,7 +219,7 @@ internal sealed class GraphInputs : IDisposable
         }
         EvaluationSeconds = timer.Elapsed.TotalSeconds;
         timer.Restart();
-        inputDigests = resolvedInputs.ToDictionary(pair => pair.Key, pair => verifiedInputs?.GetValueOrDefault(pair.Key) ?? prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
+        inputDigests = resolvedInputs.ToDictionary(pair => pair.Key, pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
         baseFingerprints = [];
         dependencyFingerprints = [];
         if (bazelCacheOnly)
@@ -263,7 +230,7 @@ internal sealed class GraphInputs : IDisposable
             InputHashSeconds = timer.Elapsed.TotalSeconds;
             return;
         }
-        verifiedSdk ??= prepared?.SdkDigest;
+        var verifiedSdk = immutableSdkDigest ?? prepared?.SdkDigest;
         if (verifiedSdk is null)
         {
             using var timing = GraphProfile.Measure("sdkHash");
@@ -625,11 +592,5 @@ internal sealed class GraphInputs : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        if (ownsCollection)
-        {
-            collection.Dispose();
-        }
-    }
+    public void Dispose() => collection.Dispose();
 }

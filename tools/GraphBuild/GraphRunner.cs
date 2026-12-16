@@ -8,7 +8,7 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class GraphRunner
 {
-    internal static async Task<int> Run(string[] args, GraphRunOptions options, EvaluationSession? evaluation = null, string? sdkDigest = null, string[]? sandboxReferences = null)
+    internal static async Task<int> Run(string[] args, GraphRunOptions options, string? sdkDigest = null, string[]? sandboxReferences = null)
     {
         if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare" or "partition-restore"))
         {
@@ -17,7 +17,7 @@ internal static class GraphRunner
         }
         var bazelCacheOnly = sandboxReferences is not null && sdkDigest is null;
         if (bazelCacheOnly && (options.PartitionAssets is null || options.RemoteUrl is not null || options.LocalState is not null ||
-            options.Prepared is not null || evaluation is not null || options.ReuseBuildCache || args[0] != "action" ||
+            options.Prepared is not null || options.ReuseBuildCache || args[0] != "action" ||
             args.Length != 6 || args[5] != "Build"))
         {
             throw new InvalidDataException("Bazel-only caching requires a fresh direct partition Build with shared restore");
@@ -37,11 +37,11 @@ internal static class GraphRunner
         var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", contract.SdkVersion));
         MSBuildContext.Bind(selectedSdk.Path);
-        return await RunBound(args, options, evaluation, sdkDigest, sandboxReferences, contract, selectedSdk.Path, totalTimer, bazelCacheOnly);
+        return await RunBound(args, options, sdkDigest, sandboxReferences, contract, selectedSdk.Path, totalTimer, bazelCacheOnly);
     }
 
     // The JIT can load MSBuild types before the first instruction in this method.
-    private static async Task<int> RunBound(string[] args, GraphRunOptions options, EvaluationSession? evaluation,
+    private static async Task<int> RunBound(string[] args, GraphRunOptions options,
         string? sdkDigest, string[]? sandboxReferences, GraphContract contract, string sdk, System.Diagnostics.Stopwatch totalTimer, bool bazelCacheOnly)
     {
         var remoteUrl = options.RemoteUrl;
@@ -128,9 +128,9 @@ internal static class GraphRunner
         var designTime = target == "DesignTimeBuild";
         if (designTime)
         {
-            if (localState is not null || evaluation is not null)
+            if (localState is not null)
             {
-                throw new InvalidDataException("DesignTimeBuild requires a fresh non-worker graph");
+                throw new InvalidDataException("DesignTimeBuild requires a fresh graph");
             }
             contract = DesignTimeBuild.Configure(contract);
         }
@@ -138,7 +138,7 @@ internal static class GraphRunner
         // the plugin. Keep that path for contracts which opt into them.
         bazelCacheOnly &= !contract.Projects.Values.Any(project => project.ReplayOmissions is { Length: > 0 } ||
             project.Configurations?.Any(config => config.ReplayOmissions is { Length: > 0 }) == true);
-        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, evaluation: evaluation, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
+        using var initialInputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, immutableSdkDigest: sdkDigest, debugSourceRoot: options.DebugSourceRoot, links: links, bazelCacheOnly: bazelCacheOnly);
         var inputs = initialInputs;
         if (designTime)
         {
@@ -190,12 +190,11 @@ internal static class GraphRunner
             using var remote = remoteUrl is null ? null : new RemoteSnapshotStore(new Uri(remoteUrl.TrimEnd('/') + "/"), bearerToken: bearerToken, profile: profile, contentStore: payloads, readOnly: options.RemoteReadOnly);
             var materializer = new FileMaterializer(copyMode == "clone", profile);
             var plugin = new GraphCache(inputs, cache ?? throw new InvalidDataException("Cache directory is required"), args.Length < 7 || args[6] != "no-read", remote, materializer, payloads, temporaryOutputs, localState);
-            var buildEvaluation = profile || evaluation is not null || contract.ExternalProjects is not null ? new BuildEvaluationCounter() : null;
+            var buildEvaluation = profile || contract.ExternalProjects is not null ? new BuildEvaluationCounter() : null;
             var parameters = new BuildParameters(inputs.Collection)
             {
                 MaxNodeCount = options.SingleNode ? 1 : 4,
                 EnableNodeReuse = false,
-                DisableInProcNode = evaluation is not null,
                 ProjectCacheDescriptor = bazelCacheOnly ? null : ProjectCacheDescriptor.FromInstance(plugin),
                 Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)],
             };
@@ -214,7 +213,7 @@ internal static class GraphRunner
             var buildSeedMisses = 0;
             if (options.ReuseBuildCache)
             {
-                if (target is not ("Pack" or "Publish") || localState is not null || evaluation is not null)
+                if (target is not ("Pack" or "Publish") || localState is not null)
                 {
                     throw new InvalidDataException("Build cache handoff requires a fresh Pack or Publish action");
                 }
@@ -271,10 +270,6 @@ internal static class GraphRunner
                 }
                 return 1;
             }
-            if (evaluation is not null && buildEvaluation!.Evaluations != 0)
-            {
-                throw new InvalidDataException("Retained graph build nodes unexpectedly reevaluated");
-            }
             if (contract.ExternalProjects is { Count: > 0 } producers)
             {
                 foreach (var path in producers.Keys)
@@ -313,7 +308,6 @@ internal static class GraphRunner
                 sandboxInputCount,
                 operations = GraphProfile.Report,
                 evaluationProfile = inputs.EvaluationProfile,
-                evaluationState = evaluation?.Report,
                 remote = remote?.Report,
                 restoreSeconds = restoreTimer.Elapsed.TotalSeconds,
                 preparedRestore = prepared is not null,

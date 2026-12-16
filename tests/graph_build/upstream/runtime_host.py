@@ -78,7 +78,7 @@ msbuild_layout(name="runtime_source", paths={
     ":runtime_corelib": ".", ":runtime_system": ".",
 })
 msbuild_runtime(name="runtime_host", layout=":runtime_source", entry_point="corerun", launch_mode="corerun", runtime_identifier="linux-arm64", version="10.0.0", env={"RUNTIME_PROVIDER": "source"})
-msbuild_graph(name="runtime_probe_build", runner=":graph_runner", contract="runtime_probe/contract.json", source_root="runtime_probe", srcs=["runtime_probe/App.csproj", "runtime_probe/Program.cs"], linux_stable_paths=True, linux_worker=True)
+msbuild_graph(name="runtime_probe_build", runner=":graph_runner", contract="runtime_probe/contract.json", source_root="runtime_probe", srcs=["runtime_probe/App.csproj", "runtime_probe/Program.cs"], linux_stable_paths=True)
 msbuild_graph_test(name="runtime_probe_test", graph=":runtime_probe_build", assembly="bin/Release/net10.0/App.dll", runtime_host=":runtime_host")
 '''
     with (root / 'BUILD.bazel').open('a') as build:

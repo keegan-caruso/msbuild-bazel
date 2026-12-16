@@ -138,7 +138,7 @@ internal static class MappingDefaults
         Members(value, path);
         foreach (var (name, node) in value)
         {
-            if (name is not ("frameworkOverrides" or "documents" or "inputItems" or "evaluationItems" or "evaluationReuseInputs" or "compileGlobs" or "outputFiles" or "replayOmissions" or "referenceBoundary" or "implementationDependencies" or "compilerReference" or "compilerReferences" or "compilerReferencesComplete" or "dependencyCopies" or "preparedRestore" or "restoreInputs" or "restoreOutputs" or "inputDirectories" or "temporaryDirectories") && !(defaults && name == "properties"))
+            if (name is not ("frameworkOverrides" or "documents" or "inputItems" or "evaluationItems" or "compileGlobs" or "outputFiles" or "replayOmissions" or "referenceBoundary" or "implementationDependencies" or "compilerReference" or "compilerReferences" or "compilerReferencesComplete" or "dependencyCopies" or "preparedRestore" or "restoreInputs" or "restoreOutputs" or "inputDirectories" or "temporaryDirectories") && !(defaults && name == "properties"))
             {
                 throw new InvalidDataException("Graph mapping requires explicit contract transfer for: " + name);
             }

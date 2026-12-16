@@ -19,7 +19,7 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 - Run .NET / Bazel: `bash scripts/dotnet.sh <args>` / `bash scripts/bazel.sh <args>`
 - Review changes: `git diff --check` and `git diff`
 
-Use wrappers and explicit tool overrides instead of PATH changes. Keep SDK/Bazelisk pins and bootstrap defaults consistent. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux persistent-worker checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Never start CI without explicit request.
+Use wrappers and explicit tool overrides instead of PATH changes. Keep SDK/Bazelisk pins and bootstrap defaults consistent. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Never start CI without explicit request.
 
 ## Implementation direction
 

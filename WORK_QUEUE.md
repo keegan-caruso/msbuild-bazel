@@ -4,6 +4,9 @@ Authoritative work queue: update when assigning work, changing scope, finding bl
 
 ## Current status
 
+- Worker cleanup — lead, macOS ARM64, `worker-cleanup` (Rex unavailable). Retired both platform workers. [Output parity](docs/performance.md#platform-worker-retirement) passed. Requalify Linux stable paths and HTTP edit recovery. Host restrictions blocked nine Unix socket tests and formatter verification.
+- Roslyn probe — lead, macOS ARM64, `roslyn-reuse` (Rex unavailable). Public SDK analyzer loader, 211 requests, generator isolation and interrupt/retry [verified](docs/performance.md#worker-lifetime-and-isolation). Cross-command reuse blocked by denied process inspection. Requires a host with working `ps`.
+
 All initial release qualification gates passed (latest `main` at `9377a27`; evidence in `docs/support.md`, `docs/performance.md`, and `.cache/qualified-artifacts/`). Each host retains only its primary checkout (Azure VM deallocated).
 
 **Open / deferred:**
@@ -13,7 +16,7 @@ All initial release qualification gates passed (latest `main` at `9377a27`; evid
 ## Agreed release scope
 
 - Bazel **9.3.2** only (8.x dropped; qualify later 9.x explicitly; keep historical measurement pins intact).
-- Linux ARM64 in the qualified Ubuntu 26.04 environment, with workers supported and enabled by default (worker reliability is a release gate).
+- Linux ARM64 in the qualified Ubuntu 26.04 environment, with stable paths and fresh graph actions.
 - Native macOS ARM64 with ordinary actions; native Linux x64 is not a launch blocker.
 - Downloaded SDKs and source-built SDK/runtime workflows (define exact producer/consumer/Build/test/Pack/Publish/execution boundaries; do not infer full upstream parity or signing).
 - Graph/plugin backend, declared toolchains, and explicit inputs only.
@@ -23,7 +26,7 @@ All initial release qualification gates passed (latest `main` at `9377a27`; evid
 
 Coordinating instance owns queue edits; agents report results for recording. Max model: Sol 6.1 (medium/large); Terra 6.1 (simple/bounded). Assign non-overlapping files and a separate worktree per change. Create one named Rex session per work item on its execution host, record host/session ID in the queue, and reuse panes. Parallelize independent work across hosts/instances without requiring full upfront design; track dependencies before dispatch.
 
-Start with one heavy build per host (lightweight edits/reviews/checks may run concurrently). Default container budget: 4 CPUs / 6 GiB, 2 Bazel jobs, 1 local test, 1 graph worker (measure before increasing). Check free space before heavy work; share the bounded cache instead of keeping duplicate persistent action caches; keep active outputs disposable and preserve small reports.
+Start with one heavy build per host (lightweight edits/reviews/checks may run concurrently). Default container budget: 4 CPUs / 6 GiB, 2 Bazel jobs, 1 local test. Check free space before heavy work; share the bounded cache instead of keeping duplicate persistent action caches; keep active outputs disposable and preserve small reports.
 
 Statuses: `queued`, `active`, `blocked`, `review`, `done`. Before marking `done`: review diff, run checks, preserve evidence, integrate, remove clean worktree without force, and close that item's Rex session (preserve reports first). Never delete unmerged/unrelated work, sessions, or independently managed services; remove scratch outputs only after verifying ownership and preserving reports.
 

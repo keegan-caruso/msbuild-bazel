@@ -28,7 +28,7 @@ def check(base, shared=False, reference_inputs=False):
 
     def declare(parts, options=''):
         if shared:
-            options = 'share_restore=True, linux_stable_paths=False, linux_worker=False, ' + options
+            options = 'share_restore=True, linux_stable_paths=False, ' + options
         (root / 'BUILD.bazel').write_text(
             'load(":graph.generated.bzl", "app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout", "msbuild_graph_output")\n'
@@ -159,7 +159,7 @@ def check_restore(base):
         'load(":graph.generated.bzl", "app_graph")\n'
         'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")\n'
         'app_graph(name="whole", split_outputs=True)\n'
-        f'app_graph(name="grouped", partitions={json.dumps(groups)}, profile_build=True, linux_worker=False)\n'
+        f'app_graph(name="grouped", partitions={json.dumps(groups)}, profile_build=True)\n'
         'msbuild_graph_layout(name="control", graph=":whole", project="App/App.csproj")\n'
         'msbuild_graph_layout(name="delivery", graph=":grouped", project="App/App.csproj")\n')
     startup = bazel_startup('--batch', '--output_base=' + str(base / 'restore-bazel'))

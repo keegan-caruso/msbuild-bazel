@@ -74,8 +74,8 @@ cat >> BUILD.bazel <<'BZL'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")
 app_graph(name="graph")
-app_graph(name="cached", cache_restore=True, profile_build=True, linux_stable_paths=False, linux_worker=False)
-app_graph(name="parts", cache_restore=True, linux_stable_paths=False, linux_worker=False, partitions={
+app_graph(name="cached", cache_restore=True, profile_build=True, linux_stable_paths=False)
+app_graph(name="parts", cache_restore=True, linux_stable_paths=False, partitions={
     "app": ["App/App.csproj"],
     "tests": ["Tests/Tests.csproj"],
     "library": ["Library/Library.csproj"],

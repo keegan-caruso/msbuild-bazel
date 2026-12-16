@@ -1,0 +1,29 @@
+--- a/tools/GraphBuild/SandboxBuild.cs
++++ b/tools/GraphBuild/SandboxBuild.cs
+@@ -36,2 +36,3 @@
+             }
++            Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", typeof(SandboxBuild).Assembly.Location);
+             var result = await GraphRunner.Run(["action", root, contract, Path.Combine(scratch, "report.json"), Path.Combine(scratch, "cache"), "Build"],
+--- /dev/null
++++ b/tools/GraphBuild/StartupHook.cs
+@@ -0,0 +1,20 @@
++using System.Diagnostics;
++using System.Reflection;
++
++// Separate instrumented run only. Report time from managed startup to exit.
++// Elapsed time excludes native host startup and final process teardown.
++internal static class StartupHook
++{
++    public static void Initialize()
++    {
++        var start = Stopwatch.GetTimestamp();
++        if (Assembly.GetEntryAssembly()?.GetName().Name == "csc")
++        {
++            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
++            {
++                var ticks = Stopwatch.GetElapsedTime(start).Ticks;
++                File.WriteAllText($"compiler-{Environment.ProcessId}.ticks", ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
++            };
++        }
++    }
++}

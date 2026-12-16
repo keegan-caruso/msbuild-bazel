@@ -4,7 +4,6 @@ Use a new producer/consumer output base and a separate consumer container. Whole
 Bazel disk/remote action caches are disabled. Stop the producer before recovery.
 """
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -34,7 +33,7 @@ def main():
     parser.add_argument('--resume-producer', action='store_true', help='resume suite setup from an existing producer seed; verify every output and runner before reuse')
     parser.add_argument('--reuse-producer-base', action='store_true', help='retain producer repository/native setup; shutdown clears project snapshots before seed')
     parser.add_argument('--reuse-consumer-base', action='store_true', help='retain consumer repository/preparation setup; require a fresh broker namespace and abandoned-state reclamation')
-    parser.add_argument('--recovery-samples', type=int, default=1, help='repeat forced recovery; stop the worker before every additional sample')
+    parser.add_argument('--recovery-samples', type=int, default=1, help='repeat forced recovery; stop the Bazel server before every additional sample')
     parser.add_argument('--qualified-raw-results', type=Path, help='same-consumer full-source raw baseline for runtime-suite edit parity')
     parser.add_argument('--seed-evidence', type=Path, help='producer seed.json; required for consumer')
     parser.add_argument('--edits', action='store_true', help='consumer body/API remote recovery and fresh native controls')
@@ -88,17 +87,15 @@ def main():
     environment.pop('RULES_MSBUILD_PROJECT_CACHE_BEARER_TOKEN', None)
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(output_base)]
-    options = ['--jobs=' + ('1' if args.slice == 'runtime-suites' else '4'), '--strategy=MSBuildGraph=worker', '--spawn_strategy=linux-sandbox',
-               '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=', '--strategy=RuntimeNative=standalone', '--noshow_progress']
+    options = ['--jobs=' + ('1' if args.slice == 'runtime-suites' else '4'), '--strategy=MSBuildGraph=linux-sandbox', '--spawn_strategy=linux-sandbox',
+               '--disk_cache=', '--remote_cache=', '--strategy=RuntimeNative=standalone', '--noshow_progress']
     rows = json.loads((results / 'summary.json').read_text()) if args.resume_producer else []
     assert not args.resume_producer or len(rows) == 1 and rows[0]['case'] == 'seed', 'Do not overwrite completed suite results'
-    stopped_workers = set()
-    scratch = Path('/tmp') / ('rules-msbuild-workers-' + str(os.getuid()))
     memory_samples = {}
     generated, build = root / 'graph.generated.bzl', root / 'BUILD.bazel'
     original_generated, original_build = generated.read_bytes(), build.read_bytes()
     main_line = next(line for line in original_build.splitlines() if line.startswith(b'app_graph(name="graph",'))
-    assert main_line.count(b'linux_worker=True') == 1
+    assert main_line.count(b'linux_stable_paths=True') == 1
     bootstrap = root / 'remote_bootstrap.bzl'
     assert not bootstrap.exists()
     bootstrap.write_text('def _bootstrap(ctx):\n    return [DefaultInfo(files = ctx.attr.runner[DefaultInfo].files)]\n'
@@ -143,12 +140,6 @@ def main():
 
     def stop(label):
         invoke(['shutdown'], label)
-        stopped_workers.clear()
-        for lease in scratch.glob('*.lease'):
-            assert not lease.is_symlink()
-            with lease.open('r+b') as stream:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                stopped_workers.add(lease.stem)
 
     def capture():
         artifact = root / 'bazel-bin/graph.graph'
@@ -160,29 +151,25 @@ def main():
 
     def graph(label, hits, native=False, profile=False):
         assert not (native and profile)
-        configured = active_build.replace(main_line, main_line.replace(b'linux_worker=True', b'linux_worker=False')) if native else active_build
+        configured = active_build
         if profile:
-            configured = configured.replace(main_line, main_line.replace(b'linux_worker=True', b'linux_worker=True,profile_build=True'))
+            configured = configured.replace(main_line, main_line.replace(b'linux_stable_paths=True', b'linux_stable_paths=True,profile_build=True'))
         build.write_bytes(configured)
         nonce.write_text(str(uuid.uuid4()))
         events = results / (label + '.bep')
-        strategy = options if not native else [p for p in options if p != '--strategy=MSBuildGraph=worker'] + ['--strategy=MSBuildGraph=linux-sandbox']
-        arguments = ['build', '//:graph', *strategy, '--build_event_json_file=' + str(events)]
+
+        arguments = ['build', '//:graph', *options, '--build_event_json_file=' + str(events)]
         if not native:
             arguments.append('--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + endpoint)
         seconds = invoke(arguments, label)
         metrics = next(json.loads(line)['buildMetrics']['actionSummary'] for line in events.read_text().splitlines() if 'buildMetrics' in json.loads(line))
         actions = sum(int(r.get('actionsExecuted', 0)) for r in metrics.get('actionData', []) if r['mnemonic'] == 'MSBuildGraph')
         assert actions == 1, 'Must execute the graph; whole-action hits do not qualify project recovery'
-        if not native:
-            assert not any((scratch / name).exists() for name in stopped_workers), 'New broker did not reclaim abandoned snapshots'
-            live_workers = {p.name for p in scratch.iterdir() if p.is_dir()}
-            assert live_workers and live_workers.isdisjoint(stopped_workers), 'Worker must use a fresh cache namespace'
         report, outputs, runner = capture()
         assert (report['hits'], report['misses']) == (hits, count - hits), report
-        assert (report['operations'] is not None) == profile and ('worker' in report) == profile
+        assert (report['operations'] is not None) == profile
         assert report['preparedRestore'] == bool(contract.get('Restore'))
-        assert report['readOnlyPreparedPackages'] == (bool(contract.get('Restore')) and not native)
+        assert report['readOnlyPreparedPackages'] == bool(contract.get('Restore'))
         record = dict(case=label, slice=args.slice, seconds=seconds, version=environment['USE_BAZEL_VERSION'], externalWorkspace=str(root),
                       runnerSha256=runner, hits=hits, misses=count-hits, files=len(outputs), profiled=profile,
                       memorySamples=memory_samples[label],

@@ -1,5 +1,15 @@
 # Performance versus raw MSBuild
 
+## Platform worker retirement
+
+On macOS ARM64 with Bazel 9.3.3 and SDK 11.0.100, we built the locked 73-project fixture below with `--output_groups=+workspace --jobs=4 --local_resources=cpu=4 --extra_execution_platforms=//:restricted`. Both staged and direct partition builds reproduced the pre-removal direct baseline byte for byte across 580 workspace paths (20,190,865 bytes).
+
+The GraphBuild runner DLL fell from 445,440 to 376,832 bytes. With symbols and JSON files, the runner directory fell from 674,712 to 574,960 bytes. The separate Roslyn probe completed ten requests on four workers with identical workspace bytes.
+
+All 81 analysis tests passed with test caching disabled. With a clean environment, `DOTNET_PROCESSOR_COUNT=1` and `RULES_MSBUILD_GRAPH_SINGLE_NODE=1`, ProjectSync passed 85 tests with eight platform skips. The `qualify.py` and `remote.py` controls passed source invalidation, replay, eviction and corruption checks under the same settings. Linux edit latency and cache recovery need new measurements. Bazel reported successful builds before the host denied process inspection at shutdown.
+
+Earlier platform-worker measurements and commands refer to the implementation before removal (revision `e51c0e0`). The Roslyn worker below remains a separate experimental patch.
+
 ## Cached package Restore
 
 ### Locked graph partitions
@@ -102,6 +112,201 @@ In each partition's `report.json`, `compilerSeconds` sums Csc, Vbc and Fsc
 event durations including waits. Tasks can overlap and do not count process
 launches. `runnerAllocatedBytes` measures managed allocations during the bound
 runner call, including other threads in that process and excluding children.
+
+#### Reusing Roslyn within one partition
+
+A [benchmark-only patch](../tests/graph_build/roslyn_probe.patch) reduced median
+Build time by 29.1% on the locked 73-project macOS ARM64 fixture. It subclasses
+the SDK Csc task and invokes the SDK compiler entry point in the graph process
+with the task's response file. One compiler assembly load context serves each
+single-node partition. All state dies with the action. This tests reuse within
+a Build. It does not measure a persistent worker across Bazel requests.
+
+| Three fresh targets per mode, median | Stock | In process |
+| --- | ---: | ---: |
+| Bazel Build elapsed | 23.372 s | 16.566 s |
+| Sum of compiler task durations | 38.860 s | 13.638 s |
+| Largest graph spawn peak reported by Bazel | 204 MiB | 331 MiB |
+| Bazel process peak RSS | 397 MiB | 397 MiB |
+| Graph runner payload | 674,712 B | 678,372 B |
+| Reconstructed workspace | 20,190,865 B | 20,190,865 B |
+
+The 73 compiler calls ran in ten graph processes. All 580 paths and SHA-256
+hashes matched. The larger graph peak includes a compiler that previously ran
+in a child process. Neither memory row measures the concurrent process tree.
+The stock runs took 23.149, 23.372 and 23.407 s. The probe took 16.536, 16.945
+and 16.566 s. Each includes bootstrap, Restore, Build and workspace composition
+with warm SDK and Sync. The host denied the JVM shutdown sysctl after Bazel
+reported success. Times use Bazel's elapsed metric.
+
+Single edit controls matched all 580 files in both modes. The Leaf1 body
+edit took 7.151 → 5.031 s (one partition) and the subsequent public API edit
+took 8.178 → 6.057 s (two). Neither restored. An unchanged Build ran zero
+spawns. An injected `#error` failed with CS1029, then a corrected source
+recompiled successfully. Reverting to the API edit recovered the same hashes.
+A separate Leaf1 edit called a generated `[GeneratedRegex("^[a-z]+$")]`
+method on `"abc"` and returned 2 on a match. Both builds printed CS1030 for
+an added `#warning`, matched all 580 files and produced an app that printed 81.
+
+In a separate [startup hook run](../tests/graph_build/roslyn_count.patch), 73
+distinct csc PIDs spent 36.226 s between managed startup and process exit, out
+of 38.676 s in compiler tasks. The remaining 2.450 s includes task setup,
+launch, waits and teardown. It cannot isolate startup or JIT costs. A separate
+SDK smoke build with `UseSharedCompilation=true` logged a denied socket bind
+and compiler fallback. There is no compiler-server timing here.
+
+**Reproduction.** Use a disposable worktree at the measured base `6cb6a95`
+with these experiment files. Generate the locked
+fixture above with `--infer-references --lean-sdk --pairs 7`. Sync once.
+Run direct targets individually with four jobs, `--local_resources=cpu=4`,
+`--action_env=DOTNET_PROCESSOR_COUNT=2`, a four-CPU JVM and disk cache off.
+Use the restricted platform and workspace output group above. Save stdout
+and stderr together and a separate JSON execution log for every invocation.
+
+Apply `git apply tests/graph_build/roslyn_probe.patch` at the rules root for
+probe builds and reverse with `git apply -R` on that file for stock builds.
+Use fresh labels in order probe, stock, stock, probe, probe, stock. Check each
+pair before editing sources. For example, with the probe on `direct` and
+stock on `direct2`, run from the rules root with the pinned SDK selected.
+
+```sh
+python3 tests/graph_build/roslyn_report.py "$work/bazel-bin" \
+  --stock direct2 "$logs/stock.log" "$logs/stock.json" \
+  --probe direct "$logs/probe.log" "$logs/probe.json"
+```
+
+For launch counts apply only the startup hook patch. Build the seventh target
+with `--sandbox_debug` in a clean sandbox and count `compiler-*.ticks` under
+project directories. Sum the values and divide by 10,000,000 for seconds.
+Reverse the patch after measurement. Keep both patches out of normal builds.
+The probe assumes the pinned C# command line and a single node. It has no
+general diagnostic forwarding, cancellation or analyzer isolation contract.
+
+#### Reusing Roslyn across Bazel actions
+
+In the 73-project locked fixture, a Bazel pool of four sandboxed singleplex
+workers executed ten partitions. Each worker loaded Roslyn once. The Csc task
+ran 73 times and all 580 workspace paths and SHA-256 hashes matched stock.
+The workers lived for one batch command. Cross-command reuse is untested.
+
+| SDK compiler mode | Bazel Build | Sum of compiler tasks | Compiler loads |
+| --- | ---: | ---: | ---: |
+| One process per partition | 16.927 s | 13.614 s | 10 |
+| Four workers | 15.844 s | 12.629 s | 4 |
+| One process per partition with SDK analyzer reuse | 15.826 s | 7.685 s | 10 |
+| Four workers with SDK analyzer reuse | 14.728 s | 6.008 s | 4 |
+
+Each row is the median of three fresh labels with four jobs, including
+bootstrap, Restore and workspace composition. All rows use the same Bazel
+parameter file and SDK setup. The analyzer experiment calls the SDK driver's
+Run method directly and shares its analyzer loader within a process.
+It changes both the compiler entry point and loader lifetime.
+
+Pooling saved 1.098 s (6.9%) with analyzer reuse. The earlier stock baseline
+of 23.372 s came from a separate series. In a single edit sequence with both
+optimizations, the no-op ran zero spawns. The body edit took 4.488 s (one
+partition) and the API edit took 4.943 s (two requests on the same worker).
+Neither edit restored. Both matched all 580 stock hashes. The same error,
+repair, generated regex and warning controls above passed. Recovery used a
+new batch invocation. An unsandboxed launch was rejected before reading work.
+
+The largest end-of-request RSS sample per four-worker build fell from a
+median 414 MiB to 314 MiB. With a single worker handling all ten requests,
+the last RSS sample fell from 790 to 397 MiB and elapsed time from 27.793
+to 22.137 s (one run each). These are individual process samples, excluding
+other workers, between-sample peaks and Bazel. Memory continued to grow over
+successive requests. The ten-request test cannot establish a steady state.
+
+To reproduce those measurements with the original private SDK loader, see
+`git show 5990800:docs/performance.md` and the patches at that revision. The current
+[worker patch](../tests/graph_build/roslyn_worker.patch) uses the public
+`IAnalyzerAssemblyLoader` interface and the pinned compiler driver's Run method.
+
+#### Worker lifetime and isolation
+
+The 211-project stress fixture assigned one project per partition to a single
+sandboxed Bazel worker. All 211 requests used the same PID and one compiler
+load. Fresh MSBuild managers retained loggers from prior requests in a
+ten-request weak-reference check. The worker now uses one MSBuild manager
+and explicitly resets its build caches for every request.
+
+| Request | Fresh manager RSS | Reused manager RSS | Fresh manager live heap | Reused manager live heap |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 247.3 | 249.6 | 18.8 | 20.7 |
+| 20 | 423.6 | 281.0 | 157.9 | 22.0 |
+| 100 | 1,134.4 | 338.9 | 748.7 | 23.3 |
+| 200 | 1,894.0 | 371.4 | 1,479.5 | 24.9 |
+| 211 | 1,978.5 | 378.3 | 1,556.4 | 26.6 |
+
+RSS is the worker's end-of-request sample in MiB. Live heap is the managed
+memory reported by `GC.GetTotalMemory(true)` in a separate run with collections
+at request 1, every 20 requests and request 211. The workload changes projects
+on every request. Repeated builds of the same project can behave differently.
+The four runs matched all 1,684 files and the executable printed 224.
+Single batch observations without forced GC took 114.546 s with fresh managers
+and 77.381 s with reuse. Prior failed and interrupted attempts warmed the cache.
+The updated four-worker probe also built the 73-project fixture in 14.114 s
+with 580 matching files (one fresh target).
+
+Use the same SDK, platform and CPU settings as the lean experiment.
+Apply only `git apply tests/graph_build/roslyn_worker.patch` to a disposable
+checkout. The patch changes the direct execution path and requires a profiled,
+restricted graph with shared Restore. Use a new locked fixture with
+`--width 14 --infer-references --lean-sdk`. After Sync, replace the usual target
+append step with the configure command below. Run from the rules root.
+Select the same output base and Bazel startup settings used for Sync.
+
+```sh
+python3 tests/graph_build/roslyn_stress.py "$work" --configure
+run_serial() {
+  (cd "$work" && bazel --batch build "//:$1" --output_groups=+workspace \
+    --jobs=4 --local_resources=cpu=4 --action_env=DOTNET_PROCESSOR_COUNT=2 \
+    --extra_execution_platforms=//:restricted --strategy=MSBuildGraph=worker \
+    --worker_sandboxing --worker_max_instances=MSBuildGraph=1 \
+    --noexperimental_collect_worker_data_in_profiler)
+}
+run_serial stress >"$logs/stress.log" 2>&1
+git apply tests/graph_build/roslyn_memory.patch
+run_serial control >"$logs/control.log" 2>&1
+git apply -R tests/graph_build/roslyn_memory.patch
+python3 tests/graph_build/roslyn_stress.py "$work" --compare "$logs/stress.log" "$logs/control.log"
+```
+
+To reproduce the fresh-manager control, omit the `GraphRunner.cs` hunk that
+introduces `DefaultBuildManager` in the worker patch. Use a fresh workspace.
+Bazel reported completion before this host denied a JVM shutdown sysctl on
+batch builds. Verify the successful completion line and all outputs.
+
+For the isolation and server checks use a fresh 73-project fixture with
+`--pairs 2` and both direct targets appended. The scripts temporarily change
+generated source files and restore them on exit. Use an absolute output base.
+
+```sh
+python3 tests/graph_build/roslyn_isolation.py "$work" "$output_base" direct
+python3 tests/graph_build/roslyn_lifetime.py "$work" "$output_base" direct2 --edits 5
+```
+
+**Controls.** Three projects compiled an identically named partial type with
+different generated regexes. One PID handled all ten partitions. The app
+printed 80, confirming each generator used its own inputs. An external copy
+of an SDK analyzer and paths outside the two SDK analyzer directories were
+rejected in a separate loader check. The reporter rejects analyzer load and
+generator initialization warnings even when compilation succeeds. This is
+limited to trusted SDK inputs. It does not isolate arbitrary third-party code.
+
+To test cancellation, run a third fresh label through the single-worker
+command above and interrupt during compilation. After seven response markers,
+Ctrl+C interrupted the build without publishing a composed workspace.
+Retrying ran four partition actions in a new worker and matched all 580
+stock hashes. This exercises Bazel interruption and recovery. The worker
+does not advertise cooperative compiler cancellation.
+
+**Cross-command measurement remains open.** The server accepted separate
+commands, but the host denied `ps`. Bazel 9.3.3 marked the unmeasurable
+worker dead during end-of-command metrics collection even with worker
+profiling disabled. The lifetime check detected a different PID and request
+number 1 on the first edit. Run it on a host with normal process inspection
+before treating incremental timings as warm-worker results.
 
 #### Static graph Restore on locked graphs
 
@@ -1126,7 +1331,7 @@ Ubuntu 26.04 ARM64, Bazel **9.3.2**, historical Ubuntu 22.04 source-built SDK 10
 
 Fresh-control raw medians: **19.47 / 33.46 s**. Retention saved **2.58 / 11.55 s** vs fresh graph; retained API **-13.4%** vs paired raw. All **1,447 required files** matched; reused Restore + all 182 evaluations, compiling the same **5 / 16** projects (separate profiled controls verified compiler sets, excluded from scores). Separate API profiles: eval **1.83 → 0.22 s**, input hashing **0.92 → 0.45 s**, replay **2.05 → 1.37 s**, publication **~0.06 s** (overlapping, not paired).
 
-Prepare: `runtime_downloaded_prepare.py SOURCE_ARCHIVE OUTPUT --evaluation-reuse`. Compare: `runtime_benchmark.py --slice=loaded-common --qualified-raw-results=PRIOR_RESULTS --evaluation-reuse --compare-fresh-evaluation --project-cache-url=URL --memory-gib=6 --samples=3 --diagnostics --trim-between-rows` (separate workspace with reviewed `EvaluationReuseInputs` and output base; enforces identical raw/graph semantics). See [evaluation contracts](api.md#caching-and-workers).
+Prepare: `runtime_downloaded_prepare.py SOURCE_ARCHIVE OUTPUT --evaluation-reuse`. Compare: `runtime_benchmark.py --slice=loaded-common --qualified-raw-results=PRIOR_RESULTS --evaluation-reuse --compare-fresh-evaluation --project-cache-url=URL --memory-gib=6 --samples=3 --diagnostics --trim-between-rows` (separate workspace with reviewed `EvaluationReuseInputs` and output base; enforces identical raw/graph semantics). See [evaluation contracts](api.md#graph-caching).
 
 ## Large downloaded-SDK graph
 
@@ -1181,12 +1386,6 @@ Bazel reused **475 / 464** and compiled **6 / 17** (0 Restore; all 9 test target
 
 Parallel broker staging (≤4 copies; 3 alternating isolated pairs auditing **19,319 files / 2.21 GB** outside timer): page caches dropped **5.82 → 3.89 s** (**-33.1%**); warm **1.69 → 1.36 s** (child replaced by audit; does not establish new end-to-end time). Reproduce in disposable Linux VM:
 
-```sh
-python3 tests/graph_build/worker_staging.py /tmp/new-staging-results \
-  --execroot=EXECROOT --request=GRAPH_REQUEST_JSON \
-  --runner=BASELINE/GraphBuild.dll --runner=CANDIDATE/GraphBuild.dll --cold
-```
-
 Normal test recovery needs `runtime_recovered_tests.py --phase=producer --test-cache=yes` before stopping producer (new setups seed cached tests and default to cached-CI mode requiring 9 remote hits; `--test-cache=no` forces execution).
 
 Setup on Apple silicon Mac (Git, Python 3, Apple Container; **60 GiB free** + network for cold setup):
@@ -1224,7 +1423,7 @@ Cold runs clear outputs/packages and Bazel action/worker state (acquisition, syn
 
 ## Paired runtime baseline
 
-Runtime v10.0.0 (`60629d14374c56f1cb51819049ad1fa529307f8d`): **260 paths / 543 configs / 481 compilations / 39 roots**; Linux ARM64, 4 CPUs / 8 GiB, SDK 10.0.400, Bazel 9.2.0, 4 MSBuild nodes, 1 worker; complete compiler inventories at **b3cf505**, 8192 MiB project cache, 1024 MiB eval budget (larger than [production defaults](api.md#caching-and-workers)). Three alternating unprofiled pairs (median wall s):
+Runtime v10.0.0 (`60629d14374c56f1cb51819049ad1fa529307f8d`): **260 paths / 543 configs / 481 compilations / 39 roots**; Linux ARM64, 4 CPUs / 8 GiB, SDK 10.0.400, Bazel 9.2.0, 4 MSBuild nodes, 1 worker; complete compiler inventories at **b3cf505**, 8192 MiB project cache, 1024 MiB eval budget (larger than [production defaults](api.md#graph-caching)). Three alternating unprofiled pairs (median wall s):
 
 | Case | Raw MSBuild | Graph | Reused / compiled projects |
 | --- | ---: | ---: | ---: |

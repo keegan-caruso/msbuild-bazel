@@ -38,7 +38,7 @@ cp graph.generated.bzl "$TEST_TMPDIR/build.before"
 cat >> BUILD.bazel <<'BUILD'
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-app_graph(name="graph", linux_stable_paths=True, linux_worker=True)
+app_graph(name="graph", linux_stable_paths=True)
 msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
 msbuild_graph_binary(name="other", graph=":graph", project="Other/Other.csproj")
 BUILD

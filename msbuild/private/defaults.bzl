@@ -29,3 +29,11 @@ restricted_ipc_capability = rule(implementation = _restricted_ipc)
 def single_node(ctx):
     """Use one in-process MSBuild node on restricted executors or by request."""
     return ctx.toolchains[_RESTRICTED_IPC_TOOLCHAIN] != None or ctx.configuration.default_shell_env.get(SINGLE_NODE_ENV) == "1"
+
+def graph_resources(_os_name, _input_size):
+    """Reserve one CPU and one GiB per MSBuild node for local scheduling."""
+    return {"cpu": 4, "memory": 4096}
+
+def single_node_resources(_os_name, _input_size):
+    """Reserve resources for one in-process MSBuild node."""
+    return {"cpu": 1, "memory": 1024}

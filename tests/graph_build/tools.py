@@ -16,7 +16,6 @@ from fixture_host import temporary_directory, bazel_environment, bazel_startup, 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task-host", action="store_true", help="qualify graph out-of-process task execution")
-    parser.add_argument("--graph-worker", action="store_true", help="qualify the Linux persistent cache broker")
     args = parser.parse_args()
     with temporary_directory(prefix='graph-tools-') as temporary:
         base = Path(temporary).resolve()
@@ -71,14 +70,9 @@ public class Generate : ITask {
             'msbuild_tool(name="tool",layout=":task_layout",entry_point="Tasks.dll")\n'
             'msbuild_file_binding(name="binding",tool=":tool",property_name="TaskLocation")\n'
             'msbuild_sync(name="sync",projects=["App/App.csproj"],bindings=[":binding"],mappings="mapping.json")\n')
-        if args.graph_worker:
-            authored = authored.replace('name="tasks",runner=":tool_runner"', 'name="tasks",linux_stable_paths=True,linux_worker=True,runner=":tool_runner"')
         put('BUILD.bazel', authored)
         prefix = bazel_startup(f'--output_base={base / "bazel"}')
-        worker_mode = args.graph_worker
         def bazel(*args, success=True):
-            if worker_mode and args[0] in ("run", "build"):
-                args = args[:1] + ("--strategy=MSBuildGraph=worker", "--worker_sandboxing", "--worker_max_instances=MSBuildGraph=1") + args[1:]
             result = subprocess.run(prefix + list(args), cwd=root, env=bazel_environment(), text=True, capture_output=True)
             assert (result.returncode == 0) == success, result.stdout + result.stderr
             return result.stdout + result.stderr
@@ -87,8 +81,7 @@ public class Generate : ITask {
             bazel('run', '//:sync', '--', '--check')
             contract = json.loads((root / 'graph.generated.json').read_text())
             assert contract['ToolProperties'] == {'TaskLocation': '.graph-tools/0/Tasks.dll'}
-            graph_options = ',linux_stable_paths=True,linux_worker=True' if args.graph_worker else ''
-            put('BUILD.bazel', authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph"' + graph_options + ')\nmsbuild_graph_binary(name="app",graph=":graph",project="App/App.csproj")\n')
+            put('BUILD.bazel', authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph")\nmsbuild_graph_binary(name="app",graph=":graph",project="App/App.csproj")\n')
             assert '41' in bazel('run', '//:app').splitlines()
             replay = base / 'replay'
             bazel('build', '//:task_layout')

@@ -155,7 +155,7 @@ def main():
     assert not marker.exists()
     command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
         '--output_base=' + str(base)]
-    options = ['--jobs=1', '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1',
+    options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--local_test_jobs=1', '--disk_cache=', '--remote_cache=' + args.cache_url, '--remote_cache_async=false',
         '--remote_download_outputs=' + args.download_outputs, '--remote_upload_local_results=' + str(args.phase == 'producer').lower(),
         '--cache_test_results=' + args.test_cache, '--test_output=errors', '--action_env=RULES_MSBUILD_PROJECT_CACHE_URL=' + args.cache_url]
@@ -305,7 +305,6 @@ def main():
             contractSha256=hashlib.sha256((root / 'graph.generated.json').read_bytes()).hexdigest(),
             runnerSha256=runner_sha256,
             restoreExecutions=sum(row['mnemonic'] == 'MSBuildGraphRestore' and not row['cacheHit'] for row in actions),
-            evaluationState=None if main.get('cacheHit') else report.get('evaluationState'),
             testCachePolicy=args.test_cache, executedTests=test_counts['executed'], remoteTestHits=test_counts['remote'], localTestHits=test_counts['local'],
             outcomes=dict(outcomes), runtimeObservations=observations, wholeActionHit=bool(main.get('cacheHit')),
             reportOrigin='producer-cache' if main.get('cacheHit') else 'executed',

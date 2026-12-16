@@ -30,7 +30,6 @@ internal sealed class ProjectBinding
     public Dictionary<string, DocumentBinding> Documents { get; set; } = [];
     public Dictionary<string, string[]> InputItems { get; set; } = [];
     public string[] CompileGlobs { get; set; } = [];
-    public string[] EvaluationReuseInputs { get; set; } = [];
     public string[] EvaluationItems { get; set; } = [];
     public Dictionary<string, string> Properties { get; set; } = [];
 }

@@ -237,11 +237,6 @@ integration_suite(
 )
 
 integration_runner(
-    name = "worker_runner",
-    srcs = ["worker.sh"],
-)
-
-integration_runner(
     name = "graph_layouts_runner",
     srcs = ["graph_layouts.sh"],
 )
@@ -356,33 +351,10 @@ integration_case(
     test_runner = ":quickstart_runner",
 )
 
-[
-    integration_case(
-        name = "worker" + ("_uncached" if cache_mb == 0 else ""),
-        env = {"WORKER_CACHE_MB": str(cache_mb)},
-        target_compatible_with = ["@platforms//os:linux"],
-        test_runner = ":worker_runner",
-        workspace_files = glob(["fixtures/worker/**"]),
-        workspace_path = "tests/integration/fixtures/worker",
-    )
-    for cache_mb in [
-        4096,
-        0,
-    ]
-]
-
 # Explicit suites keep expensive nested builds out of //... and quick validation.
 integration_suite(
     name = "quickstart",
     cases = ["quickstart_cases"],
-)
-
-integration_suite(
-    name = "workers",
-    cases = [
-        "worker",
-        "worker_uncached",
-    ],
 )
 
 integration_runner(
@@ -680,27 +652,6 @@ integration_suite(
 )
 
 integration_runner(
-    name = "evaluation_worker_runner",
-    srcs = ["evaluation_worker.sh"],
-)
-
-integration_case(
-    name = "evaluation_worker_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":evaluation_worker_runner",
-    workspace_files = glob(["fixtures/traversal/**"]),
-    workspace_path = "tests/integration/fixtures/traversal",
-)
-
-integration_suite(
-    name = "evaluation_worker",
-    cases = ["evaluation_worker_cases"],
-)
-
-integration_runner(
     name = "replay_omissions_runner",
     srcs = ["replay_omissions.sh"],
 )
@@ -739,7 +690,6 @@ integration_case(
         "COMPLETE_CACHE_URL",
         "COMPLETE_CACHE_SEED",
         "COMPLETE_REPLAY_OMISSIONS",
-        "COMPLETE_EVALUATION_REUSE",
     ],
     target_compatible_with = [
         "@platforms//os:linux",
@@ -1190,26 +1140,6 @@ integration_case(
 integration_suite(
     name = "defaults",
     cases = ["defaults_cases"],
-)
-
-integration_runner(
-    name = "worker_defaults_runner",
-    srcs = ["worker_defaults.sh"],
-)
-
-integration_case(
-    name = "worker_defaults_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-    ],
-    test_runner = ":worker_defaults_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "worker_defaults",
-    cases = ["worker_defaults_cases"],
 )
 
 integration_suite(

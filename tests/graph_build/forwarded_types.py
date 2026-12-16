@@ -64,9 +64,9 @@ def main():
     assert len(nodes) == 1
     (root / 'BUILD.bazel').write_text('load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner")\n'
         'msbuild_graph_runner(name="runner")\nmsbuild_graph(name="graph",runner=":runner",contract="graph.generated.json",srcs=' +
-        json.dumps(inputs + ['request.txt']) + ',linux_stable_paths=True,linux_worker=True)\n')
+        json.dumps(inputs + ['request.txt']) + ',linux_stable_paths=True)\n')
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base), 'build', '//:graph', '--jobs=1',
-        '--strategy=MSBuildGraph=worker', '--worker_sandboxing', '--worker_max_instances=MSBuildGraph=1', '--disk_cache=', '--remote_cache=']
+        '--strategy=MSBuildGraph=linux-sandbox', '--disk_cache=', '--remote_cache=']
     rows = []
     try:
         for label, generated, hits in [('baseline', 'Generated', 0), ('edit', 'EditedGenerated', 0),
