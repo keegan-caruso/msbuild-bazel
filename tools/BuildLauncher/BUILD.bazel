@@ -1,0 +1,4 @@
+exports_files(
+    ["Staging.cs"],
+    visibility = ["//tests/managed:__pkg__"],
+)

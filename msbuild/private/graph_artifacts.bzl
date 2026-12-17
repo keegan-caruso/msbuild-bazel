@@ -1,6 +1,6 @@
 """Declare configured Build products and compose selected layouts on demand."""
 
-load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
+load("//msbuild/private:native_tools.bzl", "artifact_action")
 
 def _safe(path):
     if not path or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]):
@@ -197,11 +197,10 @@ def compose_artifacts(ctx, output, inputs, mnemonic):
     request = ctx.actions.declare_file(ctx.label.name + ".composition.json")
     ctx.actions.write(request, json.encode({"output": output.path}))
     args, files = layout_args(ctx, inputs)
-    tc = ctx.toolchains[_TOOLCHAIN]
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "layout", request.path, args],
-        inputs = depset(files + [request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
+    artifact_action(
+        ctx,
+        arguments = ["layout", request.path, args],
+        inputs = files + [request],
         outputs = [output],
         mnemonic = mnemonic,
     )

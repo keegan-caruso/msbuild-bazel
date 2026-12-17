@@ -29,7 +29,7 @@ mkdir "$scratch/bin"
 for tool in Tooling ArtifactTools BuildLauncher; do
     bash "$dotnet" publish "tools/$tool/$tool.csproj" -c Release -r "$rid" \
         --artifacts-path "$scratch/build" -o "$scratch/$tool" \
-        -p:PublishAot=true -p:UseAppHost=true -p:UseSharedCompilation=false
+        -p:PublishAot=true -p:DebugType=None -p:UseSharedCompilation=false
     cp "$scratch/$tool/$tool$suffix" "$scratch/bin/"
 done
 (

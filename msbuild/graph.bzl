@@ -3,6 +3,7 @@
 load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "graph_resources", "single_node", "single_node_resources", "stable_paths")
 load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action", "build_launcher")
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load("//msbuild/private:project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
@@ -38,6 +39,7 @@ def _runner(ctx):
         [output],
         "MSBuildGraphBootstrap",
         path_map = True,
+        launcher = build_launcher(ctx),
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies,
     )
 
@@ -49,7 +51,7 @@ msbuild_graph_runner = rule(
         "_sources": attr.label(default = "//tools/GraphBuild:sources"),
         "_project": attr.label(default = "//tools/GraphBuild:GraphBuild.csproj", allow_single_file = True),
     },
-    toolchains = ["//msbuild:toolchain_type"],
+    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"],
 )
 
 MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["directory", "contract", "runner", "sdk", "scope"])
@@ -186,6 +188,9 @@ def _graph_action(ctx, prepare = False):
         args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path if linux_stable_paths else "-", "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
 
     def stage(file, destination):
+        # The native launcher reads one argument per line.
+        if "\n" in destination or "\r" in destination:
+            fail("Line break in graph staging path: " + repr(destination))
         sources.append(file)
         if args != None:
             args.add_all([file.path, destination])
@@ -411,7 +416,15 @@ def _graph_action(ctx, prepare = False):
             env = action_env,
             mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
         )
-        if unused:
+        native_launcher = build_launcher(ctx)
+        if native_launcher and not linux_stable_paths:
+            args.set_param_file_format("multiline")
+            args.use_param_file("@%s", use_always = True)
+            action["arguments"] = ["graph", args]
+            if unused:
+                action["unused_inputs_list"] = unused
+            ctx.actions.run(executable = native_launcher, **action)
+        elif unused:
             launcher = ctx.actions.declare_file(ctx.label.name + ".build.sh")
             ctx.actions.write(launcher, "#!/bin/bash\n" + command, is_executable = True)
             ctx.actions.run(executable = launcher, unused_inputs_list = unused, **action)
@@ -477,13 +490,13 @@ _GRAPH_ATTRS = {
 _msbuild_graph = rule(
     implementation = _graph,
     attrs = _GRAPH_ATTRS,
-    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
     implementation = _restore,
     attrs = _GRAPH_ATTRS,
-    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):
@@ -534,7 +547,7 @@ _partitioned_graph = rule(
         "contract": attr.label(allow_single_file = True, mandatory = True),
         "project_outputs": attr.string_list_dict(mandatory = True),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )
 
 def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_partitions = None, **kwargs):
@@ -625,13 +638,21 @@ def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
     if graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files:
         compose_artifacts(ctx, output, runtime_inputs(graph.artifacts, directory, "."), mnemonic)
         return output
-    ctx.actions.run_shell(
+    action = dict(
         inputs = [graph.directory],
         outputs = [output],
         arguments = [graph.directory.path + "/" + directory, output.path, assembly],
-        command = 'set -eu; test -f "$1/$3"; mkdir -p "$2"; cp -pRL "$1/." "$2/"',
         mnemonic = mnemonic,
     )
+    launcher = build_launcher(ctx)
+    if launcher:
+        action["arguments"] = ["copy"] + action["arguments"]
+        ctx.actions.run(executable = launcher, **action)
+    else:
+        ctx.actions.run_shell(
+            command = 'set -eu; test -f "$1/$3"; mkdir -p "$2"; cp -pRL "$1/." "$2/"',
+            **action
+        )
     return output
 
 def _native_runtime(ctx, graph, directory, assembly, data):
@@ -668,12 +689,19 @@ def _native_runtime(ctx, graph, directory, assembly, data):
     # Keep the entry and tree members physical. Bazel links declared products.
     entry = ctx.actions.declare_file(ctx.label.name + ".app/" + assembly)
     original = files.pop(assembly)
-    ctx.actions.run_shell(
+    action = dict(
         inputs = [tree, original] + ([index] if index else []),
         outputs = metadata + [entry],
         arguments = [tree.path, index.path if index else "", json.encode(sorted(copies)), original.path, entry.dirname] + [f.basename for f in metadata],
         mnemonic = "MSBuildRunfilesMetadata",
-        command = """
+    )
+    launcher = build_launcher(ctx)
+    if launcher:
+        action["arguments"] = ["metadata"] + action["arguments"]
+        ctx.actions.run(executable = launcher, **action)
+    else:
+        ctx.actions.run_shell(
+            command = """
 set -eu
 unsupported() { echo "Dynamic runtime layout requires native_runfiles = False" >&2; exit 1; }
 if [[ -n "$2" && "$(<"$2")" != "$3" ]]; then unsupported; fi
@@ -687,7 +715,8 @@ for name in "$@"; do
 done
 cp "$entry" "${entries[@]}" "$output/"
 """,
-    )
+            **action
+        )
     files[assembly] = entry
     for f in metadata:
         files[f.basename] = f
@@ -762,13 +791,13 @@ msbuild_graph_binary = rule(
     implementation = _runtime,
     attrs = _RUNTIME_ATTRS,
     executable = True,
-    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
 )
 
 msbuild_graph_test = rule(
     implementation = _test,
     attrs = dict(_RUNTIME_ATTRS, **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
-    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
     test = True,
 )
 
@@ -830,11 +859,10 @@ def _combined_layout(ctx):
     args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
     args.add_all([graph.directory], map_each = entries, expand_directories = False, allow_closure = True)
-    tc = ctx.toolchains[_TOOLCHAIN]
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "layout", request.path, args],
-        inputs = depset([graph.directory, request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
+    artifact_action(
+        ctx,
+        arguments = ["layout", request.path, args],
+        inputs = [graph.directory, request],
         outputs = [output],
         mnemonic = "MSBuildGraphLayout",
     )
@@ -842,7 +870,7 @@ def _combined_layout(ctx):
 
 msbuild_graph_layout = rule(
     implementation = _layout,
-    toolchains = [_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
     attrs = {
         "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
         "project": attr.string(mandatory = True),
@@ -856,7 +884,7 @@ msbuild_graph_layouts = rule(
         "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
         "projects": attr.string_dict(mandatory = True, doc = "Configured project|framework keys mapped to layout directories; merge all selections in one action, rejecting conflicting file contents."),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )
 
 def _output(ctx):
@@ -893,13 +921,12 @@ def _output(ctx):
         compose_artifacts(ctx, output, runtime_inputs(artifacts, path, "."), "MSBuildGraphOutput")
         return [DefaultInfo(files = depset([output]))]
     workspace = tree.path + ("/prepared" if restore else "")
-    tc = ctx.toolchains[_TOOLCHAIN]
     request = ctx.actions.declare_file(ctx.label.name + ".output.json")
     ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": workspace, "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "graph-output", request.path],
-        inputs = depset([tree, graph.contract, request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
+    artifact_action(
+        ctx,
+        arguments = ["graph-output", request.path],
+        inputs = [tree, graph.contract, request],
         outputs = [output],
         mnemonic = "MSBuildGraphOutput",
     )
@@ -916,5 +943,5 @@ msbuild_graph_output = rule(
         "directory": attr.bool(default = False, doc = "Export a complete owned directory as a Bazel tree artifact."),
         "intermediate": attr.bool(default = False, doc = "Read SDK intermediate files instead of published products."),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )

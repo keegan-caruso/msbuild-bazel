@@ -96,6 +96,7 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
 class RuntimeResponseFiles(unittest.TestCase):
     def test_lf_and_crlf_preserve_spaced_paths(self):
         namespace = {
+            'build_launcher': lambda ctx: None,
             'DefaultInfo': lambda **kw: SimpleNamespace(**kw),
             'MSBuildRuntimeInfo': lambda **kw: SimpleNamespace(**kw),
             'depset': lambda value: value,

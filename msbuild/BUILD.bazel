@@ -8,8 +8,11 @@ toolchain_type(name = "runtime_toolchain_type")
 
 toolchain_type(name = "native_toolchain_type")
 
+toolchain_type(name = "native_tools_type")
+
 exports_files([
     "defs.bzl",
+    "native_tools.bzl",
     "graph.bzl",
     "graph-sandbox.sh",
     "extensions.bzl",
