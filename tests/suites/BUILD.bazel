@@ -16,17 +16,13 @@ graph_tests()
 
 contributor_tests()
 
-test_adapter(
-    name = "Tooling",
-    srcs = "//tools:tooling_sources",
-    project = "//tools:Tooling/Tooling.csproj",
-)
+test_adapter(name = "Tooling")
 
 test_adapter(
     name = "ManagedTests",
-    srcs = "//:managed_test_sources",
+    srcs = "//tests/managed:sources",
     packages = "@managed_test_packages//:archives",
-    project = "//:tests/managed/ManagedTests.csproj",
+    project = "//tests/managed:ManagedTests.csproj",
 )
 
 managed_tests(name = "unit_tests")

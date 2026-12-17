@@ -1,0 +1,19 @@
+package(default_visibility = ["//tests/suites:__pkg__"])
+
+exports_files(
+    [
+        "ManagedTests.csproj",
+        "packages.lock.json",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.cs"]) + [
+        "ManagedTests.csproj",
+        "packages.lock.json",
+        "//tools/GraphBuild:sources",
+        "//tools/ProjectSync:sources",
+    ],
+)

@@ -46,18 +46,3 @@ filegroup(
     ],
     visibility = ["//visibility:public"],
 )
-
-exports_files(
-    ["Tooling/Tooling.csproj"],
-    visibility = ["//tests/suites:__pkg__"],
-)
-
-filegroup(
-    name = "tooling_sources",
-    srcs = glob(["Tooling/*.cs"]) + [
-        "Directory.Build.props",
-        "Tooling/Tooling.csproj",
-        "//:.editorconfig",
-    ],
-    visibility = ["//tests/suites:__pkg__"],
-)

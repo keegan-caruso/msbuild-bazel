@@ -49,5 +49,5 @@ test_packages = use_repo_rule("//tests/suites:test_packages.bzl", "test_packages
 test_packages(
     name = "managed_test_packages",
     dev_dependency = True,
-    lock = "//:tests/managed/packages.lock.json",
+    lock = "//tests/managed:packages.lock.json",
 )

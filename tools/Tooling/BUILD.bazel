@@ -1,0 +1,14 @@
+exports_files(
+    ["Tooling.csproj"],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.cs"]) + [
+        "Tooling.csproj",
+        "//:.editorconfig",
+        "//tools:Directory.Build.props",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
