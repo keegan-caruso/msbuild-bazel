@@ -1,5 +1,6 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
+
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components")
 
@@ -25,6 +26,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         packages: Optional declared directory of pinned packages for a locked test project.
         reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
+
 
     # NuGet's first-run mutex needs a writable temp directory even with a private HOME.
     home = 'export HOME="$native_scratch" TMPDIR="$native_scratch"' if private_home else ""
@@ -94,6 +96,7 @@ def _runner(ctx):
 
 sdk_runner = rule(
     implementation = _runner,
+    toolchains = [],
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": attr.label(mandatory = True),
@@ -127,11 +130,11 @@ root="${root%$'\\r'}/"
 output="${output%$'\\r'}"
 mkdir -p "$output"
 while IFS= read -r file <&3; do
-    file="${file%$'\\r'}"
-    relative="${file#"$root"}"
-    test "$relative" != "$file"
-    mkdir -p "$output/$(dirname "$relative")"
-    cp -pL "$file" "$output/$relative"
+file="${file%$'\\r'}"
+relative="${file#"$root"}"
+test "$relative" != "$file"
+mkdir -p "$output/$(dirname "$relative")"
+cp -pL "$file" "$output/$relative"
 done
 """,
         mnemonic = "DotnetSdkRuntime",
@@ -151,6 +154,7 @@ done
 
 sdk_runtime = rule(
     implementation = _runtime,
+    toolchains = [],
     attrs = {
         "dotnet": attr.label(allow_single_file = True, executable = True, cfg = "target", mandatory = True),
         "files": attr.label(mandatory = True),

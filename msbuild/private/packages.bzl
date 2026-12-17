@@ -1,21 +1,21 @@
 """Locked NuGet extraction and package closures."""
 
+load("//msbuild/private:artifact_tools.bzl", "artifact_action")
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 
 _LockedArchiveInfo = provider("Validation request for one locked archive without package dependencies.", fields = ["request", "archive"])
 
 def _package(ctx, generated = False):
-    tc = ctx.toolchains[_TOOLCHAIN]
     output = ctx.actions.declare_directory(ctx.label.name + ".package")
     request = ctx.actions.declare_file(ctx.label.name + ".package.json")
     validation = ctx.actions.declare_file(ctx.label.name + ".validated.json")
     spec = {"id": ctx.attr.package_id, "version": ctx.attr.version, "archive": ctx.file.archive.path, "contentHash": "" if generated else ctx.attr.content_hash, "archiveSha256": "" if generated else ctx.attr.archive_sha256}
     ctx.actions.write(request, json.encode(dict(spec, generated = generated, output = output.path, validationOutput = validation.path)))
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "extract", request.path],
-        inputs = depset([ctx.file.archive, request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
+    artifact_action(
+        ctx,
+        arguments = ["extract", request.path],
+        inputs = [ctx.file.archive, request],
         outputs = [output, validation],
         mnemonic = "MSBuildNugetExtract",
         env = {"LANG": "en_US.UTF-8"},
@@ -92,14 +92,14 @@ def _nuget_inventory(ctx):
     archives = depset(transitive = [info.archives for info in infos])
     validations = []
     if infos:
-        tc = ctx.toolchains[_TOOLCHAIN]
         request = ctx.actions.declare_file(ctx.label.name + ".archives.json")
         validation = ctx.actions.declare_file(ctx.label.name + ".validated.json")
         ctx.actions.write(request, json.encode([target[_LockedArchiveInfo].request for target in ctx.attr.packages]))
-        ctx.actions.run(
-            executable = tc.dotnet,
-            arguments = [tc.runner.path, "validate-packages", request.path, validation.path],
-            inputs = depset([request, tc.runner], transitive = [archives, tc.runtime, tc.runner_support]),
+        artifact_action(
+            ctx,
+            arguments = ["validate-packages", request.path, validation.path],
+            inputs = [request],
+            transitive = [archives],
             outputs = [validation],
             mnemonic = "MSBuildNugetValidate",
             env = {"LANG": "en_US.UTF-8"},

@@ -10,7 +10,7 @@ internal static class GraphOutputs
     internal static void Export(GraphOutputRequest request)
     {
         var path = Program.Safe(request.Path);
-        var contract = JsonSerializer.Deserialize<OutputContract>(File.ReadAllText(request.Contract), Program.Json) ?? throw new InvalidDataException("Missing graph output contract");
+        var contract = JsonSerializer.Deserialize(File.ReadAllText(request.Contract), ArtifactJson.Default.OutputContract) ?? throw new InvalidDataException("Missing graph output contract");
         var outputs = new DeclaredOutputs(contract, request);
         outputs.Require(path, request.Directory);
         var workspace = Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Workspace));

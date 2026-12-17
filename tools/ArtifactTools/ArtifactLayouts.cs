@@ -12,12 +12,12 @@ internal static class ArtifactLayouts
         var indexes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var line in File.ReadLines(manifest))
         {
-            var input = JsonSerializer.Deserialize<LayoutEntry>(line, Program.Json)!;
+            var input = JsonSerializer.Deserialize(line, ArtifactJson.Default.LayoutEntry)!;
             if (input.Copies is { } index)
             {
                 if (!indexes.TryGetValue(index, out var names))
                 {
-                    names = JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(index))
+                    names = JsonSerializer.Deserialize(File.ReadAllText(index), ArtifactJson.Default.HashSetString)
                         ?? throw new InvalidDataException("Missing runtime copy index");
                     indexes.Add(index, names);
                 }
