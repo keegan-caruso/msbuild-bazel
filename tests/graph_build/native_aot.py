@@ -34,7 +34,7 @@ def verify_publish(tools, rid):
                    env=bazel_environment(RULES_MSBUILD_BAZEL=bazel_startup()[0]))
 
 
-def compare(directory, tools, rid):
+def compare(directory, tools, rid, archive=None):
     verify_publish(tools, rid)
     workspace = directory / 'app'
     shutil.copytree(ROOT / 'examples/quickstart', workspace, ignore=shutil.ignore_patterns('bazel-*', 'bin', 'obj'))
@@ -87,12 +87,20 @@ def compare(directory, tools, rid):
             project.write_text(project.read_text().replace('</PropertyGroup>', '<UseAppHost>false</UseAppHost></PropertyGroup>'))
             bazel('run', '//:sync')
         baseline = check('managed')
-        suffix = '.exe' if WINDOWS else ''
-        for name in ('ArtifactTools', 'BuildLauncher'):
-            shutil.copy2(tools / (name + suffix), workspace)
-        build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' + build.read_text() +
-                         f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", artifact_tools="ArtifactTools{suffix}", build_launcher="BuildLauncher{suffix}")\n')
-        module.write_text(module.read_text() + '\nregister_toolchains("//:tools")\n')
+        if archive:
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            with module.open('a') as stream:
+                stream.write('\nnative_tools_archive = use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_tools_archive")\n'
+                             f'native_tools_archive(name="native", runtime_identifier="{rid}", '
+                             f'urls=["{archive.resolve().as_uri()}"], sha256="{digest}")\n'
+                             'register_toolchains("@native//:tools")\n')
+        else:
+            suffix = '.exe' if WINDOWS else ''
+            for name in ('ArtifactTools', 'BuildLauncher'):
+                shutil.copy2(tools / (name + suffix), workspace)
+            build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' + build.read_text() +
+                             f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", artifact_tools="ArtifactTools{suffix}", build_launcher="BuildLauncher{suffix}")\n')
+            module.write_text(module.read_text() + '\nregister_toolchains("//:tools")\n')
         if WINDOWS:
             # Force a fresh server without Bash or a host SDK in its search path.
             bazel('shutdown')
@@ -137,8 +145,9 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('tools', type=Path)
     parser.add_argument('rid')
+    parser.add_argument('--archive', type=Path, help='exercise the packaged toolchain instead of loose executable labels')
     args = parser.parse_args()
     if any((root / '.git').exists() for root in args.directory.resolve().parents):
         parser.error('Use a fresh directory outside Git to exclude checkout metadata from assembly hashes')
     args.directory.mkdir(parents=True)
-    compare(args.directory.resolve(), args.tools.resolve(), args.rid)
+    compare(args.directory.resolve(), args.tools.resolve(), args.rid, args.archive)

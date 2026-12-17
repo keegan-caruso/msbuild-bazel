@@ -13,6 +13,8 @@ With SDK 11.0.100 and Bazel 9.3.3, the [native toolchain](api.md#native-aot-tool
 
 The Linux runs used revisions `78355b75` (ARM64) and `1f5f8980` (x64). Only Windows profile setup changed between them. Windows used `1f5f8980` for launcher checks. POSIX checks also exercise split runfiles by disabling the apphost and regenerating the graph. Windows ARM64, native MTP/VSTest and cross-host binary reproducibility remain unqualified.
 
+The combined gate now tests the packaged toolchain via a local file URL. On macOS ARM64 this matched all 22 assembly paths. Separate probes rejected a wrong archive SHA-256 and runtime identifier. The platform checks above used loose binaries. No GitHub release upload is required.
+
 Run from the rules checkout after setup with a native linker, development libraries and Python. For Linux ARM64 the Ubuntu image added `clang` and `zlib1g-dev`. Use a fresh directory outside Git so a changing checkout revision cannot affect debug metadata.
 
 ```bash
