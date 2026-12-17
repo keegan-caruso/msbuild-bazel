@@ -1,0 +1,138 @@
+namespace RulesMSBuild.BuildLauncher;
+
+internal sealed class Scratch : IDisposable
+{
+    internal string Root
+    {
+        get;
+    }
+
+    internal Scratch(string? output = null)
+    {
+        Root = output == null ? Directory.CreateTempSubdirectory("msbuild-").FullName :
+            Directory.CreateDirectory(Path.Combine(output, ".stage." + Path.GetRandomFileName())).FullName;
+    }
+
+    public void Dispose()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Bazel may provide read-only files. Never clear flags through a link.
+            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var path in Directory.EnumerateFiles(Root, "*", options))
+            {
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReadOnly) != 0)
+                {
+                    File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                }
+            }
+        }
+        Directory.Delete(Root, recursive: true);
+    }
+}
+
+internal static class Staging
+{
+    private static string Under(string root, string relative)
+    {
+        if (!RelativePathComponents.IsSafeRelative(relative))
+        {
+            throw new InvalidDataException("Invalid destination: " + relative);
+        }
+        return Path.Combine(root, relative);
+    }
+
+    internal static int Metadata(string tree, string index, string expected, string entry, string output, string[] names)
+    {
+        if (index.Length != 0 && File.ReadAllText(index).TrimEnd('\n') != expected ||
+            Directory.EnumerateFileSystemEntries(tree).Count() != names.Length ||
+            names.Any(name => !File.Exists(Under(tree, name))))
+        {
+            throw new InvalidDataException("Dynamic runtime layout requires native_runfiles = False");
+        }
+        Directory.CreateDirectory(output);
+        File.Copy(entry, Path.Combine(output, Path.GetFileName(entry)));
+        foreach (var name in names)
+        {
+            File.Copy(Under(tree, name), Under(output, name));
+        }
+        return 0;
+    }
+
+    internal static int Runtime(string manifest)
+    {
+        using var reader = File.OpenText(manifest);
+        var prefix = (reader.ReadLine() ?? throw new InvalidDataException("Missing SDK root")) + "/";
+        var output = reader.ReadLine() ?? throw new InvalidDataException("Missing runtime output");
+        Directory.CreateDirectory(output);
+        while (reader.ReadLine() is { } file)
+        {
+            if (!file.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("Runtime input outside SDK: " + file);
+            }
+            var target = Under(output, file[prefix.Length..]);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+        return 0;
+    }
+
+    internal static int CopyProject(string source, string output, string assembly)
+    {
+        if (!File.Exists(Under(source, assembly)))
+        {
+            throw new InvalidDataException("Missing entry assembly: " + assembly);
+        }
+        CopyDirectory(source, output, []);
+        return 0;
+    }
+
+    internal static void Input(string source, string workspace, string relative)
+    {
+        var destination = Under(workspace, relative);
+        if (Path.Exists(destination))
+        {
+            throw new InvalidDataException("Duplicate staged input: " + relative);
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        if (source.Length == 0)
+        {
+            using var placeholder = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
+        }
+        else if (Directory.Exists(source))
+        {
+            CopyDirectory(source, destination, []);
+        }
+        else
+        {
+            File.Copy(source, destination);
+        }
+    }
+
+    // Follow sandbox links into declared trees, but never publish links back to inputs.
+    private static void CopyDirectory(string source, string output, HashSet<string> ancestors)
+    {
+        var directory = new DirectoryInfo(source);
+        var physical = directory.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? directory.FullName;
+        if (!ancestors.Add(physical))
+        {
+            throw new InvalidDataException("Cyclic directory link: " + source);
+        }
+        Directory.CreateDirectory(output);
+        foreach (var file in Directory.EnumerateFileSystemEntries(physical))
+        {
+            var target = Path.Combine(output, Path.GetFileName(file));
+            if (Directory.Exists(file))
+            {
+                CopyDirectory(file, target, ancestors);
+            }
+            else
+            {
+                File.Copy(file, target);
+            }
+        }
+        ancestors.Remove(physical);
+    }
+}
