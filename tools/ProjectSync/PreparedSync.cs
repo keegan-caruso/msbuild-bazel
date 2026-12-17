@@ -69,7 +69,7 @@ internal sealed class PreparedWorkspace : IDisposable
 // the resulting declarations. Bazel owns reuse of the preparation action.
 internal static class PreparedSync
 {
-    internal static void Stage(string manifest, string destination, bool copyRunfiles = false)
+    internal static void Stage(string manifest, string destination)
     {
         using var profile = SyncProfile.Measure("declared-source-staging");
         var data = JsonSerializer.Deserialize<SyncStage>(File.ReadAllText(manifest), new JsonSerializerOptions
@@ -104,7 +104,7 @@ internal static class PreparedSync
                 var source = Path.GetFullPath(file.File);
                 var target = Path.Combine(root, file.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                if (links && (file.Tree || copyRunfiles) && Directory.Exists(source))
+                if (links && file.Tree && Directory.Exists(source))
                 {
                     MaterializeTree(file, source, target);
                 }
@@ -112,7 +112,7 @@ internal static class PreparedSync
                 {
                     Directory.CreateSymbolicLink(target, source);
                 }
-                else if (links && !file.Tree && !copyRunfiles && File.Exists(source))
+                else if (links && !file.Tree && File.Exists(source))
                 {
                     File.CreateSymbolicLink(target, source);
                 }

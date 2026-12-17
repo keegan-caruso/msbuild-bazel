@@ -23,8 +23,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     if not ctx.files.srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
 
-    # Windows needs materialized inputs across the isolation boundary.
-    direct = not (tc.is_windows or ctx.attr.windows_isolation)
+    direct = not tc.is_windows
     if ctx.attr.infer_references and not direct:
         fail("infer_references requires direct POSIX Sync preparation")
     sources = []
@@ -73,8 +72,6 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         inputs.append(stage)
     if ctx.file.mappings:
         inputs.append(ctx.file.mappings)
-    if ctx.attr.windows_isolation:
-        inputs.extend(ctx.files.seed_runner)
     action = dict(
         inputs = depset(inputs, transitive = [tc.sdk, validations]),
         tools = [tc.dotnet],
@@ -155,27 +152,6 @@ if [ -n "$mappings" ]; then set -- "$@" --mappings "$base/$mappings"; fi
 mkdir -p "$output"
 cp "$scratch/workspace/graph.generated.json" "$scratch/workspace/graph.generated.bzl" "$output/"
 """ % " ".join([quote(flag) for flag in flags])
-    if ctx.attr.windows_isolation:
-        command = """set -eu
-export MSYS2_ARG_CONV_EXCL='*'
-native() { cygpath -am "$1"; }
-dotnet="$PWD/$1"
-runner="$PWD/$2"
-stage="$PWD/$3"
-output="$PWD/$4"
-manifest="$PWD/$5"
-version="$6"
-mappings="-"
-if [ -n "$7" ]; then mappings="$(native "$PWD/$7")"; fi
-shift 7
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-export DOTNET_ROOT="$(native "$(dirname "$dotnet")")" DOTNET_CLI_HOME="$(native "$scratch")"
-export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
-"$dotnet" exec "$(native "$runner/ProjectSync.dll")" stage-copy "$(native "$stage")" "$(native "$scratch/staged")"
-graph_runner=%s
-"$dotnet" exec "$(native "$PWD/$graph_runner/GraphBuild.dll")" windows-sync "$DOTNET_ROOT" "$(native "$runner")" "$(native "$scratch/staged")" "$version" "$(native "$output")" "$(native "$manifest")" "$mappings" "$@" %s
-""" % (quote(ctx.file.seed_runner.path), " ".join([quote(flag) for flag in flags]))
     ctx.actions.run_shell(
         arguments = [tc.dotnet.path, payload.path, stage.path, prepared.path, manifest.path, tc.sdk_version, ctx.file.mappings.path if ctx.file.mappings else ""] + ctx.attr.projects,
         command = command,

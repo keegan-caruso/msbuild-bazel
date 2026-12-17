@@ -65,7 +65,6 @@ RULES_MSBUILD_TEST_REPOSITORY_CACHE="$downloads" SDK_WEB_CACHE_URL="$url" RUNTIM
 ```
 
 - **Examples** at `18e3f7e3`, macOS ARM64. In separate copies of quickstart (11.0.100) and catalog-web (10.0.400) beside the rules checkout, run `bazel --batch run //:sync --jobs=2` and repeat with `-- --check`. Both generated files in each copy matched Git byte for byte.
-- **Windows x64 and ARM64** at `389ad528`. Server 2025 x64 build 26100 used Python 3.14.4. Windows 11 ARM64 build 26300 used Python 3.13.9. Build GraphBuild in Release and run `python tests/graph_build/windows_isolation_smoke.py NEW_DIRECTORY`. The embedded interpreter needed the checkout's fixture directory first on its import path. Native ABI checks, two-project isolated sync and build, app execution, sync check and lease cleanup passed. Both hosts recorded local misses for both actions and generated identical JSON and Starlark hashes. This positive smoke does not repeat the full [filesystem isolation matrix](#windows-graph-filesystem-isolation).
 
 ### Source-runtime product on ARM64
 
@@ -324,19 +323,7 @@ Windows executable-test output directories use private writable folders and copy
 
 Contract keys use `/`; native paths handle filesystem IO. Device names, alternate streams, invalid filename characters, trailing dots/spaces, and case/separator ownership aliases have controls. Windows 8.3 aliases and hardlinks remain outside these lexical checks. Run `python3 tests/graph_build/input_integrity.py` and `python3 tests/graph_build/output_ownership.py` after building GraphBuild for the portable source controls.
 
-### Windows graph filesystem isolation
-
-Native x64 AppContainer process controls passed with a private **5,480-file SDK copy** and two unique profile identities. Standard SDK Restore, compilation and `Exec` passed. The child token matched its profile; host/original-SDK and cross-workspace/scratch reads, cross-workspace ACL changes, and SDK writes/ACL changes were denied. Argument/environment round trips, **512 KiB per output stream**, parallel launches, caller desktop restoration, failure before resume, cancellation of a root and descendant, and a successful subsequent request passed. Run `python tests/graph_build/windows_process.py FRESH_DIRECTORY` with `RULES_MSBUILD_DOTNET_ROOT` selecting the pinned SDK. `--build-only` checks compilation on other hosts and does not qualify native execution.
-
-The native x64 storage controls passed permission/integrity labels, exact temporary-drive removal, and recovery after forcibly terminating the lease owner. Privileged output copying rejected hardlinks and literal NTFS device/trailing-space names; cleanup removed exact names and junctions without changing a readonly host sentinel. Run `python tests/graph_build/windows_storage.py FRESH_DIRECTORY` with the pinned SDK selected; `--build-only` compiles without claiming native execution. SYSTEM controllers use global locks matching their shared drive/journal namespace. An interrupted construction before the first journal write can leave a private empty directory; it creates no profile or drive.
-
-The x64 GraphBuild boundary passed offline Restore, graph compilation, actual `Exec`, declared-output staging, host read/write and SDK-write denial, and unchanged `C:\` DACL. The public generated `app_graph(windows_isolation = True)` passed a three-project build inside this boundary through Bazel with physical runfiles. Its application, forced executable test, and sync `--check` also passed through their separate launchers. Isolated graph execution uses one MSBuild node: the four-node run failed out-of-process node startup/connection; that mode remains unqualified. Each request copies its trusted SDK/runner and staged inputs privately, grants a unique AppContainer identity read-only SDK access and writable workspace/scratch access, and starts descendants atomically inside a kill-on-close job. A protected journal recovers owned profiles, drives and storage. An action-owned drive permits absolute `cmd.exe` batch paths without granting access to the host volume root. OS resources retain Windows AppContainer access policy. General task compatibility remains unqualified; isolation is opt-in. These x64 controls do not establish remote-cache correctness or qualify corresponding ARM64 denial and failure/recovery behavior.
-
-At [6a53a499](https://github.com/keegan-caruso/msbuild-bazel/commit/6a53a4993d261e5d942f805941ca3df34d14bcb9), the positive two-project C# isolation smoke passed on native Windows Server 2025 x64 and Windows 11 ARM64 with SDK **11.0.100** and Bazel **9.3.3**.
-
-After building GraphBuild, run `"$RULES_MSBUILD_PYTHON" tests/graph_build/windows_isolation_smoke.py FRESH_DIRECTORY` with the verified native SDK/Python selected. The ABI harness checks matching OS/process architectures, eleven structure sizes and native token-statistics buffer size. Both `msbuild_sync(windows_isolation = True)` and generated `app_graph(windows_isolation = True)` execute locally without remote/disk caches; execution logs require successful uncached sync and graph actions with isolation selected. The smoke checks app output through the selected native `dotnet.exe`, unchanged generated bytes on sync `--check`, and normal request cleanup. Emulated or mismatched SDK processes are rejected.
-
-ARM64 evidence covers this ordinary C# SDK build/sync happy path and normal cleanup. General task compatibility, denial controls and failure/recovery remain unqualified on ARM64. The existing public PE argument limitation is unchanged.
+Native Windows Build and Sync use the caller's permissions. The [historical Windows isolation qualification](https://github.com/keegan-caruso/msbuild-bazel/blob/79b7f0f10b7e3a38f6b4a64e7c7b06732c2795ff/docs/support.md#windows-graph-filesystem-isolation) applies only to the retired implementation.
 
 ## Downloaded SDK platforms
 
@@ -402,7 +389,7 @@ Public sync/check, generated `app_graph` Build and both `msbuild_graph_binary` l
 & $env:RULES_MSBUILD_PYTHON tests/graph_build/windows_desktop.py C:\fresh-desktop-results
 ```
 
-WPF `Page` inputs use the existing explicit sync item mapping shown in the fixture. This qualifies control creation, compiled XAML and event behavior under the caller's Windows desktop. Interactive rendering/input, designers, deployment/Publish, filesystem isolation, and ARM64 desktop execution remain unqualified. The public PE argument limitation described above is unchanged.
+WPF `Page` inputs use the existing explicit sync item mapping shown in the fixture. This qualifies control creation, compiled XAML and event behavior under the caller's Windows desktop. Interactive rendering/input, designers, deployment/Publish, and ARM64 desktop execution remain unqualified. The public PE argument limitation described above is unchanged.
 
 ### Graph editor snapshots
 
