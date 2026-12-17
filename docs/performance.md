@@ -1707,7 +1707,7 @@ Source-runtime setup's `--cache-url` enables this; standalone prep uses `--quali
 
 - `remote_streaming.py` (macOS ARM64, SDK **10.0.400**): 8 concurrent 8 MiB fetches, store budget 2 → managed-memory growth **3,359,440 bytes** (distinct) / **2,141,080 bytes** (shared), max **2** active responses; shared needed 1 GET; interrupted body recovered on retry (excludes server/native memory and build work; not RSS budget/speedup).
 - `publication_queue.py`: capture continues with 2 active publications, admission blocks at capacity, failures drain started work, concurrent distinct-key HTTP puts share 1 payload PUT (concurrency control, no wall-time claim).
-- Ownership index (`python3 -m unittest discover -s tests/project_sync -p test_input_observations.py -v`): **7.43 / 19.92 / 52.13 ms** at **1,000 / 4,000 / 16,000 nodes** (vs **999,000 / 15,996,000 / 255,984,000** ordered pairs in prior algorithm; operation counts, not timed baseline).
+- Ownership index (`bash scripts/test-managed.sh -class Observations`): **7.43 / 19.92 / 52.13 ms** at **1,000 / 4,000 / 16,000 nodes** (vs **999,000 / 15,996,000 / 255,984,000** ordered pairs in prior algorithm; operation counts, not timed baseline).
 - Layout expansion (`python3 tests/analysis/runtime_layout_scaling.py`): 1,000→10,000 files and 101→1,001 selections required 3,000→30,000 prefix probes, preserving nested order (isolates prefix selection only).
 - Package extraction (128 MiB uncompressed, macOS `/usr/bin/time -l`): **69,484,544 bytes** peak RSS, exact payload parity (adds temp disk I/O while removing whole-archive managed buffers; no baseline/timing claim).
 

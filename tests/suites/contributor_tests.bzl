@@ -89,7 +89,6 @@ _INPUTS = {
         "tests/source_sdk/native_overlay/packages-amd64.json",
     ],
     "source_sdk/source_action_recovery": ["tests/source_sdk/source_action_recovery.py"],
-    "code_style/enforcement": [".editorconfig", "global.json", "//tools:Directory.Build.props"],
     "bootstrap/bazel_launcher": ["scripts/bazel-launcher.sh", "scripts/env.sh"],
     "bootstrap/bazel_wrapper": ["scripts/bazel.sh", "scripts/env.sh"],
     "bootstrap/toolchain_pins": ["scripts/toolchain_pins.py", "scripts/toolchain-pins.sh", "scripts/toolchains.json"],
@@ -111,7 +110,7 @@ def contributor_tests(name = "contributor_tests"):
             src = "tests/%s/test_%s.py" % (directory, stem),
             data = data,
             unittest = True,
-            sdk = directory == "code_style",
+            sdk = False,
         )
         suites.setdefault(directory, []).append(":" + target)
     for directory, tests in suites.items():

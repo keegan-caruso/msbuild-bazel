@@ -208,7 +208,7 @@ for test in publication_queue \
   remote_streaming remote_publication remote input_integrity output_ownership; do
   python3 "tests/graph_build/$test.py"
 done
-python3 -m unittest discover -s tests/project_sync -p test_sync.py -v
+bash scripts/bazel.sh test //tests/suites:managed_SyncInputs //tests/suites:managed_SyncContracts
 ```
 
 ### Native x64 cross-host source recovery
@@ -311,13 +311,13 @@ For graph acceptance from Git Bash, set `RULES_MSBUILD_PYTHON` to native Python,
 
 The upstream Bazel integration test runner opens its inputs in a physical runfiles tree. To run that wrapper directly on Windows, use `bazel --windows_enable_symlinks test //tests/integration:quickstart --enable_runfiles` from an account allowed to create symlinks. The example app, test and sync targets also support default manifest runfiles.
 
-On Windows ARM64, ProjectSync staged a read-only producer and completed the tree membership and digest replay control while preserving the producer file. Run `python -m unittest discover -s tests/project_sync -p test_sync.py -k tree_contract_guards_membership_and_hashes_bytes` after building ProjectSync and GraphBuild.
+On Windows ARM64, ProjectSync staged a read-only producer and completed the tree membership and digest replay control while preserving the producer file. Run `bash scripts/test-managed.sh -method SyncInputs.TreeContractGuardsMembershipAndHashesBytes` after building ProjectSync and GraphBuild.
 
 ProjectSync preserves short declared Windows SDK paths. For deeper roots, it uses an owned temporary directory link when that gives MSBuild a shorter path; disposal removes the link without traversing the SDK. This avoids Win32 import-condition failures in deep Bazel repository caches. With SDK 11.0.100 on native ARM64, the package-SDK fixture passed, and the deep-SDK compiler-qualification control verified complete references, source attributes, two critical SDK file digests and link cleanup. These controls require Windows symlink permission.
 
 Ordinary Windows graph actions use owned shorter workspace and SDK directory views when that reduces their paths. The views point to the original declared trees; the runner restores its previous working directory before removing the links without traversing their targets. This avoids MSBuild Copy treating long private package paths as missing. A native x64 control reproduced MSB3030 for a real 269-character input and copied identical bytes through a shorter view. With SDK 11.0.100, the combined graph-view and private protocol-staging controls passed all 12 real MTP/VSTest cases, including dependency-body invalidation, on native x64 with Bazel 9.3.2 and 9.3.3 and on native ARM64 with Bazel 9.3.2.
 
-Ordinary Windows ProjectSync compiler qualification uses disposable MSBuild worker processes so loaded task assemblies are released before its private package tree is deleted. On native x64 with SDK 11.0.100, the [real-task regression](../tests/project_sync/test_sync.py) reproduced the in-process DLL cleanup failure and passed with worker processes, preserving the source DLL and removing the private workspace.
+Ordinary Windows ProjectSync compiler qualification uses disposable MSBuild worker processes so loaded task assemblies are released before its private package tree is deleted. On native x64 with SDK 11.0.100, the [real-task regression](../tests/managed/SyncContracts.cs) reproduced the in-process DLL cleanup failure and passed with worker processes, preserving the source DLL and removing the private workspace.
 
 Windows launchers use the pinned shell toolchain's native executable launcher and declared runfiles library. Bash and managed consumers accept manifest or directory runfiles; native .NET arguments are explicit Windows paths. Graph actions keep profile, AppData, temp, and NuGet machine-settings paths under scratch. An empty private `PROGRAMFILES` base avoids NuGet's `RestoreTask` failing with null `path1`. ProjectSync emits LF JSON so generated-file checks agree across hosts.
 

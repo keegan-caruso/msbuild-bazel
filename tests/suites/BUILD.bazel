@@ -1,5 +1,4 @@
 load("//:tests/graph_build/bazel_tests.bzl", "graph_tests")
-load("//:tests/project_sync/bazel_tests.bzl", "unit_tests")
 load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":contributor_tests.bzl", "contributor_tests")
@@ -10,8 +9,6 @@ test_adapter(name = "GraphBuild")
 test_adapter(name = "ArtifactTools")
 
 test_adapter(name = "ProjectSync")
-
-unit_tests()
 
 tooling_tests()
 
@@ -32,4 +29,9 @@ test_adapter(
     project = "//:tests/managed/ManagedTests.csproj",
 )
 
-managed_tests(name = "managed_tests")
+managed_tests(name = "unit_tests")
+
+test_suite(
+    name = "code_style_tests",
+    tests = [":managed_CodeStyle"],
+)

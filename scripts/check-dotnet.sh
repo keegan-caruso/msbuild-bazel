@@ -17,11 +17,11 @@ done
 # The dev SDK extension currently selects Linux and macOS archives.
 case "$(uname -s)" in
     Linux|Darwin)
-        "${RULES_MSBUILD_PYTHON:-python3}" -m unittest discover -s tests/host_tooling -p test_checks.py -v
-        bash scripts/bazel.sh test //tests/suites:unit_tests //tests/suites:code_style_tests \
-            //tests/suites:host_tooling_tests //tests/suites:portable_tooling --jobs=2 --local_test_jobs=1 --test_output=errors ;;
+        bash scripts/bazel.sh test //tests/suites:unit_tests //tests/suites:host_tooling_tests \
+            //tests/suites:portable_tooling --jobs=2 --local_test_jobs=1 --test_output=errors ;;
     *)
-        for suite in code_style host_tooling tooling artifact_tools project_sync; do
+        for suite in host_tooling tooling; do
             "${RULES_MSBUILD_PYTHON:-python3}" -m unittest discover -s "tests/$suite" -v
-        done ;;
+        done
+        bash scripts/test-managed.sh ;;
 esac

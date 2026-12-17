@@ -53,9 +53,8 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
     {
         this.probe = probe;
         Directory.CreateDirectory(PathOf("scripts"));
-        var repository = Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT") ?? Environment.CurrentDirectory;
         foreach (var file in new[] { "global.json", ".bazelversion", "scripts/toolchains.json", "scripts/toolchain-pins.sh", "scripts/starlark-tools.json" })
-            File.Copy(Path.Combine(repository, file), PathOf(file));
+            File.Copy(Path.Combine(Repository, file), PathOf(file));
         Directory.CreateDirectory(PathOf("sdk"));
         var version = JsonNode.Parse(Read("global.json"))!["sdk"]!["version"]!.GetValue<string>();
         probe.Install(FakeDotnet, version);

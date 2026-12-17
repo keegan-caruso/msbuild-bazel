@@ -168,9 +168,8 @@ public sealed class CodeStyle : ToolFixture
     public CodeStyle()
     {
         Directory.CreateDirectory(PathOf("tools"));
-        var repository = Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT") ?? Environment.CurrentDirectory;
         foreach (var file in new[] { ".editorconfig", "global.json", "tools/Directory.Build.props" })
-            File.Copy(Path.Combine(repository, file), PathOf(file));
+            File.Copy(Path.Combine(Repository, file), PathOf(file));
     }
 
     private (int Code, string Log) Execute(params string[] args)

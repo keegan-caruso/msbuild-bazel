@@ -2,9 +2,10 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-
 public abstract class ToolFixture : IDisposable
 {
+    protected static string Repository => Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT")
+        ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
     protected string Root { get; } = Directory.CreateTempSubdirectory("managed-test-").FullName;
     protected static string SDK => Environment.GetEnvironmentVariable("RULES_MSBUILD_DOTNET_ROOT")
         ?? throw new InvalidOperationException("Set RULES_MSBUILD_DOTNET_ROOT");
@@ -15,7 +16,7 @@ public abstract class ToolFixture : IDisposable
 
     protected static string Tool(string name) =>
         Environment.GetEnvironmentVariable("RULES_MSBUILD_" + name.ToUpperInvariant())
-        ?? Path.GetFullPath($"tools/{name}/bin/Release/net11.0/{name}.dll");
+        ?? Path.Combine(Repository, $"tools/{name}/bin/Release/net11.0/{name}.dll");
 
     protected string PathOf(params string[] parts) => Path.Combine(Root, Path.Combine(parts));
 
