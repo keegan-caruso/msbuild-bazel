@@ -1,18 +1,30 @@
 # Support and limits
 
+## Native AOT tools
+
+On macOS ARM64 with SDK 11.0.100 and Bazel 9.3.3, two fresh Release publishes produced identical SHA-256 digests on the same host. Tooling (2.9 MiB), ArtifactTools (8.8 MiB) and BuildLauncher (2.4 MiB) each ran from a directory containing only the executables and checksums. Apple linker tooling printed Xcode and debug-symbol diagnostics with Command Line Tools installed. All three publishes completed.
+
+```bash
+bash scripts/publish-native-tools.sh .cache/native
+RULES_MSBUILD_NATIVE_TOOLING="$PWD/.cache/native/Tooling" bash scripts/check.sh
+python3 tests/graph_build/native_aot.py /tmp/new-aot-check .cache/native osx-arm64
+```
+
+Use a fresh directory outside Git so the SDK cannot embed a changing checkout revision. The quickstart comparison disables the App project’s apphost for split runfiles and regenerates the graph. Managed and native Sync checks, tests, ordinary and split application launches passed with matching assembly hashes at 22 paths, including copies. Execution logs showed direct native layout, bootstrap, runtime, staging and metadata actions without a managed ArtifactTools bootstrap. This covers local execution only. Windows, Linux, remote execution and cross-host binary reproducibility remain unverified for [this toolchain](api.md#native-aot-tools).
+
 ## Bazel test suites
 
 The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use a verified SDK and development-only dependencies. Bazel builds Tooling, ProjectSync, ArtifactTools and GraphBuild from declared sources. The C# project restores from a local feed of hash-verified NuGet archives. Each class runs in its own test action. Python fixtures copy declared inputs into `TEST_TMPDIR`. Analysis tests retain their synthetic SDK.
 
 | Suite under `//tests/suites` | Coverage |
 | --- | --- |
-| `fast_unit_tests` | 36 cases from seven classes in `unit_tests`, selected for automatic CI |
-| `unit_tests` | 155 xUnit cases in 13 C# classes. ProjectSync and shared graph controls (92), ArtifactTools (31), style and toolchain checks (12), shell and CI dispatch (20) |
+| `fast_unit_tests` | 41 cases from eight classes in `unit_tests`, selected for automatic CI |
+| `unit_tests` | 160 xUnit cases in 14 C# classes. ProjectSync and shared graph controls (92), ArtifactTools (31), style and toolchain checks (12), shell and CI dispatch (21), launcher staging (4) |
 | `graph_controls` | 29 direct graph fixtures |
 | `portable_tooling` | 59 Python cases in 13 modules |
 | `contributor_tests` | 173 Python cases covering source SDK (87), host tooling (65), bootstrap pins (9), benchmark helpers (7) and SDK contracts (5) |
 
-On a fresh Ubuntu 24.04 GitHub runner, `bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors` [passed all seven targets](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50063787781). The job took 64 seconds including setup. Individual targets took 0.8–3.7 seconds. This single run excludes slower classes and integration checks.
+Before adding launcher staging, on a fresh Ubuntu 24.04 GitHub runner, `bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors` [passed all seven targets](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50063787781). The job took 64 seconds including setup. Individual targets took 0.8–3.7 seconds. This single run excludes slower classes and integration checks.
 
 The Python suites exercise Python implementations, captured Starlark actions and system fixtures. Socket tests use loopback or temporary UNIX sockets. The partition test also runs the declared Python profile converter. The source SDK controls simulate producer inputs. Actual SDK builds, remote recovery and platform qualification have separate gates.
 

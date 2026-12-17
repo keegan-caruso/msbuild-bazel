@@ -89,5 +89,7 @@ if __name__ == '__main__':
     parser.add_argument('tools', type=Path)
     parser.add_argument('rid')
     args = parser.parse_args()
+    if any((root / '.git').exists() for root in args.directory.resolve().parents):
+        parser.error('Use a fresh directory outside Git to exclude checkout metadata from assembly hashes')
     args.directory.mkdir(parents=True)
     compare(args.directory.resolve(), args.tools.resolve(), args.rid)

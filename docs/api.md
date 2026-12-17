@@ -19,6 +19,34 @@ git_override(
 
 API, contracts and runner may change between commits. Pin a reviewed rules revision, SDK, Bazel and packages; use separate Bazel cache namespaces per reviewed revision where rollback isolation is required.
 
+## Native AOT tools
+
+The default SDK registration works on its own. To run standalone helpers, publish once per **execution** OS and CPU from the same rules revision. The producer needs the pinned SDK, access to the Native AOT packages and a native linker. Run from the rules checkout and choose a new directory.
+
+```bash
+bash scripts/publish-native-tools.sh .cache/native
+RULES_MSBUILD_NATIVE_TOOLING="$PWD/.cache/native/Tooling" bash scripts/check.sh
+```
+
+The directory contains three executables and `SHA256SUMS`. On Windows use the `.exe` filenames. Tooling takes the rules checkout as its first argument and can run directly, for example `.cache/native/Tooling "$PWD" check --toolchain-only`. It still uses the configured Bazel and lint tools.
+
+For a local consumer, copy ArtifactTools and BuildLauncher into a disposable workspace's `native/` directory, preserving executable permissions. Add this `native/BUILD.bazel` for an Apple Silicon execution host.
+
+```starlark
+load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")
+
+msbuild_native_tools(
+    name = "tools",
+    runtime_identifier = "osx-arm64",
+    artifact_tools = "ArtifactTools",
+    build_launcher = "BuildLauncher",
+)
+```
+
+Add `register_toolchains("//native:tools")` to the consumer's `MODULE.bazel` alongside the SDK registration. For shared builds, store each executable in an artifact repository and use SHA-256-pinned `http_file` labels with `executable = True`. Register a separate toolchain for each execution platform. Unmatched platforms keep the managed and shell implementations.
+
+ArtifactTools runs package, extraction and layout actions directly. BuildLauncher stages files, assembles runtime trees and invokes the declared SDK for bootstrap and ordinary graph actions. GraphBuild and ProjectSync still load MSBuild from that SDK. Linux stable paths, Windows cached Sync staging and target launchers retain their existing paths, including managed MTP and VSTest support. See [qualification](support.md#native-aot-tools).
+
 ## SDK action inputs
 
 The execution toolchain exposes `components.host`, `runtime`, `compiler`, `targets`, `nuget`, `packs`, `optional` and `other` as file sets. `tc.runtime` combines the host and CoreCLR. Managed tool bootstraps and shared-restore C# builds use `tc.managed`, excluding separately declared F#, NativeAOT compiler packs and templates. Shared restore also omits independently declared Roslyn `bincore` files. A whole directory artifact remains indivisible. Keep SDK targets and their symlink destinations together. General builds continue to use `tc.sdk`.
