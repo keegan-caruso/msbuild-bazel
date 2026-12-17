@@ -4,7 +4,7 @@ Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild 
 
 ## Focused Bazel tests
 
-After setup, run one suite or one target on macOS or Linux. The first invocation downloads the declared Python 3.14 toolchain and the SDK pinned by `global.json` as needed. No prior Release build is required.
+After setup, run one suite or one target on macOS or Linux. The first invocation downloads the declared Python 3.14 toolchain and the SDK pinned by `global.json` as needed. Bazel also needs a C++ toolchain to analyze the Python launcher. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu. No prior Release build is required.
 
 ```sh
 bash scripts/bazel.sh test //tests/suites:unit_tests --jobs=2 --local_test_jobs=1

@@ -14,6 +14,7 @@ SCRIPT = ROOT / 'scripts/run-apple-container.sh'
 class AppleContainerTests(unittest.TestCase):
     def test_prebuilt_bazelisk_survives_workspace_environment(self):
         dockerfile=(ROOT / 'containers/toolchain.Dockerfile').read_text().replace('\\\n', ' ')
+        self.assertIn(' g++ ', dockerfile)
         tools={}
         for line in dockerfile.splitlines():
             if line.startswith('ENV '):
@@ -56,6 +57,7 @@ class AppleContainerTests(unittest.TestCase):
             self.assertNotIn('--rosetta', args)
             self.assertIn('libicu78 libssl3t64', (root / 'guest').read_text())
             self.assertIn('export RULES_MSBUILD_TAR=/usr/bin/bsdtar', (root / 'guest').read_text())
+            self.assertIn(' g++ ', (root / 'guest').read_text())
             self.assertIn('libarchive-tools=3.8.5-1ubuntu2.3', (root / 'guest').read_text())
             self.assertIn('FROM '+pin, (ROOT / 'containers/toolchain.Dockerfile').read_text())
             env['RULES_MSBUILD_CONTAINER_ARCH']='amd64'
