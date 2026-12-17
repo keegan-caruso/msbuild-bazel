@@ -34,7 +34,7 @@ for tool in Tooling ArtifactTools BuildLauncher; do
 done
 (
     cd "$scratch/bin"
-    "${checksum[@]}" "Tooling$suffix" "ArtifactTools$suffix" "BuildLauncher$suffix" > SHA256SUMS
+    "${checksum[@]}" "Tooling$suffix" "ArtifactTools$suffix" "BuildLauncher$suffix" </dev/null > SHA256SUMS
 )
 mkdir -p -- "$(dirname -- "$output")"
 mkdir -- "$output"
