@@ -1,0 +1,670 @@
+using System.Diagnostics;
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+public abstract class ArtifactFixture : ToolFixture
+{
+    protected string Invoke(string operation, object request, string? argument = null, bool success = true,
+        Dictionary<string, string?>? env = null, string? heldChild = null)
+    {
+        Write("request.json", JsonSerializer.Serialize(request));
+        string[] args = [ArtifactRunner, operation, PathOf("request.json")];
+        if (argument != null)
+            args = [.. args, argument];
+
+        var (code, stdout, stderr) = heldChild == null
+            ? Run(Dotnet, args, env: env)
+            : RunWithHeldChild(args, env ?? [], heldChild);
+        Assert.True((code == 0) == success, stdout + stderr);
+        return stdout + stderr;
+    }
+
+    private (int, string, string) RunWithHeldChild(string[] args, Dictionary<string, string?> env, string directory)
+    {
+        var start = new ProcessStartInfo(Dotnet, args)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        // This expected discovery failure must not overwrite the outer test's report.
+        start.Environment["DOTNET_ROOT"] = SDK;
+        foreach (var key in new[] { "XML_OUTPUT_FILE", "TEST_UNDECLARED_OUTPUTS_DIR", "COVERAGE_OUTPUT_FILE" })
+            start.Environment.Remove(key);
+        foreach (var (key, value) in env)
+            start.Environment[key] = value;
+        using var process = Process.Start(start)!;
+        process.StandardInput.Close();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        try
+        {
+            // Wait only for process exit, independent of inherited stream handles.
+            if (!process.WaitForExit(15000))
+            {
+                process.Kill();
+                Assert.Fail("ArtifactTools exceeded the discovery lifecycle budget.");
+            }
+        }
+        finally
+        {
+            File.WriteAllText(Path.Combine(directory, "release"), "");
+            Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "done")), 5000),
+                "Fixture child did not acknowledge release.");
+        }
+        return (process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+    }
+
+    protected string CompileReporter(string assembly, string source)
+    {
+        var app = Directory.CreateDirectory(PathOf(assembly)).FullName;
+        var project = Path.Combine(app, assembly + ".csproj");
+        File.WriteAllText(project, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+                <ImplicitUsings>enable</ImplicitUsings>
+              </PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(app, "Program.cs"), source);
+        var result = Run(Dotnet, ["build", project, "-c", "Release", "--disable-build-servers",
+            "-p:NuGetAudit=false", "-p:RestoreSources=" + Root]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        return Path.Combine(app, "bin", "Release", "net11.0");
+    }
+
+    protected string Manifest(params (string Key, string Value)[] entries)
+    {
+        static string Escape(string path) => path.Replace("\\", "\\b").Replace("\n", "\\n");
+        Write("runfiles.manifest", string.Concat(entries.Select(e => $" {e.Key} {Escape(e.Value)}\n")));
+        return PathOf("runfiles.manifest");
+    }
+
+    protected object RuntimeHost => new { directory = "host", entryPoint = Path.GetFileName(Dotnet) };
+}
+
+public sealed class Artifacts : ArtifactFixture
+{
+    private string Reject(string operation, object request, string? argument = null) =>
+        Invoke(operation, request, argument, success: false);
+
+    [Fact]
+    public void ProtocolRejectsExecutableAndMissingProtocol()
+    {
+        foreach (var testOptions in new object[] { new { protocol = "executable" }, new { } })
+            Assert.Contains("Unknown test protocol", Reject("test-protocol", new
+            {
+                entry = "app", assembly = "App", data = Array.Empty<object>(), testOptions
+            }));
+    }
+
+    [Fact]
+    public void ProtocolRejectsInvalidShardEnvironment()
+    {
+        var request = new { entry = "app", assembly = "App", data = Array.Empty<object>(), testOptions = new { protocol = "mtp" } };
+        foreach (var (total, index) in new[] { ("0", "0"), ("2", "-1"), ("2", "2"), ("bad", "0"), ("2", "") })
+        {
+            var env = new Dictionary<string, string?> { ["TEST_TOTAL_SHARDS"] = total, ["TEST_SHARD_INDEX"] = index };
+            Assert.Contains("Invalid TEST_TOTAL_SHARDS/TEST_SHARD_INDEX", Invoke("test-protocol", request, success: false, env: env));
+        }
+    }
+
+    [Fact]
+    public void LegacyRunCommandIsRejected() => Assert.Contains("Expected layout/", Reject("run", new { }));
+
+    [Fact]
+    public void ProtocolUsesDeclaredHostAndStagesInputs()
+    {
+        Write("data.txt", "input");
+        var app = CompileReporter("App", $$"""
+            using System.Diagnostics;
+            if (args is ["hold"])
+            {
+                SpinWait.SpinUntil(() => File.Exists("release"), 30000);
+                var done = Path.GetFullPath("done");
+                Directory.SetCurrentDirectory(Path.GetTempPath());
+                File.WriteAllText(done, "released");
+                return 0;
+            }
+            if (Environment.GetEnvironmentVariable("DISCOVERY_PIPE_HOLD") is { } dir && args.Contains("--list-tests"))
+            {
+                var start = new ProcessStartInfo(Environment.ProcessPath!, [Environment.GetEnvironmentVariable("CHILD_APP")!, "hold"])
+                {
+                    WorkingDirectory = dir
+                };
+                using var child = Process.Start(start)!;
+                return 0;
+            }
+            var host = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+            if (host != {{JsonSerializer.Serialize(SDK)}}) return 21;
+            if (Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") != Path.Combine(host!, {{JsonSerializer.Serialize(Path.GetFileName(Dotnet))}})) return 22;
+            if (Environment.GetEnvironmentVariable("DOTNET_MULTILEVEL_LOOKUP") != "0") return 23;
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CORE_ROOT"))) return 24;
+            if (!File.Exists("App.dll") || File.ReadAllText("input.txt") != "input") return 25;
+            if (File.GetAttributes("App.dll").HasFlag(FileAttributes.ReadOnly) ||
+                File.GetAttributes("input.txt").HasFlag(FileAttributes.ReadOnly)) return 27;
+            var index = Array.IndexOf(args, "--results-directory");
+            var results = index >= 0 ? args[index + 1] : args.Single(arg => arg.StartsWith("/ResultsDirectory:"))[18..];
+            if (index < 0 && File.GetAttributes("adapter.props").HasFlag(FileAttributes.ReadOnly)) return 28;
+            File.WriteAllText(Path.Combine(results, "results.trx"),
+                "<TestRun xmlns='http://microsoft.com/schemas/VisualStudio/TeamTest/2010'><ResultSummary outcome='Completed'><Counters total='0'/></ResultSummary></TestRun>");
+            return 0;
+            """);
+        var assembly = Path.Combine(app, "App.dll");
+        Write("adapters/adapter.props", "adapter");
+        var temp = Directory.CreateDirectory(PathOf("test-tmp")).FullName;
+        var manifest = Manifest(("app", app), ("data.txt", PathOf("data.txt")), ("host", SDK),
+            ("runner", assembly), ("adapters", PathOf("adapters")));
+        var request = new
+        {
+            entry = "app", assembly = "App", data = new[] { new { source = "data.txt", path = "input.txt" } },
+            testOptions = (object)new { protocol = "mtp", allowEmpty = true }, runtimeHost = RuntimeHost
+        };
+        var env = new Dictionary<string, string?>
+        {
+            ["RULES_MSBUILD_RUNFILES"] = manifest, ["TEST_TMPDIR"] = temp,
+            ["CORE_ROOT"] = "ambient", ["DOTNET_HOST_PATH"] = "ambient-host-must-not-be-used"
+        };
+        FileInfo[] sources = [new(PathOf("adapters/adapter.props")), new(PathOf("data.txt")), new(assembly)];
+        try
+        {
+            foreach (var file in sources)
+                file.IsReadOnly = true;
+            Invoke("test-protocol", request, env: env);
+            var vstest = new { protocol = "vstest", allowEmpty = true, runner = "runner", adapters = new[] { "adapters" } };
+            Invoke("test-protocol", request with { testOptions = vstest }, env: env);
+
+            var child = Directory.CreateDirectory(PathOf("discovery-child")).FullName;
+            var watch = Stopwatch.StartNew();
+            var log = Invoke("test-protocol", request, success: false, heldChild: child, env: new()
+            {
+                ["RULES_MSBUILD_RUNFILES"] = manifest, ["TEST_TMPDIR"] = temp,
+                ["TEST_TOTAL_SHARDS"] = "2", ["TEST_SHARD_INDEX"] = "0",
+                ["DISCOVERY_PIPE_HOLD"] = child, ["CHILD_APP"] = assembly
+            });
+            Assert.Contains("output streams remained open after process exit", log);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(temp));
+            foreach (var file in sources)
+            {
+                file.Refresh();
+                Assert.True(file.IsReadOnly);
+            }
+        }
+        finally
+        {
+            foreach (var file in sources)
+                file.IsReadOnly = false;
+        }
+    }
+
+    private static string Digest(string file) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
+
+    private JsonObject Package(string? extra = null)
+    {
+        var path = PathOf("example.nupkg");
+        using (var archive = new ZipArchive(File.Create(path), ZipArchiveMode.Create))
+        {
+            void Add(string name, string text)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+                writer.Write(text);
+            }
+            Add("Example.nuspec", "<package><metadata><id>Example</id><version>1.0.0</version></metadata></package>");
+            Add("lib/net10.0/Example.dll", "fixture payload");
+            if (extra != null)
+                Add(extra, "escaped");
+        }
+        return new JsonObject
+        {
+            ["id"] = "Example", ["version"] = "1.0.0", ["archive"] = path, ["archiveSha256"] = Digest(path),
+            ["contentHash"] = Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(path))), ["output"] = PathOf("package")
+        };
+    }
+
+    private static string WrongHash => Convert.ToBase64String(Encoding.UTF8.GetBytes(new string('x', 64)));
+
+    [Fact]
+    public void LockedInventoryValidatesWithoutExpandingPackages()
+    {
+        var request = Package();
+        var marker = PathOf("inventory.json");
+        Invoke("validate-packages", new[] { request }, marker);
+        Assert.False(Path.Exists(PathOf("package")));
+        var expected = new JsonArray(new JsonObject
+        {
+            ["id"] = "example", ["version"] = "1.0.0",
+            ["archiveSha256"] = request["archiveSha256"]!.DeepClone(), ["contentHash"] = request["contentHash"]!.DeepClone()
+        });
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(Read("inventory.json"))));
+        File.Delete(marker);
+        (string, JsonNode, string)[] cases =
+        [
+            ("id", "Other", "identity differs"), ("version", "2.0.0", "identity differs"),
+            ("archiveSha256", new string('0', 64), "locked archive hash"), ("contentHash", WrongHash, "locked content hash"),
+            ("generated", true, "Expected a locked package")
+        ];
+        foreach (var (key, value, error) in cases)
+        {
+            var bad = request.DeepClone();
+            bad[key] = value;
+            Assert.Contains(error, Reject("validate-packages", new[] { request, bad }, marker));
+            Assert.False(Path.Exists(marker));
+            Assert.False(Path.Exists(PathOf("package")));
+        }
+    }
+
+    [Fact]
+    public void LockedInventoryRejectsUnsafeOrConflictingPaths()
+    {
+        var marker = PathOf("inventory.json");
+        foreach (var (entry, error) in new[]
+        {
+            ("../outside", "Unsafe logical path"),
+            ("LIB/net10.0/example.dll", "Duplicate package entry"),
+            ("lib//net10.0/Example.dll", "Duplicate package entry"),
+            (".nupkg.metadata", "Duplicate package entry"),
+            ("lib/net10.0", "Conflicting package entry"),
+            ("example.1.0.0.nupkg/child", "Conflicting package entry")
+        })
+        {
+            Assert.Contains(error, Reject("validate-packages", new[] { Package(entry) }, marker));
+            Assert.False(Path.Exists(marker));
+            Assert.False(Path.Exists(PathOf("package")));
+        }
+    }
+
+    [Fact]
+    public void LockedPackageExtracts()
+    {
+        Invoke("extract", Package());
+        Assert.Equal("fixture payload"u8.ToArray(), File.ReadAllBytes(PathOf("package/lib/net10.0/Example.dll")));
+        Assert.Equal(File.ReadAllBytes(PathOf("example.nupkg")), File.ReadAllBytes(PathOf("package/example.1.0.0.nupkg")));
+    }
+
+    [Fact]
+    public void HashAndIdentityFailClosed()
+    {
+        var request = Package();
+        foreach (var (field, value, error) in new[]
+        {
+            ("archiveSha256", new string('0', 64), "locked archive hash"),
+            ("contentHash", "eA==", "content hash"), ("contentHash", WrongHash, "locked content hash"),
+            ("id", "Other", "identity differs")
+        })
+        {
+            var bad = request.DeepClone();
+            bad[field] = value;
+            Assert.Contains(error, Reject("extract", bad));
+        }
+    }
+
+    [Fact]
+    public void TamperedArchiveCannotProduceValidation()
+    {
+        var request = Package();
+        request["validationOutput"] = PathOf("validated.json");
+        File.AppendAllText(PathOf("example.nupkg"), "tampered");
+        Assert.Contains("locked archive hash", Reject("extract", request));
+        Assert.False(Path.Exists(PathOf("validated.json")));
+    }
+
+    [Fact]
+    public void ValidationOutputRequiresCompletePackageValidation()
+    {
+        var request = Package();
+        var marker = PathOf("validated.json");
+        request["validationOutput"] = marker;
+        Invoke("extract", request);
+        var validation = JsonNode.Parse(Read("validated.json"))!;
+        foreach (var key in new[] { "archiveSha256", "contentHash" })
+            Assert.True(JsonNode.DeepEquals(request[key], validation[key]));
+        File.Delete(marker);
+        request["id"] = "Other";
+        Reject("extract", request);
+        Assert.False(Path.Exists(marker));
+    }
+
+    [Fact]
+    public void ZipTraversalIsRejected()
+    {
+        Assert.Contains("Unsafe logical path", Reject("extract", Package("../outside")));
+        Assert.False(Path.Exists(PathOf("outside")));
+    }
+
+    [Fact]
+    public void DuplicatePackageEntryIsRejected()
+    {
+        var request = Package("LIB/net10.0/example.dll");
+        request["validationOutput"] = PathOf("validated.json");
+        Assert.Contains("Duplicate package entry", Reject("extract", request));
+        Assert.False(Path.Exists(PathOf("validated.json")));
+    }
+
+    [Fact]
+    public void GeneratedPackageHasNoAcquiredHash()
+    {
+        var request = Package();
+        request["generated"] = true;
+        Reject("extract", request);
+        request["archiveSha256"] = "";
+        request["contentHash"] = "";
+        Invoke("extract", request);
+    }
+
+    private string ManifestArgument => "@" + PathOf("manifest");
+
+    private string Entry(string source, string path) => JsonSerializer.Serialize(new { source = PathOf(source), path }) + "\n";
+
+    [Fact]
+    public void LayoutConflictsAreRejected()
+    {
+        Write("a", "first");
+        Write("b", "second");
+        Write("manifest", Entry("a", "file") + Entry("b", "file"));
+        Assert.Contains("Conflicting", Reject("layout", new { output = PathOf("layout") }, ManifestArgument));
+    }
+
+    private const string Shared = "shared/Microsoft.NETCore.App/10.0.0";
+
+    private JsonNode RuntimeRequest()
+    {
+        Write("A.dll", "owned assembly");
+        Write("graph.json", """{"Version":3}""");
+        Write("manifest", Entry("A.dll", Shared + "/A.dll"));
+        return JsonSerializer.SerializeToNode(new
+        {
+            output = PathOf("runtime"), shared = Shared, frameworkName = "Microsoft.NETCore.App", version = "10.0.0",
+            targetFramework = "net10.0", targetFrameworkMoniker = ".NETCoreApp,Version=v10.0", runtimeIdentifier = "linux-arm64",
+            buildId = "source-commit", buildInfo = "source-runtime.json", graphContract = PathOf("graph.json"),
+            managed = new Dictionary<string, object> { ["A.dll"] = new { project = "A.csproj", framework = "net10.0", path = "bin/A.dll" } },
+            native = new { }, provenance = new { sourceCommit = "source-commit" }
+        })!;
+    }
+
+    [Fact]
+    public void RuntimeLayoutMetadataUsesDeclaredProducersAndActualContract()
+    {
+        var request = RuntimeRequest();
+        Invoke("runtime-layout", request, ManifestArgument);
+        var shared = "runtime/" + Shared + "/";
+        Assert.Equal("owned assembly", Read(shared + "A.dll"));
+        var deps = JsonNode.Parse(Read(shared + "Microsoft.NETCore.App.deps.json"))!;
+        var target = deps["runtimeTarget"]!["name"]!.GetValue<string>();
+        var assets = deps["targets"]![target]!["Microsoft.NETCore.App.Runtime.linux-arm64/10.0.0"]!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"A.dll":{}}"""), assets["runtime"]));
+        Assert.Equal("source-commit\n10.0.0\n", Read(shared + ".version").ReplaceLineEndings("\n"));
+        var info = JsonNode.Parse(Read("runtime/source-runtime.json"))!;
+        Assert.True(JsonNode.DeepEquals(request["managed"], info["managed"]));
+        Assert.Equal(Digest(PathOf("graph.json")), info["graphContractSha256"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void RuntimeMetadataRejectsConflictsAndEscapingNames()
+    {
+        var request = RuntimeRequest();
+        var bad = request.DeepClone();
+        bad["buildInfo"] = "../escape";
+        Assert.Contains("Unsafe logical path", Reject("runtime-layout", bad, ManifestArgument));
+        Assert.False(Path.Exists(PathOf("escape")));
+        Write("conflict", "wrong metadata");
+        Write("manifest", Entry("conflict", Shared + "/.version"));
+        Assert.Contains("metadata conflicts", Reject("runtime-layout", request, ManifestArgument));
+    }
+
+    [Fact]
+    public void NativeArchiveIntegrity()
+    {
+        var archive = PathOf("native.tar.gz");
+        using (var stream = new GZipStream(File.Create(archive), CompressionMode.Compress))
+        using (var tar = new TarWriter(stream))
+        {
+            foreach (var path in new[] { "usr/bin/tool", "etc/config" })
+            {
+                using var payload = new MemoryStream("tool"u8.ToArray());
+                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, path) { DataStream = payload });
+            }
+        }
+        var request = new { archive, archiveSha256 = Digest(archive), output = PathOf("native") };
+        Reject("native-toolchain", request with { archiveSha256 = new string('0', 64) });
+        Invoke("native-toolchain", request);
+        Assert.Equal("tool", Read("native/usr/bin/tool"));
+    }
+
+    private const string Packages = "native-toolchain-packages";
+
+    private static void RequireAssembler()
+    {
+        Assert.SkipUnless(!OperatingSystem.IsWindows() &&
+            (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+                .Any(dir => File.Exists(Path.Combine(dir, "dpkg-deb"))), "Linux package assembler");
+    }
+
+    private JsonObject Deb(string name, string packageName)
+    {
+        var archive = PathOf(name + ".deb");
+        var built = Run("dpkg-deb", ["--build", PathOf("deb"), archive]);
+        Assert.True(built.Code == 0, built.Stdout + built.Stderr);
+        return new JsonObject
+        {
+            ["name"] = "fixture", ["archive"] = archive, ["sha256"] = Digest(archive),
+            ["licensePath"] = $"usr/share/doc/{packageName}/copyright"
+        };
+    }
+
+    [Fact]
+    public void NativePackageLinkerScriptUsesDeclaredSysroot()
+    {
+        RequireAssembler();
+        Write("deb/DEBIAN/control", "Package: fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: fixture\nDescription: native layout control\n");
+        var files = new Dictionary<string, string>
+        {
+            ["usr/lib/fixture/libc.so"] = "/* GNU ld script\nGROUP ( /lib/fixture/libc.so.6 /usr/lib/fixture/libc_nonshared.a )\n",
+            ["lib/fixture/libc.so.6"] = "locked native payload",
+            ["usr/lib/fixture/libc_nonshared.a"] = "locked static payload",
+            ["usr/share/doc/fixture/copyright"] = "fixture license",
+            ["etc/config"] = "fixture config",
+            ["usr/lib/fixture/empty"] = "",
+            ["usr/share/locale/fixture"] = "optional translation"
+        };
+        foreach (var (name, text) in files)
+            Write("deb/" + name, text);
+        Directory.CreateDirectory(PathOf("deb/etc/empty"));
+        Directory.CreateSymbolicLink(PathOf("deb/usr/lib/fixture/config"), "../../../etc/empty");
+        var link = Run("ln", [PathOf("deb/usr/lib/fixture/libc_nonshared.a"), PathOf("deb/usr/lib/fixture/linked.a")]);
+        Assert.True(link.Code == 0, link.Stderr);
+        File.WriteAllLines(PathOf("files.manifest"), files.Keys.Select(k => k.StartsWith("lib/", StringComparison.Ordinal)
+            ? "usr/" + k : k).Order(StringComparer.Ordinal));
+        var packages = new[] { Deb("fixture", "fixture") };
+        var request = new { packages, manifest = PathOf("files.manifest"), output = PathOf("native") };
+        Invoke(Packages, request);
+        Assert.Contains(" /usr/lib/fixture/libc.so.6", Read("native/usr/lib/fixture/libc.so"));
+        Assert.Equal(files["lib/fixture/libc.so.6"], Read("native/usr/lib/fixture/libc.so.6"));
+
+        var archive = PathOf("tools.tar");
+        Invoke(Packages, new
+        {
+            packages, manifest = (string?)null, output = PathOf("complete"), archive,
+            excludePrefixes = new[] { "usr/share/locale", "usr/share/doc" },
+            symlinks = new Dictionary<string, string> { ["usr/bin/fixture"] = "usr/lib/fixture/libc_nonshared.a" }
+        });
+        Assert.Equal(files["etc/config"], Read("complete/etc/config"));
+        Assert.Equal(files["lib/fixture/libc.so.6"], Read("complete/usr/lib/fixture/libc.so.6"));
+        Assert.True(Directory.Exists(PathOf("complete/etc/empty")));
+        Assert.Equal(PathOf("complete/etc/empty"), Directory.ResolveLinkTarget(PathOf("complete/usr/lib/fixture/config"), true)!.FullName);
+        Assert.Equal(files["usr/lib/fixture/libc_nonshared.a"], Read("complete/usr/lib/fixture/linked.a"));
+        Assert.Equal(PathOf("complete/usr/lib/fixture/libc_nonshared.a"), File.ResolveLinkTarget(PathOf("complete/usr/bin/fixture"), true)!.FullName);
+        Assert.False(Path.Exists(PathOf("complete/usr/share/locale")));
+        Assert.Equal("fixture license", Read("complete/usr/share/doc/fixture/copyright"));
+        using (var tar = new TarReader(File.OpenRead(archive)))
+        {
+            TarEntry? alias;
+            while ((alias = tar.GetNextEntry()) != null && alias.Name is not ("usr/bin/fixture" or "./usr/bin/fixture"))
+            {
+            }
+            Assert.NotNull(alias);
+            Assert.Equal(TarEntryType.SymbolicLink, alias.EntryType);
+            Assert.Equal("../lib/fixture/libc_nonshared.a", alias.LinkName);
+        }
+        foreach (var name in new[] { "second", "third" })
+            Invoke(Packages, new { packages, request.manifest, output = PathOf(name), archive = PathOf(name + ".tar") });
+        Assert.Equal(File.ReadAllBytes(PathOf("second.tar")), File.ReadAllBytes(PathOf("third.tar")));
+
+        foreach (var (name, target, error) in new[] { ("escaped", "../escape", "Unsafe logical path"), ("dangling", "usr/bin/missing", "dangling") })
+            Assert.Contains(error, Reject(Packages, new
+            {
+                packages, manifest = (string?)null, output = PathOf(name),
+                symlinks = new Dictionary<string, string> { ["usr/bin/fixture"] = target }
+            }));
+        Write("fixture.deb", "changed package");
+        Assert.Contains("locked SHA-256", Reject(Packages, request with { output = PathOf("bad") }));
+    }
+
+    [Fact]
+    public void NativePackageMergedUsrAliases()
+    {
+        RequireAssembler();
+        Write("deb/DEBIAN/control", "Package: merged-fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: fixture\nDescription: merged usr control\n");
+        string[] names = ["bin", "lib", "sbin"];
+        foreach (var name in names)
+        {
+            Write($"deb/usr/{name}/member", name);
+            Directory.CreateSymbolicLink(PathOf("deb", name), "usr/" + name);
+        }
+        File.CreateSymbolicLink(PathOf("deb/usr/bin/nested-link"), "member");
+        Write("deb/etc/config", "config");
+        Write("deb/usr/share/doc/merged-fixture/copyright", "notice");
+
+        var packages = new[] { Deb("valid", "merged-fixture") };
+        var valid = new { packages, manifest = (string?)null, output = PathOf("valid") };
+        Invoke(Packages, valid);
+        foreach (var name in names)
+        {
+            Assert.Equal(name, Read($"valid/usr/{name}/member"));
+            Assert.Null(new DirectoryInfo(PathOf("valid/usr", name)).LinkTarget);
+        }
+        Assert.Equal("member", new FileInfo(PathOf("valid/usr/bin/nested-link")).LinkTarget);
+        Write("merged-manifest", "etc/config\nusr/bin/member\nusr/lib/member\nusr/sbin/member\nusr/share/doc/merged-fixture/copyright\n");
+        Invoke(Packages, valid with { manifest = PathOf("merged-manifest"), output = PathOf("selected") });
+        Assert.Equal("bin", Read("selected/usr/bin/member"));
+
+        foreach (var (name, target) in new[] { ("hostile", "../escape"), ("wrong-target", "usr/lib") })
+        {
+            File.Delete(PathOf("deb/bin"));
+            Directory.CreateSymbolicLink(PathOf("deb/bin"), target);
+            Assert.Contains("Invalid native package root alias", Reject(Packages,
+                valid with { packages = [Deb(name, "merged-fixture")], output = PathOf(name) }));
+        }
+        var duplicate = packages[0].DeepClone().AsObject();
+        duplicate["name"] = "duplicate";
+        Assert.Contains("Duplicate native toolchain package file", Reject(Packages,
+            valid with { packages = [packages[0], duplicate], output = PathOf("duplicate") }));
+    }
+
+    private const string GraphOutput = "graph-output";
+
+    [Fact]
+    public void GraphOutputRequiresDeclaredOwnership()
+    {
+        Write("workspace/source.txt", "source");
+        Write("workspace/out/product.nupkg", "product");
+        Write("contract.json", """{"Projects":{"App.csproj":{"Configurations":[{"OutputDirectories":["out"]}]}}}""");
+        var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "out/product.nupkg", output = PathOf("export/product.nupkg") };
+        Invoke(GraphOutput, request);
+        Assert.Equal("product", Read("export/product.nupkg"));
+        Assert.Contains("not declared", Reject(GraphOutput, request with { path = "source.txt" }));
+        Assert.Contains("Missing graph output", Reject(GraphOutput, request with { path = "out/missing" }));
+    }
+
+    [Fact]
+    public void GraphTreeRespectsTargetAndDirectoryBoundaries()
+    {
+        Write("workspace/out/publish/nested/App.dll", "app");
+        Write("workspace/out/build.txt", "build");
+        Write("contract.json", """
+            {"Projects":{"App":{
+                "OutputFiles":["out/build.txt"],
+                "Configurations":[{"PublishDirectory":"out/publish","PackOutputFiles":["out/App.nupkg"]}]
+            }}}
+            """);
+        var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "out", output = PathOf("export"), directory = true, target = "Publish" };
+        Invoke(GraphOutput, request);
+        Assert.Equal("app", Read("export/publish/nested/App.dll"));
+        Assert.Equal("build", Read("export/build.txt"));
+        Assert.Contains("not declared: out/publish", Reject(GraphOutput, request with { target = "Pack" }));
+        Directory.CreateDirectory(PathOf("workspace/out/publish-extra"));
+        Assert.Contains("not declared: out/publish-extra", Reject(GraphOutput, request));
+    }
+
+    [Fact]
+    public void GraphTreeOwnershipAndLinkRejection()
+    {
+        Directory.CreateDirectory(PathOf("workspace/out/empty"));
+        Write("workspace/out/nested/reference.dll", "reference");
+        Write("contract.json", """{"Projects":{"Bootstrap":{"OutputDirectories":["out"]}}}""");
+        var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace") + "/", path = "out", output = PathOf("export"), directory = true };
+        Invoke(GraphOutput, request);
+        Assert.Equal("reference", Read("export/nested/reference.dll"));
+        Assert.True(Directory.Exists(PathOf("export/empty")));
+        Assert.Contains("not declared", Reject(GraphOutput, request with { path = "other" }));
+        Assert.Contains("Missing graph output", Reject(GraphOutput, request with { path = "out/missing" }));
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(PathOf("workspace/out/link"), PathOf("workspace/out/nested"));
+            Assert.Contains("contains a link", Reject(GraphOutput, request));
+            Assert.Contains("contains a link", Reject(GraphOutput, request with { path = "out/link/reference.dll", directory = false }));
+        }
+    }
+
+    [Fact]
+    public void GraphTreeAcceptsOnlyOneBazelFileLink()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Bazel Linux sandbox file links");
+        Directory.CreateDirectory(PathOf("workspace/out"));
+        Write("artifact", "reference");
+        File.CreateSymbolicLink(PathOf("workspace/out/A.dll"), PathOf("artifact"));
+        Write("contract.json", """{"Projects":{"A":{"OutputDirectories":["out"]}}}""");
+        var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "out", output = PathOf("export"), directory = true, bazelInputs = true };
+        Invoke(GraphOutput, request);
+        Assert.Equal("reference", Read("export/A.dll"));
+        File.Delete(PathOf("artifact"));
+        File.CreateSymbolicLink(PathOf("artifact"), request.contract);
+        Assert.Contains("contains a link", Reject(GraphOutput, request));
+    }
+
+    [Fact]
+    public void RestoreTreeExportUsesRestoreOwnership()
+    {
+        Write("prepared/obj/project.assets.json", "{}");
+        Write("prepared/build.dll", "build");
+        Write("contract.json", """{"Projects":{"A":{"OutputFiles":["build.dll"]}},"Restore":{"Outputs":["obj/project.assets.json"]}}""");
+        var request = new { contract = PathOf("contract.json"), workspace = PathOf("prepared"), path = "obj", output = PathOf("export"), directory = true, restore = true };
+        Invoke(GraphOutput, request);
+        Assert.Equal("{}", Read("export/project.assets.json"));
+        Assert.Contains("not declared", Reject(GraphOutput, request with { path = "build.dll", directory = false }));
+        Assert.Contains("not declared", Reject(GraphOutput, request with { restore = false }));
+    }
+
+    [Fact]
+    public void GraphTreeCanCombineExplicitFileOwners()
+    {
+        Write("workspace/refs/A.dll", "A");
+        Write("workspace/refs/B.dll", "B");
+        Write("contract.json", """{"Projects":{"A":{"OutputFiles":["refs/A.dll"]},"B":{"OutputFiles":["refs/B.dll"]}}}""");
+        var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "refs", output = PathOf("export"), directory = true };
+        Invoke(GraphOutput, request);
+        Assert.Equal(["A.dll", "B.dll"], Directory.GetFiles(request.output).Select(Path.GetFileName).Order());
+        Write("workspace/refs/unowned.txt", "not a product");
+        Assert.Contains("not declared", Reject(GraphOutput, request));
+    }
+
+    [Fact]
+    public void OldCompilationDispatchIsRemoved() => Assert.Contains("Expected layout", Reject("build", new { }));
+}
