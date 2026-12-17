@@ -4,6 +4,7 @@ import shlex
 from pathlib import Path
 import subprocess
 import socket
+from contextlib import chdir
 import tempfile
 import unittest
 
@@ -82,7 +83,8 @@ class AppleContainerTests(unittest.TestCase):
             self.assertEqual(override_args[override_args.index('USE_BAZEL_VERSION=9.3.3') - 1], '-e')
             with socket.socket(socket.AF_UNIX) as relay_socket:
                 socket_path = str(root / 'host.sock')
-                relay_socket.bind(socket_path)
+                with chdir(root):
+                    relay_socket.bind('host.sock')
                 env['RULES_MSBUILD_SHARED_CACHE_SOCKET'] = socket_path
                 env['RULES_MSBUILD_SHARED_CACHE_URL'] = 'https://cache.invalid:8443'
                 result = subprocess.run(['bash', str(script), 'true'], env=env, capture_output=True)

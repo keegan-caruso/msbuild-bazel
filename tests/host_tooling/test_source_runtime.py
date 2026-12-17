@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import socket
+from contextlib import chdir
 from pathlib import Path
 import subprocess
 import sys
@@ -187,7 +188,8 @@ class SourceRuntimeSetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = str((Path(temporary) / 'relay.sock').resolve())
             with socket.socket(socket.AF_UNIX) as server:
-                server.bind(path)
+                with chdir(Path(path).parent):
+                    server.bind(Path(path).name)
                 with patch.dict(os.environ, {'RULES_MSBUILD_SHARED_CACHE_SOCKET': path}, clear=True):
                     self.assertEqual(apple.cache_socket('https://cache.example:8443'), path)
                     for url in ('http://cache.example', 'https://127.0.0.1', 'https://user:pass@cache.example', 'https://cache.example/?token=x', 'https://cache.example/#fragment'):
@@ -214,7 +216,8 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             base = Path(temporary).resolve()
             path = str(base/'relay.sock')
             with socket.socket(socket.AF_UNIX) as server:
-                server.bind(path)
+                with chdir(Path(path).parent):
+                    server.bind(Path(path).name)
                 (base/'rules').mkdir()
                 archive = base/'rules.tar'; archive.write_bytes(b'frozen')
                 state = dict(version=1, kind='apple-source-runtime', requestedImage=None,
@@ -244,7 +247,8 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             base = Path(temporary)
             path = str((base/'relay.sock').resolve())
             with socket.socket(socket.AF_UNIX) as server:
-                server.bind(path)
+                with chdir(Path(path).parent):
+                    server.bind(Path(path).name)
                 state = dict(kind='apple-source-runtime', ready=True, id='owned', worker='worker',
                     image='runtime@sha256:'+'a'*64, cacheSocket=path, cacheUrl='https://cache.example')
                 save(base/'setup.json', state)

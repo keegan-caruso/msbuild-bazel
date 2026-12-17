@@ -17,6 +17,12 @@ def main():
     parser.add_argument('files', nargs='+', type=Path)
     args = parser.parse_args()
     tmp = Path(os.environ['TEST_TMPDIR']).resolve()
+    # Child scripts import their own siblings and use the declared interpreter.
+    os.environ.pop('PYTHONSAFEPATH', None)
+    commands = tmp / 'commands'
+    commands.mkdir()
+    (commands / 'python3').symlink_to(sys.executable)
+    os.environ['PATH'] = str(commands) + os.pathsep + os.environ['PATH']
     root = tmp / 'fixture'
     for source in args.files:
         if source.is_absolute() or '..' in source.parts:

@@ -23,7 +23,7 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
         path = root / name
         return SimpleNamespace(path=str(path), dirname=str(path.parent))
     ctx = SimpleNamespace(label=SimpleNamespace(name='layout'),
-                          attr=SimpleNamespace(managed_only=managed_only, keep_dotnet_tools=keep_dotnet_tools,
+                          attr=SimpleNamespace(lean_format_exclusions=[], managed_only=managed_only, keep_dotnet_tools=keep_dotnet_tools,
                                                pack_names=packs, native_aot_packs=native_aot,
                                                split_frameworks=split_frameworks, packages={},
                                                sdk_version=sdk_version, sdk_files=sdk_files or [],

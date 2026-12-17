@@ -13,7 +13,10 @@ exports_files([".editorconfig"])
 
 exports_files(
     ["tests/graph_build/linux_action_recovery.py"],
-    visibility = ["//tests/integration:__pkg__"],
+    visibility = [
+        "//tests/integration:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )
 
 filegroup(
@@ -115,6 +118,12 @@ filegroup(
 exports_files(
     glob(
         [
+            "benchmarks/*.py",
+            "tests/benchmarks/test_*.py",
+            "tests/host_tooling/test_*.py",
+            "tests/source_sdk/*.json",
+            "tests/source_sdk/*.bzl",
+            "tests/runtime/native-packages*.json",
             "tests/artifact_tools/test_*.py",
             "tests/bootstrap/test_*.py",
             "tests/ci/test_*.py",
@@ -144,6 +153,16 @@ exports_files(
         "examples/source-runtime-app/source-x64.json",
         "examples/source-runtime-app/source.json",
         "global.json",
+        ".bazelversion",
+        "containers/runtime-demo.Dockerfile",
+        "containers/toolchain.Dockerfile",
+        "scripts/run-apple-container.sh",
+        "scripts/setup.sh",
+        "scripts/setup-source-runtime.py",
+        "scripts/tooling.sh",
+        "scripts/dotnet.sh",
+        "scripts/check.sh",
+        "scripts/shared-cache-guest-relay.py",
         "scripts/assemble-native-toolchain.py",
         "scripts/bazel-launcher.sh",
         "scripts/bazel.sh",
