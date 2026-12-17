@@ -14,10 +14,11 @@ if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     exit 2
 fi
 cd "$REPO_ROOT"
-rid=$(bash scripts/dotnet.sh msbuild tools/Tooling/Tooling.csproj -nologo -getProperty:NETCoreSdkRuntimeIdentifier)
-rid=${rid%$'\r'}
-bash scripts/publish-native-tools.sh "$root/native"
-tool="$root/native/Tooling"
+bash scripts/release-native-tools.sh "$root/release"
+rid=$(cat "$root/release/RID")
+tools="$root/release/bin"
+tool="$tools/Tooling"
 if [[ $rid == win-* ]]; then tool="$tool.exe"; fi
 RULES_MSBUILD_NATIVE_TOOLING="$tool" bash scripts/check.sh
-"${RULES_MSBUILD_PYTHON:-python3}" tests/graph_build/native_aot.py "$root/probe" "$root/native" "$rid"
+"${RULES_MSBUILD_PYTHON:-python3}" tests/graph_build/native_aot.py "$root/probe" "$tools" "$rid" \
+    --archive "$root/release/rules-msbuild-tools-$rid.tar.gz"

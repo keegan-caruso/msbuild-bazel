@@ -47,6 +47,31 @@ Add `register_toolchains("//native:tools")` to the consumer's `MODULE.bazel` alo
 
 ArtifactTools runs package, extraction and layout actions directly. BuildLauncher stages files, assembles runtime trees and invokes the declared SDK for bootstrap and ordinary graph actions. GraphBuild and ProjectSync still load MSBuild from that SDK. When a native Windows toolchain matches both the target and execution OS and CPU, Bazel copies the native executables unchanged and supplies launch requests through runfiles. Use `bazel run` for Sync, NuGet updates and applications, and `bazel test` for executable, MTP and VSTest tests. These targets require Bazel's launch environment. Republish both tools at the pinned revision when upgrading. Linux stable paths and unmatched target launchers retain their existing shell implementations. See [qualification](support.md#native-aot-tools).
 
+## Pinned native tool archives
+
+Publish from a reviewed checkout on each execution platform. Use a new directory. The first command builds locally and prints the archive SHA-256. The optional second argument uploads the archive and its checksum to an existing GitHub release using the authenticated GitHub CLI. It does not replace existing assets.
+
+```bash
+bash scripts/release-native-tools.sh .cache/host-release
+# For a release maintainer with an existing tag and release
+bash scripts/release-native-tools.sh .cache/upload "$RELEASE_TAG"
+```
+
+Use the digest of the actual distributed archive, obtained through a trusted channel. Pin the matching rules revision. In the consumer's `MODULE.bazel`, keep the SDK registration and add one archive per execution platform.
+
+```starlark
+native_tools_archive = use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_tools_archive")
+native_tools_archive(
+    name = "host_tools",
+    runtime_identifier = "linux-x64",
+    urls = ["https://artifacts.example.org/v1/rules-msbuild-tools-linux-x64.tar.gz"],
+    sha256 = "REPLACE_WITH_ARCHIVE_SHA256",
+)
+register_toolchains("@host_tools//:tools")
+```
+
+The archive contains the three executable files, their individual checksums and the execution runtime identifier. Bazel verifies the archive before extraction and rejects a different identifier. The host check utility is available as `@host_tools//:Tooling` (or `Tooling.exe` on Windows).
+
 ## SDK action inputs
 
 The execution toolchain exposes `components.host`, `runtime`, `compiler`, `targets`, `nuget`, `packs`, `optional` and `other` as file sets. `tc.runtime` combines the host and CoreCLR. Managed tool bootstraps and shared-restore C# builds use `tc.managed`, excluding separately declared F#, NativeAOT compiler packs and templates. Shared restore also omits independently declared Roslyn `bincore` files. A whole directory artifact remains indivisible. Keep SDK targets and their symlink destinations together. General builds continue to use `tc.sdk`.
