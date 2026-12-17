@@ -1,0 +1,16 @@
+load("//:tests/graph_build/bazel_tests.bzl", "graph_tests")
+load("//:tests/project_sync/bazel_tests.bzl", "unit_tests")
+load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
+load("//tests/suites:test_support.bzl", "test_adapter")
+
+test_adapter(name = "GraphBuild")
+
+test_adapter(name = "ArtifactTools")
+
+test_adapter(name = "ProjectSync")
+
+unit_tests()
+
+tooling_tests()
+
+graph_tests()

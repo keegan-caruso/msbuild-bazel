@@ -6,10 +6,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, run
-
-SYNC = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
-EXPORT = ROOT / 'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'
+from qualify import DOTNET, EXPORT, RUNNER, SDK, SYNC, run
 
 
 def check_isolated_publication():

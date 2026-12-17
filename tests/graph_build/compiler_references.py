@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, fixture, run
+from qualify import DOTNET, RUNNER, SDK, SYNC, fixture, run
 
 
 def main():
@@ -33,7 +33,7 @@ def main():
         report = base / 'report.json'
         def sync(success=True):
             mapping_path.write_text(json.dumps(mapping))
-            return run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+            return run(DOTNET, SYNC, root,
                        SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping_path, success=success)
         def build(value):
             for name in ['P0', 'P1', 'P2', 'Api']:

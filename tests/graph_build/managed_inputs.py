@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, ROOT, RUNNER, SDK, SYNC, run
 
 
 def main():
@@ -40,8 +40,7 @@ def main():
         mapping = base / 'mapping.json'
         mapping.write_text(json.dumps({'projectDefaults': {'referenceBoundary': True, 'documents': {
             'P0/Generate.targets': {'sha256': hashlib.sha256(target.encode()).hexdigest(), 'targets': ['Generate'], 'tasks': [], 'inputs': ['P0/meta.txt']}}}}))
-        sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
-        run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
+        run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
         manifest = root / 'graph.generated.json'
         shutil.copytree(root, raw)
         for entry in ['App/App.csproj', 'Unrelated/Unrelated.csproj']:
@@ -100,7 +99,7 @@ def main():
             if label == 'imported-property':
                 rejected = run(DOTNET, RUNNER, 'action', root, manifest, report, success=False)
                 assert 'Graph definition changed; rerun sync: P0/Options.props' in rejected.stderr
-                run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
+                run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
             changed = build(label, raw_compilers, original_value.replace(before, after))
             assert changed['Unrelated/bin/Release/net11.0/Unrelated.dll'] == baseline['Unrelated/bin/Release/net11.0/Unrelated.dll']
             assert changed['App/bin/Release/net11.0/App.dll'] == baseline['App/bin/Release/net11.0/App.dll']
@@ -108,7 +107,7 @@ def main():
             for workspace in [root, raw]:
                 (workspace / path).write_bytes(original)
             if label == 'imported-property':
-                run(DOTNET, sync, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
+                run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj', 'Unrelated/Unrelated.csproj', '--mappings', mapping)
             # Resync restores the original definition digests, so the original
             # fresh graph outputs must match the original inputs.
             assert build(label + '-restored', raw_compilers, original_value) == baseline

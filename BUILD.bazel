@@ -25,7 +25,10 @@ filegroup(
         "tests/runtime/native_inputs.bzl",
         "tests/runtime/source_repository.bzl",
     ],
-    visibility = ["//tests/integration:__pkg__"],
+    visibility = [
+        "//tests/integration:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )
 
 # Declared sources for independent integration consumers; no checkout access.
@@ -106,4 +109,41 @@ filegroup(
         "examples/quickstart/graph.generated.json",
     ],
     visibility = ["//tests/integration:__pkg__"],
+)
+
+# The public rules archive omits these dev-only test inputs.
+exports_files(
+    glob(
+        [
+            "tests/artifact_tools/test_*.py",
+            "tests/graph_build/*.py",
+            "tests/graph_build/*.cs.txt",
+            "tests/graph_build/upstream/*.py",
+            "tests/graph_build/upstream/RuntimeRawGraph.*.txt",
+            "tests/graph_build/upstream/*.json",
+            "tests/project_sync/test_*.py",
+            "tests/runtime/*.py",
+            "tests/tooling/test_*.py",
+            "scripts/source_runtime/*.py",
+        ],
+        allow_empty = True,
+        exclude = ["tests/graph_build/linux_action_recovery.py"],
+    ) + [
+        "examples/graph-editor/export.py",
+        "examples/source-runtime-app/App.csproj",
+        "examples/source-runtime-app/BUILD.bazel",
+        "examples/source-runtime-app/Program.cs",
+        "examples/source-runtime-app/README.md",
+        "examples/source-runtime-app/contract.json",
+        "examples/source-runtime-app/runtime_product.bzl",
+        "examples/source-runtime-app/source-x64.json",
+        "examples/source-runtime-app/source.json",
+        "global.json",
+        "scripts/assemble-native-toolchain.py",
+        "scripts/setup-runtime-demo.py",
+        "scripts/toolchains.json",
+        "tests/runtime/Inventory.csproj.txt",
+        "tests/runtime/RawTimingLog.cs.txt",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
 )

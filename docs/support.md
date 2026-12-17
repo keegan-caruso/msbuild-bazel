@@ -1,5 +1,17 @@
 # Support and limits
 
+## Bazel test suites
+
+The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use dev-only dependencies. ProjectSync, ArtifactTools and GraphBuild each have one bootstrap action. Tests consume their declared tool trees, a verified SDK where needed and a private copy of the listed fixture files under `TEST_TMPDIR`. The analysis tests continue to use a synthetic SDK.
+
+| Suite under `//tests/suites` | Selection |
+| --- | --- |
+| `unit_tests` | 93 ProjectSync and 31 ArtifactTools cases in seven modules |
+| `graph_controls` | 29 direct graph controls including the default design-time case |
+| `portable_tooling` | 51 cases in 11 modules including runtime preparation, package layout and editor export |
+
+The tooling audit keeps 13 files outside this suite. They exercise host utilities, the contributor Tooling build, process groups, sockets, Git archives or nested Bazel. The NuGet unit tests use a private loopback server. Remote execution, independent cache recovery and upstream product builds still have separate qualification procedures.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.

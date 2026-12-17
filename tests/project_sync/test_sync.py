@@ -15,7 +15,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ["RULES_MSBUILD_DOTNET_ROOT"])
 DOTNET = SDK / ("dotnet.exe" if os.name == "nt" else "dotnet")
-RUNNER = ROOT / "tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll"
+RUNNER = Path(os.environ.get('RULES_MSBUILD_PROJECTSYNC', ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'))
+GRAPH_RUNNER = Path(os.environ.get('RULES_MSBUILD_GRAPHBUILD', ROOT / 'tools/GraphBuild/bin/Release/net11.0/GraphBuild.dll'))
 
 
 class GraphSyncTests(unittest.TestCase):
@@ -182,13 +183,12 @@ class GraphSyncTests(unittest.TestCase):
             'targets': ['CheckNodes'], 'tasks': [], 'inputs': []}}}}
         with patch.dict(os.environ, {'DOTNET_PROCESSOR_COUNT': '4', 'RULES_MSBUILD_GRAPH_SINGLE_NODE': '1'}):
             self.sync(mapping, flags=['--package-build', '--resolve-references'], entry='App/App.csproj')
-            runner = ROOT / 'tools/GraphBuild/bin/Release/net11.0/GraphBuild.dll'
             for mode in ['prepare', 'action']:
                 with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                     base = Path(directory)
                     workspace = base / 'workspace'
                     shutil.copytree(app, workspace / 'App')
-                    result = subprocess.run([DOTNET, runner, mode, workspace, self.root / 'graph.generated.json',
+                    result = subprocess.run([DOTNET, GRAPH_RUNNER, mode, workspace, self.root / 'graph.generated.json',
                         base / 'report.json', *([base / 'output'] if mode == 'prepare' else [])], env=dict(os.environ, DOTNET_ROOT=str(SDK)),
                         capture_output=True, text=True, timeout=90)
                     self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -526,11 +526,10 @@ class GraphSyncTests(unittest.TestCase):
             generated = {name: (self.root / name).read_bytes() for name in ['graph.generated.json', 'graph.generated.bzl']}
             for name in generated:
                 (self.root / name).unlink()
-            runner = ROOT / 'tools/GraphBuild/bin/Release/net11.0/GraphBuild.dll'
             payload = base / 'contract.json'
             prepared = base / 'prepared'
             report = base / 'report.json'
-            command = [str(DOTNET), str(runner)]
+            command = [str(DOTNET), str(GRAPH_RUNNER)]
             environment = dict(os.environ, DOTNET_ROOT=str(SDK))
             for case in ['version', 'duplicate', 'definition', 'undeclared']:
                 invalid = json.loads(json.dumps(contract))
@@ -636,12 +635,11 @@ class GraphSyncTests(unittest.TestCase):
             self.assertIn('empty-tree', data['InputDirectories'])
             shutil.copytree(tree, self.root / 'inputs')
             (self.root / 'empty-tree').mkdir()
-            graph_runner = ROOT / 'tools/GraphBuild/bin/Release/net11.0/GraphBuild.dll'
             def build(failure=None):
                 # Clear products so each row executes a fresh graph.
                 for path in ['bin', 'obj']:
                     shutil.rmtree(self.root / path, ignore_errors=True)
-                result = subprocess.run([str(DOTNET), str(graph_runner), 'action', str(self.root),
+                result = subprocess.run([str(DOTNET), str(GRAPH_RUNNER), 'action', str(self.root),
                     str(contract), str(base / 'report.json')], capture_output=True, text=True,
                     env=dict(os.environ, DOTNET_ROOT=str(SDK)))
                 self.assertEqual(result.returncode == 0, failure is None, result.stdout + result.stderr)

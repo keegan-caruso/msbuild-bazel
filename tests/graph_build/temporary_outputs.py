@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, fixture, run
+from qualify import DOTNET, RUNNER, SDK, SYNC, fixture, run
 
 
 def main():
@@ -48,7 +48,7 @@ def main():
             'documents': {'Library.csproj': {'sha256': hashlib.sha256(project.read_bytes()).hexdigest(),
                            'targets': ['GenerateScratch'], 'tasks': [], 'inputs': []}},
             'temporaryDirectories': ['$(IntermediateOutputPath)temporary'], 'inputDirectories': ['empty-input']}}))
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+        run(DOTNET, SYNC, root,
             SDK / 'sdk/11.0.100', 'Library.csproj', '--mappings', mapping)
         generated = json.loads((root / 'graph.generated.json').read_text())
         assert generated['Version'] == 5 and generated['TemporaryDirectories'] == ['obj/Release/net11.0/temporary']

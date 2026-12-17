@@ -17,7 +17,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
 DOTNET = SDK / ("dotnet.exe" if os.name == "nt" else "dotnet")
-RUNNER = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
+RUNNER = Path(os.environ.get('RULES_MSBUILD_PROJECTSYNC', ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'))
 
 
 class NuGetUpdateCacheTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class NuGetUpdateCacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='nuget-server-control-') as temporary:
             root = Path(temporary)
             (root / 'NuGet.Config').write_text('<configuration><packageSources><clear/></packageSources></configuration>')
-            (root / 'App.csproj').write_text("""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>""" + RUNNER.parent.name + """</TargetFramework></PropertyGroup>
+            (root / 'App.csproj').write_text("""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
 <Target Name="CheckServerIsolation" BeforeTargets="Restore"><Error Condition="'$(MSBUILDUSESERVER)' != '0'" Text="Restore must not use an ambient MSBuild server" /></Target></Project>""")
             result = subprocess.run([str(DOTNET), str(RUNNER), 'nuget-update', str(root), str(SDK),
                                      'App.csproj', '--distdir', str(root / 'distdir')], text=True, capture_output=True,

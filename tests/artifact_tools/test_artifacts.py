@@ -19,7 +19,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
 DOTNET = SDK / ("dotnet.exe" if os.name == "nt" else "dotnet")
-RUNNER = ROOT/'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'
+RUNNER = Path(os.environ.get('RULES_MSBUILD_ARTIFACTTOOLS', ROOT / 'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'))
 
 
 class ArtifactToolsTests(unittest.TestCase):

@@ -2,6 +2,19 @@
 
 Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild SDK behavior intact. For behavioral changes, add small independent controls and record command, outcome, and limits in [support](docs/support.md) or [performance](docs/performance.md). [AGENTS.md](AGENTS.md) is repo policy; GitHub CI is manual and requires explicit maintainer request.
 
+## Focused Bazel tests
+
+After setup, run one suite or one target on macOS or Linux. The first invocation downloads the declared Python 3.14 toolchain and the SDK pinned by `global.json` as needed. No prior Release build is required.
+
+```sh
+bash scripts/bazel.sh test //tests/suites:unit_tests --jobs=2 --local_test_jobs=1
+bash scripts/bazel.sh test //tests/suites:graph_controls --jobs=2 --local_test_jobs=1
+bash scripts/bazel.sh test //tests/suites:portable_tooling --jobs=2 --local_test_jobs=1
+bash scripts/bazel.sh test //tests/suites:graph_compiler_references --test_output=errors
+```
+
+The unit suite runs one target per ProjectSync or ArtifactTools module. Graph controls run one target per standalone fixture. Portable tooling covers the offline subset. For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md#bazel-test-suites).
+
 ## Checks
 
 ```sh
@@ -15,7 +28,9 @@ python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
 
 Setup acquires pinned contributor tools. Checks cover shell/Starlark/pins, owned .NET formatting/warnings/unit tests, and rule contracts. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
 
-`scripts/check-dotnet.sh` uses `python3` by default. Set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
+On macOS and Linux, `scripts/check-dotnet.sh` delegates the two managed unit suites to Bazel. Code-style and complete tooling discovery still use the host Python. Graph acceptance groups ten Bazel targets into `graph.log` and runs six nested-build probes and quickstart separately. Windows retains standalone discovery and graph execution.
+
+Host checks use `python3` by default. Set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
 
 ## Linux on Apple silicon
 

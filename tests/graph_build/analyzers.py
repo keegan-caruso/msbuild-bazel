@@ -6,7 +6,7 @@ import shutil
 import sys
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, RUNNER, SDK, SYNC, run
 
 
 def main():
@@ -29,7 +29,7 @@ def main():
              '<ProjectReference Include="../Generator/Generator.csproj" ReferenceOutputAssembly="false" />'
              '<Analyzer Include="../Generator/bin/Release/net11.0/Generator.dll" /></ItemGroup>')))
         (root / 'App/Code.cs').write_text('System.Console.WriteLine(Value.Number);')
-        sync = [DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root, SDK / 'sdk/11.0.100', 'App/App.csproj', ]
+        sync = [DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj', ]
         run(*sync)
         contract = root / 'graph.generated.json'
         assert not any('/bin/' in file for project in json.loads(contract.read_text())['Projects'].values() for config in project['Configurations'] for file in config['Inputs'])

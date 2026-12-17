@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
 DOTNET = SDK / ('dotnet.exe' if os.name == 'nt' else 'dotnet')
-RUNNER = ROOT / 'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'
+RUNNER = Path(os.environ.get('RULES_MSBUILD_ARTIFACTTOOLS', ROOT / 'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'))
 
 
 class CoverageTests(unittest.TestCase):
@@ -47,6 +47,8 @@ File.Copy(Environment.GetEnvironmentVariable("LCOV_POLICY_FIXTURE")!, Path.Combi
                                  coverageSources={'Code.cs': 'src/Code.cs'}))))
             output = folder / 'coverage.dat'
             env = dict(os.environ, RULES_MSBUILD_RUNFILES=str(manifest), LCOV_POLICY_FIXTURE=str(payload), LCOV_POLICY_TEST_COUNT=str(test_count))
+            # Each protocol invocation owns its results, even under bazel test.
+            env.pop('TEST_UNDECLARED_OUTPUTS_DIR', None)
             env.pop('COVERAGE_OUTPUT_FILE', None)
             if coverage:
                 output.write_text('stale report')

@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, RUNNER, SDK, SYNC, run
 
 
 def main():
@@ -28,7 +28,7 @@ def main():
         mapping['projectDefaults']['outputFiles'] = ['shared/wrong-framework.dll']
         mapping_path = root / 'mappings.json'
         mapping_path.write_text(json.dumps(mapping))
-        sync = [DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root, SDK / 'sdk/11.0.100', 'App/App.csproj', '--mappings', mapping_path]
+        sync = [DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj', '--mappings', mapping_path]
         run(*sync)
         contract_path = root / 'graph.generated.json'
         contract = json.loads(contract_path.read_text())
