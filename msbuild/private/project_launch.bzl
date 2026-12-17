@@ -1,8 +1,12 @@
 """Create launchers for explicit executable and test projects."""
 
+
 load(":paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
+
+def _host_request(ctx, host):
+    return {"directory": _runfile(ctx, host.directory), "entryPoint": host.entry_point, "launchMode": host.launch_mode, "runtimeIdentifier": host.runtime_identifier, "version": host.version, "environment": host.environment}
 
 def _runtime_host(ctx):
     host = ctx.attr.runtime_host[MSBuildRuntimeInfo] if ctx.attr.runtime_host else None
@@ -288,7 +292,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     host = _runtime_host(ctx)
     launch_request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
     ctx.actions.write(launch_request, json.encode({
-        "runtimeHost": {"directory": _runfile(ctx, host.directory), "entryPoint": host.entry_point, "launchMode": host.launch_mode, "runtimeIdentifier": host.runtime_identifier, "version": host.version, "environment": host.environment},
+        "runtimeHost": _host_request(ctx, host),
         "entry": _runfile(ctx, runtime),
         "assembly": name,
         "testOptions": {

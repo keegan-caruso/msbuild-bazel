@@ -6,6 +6,8 @@ SHELL_TOOLCHAIN = Label("@rules_shell//shell:toolchain_type")
 
 def shell_launcher_attrs():
     return {
+        "_launcher_x64": attr.label(default = Label("@platforms//cpu:x86_64")),
+        "_launcher_arm64": attr.label(default = Label("@platforms//cpu:aarch64")),
         "_launcher_windows_constraint": attr.label(default = Label("@platforms//os:windows")),
         "_shell_runfiles_dep": attr.label(default = Label("@rules_shell//shell/runfiles")),
     }

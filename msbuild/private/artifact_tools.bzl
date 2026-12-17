@@ -1,6 +1,6 @@
 """Execution tools shared by bootstrap, graph and artifact actions."""
 
-load(":paths.bzl", "TOOLCHAIN")
+load(":paths.bzl", "TOOLCHAIN", "runfile")
 
 
 def artifact_action(ctx, arguments, inputs, transitive = [], **kwargs):
