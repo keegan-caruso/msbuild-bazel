@@ -589,7 +589,7 @@ Bazel owns all action caching: sync preparation, Restore, graph Builds, Pack/Pub
 
 Stable paths default on only on the declared qualified execution platform (portable platforms use ordinary actions). Closed bundled `Microsoft.NET.Sdk` graphs without package tasks, custom documents, or dynamic Compile globs infer a conservative Restore contract keying all declared source bytes (`preparedRestore: false` disables globally or per project; custom Restore hooks/outputs need explicit contracts). Generated prepared Restore falls back to ordinary Restore on portable platforms or with `linux_stable_paths = False`. [Cached package Restore](#cache-locked-package-restore) is a separate opt-in for ordinary builds.
 
-Windows builds and Sync run with the caller's permissions. The `windows_isolation` option has been removed. Remove the option from BUILD files and regenerate older wrappers with `bazel run //:sync` after updating the rules pin. If the generated wrapper still passes the retired attribute, regenerate it in a workspace with the graph invocation temporarily disabled. Workloads that require filesystem isolation need a separate execution boundary.
+Windows builds and Sync run with the caller's permissions. Remove `windows_isolation` from BUILD files and regenerate older wrappers with `bazel run //:sync` after updating the rules pin. If Bazel rejects the old wrapper, temporarily disable the graph invocation during Sync. To prevent positional arguments from changing meaning, pass `infer_references` on `msbuild_sync` and all `app_graph` parameters following `profile_build` by name. Workloads that require filesystem isolation need a separate execution boundary.
 
 Configure a trusted Bazel AC/CAS service:
 
