@@ -11,9 +11,9 @@ internal static class Program
                 PreparedSync.Publish(args[1..]);
                 return 0;
             }
-            if (args.Length == 3 && args[0] is ("stage" or "stage-copy"))
+            if (args.Length == 3 && args[0] == "stage")
             {
-                PreparedSync.Stage(args[1], args[2], copyRunfiles: args[0] == "stage-copy");
+                PreparedSync.Stage(args[1], args[2]);
                 return 0;
             }
             if (args.Length != 0 && args[0] == "nuget-update")
@@ -25,12 +25,6 @@ internal static class Program
             if (preparation is not null)
             {
                 args = preparation.Configure(args[1..]);
-            }
-            var isolatedOutput = args.Length > 2 && args[0] == "windows-prepared" ? args[1] : null;
-            var parentScratch = isolatedOutput is not null ? args[2] : null;
-            if (isolatedOutput is not null)
-            {
-                args = args[3..];
             }
             if (args.Length < 3)
             {
@@ -137,15 +131,15 @@ internal static class Program
             }
             var root = WorkspaceView.PhysicalPath(args[0]);
             // Consume the runner setting before MSBuild imports environment variables as properties.
-            var singleNode = isolatedOutput is not null || Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1";
+            var singleNode = Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1";
             Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE", null);
-            using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.Create(root, inputs, runfiles, parentScratch));
+            using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.Create(root, inputs, runfiles));
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");
             }
             GraphGenerator.Run(view.Root, sdk, projects.ToArray(), check, root, configuration, framework, view, packageBuild, packageInputs.ToArray(), new GraphMappings(mappings), resolveReferences,
-                isolatedOutput ?? preparation?.Output, singleNode: singleNode, partitionReport: partitionReport, declaredSources: preparation?.Sources, inferReferences: inferReferences);
+                preparation?.Output, singleNode: singleNode, partitionReport: partitionReport, declaredSources: preparation?.Sources, inferReferences: inferReferences);
             return 0;
         }
         catch (Exception error)

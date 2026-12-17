@@ -1,7 +1,7 @@
 """Windows ZIP selection and SDK layout staging on the portable Bazel host.
 
 The fixture dotnet.exe is inert; these tests never execute a Windows binary.
-Native Windows compilation and isolation are separate qualification gates.
+Native Windows compilation has a separate qualification gate.
 """
 import base64
 import hashlib

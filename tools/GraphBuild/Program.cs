@@ -1,21 +1,5 @@
 using RulesMSBuild.GraphBuild;
 
-if (args.Length > 0 && args[0] is ("windows-sandbox" or "windows-sync"))
-{
-    try
-    {
-        if (args[0] == "windows-sync")
-        {
-            return await WindowsSync.Run(args[1..]);
-        }
-        return await WindowsSandbox.Run(args[1..], GraphRunOptions.Read());
-    }
-    catch (Exception error)
-    {
-        Console.Error.WriteLine(error.Message);
-        return 1;
-    }
-}
 if (args is ["stage-packages", var prepared, var packages])
 {
     PreparedRestore.StagePackages(prepared, packages);

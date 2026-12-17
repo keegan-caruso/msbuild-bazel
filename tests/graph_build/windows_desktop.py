@@ -2,7 +2,7 @@
 
 Requires the pinned native Windows SDK/Bazelisk and Git Bash. Exercises STA
 controls and compiled WPF XAML under the caller's desktop; not an interactive
-rendering, deployment, designer or AppContainer qualification.
+rendering, deployment or designer qualification.
 """
 import argparse
 import hashlib
