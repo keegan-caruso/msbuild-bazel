@@ -120,7 +120,7 @@ Record exact rules commit, SDK/Bazel versions, platform, and command. Keep the f
 | Restore runs after a source edit | Inspect `MSBuildGraphRestore` inputs and `preparedRestore` | Check membership, package locks, project definitions and the declared Restore contract. |
 | TLS handshake/body timeout | First client error and cache/relay connection counts | Confirm guest TLS trust and reachability, then bound concurrent connections. Keep verification enabled. |
 
-For graph diagnostics, set `profile_build = True` and build the graph with `--output_groups=+diagnostics --execution_log_json_file=PATH`. Keep `bazel-bin/NAME.graph/report.json`, the sibling binlog and the execution log. Profiling adds work and some phases overlap. Remote counters cover successful logical payloads only. An unchanged cache size or read-only mode alone cannot establish zero network PUTs. For sync diagnostics, set both the launcher and action environment variables below.
+For graph diagnostics, set `profile_build = True` and build the graph with `--output_groups=+diagnostics --execution_log_json_file=PATH`. Keep `bazel-bin/NAME.graph/report.json`, the sibling binlog and the execution log. The report includes operation totals and phase timings. The detailed MSBuild evaluation logger and its per-import breakdown have been retired. Profiling adds work and some phases overlap. Remote counters cover successful logical payloads only. An unchanged cache size or read-only mode alone cannot establish zero network PUTs. For sync diagnostics, set both the launcher and action environment variables below.
 
 ```sh
 RULES_MSBUILD_SYNC_PROFILE=1 bazel run //:sync \

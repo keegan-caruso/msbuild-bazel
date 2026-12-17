@@ -73,8 +73,6 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
 
     internal string Root { get; } = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
     internal string Sdk { get; } = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdk));
-    internal string Normalize(string value) => value.Replace(Root, "/_/workspace", StringComparison.Ordinal)
-        .Replace(Sdk, "/_/sdk", StringComparison.Ordinal);
 
     internal string ResolveInput(string relative) => links is null ? Resolve(relative) : ResolveInputs([relative])[relative];
 
