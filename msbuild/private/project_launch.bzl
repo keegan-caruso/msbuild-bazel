@@ -26,7 +26,7 @@ def supports_runfiles(ctx, test):
     """
     if ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]):
         return False
-    if test and (ctx.attr.test_protocol != "executable" or ctx.attr.direct_executable_smoke or ctx.attr.expected_exit_code != 0 or
+    if test and (ctx.attr.test_protocol != "executable" or ctx.attr.expected_exit_code != 0 or
                  any([getattr(ctx.attr, name) for name in _WRITABLE_OPTIONS])):
         return False
     host = _runtime_host(ctx)
@@ -47,20 +47,14 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
         Executable and optional test environment providers.
     """
     host = _runtime_host(ctx)
-    readonly = bool(app_files) or (test and ctx.attr.direct_executable_smoke)
     if app_files and (host.launch_mode != "dotnet" or host.environment):
         fail("native_runfiles requires a dotnet host without custom environment")
-    if readonly and test:
-        mode = "native_runfiles" if app_files else "direct_executable_smoke"
+    if app_files and test:
         if ctx.attr.expected_exit_code != 0:
-            fail(mode + " requires expected_exit_code = 0")
-        for attribute in _WRITABLE_OPTIONS + ["data_paths"]:
-            if getattr(ctx.attr, attribute) and not (app_files and attribute == "data_paths"):
-                fail(mode + " does not support " + attribute)
-        if host.launch_mode != "dotnet":
-            fail(mode + " requires a dotnet runtime host")
-        if host.environment:
-            fail(mode + " does not support custom runtime host environment")
+            fail("native_runfiles requires expected_exit_code = 0")
+        for attribute in _WRITABLE_OPTIONS:
+            if getattr(ctx.attr, attribute):
+                fail("native_runfiles does not support " + attribute)
     if test and (ctx.attr.test_settings or ctx.attr.test_settings_output):
         fail("Executable test filtering/settings is not supported")
     for path in [row.destination for row in runtime_data.to_list()] + (ctx.attr.test_output_dirs if test else []):
@@ -255,7 +249,7 @@ exit "$status"
         resolve,
         "\n".join(collection) or ":",
         "1" if test else "0",
-        "1" if readonly else "0",
+        "1" if app_files else "0",
         _quote(assembly),
         _quote(ctx.attr.test_working_directory if test else ""),
         "\n".join(setup),

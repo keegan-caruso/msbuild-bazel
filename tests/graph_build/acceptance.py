@@ -10,7 +10,7 @@ from fixture_host import bazel_environment, bazel_startup
 ROOT = Path(__file__).resolve().parents[2]
 DIRECT = ["qualify", "sandbox_inputs", "runfiles", "design_time", "reviewed_dependencies",
           "source_groups", "output_ownership", "signing", "private_assets", "packaging_outputs"]
-NESTED = ["package_sdks", "tools", "native_tools", "protocols", "direct_executable_smoke", "executable_launcher"]
+NESTED = ["package_sdks", "tools", "native_tools", "protocols", "executable_smoke", "executable_launcher"]
 
 
 def check(directory, name, command):

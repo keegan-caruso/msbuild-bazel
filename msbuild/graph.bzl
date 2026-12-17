@@ -733,11 +733,6 @@ def _runtime(ctx, test = False):
     for path in [directory, assembly]:
         if not _safe_relative_path(path):
             fail("Runtime outputs must be safe workspace-relative paths")
-    if test and ctx.attr.direct_executable_smoke:
-        if ctx.attr.test_protocol != "executable":
-            fail("direct_executable_smoke requires the executable test protocol")
-        if not assembly.endswith(".dll"):
-            fail("direct_executable_smoke requires a .dll entry assembly")
     for target in ctx.attr.data_paths:
         if len(target[DefaultInfo].files.to_list()) != 1 or target[DefaultInfo].files.to_list()[0].is_directory:
             fail("data_paths requires one file per label")
@@ -745,8 +740,8 @@ def _runtime(ctx, test = False):
     automatic = (ctx.attr.automatic_runfiles and graph.artifacts and directory in graph.artifacts.runfiles_extras and
                  assembly.endswith(".dll") and supports_runfiles(ctx, test))
     if ctx.attr.native_runfiles or automatic:
-        if test and (ctx.attr.test_protocol != "executable" or ctx.attr.direct_executable_smoke):
-            fail("native_runfiles requires an executable test without direct_executable_smoke")
+        if test and ctx.attr.test_protocol != "executable":
+            fail("native_runfiles requires an executable test")
         files = _native_runtime(ctx, graph, directory, assembly, data)
         return _create_executable_launcher(ctx, assembly, None, data, test, app_files = files)
     output = _copy_project_output(ctx, graph, directory, assembly, ".runtime", "MSBuildGraphRuntime")
@@ -780,7 +775,7 @@ msbuild_graph_binary = rule(
 
 msbuild_graph_test = rule(
     implementation = _test,
-    attrs = dict(_RUNTIME_ATTRS, direct_executable_smoke = attr.bool(doc = "Opt in to a restricted executable smoke launcher using only the selected runtime host."), **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
+    attrs = dict(_RUNTIME_ATTRS, **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
     toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
     test = True,
 )

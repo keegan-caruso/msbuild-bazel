@@ -65,7 +65,7 @@ def prepare(seed, vmr, work):
         select(seed / 'sources.tar', name, Path(str(prefix) + '.tar'), helpers)
     write_bazel_files(work, HERE.parents[1], pin=pin, components=nodes,
                       system_bwrap=receipt['systemBwrap'], managed_only=receipt['managedOnly'],
-                      smoke_runtime=receipt['smokeRuntime'], zstd=receipt['sdkZstd'])
+                      zstd=receipt['sdkZstd'])
     receipt['components'] = nodes
     (work / 'acquisition.json').write_text(json.dumps(receipt, indent=2) + '\n')
 
