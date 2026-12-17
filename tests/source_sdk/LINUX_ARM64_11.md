@@ -154,8 +154,6 @@ Use a fresh output directory per run. To exercise only the compiler and app with
 
 ### Smaller transfers
 
-For remote-cache smoke recovery, pass `--smoke-runtime=packed` when preparing the producer workspace. Bazel stages a zstd archive and launcher. Each test invocation unpacks the Core runtime under `TEST_TMPDIR` and launches its own host. The default `stripped` mode uses the expanded tree directly. Packing and launching require Python 3.14 with zstd support in the qualified guest. See the [paired staging measurements](../../docs/performance.md#packed-runtime-recovery).
-
 For a complete SDK handoff, pass `--sdk-zstd` during preparation, then run this command in the generated workspace:
 
 ```bash

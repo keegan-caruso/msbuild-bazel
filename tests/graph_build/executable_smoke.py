@@ -1,4 +1,4 @@
-"""Exercise the opt-in public smoke launcher with a disposable real managed probe."""
+"""Exercise the public executable test launcher with a disposable real managed probe."""
 
 import json
 import os
@@ -29,7 +29,7 @@ return args.Length > 0 && args[0] == "exit-seven" ? 7 : 0;
 
 
 def main():
-    with temporary_directory(prefix='direct-smoke-') as temporary:
+    with temporary_directory(prefix='executable-smoke-') as temporary:
         root = Path(temporary).resolve()
         workspace = root / 'workspace'
         workspace.mkdir()
@@ -40,7 +40,7 @@ def main():
         contract['SharedInputs'].append('global.json')
         (workspace / 'contract.json').write_text(json.dumps(contract))
         (workspace / 'MODULE.bazel').write_text(
-            'module(name="direct_smoke_probe")\n'
+            'module(name="executable_smoke_probe")\n'
             'bazel_dep(name="rules_msbuild",version="0.0.0")\n'
             f'local_path_override(module_name="rules_msbuild",path={json.dumps(str(ROOT))})\n'
             'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
@@ -51,7 +51,7 @@ def main():
             'msbuild_graph_runner(name="runner")\n'
             'msbuild_graph(name="graph",runner=":runner",contract="contract.json",'
             'srcs=["P0/P0.csproj","P0/Code.cs","Directory.Build.props","global.json"])\n'
-            'msbuild_graph_test(name="smoke",graph=":graph",assembly="P0/bin/Release/net11.0/P0.dll",direct_executable_smoke=True)\n'
+            'msbuild_graph_test(name="smoke",graph=":graph",assembly="P0/bin/Release/net11.0/P0.dll")\n'
             'msbuild_graph_test(name="writable",graph=":graph",assembly="P0/bin/Release/net11.0/P0.dll",expected_exit_code=7,args=["exit-seven"],test_working_directory="work",test_output_dirs=["results"])\n')
         startup = bazel_startup(f'--output_base={root / "bazel"}')
 
@@ -145,7 +145,7 @@ def main():
             assert 'filtering' in filtered, filtered
         finally:
             subprocess.run(startup + ['shutdown'], cwd=workspace, check=True, capture_output=True)
-        print('PASS: public direct smoke, selected .NET 11/CoreLib, stdout, args, exit, hostile environment, missing host, filtering/sharding')
+        print('PASS: public executable smoke, selected .NET 11/CoreLib, stdout, args, exit, hostile environment, missing host, filtering/sharding')
 
 
 if __name__ == '__main__':

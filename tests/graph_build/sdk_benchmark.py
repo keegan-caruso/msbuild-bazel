@@ -103,7 +103,7 @@ def source_sdk(root, seed):
                 raise ValueError('Unsafe SDK component name')
             sources.extend(['component_' + repo + suffix for suffix in ('.sh', '.tar')])
     for name in [*sources, 'native.tar', 'bootstrap.tar', 'bwrap', 'Driver.csproj', 'Driver.cs',
-                 'source_action.bzl', 'runtime_strip.bzl', 'runtime_pack.bzl', 'App.csproj', 'App.cs',
+                 'source_action.bzl', 'runtime_strip.bzl', 'App.csproj', 'App.cs',
                  'app-contract.json', 'sdk_zstd.py', 'MODULE.bazel.lock']:
         if name in ('MODULE.bazel.lock', 'sdk_zstd.py'):
             if (seed / name).exists():

@@ -36,7 +36,7 @@ def fixture(seed, value):
             archive.addfile(item, io.BytesIO(data))
     receipt = dict(platform='linux-arm64', sourceRevision=PIN['sourceRevision'],
                    sourceArchiveSha256=PIN['sourceArchive']['sha256'], bootstrapSdkVersion=PIN['bootstrapSdkVersion'],
-                   systemBwrap=True, managedOnly=True, smokeRuntime='stripped', sdkZstd=False,
+                   systemBwrap=True, managedOnly=True, sdkZstd=False,
                    inputs={name: dict(sha256=digest(seed / name))
                            for name in ['sources.tar', 'bootstrap.tar', 'native.tar', 'bwrap']})
     (seed / 'acquisition.json').write_text(json.dumps(receipt))

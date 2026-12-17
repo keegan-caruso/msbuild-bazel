@@ -214,7 +214,7 @@ sys.exit(7 if "seven" in sys.argv else 0)
         scope['_runtime_host'] = lambda ctx: declared
         script = root / 'launcher'
         actions = NS(declare_file=lambda name: script, write=lambda file, content, **kw: file.write_text(content))
-        attrs = dict(direct_executable_smoke=False, test_settings=None, test_settings_output='', test_output_dirs=[], test_working_directory='', expected_exit_code=0, env={}, test_protocol='executable', test_filter_argument='', allow_empty_tests=False, test_diagnostics=False, test_runner=None, test_adapters=[], data_paths={})
+        attrs = dict(test_settings=None, test_settings_output='', test_output_dirs=[], test_working_directory='', expected_exit_code=0, env={}, test_protocol='executable', test_filter_argument='', allow_empty_tests=False, test_diagnostics=False, test_runner=None, test_adapters=[], data_paths={})
 
         def generate(test=True, data=()):
             ctx = launcher_context(attr=NS(**attrs), label=NS(name='launcher'), actions=actions, runfiles=lambda **kw: kw)
@@ -384,14 +384,8 @@ sys.exit(7 if "seven" in sys.argv else 0)
             assert os.waitstatus_to_exitcode(status) == 143, status
             state = subprocess.run(['ps', '-o', 'stat=', '-p', pid_file.read_text()], text=True, capture_output=True).stdout.strip()
             assert not state or state.startswith('Z'), state
-        attrs['direct_executable_smoke'] = True
-        declared.launch_mode = 'dotnet'
-        declared.environment = {}
-        probe.write_text(probe.read_text().replace('os.environ["CUSTOM"]', 'os.environ.get("CUSTOM")'))
-        generate()
-        assert Path(json.loads(run().stdout)['cwd']).resolve() == root.resolve()
         runfiles_controls(shell_scope, root, library)
-    print('PASS: writable staging, hidden files, stdin, argv, host environment, dotnet/corerun, expected exits, output directories, collisions, cancellation, readonly')
+    print('PASS: writable staging, hidden files, stdin, argv, host environment, dotnet/corerun, expected exits, output directories, collisions, cancellation, runfiles')
 
 
 if __name__ == '__main__':
