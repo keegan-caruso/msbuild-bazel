@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -23,16 +24,19 @@ class LinuxDispatchTests(unittest.TestCase):
         shutil.copy(ROOT / 'scripts/validation.sh', self.root / 'scripts/validation.sh')
         commands = self.root / 'commands'
         commands.mkdir()
-        for name in ('git', 'bash', 'python3'):
-            command = commands / name
-            command.write_text(f'#!{sys.executable}\n' + '''import json, os, sys
-from pathlib import Path
-args = [Path(sys.argv[0]).name, *sys.argv[1:]]
+        # The sandboxed Python path can exceed Linux's shebang length limit.
+        recorder = commands / 'record.py'
+        recorder.write_text('''import json, os, sys
+args = sys.argv[1:]
 with open(os.environ['CI_TEST_LOG'], 'a') as log:
     log.write(json.dumps(args) + '\\n')
 if os.environ.get('CI_TEST_FAIL') in args:
     sys.exit(17)
 ''')
+        for name in ('git', 'bash', 'python3'):
+            command = commands / name
+            launch = shlex.join([sys.executable, str(recorder), name])
+            command.write_text(f'#!/bin/sh\nexec {launch} "$@"\n')
             command.chmod(0o755)
         self.log = self.root / 'commands.jsonl'
         self.env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH'],
