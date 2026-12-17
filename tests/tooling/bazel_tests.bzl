@@ -30,6 +30,17 @@ _TESTS = {
         "scripts/assemble-native-toolchain.py",
         "tests/runtime/native_environment.py",
     ],
+    "test_runtime_ci_measurement": [
+        _UPSTREAM + "runtime_benchmark.py",
+        _UPSTREAM + "runtime_ci_compare.py",
+        _UPSTREAM + "runtime_ci_raw.py",
+        _UPSTREAM + "runtime_full_source.py",
+        _UPSTREAM + "runtime_prepare.py",
+        _UPSTREAM + "runtime_recovered_tests.py",
+        _UPSTREAM + "runtime_root_properties.py",
+        _UPSTREAM + "runtime_suite_verify.py",
+        "tests/runtime/case_names.py",
+    ],
     "test_runtime_demo_lifecycle": _RUNTIME_COMMON + ["scripts/setup-runtime-demo.py"],
     "test_runtime_demo_setup": [
         _UPSTREAM + "runtime_demo_prepare.py",

@@ -2,6 +2,7 @@ load("//:tests/graph_build/bazel_tests.bzl", "graph_tests")
 load("//:tests/project_sync/bazel_tests.bzl", "unit_tests")
 load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
 load("//tests/suites:test_support.bzl", "test_adapter")
+load(":contributor_tests.bzl", "contributor_tests")
 
 test_adapter(name = "GraphBuild")
 
@@ -14,3 +15,5 @@ unit_tests()
 tooling_tests()
 
 graph_tests()
+
+contributor_tests()
