@@ -1264,7 +1264,7 @@ With empty install, repository, workspace and Bazel output roots for every trial
 
 Median wall time fell **16.67 → 13.96 s** and median staging **8.32 → 5.31 s**. With empty repository caches, median module mapping was **2.16 → 1.92 s**. Reproduce the optimized smoke with the [ARM64 recovery recipe](../tests/source_sdk/LINUX_ARM64_11.md#recover-the-sdk-and-exercise-consumers), adding `--remote-connections=8 --profile` to the locked recovery command.
 
-The ARM64 source SDK smoke test uses the stripped runtime tree. See the [archived comparison with zstd packing](https://github.com/keegan-caruso/msbuild-bazel/blob/79b7f0f1/docs/performance.md#packed-runtime-recovery) for the retired experiment.
+The ARM64 source SDK smoke test uses the stripped runtime tree. See the [archived comparison with zstd packing](https://github.com/keegan-caruso/msbuild-bazel/blob/79b7f0f10b7e3a38f6b4a64e7c7b06732c2795ff/docs/performance.md#packed-runtime-recovery) for the retired experiment.
 
 ### Retained-archive launcher and connection control
 
