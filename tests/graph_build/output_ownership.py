@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, fixture, run
+from qualify import DOTNET, ROOT, RUNNER, SDK, SYNC, fixture, run
 
 
 def main():
@@ -29,7 +29,7 @@ def main():
         project.write_text(project.read_text().replace('</Project>', '<ItemGroup><ProjectReference Include="../P1/P1.csproj" /></ItemGroup></Project>'))
         props = root / 'Directory.Build.props'
         props.write_text(props.read_text().replace('</PropertyGroup>', '<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences></PropertyGroup>'))
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root, SDK / 'sdk/11.0.100', 'P3/P3.csproj', )
+        run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'P3/P3.csproj', )
         manifest = root / 'graph.generated.json'
         contract = json.loads(manifest.read_text())
         report = base / 'report.json'

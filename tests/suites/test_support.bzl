@@ -1,0 +1,81 @@
+"""Build the repository test tools without registering the SDK for analysis tests."""
+
+load("@rules_python//python:defs.bzl", "py_test")
+
+# buildifier: disable=bzl-visibility
+load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
+
+def _adapter(ctx):
+    output = ctx.actions.declare_directory(ctx.label.name + ".tool")
+    packages = ctx.files.packages
+    bootstrap_project(
+        ctx,
+        ctx.file.dotnet,
+        ctx.file.project,
+        depset(packages, transitive = [ctx.attr.srcs[DefaultInfo].files, ctx.attr.sdk[DefaultInfo].files]),
+        [output],
+        "MSBuildTestBootstrap",
+        packages = packages[0].dirname if packages else None,
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+_test_adapter = rule(
+    implementation = _adapter,
+    attrs = {
+        "dotnet": attr.label(default = "@test_dotnet//:dotnet", allow_single_file = True, cfg = "exec"),
+        "packages": attr.label(),
+        "project": attr.label(allow_single_file = True),
+        "sdk": attr.label(default = "@test_dotnet//:files", cfg = "exec"),
+        "srcs": attr.label(),
+    },
+)
+
+def test_adapter(name, project = None, srcs = None, packages = None):
+    """Declare one reusable output tree for the named tool.
+
+    Args:
+        name: Tool or test assembly.
+        project: Optional explicit project label.
+        srcs: Optional explicit input filegroup.
+        packages: Verified archives in a single directory.
+    """
+    _test_adapter(
+        name = name,
+        testonly = True,
+        packages = packages,
+        project = project or "//tools/%s:%s.csproj" % (name, name),
+        srcs = srcs or "//tools/%s:sources" % name,
+    )
+
+def dotnet_test(name, src, data = [], tools = [], unittest = False, sdk = True):
+    """Run one standalone fixture or unittest module with its own declared inputs.
+
+    Args:
+        name: Bazel test name.
+        src: Python entry point relative to the workspace.
+        data: Additional workspace files or filegroup labels.
+        tools: Managed adapters used by this test.
+        unittest: Discover unittest cases instead of running the entry point.
+        sdk: Supply the declared SDK for .NET subprocesses.
+    """
+    files = [path if path.startswith("//") else "//:" + path for path in [src] + data]
+    args = ["--source", src]
+    inputs = list(files)
+    if unittest:
+        args.append("--unittest")
+    if sdk:
+        inputs.extend(["@test_dotnet//:files", "@test_dotnet//:dotnet"])
+        args.extend(["--dotnet", "$(rootpath @test_dotnet//:dotnet)"])
+    for tool in tools:
+        inputs.append(":" + tool)
+        args.extend(["--tool", tool, "$(rootpath :%s)" % tool])
+    py_test(
+        name = name,
+        srcs = ["run_fixture.py"],
+        main = "run_fixture.py",
+        args = args + ["--"] + ["$(rootpaths %s)" % label for label in files],
+        data = inputs,
+        legacy_create_init = False,
+        python_version = "3.14",
+        size = "large" if tools else "medium",
+    )

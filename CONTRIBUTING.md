@@ -2,20 +2,36 @@
 
 Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild SDK behavior intact. For behavioral changes, add small independent controls and record command, outcome, and limits in [support](docs/support.md) or [performance](docs/performance.md). [AGENTS.md](AGENTS.md) is repo policy; GitHub CI is manual and requires explicit maintainer request.
 
+## Focused Bazel tests
+
+After setup, run one suite or one target on macOS or Linux. Bazel fetches Python 3.14, the SDK pinned by `global.json` and the locked xUnit archives as needed. Bazel also needs a C++ toolchain to analyze the Python launcher. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu. No prior Release build is required.
+
+```sh
+bash scripts/bazel.sh test //tests/suites:unit_tests --jobs=2 --local_test_jobs=1
+bash scripts/bazel.sh test //tests/suites:graph_controls --jobs=2 --local_test_jobs=1
+bash scripts/bazel.sh test //tests/suites:portable_tooling --jobs=2 --local_test_jobs=1
+bash scripts/bazel.sh test //tests/suites:contributor_tests --jobs=2 --local_test_jobs=1
+bash scripts/bazel.sh test //tests/suites:managed_SyncInputs --test_output=errors
+```
+
+The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit class has a `managed_<ClassName>` target and writes JUnit XML. Add new classes and their input files in [managed.bzl](tests/suites/managed.bzl). When changing packages, update [the lockfile](tests/managed/packages.lock.json) and the archive hashes in [test_packages.bzl](tests/suites/test_packages.bzl). For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md#bazel-test-suites).
+
 ## Checks
 
 ```sh
 bash scripts/setup.sh
-bash scripts/check.sh
-bash scripts/check-dotnet.sh
-bash scripts/check-analysis.sh
-bash scripts/bazel.sh test //tests/integration:quickstart --test_output=errors
-python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
+bash scripts/validation.sh common
+bash scripts/validation.sh version
+bash scripts/validation.sh acceptance /tmp/fresh-graph-acceptance
 ```
 
 Setup acquires pinned contributor tools. Checks cover shell/Starlark/pins, owned .NET formatting/warnings/unit tests, and rule contracts. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
 
-`scripts/check-dotnet.sh` uses `python3` by default. Set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
+On macOS and Linux, `common` runs benchmark, toolchain pin and source SDK controls through Bazel. It calls `scripts/check-dotnet.sh` to build and check the tools and run the C# and Python tooling suites. The `version` phase includes SDK repository tests that invoke Bazel in fresh workspaces. Graph acceptance groups ten Bazel targets into `graph.log` and runs six nested-build probes and quickstart separately.
+
+On Windows, `check-dotnet.sh` uses host Python discovery and [the standalone xUnit runner](scripts/test-managed.sh). The runner requires Release builds of the four tools and NuGet access or already cached locked packages. After building the tools, run a focused class with `bash scripts/test-managed.sh -class Observations`.
+
+Host checks use `python3` by default. The zstd repository probes require Python 3.14. If the version phase skips them, run `python3.14 -m unittest discover -s tests/sdk_repository -p test_sdk_zstd_repository.py -v` after setup. For the standalone tooling and partition checks, set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
 
 ## Linux on Apple silicon
 

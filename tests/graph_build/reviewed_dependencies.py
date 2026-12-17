@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import zipfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, fixture, run
+from qualify import DOTNET, ROOT, RUNNER, SDK, SYNC, fixture, run
 
 
 def main():
@@ -48,7 +48,7 @@ def main():
         report = base / 'report.json'
         def sync(success=True):
             mapping_path.write_text(json.dumps(mapping))
-            return run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root, SDK / 'sdk/11.0.100',
+            return run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100',
                        'P2/P2.csproj', '--package-build', '--inputs', manifest, '--runfiles', base / 'packages', '--mappings', mapping_path, success=success)
         sync()
         assert not json.loads(contract.read_text())['Projects']['P2/P2.csproj']['Configurations'][0]['ReferenceBoundary']
@@ -143,7 +143,7 @@ def multitarget():
                 '<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>'))
         mapping = base / 'mapping.json'
         mapping.write_text(json.dumps({'projectDefaults': {'referenceBoundary': True}}))
-        command = [DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+        command = [DOTNET, SYNC, root,
                    SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping]
         # Different framework producers cannot silently own the same runtime copy.
         assert 'Ambiguous graph dependency copy' in run(*command, success=False).stderr
@@ -189,7 +189,7 @@ def tool_closure():
         (root / 'P1/Code.cs').write_text('public class P1 { public static int Value() => P0.Value() + Generated.Value; }')
         mapping = base / 'mapping.json'
         mapping.write_text(json.dumps({'projectDefaults': {'referenceBoundary': True}}))
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+        run(DOTNET, SYNC, root,
             SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping)
         contract = root / 'graph.generated.json'
         data = json.loads(contract.read_text())
@@ -218,7 +218,7 @@ def tool_closure():
         # An analyzer that is also a compiler reference retains runtime-copy
         # semantics; conflicting producers must still fail qualification.
         p1.write_text(p1.read_text().replace('ReferenceOutputAssembly="false"', 'ReferenceOutputAssembly="true"'))
-        assert 'Ambiguous graph dependency copy' in run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+        assert 'Ambiguous graph dependency copy' in run(DOTNET, SYNC, root,
             SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping, success=False).stderr
         print('PASS: analyzer dependency closures do not own application copies; repeated builds, body and generator edits match fresh compilation')
 
@@ -243,7 +243,7 @@ def private_copies(workspace_name='workspace', record_path=False):
             bindings['projects'] = {'P0/P0.csproj': {'documents': {'P0/Directory.Build.targets': {
                 'sha256': hashlib.sha256(target.read_bytes()).hexdigest(), 'targets': ['RecordExecutionPath'], 'tasks': [], 'inputs': []}}}}
         mapping.write_text(json.dumps(bindings))
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+        run(DOTNET, SYNC, root,
             SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping)
         contract = root / 'graph.generated.json'
         assert all(not variant['DependencyCopies'] for project in json.loads(contract.read_text())['Projects'].values() for variant in project['Configurations'])
@@ -267,7 +267,7 @@ def private_copies(workspace_name='workspace', record_path=False):
         # Private output suppression also applies to outer/inner coordination.
         for project in root.glob('P*/*.csproj'):
             project.write_text(project.read_text().replace('<TargetFramework>net11.0</TargetFramework>', '<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>'))
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+        run(DOTNET, SYNC, root,
             SDK / 'sdk/11.0.100', 'P2/P2.csproj', '--mappings', mapping)
         assert all(not variant['DependencyCopies'] for project in json.loads(contract.read_text())['Projects'].values() for variant in project['Configurations'])
         print('PASS: Private=false omits DLL copy ownership; repeated build/body outputs match fresh compilation and multi-target copy declarations remain empty')

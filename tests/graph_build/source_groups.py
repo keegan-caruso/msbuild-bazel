@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, fixture, run
+from qualify import DOTNET, RUNNER, fixture, run
 
 
 def main():

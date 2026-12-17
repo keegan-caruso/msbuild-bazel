@@ -13,7 +13,10 @@ exports_files([".editorconfig"])
 
 exports_files(
     ["tests/graph_build/linux_action_recovery.py"],
-    visibility = ["//tests/integration:__pkg__"],
+    visibility = [
+        "//tests/integration:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )
 
 filegroup(
@@ -25,7 +28,10 @@ filegroup(
         "tests/runtime/native_inputs.bzl",
         "tests/runtime/source_repository.bzl",
     ],
-    visibility = ["//tests/integration:__pkg__"],
+    visibility = [
+        "//tests/integration:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )
 
 # Declared sources for independent integration consumers; no checkout access.
@@ -106,4 +112,68 @@ filegroup(
         "examples/quickstart/graph.generated.json",
     ],
     visibility = ["//tests/integration:__pkg__"],
+)
+
+# The public rules archive omits these dev-only test inputs.
+exports_files(
+    glob(
+        [
+            "benchmarks/*.py",
+            "tests/benchmarks/test_*.py",
+            "tests/host_tooling/test_*.py",
+            "tests/source_sdk/*.json",
+            "tests/source_sdk/*.bzl",
+            "tests/runtime/native-packages*.json",
+            "tests/bootstrap/test_*.py",
+            "tests/sdk_contracts/test_*.py",
+            "tests/source_sdk/*.py",
+            "tests/source_sdk/native_overlay/*.json",
+            "tests/graph_build/*.py",
+            "tests/graph_build/*.cs.txt",
+            "tests/graph_build/upstream/*.py",
+            "tests/graph_build/upstream/RuntimeRawGraph.*.txt",
+            "tests/graph_build/upstream/*.json",
+            "tests/runtime/*.py",
+            "tests/tooling/test_*.py",
+            "scripts/source_runtime/*.py",
+        ],
+        allow_empty = True,
+        exclude = ["tests/graph_build/linux_action_recovery.py"],
+    ) + [
+        "examples/graph-editor/export.py",
+        "examples/source-runtime-app/App.csproj",
+        "examples/source-runtime-app/BUILD.bazel",
+        "examples/source-runtime-app/Program.cs",
+        "examples/source-runtime-app/README.md",
+        "examples/source-runtime-app/contract.json",
+        "examples/source-runtime-app/runtime_product.bzl",
+        "examples/source-runtime-app/source-x64.json",
+        "examples/source-runtime-app/source.json",
+        "global.json",
+        ".bazelversion",
+        "containers/runtime-demo.Dockerfile",
+        "containers/toolchain.Dockerfile",
+        "scripts/run-apple-container.sh",
+        "scripts/setup.sh",
+        "scripts/setup-source-runtime.py",
+        "scripts/tooling.sh",
+        "scripts/dotnet.sh",
+        "scripts/check.sh",
+        "scripts/shared-cache-guest-relay.py",
+        "scripts/assemble-native-toolchain.py",
+        "scripts/starlark-tools.json",
+        "scripts/bazel-launcher.sh",
+        "scripts/bazel.sh",
+        "scripts/ci-linux.sh",
+        "scripts/env.sh",
+        "scripts/toolchain-pins.sh",
+        "scripts/toolchain_pins.py",
+        "scripts/validation.sh",
+        "scripts/setup-runtime-demo.py",
+        "scripts/toolchains.json",
+        "tests/source_sdk/native_overlay/install.py",
+        "tests/runtime/Inventory.csproj.txt",
+        "tests/runtime/RawTimingLog.cs.txt",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
 )

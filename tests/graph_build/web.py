@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, RUNNER, SDK, SYNC, run
 
 
 def main():
@@ -23,7 +23,7 @@ def main():
         (root / 'App/Program.cs').write_text('System.Console.WriteLine("web graph");')
         (root / 'Views/Page.cshtml').write_text('@{ var message = "first"; }<p>@message</p>')
         (root / 'Views/Marker.cs').write_text('public class Marker {}')
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+        run(DOTNET, SYNC, root,
             SDK / 'sdk/11.0.100', 'App/App.csproj', )
         contract = root / 'graph.generated.json'
         report = base / 'report.json'

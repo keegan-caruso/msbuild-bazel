@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import sys
 import socket
+from contextlib import chdir
 import subprocess
 import json
 import threading
@@ -125,9 +126,9 @@ class ProxyTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == 'nt', 'Unix-domain cache relay requires POSIX')
     def test_action_cache_json_and_unix_transport(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
             upstream = self.start(Cache(Path(folder), 1024**2))
-            path = str(Path(folder) / 'relay.sock')
+            path = 'relay.sock'
             relay = self.start(UnixServer(path, Forward))
             relay.upstream = ('127.0.0.1', upstream.server_port)
             connection = http.client.HTTPConnection('unused', timeout=5)

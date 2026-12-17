@@ -60,7 +60,7 @@ exit 23
                 def declare_file(self, name):
                     return types.SimpleNamespace(path=str(root / name))
                 def write(self, file, body, **kwargs):
-                    Path(file.path).write_text(body.replace("#!/usr/bin/env python3", "#!" + sys.executable))
+                    Path(file.path).write_text(body)
                 def run_shell(self, **kwargs):
                     subprocess.run(['bash', '-c', kwargs['command'].replace('python3 -', shlex.quote(sys.executable) + ' -'), 'pack', *kwargs['arguments']], check=True)
             provider = object()

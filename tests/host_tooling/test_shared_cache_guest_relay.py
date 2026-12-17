@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import socket
+from contextlib import chdir
 import subprocess
 import sys
 import tempfile
@@ -26,8 +27,8 @@ class RelayTests(unittest.TestCase):
                 relay.endpoint(url)
 
     def exercise_drain(self, upstream_action, expected, idle=0.2):
-        with tempfile.TemporaryDirectory() as folder:
-            unix_path = str(Path(folder)/'upstream.sock')
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+            unix_path = 'upstream.sock'
             with socket.socket(socket.AF_UNIX) as listener:
                 listener.bind(unix_path)
                 listener.listen()
@@ -122,9 +123,9 @@ class RelayTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(socket, 'AF_UNIX'), 'Unix-domain relay transport requires AF_UNIX')
     def test_bidirectional_bytes_and_half_close(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
             root = Path(folder)
-            unix_path = str(root / 'upstream.sock')
+            unix_path = 'upstream.sock'
             hosts, ready = root / 'hosts', root / 'ready'
             hosts.write_text('127.0.0.1 localhost\n')
             with socket.socket(socket.AF_UNIX) as listener:

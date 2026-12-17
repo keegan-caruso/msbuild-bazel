@@ -1,11 +1,10 @@
 """Signing keys outside the project directory are declared and change signed products."""
 
-import json
 from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, RUNNER, SDK, SYNC, run
 
 
 def main():
@@ -25,7 +24,7 @@ def main():
         new_key()
         (root / 'Library/Library.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><SignAssembly>true</SignAssembly><AssemblyOriginatorKeyFile>../keys/test.snk</AssemblyOriginatorKeyFile></PropertyGroup></Project>')
         (root / 'Library/Code.cs').write_text('public class Library {}')
-        sync = [DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root, SDK / 'sdk/11.0.100', 'Library/Library.csproj', ]
+        sync = [DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'Library/Library.csproj', ]
         run(*sync)
         contract = root / 'graph.generated.json'
         assert 'keys/test.snk' in contract.read_text()

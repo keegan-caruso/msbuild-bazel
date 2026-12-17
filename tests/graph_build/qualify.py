@@ -9,7 +9,16 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
 DOTNET = SDK / ('dotnet.exe' if os.name == 'nt' else 'dotnet')
-RUNNER = ROOT / 'tools/GraphBuild/bin/Release/net11.0/GraphBuild.dll'
+
+
+def _tool(name):
+    override = os.environ.get('RULES_MSBUILD_' + name.upper())
+    return Path(override) if override else ROOT / f'tools/{name}/bin/Release/net11.0/{name}.dll'
+
+
+RUNNER = _tool('GraphBuild')
+SYNC = _tool('ProjectSync')
+EXPORT = _tool('ArtifactTools')
 ENV = dict(os.environ, DOTNET_ROOT=str(SDK), DOTNET_CLI_TELEMETRY_OPTOUT='1')
 
 

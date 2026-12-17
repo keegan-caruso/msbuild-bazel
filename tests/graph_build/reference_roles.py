@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, fixture, run
+from qualify import DOTNET, RUNNER, SDK, SYNC, fixture, run
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
             'Include="../P0/P0.csproj" Aliases="Hidden" Private="false"'))
         (root / 'P0/Code.cs').write_text('public class P0 { public const int Value = 1; }')
         (root / 'P1/Code.cs').write_text('extern alias Hidden; public class P1 { public static int Value() => Hidden::P0.Value; }')
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll',
+        run(DOTNET, SYNC,
             root, SDK / 'sdk/11.0.100', 'P2/P2.csproj', )
         contract = root / 'graph.generated.json'
         report = base / 'report.json'

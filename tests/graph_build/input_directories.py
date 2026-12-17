@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, RUNNER, SDK, SYNC, run
 
 
 def main():
@@ -43,7 +43,7 @@ def main():
         assert build()['evaluatedProjects'] == 1
         mapping = base / 'mapping.json'
         mapping.write_text(json.dumps({'projectDefaults': {'inputDirectories': ['wwwroot']}}))
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root,
+        run(DOTNET, SYNC, root,
             SDK / 'sdk/11.0.100', 'Web.csproj', '--mappings', mapping)
         generated = json.loads((root / 'graph.generated.json').read_text())
         assert generated['Version'] == 4 and generated['InputDirectories'] == ['wwwroot']

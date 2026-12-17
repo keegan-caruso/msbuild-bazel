@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from qualify import DOTNET, ROOT, RUNNER, SDK, run
+from qualify import DOTNET, ROOT, RUNNER, SDK, SYNC, run
 
 
 def main():
@@ -27,7 +27,6 @@ def main():
         entries = ['A/A.csproj', 'B/B.csproj']
         mapping = base / 'mapping.json'
         declarations = {'A/A.csproj': {}, 'B/B.csproj': {'TargetFramework': 'net11.0-windows'}}
-        sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
         report = base / 'report.json'
         projects = {}
 
@@ -36,7 +35,7 @@ def main():
             if scratch:
                 defaults['temporaryDirectories'] = ['$(IntermediateOutputPath)temporary']
             mapping.write_text(json.dumps({'entryProperties': declarations, 'projectDefaults': defaults, 'projects': projects}))
-            return run(DOTNET, sync, root, SDK / 'sdk/11.0.100', *entries, '--framework', 'net11.0',
+            return run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', *entries, '--framework', 'net11.0',
                        '--mappings', mapping, success=success)
         def build(success=True):
             for folder in ['A', 'B', 'Common']:

@@ -13,8 +13,15 @@ for project in "${projects[@]}"; do
     bash scripts/dotnet.sh format "$project" --verify-no-changes --no-restore \
         --severity warn
 done
-"${RULES_MSBUILD_PYTHON:-python3}" -m unittest discover -s tests/code_style -v
-"${RULES_MSBUILD_PYTHON:-python3}" -m unittest discover -s tests/tooling -v
 
-"${RULES_MSBUILD_PYTHON:-python3}" -m unittest discover -s tests/artifact_tools -v
-"${RULES_MSBUILD_PYTHON:-python3}" -m unittest discover -s tests/project_sync -v
+# The dev SDK extension currently selects Linux and macOS archives.
+case "$(uname -s)" in
+    Linux|Darwin)
+        bash scripts/bazel.sh test //tests/suites:unit_tests //tests/suites:host_tooling_tests \
+            //tests/suites:portable_tooling --jobs=2 --local_test_jobs=1 --test_output=errors ;;
+    *)
+        for suite in host_tooling tooling; do
+            "${RULES_MSBUILD_PYTHON:-python3}" -m unittest discover -s "tests/$suite" -v
+        done
+        bash scripts/test-managed.sh ;;
+esac

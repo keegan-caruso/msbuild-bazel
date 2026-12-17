@@ -253,6 +253,82 @@
   },
   "selectedYankedVersions": {},
   "moduleExtensions": {
+    "//msbuild:extensions.bzl%dotnet": {
+      "general": {
+        "bzlTransitiveDigest": "7l4KD6vs6SUUdX63WDBsYqg2UNom4A7XikbJPhWn/WI=",
+        "usagesDigest": "t6XZ204hlhrVe5nUuw5RfLEVJ8EEi4804myJx/6Am74=",
+        "recordedInputs": [
+          "ENV:RULES_MSBUILD_SDK_UPDATE \\0",
+          "FILE:@@//global.json bfaf40d1a86baeea39cde6300a5aaa9c55917256d4fade475ac7ffa3bd58bb58"
+        ],
+        "generatedRepoSpecs": {
+          "test_dotnet_linux_arm64": {
+            "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_archive",
+            "attributes": {
+              "version": "11.0.100",
+              "runtime_version": "11.0.0",
+              "platform": "linux-arm64",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-arm64.tar.gz"
+              ],
+              "integrity": "sha512-z6JIuxN3YG6GhgL7W01m+ha3VGFWWTk30ZgvfyFC5t7XbXHEom79q5n4fEarQMPGcqsbV+9/olRJ7+WxQKVa9A=="
+            }
+          },
+          "test_dotnet_linux_x64": {
+            "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_archive",
+            "attributes": {
+              "version": "11.0.100",
+              "runtime_version": "11.0.0",
+              "platform": "linux-x64",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-x64.tar.gz"
+              ],
+              "integrity": "sha512-G+ycyi7GibHoAkW4TytTyUQdGqbazPLOsnSQdov/qVlU+lhb0nXe8xBp2HTVQ9m6nmWR/preLb2fNOxcD9AFDA=="
+            }
+          },
+          "test_dotnet_osx_arm64": {
+            "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_archive",
+            "attributes": {
+              "version": "11.0.100",
+              "runtime_version": "11.0.0",
+              "platform": "osx-arm64",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-osx-arm64.tar.gz"
+              ],
+              "integrity": "sha512-bIl44KjySgS2mlOf4p7fDGjjJH5G4kr7SSDuR54s4SVrF/3wYm+INbnHQ3hMCLQOyyWr3Y3Un8mdBA2vHdtN4g=="
+            }
+          },
+          "test_dotnet_osx_x64": {
+            "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_archive",
+            "attributes": {
+              "version": "11.0.100",
+              "runtime_version": "11.0.0",
+              "platform": "osx-x64",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-osx-x64.tar.gz"
+              ],
+              "integrity": "sha512-jpyINcTR7Y4wRfGgDlgxsCj7CQFh0ay+tuiyaILLeD/xirBPR4E0v1G1OPK+y7+ZlzfBjxfFaO83+5SpGgPWpQ=="
+            }
+          },
+          "test_dotnet": {
+            "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_toolchains",
+            "attributes": {
+              "repositories": {
+                "linux-arm64": "test_dotnet_linux_arm64",
+                "linux-x64": "test_dotnet_linux_x64",
+                "osx-arm64": "test_dotnet_osx_arm64",
+                "osx-x64": "test_dotnet_osx_x64"
+              },
+              "update_name": "test_dotnet"
+            }
+          }
+        },
+        "moduleExtensionMetadata": {
+          "useAllRepos": "NO",
+          "reproducible": false
+        }
+      }
+    },
     "@@cgrindel_bazel_starlib+//tools/git:extensions.bzl%local_git_ext": {
       "general": {
         "bzlTransitiveDigest": "Q/NQyKFI2DljjsevKbLpWlOrT/bOsP3m/A8uvcXQb40=",
@@ -640,6 +716,41 @@
     }
   },
   "facts": {
+    "//msbuild:extensions.bzl%dotnet": {
+      "runtime-v1": {},
+      "sdk-policy-v1": {},
+      "sdk-v1": {
+        "[\"11.0.100\",[\"https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json\"]]": {
+          "platforms": {
+            "linux-arm64": {
+              "integrity": "sha512-z6JIuxN3YG6GhgL7W01m+ha3VGFWWTk30ZgvfyFC5t7XbXHEom79q5n4fEarQMPGcqsbV+9/olRJ7+WxQKVa9A==",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-arm64.tar.gz"
+              ]
+            },
+            "linux-x64": {
+              "integrity": "sha512-G+ycyi7GibHoAkW4TytTyUQdGqbazPLOsnSQdov/qVlU+lhb0nXe8xBp2HTVQ9m6nmWR/preLb2fNOxcD9AFDA==",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-x64.tar.gz"
+              ]
+            },
+            "osx-arm64": {
+              "integrity": "sha512-bIl44KjySgS2mlOf4p7fDGjjJH5G4kr7SSDuR54s4SVrF/3wYm+INbnHQ3hMCLQOyyWr3Y3Un8mdBA2vHdtN4g==",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-osx-arm64.tar.gz"
+              ]
+            },
+            "osx-x64": {
+              "integrity": "sha512-jpyINcTR7Y4wRfGgDlgxsCj7CQFh0ay+tuiyaILLeD/xirBPR4E0v1G1OPK+y7+ZlzfBjxfFaO83+5SpGgPWpQ==",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-osx-x64.tar.gz"
+              ]
+            }
+          },
+          "runtime": "11.0.0"
+        }
+      }
+    },
     "@@rules_go+//go:extensions.bzl%go_sdk": {
       "1.23.5": {
         "aix_ppc64": [

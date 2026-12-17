@@ -2,6 +2,7 @@ exports_files(
     ["sdk-update.sh"] + glob(
         ["*.bzl"],
         exclude = [
+            "sdk_components.bzl",
             "sdk_bootstrap.bzl",
             "sdk_update.bzl",
         ],
@@ -24,4 +25,12 @@ filegroup(
         "*.sh",
     ]) + ["BUILD.bazel"],
     visibility = ["//msbuild:__pkg__"],
+)
+
+exports_files(
+    ["sdk_components.bzl"],
+    visibility = [
+        "//msbuild:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )

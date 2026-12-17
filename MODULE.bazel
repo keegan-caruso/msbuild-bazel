@@ -31,3 +31,23 @@ register_toolchains(
     "//msbuild:qualified_stable_paths_toolchain",
     "//msbuild:qualified_stable_paths_x64_toolchain",
 )
+
+bazel_dep(name = "rules_python", version = "1.7.0", dev_dependency = True)
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python", dev_dependency = True)
+python.toolchain(python_version = "3.14")
+
+test_sdk = use_extension("//msbuild:extensions.bzl", "dotnet", dev_dependency = True)
+test_sdk.sdk(
+    name = "test_dotnet",
+    global_json = "//:global.json",
+)
+use_repo(test_sdk, "test_dotnet")
+
+test_packages = use_repo_rule("//tests/suites:test_packages.bzl", "test_packages")
+
+test_packages(
+    name = "managed_test_packages",
+    dev_dependency = True,
+    lock = "//tests/managed:packages.lock.json",
+)

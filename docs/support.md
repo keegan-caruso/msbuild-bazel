@@ -1,5 +1,24 @@
 # Support and limits
 
+## Bazel test suites
+
+The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use a verified SDK and development-only dependencies. Bazel builds Tooling, ProjectSync, ArtifactTools and GraphBuild from declared sources. The C# project restores from a local feed of hash-verified NuGet archives. Each class runs in its own test action. Python fixtures copy declared inputs into `TEST_TMPDIR`. Analysis tests retain their synthetic SDK.
+
+| Suite under `//tests/suites` | Coverage |
+| --- | --- |
+| `unit_tests` | 155 xUnit cases in 13 C# classes. ProjectSync and shared graph controls (92), ArtifactTools (31), style and toolchain checks (12), shell and CI dispatch (20) |
+| `graph_controls` | 29 direct graph fixtures |
+| `portable_tooling` | 59 Python cases in 13 modules |
+| `contributor_tests` | 173 Python cases covering source SDK (87), host tooling (65), bootstrap pins (9), benchmark helpers (7) and SDK contracts (5) |
+
+The Python suites exercise Python implementations, captured Starlark actions and system fixtures. Socket tests use loopback or temporary UNIX sockets. The partition test also runs the declared Python profile converter. The source SDK controls simulate producer inputs. Actual SDK builds, remote recovery and platform qualification have separate gates.
+
+With Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //tests/... --jobs=2 --local_test_jobs=2` passed 166 targets on both ARM64 hosts. Ubuntu 26.04 in Apple Container executed all 166. Native macOS used `--repository_disable_download` after dependency acquisition and executed 56 with 110 test-cache hits. The 85 contributor targets account for 416 checks, with two platform skips on Ubuntu and six on macOS. Both hosts skip a Windows SDK path and a non-POSIX process control. macOS also skips two Linux memory controls and two package assembly cases.
+
+After assertion review both hosts reran all 13 xUnit classes. macOS passed the common and version phases of `scripts/validation.sh`, including action metadata inspection with `aquery`. The 30 SDK repository cases invoke Bazel in separate workspaces. The default interpreter passed 28 and skipped two zstd cases, which passed separately under Python 3.14 (see [checks](../CONTRIBUTING.md#checks)). Windows retains a standalone path and has not been qualified for these changes.
+
+The quickstart consumer archive omits contributor sources. Moving their BUILD declarations into dedicated packages fixed archive loading. macOS passed a fresh `bash scripts/validation.sh acceptance NEW_DIRECTORY` run with ten direct controls, six nested probes and quickstart. The final Mac wildcard run reused all 166 results. Ubuntu validation preceded the package split.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.
@@ -179,14 +198,11 @@ python3 tests/graph_build/linux_action_recovery.py /tmp/action-recovery \
   --expected-revision "$(git rev-parse HEAD)"
 ```
 
-Cache-reuse fixtures previously assumed mode `0644` (failing under umask `002`); restoring each file's starting mode passes under `022`, `002`, and `077` (SDK inventory unchanged). Standalone controls (after Release-building `GraphBuild` and `ProjectSync` with `RULES_MSBUILD_DOTNET_ROOT`):
+Cache-reuse fixtures previously assumed mode `0644` (failing under umask `002`); restoring each file's starting mode passes under `022`, `002`, and `077` (SDK inventory unchanged). Run the current input and ownership controls with the declared tools.
 
 ```sh
-for test in publication_queue \
-  remote_streaming remote_publication remote input_integrity output_ownership; do
-  python3 "tests/graph_build/$test.py"
-done
-python3 -m unittest discover -s tests/project_sync -p test_sync.py -v
+bash scripts/bazel.sh test //tests/suites:graph_input_integrity //tests/suites:graph_output_ownership
+bash scripts/bazel.sh test //tests/suites:managed_SyncInputs //tests/suites:managed_SyncContracts
 ```
 
 ### Native x64 cross-host source recovery
@@ -206,7 +222,7 @@ Recovery took 623.47 s and transferred 4,646,770,550 HTTP response-body bytes in
 
 The runtime cache's 14,104 files / 3,079,201,746 logical bytes were unchanged afterward. Its 10,216-file source handoff preceded timing; transfer and output/cache verification are excluded. Source and consumer HTTP body counters agreed for both products. Both phases of both products had zero misses and zero attempted PUTs. Times include guarded Bazel batch execution and response-handler draining; bytes exclude headers and transport overhead. These are single observations with full output materialization, not paired speedups, RBE, general filesystem hermeticity or byte-reproducibility claims.
 
-The [read-only phase guard](../tests/graph_build/read_only_cache_proxy.py) requires POSIX process groups; its CLI rejects unsupported hosts before starting a command. It rejects writes and stops only its owned Bazel process group before returning an upstream miss. Positive, miss, transport-failure and signal-ignoring-child controls accompany it. `python3 -m unittest discover -s tests/tooling -p test_read_only_cache_proxy.py -v` passes six cases on macOS (one native-only skip) and Windows ARM64 (four POSIX-only skips); the latter executes HTTP byte/write controls and verifies that unsupported CLI execution starts no producer. Forced phases use `--nocache_test_results` plus the TestRunner-only `no-remote-cache` modifier, so source-action misses remain prohibited while actual tests execute. The measured guard revision is `f69afb3`.
+The [read-only phase guard](../tests/graph_build/read_only_cache_proxy.py) requires POSIX process groups; its CLI rejects unsupported hosts before starting a command. It rejects writes and stops only its owned Bazel process group before returning an upstream miss. Positive, miss, transport-failure and signal-ignoring-child controls accompany it. `python3 -m unittest discover -s tests/host_tooling -p test_read_only_cache_proxy.py -v` passes six cases on macOS (one native-only skip) and Windows ARM64 (four POSIX-only skips); the latter executes HTTP byte/write controls and verifies that unsupported CLI execution starts no producer. Forced phases use `--nocache_test_results` plus the TestRunner-only `no-remote-cache` modifier, so source-action misses remain prohibited while actual tests execute. The measured guard revision is `f69afb3`.
 
 To repeat the SDK recovery check, prepare the pinned SDK fixture on the consumer. Set `GUARD` to the absolute path of [the read-only proxy](../tests/graph_build/read_only_cache_proxy.py), `CACHE` to the frozen HTTP endpoint, `BAZEL` to the pinned executable, `BASE` to a fresh output base and `OUT` to an existing directory for receipts. From the fixture root, run each phase separately:
 
@@ -289,13 +305,13 @@ For graph acceptance from Git Bash, set `RULES_MSBUILD_PYTHON` to native Python,
 
 The upstream Bazel integration test runner opens its inputs in a physical runfiles tree. To run that wrapper directly on Windows, use `bazel --windows_enable_symlinks test //tests/integration:quickstart --enable_runfiles` from an account allowed to create symlinks. The example app, test and sync targets also support default manifest runfiles.
 
-On Windows ARM64, ProjectSync staged a read-only producer and completed the tree membership and digest replay control while preserving the producer file. Run `python -m unittest discover -s tests/project_sync -p test_sync.py -k tree_contract_guards_membership_and_hashes_bytes` after building ProjectSync and GraphBuild.
+On Windows ARM64, ProjectSync staged a read-only producer and completed the tree membership and digest replay control while preserving the producer file. Run `bash scripts/test-managed.sh -method SyncInputs.TreeContractGuardsMembershipAndHashesBytes` after building ProjectSync and GraphBuild.
 
 ProjectSync preserves short declared Windows SDK paths. For deeper roots, it uses an owned temporary directory link when that gives MSBuild a shorter path; disposal removes the link without traversing the SDK. This avoids Win32 import-condition failures in deep Bazel repository caches. With SDK 11.0.100 on native ARM64, the package-SDK fixture passed, and the deep-SDK compiler-qualification control verified complete references, source attributes, two critical SDK file digests and link cleanup. These controls require Windows symlink permission.
 
 Ordinary Windows graph actions use owned shorter workspace and SDK directory views when that reduces their paths. The views point to the original declared trees; the runner restores its previous working directory before removing the links without traversing their targets. This avoids MSBuild Copy treating long private package paths as missing. A native x64 control reproduced MSB3030 for a real 269-character input and copied identical bytes through a shorter view. With SDK 11.0.100, the combined graph-view and private protocol-staging controls passed all 12 real MTP/VSTest cases, including dependency-body invalidation, on native x64 with Bazel 9.3.2 and 9.3.3 and on native ARM64 with Bazel 9.3.2.
 
-Ordinary Windows ProjectSync compiler qualification uses disposable MSBuild worker processes so loaded task assemblies are released before its private package tree is deleted. On native x64 with SDK 11.0.100, the [real-task regression](../tests/project_sync/test_sync.py) reproduced the in-process DLL cleanup failure and passed with worker processes, preserving the source DLL and removing the private workspace.
+Ordinary Windows ProjectSync compiler qualification uses disposable MSBuild worker processes so loaded task assemblies are released before its private package tree is deleted. On native x64 with SDK 11.0.100, the [real-task regression](../tests/managed/SyncContracts.cs) reproduced the in-process DLL cleanup failure and passed with worker processes, preserving the source DLL and removing the private workspace.
 
 Windows launchers use the pinned shell toolchain's native executable launcher and declared runfiles library. Bash and managed consumers accept manifest or directory runfiles; native .NET arguments are explicit Windows paths. Graph actions keep profile, AppData, temp, and NuGet machine-settings paths under scratch. An empty private `PROGRAMFILES` base avoids NuGet's `RestoreTask` failing with null `path1`. ProjectSync emits LF JSON so generated-file checks agree across hosts.
 

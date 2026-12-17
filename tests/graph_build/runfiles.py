@@ -6,14 +6,12 @@ import subprocess
 import tempfile
 from xml.sax.saxutils import escape
 
-ROOT = Path(__file__).resolve().parents[2]
-SDK = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
-DOTNET = SDK / ('dotnet.exe' if os.name == 'nt' else 'dotnet')
+from qualify import DOTNET, EXPORT, ROOT, SDK, SYNC
 
 
-def run(*arguments):
+def run(*arguments, env=None):
     result = subprocess.run([str(value) for value in arguments], text=True, capture_output=True,
-                            env=dict(os.environ, DOTNET_ROOT=str(SDK)))
+                            env=dict(os.environ if env is None else env, DOTNET_ROOT=str(SDK)))
     assert result.returncode == 0, result.stdout + result.stderr
     return result
 
@@ -42,9 +40,8 @@ def main():
         inputs.write_text(json.dumps({'inputs': [{'path': 'generated/Produced.cs', 'label': '//:producer', 'runfile': 'repo/produced.cs'}], 'packages': [], 'packageLock': None, 'bindings': [{'label': '//:tool', 'property': 'DeclaredTool', 'runfiles': ['repo/closures'], 'entry': 'Task.dll', 'closure': True}]}))
         manifest = base / 'MANIFEST'
         manifest.write_text(f'repo/produced.cs {tree / "repo/produced.cs"}\nrepo/closures {tree / "repo/closures"}\n')
-        sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
         for location in [tree, manifest]:
-            run(DOTNET, sync, workspace, SDK / 'sdk/11.0.100', 'App.csproj', '--inputs', inputs, '--runfiles', location)
+            run(DOTNET, SYNC, workspace, SDK / 'sdk/11.0.100', 'App.csproj', '--inputs', inputs, '--runfiles', location)
             contract = json.loads((workspace / 'graph.generated.json').read_text())
             assert 'generated/Produced.cs' in contract['Projects']['App.csproj']['Configurations'][0]['Inputs'], contract
             assert contract['ToolProperties']['DeclaredTool'] == '.graph-tools/0/Task.dll', contract
@@ -78,7 +75,6 @@ return 0;
         # Use a common physical ancestor for directory mode, avoiding SDK copies
         # or additional symlink privileges in this test fixture.
         directory_root = Path(os.path.commonpath([SDK, tree, payload]))
-        artifact = ROOT / 'tools/ArtifactTools/bin/Release/net11.0/ArtifactTools.dll'
         for index, location in enumerate([directory_root, manifest]):
             for protocol in ['mtp', 'vstest']:
                 receipt = base / f'{index}-{protocol}-arguments.json'
@@ -91,13 +87,12 @@ return 0;
                     request['testOptions'].update(settings=logical(tree / 'repo/settings.txt'), runner=logical(payload / 'Host.dll'), adapters=[logical(adapter)])
                 request_file = base / 'request.json'
                 request_file.write_text(json.dumps(request))
-                previous = dict(os.environ)
-                try:
-                    os.environ.update(RULES_MSBUILD_RUNFILES=str(location), ARGUMENT_RECEIPT=str(receipt), TEST_UNDECLARED_OUTPUTS_DIR=str(base / f'{index}-{protocol}-results'))
-                    run(DOTNET, artifact, 'test-protocol', request_file)
-                finally:
-                    os.environ.clear()
-                    os.environ.update(previous)
+                # Keep the simulated protocol invocation separate from the outer Bazel test.
+                env = dict(os.environ, RULES_MSBUILD_RUNFILES=str(location), ARGUMENT_RECEIPT=str(receipt),
+                           TEST_UNDECLARED_OUTPUTS_DIR=str(base / f'{index}-{protocol}-results'))
+                for key in ['XML_OUTPUT_FILE', 'TESTBRIDGE_TEST_ONLY', 'TEST_TOTAL_SHARDS', 'TEST_SHARD_INDEX', 'TEST_SHARD_STATUS_FILE']:
+                    env.pop(key, None)
+                run(DOTNET, EXPORT, 'test-protocol', request_file, env=env)
                 assert receipt.is_file()
         print('PASS: real ArtifactTools directory/manifest runtime, data, settings, runner and adapter resolution')
 
