@@ -36,3 +36,17 @@ test_suite(
     name = "ci_tests",
     tests = [":managed_CiDispatch"],
 )
+
+# Explicit opt-in keeps slower classes out of pull request checks.
+test_suite(
+    name = "fast_unit_tests",
+    tests = [
+        ":managed_AppleContainer",
+        ":managed_Bootstrap",
+        ":managed_CiDispatch",
+        ":managed_Coverage",
+        ":managed_Observations",
+        ":managed_ShellSetup",
+        ":managed_ToolChecks",
+    ],
+)

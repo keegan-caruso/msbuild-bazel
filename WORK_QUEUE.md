@@ -19,7 +19,7 @@ Earlier [cache and worker checkpoints](https://github.com/keegan-caruso/msbuild-
 - Native macOS ARM64 with ordinary actions; native Linux x64 is not a launch blocker.
 - Downloaded SDKs and source-built SDK/runtime workflows (define exact producer/consumer/Build/test/Pack/Publish/execution boundaries; do not infer full upstream parity or signing).
 - MSBuild graph backend, declared toolchains, and explicit inputs only.
-- GitHub CI is manual and requires explicit request.
+- GitHub CI runs only fast unit tests automatically on PRs to main and pushes to main.
 
 ## Dispatch and completion
 
