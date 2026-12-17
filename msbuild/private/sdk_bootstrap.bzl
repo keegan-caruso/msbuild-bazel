@@ -10,8 +10,8 @@ _RUNNER_FILES = [
     "NuGet.Versioning.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False):
-    """Build a managed tool against an empty restore source.
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None):
+    """Build a managed tool against a local restore source.
 
     Args:
         ctx: Calling rule context.
@@ -22,6 +22,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         mnemonic: Bazel action mnemonic.
         private_home: Set HOME to the action's scratch directory.
         path_map: Preserve portable debug symbols with mapped source paths.
+        packages: Optional declared directory of pinned packages for a locked test project.
         reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
 
@@ -36,6 +37,8 @@ export DOTNET_MULTILEVEL_LOOKUP=0 NUGET_PACKAGES="$native_scratch/packages"
 cd "$scratch"
 """
         properties = "-p:DebugType=None"
+    if packages:
+        setup = 'feed="$(native_path "$PWD/$4")"\n' + setup
     if reuse_sdk_assemblies:
         properties += " -p:UseAppHost=false -p:RulesMSBuildCopyEngine=false"
     ctx.actions.run_shell(
@@ -43,7 +46,7 @@ cd "$scratch"
         tools = [dotnet],
         env = {"rules_msbuild_platform": "windows" if dotnet.extension == "exe" else "posix"},
         outputs = outputs,
-        arguments = [dotnet.path, project.path, outputs[0].path if outputs[0].is_directory else outputs[0].dirname],
+        arguments = [dotnet.path, project.path, outputs[0].path if outputs[0].is_directory else outputs[0].dirname] + ([packages] if packages else []),
         command = """set -eu
 dotnet="$PWD/$1"
 project="$PWD/$2"
@@ -78,8 +81,8 @@ export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
 %s
 "$dotnet" build "$(native_path "$project")" -c Release -o "$(native_path "$output")" --nologo \\
     -p:BaseIntermediateOutputPath="$native_scratch/obj/" -p:UseSharedCompilation=false \\
-    -p:RestoreSources="$native_scratch/empty" -p:RestoreConfigFile="$native_scratch/NuGet.Config" -p:NuGetAudit=false %s
-""" % (home, setup, properties),
+    -p:RestoreSources="%s" -p:RestoreConfigFile="$native_scratch/NuGet.Config" -p:NuGetAudit=false %s
+""" % (home, setup, "$feed" if packages else "$native_scratch/empty", properties),
         mnemonic = mnemonic,
     )
 

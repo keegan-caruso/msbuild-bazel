@@ -1,0 +1,27 @@
+load("//tests/suites:test_support.bzl", "test_adapter")
+load(":managed.bzl", "managed_tests")
+
+test_adapter(name = "GraphBuild")
+
+test_adapter(name = "ArtifactTools")
+
+test_adapter(name = "ProjectSync")
+
+test_adapter(
+    name = "ManagedTests",
+    srcs = "//tests/managed:sources",
+    packages = "@managed_test_packages//:archives",
+    project = "//tests/managed:ManagedTests.csproj",
+)
+
+managed_tests(name = "unit_tests")
+
+test_suite(
+    name = "code_style_tests",
+    tests = [":managed_CodeStyle"],
+)
+
+test_suite(
+    name = "ci_tests",
+    tests = [":managed_CiDispatch"],
+)
