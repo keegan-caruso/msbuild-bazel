@@ -8,13 +8,19 @@ The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use dev-only de
 | --- | --- |
 | `unit_tests` | 93 ProjectSync and 31 ArtifactTools cases in seven modules |
 | `graph_controls` | 29 direct graph controls including the default design-time case |
-| `portable_tooling` | 51 cases in 11 modules including runtime preparation, package layout and editor export |
+| `portable_tooling` | 58 cases in 12 modules including runtime CI measurement and editor export |
+| `contributor_tests` | 28 source SDK, 16 bootstrap, five CI dispatch and six code-style cases in ten modules |
 
-With Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //tests/... --jobs=2 --local_test_jobs=2` passed all 128 targets on Ubuntu 26.04 ARM64 in Apple Container with `g++` installed. The 47 new targets ran 29 graph controls and 175 Python cases (174 passed, one Windows-only skip). The final rerun executed the two changed protocol tests and reused 126 results.
+With Bazel 9.3.3 and SDK 11.0.100, native macOS ARM64 passed `bash scripts/validation.sh common` and `bash scripts/bazel.sh test //tests/... --jobs=2 --local_test_jobs=2` (139 cached results on the final run). The 58 suite reports cover 29 graph controls and 237 Python cases with three platform skips.
 
-Native macOS ARM64 passed the same 128 targets with `--nocache_test_results --repository_disable_download` after dependency acquisition. All 29 graph controls passed and 172 Python cases passed with three platform skips. Both hosts produced 47 suite XML reports with zero failures or errors. macOS also passed `scripts/check-dotnet.sh`, `scripts/check-analysis.sh` and graph acceptance including the nested fixtures and quickstart.
+The following focused run executed all 62 additional cases without skips on native macOS ARM64 and Ubuntu 26.04 ARM64 in Apple Container with `g++` installed. macOS also used `--repository_disable_download` after dependency acquisition.
 
-The tooling audit keeps 13 files outside this suite. They exercise host utilities, the contributor Tooling build, process groups, sockets, Git archives or nested Bazel. The NuGet unit tests use a private loopback server. Remote execution, independent cache recovery and upstream product builds still have separate qualification procedures.
+```sh
+bash scripts/bazel.sh test //tests/suites:contributor_tests //tests/suites:tooling_test_runtime_ci_measurement \
+    --jobs=2 --local_test_jobs=2 --nocache_test_results --test_output=errors
+```
+
+The previous 128 targets passed on both hosts before this expansion. The Linux rerun covered only the 11 added targets. Source SDK recovery and CI dispatch use stand-ins. NuGet and runtime cache preflight use private loopback servers. Eleven modules in `tests/host_tooling` still exercise host utilities, the Tooling build, process groups, sockets and Git archives. Remote execution, independent cache recovery and upstream builds retain separate qualification procedures.
 
 ## Bazel-only graph validation
 

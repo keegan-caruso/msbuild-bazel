@@ -10,17 +10,18 @@ After setup, run one suite or one target on macOS or Linux. The first invocation
 bash scripts/bazel.sh test //tests/suites:unit_tests --jobs=2 --local_test_jobs=1
 bash scripts/bazel.sh test //tests/suites:graph_controls --jobs=2 --local_test_jobs=1
 bash scripts/bazel.sh test //tests/suites:portable_tooling --jobs=2 --local_test_jobs=1
+bash scripts/bazel.sh test //tests/suites:contributor_tests --jobs=2 --local_test_jobs=1
 bash scripts/bazel.sh test //tests/suites:graph_compiler_references --test_output=errors
 ```
 
-The unit suite runs one target per ProjectSync or ArtifactTools module. Graph controls run one target per standalone fixture. Portable tooling covers the offline subset. For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md#bazel-test-suites).
+The unit suite runs one target per ProjectSync or ArtifactTools module. Graph controls run one target per standalone fixture. Portable tooling includes runtime CI measurement with a loopback server. The contributor suite combines `source_sdk_tests`, `bootstrap_tests`, `ci_tests` and `code_style_tests`. For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md#bazel-test-suites).
 
 ## Checks
 
 ```sh
 bash scripts/setup.sh
 bash scripts/check.sh
-bash scripts/check-dotnet.sh
+bash scripts/validation.sh common
 bash scripts/check-analysis.sh
 bash scripts/bazel.sh test //tests/integration:quickstart --test_output=errors
 python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
@@ -28,7 +29,7 @@ python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
 
 Setup acquires pinned contributor tools. Checks cover shell/Starlark/pins, owned .NET formatting/warnings/unit tests, and rule contracts. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
 
-On macOS and Linux, `scripts/check-dotnet.sh` delegates the two managed unit suites to Bazel. Code-style and complete tooling discovery still use the host Python. Graph acceptance groups ten Bazel targets into `graph.log` and runs six nested-build probes and quickstart separately. Windows retains standalone discovery and graph execution.
+On macOS and Linux, `bash scripts/validation.sh common` runs the source SDK, bootstrap and CI dispatch controls with Bazel, runs benchmark checks with Python, then calls `scripts/check-dotnet.sh`. That script builds and formats the tools, discovers host checks in `tests/host_tooling` and runs the unit, code-style and portable tooling suites with Bazel. Graph acceptance groups ten Bazel targets into `graph.log` and runs six nested-build probes and quickstart separately. Windows retains standalone discovery and graph execution.
 
 Host checks use `python3` by default. Set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
 
