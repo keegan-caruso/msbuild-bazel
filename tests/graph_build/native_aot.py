@@ -18,7 +18,9 @@ def verify_publish(tools, rid):
         raise ValueError('Expected three standalone executables and SHA256SUMS')
     for name in names:
         data = (tools / name).read_bytes()
-        if hashlib.sha256(data).hexdigest() + '  ' + name not in sums or len(sums) != len(names):
+        # GNU coreutils writes '*' for binary mode on Windows.
+        digest = hashlib.sha256(data).hexdigest()
+        if len(sums) != len(names) or not any(digest + marker + name in sums for marker in ('  ', ' *')):
             raise ValueError('Invalid publish checksum for ' + name)
         if WINDOWS:
             # Windows can emulate another CPU. Check the PE header before running.
