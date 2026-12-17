@@ -207,6 +207,24 @@ python3 tests/graph_build/remote_execution.py /tmp/new-rbe-results \
 
 It compares a local sandboxed build and remote-only execution for a cold build, a library body edit and a public API edit. The cold remote run disables cache reads. Edited graphs allow cache reads, and each must have a new action digest and execute remotely. The test runs in every phase. For each pair, all 18 application, library, test and reference products matched by SHA-256 and Unix mode. Both edits changed the library implementation; only the API edit changed its reference assembly. Qualification covers the three-project quickstart. NativeAOT, remote persistent workers, qualification caching and source-built SDK/runtime production require separate remote-execution gates.
 
+### Remote execution with native helpers
+
+On Ubuntu ARM64 with the same Bazel, SDK and NativeLink pins, the [native helpers](api.md#native-aot-tools) published from `78355b75` and rules at `1f5f8980` passed the cold, body and API comparisons. The MacBook Pro ran separate Linux client and worker guests (image `sha256:64672468286099ac8808321b534a68406e6ebce5e3dffc24dcf02db771331bda`). The cold log recorded seven remote spawns including BuildLauncher for SDK runtime, bootstrap, graph and runtime copying, and ArtifactTools for layout. All 18 products matched local hashes and modes per phase.
+
+Use a private executor with a fresh cache. Supply identical published Linux executables and the same rules revision on both clients. After the producer exits, transfer `seed.json` and make the frozen action cache and content store available over gRPC on the consumer host. Leave workspace outputs, Bazel state and repository caches behind.
+
+```sh
+# Producer
+python3 tests/graph_build/remote_execution.py /tmp/new-seed \
+  --bazel "$BAZEL" --executor "$RBE_ENDPOINT" --native-tools "$TOOLS"
+
+# Independent Linux guest
+python3 tests/graph_build/remote_execution.py /tmp/new-consumer \
+  --bazel "$BAZEL" --executor "$CACHE_ENDPOINT" --native-tools "$TOOLS" --recover /evidence/seed.json
+```
+
+The Mac mini used a fresh Linux guest (image `sha256:86d1c5d2ce11c9529a892fc428962f079a86cf968b2e1316cdea9106dee5f525`) with the frozen NativeLink stores, cache uploads disabled and no executor configured. All five build spawns hit the remote cache. The executable test ran locally, the graph action digest matched the seed and all 18 downloaded products matched by SHA-256 and mode. The driver rejects a shared boot ID. Record the physical hosts separately. This gate covers ordinary downloaded-SDK quickstart actions only.
+
 ## Native Linux x64 controls
 
 Native Ubuntu 26.04 x64 (SDK **11.0.100**, Bazel **9.3.2**, 4 CPUs / 6 GiB) passed all 4 owned builds/format, 5 style, 81 tooling, 19 artifact, and 63 ProjectSync tests (0 skips), plus 9 standalone broker/publication/transfer/integrity/ownership controls and zero-budget worker preparation.
