@@ -4,12 +4,35 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 
 from fixture_host import ROOT, WINDOWS, bazel_environment, bazel_startup, sdk_declaration
 
 
+def verify_publish(tools, rid):
+    suffix = '.exe' if WINDOWS else ''
+    names = ['Tooling' + suffix, 'ArtifactTools' + suffix, 'BuildLauncher' + suffix]
+    sums = (tools / 'SHA256SUMS').read_text().splitlines()
+    if {p.name for p in tools.iterdir()} != {*names, 'SHA256SUMS'}:
+        raise ValueError('Expected three standalone executables and SHA256SUMS')
+    for name in names:
+        data = (tools / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() + '  ' + name not in sums or len(sums) != len(names):
+            raise ValueError('Invalid publish checksum for ' + name)
+        if WINDOWS:
+            # Windows can emulate another CPU. Check the PE header before running.
+            offset, = struct.unpack_from('<I', data, 0x3c)
+            signature, machine = struct.unpack_from('<4sH', data, offset)
+            expected = {'win-x64': 0x8664, 'win-arm64': 0xaa64}[rid]
+            if data[:2] != b'MZ' or signature != b'PE\0\0' or machine != expected:
+                raise ValueError('Wrong PE architecture for ' + name)
+    subprocess.run([tools / names[0], ROOT, 'check', '--toolchain-only'], cwd=ROOT, check=True,
+                   env=bazel_environment(RULES_MSBUILD_BAZEL=bazel_startup()[0]))
+
+
 def compare(directory, tools, rid):
+    verify_publish(tools, rid)
     workspace = directory / 'app'
     shutil.copytree(ROOT / 'examples/quickstart', workspace, ignore=shutil.ignore_patterns('bazel-*', 'bin', 'obj'))
     module = workspace / 'MODULE.bazel'
