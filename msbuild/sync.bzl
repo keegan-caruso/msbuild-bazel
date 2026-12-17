@@ -1,12 +1,12 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "single_node")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher", "windows_tools")
-load("//msbuild/private:paths.bzl", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
+load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
+load("//msbuild/private:paths.bzl", _TOOLCHAIN = "TOOLCHAIN", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs", _shell_runfiles = "shell_runfiles", _write_shell_script = "write_shell_script")
-load("//msbuild/private:sync_preparation.bzl", "native_sync", "prepare_sync", "sync_flags")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
+load("//msbuild/private:sync_preparation.bzl", "prepare_sync", "sync_launcher")
 
 def _source_globs_impl(ctx):
     if ctx.attr.package_crossings:
@@ -94,42 +94,8 @@ def _sync_impl(ctx):
         launcher = build_launcher(ctx),
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and not ctx.attr.nuget_update,
     )
-    mappings_setup = ""
-    mappings_argument = ""
-    if ctx.file.mappings:
-        mappings_setup = "resolve_runfile " + _quote(_runfile(ctx, ctx.file.mappings)) + '\nmappings="$RULES_MSBUILD_NATIVE_RUNFILE"\n'
-        mappings_argument = ' --mappings "$mappings"'
     if ctx.attr.nuget_update:
-        if windows_tools(ctx):
-            args = ctx.attr.projects + ["--output", ctx.attr.output, "--configuration", ctx.attr.configuration, "--sdk-version", tc.sdk_version]
-            if ctx.attr.framework:
-                args.extend(["--framework", ctx.attr.framework])
-            return native_sync(ctx, tc, payload, "nuget-update", args, [], tc.sdk)
-        launcher = ctx.actions.declare_file(ctx.label.name)
-        _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
-set -euo pipefail
-resolve_runfile %s
-dotnet="$RULES_MSBUILD_RESOLVED_RUNFILE"
-resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
-export DOTNET_ROOT="${dotnet%%/*}"
-case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
-workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
-case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
-%s
-exec "$dotnet" "$runner" nuget-update "$workspace" "$DOTNET_ROOT" %s --output %s --configuration %s --sdk-version %s %s "$@"
-""" % (
-            _quote(_runfile(ctx, tc.dotnet)),
-            _quote(_runfile(ctx, payload) + "/ProjectSync.dll"),
-            mappings_setup,
-            " ".join([_quote(project) for project in ctx.attr.projects]),
-            _quote(ctx.attr.output),
-            _quote(ctx.attr.configuration),
-            _quote(tc.sdk_version),
-            ("--framework " + _quote(ctx.attr.framework) if ctx.attr.framework else "") +
-            mappings_argument,
-        ))
-        return [DefaultInfo(executable = _shell_launcher(ctx, launcher), runfiles = _shell_runfiles(ctx, files = [launcher, payload, tc.dotnet] + ([ctx.file.mappings] if ctx.file.mappings else []), transitive_files = tc.sdk))]
+        return sync_launcher(ctx, tc, payload)
     if any([target in ctx.attr.inputs for target in ctx.attr.build_inputs]):
         fail("A producer cannot be both inputs and build_inputs")
     bound = []
@@ -177,47 +143,10 @@ exec "$dotnet" "$runner" nuget-update "$workspace" "$DOTNET_ROOT" %s --output %s
         binding_files.append(closure)
     manifest = ctx.actions.declare_file(ctx.label.name + ".sync-inputs.json")
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
+    files = input_files + package_files + binding_files
     if ctx.attr.srcs:
-        return prepare_sync(ctx, tc, payload, manifest, input_files + package_files + binding_files, validations)
-    if windows_tools(ctx):
-        return native_sync(ctx, tc, payload, "sync", ctx.attr.projects + sync_flags(ctx), [manifest] + input_files + package_files + binding_files, depset(transitive = [tc.sdk, validations]), manifest = manifest)
-    launcher = ctx.actions.declare_file(ctx.label.name)
-    _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
-set -euo pipefail
-if [[ -z "${BUILD_WORKSPACE_DIRECTORY:-}" ]]; then
-    echo 'Run this target with bazel run from the application workspace.' >&2
-    exit 1
-fi
-resolve_runfile %s
-dotnet="$RULES_MSBUILD_RESOLVED_RUNFILE"
-resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
-resolve_runfile %s
-inputs="$RULES_MSBUILD_NATIVE_RUNFILE"
-export DOTNET_ROOT="${dotnet%%/*}"
-case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
-export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
-export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
-workspace="$BUILD_WORKSPACE_DIRECTORY"
-case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
-%s
-%s
-exec "$dotnet" "$runner" "$workspace" "$DOTNET_ROOT/sdk/"%s %s %s %s --inputs "$inputs" --runfiles "$runfiles_context" "$@"
-""" % (
-        _quote(_runfile(ctx, tc.dotnet)),
-        _quote(_runfile(ctx, payload) + "/ProjectSync.dll"),
-        _quote(_runfile(ctx, manifest)),
-        mappings_setup,
-        "export %s=1" % SINGLE_NODE_ENV if single_node(ctx) else "",
-        _quote(tc.sdk_version),
-        " ".join([_quote(project) for project in ctx.attr.projects]),
-        mappings_argument,
-        "--configuration " + _quote(ctx.attr.configuration) + (" --framework " + _quote(ctx.attr.framework) if ctx.attr.framework else "") + (" --package-build" if ctx.attr.package_build else "") + (" --resolve-references" if ctx.attr.resolve_references else "") + "".join([" --package-input " + _quote(path) for path in ctx.attr.package_inputs]),
-    ))
-    return [DefaultInfo(
-        executable = _shell_launcher(ctx, launcher),
-        runfiles = _shell_runfiles(ctx, files = [launcher, payload, tc.dotnet, manifest] + input_files + package_files + binding_files + ([ctx.file.mappings] if ctx.file.mappings else []), transitive_files = depset(transitive = [tc.sdk, validations])),
-    )]
+        return prepare_sync(ctx, tc, payload, manifest, files, validations)
+    return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)
 
 _sync = rule(
     implementation = _sync_impl,

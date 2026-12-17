@@ -3,7 +3,6 @@ using System.Text.Json;
 namespace RulesMSBuild.ProjectSync;
 
 internal sealed record SyncStageFile(string Path, string File, bool Tree = false);
-internal sealed record SyncStage(SyncStageFile[] Sources, SyncStageFile[] Runfiles);
 
 // Expand only Bazel's declared paths. Never enumerate the action execroot:
 // a local or standalone action may also see undeclared checkout files.
@@ -23,7 +22,7 @@ internal sealed class PreparedWorkspace : IDisposable
         var runfiles = Directory.CreateDirectory(Path.Combine(scratch, "runfiles")).FullName;
         if (args[2] != "-")
         {
-            PreparedSync.Stage(args[2], scratch);
+            PreparedSync.StageRunfiles(args[2], runfiles);
         }
         using (SyncProfile.Measure("declared-source-projection"))
         {
@@ -84,61 +83,49 @@ internal sealed class PreparedWorkspace : IDisposable
 // the resulting declarations. Bazel owns reuse of the preparation action.
 internal static class PreparedSync
 {
-    internal static void Stage(string manifest, string destination)
+    internal static void StageRunfiles(string manifest, string root)
     {
         using var profile = SyncProfile.Measure("declared-source-staging");
-        var data = JsonSerializer.Deserialize<SyncStage>(File.ReadAllText(manifest), new JsonSerializerOptions
+        var files = JsonSerializer.Deserialize<SyncStageFile[]>(File.ReadAllText(manifest), new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true,
             UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
         }) ?? throw new InvalidDataException("Empty sync staging manifest");
-        Copy(data.Sources, "workspace", false);
-        Copy(data.Runfiles, "runfiles", true);
-
-        void Copy(SyncStageFile[] files, string directory, bool links)
+        var paths = files.Select(file => WorkspaceView.Safe(file.Path)).ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        if (paths.Count != files.Length)
         {
-            var root = Path.Combine(destination, directory);
-            Directory.CreateDirectory(root);
-            var paths = files.Select(file => WorkspaceView.Safe(file.Path)).ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            if (paths.Count != files.Length)
+            throw new InvalidDataException("Overlapping sync staging paths");
+        }
+        foreach (var path in paths)
+        {
+            for (var parent = Path.GetDirectoryName(path); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
             {
-                throw new InvalidDataException("Overlapping sync staging paths");
-            }
-            foreach (var path in paths)
-            {
-                for (var parent = Path.GetDirectoryName(path); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+                if (paths.Contains(parent.Replace('\\', '/')))
                 {
-                    if (paths.Contains(parent.Replace('\\', '/')))
-                    {
-                        throw new InvalidDataException("Overlapping sync staging paths");
-                    }
+                    throw new InvalidDataException("Overlapping sync staging paths");
                 }
             }
-            foreach (var file in files)
+        }
+        foreach (var file in files)
+        {
+            var source = Path.GetFullPath(file.File);
+            var target = Path.Combine(root, file.Path);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            if (file.Tree && Directory.Exists(source))
             {
-                var source = Path.GetFullPath(file.File);
-                var target = Path.Combine(root, file.Path);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                if (links && file.Tree && Directory.Exists(source))
-                {
-                    MaterializeTree(file, source, target);
-                }
-                else if (links && !file.Tree && Directory.Exists(source))
-                {
-                    Directory.CreateSymbolicLink(target, source);
-                }
-                else if (links && !file.Tree && File.Exists(source))
-                {
-                    File.CreateSymbolicLink(target, source);
-                }
-                else if (File.Exists(source))
-                {
-                    SyncFiles.Copy(source, target);
-                }
-                else
-                {
-                    throw new InvalidDataException("Missing or non-file sync source: " + file.Path);
-                }
+                MaterializeTree(file, source, target);
+            }
+            else if (!file.Tree && Directory.Exists(source))
+            {
+                Directory.CreateSymbolicLink(target, source);
+            }
+            else if (!file.Tree && File.Exists(source))
+            {
+                File.CreateSymbolicLink(target, source);
+            }
+            else
+            {
+                throw new InvalidDataException("Missing or invalid sync runfile: " + file.Path);
             }
         }
     }
