@@ -33,6 +33,9 @@ class ArtifactToolsTests(unittest.TestCase):
         path.write_text(json.dumps(request))
         command = [str(DOTNET), str(RUNNER), operation, str(path), *map(str,args)]
         environment = dict(os.environ, DOTNET_ROOT=str(SDK))
+        # Expected protocol failures must not overwrite the enclosing test report.
+        for key in ('XML_OUTPUT_FILE', 'TEST_UNDECLARED_OUTPUTS_DIR', 'COVERAGE_OUTPUT_FILE'):
+            environment.pop(key, None)
         if release_child is None:
             result = subprocess.run(command, capture_output=True, text=True, env=environment)
         else:

@@ -48,8 +48,8 @@ File.Copy(Environment.GetEnvironmentVariable("LCOV_POLICY_FIXTURE")!, Path.Combi
             output = folder / 'coverage.dat'
             env = dict(os.environ, RULES_MSBUILD_RUNFILES=str(manifest), LCOV_POLICY_FIXTURE=str(payload), LCOV_POLICY_TEST_COUNT=str(test_count))
             # Each protocol invocation owns its results, even under bazel test.
-            env.pop('TEST_UNDECLARED_OUTPUTS_DIR', None)
-            env.pop('COVERAGE_OUTPUT_FILE', None)
+            for key in ('XML_OUTPUT_FILE', 'TEST_UNDECLARED_OUTPUTS_DIR', 'COVERAGE_OUTPUT_FILE'):
+                env.pop(key, None)
             if coverage:
                 output.write_text('stale report')
                 env['COVERAGE_OUTPUT_FILE'] = str(output)
