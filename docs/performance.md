@@ -1321,6 +1321,8 @@ for plan in auto paired; do
 done
 ```
 
+The Linux sampler attributes Roslyn memory to `compiler` for native `csc`, `vbc` and `VBCSCompiler` processes and their DLLs launched by `dotnet`. Earlier reports could undercount compiler RSS without changing total RSS. On macOS, `bash scripts/bazel.sh test //tests/suites:source_sdk_sdk_benchmark --nocache_test_results` passed nine cases including synthetic Linux command lines. The live Linux check was skipped.
+
 On Linux the benchmark also samples the batch process and visible descendants from `/proc` at roughly 100 ms intervals. `processTree.bytesByRoleAtPeak` breaks down the highest concurrent RSS sample. Independent per-role maxima can occur at different times. Shared mappings can be counted repeatedly and brief processes can escape sampling. The [Linux producer recipe](../tests/source_sdk/LINUX_ARM64_11.md#larger-end-to-end-test) covers the full graph. No live Linux measurement was available for this change. In the older [Ubuntu SDK 10 trial](#source-sdk-production-and-recovery), archived guest samples peaked at 6,074 MiB across 25 processes during production and 740 MiB across 13 processes in the consumer guest. Those samples lack per-role attribution and cover a different workload.
 
 ### SDK input selection
