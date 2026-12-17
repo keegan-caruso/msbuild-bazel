@@ -105,7 +105,7 @@ msbuild_graph_output(
 
 For custom nuspecs or target-time package naming, supply the exact archives through `outputFiles` in a Pack-specific mapping. Explicit archive mappings take precedence over inference and remain required for every action using that contract.
 
-Pack and Publish use their ordinary SDK target graphs in fresh Bazel actions. Bazel can cache each entire action independently. The former `reuse_build_cache` option is retired; remove it and regenerate wrappers.
+Pack and Publish use their ordinary SDK target graphs in fresh Bazel actions. Bazel can cache each entire action independently.
 
 ```starlark
 app_graph(name = "package", target = "Pack")
@@ -488,7 +488,7 @@ bazel run @dotnet//:update -- --nuget-update //:update_packages --sync //:sync
 
 Updates the named root-module policy, keeping existing hashes and unrelated pins intact (declarations sharing a policy update together). Stops on failure (package failure leaves native locks/graph intact, though SDK selection may have advanced). Omit `--nuget-update` without packages, omit `--sync` to skip graph regen, or pass `--bazel /path/to/bazel` (else `RULES_MSBUILD_BAZEL` or `bazel`). Exact/disabled pins require editing their authored version.
 
-`platforms` defaults to Linux/macOS ARM64/x64. Windows is opt-in with `platforms = ["win-x64"]` or `["win-arm64"]`; metadata resolution selects the verified ZIP archive and declares `dotnet.exe`. Native Windows execution has a separate bootstrap and isolation qualification gate; see [support limits](support.md). Optional `metadata_urls` sets `releases.json` mirrors (changing creates a separate resolution). See [qualified SDKs](support.md#qualified-sdks).
+`platforms` defaults to Linux/macOS ARM64/x64. Windows is opt-in with `platforms = ["win-x64"]` or `["win-arm64"]`; metadata resolution selects the verified ZIP archive and declares `dotnet.exe`. Native Windows execution has a separate bootstrap qualification gate; see [support limits](support.md). Optional `metadata_urls` sets `releases.json` mirrors (changing creates a separate resolution). See [qualified SDKs](support.md#qualified-sdks).
 
 Private archives: `dotnet.sdk_archive(name, version, runtime_version, platform, urls, integrity, type = "")` + `register_toolchains("@name//:all")` (`integrity` mandatory; optional `type = "tar.zst"` supports zstd and suffixless URLs; archive must contain `dotnet` (`dotnet.exe` on Windows), SDK, and CoreCLR; platforms: Linux/macOS ARM64/x64 and opt-in Windows ARM64/x64). Adapters compile for the SDK's bundled framework and require C# 12, .NET 10, and MSBuild 18+ with stable `Microsoft.Build.ProjectCache` (SDK 8/9 engines unsupported; acquisition alone does not qualify old SDKs/workloads).
 
@@ -536,7 +536,7 @@ After sync, the public `msbuild_graph_binary` and `msbuild_graph_test` macros au
 
 Automatic selection requires a standard framework-dependent SDK DLL with `UseAppHost=false`, a dotnet host without custom environment, and a predictable runtime layout. Bazel links declared project products and `data_paths` beside the physical entry DLL, its two manifests and any synchronized package files. The metadata action checks the SDK directory and copy index. A mismatch fails the build with instructions to use staging. Set `native_runfiles = True` to require the read-only path explicitly.
 
-Windows, MTP, VSTest, custom hosts with environment settings and executable tests requiring output collection or nonzero exit handling retain their existing launchers. `direct_executable_smoke = True` remains available for an in-place executable smoke test without data, custom working directories, filtering or output collection.
+Windows, MTP, VSTest, custom hosts with environment settings and executable tests requiring output collection or nonzero exit handling retain their existing launchers. Remove `direct_executable_smoke` from older test declarations. A selected `runtime_host` still controls which runtime launches the executable.
 
 For MTP and VSTest tests, set Bazel's `shard_count` on `msbuild_graph_test`. Each shard discovers the filtered suite, deterministically selects a subset and executes only that subset. MTP requires version **2.3 or later**, structured JSON discovery and framework support for UID filters; it partitions stable display names, keeping duplicate names together. VSTest partitions fully qualified names case-insensitively, keeping parameterized cases with the same name together. Test identities must remain stable across processes. If a VSTest filter resolves no identities during discovery (for example, a runtime-only data-row display name), shard 0 runs the original filter once and other shards return empty results. This preserves filtering and the ordinary zero-test policy while giving up parallelism for that run. Empty partitions succeed; an empty discovered suite still follows `allow_empty_tests`. Executable tests remain unsharded.
 
@@ -589,9 +589,7 @@ Bazel owns all action caching: sync preparation, Restore, graph Builds, Pack/Pub
 
 Stable paths default on only on the declared qualified execution platform (portable platforms use ordinary actions). Closed bundled `Microsoft.NET.Sdk` graphs without package tasks, custom documents, or dynamic Compile globs infer a conservative Restore contract keying all declared source bytes (`preparedRestore: false` disables globally or per project; custom Restore hooks/outputs need explicit contracts). Generated prepared Restore falls back to ordinary Restore on portable platforms or with `linux_stable_paths = False`. [Cached package Restore](#cache-locked-package-restore) is a separate opt-in for ordinary builds.
 
-On native Windows x64 or ARM64 with a matching native SDK, `app_graph(name = "graph", windows_isolation = True)` selects AppContainer isolation for that graph build. Regenerate older wrappers with `bazel run //:sync` to expose the option. It requires local NTFS control storage and uses one MSBuild node with private SDK, runner, workspace and scratch copies. Prepared Restore is unsupported. The option isolates the MSBuild graph build. Sync and application/test execution use their separate launchers. See the [native controls and limits](support.md#windows-graph-filesystem-isolation).
-
-To isolate sync evaluation too, set `windows_isolation = True` on `msbuild_sync` and list the complete authored workspace in `srcs`. Bazel stages those files, declared bindings and the SDK in a private AppContainer. A successful run publishes the two generated graph declarations. The Windows sync action uses fresh local qualification. Native x64 `python tests/graph_build/windows_sync.py` qualified a two-project build, a generated-file check and a denied undeclared file read. Both published files retained their original contents after the denial. Native ARM64 qualification is limited to the positive C# SDK build/sync and normal-cleanup smoke described in the support document; ARM64 denial and failure/recovery controls remain unqualified.
+Windows builds and Sync run with the caller's permissions. Remove `windows_isolation` from BUILD files and regenerate older wrappers with `bazel run //:sync` after updating the rules pin. If Bazel rejects the old wrapper, temporarily disable the graph invocation during Sync. To prevent positional arguments from changing meaning, pass `infer_references` on `msbuild_sync` and all `app_graph` parameters following `profile_build` by name. Workloads that require filesystem isolation need a separate execution boundary.
 
 Configure a trusted Bazel AC/CAS service:
 
@@ -603,7 +601,7 @@ For read-only consumers add `--remote_upload_local_results=false` and use server
 
 ### Migrating from project caches and workers
 
-Remove `qualification_cache`, `seed_build_cache`, and `reuse_build_cache` from BUILD files and generated wrappers (legacy True settings are rejected). Remove `restoreReuseInputs` and `replayOmissions` from mappings. Remove `RULES_MSBUILD_PROJECT_CACHE_*` and `RULES_MSBUILD_GRAPH_COPY_MODE` settings from action environments. Remove retired worker options and forced worker strategies, then regenerate declarations with `bazel run //:sync`. Standalone GraphBuild action invocations no longer accept a cache-directory argument: pass workspace, contract, report and optional target.
+Remove `qualification_cache`, `seed_build_cache`, and `reuse_build_cache` from BUILD files and generated wrappers, even when set to `False`. Remove `restoreReuseInputs` and `replayOmissions` from mappings. Remove `RULES_MSBUILD_PROJECT_CACHE_*` and `RULES_MSBUILD_GRAPH_COPY_MODE` settings from action environments. Remove retired worker options and forced worker strategies, then regenerate declarations with `bazel run //:sync`. Standalone GraphBuild action invocations no longer accept a cache-directory argument: pass workspace, contract, report and optional target.
 
 The previous per-project recovery and qualification-cache measurements are historical, not qualifications of this implementation. See [support and limits](support.md).
 

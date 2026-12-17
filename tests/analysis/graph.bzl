@@ -190,7 +190,7 @@ def _launch(env, targets):
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
     env.expect.that_collection(paths(targets.app[DefaultInfo].default_runfiles.files)).not_contains("tests/analysis/Runner.dll")
 
-def _direct_launch(env, targets):
+def _executable_launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     app = targets.app[DefaultInfo]
     runtime = action(targets.app, "MSBuildGraphRuntime").outputs.to_list()
@@ -247,37 +247,23 @@ def graph_tests(name):
     msbuild_runtime(name = "source_host", layout = ":tool_layout", entry_point = "corerun", launch_mode = "corerun", tags = ["manual"])
     msbuild_graph_binary(name = "app", graph = ":graph", project = "App.csproj", runtime_host = ":source_host", tags = ["manual"])
     analysis_test(name = name + "_launch", targets = {"host": ":source_host", "app": ":app"}, impl = _launch)
-    msbuild_layout(name = "direct_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
-    msbuild_runtime(name = "direct_host", layout = ":direct_host_layout", entry_point = "dotnet", runtime_identifier = "linux-arm64", version = "11.0.0", data = ["payload.txt"], tags = ["manual"])
+    msbuild_layout(name = "smoke_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
+    msbuild_runtime(name = "smoke_host", layout = ":smoke_host_layout", entry_point = "dotnet", runtime_identifier = "linux-arm64", version = "11.0.0", data = ["payload.txt"], tags = ["manual"])
     msbuild_graph_test(name = "coverage_test", graph = ":graph", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
     analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = {"//command_line_option:collect_code_coverage": True})
-    msbuild_graph_test(name = "direct_smoke", graph = ":graph", project = "App.csproj", runtime_host = ":direct_host", direct_executable_smoke = True, tags = ["manual"])
-    analysis_test(name = name + "_direct_launch", targets = {"host": ":direct_host", "app": ":direct_smoke"}, impl = _direct_launch)
-    msbuild_graph_test(name = "registered_direct_smoke", graph = ":graph", project = "App.csproj", direct_executable_smoke = True, tags = ["manual"])
-    analysis_test(name = name + "_registered_direct_launch", targets = {"host": ":fake_runtime", "app": ":registered_direct_smoke"}, impl = _direct_launch)
-    msbuild_graph_test(name = "writable_smoke", graph = ":graph", project = "App.csproj", runtime_host = ":direct_host", tags = ["manual"])
-    analysis_test(name = name + "_writable_launch", targets = {"host": ":direct_host", "app": ":writable_smoke"}, impl = _direct_launch)
-    msbuild_test_tool(name = "direct_test_tool", package = ":package", path = "Runner.dll", tags = ["manual"])
-    msbuild_runtime(name = "direct_env_host", layout = ":direct_host_layout", entry_point = "dotnet", runtime_identifier = "linux-arm64", env = {"CUSTOM_HOST_SETTING": "value"}, tags = ["manual"])
+    msbuild_graph_test(name = "registered_smoke", graph = ":graph", project = "App.csproj", tags = ["manual"])
+    analysis_test(name = name + "_registered_executable_launch", targets = {"host": ":fake_runtime", "app": ":registered_smoke"}, impl = _executable_launch)
+    msbuild_graph_test(name = "writable_smoke", graph = ":graph", project = "App.csproj", runtime_host = ":smoke_host", tags = ["manual"])
+    analysis_test(name = name + "_writable_launch", targets = {"host": ":smoke_host", "app": ":writable_smoke"}, impl = _executable_launch)
+    msbuild_test_tool(name = "executable_test_tool", package = ":package", path = "Runner.dll", tags = ["manual"])
     for case, attrs, message in [
-        ("protocol", {"test_protocol": "mtp"}, "direct_executable_smoke requires the executable test protocol"),
-        ("exit", {"expected_exit_code": 100}, "direct_executable_smoke requires expected_exit_code = 0"),
-        ("settings", {"test_settings": "settings.xml"}, "direct_executable_smoke does not support test_settings"),
-        ("settings_output", {"test_settings_output": "generated.xml"}, "direct_executable_smoke does not support test_settings_output"),
-        ("filter", {"test_filter_argument": "--filter"}, "direct_executable_smoke does not support test_filter_argument"),
-        ("empty", {"allow_empty_tests": True}, "direct_executable_smoke does not support allow_empty_tests"),
-        ("output_dirs", {"test_output_dirs": ["results"]}, "direct_executable_smoke does not support test_output_dirs"),
-        ("working_directory", {"test_working_directory": "work"}, "direct_executable_smoke does not support test_working_directory"),
-        ("data", {"data_paths": {"payload.txt": "payload.txt"}}, "direct_executable_smoke does not support data_paths"),
-        ("host", {"runtime_host": ":source_host"}, "direct_executable_smoke requires a dotnet runtime host"),
-        ("host_env", {"runtime_host": ":direct_env_host"}, "direct_executable_smoke does not support custom runtime host environment"),
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
         ("diagnostics", {"test_diagnostics": True}, "test_diagnostics currently requires VSTest"),
-        ("runner", {"test_runner": ":direct_test_tool"}, "test_runner and test_adapters are only supported by VSTest"),
-        ("adapters", {"test_adapters": [":direct_test_tool"]}, "test_runner and test_adapters are only supported by VSTest"),
+        ("runner", {"test_runner": ":executable_test_tool"}, "test_runner and test_adapters are only supported by VSTest"),
+        ("adapters", {"test_adapters": [":executable_test_tool"]}, "test_runner and test_adapters are only supported by VSTest"),
     ]:
-        msbuild_graph_test(name = "invalid_direct_" + case, **dict({"graph": ":graph", "project": "App.csproj", "runtime_host": ":direct_host", "direct_executable_smoke": True, "tags": ["manual"]}, **attrs))
-        failure_test(name + "_direct_" + case, ":invalid_direct_" + case, message)
+        msbuild_graph_test(name = "invalid_executable_" + case, **dict({"graph": ":graph", "project": "App.csproj", "runtime_host": ":smoke_host", "tags": ["manual"]}, **attrs))
+        failure_test(name + "_executable_" + case, ":invalid_executable_" + case, message)
     msbuild_graph_layout(name = "export", graph = ":graph", project = "App.csproj", tags = ["manual"])
     msbuild_graph_layouts(name = "combined_export", graph = ":graph", projects = {"App.csproj|net10.0": "app"}, tags = ["manual"])
     analysis_test(name = name + "_combined_layout", target = ":combined_export", impl = _combined_layout)
@@ -515,8 +501,8 @@ def graph_tests(name):
     failure_test(name + "_unsafe_combined_layout", ":unsafe_combined_layout", "Graph layout requires safe workspace-relative outputs")
     for case, attrs, message in [
         ("coverage_executable", {"test_coverage": "coverlet"}, "test_coverage requires the mtp or vstest test protocol"),
-        ("coverage_collector_protocol", {"test_protocol": "mtp", "test_coverage": "coverlet", "test_coverage_collector": ":direct_test_tool"}, "test_coverage_collector requires VSTest Coverlet coverage"),
-        ("coverage_collector_missing", {"test_protocol": "vstest", "test_coverage": "coverlet", "test_runner": ":direct_test_tool"}, "VSTest Coverlet coverage requires test_coverage_collector"),
+        ("coverage_collector_protocol", {"test_protocol": "mtp", "test_coverage": "coverlet", "test_coverage_collector": ":executable_test_tool"}, "test_coverage_collector requires VSTest Coverlet coverage"),
+        ("coverage_collector_missing", {"test_protocol": "vstest", "test_coverage": "coverlet", "test_runner": ":executable_test_tool"}, "VSTest Coverlet coverage requires test_coverage_collector"),
         ("exit_range", {"expected_exit_code": 256}, "expected_exit_code must be between"),
         ("exit_protocol", {"expected_exit_code": 100, "test_protocol": "mtp"}, "expected_exit_code requires"),
         ("settings", {"test_settings": "settings.xml", "test_settings_output": "generated.xml"}, "Declare either test_settings or test_settings_output"),

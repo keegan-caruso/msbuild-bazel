@@ -37,8 +37,7 @@ def main():
     suite = json.loads((root / 'suite.json').read_text())
     assert len(suite['tests']) == 8 and contract['SdkVersion'] == '11.0.100'
     environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
-    for key in ['RULES_MSBUILD_GRAPH_PROFILE', 'RULES_MSBUILD_GRAPH_EVALUATION_PROFILE']:
-        environment.pop(key, None)
+    environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
     bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
 
     def invoke(command, name):

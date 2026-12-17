@@ -10,16 +10,11 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
     {
         get;
     }
-    private readonly bool ownsRoot;
-    private static string CreateRoot() => WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("graph-sync-").FullName);
 
     internal GraphEvaluationWorkspace(string source, string sdk, IEnumerable<string> entries,
         Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties = null, Dictionary<string, Dictionary<string, string>>? entryProperties = null, bool singleNode = false)
     {
-        // AppContainer task assemblies may stay mapped until the child exits.
-        // The parent removes its scratch after the entire Windows job is empty.
-        ownsRoot = view.ParentScratch is null;
-        Root = view.ParentScratch is { } scratch ? WorkspaceView.CreatePrivateDirectory(scratch, "evaluation") : CreateRoot();
+        Root = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("graph-sync-").FullName);
         using var profile = SyncProfile.Measure("offline-preparation");
         try
         {
@@ -167,9 +162,6 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
 
     public void Dispose()
     {
-        if (ownsRoot)
-        {
-            Directory.Delete(Root, true);
-        }
+        Directory.Delete(Root, true);
     }
 }

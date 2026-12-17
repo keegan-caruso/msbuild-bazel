@@ -24,7 +24,7 @@ internal static class GraphRunner
         {
             throw new InvalidDataException("Read-only packages require a prepared graph action");
         }
-        GraphProfile.Reset(options.Profile, options.EvaluationProfile);
+        GraphProfile.Reset(options.Profile);
         var totalTimer = System.Diagnostics.Stopwatch.StartNew();
         var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(args[2]))
             ?? throw new InvalidDataException("Missing graph contract");
@@ -227,7 +227,6 @@ internal static class GraphRunner
                 sandboxInputCount,
                 directReferenceCount = sandboxReferences?.References.Count,
                 operations = GraphProfile.Report,
-                evaluationProfile = inputs.EvaluationProfile,
                 restoreSeconds = restoreTimer.Elapsed.TotalSeconds,
                 preparedRestore = prepared is not null,
                 partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },

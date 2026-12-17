@@ -96,16 +96,13 @@ def _graph_action(ctx, prepare = False):
     linux_stable_paths = stable_paths(ctx) if ctx.attr.automatic_stable_paths else ctx.attr.linux_stable_paths
     if ctx.attr.debug_source_root and prepare:
         fail("debug_source_root requires an ordinary fresh Build")
-    if ctx.attr.windows_isolation and prepare:
-        fail("Windows filesystem isolation does not support prepared Restore")
     cached = ctx.attr.cache_restore
-    if cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
-                   linux_stable_paths or ctx.attr.windows_isolation or
+    if cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or linux_stable_paths or
                    ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
                    ctx.attr.share_restore or ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
     shared = ctx.attr.share_restore
-    if shared and (tc.is_windows or linux_stable_paths or ctx.attr.windows_isolation or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
+    if shared and (tc.is_windows or linux_stable_paths or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
     if prepare and not linux_stable_paths and ctx.attr.optional_restore:
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
@@ -161,21 +158,17 @@ def _graph_action(ctx, prepare = False):
         prepared = None
     if cached and not prepare and not prepared:
         fail("cache_restore requires a Restore action")
-    if ctx.attr.debug_source_root and (prepare or prepared or linux_stable_paths or ctx.attr.windows_isolation or ctx.attr.target != "Build"):
+    if ctx.attr.debug_source_root and (prepare or prepared or linux_stable_paths or ctx.attr.target != "Build"):
         fail("debug_source_root requires an ordinary fresh Build")
-    if ctx.attr.windows_isolation and (linux_stable_paths or prepared):
-        fail("Windows filesystem isolation requires a fresh graph without Linux execution or prepared Restore")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
     if (prepare or prepared) and not (shared or cached or linux_stable_paths):
         fail("Prepared Restore requires linux_stable_paths for relocation")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
-    if ctx.attr.reuse_build_cache:
-        fail("reuse_build_cache was retired; Pack and Publish execute as fresh Bazel actions")
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
-    portable_partition = selection and not (linux_stable_paths or ctx.attr.windows_isolation)
+    portable_partition = selection and not linux_stable_paths
     automatic = (ctx.attr.automatic_sandbox_inputs and selection and (shared or cached) and
                  tc.runtime_identifier == "osx-arm64" and not ctx.attr.source_root and
                  not ctx.attr.debug_source_root and all([file.is_source and not file.is_directory and file.path == file.short_path for file in ctx.files.srcs]))
@@ -190,7 +183,7 @@ def _graph_action(ctx, prepare = False):
     args = None
     if not direct_build:
         args = ctx.actions.args()
-        args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path if linux_stable_paths else "-", "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.windows_isolation else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
+        args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path if linux_stable_paths else "-", "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
 
     def stage(file, destination):
         sources.append(file)
@@ -324,11 +317,11 @@ def _graph_action(ctx, prepare = False):
             action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
         action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
         command = """set -eu
-    dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; isolated="$6"; sandbox="$PWD/$7"; mode="$8"; prepared="$9"; profile="${10}"; windows_isolated="${11}"; retain="${12}"
+    dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; isolated="$6"; sandbox="$PWD/$7"; mode="$8"; prepared="$9"; profile="${10}"; retain="${11}"
     if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
-    plan="${13}"
+    plan="${12}"
     if test "$plan" != -; then plan="$PWD/$plan"; fi
-    shift 13
+    shift 12
     scratch=$(mktemp -d)
     staging=""
     trap 'rm -rf "$scratch"; if test -n "$staging"; then rm -rf "$staging"; fi' EXIT
@@ -387,9 +380,7 @@ def _graph_action(ctx, prepare = False):
             export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
             ;;
     esac
-    if test "$windows_isolated" = 1; then
-        "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" windows-sandbox "$(native_path "$(dirname "$dotnet")")" "$(native_path "$runner")" "$(native_path "$build_root")" "$(native_path "$contract")" "$target" "$mode" - "$profile"
-    elif test "$isolated" = 1; then
+    if test "$isolated" = 1; then
         bash "$sandbox" "$(dirname "$dotnet")" "$runner" "$build_root" "$contract" "$scratch" "$target" "$mode" "$prepared" "$profile"
         if test "$mode" = prepare; then rm -rf "$workspace"; rm -f "$build_root/report.json"; fi
     else
@@ -474,13 +465,11 @@ _GRAPH_ATTRS = {
     "project_artifacts": attr.string_list_dict(doc = "Reference and symbol paths per configured project, empty when absent."),
     "split_outputs": attr.bool(doc = "Publish Build assemblies separately and compose the full workspace on request."),
     "publish_outputs": attr.string_list_dict(),
-    "reuse_build_cache": attr.bool(default = False, doc = "Retired. True is rejected; Pack and Publish run as fresh actions."),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
     "profile_build": attr.bool(default = False, doc = "Opt-in runner operation timings; profiling is disabled by default."),
     "automatic_stable_paths": attr.bool(default = True),
     "optional_restore": attr.bool(default = False),
     "linux_stable_paths": attr.bool(default = False, doc = "Use bubblewrap on Linux for stable graph paths."),
-    "windows_isolation": attr.bool(default = False, doc = "Opt in to native Windows x64 or ARM64 AppContainer filesystem isolation for a fresh graph. Requires a matching native SDK and local NTFS control storage; prepared Restore is unsupported."),
     "_linux_stable_paths": attr.label(default = "//msbuild:graph-sandbox.sh", allow_single_file = True),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }
@@ -567,7 +556,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
             fail("partitions cannot be combined with entry_projects or external_projects")
         partitions = None
         if (kwargs.get("target", "Build") == "Build" and kwargs.get("project_references") and
-            not kwargs.get("restore") and not kwargs.get("retain_intermediates") and not kwargs.get("reuse_build_cache")):
+            not kwargs.get("restore") and not kwargs.get("retain_intermediates")):
             # A small graph may stay whole. Keep artifact-aware consumers
             # working when a later sync moves across that threshold.
             kwargs["split_outputs"] = True
@@ -736,11 +725,6 @@ def _runtime(ctx, test = False):
     for path in [directory, assembly]:
         if not _safe_relative_path(path):
             fail("Runtime outputs must be safe workspace-relative paths")
-    if test and ctx.attr.direct_executable_smoke:
-        if ctx.attr.test_protocol != "executable":
-            fail("direct_executable_smoke requires the executable test protocol")
-        if not assembly.endswith(".dll"):
-            fail("direct_executable_smoke requires a .dll entry assembly")
     for target in ctx.attr.data_paths:
         if len(target[DefaultInfo].files.to_list()) != 1 or target[DefaultInfo].files.to_list()[0].is_directory:
             fail("data_paths requires one file per label")
@@ -748,8 +732,8 @@ def _runtime(ctx, test = False):
     automatic = (ctx.attr.automatic_runfiles and graph.artifacts and directory in graph.artifacts.runfiles_extras and
                  assembly.endswith(".dll") and supports_runfiles(ctx, test))
     if ctx.attr.native_runfiles or automatic:
-        if test and (ctx.attr.test_protocol != "executable" or ctx.attr.direct_executable_smoke):
-            fail("native_runfiles requires an executable test without direct_executable_smoke")
+        if test and ctx.attr.test_protocol != "executable":
+            fail("native_runfiles requires an executable test")
         files = _native_runtime(ctx, graph, directory, assembly, data)
         return _create_executable_launcher(ctx, assembly, None, data, test, app_files = files)
     output = _copy_project_output(ctx, graph, directory, assembly, ".runtime", "MSBuildGraphRuntime")
@@ -783,7 +767,7 @@ msbuild_graph_binary = rule(
 
 msbuild_graph_test = rule(
     implementation = _test,
-    attrs = dict(_RUNTIME_ATTRS, direct_executable_smoke = attr.bool(doc = "Opt in to a restricted executable smoke launcher using only the selected runtime host."), **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
+    attrs = dict(_RUNTIME_ATTRS, **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
     toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
     test = True,
 )
