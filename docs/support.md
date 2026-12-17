@@ -10,6 +10,10 @@ The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use dev-only de
 | `graph_controls` | 29 direct graph controls including the default design-time case |
 | `portable_tooling` | 51 cases in 11 modules including runtime preparation, package layout and editor export |
 
+With Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //tests/... --jobs=2 --local_test_jobs=2` passed all 128 targets on Ubuntu 26.04 ARM64 in Apple Container with `g++` installed. The 47 new targets ran 29 graph controls and 175 Python cases (174 passed, one Windows-only skip). The final rerun executed the two changed protocol tests and reused 126 results.
+
+Native macOS ARM64 passed the same 128 targets with `--nocache_test_results --repository_disable_download` after dependency acquisition. All 29 graph controls passed and 172 Python cases passed with three platform skips. Both hosts produced 47 suite XML reports with zero failures or errors. macOS also passed `scripts/check-dotnet.sh`, `scripts/check-analysis.sh` and graph acceptance including the nested fixtures and quickstart.
+
 The tooling audit keeps 13 files outside this suite. They exercise host utilities, the contributor Tooling build, process groups, sockets, Git archives or nested Bazel. The NuGet unit tests use a private loopback server. Remote execution, independent cache recovery and upstream product builds still have separate qualification procedures.
 
 ## Bazel-only graph validation

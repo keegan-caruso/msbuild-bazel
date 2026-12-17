@@ -41,8 +41,8 @@ Host addresses, service files, and client overrides stay outside Git (ignored `.
 
 ## Active work
 
-Bazel test migration — active from c46e8410. Lead MacBook Pro /private/tmp/bazel-suites Rex session:01a281c7-7e37-7c02-a9ef-8b0e48e11e88 owns declared SDK, adapters, launcher and validation. Integrated MacBook Pro slices use /private/tmp/bazel-unit session:01a281c8-478e-7d65-800d-dc77d7054317, /private/tmp/bazel-graph session:01a281c8-0642-70ee-8d98-172939e97ac5 and /private/tmp/bazel-tooling session:01a281c8-0f67-7b3b-be76-5d93b26c330d.
+Bazel test migration — ready for review on `test/bazel-suites` from `c46e8410`. Lead MacBook Pro `/private/tmp/bazel-suites` Rex session:01a281c7-7e37-7c02-a9ef-8b0e48e11e88. Unit, graph and tooling slices integrated. Their worktrees and sessions and the Mac mini Linux guest, worktree and session are closed.
 
-Mac ARM64 passed 47 new targets. Wildcard discovery passed 128 targets after isolating the independent fixture workspaces. Linux validation on Mac mini /private/tmp/bazel-suites-linux session:01a281d3-80e3-7e53-8da2-f3b955ff7a20.
+[Validation](docs/support.md#bazel-test-suites) passed 128 targets on macOS and Ubuntu ARM64. Logs, XML and acceptance reports are in the primary checkout under `.cache/qualified-artifacts/bazel-suites-1216/`. Windows keeps the standalone path.
 
 The [retirement qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md#active-work) preserves the gate sequence and evidence locations.
