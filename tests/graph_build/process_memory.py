@@ -11,9 +11,17 @@ def role(directory):
         args = (directory / 'cmdline').read_bytes().split(b'\0')
     except OSError:
         return 'other'
-    names = {arg.rsplit(b'/', 1)[-1].lower() for arg in args if not arg.startswith(b'-')}
-    if names.intersection({b'csc.dll', b'vbc.dll', b'vbcsccompiler.dll'}):
+    names = [arg.rsplit(b'/', 1)[-1].lower() for arg in args if not arg.startswith(b'-')]
+    # The SDK can launch a compiler apphost directly or run its DLL via dotnet.
+    executable = args[0].rsplit(b'/', 1)[-1].lower()
+    if executable in (b'csc', b'vbc', b'vbcscompiler'):
         return 'compiler'
+    if executable == b'dotnet':
+        # A later DLL can be an input to the managed tool.
+        entry = next((name for name in names if name.endswith(b'.dll')), None)
+        if entry in (b'csc.dll', b'vbc.dll', b'vbcscompiler.dll'):
+            return 'compiler'
+    names = set(names)
     if b'graphbuild.dll' in names:
         return 'graph'
     if b'dotnet' in names and b'restore' in names:

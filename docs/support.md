@@ -10,13 +10,13 @@ The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use a verified 
 | `unit_tests` | 155 xUnit cases in 13 C# classes. ProjectSync and shared graph controls (92), ArtifactTools (31), style and toolchain checks (12), shell and CI dispatch (20) |
 | `graph_controls` | 29 direct graph fixtures |
 | `portable_tooling` | 59 Python cases in 13 modules |
-| `contributor_tests` | 173 Python cases covering source SDK (87), host tooling (65), bootstrap pins (9), benchmark helpers (7) and SDK contracts (5) |
+| `contributor_tests` | 174 Python cases covering source SDK (88), host tooling (65), bootstrap pins (9), benchmark helpers (7) and SDK contracts (5) |
 
 On a fresh Ubuntu 24.04 GitHub runner, `bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors` [passed all seven targets](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50063787781). The job took 64 seconds including setup. Individual targets took 0.8–3.7 seconds. This single run excludes slower classes and integration checks.
 
 The Python suites exercise Python implementations, captured Starlark actions and system fixtures. Socket tests use loopback or temporary UNIX sockets. The partition test also runs the declared Python profile converter. The source SDK controls simulate producer inputs. Actual SDK builds, remote recovery and platform qualification have separate gates.
 
-With Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //tests/... --jobs=2 --local_test_jobs=2` passed 166 targets on both ARM64 hosts. Ubuntu 26.04 in Apple Container executed all 166. Native macOS used `--repository_disable_download` after dependency acquisition and executed 56 with 110 test-cache hits. The 85 contributor targets account for 416 checks, with two platform skips on Ubuntu and six on macOS. Both hosts skip a Windows SDK path and a non-POSIX process control. macOS also skips two Linux memory controls and two package assembly cases.
+With Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //tests/... --jobs=2 --local_test_jobs=2` passed 166 targets on both ARM64 hosts. Ubuntu 26.04 in Apple Container executed all 166. Native macOS used `--repository_disable_download` after dependency acquisition and executed 56 with 110 test-cache hits. In that run the 85 contributor targets accounted for 416 checks, with two platform skips on Ubuntu and six on macOS. Both hosts skip a Windows SDK path and a non-POSIX process control. macOS also skips two Linux memory controls and two package assembly cases.
 
 After assertion review both hosts reran all 13 xUnit classes. macOS passed the common and version phases of `scripts/validation.sh`, including action metadata inspection with `aquery`. The 30 SDK repository cases invoke Bazel in separate workspaces. The default interpreter passed 28 and skipped two zstd cases, which passed separately under Python 3.14 (see [checks](../CONTRIBUTING.md#checks)). Windows retains a standalone path and has not been qualified for these changes.
 
