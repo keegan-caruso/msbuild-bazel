@@ -41,6 +41,4 @@ Host addresses, service files, and client overrides stay outside Git (ignored `.
 
 ## Active work
 
-Bazel and C# migration ready for review on `test/bazel-suites` from `c46e8410`. Lead MacBook Pro `/private/tmp/bazel-suites` Rex session:01a281c7-7e37-7c02-a9ef-8b0e48e11e88. C# ports integrated and reviewed. Full 166-target runs passed on both ARM64 hosts. Ubuntu reran all 13 managed targets after review. The Mac mini guest, porting worktrees and their sessions are closed. [Local validation](docs/support.md#bazel-test-suites) passed common, version and fresh acceptance, including the quickstart archive fix at `64854e46`. The two version-phase zstd skips passed separately with Python 3.14. Evidence under `.cache/qualified-artifacts/bazel-managed-1216/` in the primary checkout.
-
-The [retirement qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md#active-work) preserves the gate sequence and evidence locations.
+No active assignments. The [retirement qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md#active-work) preserves the gate sequence and evidence locations.
