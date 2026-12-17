@@ -3,6 +3,7 @@ load("//:tests/project_sync/bazel_tests.bzl", "unit_tests")
 load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":contributor_tests.bzl", "contributor_tests")
+load(":managed.bzl", "managed_tests")
 
 test_adapter(name = "GraphBuild")
 
@@ -17,3 +18,18 @@ tooling_tests()
 graph_tests()
 
 contributor_tests()
+
+test_adapter(
+    name = "Tooling",
+    srcs = "//tools:tooling_sources",
+    project = "//tools:Tooling/Tooling.csproj",
+)
+
+test_adapter(
+    name = "ManagedTests",
+    srcs = "//:managed_test_sources",
+    packages = "@managed_test_packages//:archives",
+    project = "//:tests/managed/ManagedTests.csproj",
+)
+
+managed_tests(name = "managed_tests")

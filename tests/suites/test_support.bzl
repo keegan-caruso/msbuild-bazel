@@ -7,13 +7,15 @@ load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 
 def _adapter(ctx):
     output = ctx.actions.declare_directory(ctx.label.name + ".tool")
+    packages = ctx.files.packages
     bootstrap_project(
         ctx,
         ctx.file.dotnet,
         ctx.file.project,
-        depset(transitive = [ctx.attr.srcs[DefaultInfo].files, ctx.attr.sdk[DefaultInfo].files]),
+        depset(packages, transitive = [ctx.attr.srcs[DefaultInfo].files, ctx.attr.sdk[DefaultInfo].files]),
         [output],
         "MSBuildTestBootstrap",
+        packages = packages[0].dirname if packages else None,
     )
     return [DefaultInfo(files = depset([output]))]
 
@@ -21,19 +23,28 @@ _test_adapter = rule(
     implementation = _adapter,
     attrs = {
         "dotnet": attr.label(default = "@test_dotnet//:dotnet", allow_single_file = True, cfg = "exec"),
+        "packages": attr.label(),
         "project": attr.label(allow_single_file = True),
         "sdk": attr.label(default = "@test_dotnet//:files", cfg = "exec"),
         "srcs": attr.label(),
     },
 )
 
-def test_adapter(name):
-    """Declare one reusable output tree for the named tool."""
+def test_adapter(name, project = None, srcs = None, packages = None):
+    """Declare one reusable output tree for the named tool.
+
+    Args:
+        name: Tool or test assembly.
+        project: Optional explicit project label.
+        srcs: Optional explicit input filegroup.
+        packages: Verified archives in a single directory.
+    """
     _test_adapter(
         name = name,
         testonly = True,
-        project = "//tools/%s:%s.csproj" % (name, name),
-        srcs = "//tools/%s:sources" % name,
+        packages = packages,
+        project = project or "//tools/%s:%s.csproj" % (name, name),
+        srcs = srcs or "//tools/%s:sources" % name,
     )
 
 def dotnet_test(name, src, data = [], tools = [], unittest = False, sdk = True):

@@ -336,7 +336,12 @@ public sealed class Partitions : ToolFixture
         Write("edits.json", new JsonObject { [Hot] = new JsonObject { ["bodyEdits"] = 5000 } }.ToJsonString());
         string python = Environment.GetEnvironmentVariable("RULES_MSBUILD_PYTHON") ?? "python3";
         string workspace = Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT") ?? Directory.GetCurrentDirectory();
-        string[] args = [Path.Combine(workspace, "tests/graph_build/partition_profile.py"), Root, "--edits", PathOf("edits.json")];
+        var profileTool = Environment.GetEnvironmentVariable("RULES_MSBUILD_PARTITION_PROFILE");
+        string[] args = [Root, "--edits", PathOf("edits.json")];
+        if (profileTool == null)
+            args = [Path.Combine(workspace, "tests/graph_build/partition_profile.py"), .. args];
+        else
+            python = profileTool;
         var result = Run(python, args);
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
         var profile = JsonNode.Parse(result.Stdout)!;

@@ -180,3 +180,23 @@ exports_files(
     ],
     visibility = ["//tests/suites:__pkg__"],
 )
+
+filegroup(
+    name = "managed_test_sources",
+    srcs = glob(["tests/managed/*.cs"]) + [
+        "tests/managed/ManagedTests.csproj",
+        "tests/managed/packages.lock.json",
+        "//tools/GraphBuild:sources",
+        "//tools/ProjectSync:sources",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+exports_files(
+    [
+        "tests/managed/ManagedTests.csproj",
+        "tests/managed/packages.lock.json",
+        "scripts/starlark-tools.json",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
