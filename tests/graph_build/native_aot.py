@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -49,19 +50,27 @@ def compare(directory, tools, rid):
             stream.write('app_graph(name="split", runner=":graph_runner", split_outputs=True)\n'
                          'msbuild_graph_binary(name="split_app", graph=":split", project="App/App.csproj", native_runfiles=True)\n')
 
+    environment = bazel_environment()
+
     def bazel(*args):
         subprocess.run(bazel_startup('--output_base=' + str(directory / 'base'), *args),
-                       cwd=workspace, env=bazel_environment(), check=True)
+                       cwd=workspace, env=environment, check=True)
 
     def check(mode):
         log = directory / (mode + '.json')
         targets = ['//:app', '//:tests', '//:layout', '//:sync']
+        if WINDOWS and mode == 'native':
+            targets.append('//:cached')
         if not WINDOWS:
             targets.append('//:split_app')
         bazel('build', *targets, '--execution_log_json_file=' + str(log), '--jobs=2')
         bazel('run', '//:sync', '--', '--check')
         bazel('test', '//:tests', '--test_output=errors')
         bazel('run', '//:app')
+        if WINDOWS and mode == 'native':
+            bazel('run', '//:app', '--', 'both " and \' quotes')
+            bazel('run', '//:cached')
+            bazel('run', '//:cached', '--', '--check')
         if not WINDOWS:
             bazel('run', '//:split_app')
         output = workspace / 'bazel-bin'
@@ -84,6 +93,17 @@ def compare(directory, tools, rid):
         build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' + build.read_text() +
                          f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", artifact_tools="ArtifactTools{suffix}", build_launcher="BuildLauncher{suffix}")\n')
         module.write_text(module.read_text() + '\nregister_toolchains("//:tools")\n')
+        if WINDOWS:
+            # Force a fresh server without Bash or a host SDK in its search path.
+            bazel('shutdown')
+            root = Path(os.environ['SystemRoot'])
+            environment['PATH'] = os.pathsep.join(map(str, [root / 'System32', root]))
+            environment['BAZEL_SH'] = str(directory / 'missing-bash.exe')
+            for name in ('DOTNET_ROOT', 'RULES_MSBUILD_DOTNET_ROOT'):
+                environment.pop(name, None)
+            with build.open('a') as stream:
+                stream.write('msbuild_sync(name="cached", projects=["App/App.csproj", "Tests/Tests.csproj"], '
+                             'srcs=glob(["**/*.cs", "**/*.csproj", "global.json"]))\n')
         result = check('native')
         assert result == baseline, (result, baseline)
         log = (directory / 'native.json').read_text()
@@ -102,6 +122,10 @@ def compare(directory, tools, rid):
         for name in expected:
             assert actions.get(name) == {'BuildLauncher'}, actions
         assert actions.get('MSBuildLayout') == {'ArtifactTools'}, actions
+        if WINDOWS:
+            assert actions.get('MSBuildNativeLauncher') == {'BuildLauncher'}, actions
+            assert actions.get('MSBuildSyncPrepare') == {'dotnet'}, actions
+            assert 'MSBuildShellLauncher' not in actions, actions
         assert 'MSBuildRunnerBootstrap' not in actions, actions
         print('Matched', len(result), 'assembly paths.', actions)
     finally:
