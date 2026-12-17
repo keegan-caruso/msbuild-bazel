@@ -45,7 +45,7 @@ msbuild_native_tools(
 
 Add `register_toolchains("//native:tools")` to the consumer's `MODULE.bazel` alongside the SDK registration. For shared builds, store each executable in an artifact repository and use SHA-256-pinned `http_file` labels with `executable = True`. Register a separate toolchain for each execution platform. Unmatched platforms keep the managed and shell implementations.
 
-ArtifactTools runs package, extraction and layout actions directly. BuildLauncher stages files, assembles runtime trees and invokes the declared SDK for bootstrap and ordinary graph actions. GraphBuild and ProjectSync still load MSBuild from that SDK. Linux stable paths, Windows cached Sync staging and target launchers retain their existing paths, including managed MTP and VSTest support. See [qualification](support.md#native-aot-tools).
+ArtifactTools runs package, extraction and layout actions directly. BuildLauncher stages files, assembles runtime trees and invokes the declared SDK for bootstrap and ordinary graph actions. GraphBuild and ProjectSync still load MSBuild from that SDK. When a native Windows toolchain matches both the target and execution OS and CPU, Bazel copies the native executables unchanged and supplies launch requests through runfiles. Use `bazel run` for Sync, NuGet updates and applications, and `bazel test` for executable, MTP and VSTest tests. These targets require Bazel's launch environment. Republish both tools at the pinned revision when upgrading. Linux stable paths and unmatched target launchers retain their existing shell implementations. See [qualification](support.md#native-aot-tools).
 
 ## SDK action inputs
 
@@ -112,7 +112,7 @@ msbuild_sync(
 
 `srcs` defines everything MSBuild sees (include imports, data, locks, implicit configs; omit generated declarations and build outputs; declare cached sync and its sources in the main workspace root package; use `inputs`, `build_inputs`, and `bindings` for generated artifacts/tools; empty authored dirs cannot be represented). Bazel keys preparation on `srcs`, SDK/runner, settings, mappings, packages, and producers. The launcher accepts only `--check` (change other settings in the target). Publication protects authored files and checks both declarations before replacing either. NuGet update remains a separate resolving command.
 
-On POSIX, Bazel runs ProjectSync directly with a parameter file listing the declared sources. ProjectSync links those files into a private directory, stages producer and package bindings when present, and writes the two declarations directly to the Bazel output tree. Restore and compiler qualification still use a writable private copy. Windows uses its separate staging path.
+Bazel runs ProjectSync directly with a parameter file listing the declared sources. ProjectSync links those files on POSIX and copies them on Windows. It stages producer and package bindings and writes the two declarations directly to the Bazel output tree. Restore and compiler qualification use a writable private copy.
 
 Bazel caches the complete declared sync preparation action. On a miss, ProjectSync performs fresh offline Restore and compiler qualification in a private writable workspace. There is no separate qualification store or Build seeding. Configure Bazel's remote cache as described in [graph caching](#graph-caching).
 

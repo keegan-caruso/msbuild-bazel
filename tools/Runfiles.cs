@@ -7,6 +7,23 @@ internal sealed class Runfiles
     private readonly string? root;
     private readonly Dictionary<string, string> entries = new(StringComparer.Ordinal);
 
+    internal static Runfiles ForLauncher(out string context)
+    {
+        // Do not propagate the outer launch request to child processes.
+        Environment.SetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST", null);
+        var executable = Environment.ProcessPath!;
+        string?[] paths = [
+            Environment.GetEnvironmentVariable("RUNFILES_MANIFEST_FILE"),
+            executable + ".runfiles_manifest",
+            executable + ".runfiles/MANIFEST",
+            Environment.GetEnvironmentVariable("RUNFILES_DIR"),
+            Environment.GetEnvironmentVariable("TEST_SRCDIR"),
+            executable + ".runfiles"
+        ];
+        context = Path.GetFullPath(paths.FirstOrDefault(Path.Exists) ?? throw new InvalidDataException("Missing Bazel runfiles"));
+        return new Runfiles(context);
+    }
+
     internal Runfiles(string rootOrManifest)
     {
         var path = Path.GetFullPath(rootOrManifest);

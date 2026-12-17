@@ -45,7 +45,14 @@ internal sealed class PreparedWorkspace : IDisposable
                     continue;
                 }
                 // Restore and qualification still run only on private writable copies.
-                File.CreateSymbolicLink(target, Path.GetFullPath(path));
+                if (OperatingSystem.IsWindows())
+                {
+                    SyncFiles.Copy(path, target);
+                }
+                else
+                {
+                    File.CreateSymbolicLink(target, Path.GetFullPath(path));
+                }
             }
         }
         if (Sources.Count == 0)
@@ -57,7 +64,15 @@ internal sealed class PreparedWorkspace : IDisposable
         var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         Environment.SetEnvironmentVariable("DOTNET_ROOT", dotnetRoot);
         Environment.SetEnvironmentVariable("DOTNET_CLI_HOME", Path.Combine(scratch, "home"));
-        Environment.SetEnvironmentVariable("PATH", dotnetRoot + ":/usr/bin:/bin");
+        if (OperatingSystem.IsWindows())
+        {
+            // NuGet probes machine settings even with an empty package feed.
+            foreach (var variable in new[] { "PROGRAMFILES", "APPDATA", "LOCALAPPDATA", "USERPROFILE" })
+            {
+                Environment.SetEnvironmentVariable(variable, Directory.CreateDirectory(Path.Combine(scratch, variable)).FullName);
+            }
+        }
+        Environment.SetEnvironmentVariable("PATH", dotnetRoot + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin"));
         string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
         return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
     }

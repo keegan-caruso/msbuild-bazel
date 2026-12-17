@@ -9,6 +9,15 @@ internal static class Program
     {
         try
         {
+            if (Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST") is { Length: > 0 } request)
+            {
+                return Run(SyncLaunch.Configure(request, args));
+            }
+            if (args is ["install", var binary, var destination])
+            {
+                File.Copy(binary, destination);
+                return 0;
+            }
             return args switch
             {
                 ["graph", var manifest] when manifest.StartsWith('@') => Graph(File.ReadAllLines(manifest[1..])),

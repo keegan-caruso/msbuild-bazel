@@ -160,6 +160,7 @@ def main():
                  _runfile=lambda ctx, file: str(file),
                  depset=lambda files: files, DefaultInfo=lambda **kw: kw,
                  RunEnvironmentInfo=lambda **kw: kw,
+                 windows_tools=lambda ctx: None,
                  shell_launcher=lambda ctx, script: script,
                  shell_runfiles=lambda ctx, **kwargs: kwargs,
                  write_shell_script=shell_scope['write_shell_script'])

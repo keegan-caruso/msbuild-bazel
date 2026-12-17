@@ -1,8 +1,31 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
 load(":defaults.bzl", "SINGLE_NODE_ENV", "graph_resources", "single_node")
+load(":native_tools.bzl", "windows_launcher", "windows_tools")
 load(":paths.bzl", "quote", "runfile")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
+
+def sync_flags(ctx):
+    """Collect common project synchronization options.
+
+    Args:
+        ctx: Sync rule context.
+
+    Returns:
+        ProjectSync arguments following the project list.
+    """
+    flags = ["--configuration", ctx.attr.configuration]
+    if ctx.attr.framework:
+        flags.extend(["--framework", ctx.attr.framework])
+    if ctx.attr.package_build:
+        flags.append("--package-build")
+    if ctx.attr.resolve_references:
+        flags.append("--resolve-references")
+    if ctx.attr.infer_references:
+        flags.append("--infer-references")
+    for path in ctx.attr.package_inputs:
+        flags.extend(["--package-input", path])
+    return flags
 
 def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     """Create cacheable preparation and its runnable publisher.
@@ -23,10 +46,8 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     if not ctx.files.srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
 
-    direct = not tc.is_windows
-    if ctx.attr.infer_references and not direct:
+    if ctx.attr.infer_references and tc.is_windows:
         fail("infer_references requires direct POSIX Sync preparation")
-    sources = []
     content = []
     for file in ctx.files.srcs:
         if not file.is_source or file.owner.workspace_name != ctx.label.workspace_name or file.owner.package:
@@ -39,31 +60,18 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         # receives each Compile file as an ordinary content input.
         if not ctx.attr.infer_references or not path.endswith(".cs"):
             content.append(file)
-        if direct:
-            if path != file.path:
-                fail("Expected a workspace-relative sync source: " + file.path)
-        else:
-            sources.append({"path": path, "file": file.path})
+        if path != file.path:
+            fail("Expected a workspace-relative sync source: " + file.path)
     stage = None
-    if not direct or bound_files:
+    if bound_files:
         stage = ctx.actions.declare_file(ctx.label.name + ".sync-stage.json")
         producer_trees = {file: True for target in ctx.attr.inputs | ctx.attr.build_inputs for file in target[DefaultInfo].files.to_list() if file.is_directory}
         ctx.actions.write(stage, json.encode({
-            "sources": sources,
+            "sources": [],
             "runfiles": [{"path": path, "file": file.path, "tree": file in producer_trees} for path, file in {runfile(ctx, file): file for file in bound_files}.items()],
         }))
     prepared = ctx.actions.declare_directory(ctx.label.name + ".sync-prepared")
-    flags = ["--configuration", ctx.attr.configuration]
-    if ctx.attr.framework:
-        flags.extend(["--framework", ctx.attr.framework])
-    if ctx.attr.package_build:
-        flags.append("--package-build")
-    if ctx.attr.resolve_references:
-        flags.append("--resolve-references")
-    if ctx.attr.infer_references:
-        flags.append("--infer-references")
-    for path in ctx.attr.package_inputs:
-        flags.extend(["--package-input", path])
+    flags = sync_flags(ctx)
     environment = {key: value for key, value in ctx.configuration.default_shell_env.items() if key == "RULES_MSBUILD_SYNC_PROFILE"}
     if single_node(ctx):
         environment[SINGLE_NODE_ENV] = "1"
@@ -80,38 +88,38 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         mnemonic = "MSBuildSyncPrepare",
         progress_message = "Qualifying declared MSBuild graph %s" % ctx.label,
     )
-    if direct:
-        # Let Bazel expand the declared file list, including on standalone
-        # execution where enumerating the execroot would leak other inputs.
-        paths = ctx.actions.args()
-        paths.add_all(ctx.files.srcs)
-        paths.set_param_file_format("multiline")
-        paths.use_param_file("%s", use_always = True)
-        environment.update({
-            "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
-            "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false",
-            "DOTNET_MULTILEVEL_LOOKUP": "0",
-            "DOTNET_NOLOGO": "1",
-            "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
-        })
-        ctx.actions.run(
-            executable = tc.dotnet,
-            env = environment,
-            arguments = [
-                payload.path + "/ProjectSync.dll",
-                "prepare",
-                paths,
-                prepared.path,
-                stage.path if stage else "-",
-                manifest.path,
-                ctx.file.mappings.path if ctx.file.mappings else "-",
-                tc.dotnet.dirname + "/sdk/" + tc.sdk_version,
-            ] + ctx.attr.projects + flags,
-            **action
-        )
-    else:
-        _staged_sync(ctx, tc, payload, stage, prepared, manifest, flags, environment, action)
 
+    # Let Bazel expand the declared file list, including on standalone
+    # execution where enumerating the execroot would leak other inputs.
+    paths = ctx.actions.args()
+    paths.add_all(ctx.files.srcs)
+    paths.set_param_file_format("multiline")
+    paths.use_param_file("%s", use_always = True)
+    environment.update({
+        "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+        "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false",
+        "DOTNET_MULTILEVEL_LOOKUP": "0",
+        "DOTNET_NOLOGO": "1",
+        "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+    })
+    ctx.actions.run(
+        executable = tc.dotnet,
+        env = environment,
+        arguments = [
+            payload.path + "/ProjectSync.dll",
+            "prepare",
+            paths,
+            prepared.path,
+            stage.path if stage else "-",
+            manifest.path,
+            ctx.file.mappings.path if ctx.file.mappings else "-",
+            tc.dotnet.dirname + "/sdk/" + tc.sdk_version,
+        ] + ctx.attr.projects + flags,
+        **action
+    )
+
+    if windows_tools(ctx):
+        return native_sync(ctx, tc, payload, "publish", [], [prepared], tc.sdk, prepared = prepared)
     launcher = ctx.actions.declare_file(ctx.label.name)
     write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail
@@ -132,29 +140,36 @@ exec "$dotnet" "$runner" publish "$prepared" "$workspace" "$@"
         quote(runfile(ctx, payload) + "/ProjectSync.dll"),
         quote(runfile(ctx, prepared)),
     ))
-    return DefaultInfo(files = depset([prepared]), executable = shell_launcher(ctx, launcher), runfiles = shell_runfiles(ctx, files = [launcher, payload, prepared, tc.dotnet], transitive_files = tc.sdk))
+    return [DefaultInfo(files = depset([prepared]), executable = shell_launcher(ctx, launcher), runfiles = shell_runfiles(ctx, files = [launcher, payload, prepared, tc.dotnet], transitive_files = tc.sdk))]
 
-def _staged_sync(ctx, tc, payload, stage, prepared, manifest, flags, environment, action):
-    command = """set -eu
-base="$PWD"
-dotnet="$base/$1"; runner="$base/$2/ProjectSync.dll"; stage="$base/$3"; output="$base/$4"
-manifest="$base/$5"; version=$6; mappings=$7
-shift 7
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-export DOTNET_ROOT="$(dirname "$dotnet")" DOTNET_CLI_HOME="$scratch/home"
-export PATH="$DOTNET_ROOT:/usr/bin:/bin"
-export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-export DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_MULTILEVEL_LOOKUP=0
-"$dotnet" "$runner" stage "$stage" "$scratch"
-if [ -n "$mappings" ]; then set -- "$@" --mappings "$base/$mappings"; fi
-"$dotnet" "$runner" "$scratch/workspace" "$DOTNET_ROOT/sdk/$version" "$@" %s --inputs "$manifest" --runfiles "$scratch/runfiles"
-mkdir -p "$output"
-cp "$scratch/workspace/graph.generated.json" "$scratch/workspace/graph.generated.bzl" "$output/"
-""" % " ".join([quote(flag) for flag in flags])
-    ctx.actions.run_shell(
-        arguments = [tc.dotnet.path, payload.path, stage.path, prepared.path, manifest.path, tc.sdk_version, ctx.file.mappings.path if ctx.file.mappings else ""] + ctx.attr.projects,
-        command = command,
-        env = environment,
-        **action
-    )
+def native_sync(ctx, tc, payload, mode, arguments, files, transitive, prepared = None, manifest = None):
+    """Build a native Windows ProjectSync invocation.
+
+    Args:
+        ctx: Sync rule context.
+        tc: Declared SDK toolchain.
+        payload: ProjectSync directory.
+        mode: Sync, publish or NuGet update.
+        arguments: Project and option arguments.
+        files: Additional inputs.
+        transitive: SDK and validation inputs.
+        prepared: Prepared declarations.
+        manifest: Input bindings.
+
+    Returns:
+        Windows launcher providers.
+    """
+    request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
+    mappings = ctx.file.mappings if not prepared else None
+    ctx.actions.write(request, json.encode({
+        "mode": mode,
+        "dotnet": runfile(ctx, tc.dotnet),
+        "runner": runfile(ctx, payload) + "/ProjectSync.dll",
+        "version": tc.sdk_version,
+        "arguments": arguments,
+        "singleNode": single_node(ctx),
+        "mappings": runfile(ctx, mappings) if mappings else None,
+        "prepared": runfile(ctx, prepared) if prepared else None,
+        "inputs": runfile(ctx, manifest) if manifest else None,
+    }))
+    return windows_launcher(ctx, windows_tools(ctx), request, [tc.dotnet, payload] + files + ([mappings] if mappings else []), transitive)

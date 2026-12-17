@@ -1,12 +1,12 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
 load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "single_node")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher", "windows_tools")
 load("//msbuild/private:paths.bzl", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs", _shell_runfiles = "shell_runfiles", _write_shell_script = "write_shell_script")
-load("//msbuild/private:sync_preparation.bzl", "prepare_sync")
+load("//msbuild/private:sync_preparation.bzl", "native_sync", "prepare_sync", "sync_flags")
 
 def _source_globs_impl(ctx):
     if ctx.attr.package_crossings:
@@ -100,6 +100,11 @@ def _sync_impl(ctx):
         mappings_setup = "resolve_runfile " + _quote(_runfile(ctx, ctx.file.mappings)) + '\nmappings="$RULES_MSBUILD_NATIVE_RUNFILE"\n'
         mappings_argument = ' --mappings "$mappings"'
     if ctx.attr.nuget_update:
+        if windows_tools(ctx):
+            args = ctx.attr.projects + ["--output", ctx.attr.output, "--configuration", ctx.attr.configuration, "--sdk-version", tc.sdk_version]
+            if ctx.attr.framework:
+                args.extend(["--framework", ctx.attr.framework])
+            return native_sync(ctx, tc, payload, "nuget-update", args, [], tc.sdk)
         launcher = ctx.actions.declare_file(ctx.label.name)
         _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail
@@ -173,7 +178,9 @@ exec "$dotnet" "$runner" nuget-update "$workspace" "$DOTNET_ROOT" %s --output %s
     manifest = ctx.actions.declare_file(ctx.label.name + ".sync-inputs.json")
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
     if ctx.attr.srcs:
-        return [prepare_sync(ctx, tc, payload, manifest, input_files + package_files + binding_files, validations)]
+        return prepare_sync(ctx, tc, payload, manifest, input_files + package_files + binding_files, validations)
+    if windows_tools(ctx):
+        return native_sync(ctx, tc, payload, "sync", ctx.attr.projects + sync_flags(ctx), [manifest] + input_files + package_files + binding_files, depset(transitive = [tc.sdk, validations]), manifest = manifest)
     launcher = ctx.actions.declare_file(ctx.label.name)
     _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail

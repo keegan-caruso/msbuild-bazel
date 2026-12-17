@@ -153,6 +153,12 @@ public sealed class Artifacts : ArtifactFixture
             if (!File.Exists("App.dll") || File.ReadAllText("input.txt") != "input") return 25;
             if (File.GetAttributes("App.dll").HasFlag(FileAttributes.ReadOnly) ||
                 File.GetAttributes("input.txt").HasFlag(FileAttributes.ReadOnly)) return 27;
+            if (args is ["a b", "x'y"])
+            {
+                if (Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST") != null) return 29;
+                File.WriteAllText("out/proof", "ok");
+                return 7;
+            }
             var index = Array.IndexOf(args, "--results-directory");
             var results = index >= 0 ? args[index + 1] : args.Single(arg => arg.StartsWith("/ResultsDirectory:"))[18..];
             if (index < 0 && File.GetAttributes("adapter.props").HasFlag(FileAttributes.ReadOnly)) return 28;
@@ -164,7 +170,7 @@ public sealed class Artifacts : ArtifactFixture
         Write("adapters/adapter.props", "adapter");
         var temp = Directory.CreateDirectory(PathOf("test-tmp")).FullName;
         var manifest = Manifest(("app", app), ("data.txt", PathOf("data.txt")), ("host", SDK),
-            ("runner", assembly), ("adapters", PathOf("adapters")));
+            ("runner", assembly), ("adapters", PathOf("adapters")), ("request", PathOf("executable.json")));
         var request = new
         {
             entry = "app", assembly = "App", data = new[] { new { source = "data.txt", path = "input.txt" } },
@@ -180,6 +186,18 @@ public sealed class Artifacts : ArtifactFixture
         {
             foreach (var file in sources)
                 file.IsReadOnly = true;
+            Write("executable.json", JsonSerializer.Serialize(request with
+            {
+                testOptions = new { protocol = "executable", expectedExitCode = 7, outputDirectories = new[] { "out" } }
+            }));
+            var result = Run(Dotnet, [ArtifactRunner, "a b", "x'y"], env: new Dictionary<string, string?>(env)
+            {
+                ["RULES_MSBUILD_LAUNCH_REQUEST"] = "request",
+                ["RUNFILES_MANIFEST_FILE"] = manifest,
+                ["TEST_UNDECLARED_OUTPUTS_DIR"] = PathOf("results")
+            });
+            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            Assert.Equal("ok", Read("results/files/out/proof"));
             Invoke("test-protocol", request, env: env);
             var vstest = new { protocol = "vstest", allowEmpty = true, runner = "runner", adapters = new[] { "adapters" } };
             Invoke("test-protocol", request with { testOptions = vstest }, env: env);
