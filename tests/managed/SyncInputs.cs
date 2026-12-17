@@ -15,7 +15,6 @@ public sealed class SyncInputs : SyncFixture
     private string SelectedSdk => Path.Combine(SDK, "sdk", "11.0.100");
 
     public static bool Windows => OperatingSystem.IsWindows();
-    public static bool Posix => !Windows;
 
     private sealed class Scratch : IDisposable
     {
@@ -368,17 +367,17 @@ public sealed class SyncInputs : SyncFixture
         Assert.Equal(expected, Snapshot(Outputs));
     }
 
-    private (int Code, string Stdout, string Stderr) Prepare(string[] sources, string output, string mappings = "-")
+    private (int Code, string Stdout, string Stderr) Prepare(string[] sources, string output, string mappings = "-", string stage = "-", string? bindings = null)
     {
         string directory = Path.GetDirectoryName(output)!;
         string paths = Path.Combine(directory, "paths.params");
         string inputs = Path.Combine(directory, "inputs.json");
         File.WriteAllText(paths, string.Concat(sources.Select(path => path + "\n")));
-        File.WriteAllText(inputs, """{"inputs":[],"packages":[],"packageLock":null}""");
-        return Run(Dotnet, [Runner, "prepare", paths, output, "-", inputs, mappings, SelectedSdk, App, "--configuration", "Release"], Root);
+        File.WriteAllText(inputs, bindings ?? """{"inputs":[],"packages":[],"packageLock":null}""");
+        return Run(Dotnet, [Runner, "prepare", paths, output, stage, inputs, mappings, SelectedSdk, App, "--configuration", "Release"], Root);
     }
 
-    [Fact(SkipUnless = nameof(Posix), Skip = "Declared source projection uses POSIX symlinks")]
+    [Fact]
     public void PreparedSourcesPreserveGlobsAndIgnoreUndeclaredFiles()
     {
         const string directory = "LongDirectoryPrefix/Sources";
@@ -386,7 +385,7 @@ public sealed class SyncInputs : SyncFixture
         for (int i = 0; i < 40; i++)
             Write($"{directory}/Source{i:00}.cs", $"public class Source{i:00} {{}}");
         Write($"{directory}/With space.cs", "public class WithSpace {}");
-        string[] sources = [App, "Program.cs", .. Directory.GetFiles(PathOf(directory)).Select(path => Path.GetRelativePath(Root, path))];
+        string[] sources = [App, "Program.cs", .. Directory.GetFiles(PathOf(directory)).Select(path => Path.GetRelativePath(Root, path).Replace('\\', '/'))];
         var original = Snapshot(sources);
         foreach (var defaults in new[] { "{}", """{"preparedRestore":true,"compileGlobs":["LongDirectoryPrefix/Sources/*.cs"]}""" })
         {
@@ -408,7 +407,7 @@ public sealed class SyncInputs : SyncFixture
         }
     }
 
-    [Fact(SkipUnless = nameof(Posix), Skip = "Declared source projection uses POSIX symlinks")]
+    [Fact]
     public void PreparedSourcesRejectInvalidLists()
     {
         string output = PathOf("prepared");
@@ -425,10 +424,12 @@ public sealed class SyncInputs : SyncFixture
     {
         foreach (string[] paths in new string[][] { ["../outside"], ["same", "same"], ["parent", "parent/child"] })
         {
-            var sources = paths.Select(path => new { path, file = PathOf("Program.cs") });
-            Write("stage.json", JsonSerializer.Serialize(new { sources, runfiles = Array.Empty<object>() }));
+            var runfiles = paths.Select(path => new { path, file = PathOf("Program.cs") });
+            Write("stage.json", JsonSerializer.Serialize(runfiles));
             using var temp = new Scratch();
-            Assert.NotEqual(0, Run(Dotnet, [Runner, "stage", PathOf("stage.json"), temp.Root]).Code);
+            var result = Prepare([App, "Program.cs"], temp.At("prepared"), stage: PathOf("stage.json"));
+            Assert.NotEqual(0, result.Code);
+            Assert.Contains(paths.Length == 1 ? "safe relative input path" : "Overlapping sync staging paths", result.Stderr);
         }
     }
 
@@ -444,34 +445,40 @@ public sealed class SyncInputs : SyncFixture
         foreach (string name in names)
         {
             string file = Path.Combine(original, name);
-            File.WriteAllText(file, "declared artifact");
+            File.WriteAllText(file, "// declared artifact");
             File.CreateSymbolicLink(Path.Combine(projected, name), file);
         }
-        var runfiles = new[]
+        Write("single.txt", "public class FromFile {}");
+        Write("tree-stage.json", JsonSerializer.Serialize(new[]
         {
             new { path = "producer", file = relative, tree = true },
-            new { path = "single.txt", file = Path.Combine(original, "nested/metadata.txt"), tree = true }
-        };
-        Write("tree-stage.json", JsonSerializer.Serialize(new { sources = Array.Empty<object>(), runfiles }));
+            new { path = "single", file = "single.txt", tree = false }
+        }));
+        const string inputs = """
+            {"inputs":[{"path":"inputs","label":"@producer//:tree","runfile":"producer","directory":true},
+                       {"path":"Extra.cs","label":"@producer//:single","runfile":"single"}],"packages":[]}
+            """;
 
-        string Stage(string? failure = null)
+        void Stage(string? failure = null)
         {
-            string destination = Directory.CreateDirectory(PathOf(Path.GetRandomFileName())).FullName;
-            var result = Run(Dotnet, [Runner, "stage", PathOf("tree-stage.json"), destination], Root);
-            if (failure == null)
-                Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-            else
+            using var temp = new Scratch();
+            var output = temp.At("prepared");
+            var result = Prepare([App, "Program.cs"], output, stage: PathOf("tree-stage.json"), bindings: inputs);
+            if (failure != null)
+            {
+                Assert.NotEqual(0, result.Code);
                 Assert.Contains(failure, result.Stderr);
-            return Path.Combine(destination, "runfiles");
+                return;
+            }
+            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            var graph = JsonNode.Parse(File.ReadAllText(Path.Combine(output, Contract)))!;
+            Assert.Equal(["inputs/Code.cs", "inputs/nested/metadata.txt"], Strings(graph["InputTrees"]!["inputs"]!["Files"]));
+            Assert.Contains("Extra.cs", Strings(Configuration(graph)["Inputs"]));
         }
 
-        string staged = Stage();
-        foreach (string name in new[] { "producer/Code.cs", "producer/nested/metadata.txt", "single.txt" })
-        {
-            string path = Path.Combine(staged, name);
-            Assert.Equal("declared artifact", File.ReadAllText(path));
-            Assert.Null(new FileInfo(path).LinkTarget);
-        }
+        Stage();
+        foreach (var name in names)
+            Assert.NotNull(new FileInfo(Path.Combine(projected, name)).LinkTarget);
         Write("outside.txt", "undeclared");
         string source = Path.Combine(original, "Code.cs");
         string link = Path.Combine(projected, "Code.cs");

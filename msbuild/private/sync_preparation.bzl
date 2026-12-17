@@ -5,7 +5,7 @@ load(":native_tools.bzl", "windows_launcher", "windows_tools")
 load(":paths.bzl", "quote", "runfile")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
 
-def sync_flags(ctx):
+def _sync_flags(ctx):
     """Collect common project synchronization options.
 
     Args:
@@ -66,12 +66,12 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     if bound_files:
         stage = ctx.actions.declare_file(ctx.label.name + ".sync-stage.json")
         producer_trees = {file: True for target in ctx.attr.inputs | ctx.attr.build_inputs for file in target[DefaultInfo].files.to_list() if file.is_directory}
-        ctx.actions.write(stage, json.encode({
-            "sources": [],
-            "runfiles": [{"path": path, "file": file.path, "tree": file in producer_trees} for path, file in {runfile(ctx, file): file for file in bound_files}.items()],
-        }))
+        ctx.actions.write(stage, json.encode([
+            {"path": path, "file": file.path, "tree": file in producer_trees}
+            for path, file in {runfile(ctx, file): file for file in bound_files}.items()
+        ]))
     prepared = ctx.actions.declare_directory(ctx.label.name + ".sync-prepared")
-    flags = sync_flags(ctx)
+    flags = _sync_flags(ctx)
     environment = {key: value for key, value in ctx.configuration.default_shell_env.items() if key == "RULES_MSBUILD_SYNC_PROFILE"}
     if single_node(ctx):
         environment[SINGLE_NODE_ENV] = "1"
@@ -118,8 +118,74 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         **action
     )
 
-    if windows_tools(ctx):
-        return native_sync(ctx, tc, payload, "publish", [], [prepared], tc.sdk, prepared = prepared)
+    return sync_launcher(ctx, tc, payload, prepared = prepared)
+
+def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = [], validations = None):
+    """Launch a ProjectSync command with its declared runfiles.
+
+    Args:
+        ctx: Sync rule context.
+        tc: SDK toolchain.
+        payload: ProjectSync directory.
+        prepared: Cached declarations to publish.
+        manifest: Input bindings for ordinary Sync.
+        files: Files referenced by the bindings.
+        validations: Package validation receipts.
+
+    Returns:
+        Executable providers for Bazel run.
+    """
+    if prepared:
+        mode = "publish"
+        arguments = []
+    elif ctx.attr.nuget_update:
+        mode = "nuget-update"
+        arguments = ctx.attr.projects + ["--output", ctx.attr.output, "--configuration", ctx.attr.configuration, "--sdk-version", tc.sdk_version]
+        if ctx.attr.framework:
+            arguments.extend(["--framework", ctx.attr.framework])
+    else:
+        mode = "sync"
+        arguments = ctx.attr.projects + _sync_flags(ctx)
+
+    mappings = None if prepared else ctx.file.mappings
+    files = files + [tc.dotnet, payload] + [f for f in [prepared, manifest, mappings] if f]
+    transitive = depset(transitive = [tc.sdk, validations]) if validations != None else tc.sdk
+    runner = runfile(ctx, payload) + "/ProjectSync.dll"
+    tools = windows_tools(ctx)
+    if tools:
+        request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
+        ctx.actions.write(request, json.encode({
+            "mode": mode,
+            "dotnet": runfile(ctx, tc.dotnet),
+            "runner": runner,
+            "version": tc.sdk_version,
+            "arguments": arguments,
+            "singleNode": single_node(ctx),
+            "mappings": runfile(ctx, mappings) if mappings else None,
+            "prepared": runfile(ctx, prepared) if prepared else None,
+            "inputs": runfile(ctx, manifest) if manifest else None,
+        }))
+        return windows_launcher(ctx, tools, request, files, transitive)
+
+    setup = []
+    for name, file in [("prepared", prepared), ("inputs", manifest), ("mappings", mappings)]:
+        if file:
+            setup.append("resolve_runfile " + quote(runfile(ctx, file)))
+            setup.append(name + '="$RULES_MSBUILD_NATIVE_RUNFILE"')
+    if mode == "sync":
+        setup.append("export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0")
+        if single_node(ctx):
+            setup.append("export %s=1" % SINGLE_NODE_ENV)
+    argv = {
+        "publish": 'publish "$prepared" "$workspace"',
+        "nuget-update": 'nuget-update "$workspace" "$DOTNET_ROOT"',
+        "sync": '"$workspace" "$DOTNET_ROOT/sdk/"' + quote(tc.sdk_version),
+    }[mode]
+    argv += "".join([" " + quote(arg) for arg in arguments])
+    if mappings:
+        argv += ' --mappings "$mappings"'
+    if manifest:
+        argv += ' --inputs "$inputs" --runfiles "$runfiles_context"'
     launcher = ctx.actions.declare_file(ctx.label.name)
     write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail
@@ -127,49 +193,15 @@ resolve_runfile %s
 dotnet="$RULES_MSBUILD_RESOLVED_RUNFILE"
 resolve_runfile %s
 runner="$RULES_MSBUILD_NATIVE_RUNFILE"
-resolve_runfile %s
-prepared="$RULES_MSBUILD_NATIVE_RUNFILE"
 export DOTNET_ROOT="${dotnet%%/*}"
-case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
-export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
-case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
-exec "$dotnet" "$runner" publish "$prepared" "$workspace" "$@"
-""" % (
-        quote(runfile(ctx, tc.dotnet)),
-        quote(runfile(ctx, payload) + "/ProjectSync.dll"),
-        quote(runfile(ctx, prepared)),
-    ))
-    return [DefaultInfo(files = depset([prepared]), executable = shell_launcher(ctx, launcher), runfiles = shell_runfiles(ctx, files = [launcher, payload, prepared, tc.dotnet], transitive_files = tc.sdk))]
-
-def native_sync(ctx, tc, payload, mode, arguments, files, transitive, prepared = None, manifest = None):
-    """Build a native Windows ProjectSync invocation.
-
-    Args:
-        ctx: Sync rule context.
-        tc: Declared SDK toolchain.
-        payload: ProjectSync directory.
-        mode: Sync, publish or NuGet update.
-        arguments: Project and option arguments.
-        files: Additional inputs.
-        transitive: SDK and validation inputs.
-        prepared: Prepared declarations.
-        manifest: Input bindings.
-
-    Returns:
-        Windows launcher providers.
-    """
-    request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
-    mappings = ctx.file.mappings if not prepared else None
-    ctx.actions.write(request, json.encode({
-        "mode": mode,
-        "dotnet": runfile(ctx, tc.dotnet),
-        "runner": runfile(ctx, payload) + "/ProjectSync.dll",
-        "version": tc.sdk_version,
-        "arguments": arguments,
-        "singleNode": single_node(ctx),
-        "mappings": runfile(ctx, mappings) if mappings else None,
-        "prepared": runfile(ctx, prepared) if prepared else None,
-        "inputs": runfile(ctx, manifest) if manifest else None,
-    }))
-    return windows_launcher(ctx, windows_tools(ctx), request, [tc.dotnet, payload] + files + ([mappings] if mappings else []), transitive)
+case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")"; workspace="$(native_path "$workspace")" ;; esac
+export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+%s
+exec "$dotnet" "$runner" %s "$@"
+""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), "\n".join(setup), argv))
+    return [DefaultInfo(
+        files = depset([prepared]) if prepared else None,
+        executable = shell_launcher(ctx, launcher),
+        runfiles = shell_runfiles(ctx, files = [launcher] + files, transitive_files = transitive),
+    )]
