@@ -41,10 +41,6 @@ Host addresses, service files, and client overrides stay outside Git (ignored `.
 
 ## Active work
 
-Active extension on lead branch and Rex session below. Lead owns further Bazel coverage, managed runner and validation. MacBook Pro ports in /private/tmp/syncinputs session:01a2822f-74cb-72bf-84fc-5bca36a8a1c6, /private/tmp/synccontracts session:01a2822f-754c-763d-a9d4-a0a5d3a48bc9 and /private/tmp/artifactcases session:01a2822f-75ce-7042-b6a5-541a78a615a9 depend on shared managed harness. Mac mini Ubuntu validation /private/tmp/bazel-managed-linux session:01a2822f-76c8-7134-be17-aa50ef90f1d8 follows integration.
-
-Bazel test migration — ready for review on `test/bazel-suites` from `c46e8410`. Lead MacBook Pro `/private/tmp/bazel-suites` Rex session:01a281c7-7e37-7c02-a9ef-8b0e48e11e88. Integrated slices and Mac mini Linux runs have been cleaned up.
-
-[Validation](docs/support.md#bazel-test-suites) passed 139 targets on macOS ARM64. Ubuntu ARM64 passed the original 128 and separately the 11 added targets. Both hosts ran the 62 added cases uncached. Evidence in the primary checkout under `.cache/qualified-artifacts/` uses `bazel-suites-1216/` and `bazel-extra-1216/`. Windows keeps standalone discovery.
+Bazel and C# migration ready for review on `test/bazel-suites` from `c46e8410`. Lead MacBook Pro `/private/tmp/bazel-suites` Rex session:01a281c7-7e37-7c02-a9ef-8b0e48e11e88. C# ports integrated and reviewed. Full 166-target runs passed on both ARM64 hosts. Ubuntu reran all 13 managed targets after review. The Mac mini guest, porting worktrees and their sessions are closed. [Local validation](docs/support.md#bazel-test-suites) passed common, version and fresh acceptance, including the quickstart archive fix at `64854e46`. The two version-phase zstd skips passed separately with Python 3.14. Evidence under `.cache/qualified-artifacts/bazel-managed-1216/` in the primary checkout.
 
 The [retirement qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md#active-work) preserves the gate sequence and evidence locations.

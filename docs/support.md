@@ -2,25 +2,22 @@
 
 ## Bazel test suites
 
-The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use dev-only dependencies. ProjectSync, ArtifactTools and GraphBuild each have one bootstrap action. Tests consume their declared tool trees, a verified SDK where needed and a private copy of the listed fixture files under `TEST_TMPDIR`. The analysis tests continue to use a synthetic SDK.
+The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use a verified SDK and development-only dependencies. Bazel builds Tooling, ProjectSync, ArtifactTools and GraphBuild from declared sources. The C# project restores from a local feed of hash-verified NuGet archives. Each class runs in its own test action. Python fixtures copy declared inputs into `TEST_TMPDIR`. Analysis tests retain their synthetic SDK.
 
-| Suite under `//tests/suites` | Selection |
+| Suite under `//tests/suites` | Coverage |
 | --- | --- |
-| `unit_tests` | 93 ProjectSync and 31 ArtifactTools cases in seven modules |
-| `graph_controls` | 29 direct graph controls including the default design-time case |
-| `portable_tooling` | 58 cases in 12 modules including runtime CI measurement and editor export |
-| `contributor_tests` | 28 source SDK, 16 bootstrap, five CI dispatch and six code-style cases in ten modules |
+| `unit_tests` | 155 xUnit cases in 13 C# classes. ProjectSync and shared graph controls (92), ArtifactTools (31), style and toolchain checks (12), shell and CI dispatch (20) |
+| `graph_controls` | 29 direct graph fixtures |
+| `portable_tooling` | 59 Python cases in 13 modules |
+| `contributor_tests` | 173 Python cases covering source SDK (87), host tooling (65), bootstrap pins (9), benchmark helpers (7) and SDK contracts (5) |
 
-With Bazel 9.3.3 and SDK 11.0.100, native macOS ARM64 passed `bash scripts/validation.sh common` and `bash scripts/bazel.sh test //tests/... --jobs=2 --local_test_jobs=2` (139 cached results on the final run). The 58 suite reports cover 29 graph controls and 237 Python cases with three platform skips.
+The Python suites exercise Python implementations, captured Starlark actions and system fixtures. Socket tests use loopback or temporary UNIX sockets. The partition test also runs the declared Python profile converter. The source SDK controls simulate producer inputs. Actual SDK builds, remote recovery and platform qualification have separate gates.
 
-The following focused run executed all 62 additional cases without skips on native macOS ARM64 and Ubuntu 26.04 ARM64 in Apple Container with `g++` installed. macOS also used `--repository_disable_download` after dependency acquisition.
+With Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //tests/... --jobs=2 --local_test_jobs=2` passed 166 targets on both ARM64 hosts. Ubuntu 26.04 in Apple Container executed all 166. Native macOS used `--repository_disable_download` after dependency acquisition and executed 56 with 110 test-cache hits. The 85 contributor targets account for 416 checks, with two platform skips on Ubuntu and six on macOS. Both hosts skip a Windows SDK path and a non-POSIX process control. macOS also skips two Linux memory controls and two package assembly cases.
 
-```sh
-bash scripts/bazel.sh test //tests/suites:contributor_tests //tests/suites:tooling_test_runtime_ci_measurement \
-    --jobs=2 --local_test_jobs=2 --nocache_test_results --test_output=errors
-```
+After assertion review both hosts reran all 13 xUnit classes. macOS passed the common and version phases of `scripts/validation.sh`, including action metadata inspection with `aquery`. The 30 SDK repository cases invoke Bazel in separate workspaces. The default interpreter passed 28 and skipped two zstd cases, which passed separately under Python 3.14 (see [checks](../CONTRIBUTING.md#checks)). Windows retains a standalone path and has not been qualified for these changes.
 
-The previous 128 targets passed on both hosts before this expansion. The Linux rerun covered only the 11 added targets. Source SDK recovery and CI dispatch use stand-ins. NuGet and runtime cache preflight use private loopback servers. Eleven modules in `tests/host_tooling` still exercise host utilities, the Tooling build, process groups, sockets and Git archives. Remote execution, independent cache recovery and upstream builds retain separate qualification procedures.
+The quickstart consumer archive omits contributor sources. Moving their BUILD declarations into dedicated packages fixed archive loading. macOS passed a fresh `bash scripts/validation.sh acceptance NEW_DIRECTORY` run with ten direct controls, six nested probes and quickstart. The final Mac wildcard run reused all 166 results. Ubuntu validation preceded the package split.
 
 ## Bazel-only graph validation
 
@@ -201,13 +198,10 @@ python3 tests/graph_build/linux_action_recovery.py /tmp/action-recovery \
   --expected-revision "$(git rev-parse HEAD)"
 ```
 
-Cache-reuse fixtures previously assumed mode `0644` (failing under umask `002`); restoring each file's starting mode passes under `022`, `002`, and `077` (SDK inventory unchanged). Standalone controls (after Release-building `GraphBuild` and `ProjectSync` with `RULES_MSBUILD_DOTNET_ROOT`):
+Cache-reuse fixtures previously assumed mode `0644` (failing under umask `002`); restoring each file's starting mode passes under `022`, `002`, and `077` (SDK inventory unchanged). Run the current input and ownership controls with the declared tools.
 
 ```sh
-for test in publication_queue \
-  remote_streaming remote_publication remote input_integrity output_ownership; do
-  python3 "tests/graph_build/$test.py"
-done
+bash scripts/bazel.sh test //tests/suites:graph_input_integrity //tests/suites:graph_output_ownership
 bash scripts/bazel.sh test //tests/suites:managed_SyncInputs //tests/suites:managed_SyncContracts
 ```
 
