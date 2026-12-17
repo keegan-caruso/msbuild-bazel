@@ -9,7 +9,6 @@ namespace RulesMSBuild.GraphBuild;
 internal sealed class GraphInputs : IDisposable
 {
     private readonly ProjectCollection collection;
-    private readonly GraphEvaluationProfile? evaluationProfile;
     private readonly OutputOwnership<ProjectGraphNode> ownership;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string[]> imports = new(StringComparer.Ordinal);
     private readonly GraphContract contract;
@@ -39,7 +38,6 @@ internal sealed class GraphInputs : IDisposable
     }
     internal ProjectCollection Collection => collection;
     internal bool OwnedOnly => contract.OwnedOnly;
-    internal object? EvaluationProfile => evaluationProfile?.Report;
 
     internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null)
     {
@@ -90,11 +88,6 @@ internal sealed class GraphInputs : IDisposable
             properties["UseSharedCompilation"] = "false";
             properties["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props");
             evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
-            evaluationProfile = GraphProfile.Enabled && GraphProfile.EvaluationEnabled ? new GraphEvaluationProfile(Files) : null;
-            if (evaluationProfile is not null)
-            {
-                collection.RegisterLogger(evaluationProfile);
-            }
         }
         var allocatedBefore = GraphProfile.Enabled ? GC.GetTotalAllocatedBytes(precise: true) : 0;
         using (GraphProfile.Measure("projectEvaluation"))
@@ -109,16 +102,14 @@ internal sealed class GraphInputs : IDisposable
                         GlobalProperties = globals,
                         ProjectCollection = projects,
                         // Graph builds do not need IDE-only items from inactive conditions.
-                        LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition |
-                            (evaluationProfile is null ? ProjectLoadSettings.Default : ProjectLoadSettings.ProfileEvaluation),
+                        LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
                         EvaluationContext = evaluationContext
                     };
                     ProjectInstance instance;
                     IEnumerable<string> imported;
-                    if (contract.ExternalProjects is not null && evaluationProfile is null)
+                    if (contract.ExternalProjects is not null)
                     {
-                        // Fresh C# selections need only the build instance. Retained
-                        // evaluations and detailed profiling still use the mutable model.
+                        // Fresh C# selections need only the build instance.
                         using var load = GraphProfile.Measure(external ? "externalProjectLoad" : "partitionProjectLoad");
                         instance = ProjectInstance.FromFile(path, options);
                         AnalyzerConfigs.Bound(instance, Files.Root, Files.Sdk);
@@ -156,9 +147,7 @@ internal sealed class GraphInputs : IDisposable
                     instance.TranslateEntireState = true;
                     using (GraphProfile.Measure("importCapture"))
                     {
-                        var paths = imported.Distinct().ToArray();
-                        imports[ConfiguredProjectKey.Create(instance)] = paths;
-                        evaluationProfile?.Project(paths);
+                        imports[ConfiguredProjectKey.Create(instance)] = imported.Distinct().ToArray();
                     }
                     return instance;
                 });
@@ -172,12 +161,6 @@ internal sealed class GraphInputs : IDisposable
             throw new InvalidDataException("Debug source root requires Debug configuration for every graph node");
         }
         implementationReferenceNodes = new(() => GraphProjectKind.ImplementationReferenceNodes(Graph));
-        if (evaluationProfile is not null)
-        {
-            // Flush evaluation events before publishing diagnostics. Build logging
-            // is supplied separately by BuildParameters, not this collection logger.
-            collection.UnregisterAllLoggers();
-        }
         using (GraphProfile.Measure("configurationSelection"))
         {
             foreach (var node in Graph.ProjectNodes)
