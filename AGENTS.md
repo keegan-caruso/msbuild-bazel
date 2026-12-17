@@ -8,7 +8,7 @@ Use a separate Git worktree per change.
 
 Sole build interface: `msbuild/defs.bzl` / `msbuild/graph.bzl` with `tools/GraphBuild` executing fresh MSBuild graphs. Bazel owns cache reuse. `ProjectSync` emits explicit graph contracts; `ArtifactTools` handles artifact extraction/composition and MTP/VSTest protocols. Baseline: Bazel 9.3.3. See `docs/api.md` and `docs/support.md` for scope/limits.
 
-SDK toolchains consume verified archives or declared Bazel-produced artifacts; never add host-path SDK repositories. Historical commands require their recorded revisions (linked in `docs/support.md`). GitHub CI runs only when explicitly requested. Read `README.md` and `docs/support.md` before implementing changes.
+SDK toolchains consume verified archives or declared Bazel-produced artifacts; never add host-path SDK repositories. Historical commands require their recorded revisions (linked in `docs/support.md`). Only fast unit tests run automatically on PRs to main and pushes to main. Other GitHub CI requires explicit approval. Read `README.md` and `docs/support.md` before implementing changes.
 
 ## Commands
 
@@ -19,7 +19,7 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 - Run .NET / Bazel: `bash scripts/dotnet.sh <args>` / `bash scripts/bazel.sh <args>`
 - Review changes: `git diff --check` and `git diff`
 
-Use wrappers and explicit tool overrides instead of PATH changes. Keep SDK/Bazelisk pins and bootstrap defaults consistent. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Never start CI without explicit request.
+Use wrappers and explicit tool overrides instead of PATH changes. Keep SDK/Bazelisk pins and bootstrap defaults consistent. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Do not manually dispatch CI without an explicit request.
 
 ## Implementation direction
 
@@ -42,4 +42,4 @@ Keep experiments small and independently runnable. Record command, observed resu
 - Keep the quick start practical with separate downloaded-SDK and source-built-SDK scenarios, explicit prerequisites and producer/toolchain boundaries, labeled non-standalone handoffs, and API-verified examples.
 - Summarize evidence with scope, pins, method, results, and material limits. Separate paired timings from profiles and correctness controls. Link pinned revisions for history; keep raw reports out of Git.
 - Use tables for comparisons and code blocks for commands. Cut redundant caveats, chronology, and speculation; keep decision-relevant limits.
-- For docs-only changes, check local links/anchors, snippet syntax, and `git diff --check`; run builds only to validate changed instructions; never start CI.
+- For docs-only changes, check local links/anchors, snippet syntax, and `git diff --check`; run builds only to validate changed instructions; do not manually dispatch CI.

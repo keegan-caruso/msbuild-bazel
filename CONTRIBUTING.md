@@ -1,12 +1,13 @@
 # Contributing
 
-Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild SDK behavior intact. For behavioral changes, add small independent controls and record command, outcome, and limits in [support](docs/support.md) or [performance](docs/performance.md). [AGENTS.md](AGENTS.md) is repo policy; GitHub CI is manual and requires explicit maintainer request.
+Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild SDK behavior intact. For behavioral changes, add small independent controls and record command, outcome, and limits in [support](docs/support.md) or [performance](docs/performance.md). [AGENTS.md](AGENTS.md) is repo policy; GitHub Actions runs only `//tests/suites:fast_unit_tests` on pull requests targeting `main` and pushes to `main`. The single Ubuntu job has a five-minute timeout.
 
 ## Focused Bazel tests
 
 After setup, run one suite or one target on macOS or Linux. Bazel fetches Python 3.14, the SDK pinned by `global.json` and the locked xUnit archives as needed. Bazel also needs a C++ toolchain to analyze the Python launcher. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu. No prior Release build is required.
 
 ```sh
+bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors
 bash scripts/bazel.sh test //tests/suites:unit_tests --jobs=2 --local_test_jobs=1
 bash scripts/bazel.sh test //tests/suites:graph_controls --jobs=2 --local_test_jobs=1
 bash scripts/bazel.sh test //tests/suites:portable_tooling --jobs=2 --local_test_jobs=1
