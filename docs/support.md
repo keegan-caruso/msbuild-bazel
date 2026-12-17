@@ -2,15 +2,22 @@
 
 ## Native AOT tools
 
-On macOS ARM64 with SDK 11.0.100 and Bazel 9.3.3, two fresh Release publishes produced identical SHA-256 digests on the same host. Tooling (2.9 MiB), ArtifactTools (8.8 MiB) and BuildLauncher (2.4 MiB) each ran from a directory containing only the executables and checksums. Apple linker tooling printed Xcode and debug-symbol diagnostics with Command Line Tools installed. All three publishes completed.
+With SDK 11.0.100 and Bazel 9.3.3, the [native toolchain](api.md#native-aot-tools) passed the downloaded-SDK quickstart against the managed baseline. The fixture checks the publish inventory and hashes, runs native Tooling, compares assembly bytes including copies, tests Sync and application launches, and inspects Bazel’s execution log for direct helpers. No managed ArtifactTools bootstrap ran in the native build.
+
+| Execution host | Assembly paths matched | Additional checks |
+| --- | ---: | --- |
+| macOS ARM64 | 22 | Two matching publishes with Command Line Tools. Apple linker diagnostics did not stop publication. |
+| Ubuntu 26.04.1 ARM64 guest | 22 | Clang 21.1.8, two matching publishes and nine native sandboxed actions |
+| Ubuntu 26.04.1 x64 | 22 | GCC 15.2, direct runtime, layout, bootstrap, graph and metadata actions |
+| Windows Server 2025 x64 | 12 | PE x64 headers, MSVC 14.44 and Windows SDK 10.0.26100.0. Fresh Bazel server with missing Bash and no SDK on PATH passed application, executable test, normal and cached Sync. |
+
+The Linux runs used revisions `78355b75` (ARM64) and `1f5f8980` (x64). Only Windows profile setup changed between them. Windows used `1f5f8980` for launcher checks. POSIX checks also exercise split runfiles by disabling the apphost and regenerating the graph. Windows ARM64, native MTP/VSTest and cross-host binary reproducibility remain unqualified.
+
+Run from the rules checkout after setup with a native linker, development libraries and Python. For Linux ARM64 the Ubuntu image added `clang` and `zlib1g-dev`. Use a fresh directory outside Git so a changing checkout revision cannot affect debug metadata.
 
 ```bash
-bash scripts/publish-native-tools.sh .cache/native
-RULES_MSBUILD_NATIVE_TOOLING="$PWD/.cache/native/Tooling" bash scripts/check.sh
-python3 tests/graph_build/native_aot.py /tmp/new-aot-check .cache/native osx-arm64
+bash scripts/check-native-tools.sh /tmp/new-aot-check
 ```
-
-Use a fresh directory outside Git so the SDK cannot embed a changing checkout revision. The quickstart comparison disables the App project’s apphost for split runfiles and regenerates the graph. Managed and native Sync checks, tests, ordinary and split application launches passed with matching assembly hashes at 22 paths, including copies. Execution logs showed direct native layout, bootstrap, runtime, staging and metadata actions without a managed ArtifactTools bootstrap. This covers local execution only. Windows, Linux, remote execution and cross-host binary reproducibility remain unverified for [this toolchain](api.md#native-aot-tools).
 
 ## Bazel test suites
 
