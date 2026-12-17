@@ -1,6 +1,6 @@
 """Execution tools shared by bootstrap, graph and artifact actions."""
 
-load(":paths.bzl", "TOOLCHAIN")
+load(":paths.bzl", "TOOLCHAIN", "runfile")
 
 _TYPE = Label("//msbuild:native_tools_type")
 NATIVE_TOOLS = config_common.toolchain_type(_TYPE, mandatory = False)
@@ -29,3 +29,49 @@ def artifact_action(ctx, arguments, inputs, transitive = [], **kwargs):
         inputs = inputs + [sdk.runner]
         transitive = transitive + [sdk.runtime, sdk.runner_support]
     ctx.actions.run(executable = executable, arguments = arguments, inputs = depset(inputs, transitive = transitive), **kwargs)
+
+def windows_tools(ctx):
+    """Select a Windows launcher only when execution and target OS and CPU agree.
+
+    Args:
+        ctx: Rule context.
+
+    Returns:
+        Matching native toolchain, or None for the shell fallback.
+    """
+    tools = ctx.toolchains[_TYPE]
+    if not tools or not ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]):
+        return None
+    for rid, cpu in [("win-x64", ctx.attr._launcher_x64), ("win-arm64", ctx.attr._launcher_arm64)]:
+        if tools.rid == rid and ctx.target_platform_has_constraint(cpu[platform_common.ConstraintValueInfo]):
+            return tools
+    return None
+
+def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, environment = {}):
+    """Expose an unchanged PE and its runfile request to Bazel run or test.
+
+    Args:
+        ctx: Rule context.
+        tools: Compatible native toolchain.
+        request: Launch configuration file.
+        inputs: Runfile inputs.
+        transitive: Additional runfile depset.
+        outputs: Default rule outputs if distinct from the launcher.
+        environment: Extra test environment.
+
+    Returns:
+        Executable and launch environment providers.
+    """
+    executable = ctx.actions.declare_file(ctx.label.name + ".exe")
+    source = tools.artifact_tools if outputs != None else tools.launcher
+    ctx.actions.run(
+        executable = tools.launcher,
+        arguments = ["install", source.path, executable.path],
+        inputs = [source],
+        outputs = [executable],
+        mnemonic = "MSBuildNativeLauncher",
+    )
+    return [
+        DefaultInfo(executable = executable, files = outputs, runfiles = ctx.runfiles(files = inputs + [request], transitive_files = transitive)),
+        RunEnvironmentInfo(environment = dict(environment, RULES_MSBUILD_LAUNCH_REQUEST = runfile(ctx, request))),
+    ]

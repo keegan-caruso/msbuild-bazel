@@ -1,8 +1,12 @@
 """Create launchers for explicit executable and test projects."""
 
+load(":native_tools.bzl", "windows_launcher", "windows_tools")
 load(":paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
+
+def _host_request(ctx, host):
+    return {"directory": _runfile(ctx, host.directory), "entryPoint": host.entry_point, "launchMode": host.launch_mode, "runtimeIdentifier": host.runtime_identifier, "version": host.version, "environment": host.environment}
 
 def _runtime_host(ctx):
     host = ctx.attr.runtime_host[MSBuildRuntimeInfo] if ctx.attr.runtime_host else None
@@ -60,6 +64,21 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     for path in [row.destination for row in runtime_data.to_list()] + (ctx.attr.test_output_dirs if test else []):
         if not path or path.startswith("/") or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]) or any([char in path for char in ["\n", "\r"]]):
             fail("Runtime destinations must be safe relative paths: " + path)
+    if windows_tools(ctx):
+        request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
+        ctx.actions.write(request, json.encode({
+            "runtimeHost": _host_request(ctx, host),
+            "entry": _runfile(ctx, runtime),
+            "assembly": assembly.removesuffix(".dll"),
+            "testOptions": {
+                "protocol": "executable" if test else "application",
+                "outputDirectories": ctx.attr.test_output_dirs if test else [],
+                "workingDirectory": (ctx.attr.test_working_directory or None) if test else None,
+                "expectedExitCode": ctx.attr.expected_exit_code if test else 0,
+            },
+            "data": [{"source": _runfile(ctx, row.file), "path": row.destination} for row in runtime_data.to_list()],
+        }))
+        return windows_launcher(ctx, windows_tools(ctx), request, [runtime, host.directory] + [row.file for row in runtime_data.to_list()], host.files, depset([runtime]), ctx.attr.env if test else {})
     launcher = ctx.actions.declare_file(ctx.label.name)
     setup = ["resolve_runfile " + _quote(_runfile(ctx, row.file)) + "; copy_input \"$RULES_MSBUILD_RESOLVED_RUNFILE\" \"$temporary/\"" + _quote(row.destination) for row in runtime_data.to_list()]
     outputs = ["output_directory " + _quote(path) for path in ctx.attr.test_output_dirs] if test else []
@@ -288,7 +307,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     host = _runtime_host(ctx)
     launch_request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
     ctx.actions.write(launch_request, json.encode({
-        "runtimeHost": {"directory": _runfile(ctx, host.directory), "entryPoint": host.entry_point, "launchMode": host.launch_mode, "runtimeIdentifier": host.runtime_identifier, "version": host.version, "environment": host.environment},
+        "runtimeHost": _host_request(ctx, host),
         "entry": _runfile(ctx, runtime),
         "assembly": name,
         "testOptions": {
@@ -308,6 +327,10 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         },
         "data": [{"source": _runfile(ctx, row.file), "path": row.destination} for row in runtime_data.to_list()],
     }))
+    if windows_tools(ctx):
+        files = [runtime, host.directory] + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else [])
+        transitive = depset(transitive = [host.files] + [tool[MSBuildTestToolInfo].files for tool in test_tools])
+        return windows_launcher(ctx, windows_tools(ctx), launch_request, files, transitive, depset([runtime]), ctx.attr.env)
     launcher = ctx.actions.declare_file(ctx.label.name)
     script = """#!/usr/bin/env bash
 set -euo pipefail

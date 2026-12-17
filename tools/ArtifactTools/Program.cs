@@ -32,6 +32,11 @@ internal static class Program
     {
         try
         {
+            if (Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST") is { Length: > 0 } request)
+            {
+                var files = Runfiles.ForLauncher(out _);
+                return TestProtocolLaunch.Run(Read(files.Resolve(request), ArtifactJson.Default.TestProtocolRequest), args, files);
+            }
             if (args is ["graph-output", var graphOutput])
             {
                 GraphOutputs.Export(Read(graphOutput, ArtifactJson.Default.GraphOutputRequest));

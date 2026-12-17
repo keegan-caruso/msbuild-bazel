@@ -16,12 +16,24 @@ internal static class TestProtocolLaunch
         }
     }
 
-    internal static int Run(TestProtocolRequest request, string[] args)
+    internal static int Run(TestProtocolRequest request, string[] args, Runfiles? runfiles = null)
     {
-        TestExecution.Validate(request.TestOptions);
-
-        var root = Environment.GetEnvironmentVariable("RULES_MSBUILD_RUNFILES") ?? throw new InvalidDataException("Missing runfiles root");
-        var runfiles = new Runfiles(root);
+        var protocol = request.TestOptions.Protocol;
+        if (protocol == "executable" && runfiles != null)
+        {
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TESTBRIDGE_TEST_ONLY")) ||
+                Environment.GetEnvironmentVariable("TEST_TOTAL_SHARDS") is not (null or "" or "0" or "1") ||
+                Environment.GetEnvironmentVariable("TEST_SHARD_INDEX") is not (null or "" or "0"))
+            {
+                throw new InvalidDataException("Executable tests do not support filtering or sharding");
+            }
+        }
+        else if (protocol != "application" || runfiles == null)
+        {
+            TestExecution.Validate(request.TestOptions);
+        }
+        runfiles ??= new Runfiles(Environment.GetEnvironmentVariable("RULES_MSBUILD_RUNFILES")
+            ?? throw new InvalidDataException("Missing runfiles root"));
         var temporary = Path.Combine(Environment.GetEnvironmentVariable("TEST_TMPDIR") ?? Path.GetTempPath(), "msbuild-run-" + Guid.NewGuid().ToString("N"));
         var runtimeDirectory = request.TestOptions.WorkingDirectory is { } workingDirectory
             ? Path.Combine(temporary, Safe(workingDirectory)) : temporary;
@@ -76,14 +88,66 @@ internal static class TestProtocolLaunch
             }
 
             start.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";
-            start.ArgumentList.Add(Path.Combine(runtimeDirectory, Safe(request.Assembly) + ".dll"));
+            var assembly = Path.Combine(runtimeDirectory, Safe(request.Assembly) + ".dll");
+            if (!File.Exists(assembly))
+            {
+                throw new InvalidDataException("Missing declared entry assembly: " + assembly);
+            }
+            start.ArgumentList.Add(assembly);
             foreach (var arg in args)
             {
                 start.ArgumentList.Add(arg);
             }
 
+            if (protocol == "application")
+            {
+                return TestExecution.Execute(start).ExitCode;
+            }
+            if (protocol == "executable")
+            {
+                return RunExecutable(start, request.TestOptions, temporary);
+            }
             return TestExecution.Run(start, request.TestOptions, runfiles, temporary);
         }
         finally { Directory.Delete(temporary, true); }
+    }
+
+    private static int RunExecutable(ProcessStartInfo start, TestOptions options, string temporary)
+    {
+        var directories = options.OutputDirectories ?? [];
+        foreach (var path in directories)
+        {
+            var destination = Path.Combine(temporary, Safe(path));
+            if (Path.Exists(destination))
+            {
+                throw new InvalidDataException("Test output directory collides with a runtime input: " + path);
+            }
+            Directory.CreateDirectory(destination);
+        }
+        try
+        {
+            var result = TestExecution.Execute(start).ExitCode;
+            if (result == options.ExpectedExitCode)
+            {
+                return 0;
+            }
+            Console.Error.WriteLine($"Expected exit code {options.ExpectedExitCode}, received {result}");
+            return result == 0 ? 1 : result;
+        }
+        finally
+        {
+            if (Environment.GetEnvironmentVariable("TEST_UNDECLARED_OUTPUTS_DIR") is { Length: > 0 } output)
+            {
+                foreach (var path in directories)
+                {
+                    var source = Path.Combine(temporary, path);
+                    var destination = Directory.CreateDirectory(Path.Combine(output, "files", path)).FullName;
+                    foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                    {
+                        Copy(file, Path.Combine(destination, Path.GetRelativePath(source, file)));
+                    }
+                }
+            }
+        }
     }
 }
