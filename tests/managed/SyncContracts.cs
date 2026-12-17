@@ -626,8 +626,9 @@ public sealed class SyncContracts : SyncFixture
         (bool Static, bool Batch) Eligible(object? mappings = null)
         {
             Sync(mappings);
-            var graph = Graph();
-            return (graph["StaticGraphRestoreEligible"]?.GetValue<bool>() ?? false, graph["BatchRestoreEligible"]?.GetValue<bool>() ?? false);
+            var graph = Graph().AsObject();
+            bool Flag(string name) => graph.TryGetPropertyValue(name, out var flag) && flag!.GetValue<bool>();
+            return (Flag("StaticGraphRestoreEligible"), Flag("BatchRestoreEligible"));
         }
         static object Settings(string key, string value) =>
             new { projectDefaults = new { properties = new Dictionary<string, string> { [key] = value } } };

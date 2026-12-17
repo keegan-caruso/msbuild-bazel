@@ -64,6 +64,12 @@ public sealed class Partitions : ToolFixture
         return JsonNode.Parse(row[Prefix.Length..])!;
     }
 
+    private static void ExpectNull(JsonNode parent, string key)
+    {
+        Assert.True(parent.AsObject().TryGetPropertyValue(key, out var value), $"Missing {key}");
+        Assert.Null(value);
+    }
+
     private static void EqualJson(JsonNode? expected, JsonNode? actual) =>
         Assert.True(JsonNode.DeepEquals(expected, actual), $"Expected {expected}, got {actual}");
 
@@ -103,11 +109,11 @@ public sealed class Partitions : ToolFixture
         Assert.True((bool)projects["B/B.csproj"]["needsImplementation"]!);
         Write("Shared/Code.cs", "public class Shared { private int x; }");
         var again = Report("--check");
-        EqualJson(data["graphId"], again["graphId"]);
+        Assert.Equal(data["graphId"]!.GetValue<string>(), again["graphId"]!.GetValue<string>());
         Assert.True((long)again["projects"]!.AsArray().Last()!["sourceBytes"]! > (long)leaf["sourceBytes"]!);
         settings["projectDefaults"]!.AsObject().Remove("properties");
         var changed = Report();
-        Assert.NotEqual((string?)data["graphId"], (string?)changed["graphId"]);
+        Assert.NotEqual(data["graphId"]!.GetValue<string>(), changed["graphId"]!.GetValue<string>());
         Assert.All(changed["projects"]!.AsArray(), p => Assert.False((bool)p!["needsImplementation"]!));
     }
 
@@ -117,14 +123,14 @@ public sealed class Partitions : ToolFixture
         settings["projectDefaults"]!["referenceBoundary"] = false;
         var data = Report();
         Assert.False((bool)data["eligible"]!);
-        Assert.Null(data["projects"]);
-        Assert.Null(data["graphId"]);
+        ExpectNull(data, "projects");
+        ExpectNull(data, "graphId");
     }
 
     [Fact]
     public void AutomaticOwnershipIsTotalAndDeterministic()
     {
-        Assert.Null(Report()["plan"]!["groups"]);
+        ExpectNull(Report()["plan"]!, "groups");
         Fanout();
         var report = Report();
         var plan = report["plan"]!;
@@ -148,10 +154,10 @@ public sealed class Partitions : ToolFixture
         EqualJson(edited, Report());
         settings["partitioning"] = new JsonObject { ["parallelism"] = 1 };
         Assert.Contains("stale", Sync(false, "--check"), StringComparison.OrdinalIgnoreCase);
-        Assert.Null(Report()["plan"]!["groups"]);
+        ExpectNull(Report()["plan"]!, "groups");
         Assert.DoesNotContain("automatic_partitions = ", Read(Declaration));
         settings["partitioning"] = new JsonObject { ["maxPartitions"] = 7 };
-        Assert.Null(Report()["plan"]!["groups"]);
+        ExpectNull(Report()["plan"]!, "groups");
     }
 
     [Fact]

@@ -92,6 +92,9 @@ public abstract class ArtifactFixture : ToolFixture
 
 public sealed class Artifacts : ArtifactFixture
 {
+    private void ExpectBytes(string expected, string relative) =>
+        Assert.Equal(Encoding.UTF8.GetBytes(expected), File.ReadAllBytes(PathOf(relative)));
+
     private string Reject(string operation, object request, string? argument = null) =>
         Invoke(operation, request, argument, success: false);
 
@@ -395,7 +398,7 @@ public sealed class Artifacts : ArtifactFixture
         var request = RuntimeRequest();
         Invoke("runtime-layout", request, ManifestArgument);
         var shared = "runtime/" + Shared + "/";
-        Assert.Equal("owned assembly", Read(shared + "A.dll"));
+        ExpectBytes("owned assembly", shared + "A.dll");
         var deps = JsonNode.Parse(Read(shared + "Microsoft.NETCore.App.deps.json"))!;
         var target = deps["runtimeTarget"]!["name"]!.GetValue<string>();
         var assets = deps["targets"]![target]!["Microsoft.NETCore.App.Runtime.linux-arm64/10.0.0"]!;
@@ -435,7 +438,7 @@ public sealed class Artifacts : ArtifactFixture
         var request = new { archive, archiveSha256 = Digest(archive), output = PathOf("native") };
         Reject("native-toolchain", request with { archiveSha256 = new string('0', 64) });
         Invoke("native-toolchain", request);
-        Assert.Equal("tool", Read("native/usr/bin/tool"));
+        ExpectBytes("tool", "native/usr/bin/tool");
     }
 
     private const string Packages = "native-toolchain-packages";
@@ -486,7 +489,7 @@ public sealed class Artifacts : ArtifactFixture
         var request = new { packages, manifest = PathOf("files.manifest"), output = PathOf("native") };
         Invoke(Packages, request);
         Assert.Contains(" /usr/lib/fixture/libc.so.6", Read("native/usr/lib/fixture/libc.so"));
-        Assert.Equal(files["lib/fixture/libc.so.6"], Read("native/usr/lib/fixture/libc.so.6"));
+        ExpectBytes(files["lib/fixture/libc.so.6"], "native/usr/lib/fixture/libc.so.6");
 
         var archive = PathOf("tools.tar");
         Invoke(Packages, new
@@ -495,19 +498,21 @@ public sealed class Artifacts : ArtifactFixture
             excludePrefixes = new[] { "usr/share/locale", "usr/share/doc" },
             symlinks = new Dictionary<string, string> { ["usr/bin/fixture"] = "usr/lib/fixture/libc_nonshared.a" }
         });
-        Assert.Equal(files["etc/config"], Read("complete/etc/config"));
-        Assert.Equal(files["lib/fixture/libc.so.6"], Read("complete/usr/lib/fixture/libc.so.6"));
+        ExpectBytes(files["etc/config"], "complete/etc/config");
+        ExpectBytes(files["lib/fixture/libc.so.6"], "complete/usr/lib/fixture/libc.so.6");
         Assert.True(Directory.Exists(PathOf("complete/etc/empty")));
         Assert.Equal(PathOf("complete/etc/empty"), Directory.ResolveLinkTarget(PathOf("complete/usr/lib/fixture/config"), true)!.FullName);
-        Assert.Equal(files["usr/lib/fixture/libc_nonshared.a"], Read("complete/usr/lib/fixture/linked.a"));
+        ExpectBytes(files["usr/lib/fixture/libc_nonshared.a"], "complete/usr/lib/fixture/linked.a");
         Assert.Equal(PathOf("complete/usr/lib/fixture/libc_nonshared.a"), File.ResolveLinkTarget(PathOf("complete/usr/bin/fixture"), true)!.FullName);
         Assert.False(Path.Exists(PathOf("complete/usr/share/locale")));
-        Assert.Equal("fixture license", Read("complete/usr/share/doc/fixture/copyright"));
+        ExpectBytes("fixture license", "complete/usr/share/doc/fixture/copyright");
         using (var tar = new TarReader(File.OpenRead(archive)))
         {
-            TarEntry? alias;
-            while ((alias = tar.GetNextEntry()) != null && alias.Name is not ("usr/bin/fixture" or "./usr/bin/fixture"))
+            TarEntry? alias = null;
+            while (tar.GetNextEntry() is { } entry)
             {
+                if (entry.Name is "usr/bin/fixture" or "./usr/bin/fixture")
+                    alias = entry;
             }
             Assert.NotNull(alias);
             Assert.Equal(TarEntryType.SymbolicLink, alias.EntryType);
@@ -547,13 +552,13 @@ public sealed class Artifacts : ArtifactFixture
         Invoke(Packages, valid);
         foreach (var name in names)
         {
-            Assert.Equal(name, Read($"valid/usr/{name}/member"));
+            ExpectBytes(name, $"valid/usr/{name}/member");
             Assert.Null(new DirectoryInfo(PathOf("valid/usr", name)).LinkTarget);
         }
         Assert.Equal("member", new FileInfo(PathOf("valid/usr/bin/nested-link")).LinkTarget);
         Write("merged-manifest", "etc/config\nusr/bin/member\nusr/lib/member\nusr/sbin/member\nusr/share/doc/merged-fixture/copyright\n");
         Invoke(Packages, valid with { manifest = PathOf("merged-manifest"), output = PathOf("selected") });
-        Assert.Equal("bin", Read("selected/usr/bin/member"));
+        ExpectBytes("bin", "selected/usr/bin/member");
 
         foreach (var (name, target) in new[] { ("hostile", "../escape"), ("wrong-target", "usr/lib") })
         {
@@ -578,7 +583,7 @@ public sealed class Artifacts : ArtifactFixture
         Write("contract.json", """{"Projects":{"App.csproj":{"Configurations":[{"OutputDirectories":["out"]}]}}}""");
         var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "out/product.nupkg", output = PathOf("export/product.nupkg") };
         Invoke(GraphOutput, request);
-        Assert.Equal("product", Read("export/product.nupkg"));
+        ExpectBytes("product", "export/product.nupkg");
         Assert.Contains("not declared", Reject(GraphOutput, request with { path = "source.txt" }));
         Assert.Contains("Missing graph output", Reject(GraphOutput, request with { path = "out/missing" }));
     }
@@ -596,8 +601,8 @@ public sealed class Artifacts : ArtifactFixture
             """);
         var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "out", output = PathOf("export"), directory = true, target = "Publish" };
         Invoke(GraphOutput, request);
-        Assert.Equal("app", Read("export/publish/nested/App.dll"));
-        Assert.Equal("build", Read("export/build.txt"));
+        ExpectBytes("app", "export/publish/nested/App.dll");
+        ExpectBytes("build", "export/build.txt");
         Assert.Contains("not declared: out/publish", Reject(GraphOutput, request with { target = "Pack" }));
         Directory.CreateDirectory(PathOf("workspace/out/publish-extra"));
         Assert.Contains("not declared: out/publish-extra", Reject(GraphOutput, request));
@@ -611,7 +616,7 @@ public sealed class Artifacts : ArtifactFixture
         Write("contract.json", """{"Projects":{"Bootstrap":{"OutputDirectories":["out"]}}}""");
         var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace") + "/", path = "out", output = PathOf("export"), directory = true };
         Invoke(GraphOutput, request);
-        Assert.Equal("reference", Read("export/nested/reference.dll"));
+        ExpectBytes("reference", "export/nested/reference.dll");
         Assert.True(Directory.Exists(PathOf("export/empty")));
         Assert.Contains("not declared", Reject(GraphOutput, request with { path = "other" }));
         Assert.Contains("Missing graph output", Reject(GraphOutput, request with { path = "out/missing" }));
@@ -633,7 +638,7 @@ public sealed class Artifacts : ArtifactFixture
         Write("contract.json", """{"Projects":{"A":{"OutputDirectories":["out"]}}}""");
         var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "out", output = PathOf("export"), directory = true, bazelInputs = true };
         Invoke(GraphOutput, request);
-        Assert.Equal("reference", Read("export/A.dll"));
+        ExpectBytes("reference", "export/A.dll");
         File.Delete(PathOf("artifact"));
         File.CreateSymbolicLink(PathOf("artifact"), request.contract);
         Assert.Contains("contains a link", Reject(GraphOutput, request));
@@ -647,7 +652,7 @@ public sealed class Artifacts : ArtifactFixture
         Write("contract.json", """{"Projects":{"A":{"OutputFiles":["build.dll"]}},"Restore":{"Outputs":["obj/project.assets.json"]}}""");
         var request = new { contract = PathOf("contract.json"), workspace = PathOf("prepared"), path = "obj", output = PathOf("export"), directory = true, restore = true };
         Invoke(GraphOutput, request);
-        Assert.Equal("{}", Read("export/project.assets.json"));
+        ExpectBytes("{}", "export/project.assets.json");
         Assert.Contains("not declared", Reject(GraphOutput, request with { path = "build.dll", directory = false }));
         Assert.Contains("not declared", Reject(GraphOutput, request with { restore = false }));
     }
@@ -660,7 +665,7 @@ public sealed class Artifacts : ArtifactFixture
         Write("contract.json", """{"Projects":{"A":{"OutputFiles":["refs/A.dll"]},"B":{"OutputFiles":["refs/B.dll"]}}}""");
         var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "refs", output = PathOf("export"), directory = true };
         Invoke(GraphOutput, request);
-        Assert.Equal(["A.dll", "B.dll"], Directory.GetFiles(request.output).Select(Path.GetFileName).Order());
+        Assert.Equal(["A.dll", "B.dll"], Directory.EnumerateFileSystemEntries(request.output).Select(Path.GetFileName).Order());
         Write("workspace/refs/unowned.txt", "not a product");
         Assert.Contains("not declared", Reject(GraphOutput, request));
     }

@@ -37,8 +37,8 @@ public sealed class Bootstrap : ToolFixture
             ? Run("bash", [launcher, "--batch", "version"], workspace, env)
             : Run(PathOf("scripts/bazel-launcher.sh"), ["--batch", "version"], workspace, env);
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-        string[] lines = result.Stdout.TrimEnd('\r', '\n').Split('\n');
-        Assert.Equal(["--batch", "version"], lines[1..]);
+        string[] lines = result.Stdout.ReplaceLineEndings("\n").Split('\n');
+        Assert.Equal(["--batch", "version", ""], lines[1..]);
         return lines[0];
     }
 

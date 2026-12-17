@@ -16,7 +16,7 @@ public sealed class CiDispatch : ToolFixture
             string stub = PathOf("commands", command);
             Write($"commands/{command}", """
                 #!/bin/sh
-                printf '%s\0' "$@" >> "$CI_TEST_LOG"
+                printf '%s\0' "$0" "$@" >> "$CI_TEST_LOG"
                 for arg do
                     if [ "$arg" = "$CI_TEST_FAIL" ]; then exit 17; fi
                 done

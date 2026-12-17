@@ -152,6 +152,7 @@ public sealed class SyncInputs : SyncFixture
         {
             string managed = Directory.CreateDirectory(temp.At("managed-temp")).FullName;
             string declared = Path.Combine(temp.Root, new string('a', 64), new string('b', 64), new string('c', 64), "sdk-root");
+            Directory.CreateDirectory(declared);
             foreach (var (source, mode) in attributes)
             {
                 string target = Path.Combine(declared, Path.GetRelativePath(SDK, source));
