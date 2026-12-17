@@ -4,9 +4,8 @@ public sealed class Bootstrap : ToolFixture
     {
         Write(".bazelversion", "9.3.3\n");
         Directory.CreateDirectory(PathOf("scripts"));
-        string repository = Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT") ?? Environment.CurrentDirectory;
         foreach (string script in new[] { "env.sh", "bazel-launcher.sh", "bazel.sh" })
-            File.Copy(Path.Combine(repository, "scripts", script), PathOf("scripts", script));
+            File.Copy(Path.Combine(Repository, "scripts", script), PathOf("scripts", script));
     }
 
     private string Stub(string name, string body)

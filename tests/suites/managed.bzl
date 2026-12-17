@@ -4,6 +4,10 @@ load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _CASES = {
+    "AppleContainer": [],
+    "Bootstrap": [],
+    "CiDispatch": [],
+    "ShellSetup": [],
     "Artifacts": ["ArtifactTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
@@ -16,6 +20,17 @@ _CASES = {
 }
 
 _DATA = {
+    "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/env.sh", "//:scripts/run-apple-container.sh"],
+    "Bootstrap": ["//:scripts/env.sh", "//:scripts/bazel-launcher.sh", "//:scripts/bazel.sh"],
+    "CiDispatch": ["//:scripts/ci-linux.sh", "//:scripts/env.sh", "//:scripts/validation.sh"],
+    "ShellSetup": ["//:scripts/" + f for f in [
+        "setup.sh",
+        "env.sh",
+        "tooling.sh",
+        "dotnet.sh",
+        "check.sh",
+        "bazel-launcher.sh",
+    ]],
     "CodeStyle": ["//:.editorconfig", "//:global.json", "//tools:Directory.Build.props"],
     "Partitions": [":partition_profile"],
     "ToolChecks": ["//:global.json", "//:.bazelversion", "//:scripts/toolchains.json", "//:scripts/toolchain-pins.sh", "//:scripts/starlark-tools.json"],

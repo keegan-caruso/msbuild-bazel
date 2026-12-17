@@ -19,9 +19,10 @@ public sealed class ShellSetup : ToolFixture
         File.SetUnixFileMode(PathOf(name), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
+    public static bool Posix => !OperatingSystem.IsWindows();
+
     public ShellSetup()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "POSIX fake tools. Windows setup has a separate native gate.");
         Write(".bazelversion", "9.3.3\n");
         Directory.CreateDirectory(PathOf("scripts"));
         foreach (var script in new[] { "setup.sh", "env.sh", "tooling.sh", "dotnet.sh", "check.sh", "bazel-launcher.sh" })
@@ -83,7 +84,7 @@ public sealed class ShellSetup : ToolFixture
             Assert.Contains(error, result.Stderr);
     }
 
-    [Fact]
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
     public void InstallsVerifiedToolsAndRepeatSkipsDownload()
     {
         Setup();
@@ -96,7 +97,7 @@ public sealed class ShellSetup : ToolFixture
         Assert.DoesNotContain("forbidden", Log);
     }
 
-    [Fact]
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
     public void BinaryChecksumMarkerIsAccepted()
     {
         File.Delete(PathOf("commands/shasum"));
@@ -110,7 +111,7 @@ public sealed class ShellSetup : ToolFixture
         Assert.Equal(2, Log.Split('\n').Count(line => line == "download"));
     }
 
-    [Fact]
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
     public void CorruptDownloadIsRejectedBeforeInstall()
     {
         Script("must-not-extract", "echo extractor >> \"$BOOTSTRAP_LOG\"; exit 99");
@@ -123,7 +124,7 @@ public sealed class ShellSetup : ToolFixture
         Assert.DoesNotContain("extractor", Log);
     }
 
-    [Fact]
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
     public void ExplicitArchiveExtractorReceivesVerifiedSdk()
     {
         Script("archive extractor", $"echo extractor >> \"$BOOTSTRAP_LOG\"; exec \"{Locate("tar")}\" \"$@\"");
@@ -133,14 +134,14 @@ public sealed class ShellSetup : ToolFixture
         Assert.True(File.Exists(PathOf(".tools/dotnet/dotnet")));
     }
 
-    [Fact]
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
     public void MissingExplicitArchiveExtractorFailsClearly()
     {
         environment["RULES_MSBUILD_TAR"] = PathOf("missing-extractor");
         Setup("Missing prerequisite: " + PathOf("missing-extractor"));
     }
 
-    [Fact]
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
     public void MacOsBootstrapUsesPortableExtractionAndChecksums()
     {
         environment["BOOTSTRAP_OS"] = "Darwin";

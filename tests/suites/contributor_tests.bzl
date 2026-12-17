@@ -49,8 +49,6 @@ _INPUTS = {
     "source_sdk/sdk_zstd": _TEMPLATES + [_SDK + "test_sdk_pack_layout.py"],
     "source_sdk/source_action_prepare": _TEMPLATES + [_SDK + "acquire_x64.py"],
     "source_sdk/vmr_runtime": [_SDK + "vmr_runtime.py"],
-    "host_tooling/apple_container": [".bazelversion", "containers/toolchain.Dockerfile", "scripts/env.sh", "scripts/run-apple-container.sh"],
-    "host_tooling/bootstrap": ["scripts/" + file for file in ["setup.sh", "env.sh", "tooling.sh", "dotnet.sh", "check.sh", "bazel-launcher.sh"]],
     "host_tooling/cross_host_recovery": _RECOVERY + [_GRAPH + "cross_host_recovery.py", _GRAPH + "private_http_cache.py"],
     "host_tooling/linux_action_recovery": _RECOVERY,
     "host_tooling/native_environment": _NATIVE + [
@@ -89,10 +87,7 @@ _INPUTS = {
         "tests/source_sdk/native_overlay/packages-amd64.json",
     ],
     "source_sdk/source_action_recovery": ["tests/source_sdk/source_action_recovery.py"],
-    "bootstrap/bazel_launcher": ["scripts/bazel-launcher.sh", "scripts/env.sh"],
-    "bootstrap/bazel_wrapper": ["scripts/bazel.sh", "scripts/env.sh"],
     "bootstrap/toolchain_pins": ["scripts/toolchain_pins.py", "scripts/toolchain-pins.sh", "scripts/toolchains.json"],
-    "ci/linux_dispatch": ["scripts/ci-linux.sh", "scripts/env.sh", "scripts/validation.sh"],
 }
 
 def contributor_tests(name = "contributor_tests"):

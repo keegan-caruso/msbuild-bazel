@@ -125,7 +125,6 @@ exports_files(
             "tests/source_sdk/*.bzl",
             "tests/runtime/native-packages*.json",
             "tests/bootstrap/test_*.py",
-            "tests/ci/test_*.py",
             "tests/sdk_contracts/test_*.py",
             "tests/source_sdk/*.py",
             "tests/source_sdk/native_overlay/*.json",

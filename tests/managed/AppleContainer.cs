@@ -32,6 +32,7 @@ public sealed class AppleContainer : ToolFixture
     [Fact]
     public void ForwardingAndGuestCache()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container forwarding uses POSIX paths");
         const string script = "scripts/run-apple-container.sh";
         const string pin = "ubuntu@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96";
         const string cacheUrl = "RULES_MSBUILD_SHARED_CACHE_URL";

@@ -9,10 +9,9 @@ run_validation_phase() {
             git diff --check
             case "$(uname -s)" in
                 Linux|Darwin)
-                    bash scripts/bazel.sh test //tests/suites:benchmarks_tests //tests/suites:ci_tests //tests/suites:bootstrap_tests \
+                    bash scripts/bazel.sh test //tests/suites:benchmarks_tests //tests/suites:bootstrap_tests \
                         //tests/suites:source_sdk_tests --jobs=2 --local_test_jobs=1 --test_output=errors ;;
                 *)
-                    python3 -m unittest discover -s tests/ci -v
                     python3 -m unittest discover -s tests/bootstrap -v
                     python3 -m unittest discover -s tests/benchmarks -v ;;
             esac

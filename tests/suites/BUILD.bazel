@@ -35,3 +35,8 @@ test_suite(
     name = "code_style_tests",
     tests = [":managed_CodeStyle"],
 )
+
+test_suite(
+    name = "ci_tests",
+    tests = [":managed_CiDispatch"],
+)

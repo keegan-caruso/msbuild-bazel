@@ -7,9 +7,8 @@ public sealed class CiDispatch : ToolFixture
     {
         Write(".bazelversion", "9.3.3\n");
         Directory.CreateDirectory(PathOf("scripts"));
-        string repository = Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT") ?? Environment.CurrentDirectory;
         foreach (string script in new[] { "ci-linux.sh", "env.sh", "validation.sh" })
-            File.Copy(Path.Combine(repository, "scripts", script), PathOf("scripts", script));
+            File.Copy(Path.Combine(Repository, "scripts", script), PathOf("scripts", script));
 
         // A short shebang avoids kernel path limits under nested sandbox directories.
         foreach (string command in new[] { "git", "bash", "python3" })
