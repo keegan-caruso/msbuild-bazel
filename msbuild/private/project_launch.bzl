@@ -75,12 +75,10 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     if app_files:
         setup = ['cd -- "$runtime"']
         resolve = """resolve_runfile %s
-input="${RULES_MSBUILD_RESOLVED_RUNFILE%%/*}"
-native_input="$input" """ % _quote(_runfile(ctx, app_files[assembly]))
+input="${RULES_MSBUILD_RESOLVED_RUNFILE%%/*}" """ % _quote(_runfile(ctx, app_files[assembly]))
     else:
         resolve = """resolve_runfile %s
-input="$RULES_MSBUILD_RESOLVED_RUNFILE"
-native_input="$RULES_MSBUILD_NATIVE_RUNFILE" """ % _quote(_runfile(ctx, runtime))
+input="$RULES_MSBUILD_RESOLVED_RUNFILE" """ % _quote(_runfile(ctx, runtime))
     script = """#!/usr/bin/env bash
 set -euo pipefail
 fail() { echo "msbuild launcher: $*" >&2; exit 1; }
@@ -205,11 +203,7 @@ else
 fi
 %s
 native_runtime="$runtime"
-if [[ "$readonly" = 1 ]]; then
-  native_runtime="$native_input"
-else
-  case "$rules_msbuild_platform" in windows) native_runtime="$(native_path "$runtime")" ;; esac
-fi
+case "$rules_msbuild_platform" in windows) native_runtime="$(native_path "$runtime")" ;; esac
 unset CORE_ROOT
 %s
 export DOTNET_ROOT="$native_host_root" DOTNET_HOST_PATH="$native_host" DOTNET_MULTILEVEL_LOOKUP=0
