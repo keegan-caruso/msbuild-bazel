@@ -41,6 +41,8 @@ Host addresses, service files, and client overrides stay outside Git (ignored `.
 
 ## Active work
 
+Active follow-up on the same lead branch and session. Move 62 additional cases and split host discovery. Mac mini Ubuntu ARM64 validation uses /private/tmp/bazel-extra-linux session:01a2820d-4efb-7c35-aeab-a387fa3b1f26 after integration.
+
 Bazel test migration — ready for review on `test/bazel-suites` from `c46e8410`. Lead MacBook Pro `/private/tmp/bazel-suites` Rex session:01a281c7-7e37-7c02-a9ef-8b0e48e11e88. Unit, graph and tooling slices integrated. Their worktrees and sessions and the Mac mini Linux guest, worktree and session are closed.
 
 [Validation](docs/support.md#bazel-test-suites) passed 128 targets on macOS and Ubuntu ARM64. Logs, XML and acceptance reports are in the primary checkout under `.cache/qualified-artifacts/bazel-suites-1216/`. Windows keeps the standalone path.

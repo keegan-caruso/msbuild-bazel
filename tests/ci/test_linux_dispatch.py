@@ -48,6 +48,10 @@ if os.environ.get('CI_TEST_FAIL') in args:
         result, calls = self.run_phase('quick')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any('scripts/check-dotnet.sh' in call for call in calls))
+        if sys.platform in ('linux', 'darwin'):
+            for suite in ('ci_tests', 'bootstrap_tests', 'source_sdk_tests'):
+                self.assertEqual(sum('//tests/suites:' + suite in call for call in calls), 1)
+            self.assertFalse(any('tests/ci' in call or 'tests/bootstrap' in call for call in calls))
         self.assertTrue(any('scripts/check-analysis.sh' in call for call in calls))
         self.assertTrue(any('tests/sdk_repository' in call for call in calls))
         self.assertFalse(any('tests/graph_build/acceptance.py' in call for call in calls))
