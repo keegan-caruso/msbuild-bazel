@@ -1,9 +1,9 @@
 """Assemble and bind a declared native compiler tree for MSBuild actions."""
 
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 
 def _native_toolchain_archive(ctx):
-    tc = ctx.toolchains[_TOOLCHAIN]
     root = ctx.actions.declare_directory(ctx.label.name + ".root")
     request = ctx.actions.declare_file(ctx.label.name + ".json")
     ctx.actions.write(request, json.encode({
@@ -11,10 +11,10 @@ def _native_toolchain_archive(ctx):
         "archiveSha256": ctx.attr.archive_sha256,
         "output": root.path,
     }))
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "native-toolchain", request.path],
-        inputs = depset([ctx.file.archive, request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
+    artifact_action(
+        ctx,
+        arguments = ["native-toolchain", request.path],
+        inputs = [ctx.file.archive, request],
         outputs = [root],
         mnemonic = "MSBuildNativeToolchainExtract",
         env = {"LANG": "en_US.UTF-8"},
@@ -28,14 +28,13 @@ msbuild_native_toolchain_archive = rule(
         "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True),
         "archive_sha256": attr.string(mandatory = True),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )
 
 def _package_name(package):
     return package["name"]
 
 def _native_toolchain_packages(ctx):
-    tc = ctx.toolchains[_TOOLCHAIN]
     root = ctx.actions.declare_directory(ctx.label.name + ".root")
     bundle = ctx.actions.declare_file(ctx.label.name + ".tar") if ctx.attr.archive else None
     request = ctx.actions.declare_file(ctx.label.name + ".json")
@@ -63,10 +62,10 @@ def _native_toolchain_packages(ctx):
         "archive": bundle.path if bundle else None,
         "output": root.path,
     }))
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "native-toolchain-packages", request.path],
-        inputs = depset(archives + ctx.files.manifest + [request, tc.runner], transitive = [tc.runtime, tc.runner_support]),
+    artifact_action(
+        ctx,
+        arguments = ["native-toolchain-packages", request.path],
+        inputs = archives + ctx.files.manifest + [request],
         outputs = [root] + ([bundle] if bundle else []),
         mnemonic = "MSBuildNativeToolchainPackages",
         env = {"LANG": "en_US.UTF-8"},
@@ -84,7 +83,7 @@ msbuild_native_toolchain_packages = rule(
         "exclude_prefixes": attr.string_list(doc = "Directories omitted from complete-package assembly; incompatible with manifest."),
         "archive": attr.bool(doc = "Also expose a deterministic, link-preserving tar in the archive output group."),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )
 
 def _native_toolchain(ctx):

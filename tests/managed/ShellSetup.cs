@@ -72,7 +72,7 @@ public sealed class ShellSetup : ToolFixture
         environment["PATH"] = PathOf("commands");
         environment["BOOTSTRAP_FIXTURE"] = Root;
         environment["BOOTSTRAP_LOG"] = PathOf("log");
-        foreach (var name in new[] { "RULES_MSBUILD_DOTNET_ROOT", "RULES_MSBUILD_BAZEL", "RULES_MSBUILD_CONTAINER_PREBUILT", "RULES_MSBUILD_TAR" })
+        foreach (var name in new[] { "RULES_MSBUILD_DOTNET_ROOT", "RULES_MSBUILD_BAZEL", "RULES_MSBUILD_CONTAINER_PREBUILT", "RULES_MSBUILD_TAR", "RULES_MSBUILD_NATIVE_TOOLING" })
             environment[name] = null;
     }
 
@@ -82,6 +82,20 @@ public sealed class ShellSetup : ToolFixture
         Assert.True((result.Code == 0) == (error == null), result.Stdout + result.Stderr);
         if (error != null)
             Assert.Contains(error, result.Stderr);
+    }
+
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
+    public void NativeToolingReceivesRepositoryAndArgumentsWithoutSdk()
+    {
+        Script("native tooling", """
+            test "$1" -ef "$BOOTSTRAP_FIXTURE"
+            shift
+            printf '%s\n' "$@" >> "$BOOTSTRAP_LOG"
+            """);
+        environment["RULES_MSBUILD_NATIVE_TOOLING"] = PathOf("native tooling");
+        var result = Run("/bin/bash", ["scripts/tooling.sh", "check", "--toolchain-only"], Root, environment);
+        Assert.Equal(0, result.Code);
+        Assert.Equal("check\n--toolchain-only\n", Log);
     }
 
     [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]

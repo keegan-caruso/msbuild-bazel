@@ -6,6 +6,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 _CASES = {
     "AppleContainer": [],
     "Bootstrap": [],
+    "LauncherStaging": [],
     "CiDispatch": [],
     "ShellSetup": [],
     "Artifacts": ["ArtifactTools"],

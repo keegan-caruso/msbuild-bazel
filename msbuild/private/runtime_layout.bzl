@@ -1,6 +1,7 @@
 """Compose a shared framework from declared graph and native outputs."""
 
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load(":graph_artifacts.bzl", "layout_args", "runtime_inputs")
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":providers.bzl", "MSBuildLayoutInfo")
@@ -97,11 +98,10 @@ def _runtime_layout(ctx):
         "native": native,
         "provenance": provenance,
     }))
-    tc = ctx.toolchains[_TOOLCHAIN]
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "runtime-layout", request.path, args],
-        inputs = depset(products + [graph.contract, request, tc.runner] + ctx.files.native + ctx.files.data, transitive = [tc.runtime, tc.runner_support]),
+    artifact_action(
+        ctx,
+        arguments = ["runtime-layout", request.path, args],
+        inputs = products + [graph.contract, request] + ctx.files.native + ctx.files.data,
         outputs = [output],
         mnemonic = "MSBuildRuntimeLayout",
     )
@@ -123,5 +123,5 @@ msbuild_runtime_layout = rule(
         "build_info": attr.string(default = "runtime-build.json"),
         "provenance": attr.string(default = "{}", doc = "JSON build facts; graph and producer identities are added by the action."),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )

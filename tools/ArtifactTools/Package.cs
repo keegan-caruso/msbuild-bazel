@@ -6,7 +6,8 @@ using System.Xml.Linq;
 internal sealed record PackageRequest(string Id, string Version, string Archive, string ContentHash, string ArchiveSha256, string Output = "", bool Generated = false, string? ValidationOutput = null);
 internal static class Package
 {
-    private sealed record Receipt(string id, string version, string archiveSha256, string contentHash);
+    internal sealed record Metadata(int Version, string ContentHash, string Source);
+    internal sealed record Receipt(string id, string version, string archiveSha256, string contentHash);
 
     public static void Validate(PackageRequest[] requests, string output)
     {
@@ -26,7 +27,7 @@ internal static class Package
                 throw new InvalidDataException($"Invalid locked package {request.Id}/{request.Version}: {error.Message}", error);
             }
         }
-        File.WriteAllText(output, JsonSerializer.Serialize(receipts));
+        File.WriteAllText(output, JsonSerializer.Serialize(receipts, ArtifactJson.Default.Receipts));
     }
 
     public static void Extract(PackageRequest request)
@@ -35,7 +36,7 @@ internal static class Package
         var receipt = Process(request, extract: true);
         if (request.ValidationOutput is not null)
         {
-            File.WriteAllText(request.ValidationOutput, JsonSerializer.Serialize(receipt));
+            File.WriteAllText(request.ValidationOutput, JsonSerializer.Serialize(receipt, ArtifactJson.Default.Receipt));
         }
     }
 
@@ -148,12 +149,8 @@ internal static class Package
                 staged.CopyTo(retained);
             }
             File.WriteAllText(archive + ".sha512", contentHash);
-            File.WriteAllText(Path.Combine(request.Output, ".nupkg.metadata"), JsonSerializer.Serialize(new
-            {
-                version = 2,
-                contentHash,
-                source = request.Generated ? "bazel-generated-package" : "bazel-locked-package"
-            }));
+            var metadata = new Metadata(2, contentHash, request.Generated ? "bazel-generated-package" : "bazel-locked-package");
+            File.WriteAllText(Path.Combine(request.Output, ".nupkg.metadata"), JsonSerializer.Serialize(metadata, ArtifactJson.Default.Metadata));
         }
         return new(id, version, archiveHash, contentHash);
     }

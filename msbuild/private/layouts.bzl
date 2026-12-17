@@ -1,5 +1,6 @@
 """Artifact layouts, runtime hosts."""
 
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load(":inputs.bzl", "msbuild_tool")
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":providers.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
@@ -19,7 +20,6 @@ def _add_layout_input(args, source, destination):
     args.add_all([source], map_each = entries, expand_directories = False, allow_closure = True)
 
 def _layout(ctx):
-    tc = ctx.toolchains[_TOOLCHAIN]
     output = ctx.actions.declare_directory(ctx.label.name + ".layout")
     request = ctx.actions.declare_file(ctx.label.name + ".layout.json")
     args = ctx.actions.args()
@@ -32,10 +32,16 @@ def _layout(ctx):
         _add_layout_input(args, files[0], path)
     ctx.actions.write(request, json.encode({"output": output.path}))
 
-    ctx.actions.run(executable = tc.dotnet, arguments = [tc.runner.path, "layout", request.path, args], inputs = depset([request, tc.runner] + ctx.files.paths, transitive = [tc.runtime, tc.runner_support]), outputs = [output], mnemonic = "MSBuildLayout")
+    artifact_action(
+        ctx,
+        arguments = ["layout", request.path, args],
+        inputs = [request] + ctx.files.paths,
+        outputs = [output],
+        mnemonic = "MSBuildLayout",
+    )
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
 
-msbuild_layout = rule(implementation = _layout, attrs = {"paths": attr.label_keyed_string_dict(allow_files = True)}, toolchains = [_TOOLCHAIN])
+msbuild_layout = rule(implementation = _layout, attrs = {"paths": attr.label_keyed_string_dict(allow_files = True)}, toolchains = [NATIVE_TOOLS, _TOOLCHAIN])
 
 def _runtime(ctx):
     path = ctx.attr.entry_point

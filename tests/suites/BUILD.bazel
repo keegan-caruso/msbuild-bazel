@@ -45,6 +45,7 @@ test_suite(
         ":managed_Bootstrap",
         ":managed_CiDispatch",
         ":managed_Coverage",
+        ":managed_LauncherStaging",
         ":managed_Observations",
         ":managed_ShellSetup",
         ":managed_ToolChecks",

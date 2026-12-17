@@ -29,45 +29,42 @@ internal static class RuntimeLayouts
             }
             File.WriteAllText(destination, content);
         }
-        void Json(string path, object value) => Write(path, JsonSerializer.Serialize(value, Program.Json) + "\n");
+        // Runtime documents are indented. Package receipts use compact JSON.
+        var options = new JsonSerializerOptions(ArtifactJson.Default.Options) { WriteIndented = true };
+        void Json(string path, JsonObject value) => Write(path, value.ToJsonString(options) + "\n");
         var target = request.TargetFrameworkMoniker + "/" + request.RuntimeIdentifier;
         var identity = request.FrameworkName + ".Runtime." + request.RuntimeIdentifier + "/" + request.Version;
-        var assets = new
+        var managed = new JsonObject();
+        foreach (var name in request.Managed.Keys.Order(StringComparer.Ordinal))
         {
-            runtime = request.Managed.Keys.Order(StringComparer.Ordinal).ToDictionary(name => name, _ => new { }),
-            native = request.Native.Where(pair => pair.Value.Path.StartsWith(shared + "/", StringComparison.Ordinal))
-                .ToDictionary(pair => pair.Key, _ => new { })
-        };
-        Json(shared + "/" + request.FrameworkName + ".deps.json", new
+            managed.Add(name, new JsonObject());
+        }
+        var native = new JsonObject();
+        foreach (var pair in request.Native.Where(pair => pair.Value.Path.StartsWith(shared + "/", StringComparison.Ordinal)))
         {
-            runtimeTarget = new
+            native.Add(pair.Key, new JsonObject());
+        }
+        Json(shared + "/" + request.FrameworkName + ".deps.json", new JsonObject
+        {
+            ["runtimeTarget"] = new JsonObject { ["name"] = target, ["signature"] = "" },
+            ["compilationOptions"] = new JsonObject(),
+            ["targets"] = new JsonObject
             {
-                name = target,
-                signature = ""
+                [request.TargetFrameworkMoniker] = new JsonObject(),
+                [target] = new JsonObject { [identity] = new JsonObject { ["runtime"] = managed, ["native"] = native } }
             },
-            compilationOptions = new
-            {
-            },
-            targets = new Dictionary<string, object>
-            {
-                [request.TargetFrameworkMoniker] = new { },
-                [target] = new Dictionary<string, object> { [identity] = assets }
-            },
-            libraries = new Dictionary<string, object> { [identity] = new { type = "package", serviceable = false, sha512 = "" } }
+            ["libraries"] = new JsonObject { [identity] = new JsonObject { ["type"] = "package", ["serviceable"] = false, ["sha512"] = "" } }
         });
-        Json(shared + "/" + request.FrameworkName + ".runtimeconfig.json", new
+        Json(shared + "/" + request.FrameworkName + ".runtimeconfig.json", new JsonObject
         {
-            runtimeOptions = new
-            {
-                tfm = request.TargetFramework
-            }
+            ["runtimeOptions"] = new JsonObject { ["tfm"] = request.TargetFramework }
         });
         Write(shared + "/.version", request.BuildId + "\n" + request.Version + "\n");
         var provenance = request.Provenance.DeepClone().AsObject();
         provenance["framework"] = request.Version;
         provenance["platform"] = request.RuntimeIdentifier;
-        provenance["managed"] = JsonSerializer.SerializeToNode(request.Managed, Program.Json);
-        provenance["native"] = JsonSerializer.SerializeToNode(request.Native, Program.Json);
+        provenance["managed"] = JsonSerializer.SerializeToNode(request.Managed, ArtifactJson.Default.ManagedAssets);
+        provenance["native"] = JsonSerializer.SerializeToNode(request.Native, ArtifactJson.Default.NativeAssets);
         using (var source = File.OpenRead(request.GraphContract))
         {
             provenance["graphContractSha256"] = Convert.ToHexStringLower(SHA256.HashData(source));

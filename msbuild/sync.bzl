@@ -1,6 +1,7 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
 load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "single_node")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
 load("//msbuild/private:paths.bzl", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -90,6 +91,7 @@ def _sync_impl(ctx):
         [payload],
         "MSBuildSyncBootstrap",
         private_home = False,
+        launcher = build_launcher(ctx),
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and not ctx.attr.nuget_update,
     )
     mappings_setup = ""
@@ -213,7 +215,7 @@ exec "$dotnet" "$runner" "$workspace" "$DOTNET_ROOT/sdk/"%s %s %s %s --inputs "$
 _sync = rule(
     implementation = _sync_impl,
     executable = True,
-    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
     attrs = {
         "projects": attr.string_list(mandatory = True),
         "srcs": attr.label_list(allow_files = True),

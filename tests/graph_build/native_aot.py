@@ -1,0 +1,95 @@
+"""Compare the managed and Native AOT quickstart using freshly published tools."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+from fixture_host import ROOT, WINDOWS, bazel_environment, bazel_startup, sdk_declaration
+
+
+def compare(directory, tools, rid):
+    workspace = directory / 'app'
+    shutil.copytree(ROOT / 'examples/quickstart', workspace, ignore=shutil.ignore_patterns('bazel-*', 'bin', 'obj'))
+    module = workspace / 'MODULE.bazel'
+    text = module.read_text().replace('"../msbuild-bazel"', json.dumps(str(ROOT)))
+    module.write_text(text[:text.index('dotnet.sdk(')] + sdk_declaration(global_json='//:global.json') + text[text.index('use_repo('):])
+    build = workspace / 'BUILD.bazel'
+    build.write_text('load("@rules_msbuild//msbuild:defs.bzl", "msbuild_layout")\n' + build.read_text() +
+                     '\nmsbuild_layout(name="layout", paths={"global.json": "sdk.json"})\n')
+
+    if not WINDOWS:
+        with build.open('a') as stream:
+            stream.write('app_graph(name="split", runner=":graph_runner", split_outputs=True)\n'
+                         'msbuild_graph_binary(name="split_app", graph=":split", project="App/App.csproj", native_runfiles=True)\n')
+
+    def bazel(*args):
+        subprocess.run(bazel_startup('--output_base=' + str(directory / 'base'), *args),
+                       cwd=workspace, env=bazel_environment(), check=True)
+
+    def check(mode):
+        log = directory / (mode + '.json')
+        targets = ['//:app', '//:tests', '//:layout', '//:sync']
+        if not WINDOWS:
+            targets.append('//:split_app')
+        bazel('build', *targets, '--execution_log_json_file=' + str(log), '--jobs=2')
+        bazel('run', '//:sync', '--', '--check')
+        bazel('test', '//:tests', '--test_output=errors')
+        bazel('run', '//:app')
+        if not WINDOWS:
+            bazel('run', '//:split_app')
+        output = workspace / 'bazel-bin'
+        assert (output / 'layout.layout/sdk.json').read_bytes() == (workspace / 'global.json').read_bytes()
+        files = {str(file.relative_to(output)): hashlib.sha256(file.read_bytes()).hexdigest()
+                 for file in output.rglob('*') if file.is_file() and file.name in ('App.dll', 'Library.dll', 'Tests.dll')}
+        assert {'App.dll', 'Tests.dll', 'Library.dll'} <= {Path(name).name for name in files}, files
+        return files
+
+    try:
+        if not WINDOWS:
+            # A split runfiles tree allows only declared metadata beside the assembly.
+            project = workspace / 'App/App.csproj'
+            project.write_text(project.read_text().replace('</PropertyGroup>', '<UseAppHost>false</UseAppHost></PropertyGroup>'))
+            bazel('run', '//:sync')
+        baseline = check('managed')
+        suffix = '.exe' if WINDOWS else ''
+        for name in ('ArtifactTools', 'BuildLauncher'):
+            shutil.copy2(tools / (name + suffix), workspace)
+        build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' + build.read_text() +
+                         f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", artifact_tools="ArtifactTools{suffix}", build_launcher="BuildLauncher{suffix}")\n')
+        module.write_text(module.read_text() + '\nregister_toolchains("//:tools")\n')
+        result = check('native')
+        assert result == baseline, (result, baseline)
+        log = (directory / 'native.json').read_text()
+        actions = {}
+        decoder = json.JSONDecoder()
+        offset = 0
+        while offset < len(log):
+            if log[offset].isspace():
+                offset += 1
+                continue
+            action, offset = decoder.raw_decode(log, offset)
+            actions.setdefault(action['mnemonic'], set()).add(Path(action['commandArgs'][0]).stem)
+        expected = ['MSBuildGraph', 'MSBuildGraphBootstrap', 'MSBuildSyncBootstrap', 'MSBuildGraphRuntime', 'DotnetSdkRuntime']
+        if not WINDOWS:
+            expected.append('MSBuildRunfilesMetadata')
+        for name in expected:
+            assert actions.get(name) == {'BuildLauncher'}, actions
+        assert actions.get('MSBuildLayout') == {'ArtifactTools'}, actions
+        assert 'MSBuildRunnerBootstrap' not in actions, actions
+        print('Matched', len(result), 'assembly paths.', actions)
+    finally:
+        bazel('shutdown')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    parser.add_argument('tools', type=Path)
+    parser.add_argument('rid')
+    args = parser.parse_args()
+    if any((root / '.git').exists() for root in args.directory.resolve().parents):
+        parser.error('Use a fresh directory outside Git to exclude checkout metadata from assembly hashes')
+    args.directory.mkdir(parents=True)
+    compare(args.directory.resolve(), args.tools.resolve(), args.rid)

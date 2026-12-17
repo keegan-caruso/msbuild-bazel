@@ -1,5 +1,6 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components")
 
@@ -10,7 +11,7 @@ _RUNNER_FILES = [
     "NuGet.Versioning.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None):
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, launcher = None):
     """Build a managed tool against a local restore source.
 
     Args:
@@ -22,9 +23,21 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         mnemonic: Bazel action mnemonic.
         private_home: Set HOME to the action's scratch directory.
         path_map: Preserve portable debug symbols with mapped source paths.
+        launcher: Optional native BuildLauncher.
         packages: Optional declared directory of pinned packages for a locked test project.
         reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
+
+    if launcher:
+        ctx.actions.run(
+            executable = launcher,
+            inputs = inputs,
+            tools = [dotnet],
+            outputs = outputs,
+            arguments = ["bootstrap", dotnet.path, project.path, outputs[0].path if outputs[0].is_directory else outputs[0].dirname, "1" if private_home else "0", "1" if path_map else "0", "1" if reuse_sdk_assemblies else "0", packages or "-"],
+            mnemonic = mnemonic,
+        )
+        return
 
     # NuGet's first-run mutex needs a writable temp directory even with a private HOME.
     home = 'export HOME="$native_scratch" TMPDIR="$native_scratch"' if private_home else ""
@@ -89,11 +102,12 @@ export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
 def _runner(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
     sdk = sdk_components(ctx.executable.dotnet, ctx.files.sdk, ctx.attr.sdk_version)
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, depset(ctx.files.sources, transitive = [sdk.managed]), outputs, "MSBuildRunnerBootstrap")
+    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, depset(ctx.files.sources, transitive = [sdk.managed]), outputs, "MSBuildRunnerBootstrap", launcher = build_launcher(ctx))
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(
     implementation = _runner,
+    toolchains = [NATIVE_TOOLS],
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": attr.label(mandatory = True),
@@ -115,11 +129,15 @@ def _runtime(ctx):
     args.add_all(files)
     args.set_param_file_format("multiline")
     args.use_param_file("%s", use_always = True)
-    ctx.actions.run_shell(
-        inputs = files,
-        outputs = [output],
-        arguments = [args],
-        command = """set -eu
+    launcher = build_launcher(ctx)
+    if launcher:
+        ctx.actions.run(executable = launcher, inputs = files, outputs = [output], arguments = ["runtime", args], mnemonic = "DotnetSdkRuntime")
+    else:
+        ctx.actions.run_shell(
+            inputs = files,
+            outputs = [output],
+            arguments = [args],
+            command = """set -eu
 exec 3< "$1"
 IFS= read -r root <&3
 IFS= read -r output <&3
@@ -134,8 +152,8 @@ while IFS= read -r file <&3; do
     cp -pL "$file" "$output/$relative"
 done
 """,
-        mnemonic = "DotnetSdkRuntime",
-    )
+            mnemonic = "DotnetSdkRuntime",
+        )
     return [DefaultInfo(files = depset([output])), MSBuildRuntimeInfo(
         directory = output,
         entry_point = ctx.executable.dotnet.basename,
@@ -151,6 +169,7 @@ done
 
 sdk_runtime = rule(
     implementation = _runtime,
+    toolchains = [NATIVE_TOOLS],
     attrs = {
         "dotnet": attr.label(allow_single_file = True, executable = True, cfg = "target", mandatory = True),
         "files": attr.label(mandatory = True),

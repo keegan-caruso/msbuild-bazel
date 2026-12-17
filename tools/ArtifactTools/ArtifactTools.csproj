@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../MSBuildTool.props" />
   <PropertyGroup>
-    <UseAppHost>false</UseAppHost>
+    <UseAppHost Condition="'$(PublishAot)' != 'true'">false</UseAppHost>
+    <!-- Compile portable IL against the SDK's ReadyToRun NuGet.Versioning. The RID selects the native image. -->
+    <PlatformTarget Condition="'$(PublishAot)' == 'true'">AnyCPU</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../RelativePathComponents.cs" />
