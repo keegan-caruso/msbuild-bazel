@@ -1325,7 +1325,7 @@ On Linux the benchmark also samples the batch process and visible descendants fr
 
 ### SDK input selection
 
-Before removing disposable snapshots, the combined 73-project check below passed with the managed toolchain inputs (35.84 s clean, one SDK digest). To check invalidation, add a generated file under `layout/packs/Probe.ILCompiler/` to the produced SDK files, request its target alongside the application and change only the generator content. Both local builds executed the changed generator without a single MSBuild action. This measures action reuse. The archive extraction itself still produces the original tree. Run `python3 -m unittest discover -s tests/sdk_repository -p test_sdk_components.py` for per-file and opaque-tree controls.
+Before removing disposable snapshots, the combined 73-project check below passed with the managed toolchain inputs (35.84 s clean, one SDK digest). To check invalidation, add a generated file under `layout/packs/Probe.ILCompiler/` to the produced SDK files, request its target alongside the application and change only the generator content. Both local builds executed the changed generator without a single MSBuild action. This measures action reuse. The archive extraction itself still produces the original tree. Run `bash scripts/bazel.sh test //tests/suites:sdk_contracts_sdk_components` for per-file and opaque-tree controls.
 
 ### Cache ownership in direct partitions
 

@@ -27,6 +27,8 @@ _NATIVE = ["global.json", "tests/runtime/native_driver.py", "tests/runtime/nativ
 _RECOVERY = ["scripts/shared-cache-guest-relay.py", _GRAPH + "linux_action_recovery.py"]
 
 _INPUTS = {
+    "sdk_contracts/sdk_bootstrap": ["//msbuild/private:sdk_bootstrap.bzl"],
+    "sdk_contracts/sdk_components": ["//msbuild/private:sdk_components.bzl"],
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/run.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/archive_inputs": _COMPONENT,
