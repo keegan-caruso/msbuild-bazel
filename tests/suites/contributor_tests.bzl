@@ -25,19 +25,24 @@ _INPUTS = {
     "ci/linux_dispatch": ["scripts/ci-linux.sh", "scripts/env.sh", "scripts/validation.sh"],
 }
 
-def contributor_tests():
-    """Run each module with just its declared scripts and fixtures."""
+def contributor_tests(name = "contributor_tests"):
+    """Run each module with just its declared scripts and fixtures.
+
+    Args:
+        name: Aggregate suite for all four groups.
+    """
     suites = {}
     for key, data in _INPUTS.items():
         directory, stem = key.split("/")
-        name = directory + "_" + stem
+        target = directory + "_" + stem
         dotnet_test(
-            name = name,
+            name = target,
             src = "tests/%s/test_%s.py" % (directory, stem),
             data = data,
             unittest = True,
             sdk = directory == "code_style",
         )
-        suites.setdefault(directory, []).append(":" + name)
+        suites.setdefault(directory, []).append(":" + target)
     for directory, tests in suites.items():
         native.test_suite(name = directory + "_tests", tests = tests)
+    native.test_suite(name = name, tests = [":" + directory + "_tests" for directory in suites])
