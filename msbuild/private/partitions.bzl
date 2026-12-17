@@ -33,8 +33,8 @@ def partition_targets(name, partitions, attrs):
     """
     if attrs.get("entry_projects") or attrs.get("external_projects"):
         fail("partitions cannot be combined with entry_projects or external_projects")
-    if attrs.get("target", "Build") != "Build" or attrs.get("restore") or attrs.get("retain_intermediates") or attrs.get("reuse_build_cache"):
-        fail("Partitions require Build with fresh Restore and no intermediate export or build-cache reuse")
+    if attrs.get("target", "Build") != "Build" or attrs.get("restore") or attrs.get("retain_intermediates"):
+        fail("Partitions require Build with fresh Restore and no intermediate export")
     references = attrs.get("project_references", {})
     owners = _owners(partitions, references)
     dependencies = {group: {} for group in partitions}

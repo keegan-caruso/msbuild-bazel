@@ -171,8 +171,6 @@ def _graph_action(ctx, prepare = False):
         fail("Prepared Restore requires linux_stable_paths for relocation")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
-    if ctx.attr.reuse_build_cache:
-        fail("reuse_build_cache was retired; Pack and Publish execute as fresh Bazel actions")
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
     portable_partition = selection and not (linux_stable_paths or ctx.attr.windows_isolation)
@@ -474,7 +472,6 @@ _GRAPH_ATTRS = {
     "project_artifacts": attr.string_list_dict(doc = "Reference and symbol paths per configured project, empty when absent."),
     "split_outputs": attr.bool(doc = "Publish Build assemblies separately and compose the full workspace on request."),
     "publish_outputs": attr.string_list_dict(),
-    "reuse_build_cache": attr.bool(default = False, doc = "Retired. True is rejected; Pack and Publish run as fresh actions."),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
     "profile_build": attr.bool(default = False, doc = "Opt-in runner operation timings; profiling is disabled by default."),
     "automatic_stable_paths": attr.bool(default = True),
@@ -567,7 +564,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
             fail("partitions cannot be combined with entry_projects or external_projects")
         partitions = None
         if (kwargs.get("target", "Build") == "Build" and kwargs.get("project_references") and
-            not kwargs.get("restore") and not kwargs.get("retain_intermediates") and not kwargs.get("reuse_build_cache")):
+            not kwargs.get("restore") and not kwargs.get("retain_intermediates")):
             # A small graph may stay whole. Keep artifact-aware consumers
             # working when a later sync moves across that threshold.
             kwargs["split_outputs"] = True

@@ -105,7 +105,7 @@ msbuild_graph_output(
 
 For custom nuspecs or target-time package naming, supply the exact archives through `outputFiles` in a Pack-specific mapping. Explicit archive mappings take precedence over inference and remain required for every action using that contract.
 
-Pack and Publish use their ordinary SDK target graphs in fresh Bazel actions. Bazel can cache each entire action independently. The former `reuse_build_cache` option is retired; remove it and regenerate wrappers.
+Pack and Publish use their ordinary SDK target graphs in fresh Bazel actions. Bazel can cache each entire action independently.
 
 ```starlark
 app_graph(name = "package", target = "Pack")
@@ -603,7 +603,7 @@ For read-only consumers add `--remote_upload_local_results=false` and use server
 
 ### Migrating from project caches and workers
 
-Remove `qualification_cache`, `seed_build_cache`, and `reuse_build_cache` from BUILD files and generated wrappers (legacy True settings are rejected). Remove `restoreReuseInputs` and `replayOmissions` from mappings. Remove `RULES_MSBUILD_PROJECT_CACHE_*` and `RULES_MSBUILD_GRAPH_COPY_MODE` settings from action environments. Remove retired worker options and forced worker strategies, then regenerate declarations with `bazel run //:sync`. Standalone GraphBuild action invocations no longer accept a cache-directory argument: pass workspace, contract, report and optional target.
+Remove `qualification_cache`, `seed_build_cache`, and `reuse_build_cache` from BUILD files and generated wrappers, even when set to `False`. Remove `restoreReuseInputs` and `replayOmissions` from mappings. Remove `RULES_MSBUILD_PROJECT_CACHE_*` and `RULES_MSBUILD_GRAPH_COPY_MODE` settings from action environments. Remove retired worker options and forced worker strategies, then regenerate declarations with `bazel run //:sync`. Standalone GraphBuild action invocations no longer accept a cache-directory argument: pass workspace, contract, report and optional target.
 
 The previous per-project recovery and qualification-cache measurements are historical, not qualifications of this implementation. See [support and limits](support.md).
 
