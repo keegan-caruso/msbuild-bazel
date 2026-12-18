@@ -3,7 +3,7 @@
 load(":paths.bzl", "TOOLCHAIN", "runfile")
 
 
-def artifact_action(ctx, arguments, inputs, transitive = [], **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
