@@ -58,6 +58,9 @@ reject 'dotnet.source_runtime supports only'
 declare_product runtime 10.0.0 linux-arm64 'dotnet.source_sdk(name = "dotnet_native", version = "11.0.100")'
 reject 'Duplicate runtime repository name'
 
+declare_product runtime 10.0.0 linux-arm64 'dotnet.source_sdk(name = "dotnet_bootstrap", version = "11.0.100")'
+reject 'Duplicate runtime repository name'
+
 # Explicit CoreCLR uses the runtime graph. The default above still uses the VMR.
 declare_product runtime 11.0.0 linux-arm64 '' ', kind = "coreclr"'
 echo 'use_repo(dotnet, "dotnet_packages")' >> MODULE.bazel

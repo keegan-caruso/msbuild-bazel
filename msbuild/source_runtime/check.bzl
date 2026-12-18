@@ -1,12 +1,23 @@
 """Validate the standalone runtime tar against the declared layout."""
 
-load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_test")
+load("//msbuild:defs.bzl", "msbuild_graph")
+load("//msbuild:graph.bzl", "graph_test_rule")
+load(":bootstrap.bzl", "producer_transition")
 
-def runtime_package_check(name, version, rid, commit, managed_count):
+_package_test = graph_test_rule(
+    extra_attrs = {
+        "bootstrap": attr.string(mandatory = True),
+        "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
+    },
+    cfg = producer_transition,
+)
+
+def runtime_package_check(name, bootstrap, version, rid, commit, managed_count):
     """Test archive safety, membership and equality with the Bazel layout.
 
     Args:
         name: Test label in the product repository.
+        bootstrap: Canonical producer SDK registration label.
         version: Expected framework version.
         rid: Linux runtime identifier.
         commit: Source revision stamped into the product.
@@ -42,7 +53,9 @@ export LC_ALL=C
         project_outputs = {"Check.csproj|net11.0": ["bin/Release/net11.0", "Check.dll", "Exe"]},
         target_compatible_with = constraints,
     )
-    msbuild_graph_test(
+    _package_test(
+        bootstrap = bootstrap,
+        runtime_host = Label(bootstrap).same_package_label("sdk_runtime"),
         name = name,
         graph = ":" + name + "_build",
         project = "Check.csproj",

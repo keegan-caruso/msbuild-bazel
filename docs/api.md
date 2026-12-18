@@ -577,7 +577,7 @@ Only the exact version and single platform shown are supported. The platform def
 
 ### Standalone CoreCLR runtime
 
-On Linux ARM64, register the downloaded SDK 11.0.100 toolchain as in the [standalone app](../examples/source-runtime-app/MODULE.bazel). Add this declaration to the same extension.
+On Linux ARM64, add this declaration to the dotnet extension. The runtime build and package test use a separate pinned SDK 11.0.100. Neither requires a registered application SDK. To compile an app, register its SDK separately as in the [standalone app](../examples/source-runtime-app/MODULE.bazel).
 
 ```starlark
 dotnet.source_runtime(name = "app_runtime", version = "10.0.0", kind = "coreclr", platforms = ["linux-arm64"])
@@ -586,7 +586,7 @@ use_repo(dotnet, "app_runtime")
 
 Set `runtime_host = "@app_runtime//:runtime"` on the binary or test. For net10.0 with SDK 11, set `package_lock = "@app_runtime//:targeting_packs"` on the app graph and record both reference package digests in the [contract](../examples/source-runtime-app/contract.json). The [project](../examples/source-runtime-app/App.csproj) disables apphost generation and requests the exact runtime version.
 
-The `coreclr` producer builds dotnet/runtime without the SDK distribution or ASP.NET Core. This is the default for 10.0.0. For [standalone 11.0.0](../examples/standalone-runtime-11/README.md), change the version and keep `kind = "coreclr"` explicit. SDK 11 already supplies net11.0 targeting packs, so omit the app package lock for a package-free project. Targets include `:native_products`, `:runtime`, `:runtime_package` and `:package_test`. The extension reserves the suffixes `_native`, `_native_tools` and `_packages` plus the package archive names. Set `system_bwrap = True` only when the system Bubblewrap must launch the sandbox and matches the declared package.
+The `coreclr` producer builds dotnet/runtime without the SDK distribution or ASP.NET Core. This is the default for 10.0.0. For [standalone 11.0.0](../examples/standalone-runtime-11/README.md), change the version and keep `kind = "coreclr"` explicit. SDK 11 already supplies net11.0 targeting packs, so omit the app package lock for a package-free project. Targets include `:native_products`, `:runtime`, `:runtime_package` and `:package_test`. The extension reserves the suffixes `_bootstrap`, `_native`, `_native_tools` and `_packages` plus the package archive names. Set `system_bwrap = True` only when the system Bubblewrap must launch the sandbox and matches the declared package.
 
 #### Refresh a standalone runtime pin
 

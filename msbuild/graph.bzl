@@ -808,12 +808,25 @@ msbuild_graph_binary = rule(
     toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
 )
 
-msbuild_graph_test = rule(
-    implementation = _test,
-    attrs = dict(_RUNTIME_ATTRS, **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
-    test = True,
-)
+def graph_test_rule(extra_attrs = {}, **options):
+    """Create the graph test rule, optionally with a producer transition.
+
+    Args:
+        extra_attrs: Additional configuration attributes.
+        **options: Additional rule declaration parameters.
+
+    Returns:
+        A graph test rule.
+    """
+    return rule(
+        implementation = _test,
+        attrs = dict(_RUNTIME_ATTRS | extra_attrs, **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
+        toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+        test = True,
+        **options
+    )
+
+msbuild_graph_test = graph_test_rule()
 
 def _layout(ctx):
     graph = ctx.attr.graph[MSBuildGraphInfo]

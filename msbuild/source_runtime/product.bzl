@@ -1,14 +1,16 @@
 """Compose the standalone runtime from matching native and managed products."""
 
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout")
+load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
 load(":native_product.bzl", "runtime_files")
 
-def standalone_runtime(name, prefix, platform, source, outputs, inputs, restore_inputs, packs):
+def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, inputs, restore_inputs, packs):
     """Create the product and a reproducible tarball in the source repository.
 
     Args:
         name: Runtime target.
+        bootstrap: Canonical SDK toolchain label.
         prefix: Repository prefix selected by the user.
         platform: Native Linux runtime identifier.
         source: Pinned dotnet/runtime source record.
@@ -47,9 +49,9 @@ def standalone_runtime(name, prefix, platform, source, outputs, inputs, restore_
         target_compatible_with = constraints,
     )
     components = runtime_files(prefix + "_native", version)
-    native.filegroup(name = "native_products", srcs = components.keys(), target_compatible_with = constraints)
+    native.filegroup(name = "native_files", srcs = components.keys(), target_compatible_with = constraints)
     msbuild_runtime_layout(
-        name = "layout",
+        name = "product_layout",
         graph = ":graph",
         projects = sorted(outputs.keys()),
         native = components,
@@ -68,6 +70,8 @@ def standalone_runtime(name, prefix, platform, source, outputs, inputs, restore_
         }),
         target_compatible_with = constraints,
     )
+    bootstrap_product(name = "layout", actual = ":product_layout", bootstrap = bootstrap)
+    bootstrap_product(name = "native_products", actual = ":native_files", bootstrap = bootstrap)
     msbuild_runtime(
         name = name,
         layout = ":layout",
@@ -89,6 +93,7 @@ def standalone_runtime(name, prefix, platform, source, outputs, inputs, restore_
     )
     runtime_package_check(
         name = "package_test",
+        bootstrap = bootstrap,
         version = version,
         rid = platform,
         commit = source["revision"],
