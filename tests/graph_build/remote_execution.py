@@ -52,11 +52,10 @@ def register_native(client, tools):
         shutil.copy2(tools / name, target)
         hashes[name] = hashlib.sha256(target.read_bytes()).hexdigest()
     build = client / 'BUILD.bazel'
-    build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n'
-                     'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_layout")\n' + build.read_text() +
+    build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' +
+                     build.read_text() +
                      f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", '
-                     'artifact_tools="ArtifactTools", build_launcher="BuildLauncher")\n'
-                     'msbuild_layout(name="layout", paths={"global.json": "sdk.json"})\n')
+                     'artifact_tools="ArtifactTools", build_launcher="BuildLauncher")\n')
     with (client / 'MODULE.bazel').open('a') as module:
         module.write('\nregister_toolchains("//:tools")\n')
     return hashes
@@ -100,9 +99,9 @@ def main():
     parser.add_argument('--native-tools', type=Path, help='directory of published Linux execution tools (default: managed baseline)')
     parser.add_argument('--recover', type=Path, help='replay cold seed.json on an independent Linux client using only the executor cache')
     args = parser.parse_args()
-    seed = json.loads(args.recover.read_text()) if args.recover else None
     if WINDOWS and (args.recover or args.native_tools or platform.machine().lower() not in ('amd64', 'x86_64')):
         parser.error('Windows requires x64 with the registered release and no recovery seed')
+    seed = json.loads(args.recover.read_text()) if args.recover else None
     boot = None if WINDOWS else Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     if seed is not None and seed['boot'] == boot:
         parser.error('Recovery requires a separate client boot')
@@ -116,11 +115,12 @@ def main():
     if WINDOWS:
         text = module.read_text()
         module.write_text(text[:text.index('dotnet.sdk(')] + sdk_declaration(global_json='//:global.json') + text[text.index('use_repo('):])
+    native = WINDOWS or bool(args.native_tools)
+    if native:
         build = client / 'BUILD.bazel'
         build.write_text('load("@rules_msbuild//msbuild:defs.bzl", "msbuild_layout")\n' + build.read_text() +
                          '\nmsbuild_layout(name="layout", paths={"global.json": "sdk.json"})\n')
     tools = register_native(client, args.native_tools) if args.native_tools else {}
-    native = WINDOWS or bool(tools)
     if seed is not None and seed['tools'] != tools:
         parser.error('Seed and consumer must use identical native tools')
     nonce = uuid.UUID(seed['nonce']) if seed is not None else uuid.uuid4()

@@ -22,7 +22,10 @@ def main():
     parser.add_argument('--sharding', action='store_true')
     parser.add_argument('--coverage', action='store_true')
     parser.add_argument('--evidence-directory', type=Path)
+    parser.add_argument('--native-adapter', type=Path, help='require Windows test launchers to match this ArtifactTools.exe')
     options = parser.parse_args()
+    if options.native_adapter and (os.name != 'nt' or options.sharding or options.coverage):
+        parser.error('--native-adapter requires the ordinary Windows protocol suite')
     if options.evidence_directory:
         options.evidence_directory.mkdir(parents=True, exist_ok=False)
     with temporary_directory(prefix='graph-protocols-') as temporary:
@@ -188,6 +191,11 @@ def main():
                     if count is not None:
                         assert len(xml.findall('.//testcase')) == count, ET.tostring(xml)
                     if case == 'pass':
+                        if options.native_adapter:
+                            launcher = workspace / 'bazel-bin/tests.exe'
+                            if launcher.read_bytes() != options.native_adapter.read_bytes():
+                                raise ValueError(f'{protocol}: wrong test adapter')
+                            print('PASS:', protocol, 'native adapter bytes match', flush=True)
                         assert len(xml.findall('.//skipped')) == 1
                         output = workspace / 'bazel-testlogs/tests/test.outputs/files' / ('logs/output.txt' if protocol == 'mtp' else 'tests/logs/result.txt')
                         assert output.is_file(), output
