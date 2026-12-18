@@ -1467,6 +1467,31 @@ All **9,972 retained files** matched bytes/modes (omissions verified); edits reu
 
 ### Source-runtime product
 
+#### Multi-root Restore on Linux ARM64
+
+Runtime 10.0.0 (`60629d1`), SDK 11.0.100, Bazel 9.3.3, Ubuntu 26.04 ARM64 on Apple Container with 4 CPUs and 12 GiB. The synchronized product has 172 roots, 631 configurations, 121 package archives and 320 NuGet lock files.
+
+A diagnostic run of `//:sync` at [`770e5087`](https://github.com/keegan-caruso/msbuild-bazel/tree/770e5087) with `--action_env=RULES_MSBUILD_SYNC_PROFILE=1` took 1,226.40 s. ProjectSync took 1,209.94 s, including 39.51 s for offline Restore, 8.06 s for graph evaluation and 1,138.27 s for the private Build that qualifies compiler references. The Build accounted for 94% of tool time. This multi-target graph with custom targets requires full qualification. The cached `//:sync -- --check` took 2.72 s.
+
+The subsequent Build previously started 172 separate `dotnet restore` commands. It now uses the same MSBuild coordinator as Sync. One sequential pair on the same prepared workspace gave these results.
+
+| Duration | `770e5087` | Shared invocation |
+| --- | ---: | ---: |
+| Bazel elapsed for `//:graph_restore` | 428.00 s | 45.90 s |
+| `MSBuildGraphRestore` action in the Bazel profile | 420.25 s | 39.32 s |
+
+The 8,770 prepared file digests and modes matched, including all 1,595 declared Restore outputs. The synchronized graph, SDK digest and all 320 lock files matched. The manifest key includes the runner assembly and changes when the tool changes.
+
+To repeat, use a disposable copy of the [prepared ARM64 product workspace](support.md#source-runtime-product-on-arm64) inside the guest. Point its `local_path_override` at each rules checkout. With the setup's saved tool environment, a fresh output base and a new profile path per run, execute the following from the workspace.
+
+```sh
+"$rules/scripts/bazel-launcher.sh" --nosystem_rc --nohome_rc --noworkspace_rc \
+  --output_base="$base" build //:graph_restore --jobs=1 \
+  --strategy=MSBuildGraphRestore=linux-sandbox --remote_cache= --disk_cache= --profile="$profile"
+```
+
+Compare the `Files` records in `bazel-bin/graph_restore.restore/prepared/manifest.json`. The observations share downloaded inputs and OS caches. They measure Restore separately from Sync and compilation.
+
 #### Ubuntu 26.04 / LLVM 18 qualification
 
 Ubuntu 26.04 ARM64, 4 CPUs / 8 GiB, SDK **10.0.400**, Bazel **9.3.2**, Clang **18.1.8**. After a host interruption stopped the first final managed Build, supported resume reused all 3 native producers and finished the managed product, archive (22 MiB), and forced consumer tests:

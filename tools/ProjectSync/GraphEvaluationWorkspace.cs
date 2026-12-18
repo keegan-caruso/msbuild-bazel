@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Xml.Linq;
 
 namespace RulesMSBuild.ProjectSync;
 
@@ -57,59 +56,21 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             // Package SDK resolution happens before generated NuGet imports.
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(Root, ".nuget"));
             using var packageSdks = RulesMSBuild.PackageSdks.Prepare(Root);
-            var roots = entries.ToArray();
-            var coordinator = Root + ".restore.proj";
-            try
+            var roots = entries.Select(WorkspaceView.Safe).ToArray();
+            var start = new ProcessStartInfo(Path.Combine(sdkRoot, "dotnet")) { WorkingDirectory = Root };
+            start.Environment["DOTNET_ROOT"] = sdkRoot;
+            start.Environment["DOTNET_CLI_HOME"] = Path.Combine(Root, ".cli");
+            start.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
+            start.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
+            start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
+            start.Environment["MSBUILDUSESERVER"] = "0";
+            using (SyncProfile.Measure("offline-restore"))
             {
-                // Keep each authored Restore target and its global properties, but
-                // let one MSBuild invocation reuse shared dependency evaluations.
-                if (roots.Length > 1)
-                {
-                    using var file = File.Create(coordinator);
-                    var requests = roots.Select(entry => new XElement("MSBuild",
-                        new XAttribute("Projects", Microsoft.Build.Evaluation.ProjectCollection.Escape(Path.Combine(Root, WorkspaceView.Safe(entry)))),
-                        new XAttribute("Targets", "Restore"),
-                        new XAttribute("BuildInParallel", "false"),
-                        new XAttribute("Properties", string.Join(';', RestoreProperties(entry)
-                            .Select(property => GraphEntryProperties.Assignment(property.Key, property.Value))))));
-                    new XDocument(new XElement("Project", new XElement("Target", new XAttribute("Name", "Restore"), requests))).Save(file);
-                }
-                var start = new ProcessStartInfo(Path.Combine(sdkRoot, "dotnet")) { WorkingDirectory = Root };
-                foreach (var argument in new[] { "restore", roots.Length > 1 ? coordinator : Path.Combine(Root, WorkspaceView.Safe(roots[0])), "--configfile", config,
-                    "--source", feed, "--packages", Path.Combine(Root, ".nuget"), "-p:NuGetAudit=false",
-                    "-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectSources=", "-p:RestoreAdditionalProjectFallbackFolders=" })
-                {
-                    start.ArgumentList.Add(argument);
-                }
-                if (singleNode)
-                {
-                    start.ArgumentList.Add("-m:1");
-                }
-                if (roots.Length == 1)
-                {
-                    foreach (var (key, value) in RestoreProperties(roots[0]))
-                    {
-                        start.ArgumentList.Add(GraphEntryProperties.Argument(key, value));
-                    }
-                }
-                start.Environment["DOTNET_ROOT"] = sdkRoot;
-                start.Environment["DOTNET_CLI_HOME"] = Path.Combine(Root, ".cli");
-                start.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
-                start.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
-                start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-                start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
-                start.Environment["MSBUILDUSESERVER"] = "0";
-                using var restoreProfile = SyncProfile.Measure("offline-restore");
-                using var process = Process.Start(start)!;
-                process.WaitForExit();
-                if (process.ExitCode != 0)
+                if (OfflineRestore.Run(start, config, feed, roots, RestoreProperties, singleNode) != 0)
                 {
                     throw new InvalidDataException("Graph sync offline Restore failed for " + string.Join(", ", roots) + "; check the declared package closure");
                 }
-            }
-            finally
-            {
-                File.Delete(coordinator);
             }
 
             packageSdks?.Dispose();

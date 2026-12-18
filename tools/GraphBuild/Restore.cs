@@ -41,47 +41,52 @@ internal static class Restore
                 batch = string.Join(';', paths);
             }
         }
-        foreach (var entry in batch is null ? entries : [entries[0]])
+        Dictionary<string, string> RestoreProperties(string entry)
+        {
+            var selected = GraphEntryProperties.For(entry, contract.Properties, contract.EntryProperties ?? []);
+            selected.Remove("TargetFramework");
+            selected["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdkRoot, "sdk", contract.SdkVersion, "Microsoft.NETCoreSdk.BundledVersions.props");
+            if (File.Exists(NuGetLocks.ForProject(Path.Combine(root, entry))) ||
+                GraphSolutions.IsSolution(entry) && contract.SharedInputs.Any(NuGetLocks.IsLockFile))
+            {
+                selected["RestoreLockedMode"] = "true";
+            }
+            return selected;
+        }
+
+        void Invoke(string[] roots, string operation, string? option = null)
         {
             var process = new ProcessStartInfo(Path.Combine(sdkRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
             {
                 WorkingDirectory = root,
                 UseShellExecute = false,
             };
-            foreach (var argument in new[] { "restore", Path.Combine(root, entry), "--configfile", config, "--source", source, "--packages", packages, "-p:NuGetAudit=false",
-                "-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectSources=", "-p:RestoreAdditionalProjectFallbackFolders=" })
-            {
-                process.ArgumentList.Add(argument);
-            }
-            process.ArgumentList.Add(GraphEntryProperties.Argument("NETCoreSdkBundledVersionsProps", Path.Combine(sdkRoot, "sdk", contract.SdkVersion, "Microsoft.NETCoreSdk.BundledVersions.props")));
-            // Restore each project's authored frameworks; the build graph still selects its requested framework.
-            foreach (var (key, value) in GraphEntryProperties.For(entry, contract.Properties, contract.EntryProperties ?? []).Where(property => !property.Key.Equals("TargetFramework", StringComparison.OrdinalIgnoreCase)))
-            {
-                process.ArgumentList.Add(GraphEntryProperties.Argument(key, value));
-            }
-            if (File.Exists(NuGetLocks.ForProject(Path.Combine(root, entry))) ||
-                GraphSolutions.IsSolution(entry) && contract.SharedInputs.Any(NuGetLocks.IsLockFile))
-            {
-                process.ArgumentList.Add("-p:RestoreLockedMode=true");
-            }
-            if (singleNode)
-            {
-                process.ArgumentList.Add("-m:1");
-            }
-            if (staticGraph)
-            {
-                process.ArgumentList.Add("-p:RestoreUseStaticGraphEvaluation=true");
-            }
-            if (batch is not null)
-            {
-                process.ArgumentList.Add($"-p:RestoreGraphProjectInput=\"{batch}\"");
-            }
-            using var timing = GraphProfile.Measure(batch is not null ? "batchRestore" : staticGraph ? "staticGraphRestore" : "restoreEntry");
-            using var child = Process.Start(process) ?? throw new InvalidOperationException("Could not start Restore");
-            child.WaitForExit();
-            if (child.ExitCode != 0)
+            using var timing = GraphProfile.Measure(operation);
+            if (OfflineRestore.Run(process, config, source, roots, RestoreProperties, singleNode, option) != 0)
             {
                 throw new InvalidOperationException("Offline graph Restore failed");
+            }
+        }
+
+        if (staticGraph)
+        {
+            Invoke(entries, "staticGraphRestore", "-p:RestoreUseStaticGraphEvaluation=true");
+        }
+        else if (batch is not null)
+        {
+            Invoke([entries[0]], "batchRestore", $"-p:RestoreGraphProjectInput=\"{batch}\"");
+        }
+        else if (entries.Length > 1 && contract.Restore is not null && contract.ExternalProjects is null)
+        {
+            // Whole prepared graphs use the same per-root Restore requests as Sync.
+            // Keep partitions on their separately qualified NuGet walks.
+            Invoke(entries, "coordinatedRestore");
+        }
+        else
+        {
+            foreach (var entry in entries)
+            {
+                Invoke([entry], "restoreEntry");
             }
         }
         var packageFiles = Directory.Exists(packages) ? Directory.GetFiles(packages, "*", SearchOption.AllDirectories)

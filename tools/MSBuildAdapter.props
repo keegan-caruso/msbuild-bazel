@@ -14,6 +14,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)LibraryAssets.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)NuGetLocks.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphEntryProperties.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)OfflineRestore.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphSolutions.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphCompilerReferences.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphProjectKind.cs" />
