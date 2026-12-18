@@ -130,6 +130,12 @@ def _locked_inputs(env, targets):
         env.expect.that_collection(inputs).not_contains("tests/analysis/fixture.nupkg")
         env.expect.that_collection([path.removeprefix(prefix) for path in inputs if path.startswith(prefix)]).contains_exactly(expected + ["managed-libraries"])
 
+def _stable_locked_inputs(env, targets):
+    env.expect.that_collection(targets.restore[TestingAspectInfo].actions).contains_exactly([])
+    build = action(targets.app, "MSBuildGraph")
+    env.expect.that_collection(paths(build.inputs)).contains_at_least(["tests/analysis/fixture.nupkg", "msbuild/graph-sandbox.sh"])
+    env.expect.that_bool("RULES_MSBUILD_PARTITION_RESTORE" in build.env).equals(False)
+
 def _external_projects(env, targets):
     base = "tests/analysis/"
     root = base + "producer.graph/files/"
@@ -364,10 +370,8 @@ def graph_tests(name):
         impl = _processor_budget,
     )
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
-    msbuild_graph(
-        name = "locked",
+    locked = dict(
         cache_restore = True,
-        linux_stable_paths = False,
         package_lock = ":package_lock",
         partitions = {"app": ["app/App.csproj"], "lib": ["lib/Library.csproj"]},
         project_outputs = {"app/App.csproj|net10.0": ["app", "App.dll", "Exe"], "lib/Library.csproj|net10.0": ["lib", "Library.dll", "Library"]},
@@ -379,6 +383,9 @@ def graph_tests(name):
         restore_compile_inputs = ["Source.cs"],
         **common
     )
+    msbuild_graph(name = "locked", linux_stable_paths = False, **locked)
+    msbuild_graph(name = "stable_locked", linux_stable_paths = True, automatic_restore = True, **locked)
+    analysis_test(name = name + "_stable_locked_inputs", targets = {"app": ":stable_locked__app", "restore": ":stable_locked_restore"}, impl = _stable_locked_inputs)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
     projects = ["App", "Left", "Right", "Leaf", "Spare"]
     msbuild_graph(

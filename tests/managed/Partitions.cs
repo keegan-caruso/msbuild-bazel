@@ -136,6 +136,9 @@ public sealed class Partitions : ToolFixture
         var plan = report["plan"]!;
         var groups = Groups(report);
         string generated = Read(Declaration);
+        // A plan alone does not qualify an ordinary graph for cached Restore.
+        Assert.Contains("partitions = None", generated);
+        Assert.DoesNotContain("automatic_restore", generated);
         var declared = generated.Split("automatic_partitions = ")[1].Split('\n')[0].TrimEnd('\r', ',');
         EqualJson(groups, JsonNode.Parse(declared));
         Write("Shared/Code.cs", "public class Shared { int X() => 2; }");
