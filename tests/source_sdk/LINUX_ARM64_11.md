@@ -160,7 +160,7 @@ For a complete SDK handoff, pass `--sdk-zstd` during preparation, then run this 
 bash "$rules/scripts/bazel-launcher.sh" build //:sdk_zstd //:sdk_zstd_provenance
 ```
 
-Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` records SHA-256 for the original gzip archive, the tar stream, and the zstd archive. Configure `dotnet.sdk_archive` with `type = "tar.zst"` and the zstd digest in Bazel SRI form. `//:layout_zstd` extracts the archive as a Bazel output. [SDK archive configuration](../../docs/api.md)
+Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` records SHA-256 for the original gzip archive, the tar stream, and the zstd archive. The experimental `//:layout_zstd` target extracts the archive locally. For new consumers, [register the source SDK directly](../../docs/api.md#migrating-archive-declarations).
 
 ## Experimental component producer
 

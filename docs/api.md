@@ -635,15 +635,30 @@ use_repo(dotnet, "app_runtime")
 
 Set `runtime_host = "@app_runtime//:runtime"` on `msbuild_graph_binary` or `msbuild_graph_test`. The [example](../examples/source-runtime-11/README.md) uses a downloaded SDK to compile. This distribution requires Linux ARM64 and 11.0.0. The default for this version is `kind = "aspnetcore"`. The producer uses the same full VMR build and repository suffixes as `source_sdk`. A separate producer name can trigger another full build. When the source SDK also compiles your app, its default runtime already uses the same build.
 
+### Migrating archive declarations
+
+**Breaking change.** The module extension no longer accepts `dotnet.sdk_archive` or `dotnet.runtime_archive`. Keep your repository name when moving an existing application to one of these declarations.
+
+| Previous input | Replacement | Consumer |
+| --- | --- | --- |
+| Official SDK | `dotnet.sdk(name = "dotnet", version = "11.0.100")` | `register_toolchains("@dotnet//:all")` |
+| Official runtime | `dotnet.runtime(name = "app_runtime", version = "11.0.0")` | `runtime_host = "@app_runtime//:runtime"` |
+| SDK built from source | [`dotnet.source_sdk`](../examples/source-sdk-app/MODULE.bazel) | Register its toolchains |
+| Runtime built from source | [`dotnet.source_runtime`](../examples/standalone-runtime-11/MODULE.bazel) | Register the compiler separately and set `runtime_host` |
+
+Retain `use_repo` and replace a single `platform` with a `platforms` list. Official downloads resolve URLs, runtime versions and SHA-512 digests from release metadata. Regenerate and review `MODULE.bazel.lock` before enforcing `--lockfile_mode=error`. Source builds consume declared layouts directly. Request `@dotnet//:archive` or `@app_runtime//:runtime_package` separately for distribution.
+
+**Private archive imports have no direct replacement.** Consumers of custom URLs, suffixless downloads or repacked SDKs must migrate before updating. A workspace that already builds its own layout can still declare a toolchain with `msbuild_sdk`. Host-path SDK repositories remain unsupported.
+
 ### Other SDK inputs
 
-Private archives: `dotnet.sdk_archive(name, version, runtime_version, platform, urls, integrity, type = "")` + `register_toolchains("@name//:all")` (`integrity` mandatory; optional `type = "tar.zst"` supports zstd and suffixless URLs; archive must contain `dotnet` (`dotnet.exe` on Windows), SDK, and CoreCLR; platforms: Linux/macOS ARM64/x64 and opt-in Windows ARM64/x64). Adapters compile for the SDK's bundled framework and require C# 12, .NET 10, and MSBuild 18+ with stable `Microsoft.Build.ProjectCache` (SDK 8/9 engines unsupported; acquisition alone does not qualify old SDKs/workloads).
+Adapters compile for the SDK's bundled framework and require C# 12, .NET 10, and MSBuild 18+ with stable `Microsoft.Build.ProjectCache` (SDK 8/9 engines unsupported; acquisition alone does not qualify old SDKs/workloads).
 
 Hash-verified SDK repos are reproducible: `--repo_contents_cache` reuses expanded layouts across workspaces/bases, `--repository_cache` caches archives, and Bazel 9.3 adds `--experimental_remote_repo_contents_cache` (does not enable RBE; see [qualification](support.md#declared-native-preparation)).
 
 `msbuild_sdk` wraps a downloaded or produced layout rooted beside its declared executable. Windows uses `dotnet.exe`, including runtime host entry points. Register `<name>_registered` and `<name>_runtime_registered`; a producer needs a separate bootstrap toolchain, and host-path SDK repos are unsupported. `runtime_host` selects a declared `msbuild_runtime` (`dotnet` or `corerun`) independently of compilation (newer hosts run older targets only when `runtimeconfig` allows).
 
-For a fixed SDK archive whose contents are independent of build configuration,
+For a fixed SDK layout whose contents are independent of build configuration,
 set `share_native_runtime = True` on `msbuild_sdk`. Register
 `<name>_native_runtime_registered` before `<name>_runtime_registered`.
 Bazel can then reuse the compiler's execution layout when both execution and
@@ -669,7 +684,7 @@ use_repo(dotnet, "app_runtime")
 
 Set `runtime_host = "@app_runtime//:runtime"` on the app/test target (compilation SDK unchanged; app `runtimeconfig` controls compatibility/roll-forward). For Windows CoreCLR or complete ASP.NET ZIPs, select `win-x64` or `win-arm64` in `platforms`. Uses the same metadata, hash verification, `MODULE.bazel.lock` facts, `platforms`, `metadata_urls`, and `--lockfile_mode=error` flow as `dotnet.sdk` (recoverable without metadata when archives are in repository cache or locked URLs).
 
-Private layouts: `dotnet.runtime_archive(name, version, platform, urls, integrity)`. Source-built `msbuild_runtime` targets use the same `runtime_host` handoff; other shared frameworks need a complete declared layout.
+Source-built `msbuild_runtime` targets use the same `runtime_host` handoff. Other shared frameworks need a complete declared layout.
 
 For source-runtime builds: export a reference tree via `msbuild_graph_output`, bind it via `msbuild_sync.inputs`, compose shared-framework producers with `msbuild_runtime_layout` (or existing host layout with `msbuild_layout`), and pass the resulting `msbuild_runtime` as `runtime_host` (no manual products archive/hash report; exercised by [JIT qualification](support.md#unchanged-jit-tests)).
 
