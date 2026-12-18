@@ -47,13 +47,25 @@ def _native(ctx):
         version = item["version"].split(":")[-1]
         files["%s/%s_%s_%s.deb" % (_OVERLAY[name], name, version, item["architecture"])] = item["sha256"]
 
+    download_packages(ctx, files, "arm64", sdk = True)
+
+def download_packages(ctx, files, architecture, sdk = False):
+    """Fetch a verified Ubuntu package set and expose archive and bwrap.
+
+    Args:
+        ctx: Repository context.
+        files: Ubuntu pool paths mapped to SHA-256 digests.
+        architecture: arm64 or x64.
+        sdk: Include the extra account and TLS setup for VMR builds.
+    """
     packages = {}
-    ctx.report_progress("Fetching %d Ubuntu packages for the .NET SDK build" % len(files))
+    suffix = {"arm64": "_arm64.deb", "x64": "_amd64.deb"}[architecture]
+    ctx.report_progress("Fetching %d Ubuntu packages for the .NET %s build" % (len(files), "SDK" if sdk else "runtime"))
     downloads = []
     for path, digest in files.items():
         target = path.split("/")[-1].split("_")[0] + ".deb"
-        if target in packages or not (path.endswith("_arm64.deb") or path.endswith("_all.deb")):
-            fail("Duplicate or incompatible SDK native package: " + path)
+        if target in packages or not (path.endswith(suffix) or path.endswith("_all.deb")):
+            fail("Duplicate or incompatible native package: " + path)
         packages[target] = digest
         downloads.append(ctx.download(
             url = [_ARCHIVE + path, _SNAPSHOT + path],
@@ -64,8 +76,8 @@ def _native(ctx):
     for download in downloads:
         download.wait()
     ctx.file("BUILD.bazel", """load("@rules_msbuild//msbuild/source_native:assembly.bzl", "assemble")
-assemble(name = "archive", packages = %s)
-""" % json.encode(packages))
+assemble(name = "archive", packages = %s, architecture = %s, sdk = %s)
+""" % (json.encode(packages), json.encode(architecture), sdk))
 
 native_repositories = repository_rule(
     implementation = _native,
