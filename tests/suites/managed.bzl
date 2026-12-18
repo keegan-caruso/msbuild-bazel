@@ -13,7 +13,7 @@ _CASES = {
     "NuGetUpdate": ["ProjectSync"],
     "Observations": [],
     "Partitions": ["ProjectSync"],
-    "SyncContracts": ["ProjectSync"],
+    "SyncContracts": ["ProjectSync", "GraphBuild"],
     "SyncInputs": ["ProjectSync", "GraphBuild"],
 }
 

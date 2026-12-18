@@ -719,13 +719,33 @@ public sealed class SyncContracts : SyncFixture
 
     private const string Peer = "Peer/Peer.csproj";
 
+    private string PrepareRoots(JsonNode contract, bool success = true)
+    {
+        using var scratch = new Scratch();
+        var payload = scratch.FilePath(Contract);
+        var workspace = scratch.FilePath("workspace");
+        var prepared = scratch.FilePath("prepared");
+        File.WriteAllText(payload, contract.ToJsonString());
+        foreach (var input in Strings(contract["Restore"]!["Inputs"]))
+        {
+            var target = Path.Combine(workspace, input);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(PathOf(input), target);
+        }
+        var result = Run(Dotnet, [GraphRunner, "prepare", workspace, payload, scratch.FilePath("report.json"), prepared]);
+        var output = result.Stdout + result.Stderr;
+        Assert.True((result.Code == 0) == success, output);
+        Assert.Equal(success, Directory.Exists(prepared));
+        return output;
+    }
+
     [Fact]
     public void MultipleRootsShareRestoreWalkAndKeepRootHooks()
     {
         AddLibrary("Library/**/*.cs;Peer/**/*.cs");
         Write(Peer, LibraryXml.Replace("</Project>", """<ItemGroup><ProjectReference Include="../Library/Library.csproj" /></ItemGroup></Project>"""));
         Write("Peer/Code.cs", "public class Peer {}");
-        var mapping = Reviewed(Targets, """
+        const string targets = """
             <Project>
             <Target Name="RestoreWalkProbe" BeforeTargets="_GenerateRestoreGraphProjectEntry">
             <Message Importance="high" Text="RESTORE_WALK: $(MSBuildProjectName)" />
@@ -734,11 +754,14 @@ public sealed class SyncContracts : SyncFixture
             <Message Importance="high" Text="RESTORE_ROOT: $(MSBuildProjectName)" />
             </Target>
             </Project>
-            """, ["RestoreWalkProbe", "RestoreRootProbe"]);
+            """;
+        Write(Targets, targets);
+        var documents = new Dictionary<string, object> { [Targets] = Document(targets, ["RestoreWalkProbe", "RestoreRootProbe"]) };
+        var mapping = new { projectDefaults = new { referenceBoundary = true, preparedRestore = true, documents } };
         string[] flags = [Peer, .. Qualify];
-        var output = Sync(mapping, flags);
-        foreach (var marker in new[] { "RESTORE_WALK: Library", "RESTORE_ROOT: App", "RESTORE_ROOT: Peer" })
-            Assert.True(output.Split(marker).Length == 2, output);
+        foreach (var output in new[] { Sync(mapping, flags), PrepareRoots(Graph()) })
+            foreach (var marker in new[] { "RESTORE_WALK: Library", "RESTORE_ROOT: App", "RESTORE_ROOT: Peer" })
+                Assert.True(output.Split(marker).Length == 2, output);
         foreach (var project in new[] { App, Peer })
             EqualJson(LibraryReference, First(project)["CompilerReferences"]);
         Sync(mapping, [.. flags, "--check"]);
@@ -773,6 +796,7 @@ public sealed class SyncContracts : SyncFixture
             projectDefaults = new
             {
                 referenceBoundary = true,
+                preparedRestore = true,
                 properties = new { RoundTrip = "a;b,c%z", RootOnly = "app" },
                 documents = new Dictionary<string, object> { [Targets] = Document(targets, ["CheckRestoreProperties"]) }
             },
@@ -782,6 +806,10 @@ public sealed class SyncContracts : SyncFixture
         Sync(mapping, flags);
         var before = Snapshot();
         Sync(mapping, [.. flags, "--check"]);
+        var contract = Graph();
+        PrepareRoots(contract);
+        contract["EntryProperties"]![Peer]!["FailRestore"] = "true";
+        Assert.Contains("Deliberate root failure", PrepareRoots(contract, false));
         peer["FailRestore"] = "true";
         Assert.Contains("Deliberate root failure", Sync(mapping, flags, false));
         Assert.Equal(before, Snapshot());
