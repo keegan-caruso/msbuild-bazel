@@ -1492,6 +1492,10 @@ To repeat, use a disposable copy of the [prepared ARM64 product workspace](suppo
 
 Compare the `Files` records in `bazel-bin/graph_restore.restore/prepared/manifest.json`. The observations share downloaded inputs and OS caches. They measure Restore separately from Sync and compilation.
 
+A separate downstream check used a fresh output base, the same generated graph and `profile_build = True` on `app_graph`. Bazel built `//:app //:runtime_package` in 1,329.97 s with one job. Restore took 43.70 s and reproduced all 8,770 files and modes. The managed graph action took 1,116.43 s, including 1,094.71 s in MSBuild execution. The runner recorded 631 configurations and no worker reevaluations. Its 693 compiler tasks took 1,719.30 s summed across concurrent tasks.
+
+Both tests ran with `--nocache_test_results` and passed. The app verified all 172 managed assemblies. The 22,915,795-byte runtime archive matched the [earlier ARM64 product](support.md#source-runtime-product-on-arm64) by SHA-256. This check excludes source preparation and Sync.
+
 #### Ubuntu 26.04 / LLVM 18 qualification
 
 Ubuntu 26.04 ARM64, 4 CPUs / 8 GiB, SDK **10.0.400**, Bazel **9.3.2**, Clang **18.1.8**. After a host interruption stopped the first final managed Build, supported resume reused all 3 native producers and finished the managed product, archive (22 MiB), and forced consumer tests:
