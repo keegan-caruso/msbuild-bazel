@@ -28,7 +28,7 @@ cat > "$registry/$version/source.json" <<JSON
     "url": "https://github.com/keegan-caruso/msbuild-bazel/releases/download/v$version/$archive"
 }
 JSON
-(cd "$out/registry" && tar -czf "$out/$name-bcr.tar.gz" modules)
+(cd "$out/registry" && COPYFILE_DISABLE=1 tar -czf "$out/$name-bcr.tar.gz" modules)
 (
     cd "$out"
     for file in "$archive" "$name-bcr.tar.gz"; do

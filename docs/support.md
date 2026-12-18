@@ -2,6 +2,8 @@
 
 ## Source release
 
+The [native-v0.1.1 archives](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) remove macOS metadata from native-v0.1.0. All four public downloads passed SHA-256 verification. The twelve executables and all other payload files matched the previous release byte for byte, including executable modes.
+
 The 0.1.0 registry bundle is a standalone Bazel registry entry for use alongside the BCR. It can be used before upstream submission. With Bazel 9.3.3 and SDK 11.0.100 on macOS ARM64, a local registry preview passed the [BCR layout smoke build](../.bcr/smoke/BUILD.bazel), the public API targets, and the downloaded-SDK quickstart application, executable test and Sync check. The consumer used a versioned dependency with no checkout override. See [release preparation](../CONTRIBUTING.md#source-releases).
 
 ## Native AOT tools
