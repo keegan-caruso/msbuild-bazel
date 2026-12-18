@@ -410,6 +410,17 @@ def _graph_action(ctx, prepare = False):
             env = action_env,
             mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
         )
+        if not tc.is_windows:
+            args.set_param_file_format("multiline")
+            args.use_param_file("@%s", use_always = True)
+        if not tc.is_windows:
+            # External runtime graphs exceed Linux ARG_MAX. Expand in Bash
+            # before staging so only individual file paths reach execve.
+            command = """set -eu
+    mapfile -t params < "${1#@}"
+    set -- "${params[@]}"
+    unset params
+""" + command
         ctx.actions.run_shell(command = command, **action)
     if prepare:
         return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, scope = scope, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
