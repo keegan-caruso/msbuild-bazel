@@ -715,6 +715,7 @@ internal static class GraphGenerator
         // Only a single configured SDK project per path can be selected by
         // path alone. Keep the original source expression for ordinary builds.
         PartitionGraph? partitionGraph = null;
+        var automaticBuild = false;
         var selectionParameters = ", partitions = None";
         var selectionArguments = "        partitions = partitions,\n";
         // The opt-in promises that Restore can observe Compile membership but
@@ -819,6 +820,9 @@ internal static class GraphGenerator
                 sandboxLayout && inputDirectories.Length == 0 && temporaryDirectories.Length == 0 &&
                 shared.All(path => path == "global.json" || partitionPackages && NuGetLocks.IsLockFile(path)))
             {
+                // Inference checks the project XML and the complete managed library
+                // closure before allowing Restore to ignore C# source bytes.
+                automaticBuild = inferReferences && referenceInputs;
                 selectionArguments += "        automatic_sandbox_inputs = sandbox_inputs == None,\n";
             }
             selectionArguments += (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
@@ -831,9 +835,18 @@ internal static class GraphGenerator
         {
             selectionArguments += "        automatic_partitions = " + StarlarkLiteral.Serialize(plan.Groups) + ",\n";
         }
+        var defaults = "";
+        if (automaticBuild && plan?.Groups is not null)
+        {
+            selectionParameters = ", partitions = \"default\", cache_restore = None, sandbox_inputs = None";
+            defaults = "    automatic = partitions == \"default\" and cache_restore == None and target == \"Build\" and not retain_intermediates and not debug_source_root and runner == None and linux_stable_paths != True\n" +
+                "    if partitions == \"default\":\n        partitions = \"auto\" if automatic else None\n" +
+                "    if cache_restore == None:\n        cache_restore = automatic\n";
+            selectionArguments += "        automatic_restore = automatic,\n";
+        }
         var text = Header + "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_graph\", \"msbuild_graph_runner\"" + (restore is null ? "" : ", \"msbuild_graph_restore\"") + ")\n" + sourceGlobs.Load + "\n" +
             "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", profile_build = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False" + selectionParameters + ", runner = None):\n    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
-            "    if runner == None:\n        msbuild_graph_runner(name = name + \"_runner\")\n    else:\n        native.alias(name = name + \"_runner\", actual = runner)\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        linux_stable_paths = linux_stable_paths,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        split_outputs = split_outputs,\n" + selectionArguments + "        profile_build = profile_build,\n        target = target,\n        runner = \":\" + name + \"_runner\",\n" +
+            defaults + "    if runner == None:\n        msbuild_graph_runner(name = name + \"_runner\")\n    else:\n        native.alias(name = name + \"_runner\", actual = runner)\n" + sourceGlobs.Declaration + restoreRule + "    msbuild_graph(\n        name = name,\n        linux_stable_paths = linux_stable_paths,\n        debug_source_root = debug_source_root,\n        retain_intermediates = retain_intermediates,\n        split_outputs = split_outputs,\n" + selectionArguments + "        profile_build = profile_build,\n        target = target,\n        runner = \":\" + name + \"_runner\",\n" +
             (restore is null ? "" : "        restore = \":\" + name + \"_restore\",\n") +
             (runfiles.Count == 0 ? "" : "        runfiles_extras = " + StarlarkLiteral.Serialize(runfiles) + ",\n") +
             "        contract = \"" + ContractName + "\",\n        srcs = " + sourceGlobs.Expression + ",\n        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(sources.Concat(inputDirectories)) ?? []) + ",\n        project_outputs = " + StarlarkLiteral.Serialize(runtimeOutputs) + ",\n        project_artifacts = " + StarlarkLiteral.Serialize(artifacts) + ",\n        runtime_copies = " + StarlarkLiteral.Serialize(runtimeCopies) + ",\n        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" + (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";

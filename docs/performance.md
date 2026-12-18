@@ -29,6 +29,20 @@ python3 tests/graph_build/cache_recovery.py "$work" "$evidence"
 python3 tests/graph_build/cache_recovery.py "$old_work" "$old_evidence" --baseline-rules "$old_rules"
 ```
 
+### Inferred locked graph defaults
+
+Run `python3 tests/graph_build/cache_recovery.py "$work" "$evidence" --defaults` on the inferred fixture above. The control supplies ten explicit staged partitions and cached Restore. The default omits both options. Sync chose ten groups and the macOS ARM64 executor read sources through the sandbox. This compares two partitioned Builds, each with one Restore on the seed.
+
+| Case | Wall s, staged / default | Bazel peak MiB, staged / default | Spawn records each | Logical input GB each |
+| --- | ---: | ---: | ---: | ---: |
+| Seed | 27.705 / 25.567 | 502 / 517 | 17 | 9.661 |
+| Fresh HTTP consumer | 5.290 / 5.210 | 525 / 508 | 17 | 9.661 |
+| No-op | 2.241 / 2.224 | 349 / 356 | 0 | 0 |
+| Body edit | 7.686 / 7.505 | 415 / 421 | 2 | 0.837 |
+| API edit | 7.396 / 7.003 | 415 / 404 | 2 | 0.837 |
+
+One pair on the Mac mini with the same batch, job and RSS settings above. The SDK layout came from a Bazel action on the pinned macOS release archive. Spawn counts include hits and logical bytes count repeated inputs. The default used 15 MiB more peak RSS on the seed. Recovery RSS varied in direction across runs (499 / 567 MiB in a preliminary pair). Both fresh consumers hit all ten graph actions and Restore. Both edits recompiled eight projects in one action without Restore. All 580 files matched by path, hash and mode in each case (20,190,865 bytes, 20,190,949 after the API edit). The app printed 80 before edits and 121 after. An added project target failed inference. These runs cover local execution and same-host HTTP recovery only.
+
 ### Stable Linux partitions
 
 On Ubuntu 26.04.1 ARM64 at `fd70ced2`, all three fresh consumers recovered every graph action. All 580 files matched by path, digest and mode across plans for each case, and the app executed each time. The stable path runs Restore inside each executing graph. There is no separate Restore hit. The first two lanes repeat the same ten groups because stable paths use the same staging in both. The baseline lacks the locked partition metadata for this mode, so these are single-revision observations.

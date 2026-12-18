@@ -98,7 +98,11 @@ def _graph_action(ctx, prepare = False):
     linux_stable_paths = stable_paths(ctx) if ctx.attr.automatic_stable_paths else ctx.attr.linux_stable_paths
     if ctx.attr.debug_source_root and prepare:
         fail("debug_source_root requires an ordinary fresh Build")
-    cached = ctx.attr.cache_restore
+
+    # Stable Linux and Windows retain private staging with per-action Restore.
+    # Use the execution platform here, never the target platform at macro time.
+    per_partition = ctx.attr.automatic_restore and (linux_stable_paths or tc.is_windows)
+    cached = ctx.attr.cache_restore and not per_partition
     if cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or linux_stable_paths or
                    ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
                    ctx.attr.share_restore or ctx.attr.retain_intermediates):
@@ -106,7 +110,7 @@ def _graph_action(ctx, prepare = False):
     shared = ctx.attr.share_restore
     if shared and (tc.is_windows or linux_stable_paths or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
-    if prepare and not linux_stable_paths and ctx.attr.optional_restore:
+    if prepare and (per_partition or (not linux_stable_paths and ctx.attr.optional_restore)):
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
         fail("Project selection does not support prepared Restore")
@@ -446,6 +450,7 @@ def _restore(ctx):
     return _graph_action(ctx, prepare = True)
 
 _GRAPH_ATTRS = {
+    "automatic_restore": attr.bool(),
     "cache_restore": attr.bool(),
     "project_packages": attr.string_list_dict(),
     "restore_compile_inputs": attr.string_list(),
