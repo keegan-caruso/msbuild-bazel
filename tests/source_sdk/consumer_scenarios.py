@@ -1,4 +1,4 @@
-"""Qualify packages, Razor rendering, and framework-dependent publish with a produced SDK.
+"""Qualify packages, app edits, Razor rendering, and framework-dependent publish with a produced SDK.
 
 Run against examples/source-sdk-app or a source_action_prepare.py workspace.
 """
@@ -54,7 +54,8 @@ def put(name, text):
 put('Package.csproj', '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>{tfm}</TargetFramework><PackageId>SourceSdk.Package</PackageId><Version>1.0.0</Version><GeneratePackageOnBuild>false</GeneratePackageOnBuild><PackageOutputPath>bin/Package/packages/</PackageOutputPath></PropertyGroup></Project>''')
 put('Value.cs', 'public static class PackageValue { public static int Get() => 42; }')
 put('PackageApp.csproj', '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>{tfm}</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="SourceSdk.Package" Version="1.0.0" /></ItemGroup></Project>''')
-put('PackageApp.cs', 'System.Console.WriteLine("SOURCE_SDK_PACKAGE="+PackageValue.Get()); return PackageValue.Get()==42 ? 0 : 1;')
+package_app = 'System.Console.WriteLine("SOURCE_SDK_PACKAGE="+(PackageValue.Get()+{delta})); return PackageValue.Get()==42 ? 0 : 1;'
+put('PackageApp.cs', package_app.format(delta=0))
 put('Views.csproj', '''<Project Sdk="Microsoft.NET.Sdk.Razor"><PropertyGroup><TargetFramework>{tfm}</TargetFramework><AddRazorSupportForMvc>true</AddRazorSupportForMvc></PropertyGroup><ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup></Project>''')
 put('Marker.cs', 'public class ViewMarker {}')
 put('Views/Hello.cshtml', '<p>source SDK razor</p>')
@@ -132,9 +133,12 @@ reports = []
 try:
     for case, command, targets, marker in [
         ('package', 'test', ['//scenarios:package_test'], 'SOURCE_SDK_PACKAGE=42'),
+        ('package-edit', 'test', ['//scenarios:package_test'], 'SOURCE_SDK_PACKAGE=43'),
         ('razor', 'test', ['//scenarios:razor_test'], '<p>source SDK razor</p>'),
         ('publish', 'build', ['//scenarios:publish', '//scenarios:publish_host'], None),
     ]:
+        if case == 'package-edit':
+            put('PackageApp.cs', package_app.format(delta=1))
         result = subprocess.run(base + [command, *targets, '--jobs=' + str(a.jobs), '--lockfile_mode=off',
                                  '--execution_log_json_file=' + str(folder / (case + '.execution.json'))] + a.bazel_option +
                                 (['--test_output=all', '--nocache_test_results'] if command == 'test' else []), cwd=w,
@@ -144,9 +148,13 @@ try:
         assert result.returncode == 0 and (marker is None or marker in output), output[-7000:]
         if a.require_source_reuse:
             from source_action_recovery import actions
-            producers = [row for row in actions(folder / (case + '.execution.json'))
-                         if row['mnemonic'] == 'SourceSdkBuild']
-            assert all(row['cacheHit'] for row in producers), producers
+            # Warm local actions may be absent from the log. Every recorded
+            # producer must be a cache hit, including standalone runtime inputs.
+            for row in actions(folder / (case + '.execution.json')):
+                name = row['mnemonic'] or ''
+                if name in ('SourceSdkBuild', 'SourceSdkAssemble', 'RuntimeNative',
+                            'SourceRuntimePack', 'SourceAppHostPack', 'SourcePackSdkLayout') or name.startswith('SourceSdkComponent'):
+                    assert row['cacheHit'], (case, name, row['targetLabel'])
         reports.append({'case': case, 'exitCode': result.returncode})
         print(case, result.returncode, flush=True)
     package = w / 'bazel-bin/scenarios/pack/SourceSdk.Package.1.0.0.nupkg'
