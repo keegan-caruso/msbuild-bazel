@@ -16,7 +16,7 @@ public static class NativePreparation
             File.Copy(args[1], args[2]);
             return;
         }
-        if (args.Length != 9 || args[0] != "versions")
+        if (args.Length is not (9 or 10) || args[0] != "versions")
         {
             NativeBuild.Main(args);
             return;
@@ -24,6 +24,8 @@ public static class NativePreparation
         var properties = XDocument.Load(args[1]).Root!.Elements().SelectMany(group => group.Elements())
             .GroupBy(property => property.Name.LocalName).ToDictionary(group => group.Key, group => group.Last().Value);
         var version = properties["ProductVersion"];
+        if (args.Length == 10 && args[9] != version)
+            throw new InvalidDataException("Native product version differs from the requested runtime");
         if (!Regex.IsMatch(version, @"^\d+\.\d+\.\d+$") || !Regex.IsMatch(args[5], "^[0-9a-f]{40}$"))
             throw new InvalidDataException("Expected a release version and source commit");
         var pieces = version.Split('.').Select(int.Parse).ToArray();
@@ -48,7 +50,10 @@ public static class NativePreparation
         }
         var implementation = File.ReadAllText(args[4]);
         const string marker = "@(#)No version information produced";
-        if (implementation.Split(marker).Length != 2) throw new InvalidDataException("Expected one native version marker");
+        // .NET 11 declares separate Solaris and default sccsid branches.
+        int expectedMarkers = pieces[0] == 11 ? 2 : 1;
+        if (implementation.Split(marker).Length - 1 != expectedMarkers)
+            throw new InvalidDataException("Unexpected native version marker count");
         implementation = implementation.Replace(marker, "@(#)Version " + version + " @Commit: " + args[5]);
         var encoding = new UTF8Encoding(false);
         File.WriteAllText(args[6], header, encoding);

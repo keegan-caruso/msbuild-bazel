@@ -11,15 +11,19 @@ filegroup(
 
 exports_files([".editorconfig"])
 
-_SOURCE_SDK_FILES = [
+_SOURCE_BUILD_FILES = [
     "tests/runtime/NativeBuild.cs.txt",
+    "tests/runtime/NativePreparation.cs.txt",
+    "tests/runtime/native-packages-shared-x64.json",
+    "tests/runtime/native-packages-x64.json",
     "tests/runtime/native-packages.json",
+    "tests/runtime/native_action.bzl",
     "tests/source_sdk/native_overlay/packages.json",
     "tests/source_sdk/pin-linux-arm64-11.json",
     "tests/source_sdk/source_action.bzl",
 ]
 
-exports_files(_SOURCE_SDK_FILES)
+exports_files(_SOURCE_BUILD_FILES)
 
 exports_files(
     ["tests/graph_build/linux_action_recovery.py"],
@@ -94,6 +98,7 @@ filegroup(
         "global.json",
         "//msbuild:integration_sources",
         "//msbuild/source_native:integration_sources",
+        "//msbuild/source_runtime:integration_sources",
         "//msbuild/source_sdk:integration_sources",
         "//tools:BUILD.bazel",
         "//tools/ArtifactTools:BUILD.bazel",
@@ -102,7 +107,7 @@ filegroup(
         "//tools/GraphBuild:sources",
         "//tools/ProjectSync:BUILD.bazel",
         "//tools/ProjectSync:sources",
-    ] + _SOURCE_SDK_FILES,
+    ] + _SOURCE_BUILD_FILES,
     visibility = ["//tests/integration:__pkg__"],
 )
 
@@ -150,7 +155,7 @@ exports_files(
             "scripts/source_runtime/*.py",
         ],
         allow_empty = True,
-        exclude = ["tests/graph_build/linux_action_recovery.py"] + _SOURCE_SDK_FILES,
+        exclude = ["tests/graph_build/linux_action_recovery.py"] + _SOURCE_BUILD_FILES,
     ) + [
         "examples/graph-editor/export.py",
         "examples/source-runtime-app/App.csproj",
