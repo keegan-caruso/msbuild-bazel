@@ -19,7 +19,7 @@ cp "$DOTNET_ROOT/ThirdPartyNotices.txt" "$out/licenses/dotnet-notices.txt"
 cp "$pack/LICENSE.TXT" "$out/licenses/runtime.txt"
 cp "$pack/THIRD-PARTY-NOTICES.TXT" "$out/licenses/runtime-notices.txt"
 printf '%s\n' "$rid" > "$out/RID"
-tar -czf "$out/$archive" -C "$out" RID licenses -C "$out/bin" \
+COPYFILE_DISABLE=1 tar -czf "$out/$archive" -C "$out" RID licenses -C "$out/bin" \
     "Tooling$suffix" "ArtifactTools$suffix" "BuildLauncher$suffix" SHA256SUMS
 (
     cd "$out"

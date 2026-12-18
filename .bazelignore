@@ -9,3 +9,4 @@ tests/fixtures/explicit_acceptance
 tests/fixtures/avalonia
 tests/fixtures/blazor-wasm
 tests/fixtures/windows-desktop
+.bcr/smoke

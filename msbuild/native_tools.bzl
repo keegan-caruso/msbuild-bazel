@@ -72,10 +72,10 @@ native_tools_archive = repository_rule(
 # Keep declarations in the rules repository. Registering toolchains in
 # downloaded archives would fetch all platforms during toolchain resolution.
 _RELEASES = {
-    "linux-arm64": "7863a33508780b05a5723db0d52e12dd6d21318f44dc0a8dbc50c46552234b69",
-    "linux-x64": "646f7a3364bb73dcea4b30d0fb58f25e2ab22914587c8d1aeed1d7718304ab4f",
-    "osx-arm64": "ffe3f82cb7b2a041c71fd17d6bf3ea84297c7c5b6a5b51b5a89c6745d67525fe",
-    "win-x64": "83e4c80a48e3a8ff7c89928a5256833ed4d82fca3389b32c9038773f53363da7",
+    "linux-arm64": "f4fafa7dbe5748e4ae12a1f205a56b439060ca2d93719754de35a59d23265eec",
+    "linux-x64": "141b70e580625c6bd229f65cb3d6a4bec9c9dacd943ea73bbc52329823819c4e",
+    "osx-arm64": "848bc58bbb5cce1fd75a54c1eeaa0631ad41a9c61a7e4086c8362fb3bfb68e67",
+    "win-x64": "dc69980e38c836d0ef79ac541ea4bb35b7063643a779bd047b3189335d54b236",
 }
 
 def _release_repositories(ctx):
@@ -84,7 +84,7 @@ def _release_repositories(ctx):
             name = "msbuild_tools_" + rid.replace("-", "_"),
             runtime_identifier = rid,
             sha256 = digest,
-            urls = ["https://github.com/keegan-caruso/msbuild-bazel/releases/download/native-v0.1.0/rules-msbuild-tools-%s.tar.gz?download=1" % rid],
+            urls = ["https://github.com/keegan-caruso/msbuild-bazel/releases/download/native-v0.1.1/rules-msbuild-tools-%s.tar.gz?download=1" % rid],
         )
     return ctx.extension_metadata(reproducible = True)
 

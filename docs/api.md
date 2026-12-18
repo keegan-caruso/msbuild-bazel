@@ -4,10 +4,21 @@ Start with the [quick start](../examples/quickstart/README.md). Load rules from 
 
 ## Pin, update and roll back the rules
 
-Distribution is a pinned source revision (no published Bazel module release). In root `MODULE.bazel`, pin a reviewed full Git commit and register SDK toolchains as in the quick start:
+Use [v0.1.0](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/v0.1.0) with Bazel 9.3.3. Download `rules_msbuild-0.1.0-bcr.tar.gz` from the release, review the pinned source integrity in `source.json`, and extract the registry into an empty directory. Use both registries until the module is available in the Bazel Central Registry.
+
+```sh
+bazel build --registry=file:///absolute/path/to/registry --registry=https://bcr.bazel.build //:app
+```
+
+To apply these flags across commands, put both flags on a `common` line in your local `.bazelrc`. In the [quick start](../examples/quickstart/README.md), remove `local_path_override` and use the following dependency. Keep the SDK registration.
 
 ```starlark
-bazel_dep(name = "rules_msbuild", version = "0.0.0")
+bazel_dep(name = "rules_msbuild", version = "0.1.0")
+```
+
+For a reviewed development revision, add this override.
+
+```starlark
 git_override(
     module_name = "rules_msbuild",
     remote = "https://github.com/keegan-caruso/msbuild-bazel.git",
@@ -15,13 +26,13 @@ git_override(
 )
 ```
 
-`0.0.0` is a placeholder, not a release/compatibility promise; the commit selects the source. Commit both the pin and `MODULE.bazel.lock`. On update: refresh/review the lockfile, run sync, review generated graph changes, and validate builds/tests. On rollback: restore the previous commit, lockfile, and matching generated declarations, then rerun checks. Keep the revision reachable via its Git remote or mirror.
+With a Git override, the commit selects the source. Commit both the pin and `MODULE.bazel.lock`. On update: refresh/review the lockfile, run sync, review generated graph changes, and validate builds/tests. On rollback: restore the previous commit, lockfile, and matching generated declarations, then rerun checks. Keep the revision reachable via its Git remote or mirror.
 
-API, contracts and runner may change between commits. Pin a reviewed rules revision, SDK, Bazel and packages; use separate Bazel cache namespaces per reviewed revision where rollback isolation is required.
+During 0.x, patch releases retain public rule signatures. Minor versions may change them. We document deprecations and migrations in release notes before removing supported options, except for urgent correctness or security fixes. Generated contracts and runner protocols are revision-specific. Treat each rules version, SDK or execution image change as a new cache epoch. Keep separate remote cache namespaces when rolling forward and back. Never mix generated files or runner binaries across revisions.
 
 ## Native AOT tools
 
-With the standard SDK registration, Bazel selects [native-v0.1.0](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.0) by **execution** OS and CPU on macOS ARM64, glibc Linux ARM64/x64 and Windows x64. Only the selected archive is needed. [SHA-256 pins](../msbuild/native_tools.bzl) protect each download. A failed download or checksum stops the build. Root-module registrations take precedence.
+With the standard SDK registration, Bazel selects [native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) by **execution** OS and CPU on macOS ARM64, glibc Linux ARM64/x64 and Windows x64. Only the selected archive is needed. [SHA-256 pins](../msbuild/native_tools.bzl) protect each download. A failed download or checksum stops the build. Root-module registrations take precedence.
 
 Other platforms retain the managed and shell paths. On Linux, Bazel's OS and CPU constraints do not distinguish musl or older glibc from the tested Ubuntu hosts. To disable the release bindings, including on incompatible Linux workers, put `build --@rules_msbuild//msbuild:native_helpers=false` in the consumer's `.bazelrc`. This leaves explicitly registered toolchains available.
 

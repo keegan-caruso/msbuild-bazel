@@ -1,5 +1,11 @@
 # Support and limits
 
+## Source release
+
+The [native-v0.1.1 archives](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) remove macOS metadata from native-v0.1.0. All four public downloads passed SHA-256 verification. The twelve executables and all other payload files matched the previous release byte for byte, including executable modes.
+
+The 0.1.0 registry bundle is a standalone Bazel registry entry for use alongside the BCR. It can be used before upstream submission. With Bazel 9.3.3 and SDK 11.0.100 on macOS ARM64, a local registry preview passed the [BCR layout smoke build](../.bcr/smoke/BUILD.bazel), the public API targets, and the downloaded-SDK quickstart application, executable test and Sync check. The consumer used a versioned dependency with no checkout override. See [release preparation](../CONTRIBUTING.md#source-releases).
+
 ## Native AOT tools
 
 With SDK 11.0.100 and Bazel 9.3.3, the [native toolchain](api.md#native-aot-tools) passed the downloaded-SDK quickstart against the managed baseline. The fixture checks the publish inventory and hashes, runs native Tooling, compares assembly bytes including copies, tests Sync and application launches, and inspects Bazel’s execution log for direct helpers. No managed ArtifactTools bootstrap ran in the native build.
@@ -117,7 +123,7 @@ Each uncached graph action starts a fresh MSBuild process. Previous platform-wor
 
 MSBuild graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.3** only (Bazel 8.x dropped). Adapter compilation requires MSBuild 18+ (SDK 10+; SDK 8/9 unsupported; repository resolution controls may still use synthetic older names without compiling adapters).
 
-`USE_BAZEL_VERSION` overrides `.bazelversion`; source-runtime setup records it and rejects resume with a different version. Native macOS ARM64 passed all 54 Bazel analysis tests and the execution-requirements checks on 9.3.3. Historical measurements below retain the Bazel version used for each run; release gates are tracked in [the work queue](../WORK_QUEUE.md). Distribution is a reviewed Git commit via `git_override` (no BCR release or cross-revision API/cache guarantee; see [pinning and rollback](api.md#pin-update-and-roll-back-the-rules)).
+`USE_BAZEL_VERSION` overrides `.bazelversion`; source-runtime setup records it and rejects resume with a different version. Native macOS ARM64 passed all 54 Bazel analysis tests and the execution-requirements checks on 9.3.3. Historical measurements below retain the Bazel version used for each run; release gates are tracked in [the work queue](../WORK_QUEUE.md). See [release distribution and rollback](api.md#pin-update-and-roll-back-the-rules).
 
 Inputs, packages, tool layouts, generated files, and output ownership must be explicit (sync does not trace arbitrary task reads or acquire missing packages).
 
