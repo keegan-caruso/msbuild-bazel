@@ -74,16 +74,26 @@ def _native_toolchain_packages(ctx):
     )
     return [DefaultInfo(files = depset([root])), OutputGroupInfo(archive = depset([bundle] if bundle else []))]
 
+_PACKAGE_ATTRS = {
+    "packages": attr.label_keyed_string_dict(allow_files = [".deb"], mandatory = True),
+    "manifest": attr.label(allow_single_file = True, doc = "Optional sorted file selection. Omit to retain all package files under usr and etc."),
+    "symlinks": attr.string_dict(doc = "Explicit post-install aliases, with both paths relative to the toolchain root."),
+    "exclude_prefixes": attr.string_list(doc = "Directories omitted from complete-package assembly; incompatible with manifest."),
+    "archive": attr.bool(doc = "Also expose a deterministic, link-preserving tar in the archive output group."),
+}
+
 msbuild_native_toolchain_packages = rule(
     implementation = _native_toolchain_packages,
-    attrs = {
-        "packages": attr.label_keyed_string_dict(allow_files = [".deb"], mandatory = True),
-        "manifest": attr.label(allow_single_file = True, doc = "Optional sorted file selection. Omit to retain all package files under usr and etc."),
-        "symlinks": attr.string_dict(doc = "Explicit post-install aliases, with both paths relative to the toolchain root."),
-        "exclude_prefixes": attr.string_list(doc = "Directories omitted from complete-package assembly; incompatible with manifest."),
-        "archive": attr.bool(doc = "Also expose a deterministic, link-preserving tar in the archive output group."),
-    },
+    attrs = _PACKAGE_ATTRS,
     toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
+)
+
+# The source SDK depends on this action. Resolving the managed fallback
+# here would depend on that same SDK, so require the native helper.
+bootstrap_native_packages = rule(
+    implementation = _native_toolchain_packages,
+    attrs = _PACKAGE_ATTRS,
+    toolchains = [Label("//msbuild:native_tools_type")],
 )
 
 def _native_toolchain(ctx):
