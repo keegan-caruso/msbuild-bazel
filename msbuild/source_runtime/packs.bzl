@@ -92,6 +92,12 @@ cp -RL "${6:-$base/packs/Microsoft.AspNetCore.App.Ref}" "$root/packs/Microsoft.A
 cp -RL "$3" "$root/packs/Microsoft.NETCore.App.Ref"
 cp -RL "$4" "$root/packs/Microsoft.NETCore.App.Runtime.linux-arm64"
 cp -RL "$5" "$root/packs/Microsoft.NETCore.App.Host.linux-arm64"
+# The source SDK asks for its own RID while bootstrapping GraphBuild.
+# Supply the standalone apphost there as well as for portable publishes.
+if grep -Fq '<NETCoreSdkRuntimeIdentifier>ubuntu.26.04-arm64</NETCoreSdkRuntimeIdentifier>' "$base/sdk/11.0.100/Microsoft.NETCoreSdk.BundledVersions.props"; then
+    install -D -m 755 "$5/11.0.0/runtimes/linux-arm64/native/apphost" \\
+        "$root/packs/Microsoft.NETCore.App.Host.ubuntu.26.04-arm64/11.0.0/runtimes/ubuntu.26.04-arm64/native/apphost"
+fi
 """,
         mnemonic = "SourcePackSdkLayout",
     )
