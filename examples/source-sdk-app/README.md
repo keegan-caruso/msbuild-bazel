@@ -4,9 +4,9 @@ This example builds SDK 11.0.100, Core and ASP.NET Core 11.0.0 from the signed .
 
 ## Prerequisites
 
-Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`), `dpkg-deb` and the [Linux .NET prerequisites](../../docs/support.md#downloaded-sdk-platforms). The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID 1000 or 0. Allow space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
+Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`), `dpkg-deb` and the [Linux .NET prerequisites](../../docs/support.md#downloaded-sdk-platforms). The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID 1000 or 0. The measured guest had 4 CPUs and 8 GiB RAM. We recommend 60 GiB of free space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
 
-From the repository root run:
+From the repository root run these commands.
 
 ```sh
 cd examples/source-sdk-app

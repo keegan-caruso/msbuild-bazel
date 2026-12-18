@@ -41,8 +41,8 @@ The [contributor suites](../CONTRIBUTING.md#focused-bazel-tests) use a verified 
 
 | Suite under `//tests/suites` | Coverage |
 | --- | --- |
-| `fast_unit_tests` | 41 cases from eight classes in `unit_tests`, selected for automatic CI |
-| `unit_tests` | 160 xUnit cases in 14 C# classes. ProjectSync and shared graph controls (92), ArtifactTools (31), style and toolchain checks (12), shell and CI dispatch (21), launcher staging (4) |
+| `fast_unit_tests` | 46 cases from nine classes in `unit_tests`, selected for automatic CI |
+| `unit_tests` | 165 xUnit cases in 15 C# classes. ProjectSync and shared graph controls (92), ArtifactTools (36), style and toolchain checks (12), shell and CI dispatch (21), launcher staging (4) |
 | `graph_controls` | 29 direct graph fixtures |
 | `portable_tooling` | 59 Python cases in 13 modules |
 | `contributor_tests` | 173 Python cases covering source SDK (87), host tooling (65), bootstrap pins (9), benchmark helpers (7) and SDK contracts (5) |
@@ -556,6 +556,12 @@ Traversal coordinators keep Restore state without emitting assemblies (reject dy
 ## Source toolchains and NativeAOT
 
 ### .NET 11 VMR on Ubuntu ARM64
+
+The [source SDK app](../examples/source-sdk-app/README.md) uses `dotnet.source_sdk` in a development checkout. On Ubuntu 26.04.1 ARM64 (4 CPUs, 8 GiB, Bazel 9.3.3, two jobs), `bazel run //:app` assembled 214 pinned native packages, verified the signed VMR, bootstrapped SDK 11.0.100 and ran the three-project app in **30m30s**. The local SDK action took **29m25s**. This single run reused some downloads after an earlier analysis failure. No prebuilt product SDK, native archive or remote action cache was supplied. The full compiler layout includes FSharp, DotnetTools and NativeAOT packs. No workload, signing or cross-host recovery claim is made for this path.
+
+With the same server, an unchanged run took **0.86s** and an implementation edit to Library/Message.cs took **2.66s**. Execution logs show only MSBuildGraph and MSBuildGraphRuntime reran for the edit. Forced tests passed before and after it, and `bazel run //:sync -- --check` passed. The lightweight `//tests/integration:source_sdk` test checks the generated repository and rejects incorrect versions, platforms and duplicate names without compiling the VMR.
+
+The following earlier measurements use the separate qualification recipe.
 
 [ARM64 VMR recipe](../tests/source_sdk/LINUX_ARM64_11.md) builds SDK **11.0.100** and Core/ASP.NET **11.0.0** (`ubuntu.26.04-arm64`) from signed release VMR commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f` using Clang 18.1.8 and [pin](../tests/source_sdk/pin-linux-arm64-11.json):
 - Standalone Core runtime archive: **75,756,582 bytes**, SHA-256 `2600fd21410a9f04aa10b8130195b8e95dd87369efb1712578940edbb36c68d0` (ARM64 ELF host, hostfxr, CoreCLR, JIT).
