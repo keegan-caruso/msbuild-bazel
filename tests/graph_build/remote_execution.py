@@ -95,7 +95,7 @@ def main():
     parser.add_argument('directory', type=Path, help='fresh directory for workspace, logs and receipts')
     parser.add_argument('--executor', required=True, help='REAPI endpoint of the pinned worker')
     parser.add_argument('--bazel', required=True, type=Path, help='Bazelisk or pinned Bazel executable')
-    parser.add_argument('--native-tools', type=Path, help='directory of published Linux execution tools')
+    parser.add_argument('--native-tools', type=Path, help='directory of published Linux execution tools (default: managed baseline)')
     parser.add_argument('--recover', type=Path, help='replay cold seed.json on an independent Linux client using only the executor cache')
     args = parser.parse_args()
     seed = json.loads(args.recover.read_text()) if args.recover else None
@@ -134,6 +134,8 @@ def main():
                        '--execution_log_json_file=' + str(log)]
             if tools:
                 command.append('//:layout')
+            else:
+                command.append('--@rules_msbuild//msbuild:native_helpers=false')
             if strategy == 'recover':
                 command += ['--remote_cache=' + args.executor, '--noremote_upload_local_results', '--remote_download_outputs=all',
                             '--spawn_strategy=sandboxed', '--modify_execution_info=TestRunner=+no-remote-cache']

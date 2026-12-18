@@ -202,18 +202,20 @@ python3 tests/graph_build/cross_host_recovery.py action /qualification \
 
 The downloaded-SDK quickstart qualified ordinary graph and executable test actions over the Remote Execution API on Bazel **9.3.3** and SDK **11.0.100**. Separate Ubuntu 26.04.1 ARM64 client and executor guests used worker image digest `sha256:86d1c5d2ce11c9529a892fc428962f079a86cf968b2e1316cdea9106dee5f525`. The executor ran [NativeLink 1.9.0](https://github.com/TraceMachina/nativelink/releases/tag/v1.9.0) (Linux ARM64 archive SHA-256 `11142a64f0cc1a02a485e0e16dc22963f98505303eca4268488b384c296b9c64`) on a private guest network. It received the source, runner and SDK as Bazel action inputs. The worker had no client checkout mounted.
 
-Run the [qualification driver](../tests/graph_build/remote_execution.py) on a Linux ARM64 client with a compatible digest-pinned REAPI worker:
+Run the [qualification driver](../tests/graph_build/remote_execution.py) on a Linux ARM64 or x64 client with a matching, digest-pinned REAPI worker. Omitting `--native-tools` explicitly selects the managed baseline. The x64 gate uses the native helpers shown below.
 
 ```sh
 python3 tests/graph_build/remote_execution.py /tmp/new-rbe-results \
   --bazel "$PWD/.tools/bin/bazelisk" --executor "$RBE_ENDPOINT"
 ```
 
-It compares a local sandboxed build and remote-only execution for a cold build, a library body edit and a public API edit. The cold remote run disables cache reads. Edited graphs allow cache reads, and each must have a new action digest and execute remotely. The test runs in every phase. For each pair, all 18 application, library, test and reference products matched by SHA-256 and Unix mode. Both edits changed the library implementation; only the API edit changed its reference assembly. Qualification covers the three-project quickstart. NativeAOT, remote persistent workers, qualification caching and source-built SDK/runtime production require separate remote-execution gates.
+It compares a local sandboxed build and remote-only execution for a cold build, a library body edit and a public API edit. The cold remote run disables cache reads. Edited graphs allow cache reads, and each must have a new action digest and execute remotely. The test runs in every phase. For each pair, all 18 application, library, test and reference products matched by SHA-256 and Unix mode. Both edits changed the library implementation; only the API edit changed its reference assembly. Qualification covers the three-project quickstart. These comparisons cover ordinary quickstart builds. Publishing Native AOT applications and producing source-built SDKs or runtimes require separate remote-execution gates.
 
 ### Remote execution with native helpers
 
 On Ubuntu ARM64 with the same Bazel, SDK and NativeLink pins, the [native helpers](api.md#native-aot-tools) published from `78355b75` and rules at `1f5f8980` passed the cold, body and API comparisons. The MacBook Pro ran separate Linux client and worker guests (image `sha256:64672468286099ac8808321b534a68406e6ebce5e3dffc24dcf02db771331bda`). The cold log recorded seven remote spawns including BuildLauncher for SDK runtime, bootstrap, graph and runtime copying, and ArtifactTools for layout. All 18 products matched local hashes and modes per phase.
+
+Ubuntu 26.04.1 x64 passed the same cold, body and API checks on rules [`bc883e9d`](https://github.com/keegan-caruso/msbuild-bazel/tree/bc883e9d) with [native-v0.1.0](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.0) (Linux x64 SHA-256 `646f7a3364bb73dcea4b30d0fb58f25e2ab22914587c8d1aeed1d7718304ab4f`). The Bazel client and NativeLink 1.9.0 (x86_64 musl SHA-256 `8ddf5f4de8c4488e8507c9f7b760a03f67902dbafea7a5bbaaac720e29e0be0f`) ran under separate users on one VM over loopback. The executor could not read the client directory. The cold run had seven remote spawns and each phase matched all 18 local products by hash and mode.
 
 Use a private executor with a fresh cache. Supply identical published Linux executables and the same rules revision on both clients. After the producer exits, transfer `seed.json` and make the frozen action cache and content store available over gRPC on the consumer host. Leave workspace outputs, Bazel state and repository caches behind.
 
@@ -227,7 +229,9 @@ python3 tests/graph_build/remote_execution.py /tmp/new-consumer \
   --bazel "$BAZEL" --executor "$CACHE_ENDPOINT" --native-tools "$TOOLS" --recover /evidence/seed.json
 ```
 
-The Mac mini used a fresh Linux guest (image `sha256:86d1c5d2ce11c9529a892fc428962f079a86cf968b2e1316cdea9106dee5f525`) with the frozen NativeLink stores, cache uploads disabled and no executor configured. All five build spawns hit the remote cache. The executable test ran locally, the graph action digest matched the seed and all 18 downloaded products matched by SHA-256 and mode. The driver rejects a shared boot ID. Record the physical hosts separately. This gate covers ordinary downloaded-SDK quickstart actions only.
+The Mac mini used a fresh Linux guest (image `sha256:86d1c5d2ce11c9529a892fc428962f079a86cf968b2e1316cdea9106dee5f525`) with the frozen NativeLink stores, cache uploads disabled and no executor configured. All five build spawns hit the remote cache. The executable test ran locally, the graph action digest matched the seed and all 18 downloaded products matched by SHA-256 and mode.
+
+A second Ubuntu 26.04.1 x64 VM independently downloaded the same release and rules revision. After the executor stopped, only the seed receipt and frozen NativeLink stores crossed between VMs. With uploads disabled and no executor, all five build actions hit the remote cache, the test ran locally, the graph digest matched and all 18 products retained their hashes and modes. The driver rejects a shared boot ID. These checks establish separate guest boots, without verifying physical host placement.
 
 ## Native Linux x64 controls
 
