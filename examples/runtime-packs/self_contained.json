@@ -1,0 +1,22 @@
+{
+  "Version": 1,
+  "Entry": "App.csproj",
+  "SdkVersion": "11.0.100",
+  "Properties": {
+    "Configuration": "Release",
+    "SelfContained": "true"
+  },
+  "SharedInputs": [],
+  "Projects": {
+    "App.csproj": {
+      "Inputs": [
+        "App.csproj",
+        "Program.cs"
+      ],
+      "OutputDirectories": [
+        "bin/Release/net11.0/linux-arm64",
+        "obj/Release/net11.0/linux-arm64"
+      ]
+    }
+  }
+}

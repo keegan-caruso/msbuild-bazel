@@ -1,0 +1,21 @@
+{
+  "Version": 1,
+  "Entry": "Packs.csproj",
+  "SdkVersion": "11.0.100",
+  "Properties": {
+    "Configuration": "Release"
+  },
+  "SharedInputs": [],
+  "Projects": {
+    "Packs.csproj": {
+      "Inputs": [
+        "Packs.csproj",
+        "Program.cs"
+      ],
+      "OutputDirectories": [
+        "bin/Release/net11.0",
+        "obj/Release/net11.0"
+      ]
+    }
+  }
+}

@@ -1,0 +1,67 @@
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_runner")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":verify.bzl", "sdk_product")
+
+msbuild_graph_runner(name = "runner")
+
+[
+    msbuild_graph(
+        name = mode + "_graph",
+        srcs = [
+            "App.csproj",
+            "Program.cs",
+        ],
+        contract = mode + ".json",
+        linux_stable_paths = True,
+        publish_outputs = {"App.csproj|net11.0": [
+            "bin/Release/net11.0/linux-arm64/publish",
+            "App.dll",
+            "Exe",
+        ]},
+        runner = ":runner",
+        target = "Publish",
+    )
+    for mode in [
+        "framework",
+        "self_contained",
+    ]
+]
+
+[
+    msbuild_graph_layout(
+        name = mode,
+        graph = ":" + mode + "_graph",
+        project = "App.csproj",
+    )
+    for mode in [
+        "framework",
+        "self_contained",
+    ]
+]
+
+sdk_product(
+    name = "runtime_layout",
+    product = "@dotnet//:layout",
+)
+
+sdk_product(
+    name = "runtime_pack",
+    product = "@dotnet//:runtime_packs",
+)
+
+sh_test(
+    name = "verify",
+    srcs = ["verify.sh"],
+    args = [
+        "$(rootpath :framework)",
+        "$(rootpath :self_contained)",
+        "$(rootpath :runtime_layout)",
+        "$(rootpath :runtime_pack)",
+    ],
+    data = [
+        ":framework",
+        ":runtime_layout",
+        ":runtime_pack",
+        ":self_contained",
+    ],
+)

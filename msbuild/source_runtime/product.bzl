@@ -5,6 +5,7 @@ load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
 load(":native_product.bzl", "runtime_files")
 load(":package.bzl", "runtime_package")
+load(":packs.bzl", "runtime_packs")
 
 def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, inputs, restore_inputs, packs):
     """Create the product and a reproducible tarball in the source repository.
@@ -83,6 +84,8 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
         env = {"RUNTIME_PROVIDER": "source"},
         target_compatible_with = constraints,
     )
+    if version == "11.0.0" and platform == "linux-arm64":
+        runtime_packs("pack_sdk", bootstrap, prefix, constraints)
     if packs:
         msbuild_package_lock(name = "targeting_packs", packages = [packages + p for p in packs])
     runtime_package(name = "runtime_package", constraints = constraints)

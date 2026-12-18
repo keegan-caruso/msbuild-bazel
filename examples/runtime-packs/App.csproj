@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
+    <RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion>
+    <UseAppHost>true</UseAppHost>
+    <EnableTargetingPackDownload>false</EnableTargetingPackDownload>
+    <EnableRuntimePackDownload>false</EnableRuntimePackDownload>
+  </PropertyGroup>
+
+  <Target Name="CheckPacks" BeforeTargets="CoreCompile">
+    <Error Condition="'$(AppHostSourcePath)' != '$([System.IO.Path]::Combine($(NetCoreTargetingPackRoot), Microsoft.NETCore.App.Host.linux-arm64/11.0.0/runtimes/linux-arm64/native/apphost))'" Text="Unexpected apphost $(AppHostSourcePath)" />
+    <Error Condition="'@(ReferencePath->Count())' != '176'" Text="Expected 176 references, got @(ReferencePath->Count())" />
+    <Error Condition="'%(ReferencePath.FullPath)' != '$([System.IO.Path]::Combine($(NetCoreTargetingPackRoot), Microsoft.NETCore.App.Ref/11.0.0/ref/net11.0/%(ReferencePath.Filename).dll))'" Text="Unexpected reference %(ReferencePath.FullPath)" />
+  </Target>
+</Project>

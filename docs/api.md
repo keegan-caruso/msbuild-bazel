@@ -590,6 +590,8 @@ Set `runtime_host = "@app_runtime//:runtime"` on the binary or test. For net10.0
 
 The `coreclr` producer builds dotnet/runtime without the SDK distribution or ASP.NET Core. This is the default for 10.0.0. For [standalone 11.0.0](../examples/standalone-runtime-11/README.md), change the version and keep `kind = "coreclr"` explicit. SDK 11 already supplies net11.0 targeting packs, so omit the app package lock for a package-free project. Targets include `:native_products`, `:runtime`, `:runtime_package` and `:package_test`. The extension reserves the suffixes `_bootstrap`, `_native`, `_native_tools` and `_packages` plus the package archive names. Set `system_bwrap = True` only when the system Bubblewrap must launch the sandbox and matches the declared package.
 
+For .NET 11 Linux ARM64, `:targeting_packs`, `:runtime_packs` and `:apphost_packs` each expose one pack directory containing `11.0.0/`. Register `@app_runtime//:pack_sdk_registered` as the compiler to select those packs for Publish, as in the [developer packs example](../examples/runtime-packs/README.md). The compiler and its own execution runtime still come from verified SDK 11.0.100. For framework-dependent execution use the declared standalone runtime (`:runtime` or `:layout`).
+
 #### Product identity
 
 Load `MSBuildProductInfo` from `msbuild/defs.bzl`. SDK toolchains and `MSBuildRuntimeInfo` expose it as `product`. Compare `runtime_identifier`, `runtime_version`, `sdk_version` and `frameworks` before composing products. Official downloads carry the verified archive `integrity`. Source products carry `source_revision`. A runtime bound to a typed layout inherits its identity and rejects conflicting versions, platforms or replacement provenance.

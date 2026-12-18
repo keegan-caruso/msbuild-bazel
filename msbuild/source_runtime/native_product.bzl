@@ -72,6 +72,11 @@ _HOST = {
 }
 _PRODUCTS = {"coreclr": _CORECLR, "libraries": _LIBRARIES, "host": _HOST}
 
+def _products(component, version):
+    if component == "host" and version == "11.0.0":
+        return dict(_HOST, apphost = "apphost")
+    return _PRODUCTS[component]
+
 def _script(ctx):
     arch = ctx.attr.architecture
     machine = {"arm64": "aarch64", "x64": "x86_64"}[arch]
@@ -100,7 +105,7 @@ mkdir result""" % (machine, machine)]
     else:
         lines.append("./src/native/corehost/build.sh %s -commithash %s" % (flags, ctx.attr.revision))
         directory = "artifacts/bin/linux-%s.Release/corehost/" % arch
-    for filename in _PRODUCTS[component].values():
+    for filename in _products(component, ctx.attr.version).values():
         subdir = filename.removeprefix("lib").removesuffix(".so").removesuffix(".OpenSsl") + "/" if component == "libraries" else ""
         lines.append("cp " + directory + subdir + filename + " result/")
     lines.append("tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf result.tar -C result .")
@@ -143,7 +148,8 @@ def runtime_products(name, architecture, revision, version, tools, system_bwrap)
         version = version,
         exec_compatible_with = platform,
     )
-    for component, products in _PRODUCTS.items():
+    for component in _PRODUCTS:
+        products = _products(component, version)
         _build_script(name = component + "_script", component = component, revision = revision, architecture = architecture, version = version)
         native_runtime(
             name = "runtime_" + component,
