@@ -33,15 +33,19 @@ python3 tests/graph_build/cache_recovery.py "$old_work" "$old_evidence" --baseli
 
 Run `python3 tests/graph_build/cache_recovery.py "$work" "$evidence" --defaults` on the inferred fixture above. The control supplies ten explicit staged partitions and cached Restore. The default omits both options. Sync chose ten groups and the macOS ARM64 executor read sources through the sandbox. This compares two partitioned Builds, each with one Restore on the seed.
 
-| Case | Wall s, staged / default | Bazel peak MiB, staged / default | Spawn records each | Logical input GB each |
-| --- | ---: | ---: | ---: | ---: |
-| Seed | 27.705 / 25.567 | 502 / 517 | 17 | 9.661 |
-| Fresh HTTP consumer | 5.290 / 5.210 | 525 / 508 | 17 | 9.661 |
-| No-op | 2.241 / 2.224 | 349 / 356 | 0 | 0 |
-| Body edit | 7.686 / 7.505 | 415 / 421 | 2 | 0.837 |
-| API edit | 7.396 / 7.003 | 415 / 404 | 2 | 0.837 |
+The Mac mini used the batch, job and RSS settings above and a Bazel-produced SDK layout from the pinned macOS archive. The table shows one pair with [released helpers](api.md#native-aot-tools). Spawn counts include hits. Logical bytes count repeated inputs.
 
-One pair on the Mac mini with the same batch, job and RSS settings above. The SDK layout came from a Bazel action on the pinned macOS release archive. Spawn counts include hits and logical bytes count repeated inputs. The default used 15 MiB more peak RSS on the seed. Recovery RSS varied in direction across runs (499 / 567 MiB in a preliminary pair). Both fresh consumers hit all ten graph actions and Restore. Both edits recompiled eight projects in one action without Restore. All 580 files matched by path, hash and mode in each case (20,190,865 bytes, 20,190,949 after the API edit). The app printed 80 before edits and 121 after. An added project target failed inference. These runs cover local execution and same-host HTTP recovery only.
+| Case | Wall s, staged / default | Bazel peak MiB, staged / default | Spawn records each | Logical GB, staged / default |
+| --- | ---: | ---: | ---: | ---: |
+| Seed | 25.155 / 24.791 | 500 / 512 | 16 | 8.804 / 8.771 |
+| Fresh HTTP consumer | 5.174 / 5.185 | 634 / 649 | 16 | 8.804 / 8.771 |
+| No-op | 2.257 / 2.262 | 341 / 367 | 0 | 0 / 0 |
+| Body edit | 7.341 / 7.413 | 429 / 416 | 2 | 0.730 / 0.726 |
+| API edit | 7.006 / 6.957 | 413 / 419 | 2 | 0.730 / 0.726 |
+
+The managed comparison on `bc883e9d` with the same graph changes used 17 seed spawns and 9.661 GB in both lanes. The native toolchain removed the managed ArtifactTools bootstrap. Managed seed time was 27.705 / 25.567 s. Managed recovery peaks varied in direction across pairs (525 / 508 and 499 / 567 MiB). These samples show no consistent wall-time or memory advantage.
+
+All 5,800 path, SHA-256 and mode comparisons across helper implementations matched (580 files per case, 20,190,865 bytes, 20,190,949 after the API edit). Both fresh consumers hit all ten graph actions and Restore. Both edits recompiled eight projects in one action without Restore. The app printed 80 before edits and 121 after. An added project target failed inference. These runs cover local execution and same-host HTTP recovery only.
 
 ### Stable Linux partitions
 
