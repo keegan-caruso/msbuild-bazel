@@ -57,6 +57,7 @@ _inputs_repo = repository_rule(
 )
 
 def _producer(ctx):
+    revision = json.decode(ctx.read(ctx.attr._pin))["sourceRevision"]
     ctx.symlink(ctx.attr._driver, "Driver.cs")
     ctx.file("Driver.csproj", """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -69,7 +70,7 @@ def _producer(ctx):
     ctx.file("BUILD.bazel", """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
 source_sdk_toolchain(name = %s, runtime_only = %s, revision = %s)
-""" % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), ctx.attr.runtime_only, json.encode(json.decode(ctx.read(ctx.attr._pin))["sourceRevision"])))
+""" % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), ctx.attr.runtime_only, json.encode(revision)))
     return ctx.repo_metadata(reproducible = True)
 
 _producer_repo = repository_rule(
