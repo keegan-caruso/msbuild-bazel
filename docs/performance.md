@@ -1,5 +1,21 @@
 # Performance versus raw MSBuild
 
+## Source SDK cache recovery
+
+The [source SDK app](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) ran on a Mac mini with the MacBook Pro producer guest stopped. Both machines used native Ubuntu 26.04.1 ARM64 guests with 4 CPUs, 8 GiB, Bazel 9.3.3, SDK 11.0.100 and [rules at 770e5087](https://github.com/keegan-caruso/msbuild-bazel/tree/770e5087). Each row is one wall-clock observation.
+
+| Operation | Seconds |
+| --- | ---: |
+| Producer run including synchronous cache uploads | 2,659.12 |
+| Local SourceSdkBuild action within that run | 1,736.86 |
+| Consumer fetch only | 77.28 |
+| Consumer run after fetch | 11.20 |
+| Consumer run with fresh checkout, output base and repository cache | 80.65 |
+
+The producer command waited for an overlapping 103.35 s fetch. Do not add that fetch to the seed time. The HTTPS cache ran on the Mac mini with a 50 GiB limit. Reproduce with the example commands, two jobs, eight remote connections, no rc files and no disk action cache. For the last row skip the fetch and use fresh Bazel `--output_user_root` and `--output_base` directories. The guest image and Bazel executable were already present.
+
+Both read-only consumers printed the expected greeting. Each recorded 11 remote hits and one local package extraction using the guest's `dpkg-deb`. The SDK action reported the producer's 411,486,942-byte archive with SHA-256 `dfdfe275375923ffd8a3bd91694ec46ff4f3614a937603b542b1b251defb358b`. Top-level downloads let Bazel run the app without transferring the full compiler. A separate run on the prefetched base with `--remote_download_regex='.*archive.generated/sdk[.]tar[.]gz$'` took 2.95 s. The recovered archive matched the producer file by `sha256sum`. These checks cover reuse of one cached build on this pair of hosts. They do not establish byte reproducibility across independent compilations.
+
 ## Bazel-only recovery after project-cache retirement
 
 On macOS ARM64, the fresh consumer at `389ad528` recovered all 10 or 12 graph actions and the single Restore action over HTTP in every plan. At `a7c8635`, direct graphs used `no-remote`, so the consumer repeated all 73 compilations. The new `no-remote-exec` permits cache reads and writes while keeping execution local. Staged graphs already recovered at baseline.

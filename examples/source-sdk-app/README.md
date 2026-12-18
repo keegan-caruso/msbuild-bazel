@@ -22,3 +22,34 @@ Expect `Hello from MSBuild and Bazel`. Edit `Library/Message.cs` and rerun the a
 [MODULE.bazel](MODULE.bazel) registers the SDK and runtime toolchains together. Bazel verifies the signed source and pinned bootstrap packages, assembles a native compiler tree from Ubuntu packages and builds the SDK locally in a separate network namespace. A downloaded controller SDK builds the driver and archive tool. The upstream build uses an RC SDK and previously source-built packages. The resulting SDK compiles the app and supplies its runtime.
 
 Keep the workspace and Bazel output base between edits. The upstream build is a single large action, independent of app sources. Building the archive directly in a different configuration may schedule another SDK build. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).
+
+## Reuse a trusted remote cache
+
+Use the same checkout revision, Bazel version and Linux ARM64 environment on both machines. Set `CACHE` to the cache URL and `LOG` to an absolute path outside the checkout on each machine. Only trusted producers should have write access. Keep execution logs private because they can include environment and path information.
+
+On the producer, populate the cache from a fresh output base and wait for uploads to finish.
+
+```sh
+bazel run //:app --remote_cache="${CACHE:?}" --disk_cache= \
+  --remote_accept_cached=false --remote_cache_async=false --remote_timeout=600s \
+  --remote_download_outputs=toplevel --execution_log_json_file="${LOG:?}/seed.json"
+```
+
+Stop the producer. On a second machine with a fresh output base, fetch dependencies and then require cache hits for remotely cacheable actions.
+
+```sh
+bazel fetch //:app
+bazel run //:app --remote_cache="${CACHE:?}" --disk_cache= \
+  --remote_upload_local_results=false --experimental_remote_require_cached \
+  --remote_timeout=600s --remote_download_outputs=toplevel \
+  --execution_log_json_file="${LOG:?}/recovery.json"
+```
+
+Both commands must print `Hello from MSBuild and Bazel`. Bring the two execution logs together and verify that the recovered SDK action reports the same archive SHA-256 and size as the local producer.
+
+```sh
+jq -en --slurpfile seed "$LOG/seed.json" --slurpfile recovery "$LOG/recovery.json" \
+  -f ../../tests/source_sdk/verify-recovery.jq
+```
+
+Repository downloads and local Debian package extraction still run. With top-level downloads Bazel can leave the SDK archive in the cache. The comparison uses action metadata. See the [cross-host measurements](../../docs/performance.md#source-sdk-cache-recovery).
