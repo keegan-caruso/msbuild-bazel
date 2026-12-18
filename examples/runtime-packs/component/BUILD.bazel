@@ -1,0 +1,10 @@
+load("@rules_msbuild//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
+
+runtime_pack_sdk(
+    name = "compiler",
+    apphost = "@runtime//:apphost_packs",
+    base = "@compiler//:layout",
+    muxer = "@compiler//:dotnet",
+    references = "@runtime//:targeting_packs",
+    runtime = "@runtime//:runtime_packs",
+)

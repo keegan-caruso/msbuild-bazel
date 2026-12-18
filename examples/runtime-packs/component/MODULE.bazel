@@ -1,0 +1,25 @@
+module(name = "component_packs")
+
+bazel_dep(name = "rules_msbuild", version = "0.0.0")
+bazel_dep(name = "runtime_packs_app", version = "0.0.0")
+
+local_path_override(
+    module_name = "rules_msbuild",
+    path = "../../..",
+)
+
+local_path_override(
+    module_name = "runtime_packs_app",
+    path = "..",
+)
+
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.source_sdk(
+    name = "dotnet",
+    components = True,
+    platforms = ["linux-arm64"],
+    version = "11.0.100",
+)
+use_repo(dotnet, compiler = "dotnet", runtime = "standalone")
+
+register_toolchains("//:compiler_registered", "//:compiler_runtime_registered")

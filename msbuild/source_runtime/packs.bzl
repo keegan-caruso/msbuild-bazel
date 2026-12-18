@@ -58,13 +58,18 @@ def _sdk_impl(ctx):
     # Keep the compiler and its own execution runtime intact. Only the three
     # source-built packs may supply the app's .NETCore.App framework assets.
     base = ctx.file.muxer.dirname
-    components = ["host/", "shared/", "sdk/"]
+    components = ["host", "shared", "sdk"]
     if not ctx.file.aspnet:
-        components.append("packs/Microsoft.AspNetCore.App.Ref/")
+        components.append("packs/Microsoft.AspNetCore.App.Ref")
     inputs = [ctx.file.muxer]
     for file in ctx.files.base:
         path = file.path.removeprefix(base + "/")
-        if any([path.startswith(component) for component in components]):
+
+        # The VMR exposes host, shared, sdk and packs as whole trees.
+        # Downloaded SDKs expose individual files under the same paths.
+        if file.is_directory and path == "packs" and not ctx.file.aspnet:
+            inputs.append(file)
+        elif any([path == component or path.startswith(component + "/") for component in components]):
             inputs.append(file)
     root = ctx.label.name + "/"
     dotnet = ctx.actions.declare_file(root + "dotnet")
@@ -166,15 +171,39 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
             **common
         )
         bootstrap_product(name = "aspnet_targeting_pack", actual = ":Microsoft.AspNetCore.App.Ref", bootstrap = bootstrap)
-    _sdk_layout(
-        name = name + "_layout",
+    runtime_pack_sdk(
+        name = name,
         base = Label(bootstrap).same_package_label("files"),
         muxer = Label(bootstrap).same_package_label("sdk/dotnet"),
         references = ":targeting_packs",
         runtime = ":runtime_packs",
         apphost = ":apphost_packs",
         aspnet = ":aspnet_targeting_pack" if web else None,
-        **common
+    )
+
+def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = None):
+    """Compose a Linux ARM64 .NET 11 compiler with standalone application packs.
+
+    Args:
+        name: Prefix for the SDK toolchains.
+        base: SDK files or trees rooted beside the muxer.
+        muxer: The compiler's dotnet executable.
+        references: Standalone Microsoft.NETCore.App.Ref tree.
+        runtime: Standalone Microsoft.NETCore.App.Runtime.linux-arm64 tree.
+        apphost: Standalone Microsoft.NETCore.App.Host.linux-arm64 tree.
+        aspnet: Optional standalone ASP.NET reference pack.
+    """
+    constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
+    _sdk_layout(
+        name = name + "_layout",
+        base = base,
+        muxer = muxer,
+        references = references,
+        runtime = runtime,
+        apphost = apphost,
+        aspnet = aspnet,
+        exec_compatible_with = constraints,
+        target_compatible_with = constraints,
     )
     native.filegroup(name = name + "_dotnet", srcs = [":" + name + "_layout"], output_group = "dotnet")
     msbuild_sdk(
