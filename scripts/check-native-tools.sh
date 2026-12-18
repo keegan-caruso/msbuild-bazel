@@ -16,9 +16,15 @@ fi
 cd "$REPO_ROOT"
 bash scripts/release-native-tools.sh "$root/release"
 rid=$(cat "$root/release/RID")
+archive="$root/release/rules-msbuild-tools-$rid.tar.gz"
+mkdir "$root/extracted"
+tar -xzf "$archive" -C "$root/extracted"
+for notice in LICENSE THIRD_PARTY_NOTICES.md dotnet.txt dotnet-notices.txt runtime.txt runtime-notices.txt; do
+    test -s "$root/extracted/licenses/$notice"
+done
 tools="$root/release/bin"
 tool="$tools/Tooling"
 if [[ $rid == win-* ]]; then tool="$tool.exe"; fi
 RULES_MSBUILD_NATIVE_TOOLING="$tool" bash scripts/check.sh
 "${RULES_MSBUILD_PYTHON:-python3}" tests/graph_build/native_aot.py "$root/probe" "$tools" "$rid" \
-    --archive "$root/release/rules-msbuild-tools-$rid.tar.gz"
+    --archive "$archive"

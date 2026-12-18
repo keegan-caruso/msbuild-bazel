@@ -70,7 +70,7 @@ native_tools_archive(
 register_toolchains("@host_tools//:tools")
 ```
 
-The archive contains the three executable files, their individual checksums and the execution runtime identifier. Bazel verifies the archive before extraction and rejects a different identifier. The host check utility is available as `@host_tools//:Tooling` (or `Tooling.exe` on Windows).
+The archive contains the three executable files, their individual checksums, the execution runtime identifier and redistribution notices under `licenses/`. Bazel verifies the archive before extraction and rejects a different identifier. The host check utility is available as `@host_tools//:Tooling` (or `Tooling.exe` on Windows).
 
 ## SDK action inputs
 

@@ -6,4 +6,4 @@ The root [MIT license](LICENSE) covers only this project's original code and doc
 
 Bootstrap and qualification scripts download .NET SDK/MSBuild, Bazel, Buildifier, NuGet packages, and pinned upstream sources; each remains under its own license/notice. Package locks, source revisions, and artifact hashes record provenance only, not redistribution rights. Downloaded tools and upstream checkouts are not part of this source distribution.
 
-Graph and artifact tooling bootstraps copy MSBuild and NuGet support assemblies from the SDK into ignored build outputs. Any future binary release must include licenses/notices for those redistributed dependencies; no binary runner distribution is currently published.
+Graph and artifact tooling bootstraps copy MSBuild and NuGet support assemblies from the SDK into ignored build outputs. Native helper archives distribute Tooling, ArtifactTools and BuildLauncher with .NET Native AOT runtime code and NuGet.Versioning. Each archive includes the project license and the pinned SDK and runtime pack licenses and third-party notices under `licenses/`. The SDK and managed MSBuild runner are separate inputs.
