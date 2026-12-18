@@ -147,10 +147,12 @@ cp original.module MODULE.bazel
 cp original.build BUILD.bazel
 cp original.global global.json
 cp "$sdk_qualification_metadata" sdk-metadata.json
-sed -i 's/10.0.400/10.0.302/' global.json
 python3 - <<'PY'
 import json
 from pathlib import Path
+Path('global.json').write_text(json.dumps({'sdk': {'version': '10.0.302', 'rollForward': 'disable'}}))
+for project in Path('.').glob('*/*.csproj'):
+    project.write_text(project.read_text().replace('net11.0', 'net10.0'))
 p = Path('MODULE.bazel')
 p.write_text(p.read_text().replace('global_json = "//:global.json",', 'global_json = "//:global.json",\n    metadata_urls = [' + json.dumps(Path('sdk-metadata.json').resolve().as_uri()) + '],'))
 PY
