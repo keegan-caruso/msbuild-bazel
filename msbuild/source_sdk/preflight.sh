@@ -10,7 +10,11 @@ fail() {
 [[ "$(uname -s)/$(uname -m)" == Linux/aarch64 ]] || fail "Use native Ubuntu 26.04 ARM64."
 source /etc/os-release
 [[ "$ID/$VERSION_ID" == ubuntu/26.04 ]] || fail "Use Ubuntu 26.04 ARM64."
-for tool in bazel gpg gpgv dpkg-deb tar unshare df; do
+launcher=${RULES_MSBUILD_BAZEL:-${RULES_MSBUILD_BAZELISK:-}}
+if [[ -z "$launcher" ]]; then
+    launcher=$(command -v bazel || command -v bazelisk) || fail "Set RULES_MSBUILD_BAZEL or install Bazelisk."
+fi
+for tool in "$launcher" gpg gpgv dpkg-deb tar unshare df; do
     command -v "$tool" >/dev/null || fail "Install $tool before building the SDK."
 done
 for account in "$(id -u)" "$(id -g)"; do
@@ -21,7 +25,7 @@ done
 unshare --user --map-root-user --net --pid --fork --mount-proc true ||
     fail "The worker must allow user, network and PID namespaces and nested proc mounts."
 
-base=$(bazel info output_base)
+base=$("$launcher" "$@" info output_base)
 available=$(df -BG --output=avail "$base" | tail -1)
 echo "Bazel output base $base has $available available."
 if (( ${available%G} < 60 )); then

@@ -563,7 +563,14 @@ With the same server, an unchanged run took **0.86s** and an implementation edit
 
 The [optional host check](../msbuild/source_sdk/preflight.sh) probes prerequisites before the local build. On macOS ARM64, `bash msbuild/source_sdk/preflight.sh` rejected the unsupported host before starting Bazel. This check does not run Bubblewrap.
 
-The lightweight `//tests/integration:source_sdk` test checks the generated repository and rejects incorrect versions, platforms and duplicate names without compiling the VMR.
+`bash scripts/bazel.sh test //tests/integration:source_sdk` passed on macOS ARM64. It checked repository generation, rejected incorrect versions, platforms and duplicate names and exercised launcher overrides and startup flags with a simulated Linux host. It did not compile the VMR.
+
+For Pack, Razor and Publish checks, run this from a disposable copy of the [example](../examples/source-sdk-app/README.md) after building the app. It generates a `scenarios/` package, reads `global.json`, reuses the app’s output base and shuts down that Bazel server. Use a fresh report directory.
+
+```sh
+python3 ../../tests/source_sdk/consumer_scenarios.py /tmp/sdk-consumer-report \
+    --workspace . --output-base "$(bazel info output_base)" --require-source-reuse
+```
 
 The following earlier measurements use the separate qualification recipe.
 
@@ -583,7 +590,7 @@ The [full SDK zstd handoff](../tests/source_sdk/LINUX_ARM64_11.md#smaller-transf
 
 Coarse producer rebuilt pinned .NET 10 VMR on Ubuntu 26.04 ARM64 / Clang 18.1.8 / Bazel **9.3.2** → SDK **10.0.100** + Core/ASP.NET **10.0.0** (controller SDK 10.0.400; upstream bootstrap SDK/artifacts declared; [native overlay](../tests/source_sdk/native_overlay/README.md) records Ubuntu 26 / LLVM 18 packages and sealed root hash). Stopped-producer fresh read-only consumer recovered `SourceSdkBuild`, layouts, and graph over HTTP (matching hash, **0 PUTs**, unchanged cache bytes), then ran body/API edits and forced smoke without rebuilding SDK. Cold consumer against SDK 11 migration candidate passed Pack, Razor, Publish/run, and identity checks using only this archive (no StaticWebAssets supplement; see [method/pins](performance.md#source-sdk-production-and-recovery)).
 
-The Publish control takes its host from the Publish graph’s execution SDK and checks the running process and core library paths. `PYTHONPATH=tests/source_sdk python3 -m unittest test_consumer_scenarios` passed four fixture cases on macOS ARM64, including wrong-host and source-rebuild rejection. These cases simulate Bazel and do not qualify a Linux build.
+The Publish control takes its host from the Publish graph’s execution SDK and checks the running process and core library paths. `PYTHONPATH=tests/source_sdk python3 -m unittest test_consumer_scenarios` passed five fixture cases on macOS ARM64, including wrong-host and source-rebuild rejection. These cases simulate Bazel and do not qualify a Linux build.
 
 [Producer](../tests/source_sdk/source_action_prepare.py), [recovery driver](../tests/source_sdk/source_action_recovery.py), and [consumer controls](../tests/source_sdk/consumer_scenarios.py) require declared bootstrap inputs. Successful `result.tar` defaults to last 65,536 bytes each of prep/build logs + timing/SDK info (`--full-diagnostics` retains full logs and `artifacts/log`, changing action identity; failure logs always appear in action output). See [quick start](../examples/quickstart/README.md#source-built-sdk). Older-glibc deployment, signing, and full upstream parity remain unqualified.
 

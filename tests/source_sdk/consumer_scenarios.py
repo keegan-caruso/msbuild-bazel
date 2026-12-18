@@ -1,6 +1,6 @@
 """Qualify packages, Razor rendering, and framework-dependent publish with a produced SDK.
 
-Run against source_action_prepare.py's produced SDK workspace/toolchain.
+Run against examples/source-sdk-app or a source_action_prepare.py workspace.
 """
 import argparse
 import hashlib
@@ -16,7 +16,7 @@ import zipfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('directory', type=Path)
 parser.add_argument('--sdk-bundle', type=Path, help='Previously qualified source-produced SDK component bundle; verified against pin.json')
-parser.add_argument('--workspace', type=Path, help='Existing source_action_prepare.py workspace')
+parser.add_argument('--workspace', type=Path, help='Source SDK workspace where the scenarios/ package will be generated')
 parser.add_argument('--output-base', type=Path, help='Reuse the producer output base to avoid rebuilding the SDK')
 parser.add_argument('--batch', action='store_true')
 parser.add_argument('--bazel-option', action='append', default=[])
@@ -30,6 +30,11 @@ if a.workspace and a.sdk_bundle:
     parser.error('--workspace and --sdk-bundle are mutually exclusive')
 if a.jobs < 1 or a.timeout < 1:
     parser.error('--jobs and --timeout must be positive')
+launcher = os.environ.get('RULES_MSBUILD_BAZEL') or os.environ.get('RULES_MSBUILD_BAZELISK')
+launcher = shutil.which(launcher) if launcher else shutil.which('bazel') or shutil.which('bazelisk')
+if not launcher:
+    parser.error('Set RULES_MSBUILD_BAZEL to an executable or install Bazelisk')
+launcher = os.path.abspath(launcher)
 folder = a.directory.resolve()
 folder.mkdir(parents=True, exist_ok=True)
 w = a.workspace.resolve() if a.workspace else folder / 'source'
@@ -61,9 +66,12 @@ if a.sdk_bundle:
 assert (w / 'BUILD.bazel').is_file(), 'Prepare the produced SDK workspace first'
 
 
-seed_contract = ({'SdkVersion': pin['releaseManifest']['sdkVersion']} if a.sdk_bundle
-                 else json.loads((w / 'app-contract.json').read_text()))
-sdk_version = seed_contract['SdkVersion']
+if a.sdk_bundle:
+    sdk_version = pin['releaseManifest']['sdkVersion']
+elif (w / 'app-contract.json').is_file():
+    sdk_version = json.loads((w / 'app-contract.json').read_text())['SdkVersion']
+else:
+    sdk_version = json.loads((w / 'global.json').read_text())['sdk']['version']
 tfm = 'net' + '.'.join(sdk_version.split('.')[:2])
 runtime_version = a.runtime_version or '.'.join(sdk_version.split('.')[:2]) + '.0'
 
@@ -149,7 +157,7 @@ put('BUILD.bazel', '\n'.join([
  'msbuild_graph_test(name="razor_test",graph=":razor_graph",project="RazorApp.csproj")',
  'msbuild_graph(name="publish_graph",target="Publish",runner=":runner",contract="publish.json",source_root="scenarios",srcs='+json.dumps(publish_inputs)+',publish_outputs={"Publish.csproj|{tfm}":["bin/Publish/publish","Publish.dll","Exe"]})',
  'msbuild_graph_layout(name="publish",graph=":publish_graph",project="Publish.csproj")','']))
-base = ([os.environ['RULES_MSBUILD_BAZEL']] + a.bazel_startup_option + (['--batch'] if a.batch else []) +
+base = ([launcher] + a.bazel_startup_option + (['--batch'] if a.batch else []) +
         ['--output_base=' + str(a.output_base.resolve() if a.output_base else folder / 'base'), '--ignore_all_rc_files'])
 reports = []
 try:

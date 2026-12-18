@@ -16,6 +16,8 @@ bazel test //:tests
 bazel run //:sync -- --check
 ```
 
+For a custom output base, pass the same startup options to both commands, for example `bash ../../msbuild/source_sdk/preflight.sh --output_base=/work/base` and `bazel --output_base=/work/base run //:app`. Preflight uses `RULES_MSBUILD_BAZEL`, `RULES_MSBUILD_BAZELISK`, `bazel` or `bazelisk` in that order.
+
 Expect `Hello from MSBuild and Bazel`. Edit `Library/Message.cs` and rerun the app. The app and tests check the exact greeting, so update their expectations if you change it. Run `bazel run //:sync` after adding source files or changing project references.
 
 ## What Bazel builds
