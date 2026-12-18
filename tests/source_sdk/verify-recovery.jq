@@ -22,9 +22,14 @@ def layout:
          and (length == (unique_by(.path) | length))
       then . else error("incomplete or duplicate SDK output") end;
 
-($seed | sdk) as $built
+# The default check requires a remote cache. A copied disk cache is a
+# separate experiment and must be requested explicitly with --arg cache disk.
+($ARGS.named.cache // "remote") as $cache
+| if ($cache != "disk" and $cache != "remote") then error("unsupported cache") else . end
+| ($seed | sdk) as $built
 | ($recovery | sdk) as $hit
 | if $built.runner != "local" or $built.cacheHit != false then error("expected a local seed build")
-  elif $hit.runner != "remote cache hit" or $hit.cacheHit != true then error("expected a remote SDK hit")
+  elif $hit.runner != ($cache + " cache hit") or $hit.cacheHit != true then error("expected a " + $cache + " SDK hit")
+  elif $built.mnemonic != $hit.mnemonic or ($built.digest.hash | length) != 64 or $built.digest.hash != $hit.digest.hash then error("SDK actions differ")
   elif ($built | layout) != ($hit | layout) then error("SDK layouts differ")
   else $hit | layout | {outputs: length, bytes: (map(.bytes) | add)} end

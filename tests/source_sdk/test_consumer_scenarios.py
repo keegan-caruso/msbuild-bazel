@@ -43,7 +43,7 @@ else:
     with zipfile.ZipFile(package, 'w') as archive:
         archive.writestr('package.nuspec', '<package><metadata><id>SourceSdk.Package</id><version>1.0.0</version></metadata></package>')
         archive.writestr('lib/' + os.environ['FIXTURE_TFM'] + '/Package.dll', b'MZfixture')
-    assert '//scenarios:publish_host' in args
+    assert '//scenarios:publish_host' in args and '//scenarios:pack' in args
     runtime = Path('exec-sdk/dotnet')
     runtime.parent.mkdir(parents=True)
     core = runtime.parent / 'shared/Microsoft.NETCore.App' / os.environ['FIXTURE_RUNTIME'] / 'System.Private.CoreLib.dll'

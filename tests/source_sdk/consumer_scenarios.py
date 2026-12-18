@@ -135,7 +135,7 @@ try:
         ('package', 'test', ['//scenarios:package_test'], 'SOURCE_SDK_PACKAGE=42'),
         ('package-edit', 'test', ['//scenarios:package_test'], 'SOURCE_SDK_PACKAGE=43'),
         ('razor', 'test', ['//scenarios:razor_test'], '<p>source SDK razor</p>'),
-        ('publish', 'build', ['//scenarios:publish', '//scenarios:publish_host'], None),
+        ('publish', 'build', ['//scenarios:pack', '//scenarios:publish', '//scenarios:publish_host'], None),
     ]:
         if case == 'package-edit':
             put('PackageApp.cs', package_app.format(delta=1))
