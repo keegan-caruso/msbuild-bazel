@@ -255,7 +255,7 @@
   "moduleExtensions": {
     "//msbuild:extensions.bzl%dotnet": {
       "general": {
-        "bzlTransitiveDigest": "7l4KD6vs6SUUdX63WDBsYqg2UNom4A7XikbJPhWn/WI=",
+        "bzlTransitiveDigest": "Ezsx6dbggFbWleyONPYXMTlp7H6x8aooFy6q6kgDPcI=",
         "usagesDigest": "LejnKiHVi5fDVjuTWDhc1QALMz5TMOh8Ah6Kqi7ixEQ=",
         "recordedInputs": [
           "ENV:RULES_MSBUILD_SDK_UPDATE \\0",
@@ -367,7 +367,7 @@
     "@@rules_bazel_integration_test+//:extensions.bzl%bazel_binaries": {
       "general": {
         "bzlTransitiveDigest": "XC9nqZ31LIbq8N7cEK+rYa2iXNQLcJ3cyGWw+zPZlc0=",
-        "usagesDigest": "8BLy15TTMGULm1E+XhZ95ZBBLdmGG1RPh2fHqYOjCp8=",
+        "usagesDigest": "Ayfts8h4O06tUB2PZaGfiCK0miFMUVaecDDUcJjg2dE=",
         "recordedInputs": [
           "REPO_MAPPING:rules_bazel_integration_test+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_bazel_integration_test+,cgrindel_bazel_starlib cgrindel_bazel_starlib+"

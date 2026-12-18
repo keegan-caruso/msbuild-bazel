@@ -50,7 +50,3 @@ msbuild_graph_test(name = "tests", graph = ":graph", project = "Tests/Tests.cspr
 ```
 
 New apps: declare only `msbuild_sync`, run it, add the generated load and build/run/test targets, and commit both generated files. Method-body edits build normally; resync after project/import, source-list, package, or configuration changes. `--check` verifies declarations on build servers.
-
-## Incremental reuse
-
-Closed package inventories or complete sync `srcs` automatically capture SDK compiler/copy selections during a private sync Build; custom task reads still require contracts. See [support](../../docs/support.md).
