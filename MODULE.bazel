@@ -51,3 +51,13 @@ test_packages(
     dev_dependency = True,
     lock = "//tests/managed:packages.lock.json",
 )
+
+released = use_extension("//msbuild:native_tools.bzl", "released_tools")
+use_repo(released, "msbuild_tools_linux_arm64", "msbuild_tools_linux_x64", "msbuild_tools_osx_arm64", "msbuild_tools_win_x64")
+
+register_toolchains(
+    "//msbuild:released_linux-arm64",
+    "//msbuild:released_linux-x64",
+    "//msbuild:released_osx-arm64",
+    "//msbuild:released_win-x64",
+)

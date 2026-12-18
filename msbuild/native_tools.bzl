@@ -1,4 +1,4 @@
-"""Optional prebuilt Native AOT tools for the execution platform."""
+"""Prebuilt Native AOT tools for the execution platform."""
 
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
@@ -68,3 +68,46 @@ native_tools_archive = repository_rule(
         "_rules": attr.label(default = Label("//msbuild:native_tools.bzl")),
     },
 )
+
+# Keep declarations in the rules repository. Registering toolchains in
+# downloaded archives would fetch all platforms during toolchain resolution.
+_RELEASES = {
+    "linux-arm64": "7863a33508780b05a5723db0d52e12dd6d21318f44dc0a8dbc50c46552234b69",
+    "linux-x64": "646f7a3364bb73dcea4b30d0fb58f25e2ab22914587c8d1aeed1d7718304ab4f",
+    "osx-arm64": "ffe3f82cb7b2a041c71fd17d6bf3ea84297c7c5b6a5b51b5a89c6745d67525fe",
+    "win-x64": "83e4c80a48e3a8ff7c89928a5256833ed4d82fca3389b32c9038773f53363da7",
+}
+
+def _release_repositories(ctx):
+    for rid, digest in _RELEASES.items():
+        native_tools_archive(
+            name = "msbuild_tools_" + rid.replace("-", "_"),
+            runtime_identifier = rid,
+            sha256 = digest,
+            urls = ["https://github.com/keegan-caruso/msbuild-bazel/releases/download/native-v0.1.0/rules-msbuild-tools-%s.tar.gz?download=1" % rid],
+        )
+    return ctx.extension_metadata(reproducible = True)
+
+released_tools = module_extension(implementation = _release_repositories)
+
+def _enabled_impl(_ctx):
+    return []
+
+_enabled = rule(implementation = _enabled_impl, build_setting = config.bool(flag = True))
+
+def released_toolchains(name):
+    """Register lazy execution-platform bindings for published helpers.
+
+    Args:
+        name: Name of the boolean flag controlling the release bindings.
+    """
+    _enabled(name = name, build_setting_default = True)
+    native.config_setting(name = "use_" + name, flag_values = {":" + name: "true"})
+    for rid in _RELEASES:
+        native.toolchain(
+            name = "released_" + rid,
+            toolchain_type = ":native_tools_type",
+            exec_compatible_with = SDK_PLATFORMS[rid],
+            target_settings = [":use_" + name],
+            toolchain = "@msbuild_tools_" + rid.replace("-", "_") + "//:tools_impl",
+        )

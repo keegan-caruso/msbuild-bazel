@@ -1,4 +1,5 @@
 load("//msbuild/private:defaults.bzl", "restricted_ipc_capability", "stable_paths_capability")
+load(":native_tools.bzl", "released_toolchains")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -88,3 +89,5 @@ toolchain(
     toolchain = ":restricted_ipc_capability",
     toolchain_type = ":restricted_ipc_toolchain_type",
 )
+
+released_toolchains(name = "native_helpers")

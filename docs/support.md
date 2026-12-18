@@ -15,6 +15,8 @@ The Linux runs used revisions `78355b75` (ARM64) and `1f5f8980` (x64). Only Wind
 
 The combined gate checks project, SDK and runtime notices in the archive and tests the packaged toolchain via a local file URL. On macOS ARM64 this matched all 22 assembly paths. Separate probes rejected a wrong archive SHA-256 and runtime identifier. The platform checks above used loose binaries. No GitHub release upload is required.
 
+A fresh macOS ARM64 consumer with no native override fetched the published toolchain and matched 22 assembly paths against the explicit managed fallback. Its execution log showed BuildLauncher and ArtifactTools. Both flag settings passed the 69 analysis targets. For a release check, use `python3 tests/graph_build/native_aot.py NEW_DIRECTORY PUBLISH_BIN osx-arm64 --released` with the extracted executables and SHA256SUMS in PUBLISH_BIN.
+
 Run from the rules checkout after setup with a native linker, development libraries and Python. For Linux ARM64 the Ubuntu image added `clang` and `zlib1g-dev`. Use a fresh directory outside Git so a changing checkout revision cannot affect debug metadata.
 
 ```bash

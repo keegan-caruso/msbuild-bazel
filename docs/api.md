@@ -21,7 +21,11 @@ API, contracts and runner may change between commits. Pin a reviewed rules revis
 
 ## Native AOT tools
 
-The default SDK registration works on its own. To run standalone helpers, publish once per **execution** OS and CPU from the same rules revision. The producer needs the pinned SDK, access to the Native AOT packages and a native linker. Run from the rules checkout and choose a new directory.
+With the standard SDK registration, Bazel selects [native-v0.1.0](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.0) by **execution** OS and CPU on macOS ARM64, glibc Linux ARM64/x64 and Windows x64. Only the selected archive is needed. [SHA-256 pins](../msbuild/native_tools.bzl) protect each download. A failed download or checksum stops the build. Root-module registrations take precedence.
+
+Other platforms retain the managed and shell paths. On Linux, Bazel's OS and CPU constraints do not distinguish musl or older glibc from the tested Ubuntu hosts. To disable the release bindings, including on incompatible Linux workers, put `build --@rules_msbuild//msbuild:native_helpers=false` in the consumer's `.bazelrc`. This leaves explicitly registered toolchains available.
+
+To build your own executables, publish once per execution OS and CPU from the same rules revision. The producer needs the pinned SDK, access to the Native AOT packages and a native linker. Run from the rules checkout and choose a new directory.
 
 ```bash
 bash scripts/publish-native-tools.sh .cache/native
