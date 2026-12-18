@@ -1,5 +1,27 @@
 # Performance versus raw MSBuild
 
+## Component SDK build
+
+Use the [source SDK example](../examples/source-sdk-app/README.md) with [component caching](api.md#cache-sdk-components-separately). On Ubuntu 26.04 ARM64 on a MacBook Pro (4 CPUs, 12 GiB), Bazel 9.3.3 built SDK 11.0.100 from VMR `297acf93` with `--jobs=2` and a local disk cache. Request `@dotnet//:layout --output_groups=components` for intermediate products, or `@dotnet//:layout --output_groups=+profile` for the full layout and all stage reports. Use a separate `--execution_log_json_file` for each command.
+
+| Action | Seconds | Repositories built |
+| --- | ---: | --- |
+| `SourceSdkComponentRuntime` | 1,347.911 | Source build assets, Arcade, Cecil, command-line-api and runtime |
+| `SourceSdkComponentCompiler` | 591.426 | 14 repositories including Roslyn, MSBuild, NuGet, ASP.NET Core and F# |
+| `SourceSdkAssemble` | 330.034 | SDK only |
+
+The three local actions took **37m 49s** in total. The first invocation built the runtime tree in 1,393.728 s including preparation. The next reused it and built the other two stages in 932.509 s. Downloads were already available. These single measurements include repeated source extraction inside the isolated actions. The full build below ran on different hardware, so these timings do not establish a speedup.
+
+The repository reports show 1,105.57 s inside runtime, 192.01 s inside F# and 220.56 s inside SDK. Each repository ran once. The stage boundary preserves the VMR's package manifests, NuGet mappings and tool extraction. Changes to common source or bootstrap inputs can still invalidate every stage.
+
+With the SDK built, the first `run //:app` took 7.519 s. A repeat took 0.165 s with no spawns. The same library edit as the full build below took 2.930 s and ran only `MSBuildGraph` and `MSBuildGraphRuntime`. Forced tests took 0.342 s before and 0.256 s after the edit. Sync took 2.735 s and the optional archive took 35.902 s.
+
+### Cross-host component recovery
+
+We copied the three stages’ action entries and content blobs from the MacBook disk cache to a Mac mini Ubuntu 26.04 ARM64 guest. The mini prepared bootstrap inputs and native tools locally first. It requested the runtime, then both components, then the layout. Each request recovered one additional action from disk. Bazel reported 1.359 s, 0.786 s and 2.477 s respectively, excluding transfer and preflight.
+
+The execution logs matched the producer’s action digests and every output path, size and digest for all three actions (341, 158 and 6,624 outputs including reports). For a copied disk cache, use `--arg cache disk` with the [SDK verification command](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache). It compares the 6,623 product files including the mode manifest. This exercise covers disk cache reuse between two hosts with matching execution platforms. HTTP cache service performance and remote execution remain separate questions.
+
 ## Direct source SDK build
 
 The [source SDK app](../examples/source-sdk-app/README.md) built .NET SDK 11.0.100 and runtime 11.0.0 from VMR `297acf93` on a Mac mini running Ubuntu 26.04 ARM64 (4 CPUs, 11 GiB). Use Bazel 9.3.3, `--jobs=2` and a separate `--execution_log_json_file` per command. Keep the same output base and disable disk and remote action caches. These are single Bazel elapsed times. The first build compiled the SDK from source and may have reused downloads.

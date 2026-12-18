@@ -24,7 +24,9 @@ Expect `Hello from MSBuild and Bazel`. Edit `Library/Message.cs` and rerun the a
 
 [MODULE.bazel](MODULE.bazel) registers the SDK and runtime toolchains together. Bazel verifies the signed source and pinned bootstrap packages, assembles a native compiler tree from Ubuntu packages and builds the SDK locally in a separate network namespace. A downloaded controller SDK builds the driver and archive tool. The upstream build uses an RC SDK and previously source-built packages. The resulting SDK compiles the app and supplies its runtime.
 
-Watch Bazel progress for source and Ubuntu package downloads, signature verification, compiler packaging, the local SDK build and publication of the installer tree. The SDK build runs as one action and may show the same message for about half an hour on a first run.
+Watch Bazel progress for source and Ubuntu package downloads, signature verification, compiler packaging, the local SDK build and publication of the installer tree. The default SDK build runs as one action and may show the same message for about half an hour on a first run.
+
+To try [separate runtime, compiler and SDK actions](../../docs/api.md#cache-sdk-components-separately), add `components = True,` inside `dotnet.source_sdk(...)` in [MODULE.bazel](MODULE.bazel) before starting. Use the same commands above. To see repository timings, run `bazel build @dotnet//:layout --output_groups=+profile`.
 
 Keep the workspace and Bazel output base between edits. App edits leave the SDK inputs unchanged. The compiler and runtime consume the installer tree directly. Run `bazel build @dotnet//:archive` only to export a distribution tarball. This target restores the installer modes and relative links from a manifest recorded before Bazel normalizes outputs. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).
 

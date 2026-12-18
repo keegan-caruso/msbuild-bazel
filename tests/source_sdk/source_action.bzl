@@ -41,6 +41,36 @@ native_driver = rule(
     },
 )
 
+def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stage = None, previous = []):
+    inputs = [driver, ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, ctx.file.bootstrap]
+    args = [
+        driver.path + "/Driver.dll",
+        ctx.file.sandbox.path,
+        ctx.file.native_tools.path,
+        ctx.file.sources.path,
+        "/source/build-native.sh",
+        report.path,
+    ] + [f.path for f in outputs] + ["--bootstrap", ctx.file.bootstrap.path]
+    if stage:
+        inputs += [stage] + previous
+        args += ["--sdk-stage", stage.path]
+        for tree in previous:
+            args += ["--sdk-input", tree.path]
+    if ctx.attr.direct_layout:
+        args.append("--sdk-product")
+    if ctx.attr.system_bwrap:
+        args.append("--system-bwrap")
+    ctx.actions.run(
+        executable = bootstrap.directory.path + "/dotnet",
+        arguments = args,
+        inputs = depset(inputs, transitive = [bootstrap.files]),
+        outputs = outputs + [report],
+        mnemonic = mnemonic,
+        progress_message = message,
+        execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1", "block-network": "1"},
+        env = {"LANG": "C.UTF-8"},
+    )
+
 def _source_sdk(ctx):
     bootstrap, driver = _compile_driver(ctx)
     if ctx.attr.direct_layout:
@@ -52,18 +82,43 @@ def _source_sdk(ctx):
     else:
         products = [ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")]
         outputs = products
+    previous = []
+    reports = []
+    if ctx.files.stages and (not ctx.attr.direct_layout or len(ctx.files.stages) != 2):
+        fail("The staged SDK requires runtime and compiler scripts and a direct layout")
+    for stage in ctx.files.stages:
+        name = stage.basename.removesuffix(".sh")
+        root = ctx.label.name + ".stages/" + name + "/"
+        component = ctx.actions.declare_directory(root + name)
+        report = ctx.actions.declare_file(root + "report.tar")
+        _vmr_action(
+            ctx,
+            bootstrap,
+            driver,
+            report,
+            [component],
+            "SourceSdkComponent" + name.capitalize(),
+            "Building VMR " + name + " dependencies",
+            stage,
+            previous,
+        )
+        previous.append(component)
+        reports.append(report)
     evidence = ctx.actions.declare_file(ctx.label.name + ".generated/result.tar")
-    ctx.actions.run(
-        executable = bootstrap.directory.path + "/dotnet",
-        arguments = [driver.path + "/Driver.dll", ctx.file.sandbox.path, ctx.file.native_tools.path, ctx.file.sources.path, "/source/build-native.sh", evidence.path] + [f.path for f in outputs] + ["--bootstrap", ctx.file.bootstrap.path] + (["--sdk-product"] if ctx.attr.direct_layout else []) + (["--system-bwrap"] if ctx.attr.system_bwrap else []),
-        inputs = depset([driver, ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, ctx.file.bootstrap], transitive = [bootstrap.files]),
-        outputs = outputs + [evidence],
-        mnemonic = "SourceSdkBuild",
-        progress_message = "Building the .NET SDK and runtime from source locally (one long action)",
-        execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1", "block-network": "1"},
-        env = {"LANG": "C.UTF-8"},
+    _vmr_action(
+        ctx,
+        bootstrap,
+        driver,
+        evidence,
+        outputs,
+        "SourceSdkAssemble" if previous else "SourceSdkBuild",
+        "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source locally (one long action)",
+        ctx.files.stages[-1] if previous else None,
+        previous,
     )
     groups = {"evidence": depset([evidence]), "driver": depset([driver])}
+    if previous:
+        groups.update(components = depset(previous), profile = depset(reports + [evidence]))
     if ctx.attr.direct_layout:
         groups.update(dotnet = depset([products[0]]), modes = depset([outputs[-1]]))
     return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups)]
@@ -72,6 +127,7 @@ source_sdk = rule(
     implementation = _source_sdk,
     attrs = {
         "direct_layout": attr.bool(),
+        "stages": attr.label_list(allow_files = [".sh"]),
         "system_bwrap": attr.bool(doc = "Verify and use root-owned packaged /usr/bin/bwrap; no fallback."),
         "driver_sdk": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
         "driver_project": attr.label(allow_single_file = True, mandatory = True),
