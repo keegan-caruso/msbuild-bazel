@@ -574,6 +574,10 @@ python3 ../../tests/source_sdk/consumer_scenarios.py /tmp/sdk-consumer-report \
 
 On Ubuntu 26.04.1 ARM64, the preflight passed with a custom output base. With read-only remote caching enabled for both the app and the consumer commands, the app recovered SDK 11.0.100. Pack, package inspection and consumption, Razor rendering and Publish passed without recompiling the SDK. The published app ran on 11.0.0. Its executable and CoreLib paths matched the Publish graph’s execution SDK. Keep cache options consistent across commands using `--bazel-option` for the consumer script. Changing from remote top-level downloads to a local-only build can schedule a new SDK build.
 
+The [.NET 11 runtime example](../examples/source-runtime-11/README.md) uses a downloaded 11.0.100 compiler. On the same Ubuntu ARM64 configuration, `bazel run //:app` and `bazel test //:smoke --nocache_test_results` loaded CoreLib and ASP.NET Core from the extracted 11.0.0 frameworks. `bazel build @dotnet//:runtime` exposed a 215 MiB tree with no installed SDK. A control with the wrong expected source revision failed during extraction.
+
+With repository downloads prepared and the [source SDK archive cached](performance.md#source-sdk-cache-recovery), the app took 49.63 s of Bazel elapsed time in one run using two jobs, read-only remote caching and top-level downloads. This included downloading the archive, extracting the runtime (3.64 s) and compiling the app locally. An uncached producer builds the full distribution.
+
 The following earlier measurements use the separate qualification recipe.
 
 [ARM64 VMR recipe](../tests/source_sdk/LINUX_ARM64_11.md) builds SDK **11.0.100** and Core/ASP.NET **11.0.0** (`ubuntu.26.04-arm64`) from signed release VMR commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f` using Clang 18.1.8 and [pin](../tests/source_sdk/pin-linux-arm64-11.json):

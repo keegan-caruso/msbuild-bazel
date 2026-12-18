@@ -72,8 +72,10 @@ test -x "$2/dotnet"
 test -f "$2/host/fxr/11.0.0/libhostfxr.so"
 for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
     stamp="$2/shared/$framework/11.0.0/.version"
-    test "$(head -n 1 "$stamp")" = "$3"
-    test "$(sed -n '2p' "$stamp")" = 11.0.0
+    if [[ "$(head -n 1 "$stamp")" != "$3" || "$(sed -n '2p' "$stamp")" != 11.0.0 ]]; then
+        echo "Expected $framework 11.0.0 from VMR commit $3" >&2
+        exit 1
+    fi
 done
 """,
         mnemonic = "SourceRuntimeLayout",
