@@ -589,6 +589,8 @@ Set `components = True` on `dotnet.source_sdk` to split the signed VMR build on 
 
 Every stage uses the same signed source and offline bootstrap inputs. Changing either invalidates all stages. Bazel tracks each stage separately, and changes under the app do not affect any SDK stage. Repository builds within a stage still run together. The runtime packages in this graph use the VMR release metadata required by the SDK build.
 
+To publish with the separate standalone runtime and its packs, follow the [component SDK and pack example](../examples/runtime-packs/component/README.md). This selection applies to the application. The compiler still runs on its own VMR runtime.
+
 Run `bazel build @dotnet//:layout --output_groups=components` to stop before SDK compilation. Use `--output_groups=+profile` with the layout build to include diagnostic tar files containing `build.time` and `repositories.log`. Those reports are separate from the product inputs.
 
 ### Standalone CoreCLR runtime

@@ -27,7 +27,7 @@ The Ubuntu 26.04 ARM64 [standalone runtime and web checks](docs/support.md#stand
 
 ## Phase 3 — SDK decomposition
 
-Queued, unassigned. Profile the upstream VMR dependency graph and separate independently cacheable SDK components. Reuse phase 2 runtime products and packs. Keep the existing full build as a correctness reference until app, test, packaging and incremental rebuild comparisons pass.
+The [component SDK](docs/api.md#cache-sdk-components-separately) builds runtime dependencies, compiler dependencies and the SDK in separate Bazel actions. The [profile and cross-host disk checks](docs/performance.md#component-sdk-build), [full-build comparison](docs/support.md#component-sdk-qualification) and [standalone pack consumer](examples/runtime-packs/component/README.md) cover Ubuntu 26.04 ARM64. The full VMR build remains the default.
 
 ## Dispatch and completion
 
