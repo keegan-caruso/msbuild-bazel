@@ -21,6 +21,26 @@ Earlier [cache and worker checkpoints](https://github.com/keegan-caruso/msbuild-
 - MSBuild graph backend, declared toolchains, and explicit inputs only.
 - GitHub CI runs only fast unit tests automatically on PRs to main and pushes to main.
 
+## Phase 2 — Runtime completeness and direct layouts
+
+All items are queued and unassigned. Start with Ubuntu 26.04 ARM64 and the [standalone CoreCLR baseline](docs/support.md#standalone-coreclr-with-bazel). The goal is an unsigned developer SDK. Keep verified downloads for official SDKs, runtimes and bootstrap inputs. Source builds should pass declared Bazel directories directly to consumers. Generate distribution archives only on explicit request.
+
+| ID | Depends on | Work and acceptance |
+| --- | --- | --- |
+| P2.1 | Phase 1 | Separate bootstrap tools from the application SDK. Verify toolchain resolution without cycles or host SDK paths. A standalone runtime build must avoid the full SDK distribution build. |
+| P2.2 | P2.1 | Define common SDK and runtime layout contracts for downloaded and source-built products. Check platform, versions, framework membership, provenance, executable modes, signing and ReadyToRun status. Reject mismatched products. |
+| P2.3 | P2.2 | Produce reference, runtime and apphost packs from source. Build and run framework-dependent and self-contained apps with the declared packs. Check the selected files to exclude fallback to downloaded packs. |
+| P2.4 | P2.3 | Build ASP.NET Core against the standalone runtime and packs. Run a web app and its tests without building the SDK distribution. Preserve the existing .NET 11 default until parity passes. |
+| P2.5 | P2.2 | Expose the SDK build directory as a Bazel tree artifact and derive runtime layouts directly. Replace the current [VMR archive handoff](msbuild/source_sdk/producer.bzl). If upstream only emits an archive, adapt its output handling in this step. Verify the direct layout against the existing archive before switching consumers. |
+| P2.6 | P2.3–P2.5 | Qualify the [source SDK app](examples/source-sdk-app/README.md), tests, sync, Pack and Publish. Inspect the executed actions for SDK and runtime consumers. Require zero intermediate product archives or extractions, zero warm recompiles and no producer rerun after an app-only edit. Separately request archives and compare extracted contents and modes with the layouts. Record cold time, peak disk use and independent cache recovery separately. |
+| P2.7 | P2.6 | Retire redundant Python handoffs and the public `dotnet.sdk_archive` and `dotnet.runtime_archive` tags after caller migration. Cover bootstrap, F#, Visual Basic, native x64 and Windows archive tests. Preserve download integrity checks. Document the breaking change and migration before removal. |
+
+The target public API consists of `dotnet.sdk`, `dotnet.runtime`, `dotnet.source_sdk` and `dotnet.source_runtime`. Private archive imports have no direct replacement in this design. Call out that loss of functionality in the migration guide. Keep any platform-specific setup still needed for qualification.
+
+## Phase 3 — SDK decomposition
+
+Queued after phase 2. Profile the upstream VMR dependency graph and separate independently cacheable SDK components. Reuse phase 2 runtime products and packs. Keep the existing full build as a correctness reference until app, test, packaging and incremental rebuild comparisons pass.
+
 ## Dispatch and completion
 
 Coordinating instance owns queue edits; agents report results for recording. Max model: Sol 6.1 (medium/large); Terra 6.1 (simple/bounded). Assign non-overlapping files and a separate worktree per change. Create one named Rex session per work item on its execution host, record host/session ID in the queue, and reuse panes. Parallelize independent work across hosts/instances without requiring full upfront design; track dependencies before dispatch.
