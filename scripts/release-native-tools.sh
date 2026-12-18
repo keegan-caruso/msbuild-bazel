@@ -14,16 +14,8 @@ rid=$(bash scripts/dotnet.sh msbuild tools/Tooling/Tooling.csproj -nologo -getPr
 rid=${rid%$'\r'}
 archive="rules-msbuild-tools-$rid.tar.gz"
 bash scripts/publish-native-tools.sh "$out/bin"
-printf '%s\n' "$rid" > "$out/RID"
-tar -czf "$out/$archive" -C "$out" RID -C "$out/bin" .
-(
-    cd "$out"
-    if command -v sha256sum >/dev/null; then
-        sha256sum "$archive" </dev/null
-    else
-        shasum -a 256 "$archive"
-    fi | tee "$archive.sha256"
-)
+version=$(bash scripts/dotnet.sh msbuild tools/Tooling/Tooling.csproj -nologo -getProperty:BundledNETCoreAppPackageVersion)
+bash scripts/package-native-tools.sh "$out" "$rid" "$NUGET_PACKAGES/microsoft.netcore.app.runtime.nativeaot.$rid/${version%$'\r'}"
 if [[ $# == 2 ]]; then
     gh release upload "$2" "$out/$archive" "$out/$archive.sha256"
 fi
