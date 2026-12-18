@@ -62,6 +62,11 @@ internal static class Program
                 Package.Extract(Read(extraction, ArtifactJson.Default.PackageRequest));
                 return 0;
             }
+            if (args is ["prepare-sdk", var source, var rc, var raw, var script, var pin, var sources, var bootstrap, .. var replacements])
+            {
+                SourceSdkArchives.Prepare(source, rc, raw, script, pin, sources, bootstrap, replacements);
+                return 0;
+            }
             if (args is ["native-toolchain", var nativeExtraction])
             {
                 NativeToolchain.Extract(Read(nativeExtraction, ArtifactJson.Default.NativeToolchainRequest));
