@@ -1,0 +1,21 @@
+{
+  "Version": 1,
+  "Entry": "Check.csproj",
+  "SdkVersion": "11.0.100",
+  "Properties": {
+    "Configuration": "Release"
+  },
+  "SharedInputs": [],
+  "Projects": {
+    "Check.csproj": {
+      "Inputs": [
+        "Check.csproj",
+        "Program.cs"
+      ],
+      "OutputDirectories": [
+        "bin/Release/net11.0",
+        "obj/Release/net11.0"
+      ]
+    }
+  }
+}

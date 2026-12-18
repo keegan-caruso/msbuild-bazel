@@ -1,0 +1,57 @@
+"""Validate the standalone runtime tar against the declared layout."""
+
+load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_test")
+
+def runtime_package_check(name, version, rid, commit, managed_count):
+    """Test archive safety, membership and equality with the Bazel layout.
+
+    Args:
+        name: Test label in the product repository.
+        version: Expected framework version.
+        rid: Linux runtime identifier.
+        commit: Source revision stamped into the product.
+        managed_count: Expected number of managed assemblies.
+    """
+    constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + {"linux-arm64": "aarch64", "linux-x64": "x86_64"}[rid])]
+
+    # data_paths takes single files. Compare to a compact inventory instead
+    # of staging a second copy of the framework in every test run.
+    native.genrule(
+        name = name + "_inventory",
+        srcs = [":layout"],
+        outs = [name + ".inventory"],
+        cmd = """
+set -euo pipefail
+export LC_ALL=C
+(
+  cd "$(location :layout)"
+  test -z "$$(find . ! -type f ! -type d -print -quit)"
+  find . -type f -printf '%m %P\\n' | sort
+  find . -type f -print0 | sort -z | xargs -0 sha256sum
+) > "$@"
+""",
+        exec_compatible_with = constraints,
+        target_compatible_with = constraints,
+    )
+    msbuild_graph(
+        name = name + "_build",
+        runner = ":runner",
+        contract = Label(":check/contract.json"),
+        srcs = [],
+        input_paths = {Label(":check/" + file): file for file in ["Check.csproj", "Program.cs"]},
+        project_outputs = {"Check.csproj|net11.0": ["bin/Release/net11.0", "Check.dll", "Exe"]},
+        target_compatible_with = constraints,
+    )
+    msbuild_graph_test(
+        name = name,
+        graph = ":" + name + "_build",
+        project = "Check.csproj",
+        args = [version, rid, commit, str(managed_count)],
+        data_paths = {
+            ":runtime_package": "runtime.tar.gz",
+            ":" + name + "_inventory": "layout.inventory",
+        },
+        native_runfiles = False,
+        target_compatible_with = constraints,
+        visibility = ["//visibility:public"],
+    )
