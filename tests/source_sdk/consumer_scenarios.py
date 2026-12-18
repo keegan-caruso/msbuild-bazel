@@ -10,12 +10,10 @@ import os
 from pathlib import Path
 import subprocess
 import shutil
-import platform
 import zipfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('directory', type=Path)
-parser.add_argument('--sdk-bundle', type=Path, help='Previously qualified source-produced SDK component bundle; verified against pin.json')
 parser.add_argument('--workspace', type=Path, help='Source SDK workspace where the scenarios/ package will be generated')
 parser.add_argument('--output-base', type=Path, help='Reuse the producer output base to avoid rebuilding the SDK')
 parser.add_argument('--batch', action='store_true')
@@ -26,8 +24,6 @@ parser.add_argument('--runtime-version', help='Expected runtime version (default
 parser.add_argument('--jobs', type=int, default=2)
 parser.add_argument('--timeout', type=int, default=600)
 a = parser.parse_args()
-if a.workspace and a.sdk_bundle:
-    parser.error('--workspace and --sdk-bundle are mutually exclusive')
 if a.jobs < 1 or a.timeout < 1:
     parser.error('--jobs and --timeout must be positive')
 launcher = os.environ.get('RULES_MSBUILD_BAZEL') or os.environ.get('RULES_MSBUILD_BAZELISK')
@@ -38,37 +34,10 @@ launcher = os.path.abspath(launcher)
 folder = a.directory.resolve()
 folder.mkdir(parents=True, exist_ok=True)
 w = a.workspace.resolve() if a.workspace else folder / 'source'
-if a.sdk_bundle:
-    assert platform.system() == 'Linux' and platform.machine() == 'aarch64'
-    from source_action_recovery import digest
-    pin = json.loads(Path(__file__).with_name('pin.json').read_text())
-    bundle = pin['qualifiedSdkBundle']
-    assert digest(a.sdk_bundle) == bundle['sha256'], 'Unqualified source SDK bundle'
-    w.mkdir(parents=True, exist_ok=False)
-    shutil.copyfile(a.sdk_bundle, w / 'component.tar')
-    shutil.copyfile(Path(__file__).with_name('source_action.bzl'), w / 'source_action.bzl')
-    rules = Path(__file__).resolve().parents[2]
-    (w / 'MODULE.bazel').write_text('module(name="source_sdk_consumers")\n'
-        'bazel_dep(name="rules_msbuild",version="0.0.0")\n'
-        'local_path_override(module_name="rules_msbuild",path='+json.dumps(str(rules))+')\n'
-        'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
-        'dotnet.sdk(name="controller",version="10.0.400",platforms=["linux-arm64"])\n'
-        'use_repo(dotnet,"controller")\n'
-        'register_toolchains("//:produced_registered","//:produced_runtime_registered")\n')
-    (w / 'BUILD.bazel').write_text('load(":source_action.bzl","sdk_layout")\n'
-        'load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")\n'
-        'genrule(name="sdk",srcs=["component.tar"],outs=["sdk.tar.gz"],cmd='+json.dumps(
-            'echo "'+bundle['sha256']+'  $(location component.tar)" | sha256sum -c - && tar -xOf $(location component.tar) '+bundle['archivePath']+' > $@')+')\n'
-        'genrule(name="static_assets",srcs=["component.tar"],outs=["StaticWebAssets.nupkg"],cmd='+json.dumps('tar -xOf $(location component.tar) artifacts/packages/Release/NonShipping/sdk/Microsoft.NET.Sdk.StaticWebAssets.10.0.100-rtm.25523.111.nupkg > $@')+')\n'
-        'sdk_layout(name="layout",archive=":sdk",packages={":static_assets":"sdk/10.0.100/Sdks/Microsoft.NET.Sdk.StaticWebAssets"})\n'
-        'filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")\n'
-        'msbuild_sdk(name="produced",dotnet=":dotnet",files=[":layout"],sdk_version="10.0.100",runtime_version="10.0.0",runtime_identifier="linux-arm64")\n')
 assert (w / 'BUILD.bazel').is_file(), 'Prepare the produced SDK workspace first'
 
 
-if a.sdk_bundle:
-    sdk_version = pin['releaseManifest']['sdkVersion']
-elif (w / 'app-contract.json').is_file():
+if (w / 'app-contract.json').is_file():
     sdk_version = json.loads((w / 'app-contract.json').read_text())['SdkVersion']
 else:
     sdk_version = json.loads((w / 'global.json').read_text())['sdk']['version']

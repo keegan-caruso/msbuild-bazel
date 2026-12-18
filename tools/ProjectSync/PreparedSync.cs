@@ -63,6 +63,7 @@ internal sealed class PreparedWorkspace : IDisposable
         var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         Environment.SetEnvironmentVariable("DOTNET_ROOT", dotnetRoot);
         Environment.SetEnvironmentVariable("DOTNET_CLI_HOME", Path.Combine(scratch, "home"));
+        Environment.SetEnvironmentVariable("HOME", Path.Combine(scratch, "home"));
         if (OperatingSystem.IsWindows())
         {
             // NuGet probes machine settings even with an empty package feed.

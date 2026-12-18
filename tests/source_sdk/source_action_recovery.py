@@ -43,6 +43,13 @@ def actions(path, include_test_details=False):
     return result
 
 
+def check_direct_sdk(log, require_hit):
+    rows = actions(log)
+    producers = [r for r in rows if r['mnemonic'] == 'SourceSdkBuild']
+    assert len(producers) == 1 and (not require_hit or producers[0]['cacheHit']), producers
+    assert not any(r['mnemonic'] in ('SourceSdkArchive', 'SourceSdkLayout') for r in rows)
+
+
 def profile_summary(path):
     """Use Bazel 9.3.2 SpawnRunner's stage span and enclosing test action."""
     data = json.loads(path.read_text())
