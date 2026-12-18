@@ -28,70 +28,82 @@ _inventory_repo = repository_rule(implementation = _inventory, attrs = {
 def _safe(value):
     return type(value) == "string" and bool(value) and all([c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for c in value.elems()]) and value not in [".", ".."]
 
+def nuget_repositories(ctx, inventory_name, lockfile, names, extract = {}):
+    """Declare verified package repositories for a module extension.
+
+    Args:
+        ctx: Module extension context.
+        inventory_name: Repository for the package inventory.
+        lockfile: Label of the generated NuGet archive manifest.
+        names: Repository names already claimed by this extension, updated in place.
+        extract: Optional repository names mapped to locked id/version pairs.
+    """
+    if inventory_name in names:
+        fail("Duplicate NuGet inventory: " + inventory_name)
+    names[inventory_name] = True
+    data = json.decode(ctx.read(lockfile))
+    if data.get("version") != 1 or data.get("generatedBy") != "RulesMSBuild.NuGetUpdate" or type(data.get("packages")) != "list":
+        fail("Expected a generated version-1 NuGet archive manifest")
+    packages = []
+    identities = {}
+    targets = {}
+    filenames = {}
+    for p in data["packages"]:
+        if type(p) != "dict" or sorted(p.keys()) != sorted(["id", "version", "sha256", "archiveSha512", "urls"]):
+            fail("Invalid NuGet archive fields")
+        if not _safe(p["id"]) or not _safe(p["version"]):
+            fail("Unsafe NuGet identity")
+        identity = p["id"].lower() + "/" + p["version"].lower()
+        target = p["id"].lower() + "__" + p["version"].lower()
+        if identity in identities or target in targets:
+            fail("Duplicate or colliding NuGet identity: " + identity)
+        targets[target] = True
+        if type(p["sha256"]) != "string" or len(p["sha256"]) != 64 or any([c not in "0123456789abcdef" for c in p["sha256"].elems()]):
+            fail("NuGet archive requires a lowercase SHA256")
+        if type(p["archiveSha512"]) != "string" or len(p["archiveSha512"]) != 88 or not p["archiveSha512"].endswith("=="):
+            fail("NuGet archive requires a raw archive SHA512")
+        if type(p["urls"]) != "list" or not p["urls"] or any([type(url) != "string" or not (url.startswith("https://") or url.startswith("http://")) or "@" in url or "?" in url or "#" in url for url in p["urls"]]):
+            fail("NuGet archives require HTTP(S) URLs without embedded credentials")
+        filename = p["id"].lower() + "." + p["version"].lower() + ".nupkg"
+        if filename in filenames:
+            fail("Colliding NuGet archive filename: " + filename)
+        filenames[filename] = True
+        repo = inventory_name + "_" + target
+        if repo in names:
+            fail("Duplicate NuGet repository: " + repo)
+        names[repo] = True
+        http_file(name = repo, urls = p["urls"], sha256 = p["sha256"], canonical_id = p["sha256"], downloaded_file_path = filename)
+        packages.append(dict(p, name = target, archive = "@" + repo + "//file:" + filename))
+        identities[identity] = p
+    for name, identity in extract.items():
+        package = identities.get(identity.lower())
+        if not package:
+            fail("NuGet extraction requires a locked id/version: " + identity)
+        if name in names:
+            fail("Duplicate NuGet repository: " + name)
+        names[name] = True
+
+        # A raw ZIP view for Bazel consumers. Share the HTTP file's
+        # repository cache key without forcing extraction for Restore.
+        http_archive(
+            name = name,
+            urls = package["urls"],
+            sha256 = package["sha256"],
+            canonical_id = package["sha256"],
+            type = "zip",
+            add_prefix = "package",
+            build_file_content = """files = glob(["package/**"], allow_empty = False)
+exports_files(files)
+filegroup(name = "files", srcs = files, visibility = ["//visibility:public"])
+""",
+        )
+    _inventory_repo(name = inventory_name, packages = json.encode(packages))
+
 def _nuget(ctx):
     names = {}
     for mod in ctx.modules:
         for tag in mod.tags.lock:
-            if tag.name in names:
-                fail("Duplicate NuGet inventory: " + tag.name)
-            names[tag.name] = True
-            data = json.decode(ctx.read(tag.lockfile))
-            if data.get("version") != 1 or data.get("generatedBy") != "RulesMSBuild.NuGetUpdate" or type(data.get("packages")) != "list":
-                fail("Expected a generated version-1 NuGet archive manifest")
-            packages = []
-            identities = {}
-            targets = {}
-            filenames = {}
-            for p in data["packages"]:
-                if type(p) != "dict" or sorted(p.keys()) != sorted(["id", "version", "sha256", "archiveSha512", "urls"]):
-                    fail("Invalid NuGet archive fields")
-                if not _safe(p["id"]) or not _safe(p["version"]):
-                    fail("Unsafe NuGet identity")
-                identity = p["id"].lower() + "/" + p["version"].lower()
-                target = p["id"].lower() + "__" + p["version"].lower()
-                if identity in identities or target in targets:
-                    fail("Duplicate or colliding NuGet identity: " + identity)
-                targets[target] = True
-                if type(p["sha256"]) != "string" or len(p["sha256"]) != 64 or any([c not in "0123456789abcdef" for c in p["sha256"].elems()]):
-                    fail("NuGet archive requires a lowercase SHA256")
-                if type(p["archiveSha512"]) != "string" or len(p["archiveSha512"]) != 88 or not p["archiveSha512"].endswith("=="):
-                    fail("NuGet archive requires a raw archive SHA512")
-                if type(p["urls"]) != "list" or not p["urls"] or any([type(url) != "string" or not (url.startswith("https://") or url.startswith("http://")) or "@" in url or "?" in url or "#" in url for url in p["urls"]]):
-                    fail("NuGet archives require HTTP(S) URLs without embedded credentials")
-                filename = p["id"].lower() + "." + p["version"].lower() + ".nupkg"
-                if filename in filenames:
-                    fail("Colliding NuGet archive filename: " + filename)
-                filenames[filename] = True
-                repo = tag.name + "_" + target
-                if repo in names:
-                    fail("Duplicate NuGet repository: " + repo)
-                names[repo] = True
-                http_file(name = repo, urls = p["urls"], sha256 = p["sha256"], canonical_id = p["sha256"], downloaded_file_path = filename)
-                packages.append(dict(p, name = target, archive = "@" + repo + "//file:" + filename))
-                identities[identity] = p
-            for name, identity in tag.extract.items():
-                package = identities.get(identity.lower())
-                if not package:
-                    fail("NuGet extraction requires a locked id/version: " + identity)
-                if name in names:
-                    fail("Duplicate NuGet repository: " + name)
-                names[name] = True
-
-                # A raw ZIP view for Bazel consumers. Share the HTTP file's
-                # repository cache key without forcing extraction for Restore.
-                http_archive(
-                    name = name,
-                    urls = package["urls"],
-                    sha256 = package["sha256"],
-                    canonical_id = package["sha256"],
-                    type = "zip",
-                    add_prefix = "package",
-                    build_file_content = """files = glob(["package/**"], allow_empty = False)
-exports_files(files)
-filegroup(name = "files", srcs = files, visibility = ["//visibility:public"])
-""",
-                )
-            _inventory_repo(name = tag.name, packages = json.encode(packages))
+            nuget_repositories(ctx, tag.name, tag.lockfile, names, tag.extract)
     return ctx.extension_metadata(reproducible = True)
 
 _lock = tag_class(attrs = {
