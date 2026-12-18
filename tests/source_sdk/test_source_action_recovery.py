@@ -9,6 +9,21 @@ import source_action_recovery as recovery
 
 
 class RecoveryTests(unittest.TestCase):
+    def test_direct_sdk_requires_one_producer_and_no_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'sync.json'
+            hit = dict(mnemonic='SourceSdkBuild', cacheHit=True)
+            miss = dict(mnemonic='SourceSdkBuild', cacheHit=False)
+            log.write_text(json.dumps(hit))
+            recovery.check_direct_sdk(log, require_hit=True)
+            log.write_text(json.dumps(miss))
+            recovery.check_direct_sdk(log, require_hit=False)
+            for rows in [[], [miss], [hit, hit], [hit, dict(mnemonic='SourceSdkArchive')],
+                         [hit, dict(mnemonic='SourceSdkLayout')]]:
+                with self.subTest(rows=rows), self.assertRaises(AssertionError):
+                    log.write_text(''.join(map(json.dumps, rows)))
+                    recovery.check_direct_sdk(log, require_hit=True)
+
     def exercise(self, root, sdk, explicit_stop=False, smoke=False, reported_digest=None, test_executed=True, graph_observed=True, profile=False, locked=False):
         seed = root / 'seed'
         seed.mkdir()
