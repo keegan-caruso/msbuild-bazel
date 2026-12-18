@@ -2,7 +2,7 @@
 
 ## Source SDK cache recovery
 
-The [source SDK app](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) ran on a Mac mini with the MacBook Pro producer guest stopped. Both machines used native Ubuntu 26.04.1 ARM64 guests with 4 CPUs, 8 GiB, Bazel 9.3.3, SDK 11.0.100 and [rules at 770e5087](https://github.com/keegan-caruso/msbuild-bazel/tree/770e5087). Each row is one wall-clock observation.
+The earlier [archive-based source SDK app](https://github.com/keegan-caruso/msbuild-bazel/blob/8c934aea/examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) ran on a Mac mini with the MacBook Pro producer guest stopped. Both machines used native Ubuntu 26.04.1 ARM64 guests with 4 CPUs, 8 GiB, Bazel 9.3.3, SDK 11.0.100 and [rules at 770e5087](https://github.com/keegan-caruso/msbuild-bazel/tree/770e5087). Each row is one wall-clock observation.
 
 | Operation | Seconds |
 | --- | ---: |

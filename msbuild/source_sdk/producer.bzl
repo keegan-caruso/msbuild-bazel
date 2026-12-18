@@ -1,8 +1,9 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
-load("//:tests/source_sdk/source_action.bzl", "sdk_layout", "source_sdk")
+load("//:tests/source_sdk/source_action.bzl", "source_sdk")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
+load("//msbuild/source_runtime:package.bzl", "runtime_package")
 
 def _prepare(ctx):
     controller = ctx.attr.host[MSBuildRuntimeInfo]
@@ -59,34 +60,89 @@ _prepare_sdk = rule(
     },
 )
 
+def _sdk_layout(ctx):
+    # Pin a single execution configuration for the compiler, optional archive
+    # and runtime-only projection, even when requested as top-level targets.
+    product = ctx.attr.product
+    groups = product[OutputGroupInfo]
+    return [DefaultInfo(files = product.files), OutputGroupInfo(dotnet = groups.dotnet, modes = groups.modes)]
+
+_sdk_view = rule(
+    implementation = _sdk_layout,
+    attrs = {"product": attr.label(mandatory = True, cfg = "exec")},
+)
+
+def _archive(ctx):
+    root = ctx.attr.layout[OutputGroupInfo].dotnet.to_list()[0].dirname
+    modes = ctx.attr.layout[OutputGroupInfo].modes.to_list()[0]
+    archive = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")
+    ctx.actions.run_shell(
+        inputs = depset([modes], transitive = [ctx.attr.layout.files]),
+        outputs = [archive],
+        arguments = [root, modes.path, archive.path],
+        command = """set -euo pipefail
+stage=$(mktemp -d)
+chmod 755 "$stage"
+trap 'rm -rf "$stage"' EXIT
+# Bazel's sandbox may use links for every input. Restore only the relative
+# links from the original installer tree, along with the original modes.
+while IFS=$'\\t' read -r path mode link; do
+    case "/$path/" in */../*|*/./*|*//*) exit 1;; esac
+    if [[ -n "$link" ]]; then
+        [[ "$link" != /* ]]
+        ln -s -- "$link" "$stage/$path"
+    elif [[ -d "$1/$path" ]]; then
+        mkdir -m "$mode" "$stage/$path"
+    else
+        install -m "$mode" "$1/$path" "$stage/$path"
+    fi
+done < "$2"
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$3" -C "$stage" .
+""",
+        mnemonic = "SourceSdkArchive",
+        progress_message = "Packaging the source-built SDK for distribution",
+    )
+    return [DefaultInfo(files = depset([archive]))]
+
+_sdk_archive = rule(
+    implementation = _archive,
+    attrs = {"layout": attr.label(mandatory = True)},
+)
+
 def _runtime_layout(ctx):
     root = ctx.actions.declare_directory(ctx.label.name)
+
+    # Avoid fetching the compiler and packs when only the runtime is requested.
+    names = ["dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"]
+    parts = [f for f in ctx.attr.sdk.files.to_list() if f.basename in names]
+    if len(parts) != len(names):
+        fail("Missing VMR runtime components")
     ctx.actions.run_shell(
-        inputs = [ctx.file.archive],
+        inputs = parts,
         outputs = [root],
-        arguments = [ctx.file.archive.path, root.path, ctx.attr.revision],
+        arguments = [root.path, ctx.attr.revision] + [part.path for part in parts],
         command = """set -euo pipefail
-mkdir -p "$2"
-tar --no-same-owner -xzf "$1" -C "$2" ./dotnet ./host ./shared ./LICENSE.txt ./ThirdPartyNotices.txt
-test -x "$2/dotnet"
-test -f "$2/host/fxr/11.0.0/libhostfxr.so"
+mkdir -p "$1"
+cp -pRL "${@:3}" "$1/"
+test -x "$1/dotnet"
+test -f "$1/host/fxr/11.0.0/libhostfxr.so"
 for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
-    stamp="$2/shared/$framework/11.0.0/.version"
-    if [[ "$(head -n 1 "$stamp")" != "$3" || "$(sed -n '2p' "$stamp")" != 11.0.0 ]]; then
-        echo "Expected $framework 11.0.0 from VMR commit $3" >&2
+    stamp="$1/shared/$framework/11.0.0/.version"
+    if [[ "$(head -n 1 "$stamp")" != "$2" || "$(sed -n '2p' "$stamp")" != 11.0.0 ]]; then
+        echo "Expected $framework 11.0.0 from VMR commit $2" >&2
         exit 1
     fi
 done
 """,
         mnemonic = "SourceRuntimeLayout",
-        progress_message = "Extracting the .NET and ASP.NET Core 11.0.0 runtimes",
+        progress_message = "Staging the .NET and ASP.NET Core 11.0.0 runtimes",
     )
     return [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
 
 _source_runtime_layout = rule(
     implementation = _runtime_layout,
     attrs = {
-        "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True, cfg = "exec"),
+        "sdk": attr.label(mandatory = True),
         "revision": attr.string(mandatory = True),
     },
 )
@@ -117,7 +173,8 @@ def source_sdk_toolchain(name, runtime_only, revision):
     for group in ["bootstrap", "sources"]:
         native.filegroup(name = group, srcs = [":prepare"], output_group = group)
     source_sdk(
-        name = "archive",
+        name = "product",
+        direct_layout = True,
         sources = ":sources",
         bootstrap = ":bootstrap",
         native_tools = tools + "archive",
@@ -127,11 +184,13 @@ def source_sdk_toolchain(name, runtime_only, revision):
         driver_source = "Driver.cs",
         exec_compatible_with = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")],
     )
+    view = "sdk_layout" if runtime_only else "layout"
+    _sdk_view(name = view, product = ":product")
     if runtime_only:
         platforms = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
         _source_runtime_layout(
             name = "layout",
-            archive = ":archive",
+            sdk = ":" + view,
             revision = revision,
             exec_compatible_with = platforms,
             target_compatible_with = platforms,
@@ -146,8 +205,9 @@ def source_sdk_toolchain(name, runtime_only, revision):
             version = "11.0.0",
             target_compatible_with = platforms,
         )
+        runtime_package(name = "runtime_package", constraints = platforms)
         return
-    sdk_layout(name = "layout", archive = ":archive")
+    _sdk_archive(name = "archive", layout = ":layout")
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
     msbuild_sdk(
         name = "sdk",

@@ -24,9 +24,9 @@ Expect `Hello from MSBuild and Bazel`. Edit `Library/Message.cs` and rerun the a
 
 [MODULE.bazel](MODULE.bazel) registers the SDK and runtime toolchains together. Bazel verifies the signed source and pinned bootstrap packages, assembles a native compiler tree from Ubuntu packages and builds the SDK locally in a separate network namespace. A downloaded controller SDK builds the driver and archive tool. The upstream build uses an RC SDK and previously source-built packages. The resulting SDK compiles the app and supplies its runtime.
 
-Watch Bazel progress for source and Ubuntu package downloads, signature verification, compiler packaging, the local SDK build and extraction. The SDK build runs as one action and may show the same message for about half an hour on a first run.
+Watch Bazel progress for source and Ubuntu package downloads, signature verification, compiler packaging, the local SDK build and publication of the installer tree. The SDK build runs as one action and may show the same message for about half an hour on a first run.
 
-Keep the workspace and Bazel output base between edits. App edits leave the SDK inputs unchanged. Building the archive directly in a different configuration may schedule another SDK build. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).
+Keep the workspace and Bazel output base between edits. App edits leave the SDK inputs unchanged. The compiler and runtime consume the installer tree directly. Run `bazel build @dotnet//:archive` only to export a distribution tarball. This target restores the installer modes and relative links from a manifest recorded before Bazel normalizes outputs. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).
 
 ## Reuse a trusted remote cache
 
@@ -50,11 +50,11 @@ bazel run //:app --remote_cache="${CACHE:?}" --disk_cache= \
   --execution_log_json_file="${LOG:?}/recovery.json"
 ```
 
-Both commands must print `Hello from MSBuild and Bazel`. Bring the two execution logs together and verify that the recovered SDK action reports the same archive SHA-256 and size as the local producer.
+Both commands must print `Hello from MSBuild and Bazel`. Bring the two execution logs together and verify that the recovered SDK action reports the same output paths, SHA-256 digests and sizes as the local producer.
 
 ```sh
 jq -en --slurpfile seed "$LOG/seed.json" --slurpfile recovery "$LOG/recovery.json" \
   -f ../../tests/source_sdk/verify-recovery.jq
 ```
 
-Repository downloads and local Debian package extraction still run. With top-level downloads Bazel can leave the SDK archive in the cache. The comparison uses action metadata. See the [cross-host measurements](../../docs/performance.md#source-sdk-cache-recovery).
+Repository downloads and local Debian package extraction still run. With top-level downloads Bazel can leave unused SDK outputs in the cache. The comparison uses action metadata. See the [earlier archive-based measurements](../../docs/performance.md#source-sdk-cache-recovery).

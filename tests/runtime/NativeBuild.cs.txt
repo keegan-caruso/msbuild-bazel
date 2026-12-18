@@ -14,6 +14,7 @@ using System.Runtime.InteropServices;
 public sealed class NativeBuild
 {
     public string Sandbox { get; set; } = null!;
+    public bool SdkProduct { get; set; }
     public bool SystemBwrap { get; set; }
     public string Toolchain { get; set; } = null!;
     public string Sources { get; set; } = null!;
@@ -29,6 +30,8 @@ public sealed class NativeBuild
     {
         var systemBwrap = args.Length != 0 && args[^1] == "--system-bwrap";
         if (systemBwrap) args = args[..^1];
+        var sdkProduct = args.Length != 0 && args[^1] == "--sdk-product";
+        if (sdkProduct) args = args[..^1];
         string? bootstrap = null;
         string? scriptFile = null;
         string? sdkArchive = null;
@@ -50,7 +53,7 @@ public sealed class NativeBuild
         dependencies.Reverse();
         if (args.Length < 6) throw new ArgumentException("Expected sandbox, toolchain, sources, script, archive and product outputs");
         if ((sdkArchive == null) != (sdkLayout == null)) throw new ArgumentException("SDK archive and layout must be supplied together");
-        new NativeBuild { SdkArchive = sdkArchive, SdkLayout = sdkLayout, SystemBwrap = systemBwrap, Bootstrap = bootstrap, ScriptFile = scriptFile, Dependencies = dependencies.ToArray(), Sandbox = Path.GetFullPath(args[0]), Toolchain = Path.GetFullPath(args[1]), Sources = Path.GetFullPath(args[2]), Script = args[3], Output = Path.GetFullPath(args[4]), Products = args.Skip(5).Select(Path.GetFullPath).ToArray() }.Execute();
+        new NativeBuild { SdkProduct = sdkProduct, SdkArchive = sdkArchive, SdkLayout = sdkLayout, SystemBwrap = systemBwrap, Bootstrap = bootstrap, ScriptFile = scriptFile, Dependencies = dependencies.ToArray(), Sandbox = Path.GetFullPath(args[0]), Toolchain = Path.GetFullPath(args[1]), Sources = Path.GetFullPath(args[2]), Script = args[3], Output = Path.GetFullPath(args[4]), Products = args.Skip(5).Select(Path.GetFullPath).ToArray() }.Execute();
     }
     // Linux statx has a fixed 256-byte ABI; only the requested UID is consumed.
     [StructLayout(LayoutKind.Explicit, Size = 256)]
@@ -134,7 +137,18 @@ public sealed class NativeBuild
             if (child.ExitCode != 0) throw new Exception("Declared native build failed: " + child.ExitCode);
             File.Copy(Path.Combine(source, "result.tar"), Output, true);
             foreach (var destination in Products)
-                File.Copy(Path.Combine(source, "result", Path.GetFileName(destination)), destination, true);
+            {
+                var item = Path.Combine(source, "result", Path.GetFileName(destination));
+                if (SdkProduct && Directory.Exists(item))
+                {
+                    if (Directory.Exists(destination)) Directory.Delete(destination);
+                    Directory.Move(item, destination);
+                }
+                else
+                {
+                    File.Copy(item, destination, true);
+                }
+            }
             if (SdkArchive != null)
             {
                 var archive = Path.GetFullPath(Path.Combine(source, SdkArchive));

@@ -24,9 +24,13 @@ reject() {
 }
 declare_product sdk 11.0.100 linux-arm64
 bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
-for target in prepare archive sdk_registered sdk_native_runtime_registered; do
+for target in prepare product layout archive sdk_registered sdk_native_runtime_registered; do
     assert_contains "$TEST_TMPDIR/query.log" "//:$target"
 done
+bazel query 'labels(product, @dotnet//:layout)' > "$TEST_TMPDIR/view.log"
+assert_contains "$TEST_TMPDIR/view.log" "//:product"
+bazel query 'labels(layout, @dotnet//:archive)' > "$TEST_TMPDIR/archive.log"
+assert_contains "$TEST_TMPDIR/archive.log" "//:layout"
 declare_product sdk 10.0.100 linux-arm64
 reject 'dotnet.source_sdk supports only'
 declare_product sdk 11.0.100 linux-x64
@@ -37,10 +41,17 @@ reject 'Duplicate SDK/runtime repository name'
 declare_product runtime 11.0.0 linux-arm64
 bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
 assert_contains "$TEST_TMPDIR/query.log" "//:runtime"
+assert_contains "$TEST_TMPDIR/query.log" "//:runtime_package"
+if grep -q '//:archive$' "$TEST_TMPDIR/query.log"; then
+    echo "Runtime repository exposed an SDK archive" >&2
+    exit 1
+fi
 if grep -q 'sdk_registered' "$TEST_TMPDIR/query.log"; then
     echo "Runtime repository exposed a compiler toolchain" >&2
     exit 1
 fi
+bazel query 'labels(sdk, @dotnet//:layout)' > "$TEST_TMPDIR/projection.log"
+assert_contains "$TEST_TMPDIR/projection.log" "//:sdk_layout"
 declare_product runtime 11.0.100 linux-arm64
 reject 'dotnet.source_runtime supports only'
 declare_product runtime 11.0.0 linux-x64

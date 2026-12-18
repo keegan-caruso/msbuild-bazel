@@ -575,6 +575,8 @@ register_toolchains("@dotnet//:all")
 
 Only the exact version and single platform shown are supported. The platform defaults to Linux ARM64. Use a separate name for other SDK or runtime declarations. The extension also reserves the suffixes `_controller`, `_inputs` and `_native` for this name. Keep the application SDK pin in global.json aligned. The [standalone example](../examples/source-sdk-app/README.md) lists host requirements and commands.
 
+Use `@dotnet//:layout` for the SDK tree and `@dotnet//:dotnet` for its executable. The SDK toolchain consumes the declared files and directories directly. Only `bazel build @dotnet//:archive` requests a distribution tarball. The bootstrap downloads and the upstream build’s internal package and component archives remain separate inputs.
+
 ### Standalone CoreCLR runtime
 
 On Linux ARM64, add this declaration to the dotnet extension. The runtime build and package test use a separate pinned SDK 11.0.100. Neither requires a registered application SDK. To compile an app, register its SDK separately as in the [standalone app](../examples/source-runtime-app/MODULE.bazel).

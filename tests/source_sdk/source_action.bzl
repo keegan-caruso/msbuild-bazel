@@ -43,23 +43,35 @@ native_driver = rule(
 
 def _source_sdk(ctx):
     bootstrap, driver = _compile_driver(ctx)
-    archive = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")
+    if ctx.attr.direct_layout:
+        root = ctx.label.name + "/"
+        products = [ctx.actions.declare_file(root + file) for file in ["dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt"]]
+        products += [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs", "sdk-manifests", "templates", "library-packs", "metadata"]]
+        modes = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.modes")
+        outputs = products + [modes]
+    else:
+        products = [ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")]
+        outputs = products
     evidence = ctx.actions.declare_file(ctx.label.name + ".generated/result.tar")
     ctx.actions.run(
         executable = bootstrap.directory.path + "/dotnet",
-        arguments = [driver.path + "/Driver.dll", ctx.file.sandbox.path, ctx.file.native_tools.path, ctx.file.sources.path, "/source/build-native.sh", evidence.path, archive.path, "--bootstrap", ctx.file.bootstrap.path] + (["--system-bwrap"] if ctx.attr.system_bwrap else []),
+        arguments = [driver.path + "/Driver.dll", ctx.file.sandbox.path, ctx.file.native_tools.path, ctx.file.sources.path, "/source/build-native.sh", evidence.path] + [f.path for f in outputs] + ["--bootstrap", ctx.file.bootstrap.path] + (["--sdk-product"] if ctx.attr.direct_layout else []) + (["--system-bwrap"] if ctx.attr.system_bwrap else []),
         inputs = depset([driver, ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, ctx.file.bootstrap], transitive = [bootstrap.files]),
-        outputs = [archive, evidence],
+        outputs = outputs + [evidence],
         mnemonic = "SourceSdkBuild",
         progress_message = "Building the .NET SDK and runtime from source locally (one long action)",
         execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1", "block-network": "1"},
         env = {"LANG": "C.UTF-8"},
     )
-    return [DefaultInfo(files = depset([archive])), OutputGroupInfo(evidence = depset([evidence]), driver = depset([driver]))]
+    groups = {"evidence": depset([evidence]), "driver": depset([driver])}
+    if ctx.attr.direct_layout:
+        groups.update(dotnet = depset([products[0]]), modes = depset([outputs[-1]]))
+    return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups)]
 
 source_sdk = rule(
     implementation = _source_sdk,
     attrs = {
+        "direct_layout": attr.bool(),
         "system_bwrap": attr.bool(doc = "Verify and use root-owned packaged /usr/bin/bwrap; no fallback."),
         "driver_sdk": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
         "driver_project": attr.label(allow_single_file = True, mandatory = True),
