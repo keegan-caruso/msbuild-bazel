@@ -11,7 +11,13 @@ With SDK 11.0.100 and Bazel 9.3.3, the [native toolchain](api.md#native-aot-tool
 | Ubuntu 26.04.1 x64 | 22 | GCC 15.2, direct runtime, layout, bootstrap, graph and metadata actions |
 | Windows Server 2025 x64 | 12 | PE x64 headers, MSVC 14.44 and Windows SDK 10.0.26100.0. Fresh Bazel server with missing Bash and no SDK on PATH passed application, executable test, normal and cached Sync. |
 
-The Linux runs used revisions `78355b75` (ARM64) and `1f5f8980` (x64). Only Windows profile setup changed between them. Windows used `1f5f8980` for launcher checks. POSIX checks also exercise split runfiles by disabling the apphost and regenerating the graph. Windows ARM64, native MTP/VSTest and cross-host binary reproducibility remain unqualified.
+The Linux runs used revisions `78355b75` (ARM64) and `1f5f8980` (x64). Only Windows profile setup changed between them. Windows used `1f5f8980` for launcher checks. POSIX checks also exercise split runfiles by disabling the apphost and regenerating the graph. Windows ARM64 native helpers and cross-host binary reproducibility remain unqualified.
+
+On Windows Server 2025 x64, install the Microsoft Visual C++ x64 Redistributable before setup (tested **14.44.35211.0**). At `02235ac1`, SDK 11.0.100, Bazel 9.3.3 and Python 3.13.9, both native test launchers matched the extracted `native-v0.1.0` ArtifactTools executable byte for byte. With `BAZEL_SH` set to a missing file, MTP and VSTest each passed six controls covering success, failure, filtering, empty selection, restored selection and test invalidation after editing a dependency body. Run after setup with the [fixture environment](../scripts/env.sh) and the verified Windows archive extracted outside the checkout.
+
+```powershell
+python tests/graph_build/protocols.py --native-adapter C:/native/ArtifactTools.exe
+```
 
 The combined gate checks project, SDK and runtime notices in the archive and tests the packaged toolchain via a local file URL. On macOS ARM64 this matched all 22 assembly paths. Separate probes rejected a wrong archive SHA-256 and runtime identifier. The platform checks above used loose binaries. No GitHub release upload is required.
 
@@ -232,6 +238,17 @@ python3 tests/graph_build/remote_execution.py /tmp/new-consumer \
 The Mac mini used a fresh Linux guest (image `sha256:86d1c5d2ce11c9529a892fc428962f079a86cf968b2e1316cdea9106dee5f525`) with the frozen NativeLink stores, cache uploads disabled and no executor configured. All five build spawns hit the remote cache. The executable test ran locally, the graph action digest matched the seed and all 18 downloaded products matched by SHA-256 and mode.
 
 A second Ubuntu 26.04.1 x64 VM independently downloaded the same release and rules revision. After the executor stopped, only the seed receipt and frozen NativeLink stores crossed between VMs. With uploads disabled and no executor, all five build actions hit the remote cache, the test ran locally, the graph digest matched and all 18 products retained their hashes and modes. The driver rejects a shared boot ID. These checks establish separate guest boots, without verifying physical host placement.
+
+### Windows x64 remote execution
+
+The Windows Server 2025 x64 host above ran Bazel and a private Buildbarn worker on the **same VM over loopback**. The downloaded-SDK quickstart used the default native helpers and a missing `BAZEL_SH`. A cold build executed eight remote processes. A library body edit and a public API edit each executed four. All six local and remote tests passed. Each pair matched all 18 products by SHA-256 and mode, with distinct graph action digests and the expected reference assembly invalidation. This covers remote-only execution with local fallback disabled. Independent Windows hosts, remote MTP/VSTest and cache recovery remain unqualified.
+
+Use the [Buildbarn bare configuration](https://github.com/buildbarn/bb-deployments/tree/8a81733e6fb3aaafcf2c14f2ef08dc2b141d9f70/bare) with bb-storage `20261215T161544Z-28351a6`, bb-remote-execution `20261216T200635Z-6fc22e7` and WinFsp `2.2.26323`. Select Windows, mount the worker at `B:`, bind services to loopback, use TCP port 8987 for the runner, set the gRPC message limit to 32 MiB and use two worker slots. Start with empty stores. Run from the checkout with the pinned Bazel version.
+
+```powershell
+$env:USE_BAZEL_VERSION = "9.3.3"
+python tests/graph_build/remote_execution.py C:/new-rbe --bazel .tools/bin/bazelisk.exe --executor grpc://127.0.0.1:8980
+```
 
 ## Native Linux x64 controls
 

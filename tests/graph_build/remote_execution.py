@@ -1,4 +1,4 @@
-"""Compare quickstart products from ordinary local and remote Linux actions."""
+"""Compare quickstart products from ordinary local and remote Linux or Windows actions."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,8 @@ import shutil
 import stat
 import subprocess
 import uuid
+
+from fixture_host import WINDOWS, sdk_declaration
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -50,11 +52,10 @@ def register_native(client, tools):
         shutil.copy2(tools / name, target)
         hashes[name] = hashlib.sha256(target.read_bytes()).hexdigest()
     build = client / 'BUILD.bazel'
-    build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n'
-                     'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_layout")\n' + build.read_text() +
+    build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' +
+                     build.read_text() +
                      f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", '
-                     'artifact_tools="ArtifactTools", build_launcher="BuildLauncher")\n'
-                     'msbuild_layout(name="layout", paths={"global.json": "sdk.json"})\n')
+                     'artifact_tools="ArtifactTools", build_launcher="BuildLauncher")\n')
     with (client / 'MODULE.bazel').open('a') as module:
         module.write('\nregister_toolchains("//:tools")\n')
     return hashes
@@ -74,7 +75,7 @@ def validate(log, strategy, cold, native):
             raise ValueError(f'{log}: unexpected managed ArtifactTools bootstrap')
         for mnemonic, tool in helpers.items():
             matches = [r for r in rows if r['mnemonic'] == mnemonic]
-            if not matches or any(Path(r['commandArgs'][0]).name != tool for r in matches):
+            if not matches or any(Path(r['commandArgs'][0]).name != tool + ('.exe' if WINDOWS else '') for r in matches):
                 raise ValueError(f'{log}: expected {tool} for {mnemonic}')
     for row in rows:
         mnemonic = row['mnemonic']
@@ -98,8 +99,10 @@ def main():
     parser.add_argument('--native-tools', type=Path, help='directory of published Linux execution tools (default: managed baseline)')
     parser.add_argument('--recover', type=Path, help='replay cold seed.json on an independent Linux client using only the executor cache')
     args = parser.parse_args()
+    if WINDOWS and (args.recover or args.native_tools or platform.machine().lower() not in ('amd64', 'x86_64')):
+        parser.error('Windows requires x64 with the registered release and no recovery seed')
     seed = json.loads(args.recover.read_text()) if args.recover else None
-    boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    boot = None if WINDOWS else Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     if seed is not None and seed['boot'] == boot:
         parser.error('Recovery requires a separate client boot')
     evidence = args.directory.resolve()
@@ -109,6 +112,14 @@ def main():
     shutil.copytree(ROOT / 'examples/quickstart', client, ignore=shutil.ignore_patterns('bazel-*', 'obj', 'bin'))
     module = client / 'MODULE.bazel'
     module.write_text(module.read_text().replace('"../msbuild-bazel"', json.dumps(str(ROOT))))
+    if WINDOWS:
+        text = module.read_text()
+        module.write_text(text[:text.index('dotnet.sdk(')] + sdk_declaration(global_json='//:global.json') + text[text.index('use_repo('):])
+    native = WINDOWS or bool(args.native_tools)
+    if native:
+        build = client / 'BUILD.bazel'
+        build.write_text('load("@rules_msbuild//msbuild:defs.bzl", "msbuild_layout")\n' + build.read_text() +
+                         '\nmsbuild_layout(name="layout", paths={"global.json": "sdk.json"})\n')
     tools = register_native(client, args.native_tools) if args.native_tools else {}
     if seed is not None and seed['tools'] != tools:
         parser.error('Seed and consumer must use identical native tools')
@@ -132,7 +143,7 @@ def main():
             command = [str(bazel), '--ignore_all_rc_files', '--max_idle_secs=120', '--output_base=' + str(evidence / strategy),
                        'test', '//:tests', '--jobs=2', '--nocache_test_results', '--test_output=errors',
                        '--execution_log_json_file=' + str(log)]
-            if tools:
+            if native:
                 command.append('//:layout')
             else:
                 command.append('--@rules_msbuild//msbuild:native_helpers=false')
@@ -146,11 +157,11 @@ def main():
                 if phase == 'cold':
                     command.append('--noremote_accept_cached')
             else:
-                command.append('--spawn_strategy=sandboxed')
+                command.append('--spawn_strategy=local' if WINDOWS else '--spawn_strategy=sandboxed')
             with prefix.with_suffix('.log').open('w') as output:
                 subprocess.run(command, cwd=client, stdout=output, stderr=subprocess.STDOUT, check=True, timeout=600)
-            graph = validate(log, strategy, phase == 'cold', bool(tools))
-            if tools and (client / 'bazel-bin/layout.layout/sdk.json').read_bytes() != (client / 'global.json').read_bytes():
+            graph = validate(log, strategy, phase == 'cold', native)
+            if native and (client / 'bazel-bin/layout.layout/sdk.json').read_bytes() != (client / 'global.json').read_bytes():
                 raise ValueError(f'{prefix}: incorrect layout')
             if strategy == 'remote':
                 key = graph['digest']['hash']
