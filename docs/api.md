@@ -577,6 +577,20 @@ Only the exact version and single platform shown are supported. The platform def
 
 Use `@dotnet//:layout` for the SDK tree and `@dotnet//:dotnet` for its executable. The SDK toolchain consumes the declared files and directories directly. Only `bazel build @dotnet//:archive` requests a distribution tarball. The bootstrap downloads and the upstream build’s internal package and component archives remain separate inputs.
 
+#### Cache SDK components separately
+
+Set `components = True` on `dotnet.source_sdk` to split the signed VMR build on Ubuntu 26.04 ARM64. The default remains the full build. Keep the same repository name, toolchain registration and app targets.
+
+| Bazel action | Work | Inputs from previous stages |
+| --- | --- | --- |
+| `SourceSdkComponentRuntime` | Build the runtime and its prerequisites | None |
+| `SourceSdkComponentCompiler` | Build the remaining SDK dependencies, including Roslyn, MSBuild, F# and ASP.NET Core | Runtime packages, assets, reference packages and repository manifests |
+| `SourceSdkAssemble` | Compile the SDK, generate the installer layout and run the VMR finish checks | Both component trees |
+
+Every stage uses the same signed source and offline bootstrap inputs. Changing either invalidates all stages. Bazel tracks each stage separately, and changes under the app do not affect any SDK stage. Repository builds within a stage still run together. The runtime packages in this graph use the VMR release metadata required by the SDK build.
+
+Run `bazel build @dotnet//:layout --output_groups=components` to stop before SDK compilation. Use `--output_groups=+profile` with the layout build to include diagnostic tar files containing `build.time` and `repositories.log`. Those reports are separate from the product inputs.
+
 ### Standalone CoreCLR runtime
 
 On Linux ARM64, add this declaration to the dotnet extension. The runtime build and package test use a separate pinned SDK 11.0.100. Neither requires a registered application SDK. To compile an app, register its SDK separately as in the [standalone app](../examples/source-runtime-app/MODULE.bazel).
