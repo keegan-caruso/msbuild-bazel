@@ -10,8 +10,6 @@ Build, test, and cache .NET project graphs with Bazel while keeping standard `.c
 
 ## Start here
 
-See the [quick start](examples/quickstart/README.md). Requires Bazelisk and OS .NET prerequisites. Pins: SDK **11.0.100**; Bazel **9.3.3**.
-
-**Experimental:** consume a pinned source checkout (no BCR or runner release; API may change). See [validated scope and limits](docs/support.md).
+**Experimental 0.1.0** — pin the release or a reviewed checkout. See [validated scope and limits](docs/support.md).
 
 [Support](docs/support.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

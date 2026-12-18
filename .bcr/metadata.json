@@ -1,0 +1,16 @@
+{
+    "homepage": "https://github.com/keegan-caruso/msbuild-bazel",
+    "maintainers": [
+        {
+            "github": "keegan-caruso",
+            "github_user_id": 54109988
+        }
+    ],
+    "repository": [
+        "github:keegan-caruso/msbuild-bazel"
+    ],
+    "versions": [
+        "0.1.0"
+    ],
+    "yanked_versions": {}
+}

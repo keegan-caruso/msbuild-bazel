@@ -29,3 +29,7 @@ Setup acquires pinned contributor tools. Checks cover shell/Starlark/pins, owned
 ## Pull requests
 
 Describe the problem, change, checks, and limits. Bug reports need a small reproducer, revision, command, SDK/Bazel versions, platform, and expected/actual results. Scrub logs before sharing; report vulnerabilities via [SECURITY.md](SECURITY.md). Keep SDKs, packages, build products, and raw reports out of Git. Contributions are [MIT licensed](LICENSE); preserve third-party notices.
+
+## Source releases
+
+From the intended release commit, run `bash scripts/package-release.sh NEW_DIRECTORY`. This requires Git, Bash, tar and OpenSSL. The source archive contains tracked files at HEAD. The BCR archive contains the registry entry including the exact source digest. Before publishing, test a copy of the registry with its source URL pointing at the local archive. Build `//:layout` from a clean copy of `.bcr/smoke` with both registry flags. Repeat the quickstart through the public asset URL after uploading both archives to the corresponding GitHub release. Keep existing assets unchanged. Submit new registry versions separately following the [BCR guidelines](https://github.com/bazelbuild/bazel-central-registry/blob/main/docs/README.md).
