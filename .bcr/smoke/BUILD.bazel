@@ -1,0 +1,6 @@
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_layout")
+
+msbuild_layout(
+    name = "layout",
+    paths = {"MODULE.bazel": "input.txt"},
+)
