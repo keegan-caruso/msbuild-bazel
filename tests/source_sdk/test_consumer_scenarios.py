@@ -9,7 +9,7 @@ import unittest
 
 
 class ConsumerScenarioTests(unittest.TestCase):
-    def run_fixture(self, root, producer_miss=False, sdk_version='10.0.100', wrong_host=False, example=False):
+    def run_fixture(self, root, sdk_version='10.0.100', wrong_host=False, example=False, miss=None):
         workspace = root / 'workspace'
         workspace.mkdir()
         (workspace / 'BUILD.bazel').write_text('')
@@ -24,12 +24,17 @@ args = sys.argv[1:]
 with open(os.environ['FIXTURE_COMMANDS'], 'a') as log: log.write(json.dumps(args)+'\\n')
 if 'shutdown' in args: raise SystemExit(0)
 execution = next(a.split('=',1)[1] for a in args if a.startswith('--execution_log_json_file='))
-rows = []
-if os.environ.get('FIXTURE_SOURCE_MISS') == '1':
-    rows.append(dict(mnemonic='SourceSdkBuild', cacheHit=False))
+case = Path(execution).name.split('.')[0]
+rows = [dict(mnemonic='MSBuildGraph', cacheHit=False)]
+if case == 'package-edit':
+    rows.extend(dict(mnemonic=name, cacheHit=True) for name in ('SourceSdkComponentRuntime', 'SourceSdkAssemble'))
+miss_case, miss_name = json.loads(os.environ['FIXTURE_SOURCE_MISS'])
+if miss_case == case:
+    rows.append(dict(mnemonic=miss_name, cacheHit=False))
 Path(execution).write_text(''.join(json.dumps(row) for row in rows))
 if '//scenarios:package_test' in args:
-    print('SOURCE_SDK_PACKAGE=42')
+    edited = 'PackageValue.Get()+1' in Path('scenarios/PackageApp.cs').read_text()
+    print('SOURCE_SDK_PACKAGE=43' if edited else 'SOURCE_SDK_PACKAGE=42')
 elif '//scenarios:razor_test' in args:
     print('<p>source SDK razor</p>')
 else:
@@ -52,7 +57,7 @@ else:
         bazel.chmod(0o755)
         commands = root / 'commands.jsonl'
         environment = dict(os.environ, RULES_MSBUILD_BAZEL=str(bazel),
-                           FIXTURE_COMMANDS=str(commands), FIXTURE_SOURCE_MISS='1' if producer_miss else '0',
+                           FIXTURE_COMMANDS=str(commands), FIXTURE_SOURCE_MISS=json.dumps(miss or (None, None)),
                            FIXTURE_TFM='net' + '.'.join(sdk_version.split('.')[:2]),
                            FIXTURE_RUNTIME='.'.join(sdk_version.split('.')[:2]) + '.0',
                            FIXTURE_WRONG_HOST='1' if wrong_host else '0')
@@ -72,7 +77,9 @@ else:
             root = Path(temporary)
             result, commands = self.run_fixture(root)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(len(commands), 4)
+            self.assertEqual(len(commands), 5)
+            self.assertIn('//scenarios:package_test', commands[1])
+            self.assertIn('--nocache_test_results', commands[1])
             for command in commands:
                 self.assertEqual(command[:2], ['--host_jvm_args=-Xmx1024m', '--output_user_root=' + str(root / 'user')])
                 self.assertIn('--output_base=' + str((root / 'base').resolve()), command)
@@ -104,11 +111,21 @@ else:
 
     def test_source_rebuild_evidence_stops_remaining_consumers(self):
         with tempfile.TemporaryDirectory() as temporary:
-            result, commands = self.run_fixture(Path(temporary), producer_miss=True)
+            result, commands = self.run_fixture(Path(temporary), miss=('package', 'SourceSdkBuild'))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('SourceSdkBuild', result.stderr)
             self.assertEqual(len(commands), 2)
             self.assertEqual(commands[-1][-1], 'shutdown')
+
+    def test_rejects_component_rebuild_after_app_edit_or_during_publish(self):
+        for case, mnemonic in [('package-edit', 'SourceSdkComponentCompiler'),
+                               ('package-edit', 'SourceRuntimePack'),
+                               ('publish', 'SourceSdkAssemble')]:
+            with self.subTest(case=case, mnemonic=mnemonic), tempfile.TemporaryDirectory() as temporary:
+                result, commands = self.run_fixture(Path(temporary), miss=(case, mnemonic))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(mnemonic, result.stderr)
+                self.assertEqual(commands[-1][-1], 'shutdown')
 
 
 if __name__ == '__main__':
