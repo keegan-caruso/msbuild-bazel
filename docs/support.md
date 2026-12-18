@@ -409,9 +409,19 @@ Rosetta controls establish emulated x64 behavior only. Current native x64 covera
 
 Native macOS ARM64 passed `//tests/integration:{quickstart,native_sdk}` (8.8.0 / 9.3.0, SDK **10.0.400**: catalog packages, Razor/Publish, app/tests, body/API ref checks, sync/check, strict-lock consumer; ordinary sandboxed actions, remote off) and all 24 SDK/runtime repo controls (9.3; also passed on Linux ARM64; `native_sdk` ready for native x64 but unrun in SDK 11 matrix).
 
-Visual Basic passed on Ubuntu 26.04 ARM64 with the full VMR SDK **11.0.100**, runtime **11.0.0**, and Bazel **9.3.2**. The fixture builds a C# app referencing a VB library, with explicit project roots and a conservative VB reference boundary. A VB method-body edit changed the app output from `VB:1` to `VB:2`. A fresh Bazel output base recovered the graph action from disk cache and ran the app again. A second edit produced `VB:3`. Reproduce on Linux ARM64 with `python3 tests/source_sdk/visual_basic_consumer.py /path/to/full-sdk.tar.gz NEW_DIRECTORY`. The downloaded SDK **10.0.400** previously passed `//tests/integration:visual_basic` on Linux ARM64 with Bazel 8.8.0 and 9.3.0. Automatic compiler-reference qualification and Compile globs remain C# only.
+### F# and Visual Basic consumers
 
-The full Linux ARM64 VMR SDK **11.0.100** builds an F# app and library with explicit, ordered `.fsi` and `.fs` inputs. Declare the SDK-bundled `FSharp.Core` in the package lock. The graph fingerprints implementation dependencies for F# and its consumers because inline bodies can change while the public signature stays the same. On Ubuntu 26.04 ARM64 / Bazel **9.3.2**, an inline edit changed the app result from 42 to 43. With a persistent local project cache and both projects’ bin/obj folders deleted between runs, an unchanged replay hit both projects. The inline edit missed both and returned 43. A separate fresh Bazel output base recovered the graph action from disk cache and reran the app. Reversing the signature and implementation produced compiler error FS0238. Reproduce with `python3 tests/source_sdk/fsharp_consumer.py /path/to/full-sdk.tar.gz NEW_DIRECTORY`. The compact C# toolchain omits the F# compiler.
+On Ubuntu 26.04 ARM64, Bazel 9.3.3 and the direct source SDK 11.0.100, both consumers recovered the same SDK action as the [C# app](performance.md#independent-sdk-recovery). Each sync log matched all 6,623 SDK output digests and sizes. A fresh output base then recovered both the SDK and app graph from the disk cache. Debian package assembly for link-preserving bundles runs locally because Bazel’s disk cache can omit empty directories referenced by symlinks. Prepared sync gives NuGet a writable scratch home.
+
+- **Visual Basic** uses an explicit VB library and a C# app. A method-body edit changed `VB:1` to `VB:2`. The recovered app printed `VB:2`, and a second edit printed `VB:3`. Automatic compiler-reference qualification and Compile globs remain C# only.
+- **F#** takes `FSharp.Core` from the SDK’s library packs and declares ordered `.fsi` and `.fs` inputs. An inline implementation edit changed 42 to 43. A forced test after recovery returned 43. Sync verification passed, and reversing the signature and implementation produced FS0238. The compact C# toolchain omits the F# compiler.
+
+Use the [source SDK prerequisites](../examples/source-sdk-app/README.md#prerequisites). The commands require fresh directories. To require a previously seeded SDK action, append `--cache-url "$CACHE"` to each command.
+
+```sh
+python3 tests/source_sdk/visual_basic_consumer.py "$work/vb"
+python3 tests/source_sdk/fsharp_consumer.py "$work/fs"
+```
 
 ## Qualified SDKs
 
