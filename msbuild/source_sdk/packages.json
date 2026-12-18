@@ -1,0 +1,62 @@
+{
+  "Microsoft.DotNet.ILCompiler.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet-public",
+    "sha256": "40b98ab957285b05930cf84cf76f9f3877c0701dceb4770e49e615efbc25c11b"
+  },
+  "Microsoft.NETCore.DotNetAppHost.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet11",
+    "sha256": "62778addc83b5a5ef29472e9ab1dece3f7f8399500f7971580b43dd7c477d071"
+  },
+  "Microsoft.NETCore.ILAsm.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet11",
+    "sha256": "625d17c2cc1866203df59c694ffe5bd9f103ae387ee1e520acaed2070aa83670"
+  },
+  "Microsoft.NETCore.ILDAsm.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet11",
+    "sha256": "4fcad1f6e3d3767239d62b21c862a86abf44291564e4ba9de7e03bc40f90ce93"
+  },
+  "Microsoft.NETCore.TestHost.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet11-transport",
+    "sha256": "295a3072571bba4c0869493d0815af47d31c291c6223406aeec05964b4911073"
+  },
+  "Microsoft.AspNetCore.App.Runtime.linux-arm64.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet-public",
+    "sha256": "14b11e478e11481b1b17f23695a9c1da5cddd560579868cd33b254be5108a946"
+  },
+  "Microsoft.NETCore.App.Crossgen2.linux-arm64.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet-public",
+    "sha256": "e1172b492266b2853b31bfdac32f0941c6e9de4e69bd13664b3ac51ec30b2ab9"
+  },
+  "Microsoft.NETCore.App.Host.linux-arm64.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet11",
+    "sha256": "97d3a1fb697e16d135486c2ef1dc7a7b10ef1ac45a78cbaed1e2cc992ef1d334"
+  },
+  "Microsoft.NETCore.App.Runtime.linux-arm64.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet-public",
+    "sha256": "4d42d1fe6c6f73f856ab93eadbc4561cf3ae8010c954a3e3a1d5c89879faaefa"
+  },
+  "runtime.linux-arm64.Microsoft.DotNet.ILCompiler.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet11",
+    "sha256": "f69adad4d72c8cf6f45548efc73877314ffec42f2846cb76f611351b8328c932"
+  },
+  "runtime.linux-arm64.Microsoft.NETCore.DotNetAppHost.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet-public",
+    "sha256": "8387a6530892f5df09182ae8fc6e03d0e69a7135359629c0c4f9ba3b856a70a5"
+  },
+  "runtime.linux-arm64.Microsoft.NETCore.ILAsm.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet-public",
+    "sha256": "6737851e03bffa7ec249269dbfd579efcca747dd50c277a4aae31fe1c8b70d41"
+  },
+  "runtime.linux-arm64.Microsoft.NETCore.ILDAsm.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet-public",
+    "sha256": "3497e9489e8c600ef8b4f691da25d27d6d24d404e1c1bbb83fe35fde8904bdd4"
+  },
+  "runtime.linux-arm64.Microsoft.NETCore.TestHost.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet11-transport",
+    "sha256": "b335c07a10e1284c64da2316b9eef0db42b5bf97d62975a685d5eb74f23df7a7"
+  },
+  "runtime.linux-arm64.runtime.native.System.IO.Ports.11.0.0-rc.2.26504.105.nupkg": {
+    "feed": "dotnet-public",
+    "sha256": "1145ab2fd077fffddc354209b0a5dae1f65f915167ea9c0b8b99519b9b17a621"
+  }
+}

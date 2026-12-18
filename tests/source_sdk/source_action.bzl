@@ -1,4 +1,4 @@
-"""Qualification-only, coarse SDK source producer with declared bootstrap inputs."""
+"""SDK source producer shared by the public toolchain and qualification workspaces."""
 
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 

@@ -3,6 +3,7 @@
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
 load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_download", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_toolchains")
+load("//msbuild/source_sdk:repositories.bzl", "source_repositories")
 
 def _archive(ctx):
     if not ctx.attr.integrity:
@@ -138,6 +139,11 @@ def _runtimes(ctx):
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
             sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name)
+        for source in mod.tags.source_sdk:
+            if source.name in names:
+                fail("Duplicate SDK/runtime repository name: " + source.name)
+            names[source.name] = True
+            source_repositories(source)
         for archive in mod.tags.sdk_archive:
             if archive.name in names:
                 fail("Duplicate SDK/runtime repository name: " + archive.name)
@@ -201,6 +207,12 @@ _dotnet_sdk = tag_class(attrs = {
     "platforms": attr.string_list(default = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]),
 })
 
+_source_sdk = tag_class(attrs = {
+    "name": attr.string(mandatory = True),
+    "version": attr.string(mandatory = True),
+    "platforms": attr.string_list(default = ["linux-arm64"]),
+})
+
 _custom_sdk = tag_class(attrs = {
     "name": attr.string(mandatory = True),
     "version": attr.string(mandatory = True),
@@ -213,5 +225,5 @@ _custom_sdk = tag_class(attrs = {
 
 dotnet = module_extension(
     implementation = _runtimes,
-    tag_classes = {"sdk": _dotnet_sdk, "sdk_archive": _custom_sdk, "runtime": _dotnet_runtime, "runtime_archive": _custom_runtime},
+    tag_classes = {"sdk": _dotnet_sdk, "source_sdk": _source_sdk, "sdk_archive": _custom_sdk, "runtime": _dotnet_runtime, "runtime_archive": _custom_runtime},
 )
