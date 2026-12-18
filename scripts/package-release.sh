@@ -29,4 +29,10 @@ cat > "$registry/$version/source.json" <<JSON
 }
 JSON
 (cd "$out/registry" && tar -czf "$out/$name-bcr.tar.gz" modules)
+(
+    cd "$out"
+    for file in "$archive" "$name-bcr.tar.gz"; do
+        openssl dgst -sha256 -r "$file"
+    done > SHA256SUMS
+)
 echo "$commit $archive $integrity"

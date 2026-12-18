@@ -4,7 +4,7 @@ Two SDK options for one app graph (app, library, executable test; no NuGet packa
 
 ## Downloaded SDK
 
-Copy beside a pinned rules checkout (adjust `local_path_override` if needed):
+Use the [versioned release](../../docs/api.md#pin-update-and-roll-back-the-rules) or copy this example beside a pinned rules checkout. The commands below use the checkout layout.
 
 ```sh
 cp -R msbuild-bazel/examples/quickstart my-app
