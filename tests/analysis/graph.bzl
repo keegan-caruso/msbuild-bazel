@@ -7,12 +7,20 @@ load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 def _adapter_flags(env, target):
-    command = " ".join(action(target, "MSBuildGraphBootstrap").argv)
+    args = action(target, "MSBuildGraphBootstrap").argv
+    if args[1] == "bootstrap":
+        env.expect.that_str(args[-2]).equals("1")
+        return
+    command = " ".join(args)
     env.expect.that_str(command).contains("-p:RulesMSBuildCopyEngine=false")
     env.expect.that_str(command).contains("-p:UseAppHost=false")
 
 def _adapter_defaults(env, target):
-    command = " ".join(action(target, "MSBuildGraphBootstrap").argv)
+    args = action(target, "MSBuildGraphBootstrap").argv
+    if args[1] == "bootstrap":
+        env.expect.that_str(args[-2]).equals("0")
+        return
+    command = " ".join(args)
     env.expect.that_bool("RulesMSBuildCopyEngine" in command).equals(False)
 
 def _inputs(env, targets):
