@@ -66,12 +66,13 @@ def declare_product(root, native, product):
         libraries=json.loads((native/'libraries/products.json').read_text())['products']
         native_identity=dict(kind='archive',sha256=json.loads((native/'native/acquisition.json').read_text())['inputs']['toolchain.tar']['sha256'])
     app = root/'app'
-    shutil.copytree(ROOT/'examples/source-runtime-app', app)
-    project = app/'App.csproj'
-    project.write_text(project.read_text().replace('<OutputType>Exe</OutputType>',
-        '<OutputType>Exe</OutputType><UseAppHost>false</UseAppHost><RuntimeFrameworkVersion>10.0.0</RuntimeFrameworkVersion>'))
-    (app/'BUILD.bazel').unlink()
-    assert ET.parse(project).getroot().findtext('.//TargetFramework') == 'net10.0'
+    app.mkdir()
+    for filename in ('App.csproj', 'Program.cs'):
+        shutil.copyfile(ROOT/'examples/source-runtime-app'/filename, app/filename)
+    project = ET.parse(app/'App.csproj').getroot()
+    assert project.findtext('.//TargetFramework') == 'net10.0'
+    assert project.findtext('.//UseAppHost') == 'false'
+    assert project.findtext('.//RuntimeFrameworkVersion') == '10.0.0'
     sdk_version = json.loads((root/'graph.generated.json').read_text())['SdkVersion']
     sdk_root = Path(os.environ.get('RULES_MSBUILD_DOTNET_ROOT', ROOT/'.tools/dotnet'))
     labels, digests = reference_packs(root, sdk_version, sdk_root)
@@ -81,7 +82,7 @@ def declare_product(root, native, product):
     if digests:
         app_contract['PackageDigests'] = digests
     (app/'contract.json').write_text(json.dumps(app_contract,indent=2)+'\n')
-    shutil.copyfile(app/'runtime_product.bzl', root/'runtime_product.bzl')
+    shutil.copyfile(ROOT/'examples/source-runtime-app/runtime_product.bzl', root/'runtime_product.bzl')
     shutil.copyfile(Path(__file__).with_name('runtime_product_test.py'),root/'runtime_product_test.py')
     shutil.copyfile(ROOT/'tests/runtime/system_bwrap.py',root/'system_bwrap.py')
     system_bwrap = json.loads((native/'inputs.json').read_text()).get('systemBwrap', False) if (native/'inputs.json').exists() else False

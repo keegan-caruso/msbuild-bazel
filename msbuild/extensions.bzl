@@ -3,6 +3,7 @@
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
 load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_download", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_toolchains")
+load("//msbuild/source_runtime:repositories.bzl", "standalone_repositories")
 load("//msbuild/source_sdk:repositories.bzl", "source_repositories")
 
 def _archive(ctx):
@@ -144,7 +145,12 @@ def _runtimes(ctx):
                 if source.name in names:
                     fail("Duplicate SDK/runtime repository name: " + source.name)
                 names[source.name] = True
-                source_repositories(source, runtime_only)
+                if runtime_only and (source.kind == "coreclr" or (not source.kind and source.version == "10.0.0")):
+                    standalone_repositories(ctx, source, names)
+                else:
+                    if runtime_only and source.system_bwrap:
+                        fail("system_bwrap applies only to standalone runtimes")
+                    source_repositories(source, runtime_only)
         for archive in mod.tags.sdk_archive:
             if archive.name in names:
                 fail("Duplicate SDK/runtime repository name: " + archive.name)
@@ -208,11 +214,18 @@ _dotnet_sdk = tag_class(attrs = {
     "platforms": attr.string_list(default = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]),
 })
 
-_source_product = tag_class(attrs = {
+_source_attrs = {
     "name": attr.string(mandatory = True),
     "version": attr.string(mandatory = True),
     "platforms": attr.string_list(default = ["linux-arm64"]),
-})
+}
+
+_source_sdk = tag_class(attrs = _source_attrs)
+_source_runtime = tag_class(attrs = dict(
+    _source_attrs,
+    kind = attr.string(values = ["", "coreclr", "aspnetcore"]),
+    system_bwrap = attr.bool(),
+))
 
 _custom_sdk = tag_class(attrs = {
     "name": attr.string(mandatory = True),
@@ -226,5 +239,5 @@ _custom_sdk = tag_class(attrs = {
 
 dotnet = module_extension(
     implementation = _runtimes,
-    tag_classes = {"sdk": _dotnet_sdk, "source_sdk": _source_product, "source_runtime": _source_product, "sdk_archive": _custom_sdk, "runtime": _dotnet_runtime, "runtime_archive": _custom_runtime},
+    tag_classes = {"sdk": _dotnet_sdk, "source_sdk": _source_sdk, "source_runtime": _source_runtime, "sdk_archive": _custom_sdk, "runtime": _dotnet_runtime, "runtime_archive": _custom_runtime},
 )

@@ -1,4 +1,4 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_runner")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_runner", "msbuild_graph_test")
 
 msbuild_graph_runner(name = "runner")
 
@@ -10,6 +10,7 @@ msbuild_graph(
     ],
     contract = "contract.json",
     linux_stable_paths = True,
+    package_lock = "@dotnet//:targeting_packs",
     project_outputs = {"App.csproj|net10.0": [
         "bin/Release/net10.0",
         "App.dll",
@@ -22,5 +23,13 @@ msbuild_graph_binary(
     name = "app",
     graph = ":build",
     project = "App.csproj",
-    runtime_host = "//runtime:app_host",
+    runtime_host = "@dotnet//:runtime",
+)
+
+msbuild_graph_test(
+    name = "smoke",
+    args = ["--verify-product"],
+    graph = ":build",
+    project = "App.csproj",
+    runtime_host = "@dotnet//:runtime",
 )

@@ -575,6 +575,29 @@ register_toolchains("@dotnet//:all")
 
 Only the exact version and single platform shown are supported. The platform defaults to Linux ARM64. Use a separate name for other SDK or runtime declarations. The extension also reserves the suffixes `_controller`, `_inputs` and `_native` for this name. Keep the application SDK pin in global.json aligned. The [standalone example](../examples/source-sdk-app/README.md) lists host requirements and commands.
 
+### Standalone CoreCLR runtime
+
+On Linux ARM64, register the downloaded SDK 11.0.100 toolchain as in the [standalone app](../examples/source-runtime-app/MODULE.bazel). Add this declaration to the same extension.
+
+```starlark
+dotnet.source_runtime(name = "app_runtime", version = "10.0.0", kind = "coreclr", platforms = ["linux-arm64"])
+use_repo(dotnet, "app_runtime")
+```
+
+Set `runtime_host = "@app_runtime//:runtime"` on the binary or test. For net10.0 with SDK 11, set `package_lock = "@app_runtime//:targeting_packs"` on the app graph and record both reference package digests in the [contract](../examples/source-runtime-app/contract.json). The [project](../examples/source-runtime-app/App.csproj) disables apphost generation and requests the exact runtime version.
+
+The `coreclr` producer builds dotnet/runtime without the SDK distribution or ASP.NET Core. This is the default for 10.0.0. Targets include `:native_products`, `:runtime`, `:runtime_package` and `:package_test`. The extension reserves the suffixes `_native`, `_native_tools` and `_packages` plus the package archive names. Set `system_bwrap = True` only when the system Bubblewrap must launch the sandbox and matches the declared package.
+
+#### Refresh a standalone runtime pin
+
+This is a maintainer step. Start with the reviewed dotnet/runtime source and the qualified ProjectSync workspace for the target version. The workspace must contain `NuGet.config`, `nuget.lock.json`, all project lock files in their original locations, `graph.generated.json`, `graph.generated.bzl` and the `runtime-product.json` selected by upstream MSBuild. Use the full source tree before pruning inputs. The traversal lock is needed even though the final graph omits it.
+
+```sh
+bash scripts/dotnet.sh run --file scripts/lock-runtime.cs -- "$workspace" msbuild/source_runtime/10.0.0/linux-arm64
+```
+
+The exporter checks the SDK, platform, package digests, NuGet configuration and framework membership. It preserves the ProjectSync contract and stores repeated project lock lines once. Review the source pin separately, regenerate twice into fresh directories and compare the results. Rebuild the app and run both forced tests before changing a pin.
+
 ### Run with a source-built .NET 11 runtime
 
 Keep the compiler toolchain registered separately. Add this declaration to the same extension and import the runtime repository.
@@ -584,7 +607,7 @@ dotnet.source_runtime(name = "app_runtime", version = "11.0.0", platforms = ["li
 use_repo(dotnet, "app_runtime")
 ```
 
-Set `runtime_host = "@app_runtime//:runtime"` on `msbuild_graph_binary` or `msbuild_graph_test`. The [example](../examples/source-runtime-11/README.md) uses a downloaded SDK to compile. Only Linux ARM64 and 11.0.0 are supported. The producer uses the same full VMR build and repository suffixes as `source_sdk`. A separate producer name can trigger another full build. When the source SDK also compiles your app, its default runtime already uses the same build.
+Set `runtime_host = "@app_runtime//:runtime"` on `msbuild_graph_binary` or `msbuild_graph_test`. The [example](../examples/source-runtime-11/README.md) uses a downloaded SDK to compile. This distribution requires Linux ARM64 and 11.0.0. The default for this version is `kind = "aspnetcore"`. The producer uses the same full VMR build and repository suffixes as `source_sdk`. A separate producer name can trigger another full build. When the source SDK also compiles your app, its default runtime already uses the same build.
 
 ### Other SDK inputs
 

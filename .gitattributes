@@ -1,1 +1,3 @@
 * text=auto eol=lf
+msbuild/source_runtime/**/graph.generated.json linguist-generated=true
+msbuild/source_runtime/**/projects.lock.json linguist-generated=true

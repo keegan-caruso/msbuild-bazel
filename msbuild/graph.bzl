@@ -421,9 +421,18 @@ def _graph_action(ctx, prepare = False):
             mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
         )
         native_launcher = build_launcher(ctx)
-        if native_launcher and not linux_stable_paths:
+        if native_launcher or linux_stable_paths:
             args.set_param_file_format("multiline")
             args.use_param_file("@%s", use_always = True)
+        if linux_stable_paths:
+            # External runtime graphs exceed Linux ARG_MAX. Expand in Bash
+            # before staging so only individual file paths reach execve.
+            command = """set -eu
+    mapfile -t params < "${1#@}"
+    set -- "${params[@]}"
+    unset params
+""" + command
+        if native_launcher and not linux_stable_paths:
             action["arguments"] = ["graph", args]
             if unused:
                 action["unused_inputs_list"] = unused

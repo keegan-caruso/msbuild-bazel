@@ -1,6 +1,25 @@
-# App on a source-built runtime
+# App on a source-built .NET 10 runtime
 
-Build the pinned Linux ARM64 or x64 .NET 10 runtime and run an app on it: the downloaded SDK compiles the graph, while the source-built host, CoreLib, and BCL run it. [Pins](source.json) identify the source and bootstrap SDK.
+Bazel downloads SDK 11.0.100 to compile a net10.0 app and builds the host, CoreCLR, CoreLib and libraries from [pinned dotnet/runtime source](../../msbuild/source_runtime/10.0.0/source.json). The app runs on this unsigned IL runtime. It does not build a new SDK.
+
+## Linux ARM64 with Bazel
+
+Use Ubuntu 26.04 ARM64 with Bazelisk, network access, .NET OS dependencies, Bash, GNU tar, coreutils, findutils, dpkg-deb, GCC/G++ and `/usr/bin/bwrap`. The build downloads its own Clang 18 toolchain. Allow nested user, mount, PID and network namespaces and proc mounts for Bubblewrap. Budget 4 CPUs, 12 GiB RAM and at least 32 GiB free disk.
+
+From the rules checkout, run the following commands. The pinned graph and locks are included. No Python setup or host .NET installation is needed.
+
+```sh
+cd examples/source-runtime-app
+bazel run //:app --jobs=1 -- --verify-product
+bazel test //:smoke @dotnet//:package_test --jobs=1 --nocache_test_results
+bazel build @dotnet//:runtime_package --jobs=1
+```
+
+The app loads all 172 framework assemblies and checks globalization, compression and Visual Basic. The package test compares archive contents, hashes and executable bits to the Bazel layout. Use `bazel cquery @dotnet//:runtime_package --output=files` to locate the archive. See [runtime selection](../../docs/api.md#standalone-coreclr-runtime) to use this in another module.
+
+## Provision an Apple guest or refresh the graph
+
+The earlier setup workflow still provisions an Apple guest, generates a fresh graph and exercises the independent producer checks. Start at the root of the rules checkout.
 
 On Apple silicon (Apple Container + 32 GiB free):
 
@@ -40,6 +59,6 @@ bazel test //:app_test //:runtime_test
 
 Environment uses Ubuntu 26.04 glibc 2.43 (older glibc like Ubuntu 22.04 is unqualified). ARM64 and x64 use separate pinned native catalogs and bootstrap SDKs.
 
-Pass `--cache-url=http://CACHE:8080` (reachable from worker) to reuse Bazel actions and MSBuild project snapshots. On Apple silicon, set `RULES_MSBUILD_SHARED_CACHE_SOCKET` to an existing host UNIX relay socket with an HTTPS DNS `--cache-url` to route via the guest relay preserving TLS identity (frozen per setup). Pass `--bazel-cache-read-only` on initial setup to disable Bazel action uploads (retained on resume/run); separately set `RULES_MSBUILD_PROJECT_CACHE_READ_ONLY=1` to disable project snapshot uploads (set both for full read-only). Cold cache still requires initial SDK Build.
+Pass `--cache-url=http://CACHE:8080` (reachable from worker) to reuse Bazel actions and MSBuild project snapshots. On Apple silicon, set `RULES_MSBUILD_SHARED_CACHE_SOCKET` to an existing host UNIX relay socket with an HTTPS DNS `--cache-url` to route via the guest relay preserving TLS identity (frozen per setup). Pass `--bazel-cache-read-only` on initial setup to disable Bazel action uploads (retained on resume/run).
 
 `//:runtime_package` exports `runtime-linux-arm64.tar.gz` or `runtime-linux-x64.tar.gz`: an unsigned IL developer runtime with source provenance and upstream licenses. See [support](../../docs/support.md) for qualification/limits, [quick start](../quickstart/README.md#source-built-sdk) for source-built **SDK** compilation, and [runtime selection](../../docs/api.md#build-and-artifacts) for reusable declarations.
