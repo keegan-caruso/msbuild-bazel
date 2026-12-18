@@ -7,7 +7,7 @@ sed '/^dotnet = use_extension/,$d' MODULE.bazel > base.module
 declare_product() {
     cat base.module - > MODULE.bazel <<MODULE
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.source_$1(name = "dotnet", version = "$2", platforms = ["$3"])
+dotnet.source_$1(name = "dotnet", version = "$2", platforms = ["$3"]${5:-})
 ${4:-}
 use_repo(dotnet, "dotnet")
 MODULE
@@ -57,6 +57,16 @@ declare_product runtime 10.0.0 osx-arm64
 reject 'dotnet.source_runtime supports only'
 declare_product runtime 10.0.0 linux-arm64 'dotnet.source_sdk(name = "dotnet_native", version = "11.0.100")'
 reject 'Duplicate runtime repository name'
+
+# Explicit CoreCLR uses the runtime graph. The default above still uses the VMR.
+declare_product runtime 11.0.0 linux-arm64 '' ', kind = "coreclr"'
+echo 'use_repo(dotnet, "dotnet_packages")' >> MODULE.bazel
+bazel query @dotnet_packages//:all > "$TEST_TMPDIR/query.log"
+assert_contains "$TEST_TMPDIR/query.log" "//:microsoft.dotnet.xlifftasks__11.0.0-beta.26465.108"
+declare_product runtime 11.0.0 linux-x64 '' ', kind = "coreclr"'
+reject 'dotnet.source_runtime supports only'
+declare_product runtime 11.0.0 linux-arm64 '' ', kind = "aspnetcore", system_bwrap = True'
+reject 'system_bwrap applies only to standalone runtimes'
 
 # Check early host rejection without fetching inputs or starting a producer.
 (

@@ -87,6 +87,10 @@ clang-18 --version | grep -F 'clang version 18.1.8'
 mkdir result""" % (machine, machine)]
     flags = "-clang18 -%s -release -numproc 4 -ninja" % arch
     if component == "coreclr":
+        # Starting in .NET 11, runtime.proj explicitly enables the JIT in
+        # the VM. Building the jit component alone only produces libclrjit.
+        if ctx.attr.version == "11.0.0":
+            flags += " -cmakeargs -DFEATURE_DYNAMIC_CODE_COMPILED=1"
         lines.append("./src/coreclr/build-runtime.sh %s -component runtime -component jit -component hosts" % flags)
         directory = "artifacts/bin/coreclr/linux.%s.Release/" % arch
     elif component == "libraries":
@@ -109,6 +113,7 @@ _build_script = rule(
     attrs = {
         "architecture": attr.string(values = ["arm64", "x64"], mandatory = True),
         "component": attr.string(values = _PRODUCTS.keys(), mandatory = True),
+        "version": attr.string(mandatory = True),
         "revision": attr.string(mandatory = True),
     },
 )
@@ -139,7 +144,7 @@ def runtime_products(name, architecture, revision, version, tools, system_bwrap)
         exec_compatible_with = platform,
     )
     for component, products in _PRODUCTS.items():
-        _build_script(name = component + "_script", component = component, revision = revision, architecture = architecture)
+        _build_script(name = component + "_script", component = component, revision = revision, architecture = architecture, version = version)
         native_runtime(
             name = "runtime_" + component,
             driver = ":driver",
