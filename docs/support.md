@@ -665,6 +665,8 @@ Use the [Linux ARM64 app commands](../examples/source-runtime-app/README.md#linu
 
 **11.0.0** at `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` used 137 packages and 702 project configurations. The [standalone .NET 11 app](../examples/standalone-runtime-11/README.md) requires `kind = "coreclr"`. Its contract includes 13 XLIFF translations and 9 API compatibility files beyond the original sync. All 10,716 source, lock and license files matched the qualified tree. The native build enables `FEATURE_DYNAMIC_CODE_COMPILED` as upstream `runtime.proj` does. Without it the archive check passed but the app crashed during JIT startup. After the fix both forced tests passed for 181 managed and 16 native binaries. Running the app from a freshly extracted runtime also passed with no SDK in that layout.
 
+For a bootstrap check, remove the compiler declaration, import and registration in a disposable copy of the [standalone module](../examples/standalone-runtime-11/MODULE.bazel). With ARM64 Linux execution and target platforms, `bazel aquery 'deps(set(@dotnet//:runtime @dotnet//:native_products @dotnet//:package_test))'` resolved the pinned producer SDK, three native build actions and one runtime layout. Registering a source SDK alongside the producer also left the runtime independent of the VMR build. These are analysis checks.
+
 The large external graph uses a Bazel parameter file to stay within Linux argument limits. Packaging dereferences the input tree staged by Bazel, and the test rejects archive links. Native x64 and remote-cache recovery evidence below applies to the earlier setup workflow.
 
 ### Complete source-runtime product

@@ -1,6 +1,7 @@
 """Pinned developer runtime from dotnet/runtime, independent of the full SDK build."""
 
 load("//msbuild:nuget.bzl", "nuget_repositories")
+load("//msbuild/private:sdk_repositories.bzl", "sdk_archive")
 load(":native.bzl", "native_repositories")
 
 def _prepare(ctx):
@@ -39,6 +40,7 @@ standalone_runtime(
     name = "runtime",
     prefix = %s,
     platform = %s,
+    bootstrap = %s,
     source = %s,
     outputs = %s,
     inputs = %s,
@@ -49,6 +51,7 @@ standalone_runtime(
         json.encode(str(ctx.attr._product)),
         json.encode(ctx.attr.prefix),
         json.encode(ctx.attr.platform),
+        json.encode(str(ctx.attr.bootstrap)),
         json.encode(source),
         json.encode(json.decode(ctx.read(ctx.attr.outputs))),
         json.encode(sorted(inputs.keys())),
@@ -60,6 +63,7 @@ standalone_runtime(
 _product = repository_rule(
     implementation = _prepare,
     attrs = {
+        "bootstrap": attr.label(mandatory = True),
         "prefix": attr.string(mandatory = True),
         "platform": attr.string(mandatory = True),
         "archive": attr.label(mandatory = True),
@@ -93,14 +97,24 @@ def standalone_repositories(ctx, tag, names):
         fail("Runtime source version does not match its pin")
     packages = tag.name + "_packages"
     native_name = tag.name + "_native"
-    for name in [native_name, native_name + "_tools"]:
+    bootstrap = tag.name + "_bootstrap"
+    for name in [bootstrap, native_name, native_name + "_tools"]:
         if name in names:
             fail("Duplicate runtime repository name: " + name)
         names[name] = True
     inventory = Label(metadata + "nuget.lock.json")
     nuget_repositories(ctx, packages, inventory, names)
     native_repositories(native_name, arch, source, system_bwrap = tag.system_bwrap)
+    sdk_archive(
+        name = bootstrap,
+        platform = platform,
+        version = "11.0.100",
+        runtime_version = "11.0.0",
+        urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-arm64.tar.gz"],
+        integrity = "sha512-z6JIuxN3YG6GhgL7W01m+ha3VGFWWTk30ZgvfyFC5t7XbXHEom79q5n4fEarQMPGcqsbV+9/olRJ7+WxQKVa9A==",
+    )
     _product(
+        bootstrap = "@" + bootstrap + "//:sdk_registered",
         name = tag.name,
         prefix = tag.name,
         platform = platform,
