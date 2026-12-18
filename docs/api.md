@@ -602,7 +602,7 @@ use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:pack_sdk_registered", "@dotnet//:runtime_registered")
 ```
 
-Register both toolchains when building and running a framework-dependent app on the same platform. The first compiles apps using SDK 11.0.100 with the source-built packs. The second runs apps from the same build of both shared frameworks. The explicit `:runtime` and `:layout` targets remain available without registering an app compiler. This option adds `:aspnet_targeting_pack` and reserves the repository suffix `_web`. It produces a directory only.
+Register both toolchains when building and running a framework-dependent app on the same platform. The first compiles apps using SDK 11.0.100 with the source-built packs. The second runs apps from the same build of both shared frameworks. The explicit `:runtime` and `:layout` targets remain available without registering an app compiler. This option adds `:aspnet_targeting_pack` and reserves the repository suffix `_web`. Request `:runtime_package` to export the combined runtime archive. The CoreCLR-only `:package_test` is unavailable for this layout.
 
 `msbuild_runtime_layout(base_layout = ...)` can add `Microsoft.AspNetCore.App` to a typed `Microsoft.NETCore.App` layout with the same runtime version and platform. The combined layout retains both receipts. The in-tree ArtifactTools writes the ASP.NET Core runtime configuration.
 

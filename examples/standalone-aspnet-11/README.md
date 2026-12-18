@@ -12,4 +12,6 @@ The [module](MODULE.bazel) selects `kind = "aspnetcore-standalone"`. Bazel build
 
 The app starts Kestrel on an ephemeral port, verifies the response and shuts down. It prints `Hello from source-built ASP.NET Core` on success. The smoke test also checks the two source receipts, loads all 132 web assemblies from the runtime-only layout and verifies that the Windows EventLog API throws on Linux.
 
+To export the runtime layout separately, run `bazel build @dotnet//:runtime_package --jobs=1`. The app and test consume the directory directly.
+
 This developer build covers framework-dependent managed apps. It omits the ASP.NET Core analyzer and generator bundle and browser assets. The [full distribution](../source-runtime-11/README.md) remains the default .NET 11 source runtime. See [runtime selection](../../docs/api.md#standalone-aspnet-core).

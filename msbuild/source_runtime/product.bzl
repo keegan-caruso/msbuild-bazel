@@ -89,9 +89,9 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
     )
     if version == "11.0.0" and platform == "linux-arm64":
         runtime_packs("pack_sdk", bootstrap, prefix, constraints, web = companion)
+    runtime_package(name = "runtime_package", constraints = constraints, native_layout = web)
     if web:
-        # The native app and compiler must share the same configuration of
-        # the runtime graph. The web product has a direct layout only.
+        # Share the runtime graph configuration with the compiler and archive.
         sdk_native_runtime_toolchain(name = "runtime_toolchain", runtime = ":" + name)
         native.toolchain(
             name = "runtime_registered",
@@ -103,7 +103,6 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
         return
     if packs:
         msbuild_package_lock(name = "targeting_packs", packages = [packages + p for p in packs])
-    runtime_package(name = "runtime_package", constraints = constraints)
     runtime_package_check(
         name = "package_test",
         bootstrap = bootstrap,
