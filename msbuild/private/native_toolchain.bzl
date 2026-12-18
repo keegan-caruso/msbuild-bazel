@@ -70,7 +70,9 @@ def _native_toolchain_packages(ctx):
         mnemonic = "MSBuildNativeToolchainPackages",
         env = {"LANG": "en_US.UTF-8"},
         # dpkg-deb comes from the qualified Ubuntu build image, not a declared tool.
-        execution_requirements = {"block-network": "1", "no-remote": "1"},
+        # Disk cache recovery can drop empty directories referenced by package
+        # symlinks. Reassemble the link-preserving bundle before using the SDK.
+        execution_requirements = {"block-network": "1", "no-remote": "1"} | ({"no-cache": "1"} if bundle else {}),
     )
     return [DefaultInfo(files = depset([root])), OutputGroupInfo(archive = depset([bundle] if bundle else []))]
 
