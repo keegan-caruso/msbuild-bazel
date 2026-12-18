@@ -362,8 +362,7 @@ def graph_tests(name):
         impl = _processor_budget,
     )
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
-    msbuild_graph(
-        name = "locked",
+    locked = dict(
         cache_restore = True,
         package_lock = ":package_lock",
         partitions = {"app": ["app/App.csproj"], "lib": ["lib/Library.csproj"]},
@@ -376,6 +375,7 @@ def graph_tests(name):
         restore_compile_inputs = ["Source.cs"],
         **common
     )
+    msbuild_graph(name = "locked", **locked)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
     projects = ["App", "Left", "Right", "Leaf", "Spare"]
     msbuild_graph(
