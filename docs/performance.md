@@ -1,5 +1,47 @@
 # Performance versus raw MSBuild
 
+## Direct source SDK build
+
+The [source SDK app](../examples/source-sdk-app/README.md) built .NET SDK 11.0.100 and runtime 11.0.0 from VMR `297acf93` on a Mac mini running Ubuntu 26.04 ARM64 (4 CPUs, 11 GiB). Use Bazel 9.3.3, `--jobs=2` and a separate `--execution_log_json_file` per command. Keep the same output base and disable disk and remote action caches. These are single Bazel elapsed times. The first build compiled the SDK from source and may have reused downloads.
+
+| Step | Seconds | Execution log |
+| --- | ---: | --- |
+| `build @dotnet//:layout` | 1,796.208 | One `SourceSdkBuild` took 1,630.864 s, including 1,575.78 s in the upstream build |
+| `run //:app` with the SDK built | 11.653 | Stage runtime, bootstrap graph runner, build graph and stage app |
+| Repeat `run //:app` | 0.366 | Zero spawns |
+| `test //:tests --nocache_test_results` | 0.287 | Forced test passed |
+| Edit the library body and repeat `run //:app` | 2.469 | Only `MSBuildGraph` and `MSBuildGraphRuntime` |
+| Repeat the forced test | 0.242 | Passed |
+| Restore the library, then `run //:sync -- --check` | 3.137 | Passed after isolating the sync bootstrap home |
+| `build @dotnet//:archive` | 30.475 | Only `SourceSdkArchive` |
+
+The edit changed the greeting in `Library/Message.cs` from a literal to `string.Concat` with the same result. No app command built or extracted an SDK distribution archive. [Product comparison](support.md#net-11-vmr-on-ubuntu-arm64) covers the optional export. The largest observed filesystem usage was 28.63 GiB across the guest. Sampling began four minutes into the run at 15-second intervals, so short peaks could be higher.
+
+### Independent SDK recovery
+
+A separate [seed and recovery](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) ran in the same ARM64 guest. The two batch processes had separate input-only checkouts and output bases. They shared a repository cache and a 16 GiB loopback HTTP action cache. The producer exited before the read-only consumer started. Both printed the expected greeting.
+
+| `run //:app` | Wall seconds | Bazel seconds | `SourceSdkBuild` seconds |
+| --- | ---: | ---: | ---: |
+| Local build with synchronous uploads | 1,734.390 | 1,733.085 | 1,675.307 |
+| Fresh checkout with required cache hits | 15.431 | 13.911 | 0.131 |
+
+The consumer recorded ten remote hits and one local native toolchain package extraction. The service stored 7,006,330,973 bytes and served 375 successful reads with no consumer writes. With top-level downloads the [verification script](../tests/source_sdk/verify-recovery.jq) matched action metadata for all 6,623 SDK outputs including the modes manifest (1,390,265,939 bytes). The timing covers a same-host app run with only the requested outputs materialized.
+
+## Standalone runtime pack recovery
+
+On a MacBook running Ubuntu 26.04 ARM64 (4 CPUs, 12 GiB), the [runtime pack example](../examples/runtime-packs/README.md) used Bazel 9.3.3, `--jobs=1` and SDK 11.0.100. These are single runs with a 6 GiB loopback HTTP cache and no disk action cache. Each command recorded its own JSON execution log.
+
+| Step | Seconds | Result |
+| --- | ---: | --- |
+| Seed `test //:verify --nocache_test_results` | 1,461.701 | Fresh output base, no action hits, synchronous cache writes |
+| Recover `build //:verify //:framework //:self_contained` | 45.517 | 24 remote hits, one local Debian package extraction |
+| Force `test //:verify --nocache_test_results` | 2.318 | Both published apps passed |
+| Repeat the build | 0.454 | Zero spawns |
+| Add a print to `Program.cs` and force the test | 5.178 | Both app graphs, two layouts and test execution only |
+
+The seed stored 3,222,001,077 bytes. We stopped the producer and verified that its PID was defunct. The consumer used a new checkout and output base on the same guest, with the service in read-only mode, `--remote_upload_local_results=false`, `--remote_download_outputs=all` and `--experimental_remote_require_cached` for the recovery build. All three native actions, the managed runtime graph and the three packs came from that cache. Repository downloads could be reused. Cross-machine recovery remains open. Guest filesystem usage sampled every 10 seconds reached 21.84 GiB including the cache, earlier build outputs and concurrent fixture work.
+
 ## Source SDK cache recovery
 
 The earlier [archive-based source SDK app](https://github.com/keegan-caruso/msbuild-bazel/blob/8c934aea/examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) ran on a Mac mini with the MacBook Pro producer guest stopped. Both machines used native Ubuntu 26.04.1 ARM64 guests with 4 CPUs, 8 GiB, Bazel 9.3.3, SDK 11.0.100 and [rules at 770e5087](https://github.com/keegan-caruso/msbuild-bazel/tree/770e5087). Each row is one wall-clock observation.
