@@ -830,3 +830,18 @@ integration_suite(
     name = "visual_basic",
     cases = ["visual_basic_cases"],
 )
+
+integration_runner(
+    name = "source_sdk_runner",
+    srcs = ["source_sdk.sh"],
+)
+
+integration_case(
+    name = "source_sdk_cases",
+    test_runner = ":source_sdk_runner",
+)
+
+integration_suite(
+    name = "source_sdk",
+    cases = ["source_sdk_cases"],
+)

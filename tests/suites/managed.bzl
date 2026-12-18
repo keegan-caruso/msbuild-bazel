@@ -10,6 +10,7 @@ _CASES = {
     "CiDispatch": [],
     "ShellSetup": [],
     "Artifacts": ["ArtifactTools"],
+    "SourceSdkArchiveTests": ["ArtifactTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
     "NuGetUpdate": ["ProjectSync"],
