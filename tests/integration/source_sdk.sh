@@ -4,14 +4,16 @@ source "$TEST_SRCDIR/$TEST_WORKSPACE/tests/integration/common.sh"
 
 # Exercise Bzlmod and the generated BUILD file without building the VMR.
 sed '/^dotnet = use_extension/,$d' MODULE.bazel > base.module
-declare_sdk() {
+declare_product() {
     cat base.module - > MODULE.bazel <<MODULE
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.source_sdk(name = "dotnet", version = "$1", platforms = ["$2"])
-${3:-}
+dotnet.source_$1(name = "dotnet", version = "$2", platforms = ["$3"])
+${4:-}
 use_repo(dotnet, "dotnet")
-register_toolchains("@dotnet//:all")
 MODULE
+    if [[ $1 == sdk ]]; then
+        echo 'register_toolchains("@dotnet//:all")' >> MODULE.bazel
+    fi
 }
 reject() {
     if bazel query @dotnet//:all > "$TEST_TMPDIR/query.log" 2>&1; then
@@ -20,16 +22,30 @@ reject() {
     fi
     assert_contains "$TEST_TMPDIR/query.log" "$1"
 }
-declare_sdk 11.0.100 linux-arm64
+declare_product sdk 11.0.100 linux-arm64
 bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
 for target in prepare archive sdk_registered sdk_native_runtime_registered; do
     assert_contains "$TEST_TMPDIR/query.log" "//:$target"
 done
-declare_sdk 10.0.100 linux-arm64
+declare_product sdk 10.0.100 linux-arm64
 reject 'dotnet.source_sdk supports only'
-declare_sdk 11.0.100 linux-x64
+declare_product sdk 11.0.100 linux-x64
 reject 'dotnet.source_sdk supports only'
-declare_sdk 11.0.100 linux-arm64 'dotnet.source_sdk(name = "dotnet", version = "11.0.100")'
+declare_product sdk 11.0.100 linux-arm64 'dotnet.source_sdk(name = "dotnet", version = "11.0.100")'
+reject 'Duplicate SDK/runtime repository name'
+
+declare_product runtime 11.0.0 linux-arm64
+bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
+assert_contains "$TEST_TMPDIR/query.log" "//:runtime"
+if grep -q 'sdk_registered' "$TEST_TMPDIR/query.log"; then
+    echo "Runtime repository exposed a compiler toolchain" >&2
+    exit 1
+fi
+declare_product runtime 11.0.100 linux-arm64
+reject 'dotnet.source_runtime supports only'
+declare_product runtime 11.0.0 linux-x64
+reject 'dotnet.source_runtime supports only'
+declare_product runtime 11.0.0 linux-arm64 'dotnet.source_sdk(name = "dotnet", version = "11.0.100")'
 reject 'Duplicate SDK/runtime repository name'
 
 # Check early host rejection without fetching inputs or starting a producer.

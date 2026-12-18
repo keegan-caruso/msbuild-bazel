@@ -1,7 +1,7 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
 load("//:tests/source_sdk/source_action.bzl", "sdk_layout", "source_sdk")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 
 def _prepare(ctx):
@@ -59,11 +59,45 @@ _prepare_sdk = rule(
     },
 )
 
-def source_sdk_toolchain(name):
+def _runtime_layout(ctx):
+    root = ctx.actions.declare_directory(ctx.label.name)
+    ctx.actions.run_shell(
+        inputs = [ctx.file.archive],
+        outputs = [root],
+        arguments = [ctx.file.archive.path, root.path, ctx.attr.revision],
+        command = """set -euo pipefail
+mkdir -p "$2"
+tar --no-same-owner -xzf "$1" -C "$2" ./dotnet ./host ./shared ./LICENSE.txt ./ThirdPartyNotices.txt
+test -x "$2/dotnet"
+test -f "$2/host/fxr/11.0.0/libhostfxr.so"
+for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
+    stamp="$2/shared/$framework/11.0.0/.version"
+    if [[ "$(head -n 1 "$stamp")" != "$3" || "$(sed -n '2p' "$stamp")" != 11.0.0 ]]; then
+        echo "Expected $framework 11.0.0 from VMR commit $3" >&2
+        exit 1
+    fi
+done
+""",
+        mnemonic = "SourceRuntimeLayout",
+        progress_message = "Extracting the .NET and ASP.NET Core 11.0.0 runtimes",
+    )
+    return [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
+
+_source_runtime_layout = rule(
+    implementation = _runtime_layout,
+    attrs = {
+        "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True, cfg = "exec"),
+        "revision": attr.string(mandatory = True),
+    },
+)
+
+def source_sdk_toolchain(name, runtime_only, revision):
     """Bind one VMR build to both the compiler and native execution runtime.
 
     Args:
         name: Repository prefix for this SDK.
+        runtime_only: Expose the runtime without registering compiler toolchains.
+        revision: Expected VMR commit in both shared frameworks.
     """
     inputs = "@" + name + "_inputs//:"
     controller = "@" + name + "_controller//:"
@@ -93,6 +127,24 @@ def source_sdk_toolchain(name):
         driver_source = "Driver.cs",
         exec_compatible_with = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")],
     )
+    if runtime_only:
+        platforms = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
+        _source_runtime_layout(
+            name = "layout",
+            archive = ":archive",
+            revision = revision,
+            exec_compatible_with = platforms,
+            target_compatible_with = platforms,
+        )
+        msbuild_runtime(
+            name = "runtime",
+            layout = ":layout",
+            entry_point = "dotnet",
+            runtime_identifier = "linux-arm64",
+            version = "11.0.0",
+            target_compatible_with = platforms,
+        )
+        return
     sdk_layout(name = "layout", archive = ":archive")
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
     msbuild_sdk(
