@@ -12,7 +12,7 @@ def _pack(ctx):
     driver = ctx.attr.driver[MSBuildLayoutInfo].directory
     output = ctx.actions.declare_directory(ctx.label.name)
     source = ctx.attr.graph[MSBuildGraphInfo].directory if ctx.attr.graph else ctx.attr.layout[MSBuildLayoutInfo].directory
-    metadata = [ctx.file.overrides] if ctx.attr.graph else []
+    metadata = [ctx.file.manifest] if ctx.attr.graph else []
     if ctx.attr.graph:
         selection = ctx.actions.declare_file(ctx.label.name + ".json")
         ctx.actions.write(selection, json.encode(ctx.attr.graph[MSBuildGraphInfo].projects))
@@ -21,7 +21,7 @@ def _pack(ctx):
         executable = sdk.dotnet,
         inputs = depset([source, driver] + metadata, transitive = [sdk.runtime]),
         outputs = [output],
-        arguments = [driver.path + "/Packs.dll", "ref" if ctx.attr.graph else "runtime", output.path, source.path] + [f.path for f in metadata],
+        arguments = [driver.path + "/Packs.dll", ctx.attr.kind, output.path, source.path] + [f.path for f in metadata],
         mnemonic = "SourceRuntimePack",
     )
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
@@ -29,10 +29,11 @@ def _pack(ctx):
 _build_pack = rule(
     implementation = _pack,
     attrs = {
+        "kind": attr.string(mandatory = True, values = ["ref", "runtime", "aspnet"]),
         "driver": attr.label(providers = [MSBuildLayoutInfo], mandatory = True),
         "graph": attr.label(providers = [MSBuildGraphInfo]),
         "layout": attr.label(providers = [MSBuildLayoutInfo]),
-        "overrides": attr.label(allow_single_file = True),
+        "manifest": attr.label(allow_single_file = True),
     },
     toolchains = [_TOOLCHAIN],
 )
@@ -57,7 +58,9 @@ def _sdk_impl(ctx):
     # Keep the compiler and its own execution runtime intact. Only the three
     # source-built packs may supply the app's .NETCore.App framework assets.
     base = ctx.file.muxer.dirname
-    components = ["host/", "shared/", "sdk/", "packs/Microsoft.AspNetCore.App.Ref/"]
+    components = ["host/", "shared/", "sdk/"]
+    if not ctx.file.aspnet:
+        components.append("packs/Microsoft.AspNetCore.App.Ref/")
     inputs = [ctx.file.muxer]
     for file in ctx.files.base:
         path = file.path.removeprefix(base + "/")
@@ -67,6 +70,8 @@ def _sdk_impl(ctx):
     dotnet = ctx.actions.declare_file(root + "dotnet")
     dirs = [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs"]]
     packs = [ctx.file.references, ctx.file.runtime, ctx.file.apphost]
+    if ctx.file.aspnet:
+        packs.append(ctx.file.aspnet)
     ctx.actions.run_shell(
         inputs = inputs + packs,
         outputs = [dotnet] + dirs,
@@ -78,7 +83,7 @@ test -d "$base/sdk/11.0.100"
 cp -RL "$base"/{dotnet,host,shared,sdk} "$root/"
 # SDK Restore also probes the ASP.NET targeting pack.
 mkdir -p "$root/packs"
-cp -RL "$base/packs/Microsoft.AspNetCore.App.Ref" "$root/packs/"
+cp -RL "${6:-$base/packs/Microsoft.AspNetCore.App.Ref}" "$root/packs/Microsoft.AspNetCore.App.Ref"
 cp -RL "$3" "$root/packs/Microsoft.NETCore.App.Ref"
 cp -RL "$4" "$root/packs/Microsoft.NETCore.App.Runtime.linux-arm64"
 cp -RL "$5" "$root/packs/Microsoft.NETCore.App.Host.linux-arm64"
@@ -95,10 +100,11 @@ _sdk_layout = rule(
         "references": attr.label(allow_single_file = True, mandatory = True),
         "runtime": attr.label(allow_single_file = True, mandatory = True),
         "apphost": attr.label(allow_single_file = True, mandatory = True),
+        "aspnet": attr.label(allow_single_file = True),
     },
 )
 
-def runtime_packs(name, bootstrap, prefix, constraints):
+def runtime_packs(name, bootstrap, prefix, constraints, web = None):
     """Declare reference, runtime and apphost packs for the standalone product.
 
     Args:
@@ -106,6 +112,7 @@ def runtime_packs(name, bootstrap, prefix, constraints):
         bootstrap: Producer SDK toolchain.
         prefix: Runtime repository prefix.
         constraints: Runtime platform constraints.
+        web: Optional ASP.NET Core project graph repository prefix.
     """
     msbuild_graph(
         name = "pack_driver_build",
@@ -124,13 +131,15 @@ def runtime_packs(name, bootstrap, prefix, constraints):
     common = dict(exec_compatible_with = constraints, target_compatible_with = constraints)
     _build_pack(
         name = "Microsoft.NETCore.App.Ref",
+        kind = "ref",
         driver = ":pack_driver",
         graph = ":graph",
-        overrides = "src/installer/pkg/sfx/Microsoft.NETCore.App/PackageOverrides.txt",
+        manifest = "src/installer/pkg/sfx/Microsoft.NETCore.App/PackageOverrides.txt",
         **common
     )
     _build_pack(
         name = "Microsoft.NETCore.App.Runtime.linux-arm64",
+        kind = "runtime",
         driver = ":pack_driver",
         layout = ":product_layout",
         **common
@@ -147,6 +156,16 @@ def runtime_packs(name, bootstrap, prefix, constraints):
     }.items():
         bootstrap_product(name = target, actual = ":" + pack, bootstrap = bootstrap)
 
+    if web:
+        _build_pack(
+            name = "Microsoft.AspNetCore.App.Ref",
+            kind = "aspnet",
+            driver = ":pack_driver",
+            graph = web + "graph",
+            manifest = Label(":11.0.0/aspnet/projects.json"),
+            **common
+        )
+        bootstrap_product(name = "aspnet_targeting_pack", actual = ":Microsoft.AspNetCore.App.Ref", bootstrap = bootstrap)
     _sdk_layout(
         name = name + "_layout",
         base = Label(bootstrap).same_package_label("files"),
@@ -154,6 +173,7 @@ def runtime_packs(name, bootstrap, prefix, constraints):
         references = ":targeting_packs",
         runtime = ":runtime_packs",
         apphost = ":apphost_packs",
+        aspnet = ":aspnet_targeting_pack" if web else None,
         **common
     )
     native.filegroup(name = name + "_dotnet", srcs = [":" + name + "_layout"], output_group = "dotnet")

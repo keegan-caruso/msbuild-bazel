@@ -9,7 +9,7 @@ def build_launcher(ctx):
     tools = ctx.toolchains[_TYPE]
     return tools.launcher if tools else None
 
-def artifact_action(ctx, arguments, inputs, transitive = [], **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -17,10 +17,11 @@ def artifact_action(ctx, arguments, inputs, transitive = [], **kwargs):
         arguments: ArtifactTools command and parameters.
         inputs: Direct request and data files.
         transitive: Additional input depsets.
+        managed: Require the in-tree helper for features absent from the release.
         **kwargs: Remaining ctx.actions.run options.
     """
     tools = ctx.toolchains[_TYPE]
-    if tools:
+    if tools and not managed:
         executable = tools.artifact_tools
     else:
         sdk = ctx.toolchains[TOOLCHAIN]

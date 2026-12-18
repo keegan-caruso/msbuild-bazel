@@ -681,6 +681,12 @@ On Ubuntu 26.04 ARM64, `bazel test @dotnet//:package_test --jobs=1 --nocache_tes
 
 The large external graph uses a Bazel parameter file to stay within Linux argument limits. Packaging dereferences the input tree staged by Bazel, and the test rejects archive links. Native x64 and remote-cache recovery evidence below applies to the earlier setup workflow.
 
+### Standalone ASP.NET Core with Bazel
+
+The [web example](../examples/standalone-aspnet-11/README.md) builds 101 projects from [dotnet/aspnetcore](https://github.com/dotnet/aspnetcore/tree/1def4cdc07dc10fc267136060e3ef5c1a96d4a99) and 31 from the same dotnet/runtime revision as CoreCLR. A generated SDK-style graph uses the source CoreCLR targeting pack and Arcade resource task. The reference pack checks all 132 assembly versions and public key tokens against the [inventory](../msbuild/source_runtime/11.0.0/aspnet/projects.json).
+
+This is a framework-dependent IL developer build. It omits ASP.NET Core analyzers, source generators and browser assets. The Windows-only EventLog assembly uses throwing stubs on Linux. The HTTP smoke test does not qualify those omitted workloads, self-contained web publishing or distribution parity.
+
 ### Complete source-runtime product
 
 Newer bootstrap SDKs select net10 targeting pack versions from bundled SDK props; the app graph declares only those packages from the verified NuGet lock and records their archive hashes (portable controls cover selection, SDK 10 no-package path, and mismatch rejection).

@@ -428,6 +428,21 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
+    public void WebRuntimeUsesMatchingCoreFramework()
+    {
+        var request = RuntimeRequest();
+        const string shared = "shared/Microsoft.AspNetCore.App/10.0.0";
+        request["shared"] = shared;
+        request["frameworkName"] = "Microsoft.AspNetCore.App";
+        Write("manifest", Entry("A.dll", shared + "/A.dll"));
+        Invoke("runtime-layout", request, ManifestArgument);
+        var options = JsonNode.Parse(Read("runtime/" + shared + "/Microsoft.AspNetCore.App.runtimeconfig.json"))!["runtimeOptions"]!;
+        Assert.Equal("LatestPatch", options["rollForward"]!.GetValue<string>());
+        Assert.Equal("Microsoft.NETCore.App", options["framework"]!["name"]!.GetValue<string>());
+        Assert.Equal("10.0.0", options["framework"]!["version"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void RuntimeMetadataRejectsConflictsAndEscapingNames()
     {
         var request = RuntimeRequest();

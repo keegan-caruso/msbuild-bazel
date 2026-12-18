@@ -239,6 +239,15 @@ def _product(env, target):
     env.expect.that_bool(info.signed).equals(False)
     env.expect.that_str(target[MSBuildRuntimeInfo].version).equals(info.runtime_version)
 
+def _web_layout(env, target):
+    info = target[MSBuildProductInfo]
+    env.expect.that_collection(info.frameworks).contains_exactly(["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"])
+    env.expect.that_str(info.source_revision).equals("web")
+    env.expect.that_bool(info.ready_to_run).equals(False)
+    data = request(target, ".runtime-layout.json")
+    env.expect.that_str(data["provenance"]["baseSourceCommit"]).equals("core")
+    env.expect.that_collection(paths(action(target, "MSBuildRuntimeLayout").inputs)).contains("tests/analysis/framework_layout.layout")
+
 def _runtime_layout(env, target):
     layout = action(target, "MSBuildRuntimeLayout")
     env.expect.that_collection(paths(layout.inputs)).contains_at_least(["tests/analysis/framework_graph.graph/workspace", "tests/analysis/contract.json", "tests/analysis/dotnet"])
@@ -299,7 +308,17 @@ def graph_tests(name):
     analysis_test(name = name + "_combined_layout", target = ":combined_export", impl = _combined_layout)
     msbuild_graph(name = "framework_graph", project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Library"]}, **common)
     runtime_attrs = {"graph": ":framework_graph", "projects": ["App.csproj|net10.0"], "native": {"dotnet": "dotnet"}, "version": "10.0.0", "target_framework": "net10.0", "target_framework_moniker": ".NETCoreApp,Version=v10.0", "runtime_identifier": "linux-arm64", "tags": ["manual"]}
-    msbuild_runtime_layout(name = "framework_layout", provenance = json.encode({"readyToRun": False, "signed": False}), **runtime_attrs)
+    msbuild_runtime_layout(name = "framework_layout", provenance = json.encode({"sourceCommit": "core", "readyToRun": False, "signed": False}), **runtime_attrs)
+    web_attrs = dict(runtime_attrs, native = {}, base_layout = ":framework_layout", framework_name = "Microsoft.AspNetCore.App", build_info = "web.json", provenance = json.encode({"sourceCommit": "web", "readyToRun": False}))
+    msbuild_runtime_layout(name = "web_layout", **web_attrs)
+    analysis_test(name = name + "_web_layout", target = ":web_layout", impl = _web_layout)
+    for case, attrs, message in [
+        ("web_version", {"version": "11.0.0"}, "Base runtime version does not match"),
+        ("web_platform", {"runtime_identifier": "linux-x64"}, "Base runtime platform does not match"),
+        ("web_frameworks", {"base_layout": ":web_layout"}, "ASP.NET Core requires a Microsoft.NETCore.App base layout"),
+    ]:
+        msbuild_runtime_layout(name = case, **dict(web_attrs, **attrs))
+        failure_test(name + "_" + case, ":" + case, message)
     msbuild_runtime(name = "framework_host", layout = ":framework_layout", entry_point = "dotnet", tags = ["manual"])
     analysis_test(name = name + "_sdk_product", target = ":fake_sdk", impl = _sdk_product)
     analysis_test(name = name + "_product", target = ":framework_host", impl = _product)

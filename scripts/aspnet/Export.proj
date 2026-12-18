@@ -1,0 +1,19 @@
+<Project>
+  <Target Name="Export">
+    <ReadLinesFromFile File="projects.txt">
+      <Output TaskParameter="Lines" ItemName="FrameworkProject" />
+    </ReadLinesFromFile>
+    <MSBuild Projects="@(FrameworkProject)" Targets="ExportProject"
+             Properties="TargetFramework=net11.0;
+                         TargetFrameworks=;
+                         Configuration=Release;
+                         ImportDirectoryBuildProps=true;
+                         DirectoryBuildPropsPath=$(MSBuildThisFileDirectory)Export.props;
+                         DirectoryBuildTargetsPath=$(MSBuildThisFileDirectory)Export.targets;
+                         ImportDirectoryPackagesProps=false;
+                         ImportDirectoryBuildBeforeCommonTargets=false;
+                         ImportDirectoryBuildAfterCommonTargets=false;
+                         ImportDirectoryBuildBeforeTargets=false;
+                         ImportDirectoryBuildAfterTargets=false" />
+  </Target>
+</Project>

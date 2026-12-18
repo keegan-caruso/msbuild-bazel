@@ -55,10 +55,13 @@ internal static class RuntimeLayouts
             },
             ["libraries"] = new JsonObject { [identity] = new JsonObject { ["type"] = "package", ["serviceable"] = false, ["sha512"] = "" } }
         });
-        Json(shared + "/" + request.FrameworkName + ".runtimeconfig.json", new JsonObject
+        var runtimeOptions = new JsonObject { ["tfm"] = request.TargetFramework };
+        if (request.FrameworkName == "Microsoft.AspNetCore.App")
         {
-            ["runtimeOptions"] = new JsonObject { ["tfm"] = request.TargetFramework }
-        });
+            runtimeOptions["rollForward"] = "LatestPatch";
+            runtimeOptions["framework"] = new JsonObject { ["name"] = "Microsoft.NETCore.App", ["version"] = request.Version };
+        }
+        Json(shared + "/" + request.FrameworkName + ".runtimeconfig.json", new JsonObject { ["runtimeOptions"] = runtimeOptions });
         Write(shared + "/.version", request.BuildId + "\n" + request.Version + "\n");
         var provenance = request.Provenance.DeepClone().AsObject();
         provenance["framework"] = request.Version;

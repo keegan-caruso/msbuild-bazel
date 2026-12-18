@@ -592,6 +592,22 @@ The `coreclr` producer builds dotnet/runtime without the SDK distribution or ASP
 
 For .NET 11 Linux ARM64, `:targeting_packs`, `:runtime_packs` and `:apphost_packs` each expose one pack directory containing `11.0.0/`. Register `@app_runtime//:pack_sdk_registered` as the compiler to select those packs for Publish, as in the [developer packs example](../examples/runtime-packs/README.md). The compiler and its own execution runtime still come from verified SDK 11.0.100. For framework-dependent execution use the declared standalone runtime (`:runtime` or `:layout`).
 
+#### Standalone ASP.NET Core
+
+On Linux ARM64, the [web example](../examples/standalone-aspnet-11/README.md) adds a source-built ASP.NET Core shared framework and reference pack to the standalone .NET 11 runtime. Omitting `kind` or setting `kind = "aspnetcore"` still selects the full distribution for 11.0.0.
+
+```starlark
+dotnet.source_runtime(name = "dotnet", version = "11.0.0", kind = "aspnetcore-standalone")
+use_repo(dotnet, "dotnet")
+register_toolchains("@dotnet//:pack_sdk_registered", "@dotnet//:runtime_registered")
+```
+
+Register both toolchains when building and running a framework-dependent app on the same platform. The first compiles apps using SDK 11.0.100 with the source-built packs. The second runs apps from the same build of both shared frameworks. The explicit `:runtime` and `:layout` targets remain available without registering an app compiler. This option adds `:aspnet_targeting_pack` and reserves the repository suffix `_web`. It produces a directory only.
+
+`msbuild_runtime_layout(base_layout = ...)` can add `Microsoft.AspNetCore.App` to a typed `Microsoft.NETCore.App` layout with the same runtime version and platform. The combined layout retains both receipts. The in-tree ArtifactTools writes the ASP.NET Core runtime configuration.
+
+To refresh the [project inventory](../msbuild/source_runtime/11.0.0/aspnet/projects.json), extract the [pinned archives](../msbuild/source_runtime/aspnet.bzl) on a POSIX host in a fresh directory as `upstream/`, `arcade/` and `runtime/` with the pinned MessagePack submodule under `upstream/src/submodules/`. Run `bash scripts/dotnet.sh run --file scripts/aspnet/lock-aspnet.cs -- /path/to/extracted` from the checkout. Review project inputs, membership and tokens against the upstream framework declarations, then rerun the web example. Consumer builds use the checked-in inventory.
+
 #### Product identity
 
 Load `MSBuildProductInfo` from `msbuild/defs.bzl`. SDK toolchains and `MSBuildRuntimeInfo` expose it as `product`. Compare `runtime_identifier`, `runtime_version`, `sdk_version` and `frameworks` before composing products. Official downloads carry the verified archive `integrity`. Source products carry `source_revision`. A runtime bound to a typed layout inherits its identity and rejects conflicting versions, platforms or replacement provenance.

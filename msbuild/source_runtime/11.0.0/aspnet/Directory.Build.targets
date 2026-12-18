@@ -1,0 +1,11 @@
+<Project>
+  <UsingTask TaskName="Microsoft.DotNet.Arcade.Sdk.GenerateResxSource"
+             AssemblyFile="$(MSBuildThisFileDirectory)arcade/tools/net/Microsoft.DotNet.Arcade.Sdk.dll" />
+  <Import Project="$(MSBuildThisFileDirectory)arcade/tools/GenerateResxSource.targets" />
+  <!-- Every framework dependency has a declared project output of its own. -->
+  <Target Name="ExcludeFrameworkCopies" BeforeTargets="_CopyFilesMarkedCopyLocal">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" />
+    </ItemGroup>
+  </Target>
+</Project>

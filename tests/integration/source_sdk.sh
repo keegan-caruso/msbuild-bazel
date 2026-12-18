@@ -82,6 +82,16 @@ reject 'dotnet.source_runtime supports only'
 declare_product runtime 11.0.0 linux-arm64 '' ', kind = "aspnetcore", system_bwrap = True'
 reject 'system_bwrap applies only to standalone runtimes'
 
+# Standalone ASP.NET Core shares the same native source, package inventory and bootstrap.
+declare_product runtime 11.0.0 linux-arm64 '' ', kind = "aspnetcore-standalone"'
+echo 'use_repo(dotnet, "dotnet_packages")' >> MODULE.bazel
+bazel query @dotnet_packages//:all > "$TEST_TMPDIR/query.log"
+assert_contains "$TEST_TMPDIR/query.log" "//:microsoft.dotnet.arcade.sdk__11.0.0-beta.26465.108"
+declare_product runtime 10.0.0 linux-arm64 '' ', kind = "aspnetcore-standalone"'
+reject 'Standalone ASP.NET Core requires 11.0.0'
+declare_product runtime 11.0.0 linux-arm64 'dotnet.source_sdk(name = "dotnet_web", version = "11.0.100")' ', kind = "aspnetcore-standalone"'
+reject 'Duplicate runtime repository name'
+
 # Check early host rejection without fetching inputs or starting a producer.
 (
     uname() { echo unsupported; }

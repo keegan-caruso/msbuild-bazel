@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <RepoRoot>$(MSBuildThisFileDirectory)upstream/</RepoRoot>
+    <SharedSourceRoot>$(RepoRoot)src/Shared/</SharedSourceRoot>
+    <ComponentsSharedSourceRoot>$(RepoRoot)src/Components/Shared/</ComponentsSharedSourceRoot>
+    <SignalRSharedSourceRoot>$(RepoRoot)src/SignalR/common/Shared/</SignalRSharedSourceRoot>
+    <KestrelSharedSourceRoot>$(RepoRoot)src/Servers/Kestrel/shared/</KestrelSharedSourceRoot>
+    <LibrariesProjectRoot>$(MSBuildThisFileDirectory)runtime/src/libraries/</LibrariesProjectRoot>
+    <CommonPath>$(LibrariesProjectRoot)Common/src/</CommonPath>
+    <CoreLibSharedDir>$(LibrariesProjectRoot)System.Private.CoreLib/src/</CoreLibSharedDir>
+    <Nullable>enable</Nullable>
+    <Nullable Condition="$(MSBuildProjectFullPath.Contains('/upstream/src/Razor/'))">disable</Nullable>
+    <NetCoreAppCurrent>net11.0</NetCoreAppCurrent>
+    <DefaultNetCoreTargetFramework>net11.0</DefaultNetCoreTargetFramework>
+    <DotNetBuildSourceOnly>true</DotNetBuildSourceOnly>
+    <EnableDefaultItems Condition="$(MSBuildProjectFullPath.Contains('/runtime/src/libraries/'))">false</EnableDefaultItems>
+  </PropertyGroup>
+</Project>
