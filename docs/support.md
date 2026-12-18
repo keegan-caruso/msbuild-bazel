@@ -677,6 +677,8 @@ On macOS ARM64, `bash scripts/check-analysis.sh` passed 76 analysis tests and tw
 
 For a bootstrap check, remove the compiler declaration, import and registration in a disposable copy of the [standalone module](../examples/standalone-runtime-11/MODULE.bazel). With ARM64 Linux execution and target platforms, `bazel aquery 'deps(set(@dotnet//:runtime @dotnet//:native_products @dotnet//:package_test))'` resolved the pinned producer SDK, three native build actions and one runtime layout. Registering a source SDK alongside the producer also left the runtime independent of the VMR build. These are analysis checks.
 
+On Ubuntu 26.04 ARM64, `bazel test @dotnet//:package_test --jobs=1 --nocache_test_results` passed without an application SDK registration, including the PE checks. The [developer pack example](../examples/runtime-packs/README.md) passed `bazel test //:verify --jobs=1 --nocache_test_results` in a separate output base with a loopback action cache. Both C# publishes selected all 176 source-built reference assemblies and the Linux ARM64 apphost template. The framework-dependent app loaded CoreLib from the standalone runtime. All 196 self-contained runtime assets matched the declared runtime pack byte for byte and the app loaded its own CoreLib. In a separate empty-feed control, omitting the apphost pack failed restore with NU1101. This covers package-free console apps on the pinned 11.0.100 compiler.
+
 The large external graph uses a Bazel parameter file to stay within Linux argument limits. Packaging dereferences the input tree staged by Bazel, and the test rejects archive links. Native x64 and remote-cache recovery evidence below applies to the earlier setup workflow.
 
 ### Complete source-runtime product
