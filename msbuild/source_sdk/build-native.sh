@@ -10,12 +10,44 @@ clang-18 --version | grep -F "clang version 18.1.8"
 export DOTNET_PROCESSOR_COUNT=2 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false NuGetAudit=false
 export TAR_OPTIONS=--no-same-owner
 ./prep-source-build.sh --no-sdk --no-bootstrap --no-artifacts --no-prebuilts > preparation.log 2>&1 || { tail -100 preparation.log; exit 1; }
+# The signed VMR's final SDK packaging step has a complete installer layout.
+# Hand it directly to the VMR's finish targets before per-repo cleanup runs.
+# Pin each edit independently so a source update requires reviewing the handoff.
+sha256sum -c <<'HASHES'
+52e51d02477d463ae12f77f936b5e1d261dc73922f303ced5113b94e6e4d88b4  src/sdk/src/Layout/redist/targets/GenerateArchives.targets
+8ebdc97ffae642890fefdf58bfca420b2e8f165f1abe06e488c8978c7792eb76  eng/extract-sdk-archive.proj
+a9df0b1835be8a2a36175fc02f74d56626d6abdaeda617dee170160e6a33435c  eng/PublishSourceBuild.props
+9e9c2e4b245248af706306b2151f56ac957bc6bc32c6651d0c7168a248409f09  Directory.Build.targets
+HASHES
+cat > src/sdk/src/Layout/redist/targets/GenerateArchives.targets <<'TARGETS'
+<Project>
+  <Target Name="GenerateArchives" DependsOnTargets="GenerateInstallerLayout" AfterTargets="AfterBuild">
+    <MakeDir Directories="/source/artifacts/obj" />
+    <Exec Command="cp -aT &quot;$(RedistInstallerLayoutPath)&quot; /source/artifacts/obj/extracted-dotnet-sdk" />
+  </Target>
+</Project>
+TARGETS
+sed -i '/<Target Name="ExtractSdkArchive"/,/<\/Target>/d' eng/extract-sdk-archive.proj
+sed -i '/<Target Name="DetermineSourceBuiltSdkVersion"/,/<\/Target>/c\  <Target Name="DetermineSourceBuiltSdkVersion"><PropertyGroup><SourceBuiltSdkVersion>11.0.100</SourceBuiltSdkVersion></PropertyGroup></Target>' Directory.Build.targets
+# Preserve the source-build leak checks on the same SDK files.
+sed -i 's|<SdkArchive Include=.*|<SdkArchive Include="$(DotNetSdkExtractDir)**/*" />|' eng/PublishSourceBuild.props
 /usr/bin/time -v -o build.time ./build.sh -sb --clean-while-building --configuration Release --arch arm64 --official-build-id 20261029.18 --source-repository https://github.com/dotnet/dotnet --source-version 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f /p:BuildInParallel=false > build.log 2>&1 || { tail -120 build.log; grep -R -m2 "error NU" artifacts/log src/source-build-reference-packages/artifacts/log 2>/dev/null | head -40 || true; exit 1; }
-mapfile -t archives < <(find artifacts/assets/Release/Sdk -name 'dotnet-sdk-*.tar.gz')
-test "${#archives[@]}" = 1
-mkdir result
-cp "${archives[0]}" result/sdk.tar.gz
-artifacts/obj/extracted-dotnet-sdk/dotnet --info > sdk-info.txt
+test -z "$(find artifacts/assets -name 'dotnet-sdk-*.tar.gz' -print -quit)"
+sdk=artifacts/obj/extracted-dotnet-sdk
+test -x "$sdk/dotnet"
+test -f "$sdk/sdk/11.0.100/MSBuild.dll"
+test -f "$sdk/host/fxr/11.0.0/libhostfxr.so"
+for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
+    stamp="$sdk/shared/$framework/11.0.0/.version"
+    test "$(head -n 1 "$stamp")" = 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f
+    test "$(sed -n '2p' "$stamp")" = 11.0.0
+done
+"$sdk/dotnet" --info > sdk-info.txt
+mv "$sdk" result
+# Bazel normalizes output modes and may stage files as symlinks. Record the
+# original metadata for the optional distribution archive.
+(cd result && LC_ALL=C find . -mindepth 1 -printf '%P\t%m\t%l\n' | LC_ALL=C sort) > sdk.modes
+mv sdk.modes result/
 mkdir evidence
 tail -c 65536 preparation.log > evidence/preparation.log
 tail -c 65536 build.log > evidence/build.log
