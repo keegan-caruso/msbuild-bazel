@@ -19,11 +19,14 @@ def _sdk_archive(ctx):
     for path in [dotnet, "sdk/" + ctx.attr.version, "shared/Microsoft.NETCore.App/" + ctx.attr.runtime_version]:
         if not ctx.path("sdk/" + path).exists:
             fail("SDK archive is missing declared layout component: " + path)
+    frameworks = ["Microsoft.NETCore.App"]
+    if ctx.path("sdk/shared/Microsoft.AspNetCore.App/" + ctx.attr.runtime_version).exists:
+        frameworks.append("Microsoft.AspNetCore.App")
     ctx.file("BUILD.bazel", """load(%s, "msbuild_sdk")
 package(default_visibility = ["//visibility:public"])
 filegroup(name = "files", srcs = glob(["sdk/**"], exclude = ["sdk/**/BUILD", "sdk/**/BUILD.bazel"]))
-msbuild_sdk(name = "sdk", dotnet = %s, files = [":files"], sdk_version = %s, runtime_identifier = %s, runtime_version = %s)
-""" % (json.encode(str(ctx.attr._declarations)), json.encode("sdk/" + dotnet), json.encode(ctx.attr.version), json.encode(ctx.attr.platform), json.encode(ctx.attr.runtime_version)))
+msbuild_sdk(name = "sdk", integrity = %s, frameworks = %s, dotnet = %s, files = [":files"], sdk_version = %s, runtime_identifier = %s, runtime_version = %s)
+""" % (json.encode(str(ctx.attr._declarations)), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode("sdk/" + dotnet), json.encode(ctx.attr.version), json.encode(ctx.attr.platform), json.encode(ctx.attr.runtime_version)))
     return ctx.repo_metadata(reproducible = True)
 
 sdk_archive = repository_rule(
