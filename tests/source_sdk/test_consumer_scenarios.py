@@ -36,7 +36,8 @@ else:
     with zipfile.ZipFile(package, 'w') as archive:
         archive.writestr('package.nuspec', '<package><metadata><id>SourceSdk.Package</id><version>1.0.0</version></metadata></package>')
         archive.writestr('lib/' + os.environ['FIXTURE_TFM'] + '/Package.dll', b'MZfixture')
-    runtime = Path('bazel-bin/produced_runtime.runtime/dotnet')
+    assert '//scenarios:publish_host' in args
+    runtime = Path('exec-sdk/dotnet')
     runtime.parent.mkdir(parents=True)
     core = runtime.parent / 'shared/Microsoft.NETCore.App' / os.environ['FIXTURE_RUNTIME'] / 'System.Private.CoreLib.dll'
     core.parent.mkdir(parents=True)
@@ -44,6 +45,7 @@ else:
     identity = dict(runtimeVersion=os.environ['FIXTURE_RUNTIME'], processPath=str(runtime.resolve()) if os.environ['FIXTURE_WRONG_HOST'] == '0' else '/bin/sh', coreLibraryPath=str(core.resolve()))
     runtime.write_text('#!/bin/sh\\necho SOURCE_SDK_PUBLISH\\necho ' + repr(json.dumps(identity)) + '\\n')
     runtime.chmod(0o755)
+    Path('bazel-bin/scenarios/publish_host').symlink_to(runtime.resolve())
 ''')
         bazel.chmod(0o755)
         commands = root / 'commands.jsonl'

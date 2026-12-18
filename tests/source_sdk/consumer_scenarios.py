@@ -119,8 +119,25 @@ pack_inputs = contract('pack','Package.csproj',['Package.csproj'],{'Package.cspr
 app_inputs = contract('package-app','PackageApp.csproj',['PackageApp.csproj'])
 razor_inputs = contract('razor','RazorApp.csproj',['Views.csproj','RazorApp.csproj'])
 publish_inputs = contract('publish','Publish.csproj',['Publish.csproj'],{'Publish.csproj':['bin/Publish/publish']})
+# Use the SDK already selected in the execution configuration. Requesting
+# //:produced_runtime directly could build the SDK again for the target platform.
+put('publish_host.bzl', '''load("@rules_msbuild//msbuild:graph.bzl", "MSBuildGraphInfo")
+
+def _publish_host(ctx):
+    graph = ctx.attr.graph[MSBuildGraphInfo]
+    host = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(output = host, target_file = graph.dotnet)
+    return [DefaultInfo(files = depset([host], transitive = [graph.sdk]))]
+
+publish_host = rule(
+    implementation = _publish_host,
+    attrs = {"graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True)},
+)
+''')
 put('BUILD.bazel', '\n'.join([
  'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_output","msbuild_graph_test","msbuild_generated_nuget_package","msbuild_package_lock","msbuild_graph_layout")',
+ 'load(":publish_host.bzl","publish_host")',
+ 'publish_host(name="publish_host",graph=":publish_graph")',
  'msbuild_graph_runner(name="runner")',
  'msbuild_graph(name="pack_graph",target="Pack",runner=":runner",contract="pack.json",source_root="scenarios",srcs='+json.dumps(pack_inputs)+')',
  'msbuild_graph_output(name="pack",graph=":pack_graph",path="bin/Package/packages/SourceSdk.Package.1.0.0.nupkg")',
@@ -139,7 +156,7 @@ try:
     for case, command, targets, marker in [
         ('package', 'test', ['//scenarios:package_test'], 'SOURCE_SDK_PACKAGE=42'),
         ('razor', 'test', ['//scenarios:razor_test'], '<p>source SDK razor</p>'),
-        ('publish', 'build', ['//scenarios:publish'], None),
+        ('publish', 'build', ['//scenarios:publish', '//scenarios:publish_host'], None),
     ]:
         result = subprocess.run(base + [command, *targets, '--jobs=' + str(a.jobs), '--lockfile_mode=off',
                                  '--execution_log_json_file=' + str(folder / (case + '.execution.json'))] + a.bazel_option +
@@ -165,7 +182,7 @@ try:
     reports.append({'case': 'inspect-package', 'id': metadata['id'], 'version': metadata['version'],
                     'sha256': hashlib.sha256(package.read_bytes()).hexdigest()})
     published = w / 'bazel-bin/scenarios/publish.layout'
-    host = (w / 'bazel-bin/produced_runtime.runtime/dotnet').resolve(strict=True)
+    host = (w / 'bazel-bin/scenarios/publish_host').resolve(strict=True)
     environment = dict(os.environ, DOTNET_ROOT=str(host.parent), DOTNET_MULTILEVEL_LOOKUP='0')
     result = subprocess.run([host, published / 'Publish.dll'], env=environment,
                             capture_output=True, text=True, timeout=a.timeout)
