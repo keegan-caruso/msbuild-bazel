@@ -46,7 +46,6 @@ _INPUTS = {
     "source_sdk/sdk_pack_layout": [_SDK + "source_action.bzl"],
     "source_sdk/sdk_zstd": _TEMPLATES + [_SDK + "test_sdk_pack_layout.py"],
     "source_sdk/source_action_prepare": _TEMPLATES + [_SDK + "acquire_x64.py"],
-    "source_sdk/vmr_runtime": [_SDK + "vmr_runtime.py"],
     "host_tooling/cross_host_recovery": _RECOVERY + [_GRAPH + "cross_host_recovery.py", _GRAPH + "private_http_cache.py"],
     "host_tooling/linux_action_recovery": _RECOVERY,
     "host_tooling/native_environment": _NATIVE + [

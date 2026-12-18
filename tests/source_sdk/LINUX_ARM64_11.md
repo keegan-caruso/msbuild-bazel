@@ -65,25 +65,7 @@ python3 "$rules/tests/source_sdk/source_action_prepare.py" \
 
 ## Run an app with the runtime alone
 
-Copy the produced SDK archive to a second Linux ARM64 guest, verify its SHA-256 against the producer (`sdk_archive`), extract on a symlink-capable native Linux filesystem, and run from a fresh directory:
-
-```bash
-mkdir sdk
-tar --no-same-owner -xzf "$sdk_archive" -C sdk
-python3 "$rules/tests/source_sdk/vmr_runtime.py" --sdk="$PWD/sdk" \
-  --vmr-revision=297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f "$PWD/runtime-check"
-```
-
-Verifies SDK/shared-framework version stamps against the VMR revision, packages and re-extracts the host and both shared frameworks, builds a `net11.0` app with the source SDK, runs it with the extracted host, and writes CoreLib path, arch, and runtime version to `runtime-check/report.json`.
-
-To test the standalone Core runtime tarball (`artifacts/assets/Release/Runtime/`), set `runtime_archive` and producer `runtime_sha256`:
-
-```bash
-python3 "$rules/tests/source_sdk/vmr_runtime.py" --sdk="$PWD/sdk" \
-  --vmr-revision=297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f \
-  --runtime-archive="$runtime_archive" --runtime-sha256="$runtime_sha256" \
-  --app="$PWD/runtime-check/app/out/app.dll" "$PWD/standalone-check"
-```
+Use the [source runtime example](../../examples/source-runtime-11/README.md) for a declared runtime-only projection, app and smoke test. Request `@dotnet//:runtime_package` to export it separately. The [earlier tarball comparison](https://github.com/keegan-caruso/msbuild-bazel/blob/a623f952/tests/source_sdk/LINUX_ARM64_11.md#run-an-app-with-the-runtime-alone) requires its recorded revision.
 
 ## Recover the SDK and exercise consumers
 
@@ -160,7 +142,7 @@ For a complete SDK handoff, pass `--sdk-zstd` during preparation, then run this 
 bash "$rules/scripts/bazel-launcher.sh" build //:sdk_zstd //:sdk_zstd_provenance
 ```
 
-Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` records SHA-256 for the original gzip archive, the tar stream, and the zstd archive. Configure `dotnet.sdk_archive` with `type = "tar.zst"` and the zstd digest in Bazel SRI form. `//:layout_zstd` extracts the archive as a Bazel output. [SDK archive configuration](../../docs/api.md)
+Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` records SHA-256 for the original gzip archive, the tar stream, and the zstd archive. The experimental `//:layout_zstd` target extracts the archive locally. For new consumers, [register the source SDK directly](../../docs/api.md#migrating-archive-declarations).
 
 ## Experimental component producer
 

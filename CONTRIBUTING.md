@@ -32,7 +32,7 @@ On macOS and Linux, `common` runs benchmark, toolchain pin and source SDK contro
 
 On Windows, `check-dotnet.sh` uses host Python discovery and [the standalone xUnit runner](scripts/test-managed.sh). The runner requires Release builds of the four tools and NuGet access or already cached locked packages. After building the tools, run a focused class with `bash scripts/test-managed.sh -class Observations`.
 
-Host checks use `python3` by default. The zstd repository probes require Python 3.14. If the version phase skips them, run `python3.14 -m unittest discover -s tests/sdk_repository -p test_sdk_zstd_repository.py -v` after setup. For the standalone tooling and partition checks, set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
+Host checks use `python3` by default. For the standalone tooling and partition checks, set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
 
 ## Linux on Apple silicon
 
