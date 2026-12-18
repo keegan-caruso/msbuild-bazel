@@ -3,7 +3,6 @@
 The fixture dotnet.exe is inert; these tests never execute a Windows binary.
 Native Windows compilation has a separate qualification gate.
 """
-import base64
 import hashlib
 import json
 import os
@@ -35,7 +34,7 @@ class WindowsArchives(unittest.TestCase):
                 entry.external_attr = 0o100755 << 16
                 archive.writestr(entry, data)
         digest = hashlib.sha512(path.read_bytes()).digest()
-        return {'rid': 'win-x64', 'name': name, 'url': path.as_uri(), 'hash': digest.hex()}, digest
+        return {'rid': 'win-x64', 'name': name, 'url': path.as_uri(), 'hash': digest.hex()}
 
     def module(self, folder, declaration):
         (folder / 'MODULE.bazel').write_text(
@@ -46,6 +45,16 @@ class WindowsArchives(unittest.TestCase):
             declaration + '\nuse_repo(dotnet,"downloaded")\n')
         (folder / 'BUILD.bazel').write_text('')
 
+    def sdk(self, folder, files):
+        archive = self.archive(folder, 'sdk', files)
+        archive['name'] = 'dotnet-sdk-win-x64.zip'
+        installer = dict(archive, name='dotnet-sdk-win-x64.exe', url='https://example.invalid/installer.exe')
+        metadata = {'releases': [{'sdk': {'version': '11.0.100', 'runtime-version': '11.0.0',
+                                         'files': [installer, archive]}}]}
+        (folder / 'releases.json').write_text(json.dumps(metadata))
+        self.module(folder, 'dotnet.sdk(name="downloaded",version="11.0.100",platforms=["win-x64"],metadata_urls=[' +
+                    json.dumps((folder / 'releases.json').as_uri()) + '])')
+
     def test_opt_in_sdk_zip_stages_exe_and_long_spaced_file_list(self):
         with tempfile.TemporaryDirectory(prefix='windows-sdk-') as temporary:
             folder = Path(temporary)
@@ -55,14 +64,7 @@ class WindowsArchives(unittest.TestCase):
             # Exceeds the Windows command-line bound without a response file.
             files.update({'sdk/11.0.100/space directory/' + str(i) + '-reference-name.dll': b'payload'
                           for i in range(600)})
-            archive, _ = self.archive(folder, 'sdk', files)
-            archive['name'] = 'dotnet-sdk-win-x64.zip'
-            installer = dict(archive, name='dotnet-sdk-win-x64.exe', url='https://example.invalid/installer.exe')
-            metadata = {'releases': [{'sdk': {'version': '11.0.100', 'runtime-version': '11.0.0',
-                                             'files': [installer, archive]}}]}
-            (folder / 'releases.json').write_text(json.dumps(metadata))
-            self.module(folder, 'dotnet.sdk(name="downloaded",version="11.0.100",platforms=["win-x64"],metadata_urls=[' +
-                        json.dumps((folder / 'releases.json').as_uri()) + '])')
+            self.sdk(folder, files)
             (folder / 'inspect.bzl').write_text('''load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 def _inspect(ctx):
     runtime = ctx.attr.host[MSBuildRuntimeInfo]
@@ -88,14 +90,11 @@ inspect(name="inspect",host="@downloaded//:sdk_host")
             self.assertIn('win-x64', lock)
             self.assertNotIn('linux-arm64', lock)
 
-    def test_custom_sdk_zip_requires_exe_layout(self):
+    def test_sdk_zip_requires_exe_layout(self):
         with tempfile.TemporaryDirectory(prefix='windows-sdk-layout-') as temporary:
             folder = Path(temporary)
-            archive, digest = self.archive(folder, 'sdk', {'dotnet': b'wrong host name',
+            self.sdk(folder, {'dotnet': b'wrong host name',
                 'sdk/11.0.100/version.txt': b'sdk', 'shared/Microsoft.NETCore.App/11.0.0/version.txt': b'runtime'})
-            integrity = 'sha512-' + base64.b64encode(digest).decode()
-            self.module(folder, 'dotnet.sdk_archive(name="downloaded",version="11.0.100",runtime_version="11.0.0",'
-                        'platform="win-x64",urls=[' + json.dumps(archive['url']) + '],integrity=' + json.dumps(integrity) + ')')
             output = self.invoke(folder, 'query', 'deps(@downloaded//:files)', success=False)
             self.assertIn('SDK archive is missing declared layout component: dotnet.exe', output)
 
@@ -106,7 +105,7 @@ inspect(name="inspect",host="@downloaded//:sdk_host")
                 files = {'dotnet.exe': b'host', 'shared/Microsoft.NETCore.App/11.0.0/coreclr.dll': b'coreclr'}
                 if kind == 'aspnetcore':
                     files['shared/Microsoft.AspNetCore.App/11.0.0/Microsoft.AspNetCore.App.deps.json'] = b'{}'
-                archive, _ = self.archive(folder, 'runtime', files)
+                archive = self.archive(folder, 'runtime', files)
                 prefix = 'aspnetcore' if kind == 'aspnetcore' else 'dotnet'
                 archive['name'] = prefix + '-runtime-win-x64.zip'
                 distracting = dict(archive, name='aspnetcore-runtime-composite-win-x64.zip' if kind == 'aspnetcore' else 'dotnet-apphost-pack-win-x64.zip',

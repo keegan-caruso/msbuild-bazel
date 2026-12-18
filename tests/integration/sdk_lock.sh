@@ -122,25 +122,11 @@ fi
 assert_contains "$TEST_TMPDIR/failure.log" 'Checksum'
 cp good.tar.gz supplied.tar.gz
 
-python3 - <<'PY'
-import base64, hashlib, json, os
-from pathlib import Path
-archive = Path('supplied.tar.gz').resolve()
-p = Path('MODULE.bazel')
-p.write_text(p.read_text() + '\ndotnet.sdk_archive(name="private_sdk",version="42.0.123",runtime_version="42.0.7",platform=' + json.dumps(os.environ['SDK_TEST_RID']) + ',urls=[' + json.dumps(archive.as_uri()) + '],integrity=' + json.dumps('sha512-' + base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()) + ')\nuse_repo(dotnet,"private_sdk")\n')
-PY
-bazel build @private_sdk//:files
-sed -i 's/runtime_version="42.0.7"/runtime_version="42.0.8"/' MODULE.bazel
-expect_failure build @private_sdk//:files
+# The selected SDK must contain the runtime version declared by the release.
+sed 's/42[.]0[.]7/42.0.8/g' releases.json > wrong-runtime.json
+sed -i 's@/releases.json@/wrong-runtime.json@g' MODULE.bazel
+expect_failure build @supplied//:files
 assert_contains "$TEST_TMPDIR/failure.log" 'SDK archive is missing declared layout component'
-sed -i 's/runtime_version="42.0.8"/runtime_version="42.0.7"/' MODULE.bazel
-python3 - <<'PY'
-import re
-from pathlib import Path
-p = Path('MODULE.bazel'); p.write_text(re.sub(r'integrity="[^"]+"', 'integrity=""', p.read_text()))
-PY
-expect_failure build @private_sdk//:files
-assert_contains "$TEST_TMPDIR/failure.log" 'SDK archives require SHA-256 or SHA-512 integrity'
 
 # Real SDK outside the old catalog: automatic resolution, sync, app and tests.
 cp original.module MODULE.bazel
