@@ -363,7 +363,7 @@ The runner checks input links against the expected execroot paths and verifies i
 
 ### Automatic partitions
 
-Regenerate the graph and opt in on the Build target.
+Regenerate the graph and request the synchronized plan on the Build target. [Eligible inferred locked graphs](#partitioning-a-locked-graph) already use their plan by default.
 
 ```starlark
 app_graph(name = "graph", partitions = "auto")
@@ -420,7 +420,7 @@ With a profile the planner considers up to eight unpinned, single-consumer libra
 
 ### Cache locked package Restore
 
-After [setting up a package lock](#nuget-updates), regenerate the graph with `bazel run //:sync`. For eligible graphs, opt in on the generated Build target.
+After [setting up a package lock](#nuget-updates), regenerate the graph with `bazel run //:sync`. For an eligible whole graph, request a separate Restore on the generated Build target.
 
 ```starlark
 app_graph(
@@ -447,7 +447,7 @@ This option covers ordinary POSIX Build with a nonempty locked inventory, standa
 
 #### Reference inference
 
-For a reviewed C# project graph, set `infer_references = True` on `msbuild_sync` with complete `srcs` and a default package lock. Use `projectDefaults.referenceBoundary = true` and set `DisableTransitiveProjectReferences` to `"true"` in the mapped properties. Compare a full Sync followed by an inferred Sync with `--check` before switching. Keep the normal Build in validation. Inference skips compilation and cannot diagnose C# errors.
+For a reviewed C# project graph, set `infer_references = True` on `msbuild_sync` with complete `srcs` and a default package lock. Use `projectDefaults.referenceBoundary = true` and set `DisableTransitiveProjectReferences` to `"true"` in the mapped properties. Save the full Sync outputs, then run inferred Sync and review the generated changes. The wrapper can now select different defaults. Repeat inferred Sync with `--check`. Keep the normal Build in validation. Inference skips compilation and cannot diagnose C# errors.
 
 For a single entry project, you can also set
 `projectDefaults.properties.RestoreUseStaticGraphEvaluation` to the string
@@ -463,11 +463,15 @@ This mode uses the evaluated SDK reference assembly paths for direct references 
 
 #### Partitioning a locked graph
 
-For a reviewed single-framework library graph, set `projectDefaults.referenceBoundary` to `true` in the sync mappings, keep compiler reference qualification enabled, and resync. Use `app_graph(name = "app", cache_restore = True, partitions = "auto")` or supply an [explicit plan](#explicit-partitions). All groups share `:app_restore`. Resync to give each group only its own project `obj` trees and the package trees NuGet resolved for those projects, including transitive packages. Leave `share_restore` for package-free graphs. Without a supported automatic plan the graph stays whole.
+After [reference inference](#reference-inference), a synchronized C# graph with qualified compiler references, a supported sandbox layout and a nonempty plan can use `app_graph(name = "app")`. The generated wrapper selects the planned groups on ordinary Build. Portable POSIX executors cache one Restore. Eligible macOS ARM64 actions also read sources directly. Windows and automatic stable Linux execution keep staging and run Restore in each group. The stable fallback has an analysis test. Windows execution of this plan is unqualified.
+
+Set `partitions = None` or `cache_restore = False` alone to keep the ordinary whole graph. Set `sandbox_inputs = False` to keep the automatic plan with staging. An explicit partition or Restore choice, custom runner, debug source root, retained intermediates, explicit stable paths or another target bypasses these defaults. See the [73-project comparison](performance.md#inferred-locked-graph-defaults).
+
+For explicit control of a reviewed single-framework library graph, set `projectDefaults.referenceBoundary` to `true` in the sync mappings, keep compiler reference qualification enabled, and resync. Use `app_graph(name = "app", cache_restore = True, partitions = "auto")` or supply an [explicit plan](#explicit-partitions). All groups share `:app_restore`. Resync to give each group only its own project `obj` trees and the package trees NuGet resolved for those projects, including transitive packages. Leave `share_restore` for package-free graphs. Without a supported automatic plan the graph stays whole.
 
 On the qualified Linux platform, use `linux_stable_paths = True` with explicit partitions and omit `cache_restore` to run locked Restore inside each graph action. Regenerate the sync wrapper before using this [stable Linux plan](performance.md#stable-linux-partitions).
 
-Use this opt-in only for standard managed references with default project metadata, matching target frameworks and no XML documentation outputs. All packages must qualify for the reduced library layout. If Restore detects a package requiring the full tree, remove the partition plan. The runner checks the actual compiler inputs and assembles runtime copies from their producing targets. See [direct sandbox defaults](#direct-sandbox-inputs) for eligible Mac builds. See the [locked graph benchmark](performance.md#locked-graph-partitions).
+Use locked partitions only for standard managed references with default project metadata, matching target frameworks and no XML documentation outputs. All packages must qualify for the reduced library layout. If Restore detects a package requiring the full tree, remove the partition plan. The runner checks the actual compiler inputs and assembles runtime copies from their producing targets. See [direct sandbox defaults](#direct-sandbox-inputs) for eligible Mac builds. See the [locked graph benchmark](performance.md#locked-graph-partitions).
 
 ### NuGet updates
 
