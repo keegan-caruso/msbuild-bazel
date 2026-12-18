@@ -12,3 +12,4 @@ tests/fixtures/windows-desktop
 .bcr/smoke
 examples/source-sdk-app
 examples/source-runtime-11
+examples/standalone-runtime-11

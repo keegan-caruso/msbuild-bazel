@@ -586,7 +586,7 @@ use_repo(dotnet, "app_runtime")
 
 Set `runtime_host = "@app_runtime//:runtime"` on the binary or test. For net10.0 with SDK 11, set `package_lock = "@app_runtime//:targeting_packs"` on the app graph and record both reference package digests in the [contract](../examples/source-runtime-app/contract.json). The [project](../examples/source-runtime-app/App.csproj) disables apphost generation and requests the exact runtime version.
 
-The `coreclr` producer builds dotnet/runtime without the SDK distribution or ASP.NET Core. This is the default for 10.0.0. Targets include `:native_products`, `:runtime`, `:runtime_package` and `:package_test`. The extension reserves the suffixes `_native`, `_native_tools` and `_packages` plus the package archive names. Set `system_bwrap = True` only when the system Bubblewrap must launch the sandbox and matches the declared package.
+The `coreclr` producer builds dotnet/runtime without the SDK distribution or ASP.NET Core. This is the default for 10.0.0. For [standalone 11.0.0](../examples/standalone-runtime-11/README.md), change the version and keep `kind = "coreclr"` explicit. SDK 11 already supplies net11.0 targeting packs, so omit the app package lock for a package-free project. Targets include `:native_products`, `:runtime`, `:runtime_package` and `:package_test`. The extension reserves the suffixes `_native`, `_native_tools` and `_packages` plus the package archive names. Set `system_bwrap = True` only when the system Bubblewrap must launch the sandbox and matches the declared package.
 
 #### Refresh a standalone runtime pin
 
@@ -596,7 +596,7 @@ This is a maintainer step. Start with the reviewed dotnet/runtime source and the
 bash scripts/dotnet.sh run --file scripts/lock-runtime.cs -- "$workspace" msbuild/source_runtime/10.0.0/linux-arm64
 ```
 
-The exporter checks the SDK, platform, package digests, NuGet configuration and framework membership. It preserves the ProjectSync contract and stores repeated project lock lines once. Review the source pin separately, regenerate twice into fresh directories and compare the results. Rebuild the app and run both forced tests before changing a pin.
+The exporter checks the SDK, platform, package digests, NuGet configuration and framework membership. It stores repeated project lock lines once. For 11.0.0, use the matching version directory and include the source tree. The exporter adds 22 translation and API compatibility files to the ProjectSync shared and Restore inputs for the isolated build. Review the source pin separately, regenerate twice into fresh directories and compare the results. Rebuild the app and run both forced tests before changing a pin.
 
 ### Run with a source-built .NET 11 runtime
 

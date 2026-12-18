@@ -81,8 +81,8 @@ def standalone_repositories(ctx, tag, names):
         tag: Source runtime declaration.
         names: Repository names reserved by this extension.
     """
-    if tag.version != "10.0.0" or tag.platforms != ["linux-arm64"]:
-        fail("dotnet.source_runtime supports only 10.0.0 for standalone linux-arm64")
+    if tag.version not in ["10.0.0", "11.0.0"] or tag.platforms != ["linux-arm64"]:
+        fail("dotnet.source_runtime supports only 10.0.0 and 11.0.0 for standalone linux-arm64")
     platform = tag.platforms[0]
     arch = platform.removeprefix("linux-")
     prefix = ":" + tag.version + "/"
@@ -110,5 +110,5 @@ def standalone_repositories(ctx, tag, names):
         config = Label(metadata + "NuGet.config"),
         locks = Label(metadata + "projects.lock.json"),
         outputs = Label(metadata + "outputs.json"),
-        packs = ["microsoft.netcore.app.ref__10.0.15", "microsoft.aspnetcore.app.ref__10.0.15"],
+        packs = ["microsoft.netcore.app.ref__10.0.15", "microsoft.aspnetcore.app.ref__10.0.15"] if tag.version == "10.0.0" else [],
     )

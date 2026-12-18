@@ -663,6 +663,8 @@ Use the [Linux ARM64 app commands](../examples/source-runtime-app/README.md#linu
 
 **10.0.0** at `60629d14374c56f1cb51819049ad1fa529307f8d` used the reviewed linker adjustment for CA1830, 121 pinned packages and 631 project configurations. The Bazel input audit matched 10,064 digests from the qualified workspace. The app loaded 172 framework assemblies. The archive check passed for those and 16 native binaries. All 648 files other than the changed provenance manifest matched the earlier setup archive in name, SHA-256 and mode.
 
+**11.0.0** at `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` used 137 packages and 702 project configurations. The [standalone .NET 11 app](../examples/standalone-runtime-11/README.md) requires `kind = "coreclr"`. Its contract includes 13 XLIFF translations and 9 API compatibility files beyond the original sync. All 10,716 source, lock and license files matched the qualified tree. The native build enables `FEATURE_DYNAMIC_CODE_COMPILED` as upstream `runtime.proj` does. Without it the archive check passed but the app crashed during JIT startup. After the fix both forced tests passed for 181 managed and 16 native binaries. Running the app from a freshly extracted runtime also passed with no SDK in that layout.
+
 The large external graph uses a Bazel parameter file to stay within Linux argument limits. Packaging dereferences the input tree staged by Bazel, and the test rejects archive links. Native x64 and remote-cache recovery evidence below applies to the earlier setup workflow.
 
 ### Complete source-runtime product

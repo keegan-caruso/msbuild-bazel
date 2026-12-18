@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 if (args.Length != 2)
 {
@@ -98,11 +99,59 @@ if (outputs.Count != (version == "10.0.0" ? 172 : 181) ||
 {
     throw new InvalidDataException("Unexpected shared framework membership");
 }
+var graph = Read("graph.generated.json");
+if (version == "11.0.0")
+{
+    // The full source checkout hides inputs read by XliffTasks and ApiCompat
+    // after compilation. Declare them for both Restore and the isolated build.
+    var extra = new SortedSet<string>(StringComparer.Ordinal);
+    foreach (var project in contract.GetProperty("Projects").EnumerateObject())
+    {
+        var directory = project.Name[..project.Name.LastIndexOf('/')];
+        var suppression = directory + "/CompatibilitySuppressions.xml";
+        if (File.Exists(Path.Combine(root, suppression)))
+        {
+            extra.Add(suppression);
+        }
+        var resources = Path.Combine(root, directory, "Resources", "xlf");
+        if (Directory.Exists(resources))
+        {
+            foreach (var file in Directory.EnumerateFiles(resources, "*.xlf"))
+            {
+                extra.Add(directory + "/Resources/xlf/" + Path.GetFileName(file));
+            }
+        }
+    }
+    var node = JsonNode.Parse(graph)!;
+    foreach (var project in node["Projects"]!.AsObject())
+    {
+        foreach (var configuration in project.Value!["Configurations"]?.AsArray() ?? [])
+        {
+            extra.ExceptWith(configuration!["Inputs"]!.Deserialize<string[]>()!);
+        }
+        extra.ExceptWith(project.Value["Inputs"]!.Deserialize<string[]>()!);
+    }
+    extra.ExceptWith(node["SharedInputs"]!.Deserialize<string[]>()!);
+    if (extra.Count != 22)
+    {
+        throw new InvalidDataException("Recheck pinned source translations and compatibility suppressions");
+    }
+    foreach (var inputs in new[] { node["SharedInputs"]!.AsArray(), node["Restore"]!["Inputs"]!.AsArray() })
+    {
+        var paths = inputs.Deserialize<string[]>()!.Union(extra).Order(StringComparer.Ordinal).ToArray();
+        inputs.Clear();
+        foreach (var path in paths)
+        {
+            inputs.Add(path);
+        }
+    }
+    graph = node.ToJsonString(json) + "\n";
+}
+
 Write("nuget.lock.json", Read("nuget.lock.json"));
 Write("projects.lock.json", "{\n  \"lines\": " + JsonSerializer.Serialize(lines.Keys, json) +
     ",\n  \"files\": {\n" + string.Join(",\n", files.Select(pair =>
         "    " + JsonSerializer.Serialize(pair.Key) + ": " + JsonSerializer.Serialize(pair.Value))) + "\n  }\n}\n");
 Write("NuGet.config", config);
-
 Write("outputs.json", JsonSerializer.Serialize(outputs, json) + "\n");
-Write("graph.generated.json", Read("graph.generated.json"));
+Write("graph.generated.json", graph);
