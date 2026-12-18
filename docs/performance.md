@@ -22,6 +22,8 @@ We copied the three stages’ action entries and content blobs from the MacBook 
 
 The execution logs matched the producer’s action digests and every output path, size and digest for all three actions (341, 158 and 6,624 outputs including reports). For a copied disk cache, use `--arg cache disk` with the [SDK verification command](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache). It compares the 6,623 product files including the mode manifest. This exercise covers disk cache reuse between two hosts with matching execution platforms. HTTP cache service performance and remote execution remain separate questions.
 
+After the mini built the standalone packs and published both [component example](../examples/runtime-packs/component/README.md) apps, we repeated `bazel test @runtime_packs_app//:verify --jobs=1 --nocache_test_results --test_output=all` with a fresh output base and the same disk cache. It passed in **32.350 s** with 32 disk hits, including all three SDK stages, three native runtime actions, three packs and five MSBuild graphs. Two native toolchain package assemblies and two test actions ran locally. Only the SDK stages came from the other machine.
+
 ## Direct source SDK build
 
 The [source SDK app](../examples/source-sdk-app/README.md) built .NET SDK 11.0.100 and runtime 11.0.0 from VMR `297acf93` on a Mac mini running Ubuntu 26.04 ARM64 (4 CPUs, 11 GiB). Use Bazel 9.3.3, `--jobs=2` and a separate `--execution_log_json_file` per command. Keep the same output base and disable disk and remote action caches. These are single Bazel elapsed times. The first build compiled the SDK from source and may have reused downloads.
