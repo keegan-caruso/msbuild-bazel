@@ -41,6 +41,11 @@ reject 'Duplicate SDK/runtime repository name'
 declare_product runtime 11.0.0 linux-arm64
 bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
 assert_contains "$TEST_TMPDIR/query.log" "//:runtime"
+assert_contains "$TEST_TMPDIR/query.log" "//:runtime_package"
+if grep -q '//:archive$' "$TEST_TMPDIR/query.log"; then
+    echo "Runtime repository exposed an SDK archive" >&2
+    exit 1
+fi
 if grep -q 'sdk_registered' "$TEST_TMPDIR/query.log"; then
     echo "Runtime repository exposed a compiler toolchain" >&2
     exit 1

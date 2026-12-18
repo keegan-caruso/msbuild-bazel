@@ -3,6 +3,7 @@
 load("//:tests/source_sdk/source_action.bzl", "source_sdk")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
+load("//msbuild/source_runtime:package.bzl", "runtime_package")
 
 def _prepare(ctx):
     controller = ctx.attr.host[MSBuildRuntimeInfo]
@@ -185,7 +186,6 @@ def source_sdk_toolchain(name, runtime_only, revision):
     )
     view = "sdk_layout" if runtime_only else "layout"
     _sdk_view(name = view, product = ":product")
-    _sdk_archive(name = "archive", layout = ":" + view)
     if runtime_only:
         platforms = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
         _source_runtime_layout(
@@ -205,7 +205,9 @@ def source_sdk_toolchain(name, runtime_only, revision):
             version = "11.0.0",
             target_compatible_with = platforms,
         )
+        runtime_package(name = "runtime_package", constraints = platforms)
         return
+    _sdk_archive(name = "archive", layout = ":layout")
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
     msbuild_sdk(
         name = "sdk",

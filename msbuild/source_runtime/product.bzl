@@ -4,6 +4,7 @@ load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_gr
 load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
 load(":native_product.bzl", "runtime_files")
+load(":package.bzl", "runtime_package")
 
 def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, inputs, restore_inputs, packs):
     """Create the product and a reproducible tarball in the source repository.
@@ -84,14 +85,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
     )
     if packs:
         msbuild_package_lock(name = "targeting_packs", packages = [packages + p for p in packs])
-    native.genrule(
-        name = "runtime_package",
-        srcs = [":layout"],
-        outs = ["runtime.tar.gz"],
-        cmd = "tar --dereference --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf $@ -C $(location :layout) .",
-        exec_compatible_with = constraints,
-        target_compatible_with = constraints,
-    )
+    runtime_package(name = "runtime_package", constraints = constraints)
     runtime_package_check(
         name = "package_test",
         bootstrap = bootstrap,
