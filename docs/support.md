@@ -701,6 +701,8 @@ To check bootstrap independence, remove the compiler declaration, import and reg
 
 The [developer pack example](../examples/runtime-packs/README.md) passed `bazel test //:verify --jobs=1 --nocache_test_results` in a separate output base with a loopback action cache. Both C# publishes selected all 176 source-built reference assemblies and the Linux ARM64 apphost template. The framework-dependent app loaded CoreLib from the standalone runtime. All 196 self-contained runtime assets matched the declared runtime pack byte for byte and the app loaded its own CoreLib. In a separate empty-feed control, omitting the apphost pack failed restore with NU1101. This covers package-free console apps on the pinned 11.0.100 compiler. [Independent recovery](performance.md#standalone-runtime-pack-recovery) reused the managed and native builds on the same host.
 
+The [component SDK example](../examples/runtime-packs/component/README.md) passed `bazel test @runtime_packs_app//:verify --jobs=1 --nocache_test_results --test_output=all` on the Mac mini Ubuntu ARM64 guest. Both publishes ran with the recovered VMR compiler and the standalone packs. The compiler digest matched the SDK product. The Linux and Ubuntu apphost templates matched the standalone apphost and differed from the VMR template. Both executables loaded CoreLib from the expected directory. The SDK build itself still needs the runtime packages produced by its own VMR graph.
+
 The large external graph uses a Bazel parameter file to stay within Linux argument limits. Packaging dereferences the input tree staged by Bazel, and the test rejects archive links. Native x64 and remote-cache recovery evidence below applies to the earlier setup workflow.
 
 ### Standalone ASP.NET Core with Bazel
