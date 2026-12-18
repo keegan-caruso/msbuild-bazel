@@ -1,4 +1,4 @@
-"""Compare the managed and Native AOT quickstart using freshly published tools."""
+"""Compare the managed and Native AOT quickstart using local or released tools."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,7 @@ import shutil
 import struct
 import subprocess
 
+from remote_execution import execution_records
 from fixture_host import ROOT, WINDOWS, bazel_environment, bazel_startup, sdk_declaration
 
 
@@ -34,7 +35,7 @@ def verify_publish(tools, rid):
                    env=bazel_environment(RULES_MSBUILD_BAZEL=bazel_startup()[0]))
 
 
-def compare(directory, tools, rid, archive=None):
+def compare(directory, tools, rid, archive=None, released=False):
     verify_publish(tools, rid)
     workspace = directory / 'app'
     shutil.copytree(ROOT / 'examples/quickstart', workspace, ignore=shutil.ignore_patterns('bazel-*', 'bin', 'obj'))
@@ -52,7 +53,11 @@ def compare(directory, tools, rid, archive=None):
 
     environment = bazel_environment()
 
+    managed = True
+
     def bazel(*args):
+        if managed and args[0] != 'shutdown':
+            args = (args[0], '--@rules_msbuild//msbuild:native_helpers=false', *args[1:])
         subprocess.run(bazel_startup('--output_base=' + str(directory / 'base'), *args),
                        cwd=workspace, env=environment, check=True)
 
@@ -87,6 +92,10 @@ def compare(directory, tools, rid, archive=None):
             project.write_text(project.read_text().replace('</PropertyGroup>', '<UseAppHost>false</UseAppHost></PropertyGroup>'))
             bazel('run', '//:sync')
         baseline = check('managed')
+        managed = False
+        layout, = [a for a in execution_records(directory / 'managed.json') if a['mnemonic'] == 'MSBuildLayout']
+        if Path(layout['commandArgs'][1]).name != 'ArtifactTools.dll':
+            raise ValueError('Expected managed ArtifactTools with native helpers disabled')
         if archive:
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             with module.open('a') as stream:
@@ -94,7 +103,7 @@ def compare(directory, tools, rid, archive=None):
                              f'native_tools_archive(name="native", runtime_identifier="{rid}", '
                              f'urls=["{archive.resolve().as_uri()}"], sha256="{digest}")\n'
                              'register_toolchains("@native//:tools")\n')
-        else:
+        elif not released:
             suffix = '.exe' if WINDOWS else ''
             for name in ('ArtifactTools', 'BuildLauncher'):
                 shutil.copy2(tools / (name + suffix), workspace)
@@ -114,15 +123,16 @@ def compare(directory, tools, rid, archive=None):
                              'srcs=glob(["**/*.cs", "**/*.csproj", "global.json"]))\n')
         result = check('native')
         assert result == baseline, (result, baseline)
-        log = (directory / 'native.json').read_text()
+        if released:
+            # The managed baseline must not fetch an unrelated platform archive.
+            fetched, = (directory / 'base/external').glob('*+released_tools+*/RID')
+            if fetched.read_text().strip() != rid:
+                raise ValueError('Bazel selected a different execution platform')
+            for path in tools.iterdir():
+                if path.read_bytes() != (fetched.parent / path.name).read_bytes():
+                    raise ValueError('Published tool mismatch: ' + path.name)
         actions = {}
-        decoder = json.JSONDecoder()
-        offset = 0
-        while offset < len(log):
-            if log[offset].isspace():
-                offset += 1
-                continue
-            action, offset = decoder.raw_decode(log, offset)
+        for action in execution_records(directory / 'native.json'):
             actions.setdefault(action['mnemonic'], set()).add(Path(action['commandArgs'][0]).stem)
         expected = ['MSBuildGraph', 'MSBuildGraphBootstrap', 'MSBuildSyncBootstrap', 'MSBuildGraphRuntime', 'DotnetSdkRuntime']
         if not WINDOWS:
@@ -145,9 +155,11 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('tools', type=Path)
     parser.add_argument('rid')
-    parser.add_argument('--archive', type=Path, help='exercise the packaged toolchain instead of loose executable labels')
+    delivery = parser.add_mutually_exclusive_group()
+    delivery.add_argument('--released', action='store_true', help='use the default registered release without a local override')
+    delivery.add_argument('--archive', type=Path, help='exercise the packaged toolchain instead of loose executable labels')
     args = parser.parse_args()
     if any((root / '.git').exists() for root in args.directory.resolve().parents):
         parser.error('Use a fresh directory outside Git to exclude checkout metadata from assembly hashes')
     args.directory.mkdir(parents=True)
-    compare(args.directory.resolve(), args.tools.resolve(), args.rid, args.archive)
+    compare(args.directory.resolve(), args.tools.resolve(), args.rid, args.archive, args.released)
