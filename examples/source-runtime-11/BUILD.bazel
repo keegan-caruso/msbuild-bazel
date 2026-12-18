@@ -1,0 +1,26 @@
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_runner")
+
+msbuild_graph_runner(name = "runner")
+
+msbuild_graph(
+    name = "build",
+    srcs = [
+        "App.csproj",
+        "Program.cs",
+    ],
+    contract = "contract.json",
+    linux_stable_paths = True,
+    project_outputs = {"App.csproj|net11.0": [
+        "bin/Release/net11.0",
+        "App.dll",
+        "Exe",
+    ]},
+    runner = ":runner",
+)
+
+msbuild_graph_binary(
+    name = "app",
+    graph = ":build",
+    project = "App.csproj",
+    runtime_host = "@dotnet//:runtime",
+)

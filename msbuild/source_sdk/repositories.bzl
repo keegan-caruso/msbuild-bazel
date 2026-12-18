@@ -68,27 +68,32 @@ def _producer(ctx):
 """)
     ctx.file("BUILD.bazel", """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
-source_sdk_toolchain(name = %s)
-""" % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix)))
+source_sdk_toolchain(name = %s, runtime_only = %s, revision = %s)
+""" % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), ctx.attr.runtime_only, json.encode(json.decode(ctx.read(ctx.attr._pin))["sourceRevision"])))
     return ctx.repo_metadata(reproducible = True)
 
 _producer_repo = repository_rule(
     implementation = _producer,
     attrs = {
+        "_pin": attr.label(default = _PIN),
+        "runtime_only": attr.bool(),
         "prefix": attr.string(mandatory = True),
         "_driver": attr.label(default = Label("//:tests/runtime/NativeBuild.cs.txt")),
         "_producer": attr.label(default = Label("//msbuild/source_sdk:producer.bzl")),
     },
 )
 
-def source_repositories(tag):
+def source_repositories(tag, runtime_only):
     """Declare repositories without fetching VMR inputs during toolchain resolution.
 
     Args:
-        tag: The dotnet.source_sdk declaration.
+        tag: The source SDK or runtime declaration.
+        runtime_only: Expose just the execution runtime.
     """
-    if tag.version != "11.0.100" or tag.platforms != ["linux-arm64"]:
-        fail("dotnet.source_sdk supports only version 11.0.100 with platforms = [\"linux-arm64\"]")
+    version = "11.0.0" if runtime_only else "11.0.100"
+    kind = "source_runtime" if runtime_only else "source_sdk"
+    if tag.version != version or tag.platforms != ["linux-arm64"]:
+        fail("dotnet.%s supports only version %s with platforms = [\"linux-arm64\"]" % (kind, version))
     name = tag.name
     _inputs_repo(name = name + "_inputs")
     native_repositories(name = name + "_native")
@@ -100,4 +105,4 @@ def source_repositories(tag):
         urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.400/dotnet-sdk-10.0.400-linux-arm64.tar.gz"],
         integrity = "sha512-obRdpY5Vkf/5CaYSasa/we+cErxywGJfeBXoOoK+GpAjF+6Wkmy7+BMkpFxqvy7YECohbQUHh5zBZhWa940bdw==",
     )
-    _producer_repo(name = name, prefix = name)
+    _producer_repo(name = name, prefix = name, runtime_only = runtime_only)

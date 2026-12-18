@@ -11,3 +11,4 @@ tests/fixtures/blazor-wasm
 tests/fixtures/windows-desktop
 .bcr/smoke
 examples/source-sdk-app
+examples/source-runtime-11

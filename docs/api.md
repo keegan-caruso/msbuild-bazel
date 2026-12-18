@@ -575,6 +575,17 @@ register_toolchains("@dotnet//:all")
 
 Only the exact version and single platform shown are supported. The platform defaults to Linux ARM64. Use a separate name for other SDK or runtime declarations. The extension also reserves the suffixes `_controller`, `_inputs` and `_native` for this name. Keep the application SDK pin in global.json aligned. The [standalone example](../examples/source-sdk-app/README.md) lists host requirements and commands.
 
+### Run with a source-built .NET 11 runtime
+
+Keep the compiler toolchain registered separately. Add this declaration to the same extension and import the runtime repository.
+
+```starlark
+dotnet.source_runtime(name = "app_runtime", version = "11.0.0", platforms = ["linux-arm64"])
+use_repo(dotnet, "app_runtime")
+```
+
+Set `runtime_host = "@app_runtime//:runtime"` on `msbuild_graph_binary` or `msbuild_graph_test`. The [example](../examples/source-runtime-11/README.md) uses a downloaded SDK to compile. Only Linux ARM64 and 11.0.0 are supported. The producer uses the same full VMR build and repository suffixes as `source_sdk`. A separate producer name can trigger another full build. When the source SDK also compiles your app, its default runtime already uses the same build.
+
 ### Other SDK inputs
 
 Private archives: `dotnet.sdk_archive(name, version, runtime_version, platform, urls, integrity, type = "")` + `register_toolchains("@name//:all")` (`integrity` mandatory; optional `type = "tar.zst"` supports zstd and suffixless URLs; archive must contain `dotnet` (`dotnet.exe` on Windows), SDK, and CoreCLR; platforms: Linux/macOS ARM64/x64 and opt-in Windows ARM64/x64). Adapters compile for the SDK's bundled framework and require C# 12, .NET 10, and MSBuild 18+ with stable `Microsoft.Build.ProjectCache` (SDK 8/9 engines unsupported; acquisition alone does not qualify old SDKs/workloads).

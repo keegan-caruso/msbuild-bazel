@@ -63,3 +63,25 @@ reject 'Duplicate SDK/runtime repository name'
     RULES_MSBUILD_BAZELISK=launcher
     . "$scratch/msbuild-bazel/msbuild/source_sdk/preflight.sh" --batch --output_base=/work/base
 )
+
+declare_runtime() {
+    cat base.module - > MODULE.bazel <<MODULE
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.source_runtime(name = "dotnet", version = "$1", platforms = ["$2"])
+${3:-}
+use_repo(dotnet, "dotnet")
+MODULE
+}
+declare_runtime 11.0.0 linux-arm64
+bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
+assert_contains "$TEST_TMPDIR/query.log" "//:runtime"
+if grep -q 'sdk_registered' "$TEST_TMPDIR/query.log"; then
+    echo "Runtime repository exposed a compiler toolchain" >&2
+    exit 1
+fi
+declare_runtime 11.0.100 linux-arm64
+reject 'dotnet.source_runtime supports only'
+declare_runtime 11.0.0 linux-x64
+reject 'dotnet.source_runtime supports only'
+declare_runtime 11.0.0 linux-arm64 'dotnet.source_sdk(name = "dotnet", version = "11.0.100")'
+reject 'Duplicate SDK/runtime repository name'

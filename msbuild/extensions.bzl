@@ -139,11 +139,11 @@ def _runtimes(ctx):
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
             sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name)
-        for source in mod.tags.source_sdk:
+        for source, runtime_only in [(t, False) for t in mod.tags.source_sdk] + [(t, True) for t in mod.tags.source_runtime]:
             if source.name in names:
                 fail("Duplicate SDK/runtime repository name: " + source.name)
             names[source.name] = True
-            source_repositories(source)
+            source_repositories(source, runtime_only)
         for archive in mod.tags.sdk_archive:
             if archive.name in names:
                 fail("Duplicate SDK/runtime repository name: " + archive.name)
@@ -225,5 +225,5 @@ _custom_sdk = tag_class(attrs = {
 
 dotnet = module_extension(
     implementation = _runtimes,
-    tag_classes = {"sdk": _dotnet_sdk, "source_sdk": _source_sdk, "sdk_archive": _custom_sdk, "runtime": _dotnet_runtime, "runtime_archive": _custom_runtime},
+    tag_classes = {"sdk": _dotnet_sdk, "source_sdk": _source_sdk, "source_runtime": _source_sdk, "sdk_archive": _custom_sdk, "runtime": _dotnet_runtime, "runtime_archive": _custom_runtime},
 )
