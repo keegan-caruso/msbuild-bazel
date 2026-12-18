@@ -88,7 +88,8 @@ def main():
             command = bazel_startup(f'--output_base={folder / "base"}')
 
             def bazel(*args, success=True):
-                result = subprocess.run(command + list(args), cwd=workspace, env=bazel_environment(), text=True, capture_output=True)
+                result = subprocess.run(command + list(args), cwd=workspace, env=bazel_environment(), text=True, capture_output=True,
+                                        timeout=600 if options.native_adapter else None)
                 assert (result.returncode == 0) == success, result.stdout + result.stderr
                 return result.stdout + result.stderr
 
