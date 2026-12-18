@@ -257,10 +257,14 @@ integration_runner(
 integration_case(
     name = "native_preparation_cases",
     data = [
+        "sdk-11.0.100.metadata.json",
         ":native_preparation_helpers",
         ":rules_archive",
     ],
-    env = {"NATIVE_HELPERS": "$(rootpath :native_preparation_helpers)"},
+    env = {
+        "NATIVE_HELPERS": "$(rootpath :native_preparation_helpers)",
+        "SDK_METADATA": "$(rootpath sdk-11.0.100.metadata.json)",
+    },
     target_compatible_with = [
         "@platforms//os:linux",
         "@platforms//cpu:aarch64",

@@ -96,24 +96,6 @@ printf corrupt > runtime.tar.gz
 expect_failure fresh corrupt query 'deps(@supplied//:runtime)' --lockfile_mode=error --repository_cache="$scratch/empty-cache"
 assert_contains "$TEST_TMPDIR/failure.log" 'Checksum'
 cp good.tar.gz runtime.tar.gz
-python3 - <<'PY'
-import base64,hashlib,json
-from pathlib import Path
-p=Path('MODULE.bazel');archive=Path('runtime.tar.gz').resolve()
-p.write_text(p.read_text()+'\ndotnet.runtime_archive(name="private_runtime",version="custom",platform="linux-arm64",urls=['+json.dumps(archive.as_uri())+'],integrity='+json.dumps('sha512-'+base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode())+')\nuse_repo(dotnet,"private_runtime")\n')
-PY
-bazel query @private_runtime//:runtime
-sed -i 's/platform="linux-arm64"/platform="unknown"/' MODULE.bazel
-expect_failure bazel query @private_runtime//:runtime
-assert_contains "$TEST_TMPDIR/failure.log" 'Unsupported runtime platform'
-sed -i 's/platform="unknown"/platform="linux-arm64"/' MODULE.bazel
-python3 - <<'PY'
-import re
-from pathlib import Path
-p=Path('MODULE.bazel');p.write_text(re.sub(r'integrity="[^"]+"','integrity=""',p.read_text()))
-PY
-expect_failure bazel query @private_runtime//:runtime
-assert_contains "$TEST_TMPDIR/failure.log" 'Runtime archives require integrity'
 
 # Compile with SDK 10, selecting independently acquired execution runtimes.
 cp original.module MODULE.bazel

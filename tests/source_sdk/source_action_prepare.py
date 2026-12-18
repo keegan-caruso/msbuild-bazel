@@ -5,7 +5,6 @@ claim incremental component scheduling. Input archives retain separate source,
 bootstrap and native-tool identities.
 """
 import argparse
-import base64
 import io
 import hashlib
 import json
@@ -123,12 +122,9 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
         compiler_toolchain = "produced_managed_registered"
     controller = 'dotnet.sdk(name="controller",version="10.0.400",platforms=["linux-arm64"])'
     if architecture == "x64":
-        controller_pin = json.loads(Path(__file__).with_name('pin-linux-x64.json').read_text())
-        driver = controller_pin['controllerSdk']
-        integrity = 'sha256-' + base64.b64encode(bytes.fromhex(driver['sha256'])).decode()
-        controller = ('dotnet.sdk_archive(name="controller",version="10.0.400",runtime_version=' +
-                      json.dumps(driver['runtimeVersion']) + ',platform="linux-x64",urls=[' +
-                      json.dumps(driver['url']) + '],integrity=' + json.dumps(integrity) + ')')
+        metadata = rules / 'tests/integration/sdk-10.0.400.metadata.json'
+        controller = ('dotnet.sdk(name="controller",version="10.0.400",platforms=["linux-x64"],'
+                      f'metadata_urls=[{json.dumps(metadata.as_uri())}])')
     cc_dependency = 'bazel_dep(name="rules_cc",version="0.2.17")\n' if arm64_sdk11 else ''
     (w / 'MODULE.bazel').write_text(textwrap.dedent('''\
     module(name="source_sdk_action")
