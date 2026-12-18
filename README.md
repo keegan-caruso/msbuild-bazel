@@ -10,7 +10,7 @@ Build, test, and cache .NET project graphs with Bazel while keeping standard `.c
 
 ## Start here
 
-See the [quick start](examples/quickstart/README.md) ([downloaded SDK](examples/quickstart/README.md#downloaded-sdk), [source-built SDK](examples/quickstart/README.md#source-built-sdk)) and [source-to-app workflow](examples/source-runtime-app/README.md) for a source-built execution runtime. Requires Bazelisk and OS .NET prerequisites. Pins: SDK **11.0.100**; Bazel **9.3.3**. Bazel downloads [pinned Native AOT helpers](docs/api.md#native-aot-tools) for supported execution hosts.
+See the [quick start](examples/quickstart/README.md) ([downloaded SDK](examples/quickstart/README.md#downloaded-sdk), [source-built SDK](examples/source-sdk-app/README.md)) and [source-to-app workflow](examples/source-runtime-app/README.md) for a source-built execution runtime. Requires Bazelisk and OS .NET prerequisites. Pins: SDK **11.0.100**; Bazel **9.3.3**. Bazel downloads [pinned Native AOT helpers](docs/api.md#native-aot-tools) for supported execution hosts.
 
 **Experimental 0.1.0** — [pin the release or a reviewed checkout](docs/api.md#pin-update-and-roll-back-the-rules). See [validated scope and limits](docs/support.md).
 

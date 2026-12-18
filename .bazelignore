@@ -10,3 +10,4 @@ tests/fixtures/avalonia
 tests/fixtures/blazor-wasm
 tests/fixtures/windows-desktop
 .bcr/smoke
+examples/source-sdk-app

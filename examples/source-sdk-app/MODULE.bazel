@@ -1,0 +1,17 @@
+module(name = "source_sdk_app")
+
+bazel_dep(name = "rules_msbuild", version = "0.0.0")
+local_path_override(
+    module_name = "rules_msbuild",
+    path = "../..",
+)
+
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.source_sdk(
+    name = "dotnet",
+    platforms = ["linux-arm64"],
+    version = "11.0.100",
+)
+use_repo(dotnet, "dotnet")
+
+register_toolchains("@dotnet//:all")
