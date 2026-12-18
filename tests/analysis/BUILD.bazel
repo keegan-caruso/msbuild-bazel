@@ -10,7 +10,11 @@ load(":native_launcher.bzl", "native_launcher_tests")
 msbuild_toolchain(
     name = "fake_sdk",
     dotnet = "dotnet",
+    frameworks = ["Microsoft.NETCore.App"],
+    integrity = "mock",
     runner = "Runner.dll",
+    runtime_identifier = "linux-arm64",
+    runtime_version = "11.0.0",
     sdk = ":sdk_files",
     tags = ["manual"],
 )

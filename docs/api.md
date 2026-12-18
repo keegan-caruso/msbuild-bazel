@@ -588,6 +588,12 @@ Set `runtime_host = "@app_runtime//:runtime"` on the binary or test. For net10.0
 
 The `coreclr` producer builds dotnet/runtime without the SDK distribution or ASP.NET Core. This is the default for 10.0.0. For [standalone 11.0.0](../examples/standalone-runtime-11/README.md), change the version and keep `kind = "coreclr"` explicit. SDK 11 already supplies net11.0 targeting packs, so omit the app package lock for a package-free project. Targets include `:native_products`, `:runtime`, `:runtime_package` and `:package_test`. The extension reserves the suffixes `_bootstrap`, `_native`, `_native_tools` and `_packages` plus the package archive names. Set `system_bwrap = True` only when the system Bubblewrap must launch the sandbox and matches the declared package.
 
+#### Product identity
+
+Load `MSBuildProductInfo` from `msbuild/defs.bzl`. SDK toolchains and `MSBuildRuntimeInfo` expose it as `product`. Compare `runtime_identifier`, `runtime_version`, `sdk_version` and `frameworks` before composing products. Official downloads carry the verified archive `integrity`. Source products carry `source_revision`. A runtime bound to a typed layout inherits its identity and rejects conflicting versions, platforms or replacement provenance.
+
+`signed` and `ready_to_run` describe producer claims. Unknown values are `None`. The standalone CoreCLR build declares both false. Its package test checks managed assemblies for Authenticode certificates and native headers. This does not verify publisher trust or strong names.
+
 #### Refresh a standalone runtime pin
 
 This is a maintainer step. Start with the reviewed dotnet/runtime source and the qualified ProjectSync workspace for the target version. The workspace must contain `NuGet.config`, `nuget.lock.json`, all project lock files in their original locations, `graph.generated.json`, `graph.generated.bzl` and the `runtime-product.json` selected by upstream MSBuild. Use the full source tree before pruning inputs. The traversal lock is needed even though the final graph omits it.

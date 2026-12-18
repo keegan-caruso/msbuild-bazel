@@ -67,6 +67,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
             "sourceArchiveSha256": source["sha256"],
             "build": "unsigned developer runtime, IL assemblies",
             "readyToRun": False,
+            "signed": False,
         }),
         target_compatible_with = constraints,
     )

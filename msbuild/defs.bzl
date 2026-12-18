@@ -5,10 +5,12 @@ load("//msbuild/private:inputs.bzl", _msbuild_file_binding = "msbuild_file_bindi
 load("//msbuild/private:layouts.bzl", _msbuild_layout = "msbuild_layout", _msbuild_native_tool = "msbuild_native_tool", _msbuild_runtime = "msbuild_runtime")
 load("//msbuild/private:native_toolchain.bzl", _msbuild_native_toolchain = "msbuild_native_toolchain", _msbuild_native_toolchain_archive = "msbuild_native_toolchain_archive", _msbuild_native_toolchain_packages = "msbuild_native_toolchain_packages")
 load("//msbuild/private:packages.bzl", _msbuild_generated_nuget_package = "msbuild_generated_nuget_package", _msbuild_nuget_dependencies = "msbuild_nuget_dependencies", _msbuild_nuget_package = "msbuild_nuget_package", _msbuild_package_lock = "msbuild_package_lock")
+load("//msbuild/private:product.bzl", _MSBuildProductInfo = "MSBuildProductInfo")
 load("//msbuild/private:providers.bzl", _MSBuildBindingInfo = "MSBuildBindingInfo", _MSBuildLayoutInfo = "MSBuildLayoutInfo", _MSBuildPackageInfo = "MSBuildPackageInfo", _MSBuildPackageLockInfo = "MSBuildPackageLockInfo", _MSBuildRuntimeInfo = "MSBuildRuntimeInfo", _MSBuildTestToolInfo = "MSBuildTestToolInfo", _MSBuildToolInfo = "MSBuildToolInfo")
 load("//msbuild/private:runtime_layout.bzl", _msbuild_runtime_layout = "msbuild_runtime_layout")
 load("//msbuild/private:test_tools.bzl", _msbuild_test_tool = "msbuild_test_tool")
 
+MSBuildProductInfo = _MSBuildProductInfo
 MSBuildBindingInfo = _MSBuildBindingInfo
 MSBuildLayoutInfo = _MSBuildLayoutInfo
 MSBuildPackageInfo = _MSBuildPackageInfo
