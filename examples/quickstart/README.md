@@ -53,52 +53,6 @@ New apps: declare only `msbuild_sync`, run it, add the generated load and build/
 
 ## Source-built SDK
 
-For building SDK 11.0.100 and its runtime from the signed VMR release on Linux ARM64, see the [VMR producer recipe](../../tests/source_sdk/LINUX_ARM64_11.md).
+On Ubuntu 26.04 ARM64 use the [standalone source SDK example](../source-sdk-app/README.md) in a checkout containing this feature. It registers the source producer and runs the same app, library and tests. For an existing workspace, replace the downloaded SDK declaration with [dotnet.source_sdk](../../docs/api.md#sdks). The app targets and project files stay the same.
 
-Use `msbuild_sdk` when your workspace has an SDK source producer. The upstream [component producer](../../tests/source_sdk/component_graph_prepare.py) is qualification tooling with pinned source/bootstrap/native inputs—not a general SDK source-build macro. This section shows the handoff, not a standalone SDK build recipe. Run on Linux ARM64 (values below match source-built SDK 10.0.100); for native Ubuntu 26.04 x64, see the [x64 recipe](../../tests/source_sdk/LINUX_X64.md).
-
-**1. Separate bootstrap and application SDKs.** Keep the rules dep/override from above; replace SDK registration with:
-
-```starlark
-dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(name = "bootstrap", version = "10.0.400", platforms = ["linux-arm64"])
-use_repo(dotnet, "bootstrap")
-register_toolchains("//sdk:source_registered", "//sdk:source_runtime_registered")
-```
-
-The producer uses `@bootstrap//:sdk_host` directly (or an independent bootstrap toolchain), keeping it independent of its own outputs; upstream builds may also need separately pinned bootstrap artifacts. App compilation and default execution use the registered source SDK.
-
-**2. Describe the produced layout.** In `sdk/BUILD.bazel`, wrap `:build`, which must export `sdk_layout` (complete layout) and `dotnet` (real executable) output groups:
-
-```starlark
-load("@rules_msbuild//msbuild:sdk.bzl", "msbuild_sdk")
-
-filegroup(name = "layout", srcs = [":build"], output_group = "sdk_layout")
-filegroup(name = "dotnet", srcs = [":build"], output_group = "dotnet")
-msbuild_sdk(
-    name = "source",
-    dotnet = ":dotnet",
-    files = [":layout"],
-    sdk_version = "10.0.100",
-    runtime_version = "10.0.0",
-    runtime_identifier = "linux-arm64",
-    visibility = ["//visibility:public"],
-)
-```
-
-Retain the full layout beside `dotnet` (`host/`, `shared/`, `sdk/`, packs, and required SDK components; Razor consumers need the produced StaticWebAssets SDK). Archives need a declared extraction step; host SDK directories are unsupported. Match versions/platform to your producer.
-
-**3. Sync and run.** Set `sdk.version` in `global.json` to `10.0.100` and `TargetFramework` to `net10.0` in App, Library, and Tests (pinned SDK 10.0.100 cannot compile `net11.0`). Keep the `BUILD` targets above and run:
-
-```sh
-bazel run //:sync
-bazel run //:app
-bazel test //:tests
-bazel run //:sync -- --check
-```
-
-First source build is substantial; Bazel caches its declared outputs. For a separately source-built execution runtime with either SDK, see [source runtime app](../source-runtime-app/README.md). The repo's component experiment runs the preparation driver with `--through sdk --sdk-consumer`, then tests `//:smoke` (`--help` lists prepared source, evaluated graph, and native archive inputs).
-
-## Incremental reuse
-
-This example shows action caching; project reuse in changed graphs needs a qualified Linux worker or HTTP project cache ([cache setup](../../docs/api.md#graph-caching)). Closed package inventories or complete sync `srcs` automatically capture SDK compiler/copy selections during a private sync Build; custom task reads still require contracts. See [API](../../docs/api.md) and [support](../../docs/support.md).
+For a separately built execution runtime see [source runtime app](../source-runtime-app/README.md). For a custom SDK producer, use the [toolchain handoff](../../docs/api.md#sdks).

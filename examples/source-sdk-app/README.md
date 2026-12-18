@@ -1,0 +1,24 @@
+# Build the .NET SDK and run an app
+
+This example builds SDK 11.0.100, Core and ASP.NET Core 11.0.0 from the signed .NET release source. It uses the same three projects as the [downloaded SDK quick start](../quickstart/README.md). Run it inside a checkout containing this example. The 0.1.0 release predates this feature.
+
+## Prerequisites
+
+Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`), `dpkg-deb` and the [Linux .NET prerequisites](../../docs/support.md#downloaded-sdk-platforms). The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID 1000 or 0. The measured guest had 4 CPUs and 8 GiB RAM. We recommend 60 GiB of free space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
+
+From the repository root run these commands.
+
+```sh
+cd examples/source-sdk-app
+bazel run //:app
+bazel test //:tests
+bazel run //:sync -- --check
+```
+
+Expect `Hello from MSBuild and Bazel`. Edit `Library/Message.cs` and rerun the app. The app and tests check the exact greeting, so update their expectations if you change it. Run `bazel run //:sync` after adding source files or changing project references.
+
+## What Bazel builds
+
+[MODULE.bazel](MODULE.bazel) registers the SDK and runtime toolchains together. Bazel verifies the signed source and pinned bootstrap packages, assembles a native compiler tree from Ubuntu packages and builds the SDK locally in a separate network namespace. A downloaded controller SDK builds the driver and archive tool. The upstream build uses an RC SDK and previously source-built packages. The resulting SDK compiles the app and supplies its runtime.
+
+Keep the workspace and Bazel output base between edits. The upstream build is a single large action, independent of app sources. Building the archive directly in a different configuration may schedule another SDK build. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).

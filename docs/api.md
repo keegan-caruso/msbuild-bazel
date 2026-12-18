@@ -562,6 +562,21 @@ Updates the named root-module policy, keeping existing hashes and unrelated pins
 
 `platforms` defaults to Linux/macOS ARM64/x64. Windows is opt-in with `platforms = ["win-x64"]` or `["win-arm64"]`; metadata resolution selects the verified ZIP archive and declares `dotnet.exe`. Native Windows execution has a separate bootstrap qualification gate; see [support limits](support.md). Optional `metadata_urls` sets `releases.json` mirrors (changing creates a separate resolution). See [qualified SDKs](support.md#qualified-sdks).
 
+### Build SDK 11.0.100 from source
+
+In a development checkout, replace the downloaded SDK registration with:
+
+```starlark
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.source_sdk(name = "dotnet", version = "11.0.100", platforms = ["linux-arm64"])
+use_repo(dotnet, "dotnet")
+register_toolchains("@dotnet//:all")
+```
+
+Only the exact version and single platform shown are supported. The platform defaults to Linux ARM64. Use a separate name for other SDK or runtime declarations. The extension also reserves the suffixes `_controller`, `_inputs` and `_native` for this name. Keep the application SDK pin in global.json aligned. The [standalone example](../examples/source-sdk-app/README.md) lists host requirements and commands.
+
+### Other SDK inputs
+
 Private archives: `dotnet.sdk_archive(name, version, runtime_version, platform, urls, integrity, type = "")` + `register_toolchains("@name//:all")` (`integrity` mandatory; optional `type = "tar.zst"` supports zstd and suffixless URLs; archive must contain `dotnet` (`dotnet.exe` on Windows), SDK, and CoreCLR; platforms: Linux/macOS ARM64/x64 and opt-in Windows ARM64/x64). Adapters compile for the SDK's bundled framework and require C# 12, .NET 10, and MSBuild 18+ with stable `Microsoft.Build.ProjectCache` (SDK 8/9 engines unsupported; acquisition alone does not qualify old SDKs/workloads).
 
 Hash-verified SDK repos are reproducible: `--repo_contents_cache` reuses expanded layouts across workspaces/bases, `--repository_cache` caches archives, and Bazel 9.3 adds `--experimental_remote_repo_contents_cache` (does not enable RBE; see [qualification](support.md#declared-native-preparation)).

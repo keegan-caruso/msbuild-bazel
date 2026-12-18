@@ -1,0 +1,14 @@
+exports_files([
+    "assembly.bzl",
+    "repositories.bzl",
+])
+
+filegroup(
+    name = "integration_sources",
+    srcs = [
+        "BUILD.bazel",
+        "assembly.bzl",
+        "repositories.bzl",
+    ],
+    visibility = ["//:__pkg__"],
+)
