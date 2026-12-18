@@ -90,7 +90,6 @@ def _sync_impl(ctx):
         depset(ctx.files._sources, transitive = [tc.sdk]),
         [payload],
         "MSBuildSyncBootstrap",
-        private_home = False,
         launcher = build_launcher(ctx),
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and not ctx.attr.nuget_update,
     )
