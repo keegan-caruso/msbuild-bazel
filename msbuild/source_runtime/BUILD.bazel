@@ -2,6 +2,8 @@ _FILES = glob([
     "*.bzl",
     "check/*.cs",
     "check/*.csproj",
+    "packs/*.cs",
+    "packs/*.csproj",
     "**/*.json",
     "**/NuGet.config",
 ])
