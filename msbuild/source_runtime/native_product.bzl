@@ -159,3 +159,22 @@ def runtime_products(name, architecture, revision, version, tools, system_bwrap)
                 output_group = group,
                 visibility = public,
             )
+
+def runtime_files(repository, version):
+    """Map the declared host and runtime components to distribution paths.
+
+    Args:
+        repository: Apparent name of the native runtime repository.
+        version: Pinned shared framework version.
+
+    Returns:
+        A label-to-path mapping for msbuild_runtime_layout.
+    """
+    prefix = "@" + repository + "//:"
+    shared = "shared/Microsoft.NETCore.App/" + version + "/"
+    files = {prefix + key: shared + path for key, path in _CORECLR.items() if key != "host"}
+    files.update({prefix + "libraries_" + key: shared + path for key, path in _LIBRARIES.items()})
+    files[prefix + "host_muxer"] = _HOST["muxer"]
+    files[prefix + "host_fxr"] = "host/fxr/" + version + "/" + _HOST["fxr"]
+    files[prefix + "host_policy"] = shared + _HOST["policy"]
+    return files

@@ -108,7 +108,8 @@ def native_repositories(name, architecture, source, system_bwrap = False):
         system_bwrap: Verify the system sandbox against the declared package.
     """
     revision = source["revision"]
-    if len(revision) != 40 or not source["sha256"] or not all([c in "0123456789abcdef" for c in revision.elems()]):
+    digest = source["sha256"]
+    if len(revision) != 40 or len(digest) != 64 or not all([c in "0123456789abcdef" for c in (revision + digest).elems()]):
         fail("Native runtime requires a full source revision and SHA-256")
     tools = name + "_tools"
     _native_tools(
