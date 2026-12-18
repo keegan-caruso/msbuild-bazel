@@ -1,7 +1,7 @@
 # jq -en --slurpfile seed seed.json --slurpfile recovery recovery.json -f verify-recovery.jq
 def sdk:
-    map(select(.mnemonic == "SourceSdkBuild"))
-    | if length == 1 then .[0] else error("expected one SourceSdkBuild") end
+    map(select(.mnemonic == "SourceSdkBuild" or .mnemonic == "SourceSdkAssemble"))
+    | if length == 1 then .[0] else error("expected one SDK product action") end
     | if .exitCode == 0 and .status == "" then . else error("failed SDK build") end;
 
 # Compare the complete declared product, including the installer mode manifest.

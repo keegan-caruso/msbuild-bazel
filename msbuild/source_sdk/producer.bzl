@@ -65,7 +65,12 @@ def _sdk_layout(ctx):
     # and runtime-only projection, even when requested as top-level targets.
     product = ctx.attr.product
     groups = product[OutputGroupInfo]
-    return [DefaultInfo(files = product.files), OutputGroupInfo(dotnet = groups.dotnet, modes = groups.modes)]
+    return [DefaultInfo(files = product.files), OutputGroupInfo(
+        dotnet = groups.dotnet,
+        modes = groups.modes,
+        components = getattr(groups, "components", depset()),
+        profile = getattr(groups, "profile", groups.evidence),
+    )]
 
 _sdk_view = rule(
     implementation = _sdk_layout,
@@ -147,12 +152,13 @@ _source_runtime_layout = rule(
     },
 )
 
-def source_sdk_toolchain(name, runtime_only, revision):
+def source_sdk_toolchain(name, runtime_only, revision, components = False):
     """Bind one VMR build to both the compiler and native execution runtime.
 
     Args:
         name: Repository prefix for this SDK.
         runtime_only: Expose the runtime without registering compiler toolchains.
+        components: Build the VMR in independently cached stages.
         revision: Expected VMR commit in both shared frameworks.
     """
     inputs = "@" + name + "_inputs//:"
@@ -175,6 +181,7 @@ def source_sdk_toolchain(name, runtime_only, revision):
     source_sdk(
         name = "product",
         direct_layout = True,
+        stages = [Label(":runtime.sh"), Label(":compiler.sh")] if components else [],
         sources = ":sources",
         bootstrap = ":bootstrap",
         native_tools = tools + "archive",

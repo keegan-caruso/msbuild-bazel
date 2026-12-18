@@ -69,8 +69,8 @@ def _producer(ctx):
 """)
     ctx.file("BUILD.bazel", """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
-source_sdk_toolchain(name = %s, runtime_only = %s, revision = %s)
-""" % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), ctx.attr.runtime_only, json.encode(revision)))
+source_sdk_toolchain(name = %s, runtime_only = %s, revision = %s, components = %s)
+""" % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), ctx.attr.runtime_only, json.encode(revision), ctx.attr.components))
     return ctx.repo_metadata(reproducible = True)
 
 _producer_repo = repository_rule(
@@ -78,6 +78,7 @@ _producer_repo = repository_rule(
     attrs = {
         "_pin": attr.label(default = _PIN),
         "runtime_only": attr.bool(),
+        "components": attr.bool(),
         "prefix": attr.string(mandatory = True),
         "_driver": attr.label(default = Label("//:tests/runtime/NativeBuild.cs.txt")),
         "_producer": attr.label(default = Label("//msbuild/source_sdk:producer.bzl")),
@@ -106,4 +107,4 @@ def source_repositories(tag, runtime_only):
         urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.400/dotnet-sdk-10.0.400-linux-arm64.tar.gz"],
         integrity = "sha512-obRdpY5Vkf/5CaYSasa/we+cErxywGJfeBXoOoK+GpAjF+6Wkmy7+BMkpFxqvy7YECohbQUHh5zBZhWa940bdw==",
     )
-    _producer_repo(name = name, prefix = name, runtime_only = runtime_only)
+    _producer_repo(name = name, prefix = name, runtime_only = runtime_only, components = not runtime_only and tag.components)

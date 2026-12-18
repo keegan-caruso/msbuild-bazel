@@ -31,6 +31,13 @@ bazel query 'labels(product, @dotnet//:layout)' > "$TEST_TMPDIR/view.log"
 assert_contains "$TEST_TMPDIR/view.log" "//:product"
 bazel query 'labels(layout, @dotnet//:archive)' > "$TEST_TMPDIR/archive.log"
 assert_contains "$TEST_TMPDIR/archive.log" "//:layout"
+bazel query 'labels(stages, @dotnet//:product)' > "$TEST_TMPDIR/stages.log"
+test ! -s "$TEST_TMPDIR/stages.log"
+declare_product sdk 11.0.100 linux-arm64 '' ', components = True'
+bazel query 'labels(stages, @dotnet//:product)' > "$TEST_TMPDIR/stages.log"
+for stage in runtime compiler; do
+    assert_contains "$TEST_TMPDIR/stages.log" "//msbuild/source_sdk:$stage.sh"
+done
 declare_product sdk 10.0.100 linux-arm64
 reject 'dotnet.source_sdk supports only'
 declare_product sdk 11.0.100 linux-x64
