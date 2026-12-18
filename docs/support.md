@@ -572,6 +572,8 @@ python3 ../../tests/source_sdk/consumer_scenarios.py /tmp/sdk-consumer-report \
     --workspace . --output-base "$(bazel info output_base)" --require-source-reuse
 ```
 
+On Ubuntu 26.04.1 ARM64, the preflight passed with a custom output base. With read-only remote caching enabled for both the app and the consumer commands, the app recovered SDK 11.0.100. Pack, package inspection and consumption, Razor rendering and Publish passed without recompiling the SDK. The published app ran on 11.0.0. Its executable and CoreLib paths matched the Publish graph’s execution SDK. Keep cache options consistent across commands using `--bazel-option` for the consumer script. Changing from remote top-level downloads to a local-only build can schedule a new SDK build.
+
 The following earlier measurements use the separate qualification recipe.
 
 [ARM64 VMR recipe](../tests/source_sdk/LINUX_ARM64_11.md) builds SDK **11.0.100** and Core/ASP.NET **11.0.0** (`ubuntu.26.04-arm64`) from signed release VMR commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f` using Clang 18.1.8 and [pin](../tests/source_sdk/pin-linux-arm64-11.json):
@@ -589,8 +591,6 @@ The [full SDK zstd handoff](../tests/source_sdk/LINUX_ARM64_11.md#smaller-transf
 ### .NET 10 VMR on Ubuntu ARM64
 
 Coarse producer rebuilt pinned .NET 10 VMR on Ubuntu 26.04 ARM64 / Clang 18.1.8 / Bazel **9.3.2** → SDK **10.0.100** + Core/ASP.NET **10.0.0** (controller SDK 10.0.400; upstream bootstrap SDK/artifacts declared; [native overlay](../tests/source_sdk/native_overlay/README.md) records Ubuntu 26 / LLVM 18 packages and sealed root hash). Stopped-producer fresh read-only consumer recovered `SourceSdkBuild`, layouts, and graph over HTTP (matching hash, **0 PUTs**, unchanged cache bytes), then ran body/API edits and forced smoke without rebuilding SDK. Cold consumer against SDK 11 migration candidate passed Pack, Razor, Publish/run, and identity checks using only this archive (no StaticWebAssets supplement; see [method/pins](performance.md#source-sdk-production-and-recovery)).
-
-The Publish control takes its host from the Publish graph’s execution SDK and checks the running process and core library paths. `PYTHONPATH=tests/source_sdk python3 -m unittest test_consumer_scenarios` passed five fixture cases on macOS ARM64, including wrong-host and source-rebuild rejection. These cases simulate Bazel and do not qualify a Linux build.
 
 [Producer](../tests/source_sdk/source_action_prepare.py), [recovery driver](../tests/source_sdk/source_action_recovery.py), and [consumer controls](../tests/source_sdk/consumer_scenarios.py) require declared bootstrap inputs. Successful `result.tar` defaults to last 65,536 bytes each of prep/build logs + timing/SDK info (`--full-diagnostics` retains full logs and `artifacts/log`, changing action identity; failure logs always appear in action output). See [quick start](../examples/quickstart/README.md#source-built-sdk). Older-glibc deployment, signing, and full upstream parity remain unqualified.
 
