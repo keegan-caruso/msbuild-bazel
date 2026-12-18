@@ -2,7 +2,7 @@
 
 ## Source release
 
-The 0.1.0 registry bundle is a standalone Bazel registry entry for use alongside the BCR. Upstream inclusion is pending. With Bazel 9.3.3 and SDK 11.0.100 on macOS ARM64, a local registry preview passed the [BCR layout smoke build](../.bcr/smoke/BUILD.bazel), the public API targets, and the downloaded-SDK quickstart application, executable test and Sync check. The consumer used a versioned dependency with no checkout override. See [release preparation](../CONTRIBUTING.md#source-releases).
+The 0.1.0 registry bundle is a standalone Bazel registry entry for use alongside the BCR. It can be used before upstream submission. With Bazel 9.3.3 and SDK 11.0.100 on macOS ARM64, a local registry preview passed the [BCR layout smoke build](../.bcr/smoke/BUILD.bazel), the public API targets, and the downloaded-SDK quickstart application, executable test and Sync check. The consumer used a versioned dependency with no checkout override. See [release preparation](../CONTRIBUTING.md#source-releases).
 
 ## Native AOT tools
 
