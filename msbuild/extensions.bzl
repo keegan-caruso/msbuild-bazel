@@ -1,7 +1,7 @@
 """Verified SDK and runtime downloads."""
 
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
-load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_download", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version")
+load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_toolchains")
 
 def _archive(ctx):
@@ -16,7 +16,7 @@ def _archive(ctx):
     dotnet = "dotnet.exe" if ctx.attr.platform.startswith("win-") else "dotnet"
     if not ctx.path("runtime/" + dotnet).exists:
         fail("Runtime archive must contain %s at its root" % dotnet)
-    frameworks = ["Microsoft.NETCore.App"] if ctx.attr.kind else []
+    frameworks = ["Microsoft.NETCore.App"]
     if ctx.attr.kind == "aspnetcore":
         frameworks.append("Microsoft.AspNetCore.App")
     for framework in frameworks:
@@ -48,7 +48,7 @@ _runtime_archive = repository_rule(
         "integrity": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
         "platform": attr.string(mandatory = True),
-        "kind": attr.string(values = ["", "coreclr", "aspnetcore"]),
+        "kind": attr.string(mandatory = True, values = ["coreclr", "aspnetcore"]),
         "_defs": attr.label(default = Label("//msbuild:defs.bzl")),
     },
 )
@@ -143,17 +143,6 @@ def _runtimes(ctx):
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
             sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name)
-        for archive in mod.tags.sdk_archive:
-            if archive.name in names:
-                fail("Duplicate SDK/runtime repository name: " + archive.name)
-            names[archive.name] = True
-            sdk_platforms([archive.platform])
-            sdk_version(archive.version)
-            sdk_version(archive.runtime_version)
-            sdk_download({"urls": archive.urls, "integrity": archive.integrity})
-            name = archive.name + "_" + archive.platform.replace("-", "_")
-            sdk_archive(name = name, version = archive.version, runtime_version = archive.runtime_version, platform = archive.platform, urls = archive.urls, integrity = archive.integrity, type = archive.type)
-            sdk_toolchains(name = archive.name, repositories = {archive.platform: name})
         for runtime in mod.tags.runtime:
             if runtime.name in names:
                 fail("Duplicate runtime repository name: " + runtime.name)
@@ -172,13 +161,6 @@ def _runtimes(ctx):
                 repositories[platform] = name
                 _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind, **locked["platforms"][platform])
             _runtime_aliases(name = runtime.name, repositories = repositories)
-        for archive in mod.tags.runtime_archive:
-            if archive.name in names:
-                fail("Duplicate runtime repository name: " + archive.name)
-            names[archive.name] = True
-            if archive.platform not in SDK_PLATFORMS:
-                fail("Unsupported runtime platform: " + archive.platform)
-            _runtime_archive(name = archive.name, version = archive.version, platform = archive.platform, urls = archive.urls, integrity = archive.integrity)
 
     return ctx.extension_metadata(facts = {"sdk-v1": facts, "runtime-v1": runtime_facts, "sdk-policy-v1": policies})
 
@@ -190,14 +172,6 @@ _dotnet_runtime = tag_class(attrs = {
     "platforms": attr.string_list(default = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]),
 })
 
-_custom_runtime = tag_class(attrs = {
-    "name": attr.string(mandatory = True),
-    "version": attr.string(mandatory = True),
-    "platform": attr.string(mandatory = True),
-    "urls": attr.string_list(mandatory = True),
-    "integrity": attr.string(mandatory = True),
-})
-
 _dotnet_sdk = tag_class(attrs = {
     "name": attr.string(mandatory = True),
     "version": attr.string(),
@@ -206,17 +180,7 @@ _dotnet_sdk = tag_class(attrs = {
     "platforms": attr.string_list(default = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]),
 })
 
-_custom_sdk = tag_class(attrs = {
-    "name": attr.string(mandatory = True),
-    "version": attr.string(mandatory = True),
-    "runtime_version": attr.string(mandatory = True),
-    "platform": attr.string(mandatory = True),
-    "urls": attr.string_list(mandatory = True),
-    "type": attr.string(doc = "Archive type override, for example tar.zst."),
-    "integrity": attr.string(mandatory = True),
-})
-
 dotnet = module_extension(
     implementation = _runtimes,
-    tag_classes = {"sdk": _dotnet_sdk, "sdk_archive": _custom_sdk, "runtime": _dotnet_runtime, "runtime_archive": _custom_runtime},
+    tag_classes = {"sdk": _dotnet_sdk, "runtime": _dotnet_runtime},
 )

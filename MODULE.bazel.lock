@@ -255,9 +255,10 @@
   "moduleExtensions": {
     "//msbuild:extensions.bzl%dotnet": {
       "general": {
-        "bzlTransitiveDigest": "Ezsx6dbggFbWleyONPYXMTlp7H6x8aooFy6q6kgDPcI=",
+        "bzlTransitiveDigest": "qiwdaJZ3fb9FEz3SsqySYpH20uTK9iVA6Legi/+Og64=",
         "usagesDigest": "LejnKiHVi5fDVjuTWDhc1QALMz5TMOh8Ah6Kqi7ixEQ=",
         "recordedInputs": [
+          "REPO_MAPPING:,bazel_tools bazel_tools",
           "ENV:RULES_MSBUILD_SDK_UPDATE \\0",
           "FILE:@@//global.json bfaf40d1a86baeea39cde6300a5aaa9c55917256d4fade475ac7ffa3bd58bb58"
         ],
