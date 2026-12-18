@@ -103,7 +103,6 @@ def setup(args):
         raise ValueError('Provide --native-toolchain and --sandbox together')
     system_bwrap = state.get('identity', {}).get('systemBwrap', False) if state and getattr(args, 'system_bwrap', None) is None else bool(getattr(args, 'system_bwrap', None))
     recipe = read_recipe(architecture)
-    recipe_path = ROOT / "examples/source-runtime-app" / ("source.json" if architecture == "arm64" else "source-x64.json")
     catalog_sha256 = None
     if not args.native_toolchain:
         if architecture == 'arm64':
@@ -179,7 +178,7 @@ def setup(args):
             if not (managed / 'source/nuget.lock.json').exists() or (managed / 'workspace').exists():
                 shutil.rmtree(managed)
         managed_command = [sys.executable, PREPARE / 'runtime_downloaded_prepare.py', archive, managed,
-                           '--slice=runtime-product', '--nuget-http-cache=' + str(base/'downloads/nuget-http'), '--distdir=' + str(distdir), '--sdk-archive=' + str(recipe_path), '--architecture=' + architecture]
+                           '--slice=runtime-product', '--nuget-http-cache=' + str(base/'downloads/nuget-http'), '--distdir=' + str(distdir), '--architecture=' + architecture]
         if (managed / 'source/nuget.lock.json').exists() and not (managed / 'workspace').exists():
             managed_command.append('--resume')
         stage('managed', managed_command)

@@ -30,7 +30,6 @@ def main():
     parser.add_argument('--slice', choices=['loaded-common', 'runtime-suites', 'runtime-product'], default='loaded-common', help='four roots, the reviewed test graph, or the complete shared-framework developer product')
     parser.add_argument('--distdir', type=Path, help='export verified NuGet archives for Bazel acquisition and the offline product inventory')
     parser.add_argument('--nuget-http-cache', type=Path, help='explicit native NuGet acquisition cache for update/check')
-    parser.add_argument('--sdk-archive', type=Path, help='recipe containing immutable SDK archive facts instead of release-metadata resolution')
     parser.add_argument('--resume', action='store_true', help='recheck a retained preparation after a completed sync; consumer workspace must still be absent')
     args = parser.parse_args()
     product = args.slice == 'runtime-product'
@@ -104,15 +103,12 @@ def main():
     if overrides:
         mapping['entryProperties'] = overrides
         mapping_path.write_text(json.dumps(mapping, indent=2) + '\n')
+    sdk_metadata = (ROOT / 'tests/integration/sdk-11.0.100.metadata.json').as_uri()
     module = ('module(name="runtime_downloaded_workflow")\nbazel_dep(name="rules_msbuild",version="0.0.0")\n'
               'local_path_override(module_name="rules_msbuild",path=' + json.dumps(str(ROOT)) + ')\n'
               'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
-              'dotnet.sdk(name="dotnet",version="11.0.100")\nuse_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n')
-    if args.sdk_archive:
-        facts = json.loads(args.sdk_archive.read_text())['sdk']
-        assert facts['version'] == '11.0.100' and facts['platform'] == 'linux-' + args.architecture
-        attributes = ','.join(key + '=' + json.dumps(value) for key, value in facts.items())
-        module = module.replace('dotnet.sdk(name="dotnet",version="11.0.100")', 'dotnet.sdk_archive(name="dotnet",' + attributes + ')')
+              f'dotnet.sdk(name="dotnet",version="11.0.100",platforms=["linux-{args.architecture}"],'
+              f'metadata_urls=[{json.dumps(sdk_metadata)}])\nuse_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n')
     inventory = ('nuget=use_extension("@rules_msbuild//msbuild:nuget.bzl","nuget")\n'
                  'nuget.lock(name="nuget",lockfile="//:nuget.lock.json")\nuse_repo(nuget,"nuget")\n')
     update = ('load("@rules_msbuild//msbuild:sync.bzl","msbuild_nuget_update","msbuild_sync")\n'

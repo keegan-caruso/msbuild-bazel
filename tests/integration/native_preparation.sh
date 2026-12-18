@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 native_helpers="$PWD/$NATIVE_HELPERS"
+sdk_metadata=$(realpath "$SDK_METADATA")
 source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 mkdir -p "$scratch/helpers" native
 tar -xf "$native_helpers" -C "$scratch/helpers"
@@ -9,14 +10,12 @@ cp "$scratch/helpers/tests/runtime/NativePreparation.cs.txt" native/NativePrepar
 cp "$scratch/helpers/tests/runtime/native_action.bzl" native/
 cp "$scratch/helpers/tests/runtime/native_inputs.bzl" native/
 cp "$scratch/helpers/tests/runtime/source_repository.bzl" .
-python3 - <<'PY'
+python3 - "$sdk_metadata" <<'PY'
+import json, sys
 from pathlib import Path
-module=Path('MODULE.bazel')
-text=module.read_text()
-first=text.index('dotnet.sdk(');last=text.index('use_repo(dotnet',first)
-text=text[:first]+'''dotnet.sdk_archive(name="dotnet",version="10.0.400",runtime_version="10.0.11",platform="linux-arm64",urls=["https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.400/dotnet-sdk-10.0.400-linux-arm64.tar.gz"],integrity="sha512-obRdpY5Vkf/5CaYSasa/we+cErxywGJfeBXoOoK+GpAjF+6Wkmy7+BMkpFxqvy7YECohbQUHh5zBZhWa940bdw==")
-'''+text[last:]
-module.write_text(text)
+module = Path('MODULE.bazel')
+options = 'platforms = ["linux-arm64"], metadata_urls = [' + json.dumps(Path(sys.argv[1]).as_uri()) + '],'
+module.write_text(module.read_text().replace('dotnet.sdk(', 'dotnet.sdk(' + options))
 PY
 cat > native/Task.csproj <<'XML'
 <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><StartupObject>NativePreparation</StartupObject></PropertyGroup></Project>
