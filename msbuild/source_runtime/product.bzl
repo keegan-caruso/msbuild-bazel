@@ -1,0 +1,96 @@
+"""Compose the standalone runtime from matching native and managed products."""
+
+load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout")
+load(":check.bzl", "runtime_package_check")
+load(":native_product.bzl", "runtime_files")
+
+def standalone_runtime(name, prefix, platform, source, outputs, inputs, restore_inputs, packs):
+    """Create the product and a reproducible tarball in the source repository.
+
+    Args:
+        name: Runtime target.
+        prefix: Repository prefix selected by the user.
+        platform: Native Linux runtime identifier.
+        source: Pinned dotnet/runtime source record.
+        outputs: Configured framework assembly outputs selected by MSBuild.
+        inputs: Source closure from the qualified graph.
+        restore_inputs: Declared inputs to the prepared Restore.
+        packs: Targeting packs needed by an app using the bootstrap SDK.
+    """
+    arch = platform.removeprefix("linux-")
+    constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + {"arm64": "aarch64", "x64": "x86_64"}[arch])]
+    version = source["version"]
+    framework = version.removesuffix(".0")
+    packages = "@" + prefix + "_packages//:"
+    msbuild_graph_runner(name = "runner")
+    msbuild_graph_restore(
+        name = "restore",
+        runner = ":runner",
+        contract = "graph.generated.json",
+        linux_stable_paths = True,
+        srcs = restore_inputs,
+        package_lock = packages + "packages",
+        exec_compatible_with = constraints,
+        target_compatible_with = constraints,
+    )
+    msbuild_graph(
+        name = "graph",
+        runner = ":runner",
+        contract = "graph.generated.json",
+        linux_stable_paths = True,
+        retain_intermediates = True,
+        restore = ":restore",
+        srcs = inputs,
+        package_lock = packages + "packages",
+        project_outputs = outputs,
+        exec_compatible_with = constraints,
+        target_compatible_with = constraints,
+    )
+    components = runtime_files(prefix + "_native", version)
+    native.filegroup(name = "native_products", srcs = components.keys(), target_compatible_with = constraints)
+    msbuild_runtime_layout(
+        name = "layout",
+        graph = ":graph",
+        projects = sorted(outputs.keys()),
+        native = components,
+        data = {"LICENSE.TXT": "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT": "THIRD-PARTY-NOTICES.TXT"},
+        version = version,
+        target_framework = "net" + framework,
+        target_framework_moniker = ".NETCoreApp,Version=v" + framework,
+        runtime_identifier = platform,
+        build_id = source["revision"],
+        build_info = "source-runtime.json",
+        provenance = json.encode({
+            "sourceCommit": source["revision"],
+            "sourceArchiveSha256": source["sha256"],
+            "build": "unsigned developer runtime, IL assemblies",
+            "readyToRun": False,
+        }),
+        target_compatible_with = constraints,
+    )
+    msbuild_runtime(
+        name = name,
+        layout = ":layout",
+        entry_point = "dotnet",
+        runtime_identifier = platform,
+        version = version,
+        env = {"RUNTIME_PROVIDER": "source"},
+        target_compatible_with = constraints,
+    )
+    if packs:
+        msbuild_package_lock(name = "targeting_packs", packages = [packages + p for p in packs])
+    native.genrule(
+        name = "runtime_package",
+        srcs = [":layout"],
+        outs = ["runtime.tar.gz"],
+        cmd = "tar --dereference --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf $@ -C $(location :layout) .",
+        exec_compatible_with = constraints,
+        target_compatible_with = constraints,
+    )
+    runtime_package_check(
+        name = "package_test",
+        version = version,
+        rid = platform,
+        commit = source["revision"],
+        managed_count = len(outputs),
+    )

@@ -657,6 +657,14 @@ Independent recovery: `runtime_jit_public_consumer.py OUTPUT RESULTS/seed.json F
 
 Runtime demo checkpoints preserve ordinary permissions and internal hardlinks while stripping special bits (`test_runtime_demo_setup.py` passes all 11 controls on Ubuntu 26.04 / Python 3.14.4 under umasks `022`, `002`, `077`).
 
+### Standalone CoreCLR with Bazel
+
+Use the [Linux ARM64 app commands](../examples/source-runtime-app/README.md#linux-arm64-with-bazel) with Bazel 9.3.3, SDK 11.0.100 and `--jobs=1`. The qualification guest ran Ubuntu 26.04 ARM64 on Apple silicon with 4 CPUs and 12 GiB RAM. Bazel built the native products first, then the app and archive, forced both tests and ran the app directly. Disk and remote action caches were disabled. Retries reused local outputs, so these checks establish correctness only.
+
+**10.0.0** at `60629d14374c56f1cb51819049ad1fa529307f8d` used the reviewed linker adjustment for CA1830, 121 pinned packages and 631 project configurations. The Bazel input audit matched 10,064 digests from the qualified workspace. The app loaded 172 framework assemblies. The archive check passed for those and 16 native binaries. All 648 files other than the changed provenance manifest matched the earlier setup archive in name, SHA-256 and mode.
+
+The large external graph uses a Bazel parameter file to stay within Linux argument limits. Packaging dereferences the input tree staged by Bazel, and the test rejects archive links. Native x64 and remote-cache recovery evidence below applies to the earlier setup workflow.
+
 ### Complete source-runtime product
 
 Newer bootstrap SDKs select net10 targeting pack versions from bundled SDK props; the app graph declares only those packages from the verified NuGet lock and records their archive hashes (portable controls cover selection, SDK 10 no-package path, and mismatch rejection).

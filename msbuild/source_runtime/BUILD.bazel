@@ -2,7 +2,8 @@ _FILES = glob([
     "*.bzl",
     "check/*.cs",
     "check/*.csproj",
-    "check/*.json",
+    "**/*.json",
+    "**/NuGet.config",
 ])
 
 exports_files(_FILES)

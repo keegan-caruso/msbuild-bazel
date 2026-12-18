@@ -1,0 +1,862 @@
+{
+  "src/coreclr/System.Private.CoreLib/System.Private.CoreLib.csproj|net10.0": [
+    "artifacts/bin/coreclr/linux.arm64.Release/IL",
+    "System.Private.CoreLib.dll",
+    "Library"
+  ],
+  "src/libraries/Microsoft.CSharp/src/Microsoft.CSharp.csproj|net10.0": [
+    "artifacts/bin/Microsoft.CSharp/Release/net10.0",
+    "Microsoft.CSharp.dll",
+    "Library"
+  ],
+  "src/libraries/Microsoft.VisualBasic.Core/src/Microsoft.VisualBasic.Core.vbproj|net10.0": [
+    "artifacts/bin/Microsoft.VisualBasic.Core/Release/net10.0",
+    "Microsoft.VisualBasic.Core.dll",
+    "Library"
+  ],
+  "src/libraries/Microsoft.Win32.Primitives/src/Microsoft.Win32.Primitives.csproj|net10.0": [
+    "artifacts/bin/Microsoft.Win32.Primitives/Release/net10.0",
+    "Microsoft.Win32.Primitives.dll",
+    "Library"
+  ],
+  "src/libraries/Microsoft.Win32.Registry/src/Microsoft.Win32.Registry.csproj|net10.0": [
+    "artifacts/bin/Microsoft.Win32.Registry/Release/net10.0",
+    "Microsoft.Win32.Registry.dll",
+    "Library"
+  ],
+  "src/libraries/System.Collections.Concurrent/src/System.Collections.Concurrent.csproj|net10.0": [
+    "artifacts/bin/System.Collections.Concurrent/Release/net10.0",
+    "System.Collections.Concurrent.dll",
+    "Library"
+  ],
+  "src/libraries/System.Collections.Immutable/src/System.Collections.Immutable.csproj|net10.0": [
+    "artifacts/bin/System.Collections.Immutable/Release/net10.0",
+    "System.Collections.Immutable.dll",
+    "Library"
+  ],
+  "src/libraries/System.Collections.NonGeneric/src/System.Collections.NonGeneric.csproj|net10.0": [
+    "artifacts/bin/System.Collections.NonGeneric/Release/net10.0",
+    "System.Collections.NonGeneric.dll",
+    "Library"
+  ],
+  "src/libraries/System.Collections.Specialized/src/System.Collections.Specialized.csproj|net10.0": [
+    "artifacts/bin/System.Collections.Specialized/Release/net10.0",
+    "System.Collections.Specialized.dll",
+    "Library"
+  ],
+  "src/libraries/System.Collections/src/System.Collections.csproj|net10.0": [
+    "artifacts/bin/System.Collections/Release/net10.0",
+    "System.Collections.dll",
+    "Library"
+  ],
+  "src/libraries/System.ComponentModel.Annotations/src/System.ComponentModel.Annotations.csproj|net10.0": [
+    "artifacts/bin/System.ComponentModel.Annotations/Release/net10.0",
+    "System.ComponentModel.Annotations.dll",
+    "Library"
+  ],
+  "src/libraries/System.ComponentModel.EventBasedAsync/src/System.ComponentModel.EventBasedAsync.csproj|net10.0": [
+    "artifacts/bin/System.ComponentModel.EventBasedAsync/Release/net10.0",
+    "System.ComponentModel.EventBasedAsync.dll",
+    "Library"
+  ],
+  "src/libraries/System.ComponentModel.Primitives/src/System.ComponentModel.Primitives.csproj|net10.0": [
+    "artifacts/bin/System.ComponentModel.Primitives/Release/net10.0",
+    "System.ComponentModel.Primitives.dll",
+    "Library"
+  ],
+  "src/libraries/System.ComponentModel.TypeConverter/src/System.ComponentModel.TypeConverter.csproj|net10.0": [
+    "artifacts/bin/System.ComponentModel.TypeConverter/Release/net10.0",
+    "System.ComponentModel.TypeConverter.dll",
+    "Library"
+  ],
+  "src/libraries/System.ComponentModel/src/System.ComponentModel.csproj|net10.0": [
+    "artifacts/bin/System.ComponentModel/Release/net10.0",
+    "System.ComponentModel.dll",
+    "Library"
+  ],
+  "src/libraries/System.Console/src/System.Console.csproj|net10.0-unix": [
+    "artifacts/bin/System.Console/Release/net10.0-unix",
+    "System.Console.dll",
+    "Library"
+  ],
+  "src/libraries/System.Data.Common/src/System.Data.Common.csproj|net10.0": [
+    "artifacts/bin/System.Data.Common/Release/net10.0",
+    "System.Data.Common.dll",
+    "Library"
+  ],
+  "src/libraries/System.Diagnostics.Contracts/src/System.Diagnostics.Contracts.csproj|net10.0": [
+    "artifacts/bin/System.Diagnostics.Contracts/Release/net10.0",
+    "System.Diagnostics.Contracts.dll",
+    "Library"
+  ],
+  "src/libraries/System.Diagnostics.DiagnosticSource/src/System.Diagnostics.DiagnosticSource.csproj|net10.0": [
+    "artifacts/bin/System.Diagnostics.DiagnosticSource/Release/net10.0",
+    "System.Diagnostics.DiagnosticSource.dll",
+    "Library"
+  ],
+  "src/libraries/System.Diagnostics.FileVersionInfo/src/System.Diagnostics.FileVersionInfo.csproj|net10.0-unix": [
+    "artifacts/bin/System.Diagnostics.FileVersionInfo/Release/net10.0-unix",
+    "System.Diagnostics.FileVersionInfo.dll",
+    "Library"
+  ],
+  "src/libraries/System.Diagnostics.Process/src/System.Diagnostics.Process.csproj|net10.0-linux": [
+    "artifacts/bin/System.Diagnostics.Process/Release/net10.0-linux",
+    "System.Diagnostics.Process.dll",
+    "Library"
+  ],
+  "src/libraries/System.Diagnostics.StackTrace/src/System.Diagnostics.StackTrace.csproj|net10.0": [
+    "artifacts/bin/System.Diagnostics.StackTrace/Release/net10.0",
+    "System.Diagnostics.StackTrace.dll",
+    "Library"
+  ],
+  "src/libraries/System.Diagnostics.TextWriterTraceListener/src/System.Diagnostics.TextWriterTraceListener.csproj|net10.0": [
+    "artifacts/bin/System.Diagnostics.TextWriterTraceListener/Release/net10.0",
+    "System.Diagnostics.TextWriterTraceListener.dll",
+    "Library"
+  ],
+  "src/libraries/System.Diagnostics.TraceSource/src/System.Diagnostics.TraceSource.csproj|net10.0": [
+    "artifacts/bin/System.Diagnostics.TraceSource/Release/net10.0",
+    "System.Diagnostics.TraceSource.dll",
+    "Library"
+  ],
+  "src/libraries/System.Diagnostics.Tracing/src/System.Diagnostics.Tracing.csproj|net10.0": [
+    "artifacts/bin/System.Diagnostics.Tracing/Release/net10.0",
+    "System.Diagnostics.Tracing.dll",
+    "Library"
+  ],
+  "src/libraries/System.Drawing.Primitives/src/System.Drawing.Primitives.csproj|net10.0": [
+    "artifacts/bin/System.Drawing.Primitives/Release/net10.0",
+    "System.Drawing.Primitives.dll",
+    "Library"
+  ],
+  "src/libraries/System.Formats.Asn1/src/System.Formats.Asn1.csproj|net10.0": [
+    "artifacts/bin/System.Formats.Asn1/Release/net10.0",
+    "System.Formats.Asn1.dll",
+    "Library"
+  ],
+  "src/libraries/System.Formats.Tar/src/System.Formats.Tar.csproj|net10.0-unix": [
+    "artifacts/bin/System.Formats.Tar/Release/net10.0-unix",
+    "System.Formats.Tar.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.Compression.Brotli/src/System.IO.Compression.Brotli.csproj|net10.0-unix": [
+    "artifacts/bin/System.IO.Compression.Brotli/Release/net10.0-unix",
+    "System.IO.Compression.Brotli.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.Compression.ZipFile/src/System.IO.Compression.ZipFile.csproj|net10.0": [
+    "artifacts/bin/System.IO.Compression.ZipFile/Release/net10.0",
+    "System.IO.Compression.ZipFile.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.Compression/src/System.IO.Compression.csproj|net10.0-unix": [
+    "artifacts/bin/System.IO.Compression/Release/net10.0-unix",
+    "System.IO.Compression.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.FileSystem.AccessControl/src/System.IO.FileSystem.AccessControl.csproj|net10.0": [
+    "artifacts/bin/System.IO.FileSystem.AccessControl/Release/net10.0",
+    "System.IO.FileSystem.AccessControl.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.FileSystem.DriveInfo/src/System.IO.FileSystem.DriveInfo.csproj|net10.0-unix": [
+    "artifacts/bin/System.IO.FileSystem.DriveInfo/Release/net10.0-unix",
+    "System.IO.FileSystem.DriveInfo.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.FileSystem.Watcher/src/System.IO.FileSystem.Watcher.csproj|net10.0-linux": [
+    "artifacts/bin/System.IO.FileSystem.Watcher/Release/net10.0-linux",
+    "System.IO.FileSystem.Watcher.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.IsolatedStorage/src/System.IO.IsolatedStorage.csproj|net10.0-unix": [
+    "artifacts/bin/System.IO.IsolatedStorage/Release/net10.0-unix",
+    "System.IO.IsolatedStorage.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.MemoryMappedFiles/src/System.IO.MemoryMappedFiles.csproj|net10.0-unix": [
+    "artifacts/bin/System.IO.MemoryMappedFiles/Release/net10.0-unix",
+    "System.IO.MemoryMappedFiles.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.Pipelines/src/System.IO.Pipelines.csproj|net10.0": [
+    "artifacts/bin/System.IO.Pipelines/Release/net10.0",
+    "System.IO.Pipelines.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.Pipes.AccessControl/src/System.IO.Pipes.AccessControl.csproj|net10.0": [
+    "artifacts/bin/System.IO.Pipes.AccessControl/Release/net10.0",
+    "System.IO.Pipes.AccessControl.dll",
+    "Library"
+  ],
+  "src/libraries/System.IO.Pipes/src/System.IO.Pipes.csproj|net10.0-unix": [
+    "artifacts/bin/System.IO.Pipes/Release/net10.0-unix",
+    "System.IO.Pipes.dll",
+    "Library"
+  ],
+  "src/libraries/System.Linq.AsyncEnumerable/src/System.Linq.AsyncEnumerable.csproj|net10.0": [
+    "artifacts/bin/System.Linq.AsyncEnumerable/Release/net10.0",
+    "System.Linq.AsyncEnumerable.dll",
+    "Library"
+  ],
+  "src/libraries/System.Linq.Expressions/src/System.Linq.Expressions.csproj|net10.0": [
+    "artifacts/bin/System.Linq.Expressions/Release/net10.0",
+    "System.Linq.Expressions.dll",
+    "Library"
+  ],
+  "src/libraries/System.Linq.Parallel/src/System.Linq.Parallel.csproj|net10.0": [
+    "artifacts/bin/System.Linq.Parallel/Release/net10.0",
+    "System.Linq.Parallel.dll",
+    "Library"
+  ],
+  "src/libraries/System.Linq.Queryable/src/System.Linq.Queryable.csproj|net10.0": [
+    "artifacts/bin/System.Linq.Queryable/Release/net10.0",
+    "System.Linq.Queryable.dll",
+    "Library"
+  ],
+  "src/libraries/System.Linq/src/System.Linq.csproj|net10.0": [
+    "artifacts/bin/System.Linq/Release/net10.0",
+    "System.Linq.dll",
+    "Library"
+  ],
+  "src/libraries/System.Memory/src/System.Memory.csproj|net10.0": [
+    "artifacts/bin/System.Memory/Release/net10.0",
+    "System.Memory.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Http.Json/src/System.Net.Http.Json.csproj|net10.0": [
+    "artifacts/bin/System.Net.Http.Json/Release/net10.0",
+    "System.Net.Http.Json.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Http/src/System.Net.Http.csproj|net10.0-linux": [
+    "artifacts/bin/System.Net.Http/Release/net10.0-linux",
+    "System.Net.Http.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.HttpListener/src/System.Net.HttpListener.csproj|net10.0-unix": [
+    "artifacts/bin/System.Net.HttpListener/Release/net10.0-unix",
+    "System.Net.HttpListener.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Mail/src/System.Net.Mail.csproj|net10.0-unix": [
+    "artifacts/bin/System.Net.Mail/Release/net10.0-unix",
+    "System.Net.Mail.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.NameResolution/src/System.Net.NameResolution.csproj|net10.0-unix": [
+    "artifacts/bin/System.Net.NameResolution/Release/net10.0-unix",
+    "System.Net.NameResolution.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.NetworkInformation/src/System.Net.NetworkInformation.csproj|net10.0-linux": [
+    "artifacts/bin/System.Net.NetworkInformation/Release/net10.0-linux",
+    "System.Net.NetworkInformation.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Ping/src/System.Net.Ping.csproj|net10.0-unix": [
+    "artifacts/bin/System.Net.Ping/Release/net10.0-unix",
+    "System.Net.Ping.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Primitives/src/System.Net.Primitives.csproj|net10.0-unix": [
+    "artifacts/bin/System.Net.Primitives/Release/net10.0-unix",
+    "System.Net.Primitives.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Quic/src/System.Net.Quic.csproj|net10.0-linux": [
+    "artifacts/bin/System.Net.Quic/Release/net10.0-linux",
+    "System.Net.Quic.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Requests/src/System.Net.Requests.csproj|net10.0-unix": [
+    "artifacts/bin/System.Net.Requests/Release/net10.0-unix",
+    "System.Net.Requests.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Security/src/System.Net.Security.csproj|net10.0-linux": [
+    "artifacts/bin/System.Net.Security/Release/net10.0-linux",
+    "System.Net.Security.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.ServerSentEvents/src/System.Net.ServerSentEvents.csproj|net10.0": [
+    "artifacts/bin/System.Net.ServerSentEvents/Release/net10.0",
+    "System.Net.ServerSentEvents.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.Sockets/src/System.Net.Sockets.csproj|net10.0-unix": [
+    "artifacts/bin/System.Net.Sockets/Release/net10.0-unix",
+    "System.Net.Sockets.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.WebClient/src/System.Net.WebClient.csproj|net10.0": [
+    "artifacts/bin/System.Net.WebClient/Release/net10.0",
+    "System.Net.WebClient.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.WebHeaderCollection/src/System.Net.WebHeaderCollection.csproj|net10.0": [
+    "artifacts/bin/System.Net.WebHeaderCollection/Release/net10.0",
+    "System.Net.WebHeaderCollection.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.WebProxy/src/System.Net.WebProxy.csproj|net10.0": [
+    "artifacts/bin/System.Net.WebProxy/Release/net10.0",
+    "System.Net.WebProxy.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.WebSockets.Client/src/System.Net.WebSockets.Client.csproj|net10.0": [
+    "artifacts/bin/System.Net.WebSockets.Client/Release/net10.0",
+    "System.Net.WebSockets.Client.dll",
+    "Library"
+  ],
+  "src/libraries/System.Net.WebSockets/src/System.Net.WebSockets.csproj|net10.0-unix": [
+    "artifacts/bin/System.Net.WebSockets/Release/net10.0-unix",
+    "System.Net.WebSockets.dll",
+    "Library"
+  ],
+  "src/libraries/System.Numerics.Vectors/src/System.Numerics.Vectors.csproj|net10.0": [
+    "artifacts/bin/System.Numerics.Vectors/Release/net10.0",
+    "System.Numerics.Vectors.dll",
+    "Library"
+  ],
+  "src/libraries/System.ObjectModel/src/System.ObjectModel.csproj|net10.0": [
+    "artifacts/bin/System.ObjectModel/Release/net10.0",
+    "System.ObjectModel.dll",
+    "Library"
+  ],
+  "src/libraries/System.Private.DataContractSerialization/src/System.Private.DataContractSerialization.csproj|net10.0": [
+    "artifacts/bin/System.Private.DataContractSerialization/Release/net10.0",
+    "System.Private.DataContractSerialization.dll",
+    "Library"
+  ],
+  "src/libraries/System.Private.Uri/src/System.Private.Uri.csproj|net10.0": [
+    "artifacts/bin/System.Private.Uri/Release/net10.0",
+    "System.Private.Uri.dll",
+    "Library"
+  ],
+  "src/libraries/System.Private.Xml.Linq/src/System.Private.Xml.Linq.csproj|net10.0": [
+    "artifacts/bin/System.Private.Xml.Linq/Release/net10.0",
+    "System.Private.Xml.Linq.dll",
+    "Library"
+  ],
+  "src/libraries/System.Private.Xml/src/System.Private.Xml.csproj|net10.0": [
+    "artifacts/bin/System.Private.Xml/Release/net10.0",
+    "System.Private.Xml.dll",
+    "Library"
+  ],
+  "src/libraries/System.Reflection.DispatchProxy/src/System.Reflection.DispatchProxy.csproj|net10.0": [
+    "artifacts/bin/System.Reflection.DispatchProxy/Release/net10.0",
+    "System.Reflection.DispatchProxy.dll",
+    "Library"
+  ],
+  "src/libraries/System.Reflection.Emit.ILGeneration/src/System.Reflection.Emit.ILGeneration.csproj|net10.0": [
+    "artifacts/bin/System.Reflection.Emit.ILGeneration/Release/net10.0",
+    "System.Reflection.Emit.ILGeneration.dll",
+    "Library"
+  ],
+  "src/libraries/System.Reflection.Emit.Lightweight/src/System.Reflection.Emit.Lightweight.csproj|net10.0": [
+    "artifacts/bin/System.Reflection.Emit.Lightweight/Release/net10.0",
+    "System.Reflection.Emit.Lightweight.dll",
+    "Library"
+  ],
+  "src/libraries/System.Reflection.Emit/src/System.Reflection.Emit.csproj|net10.0": [
+    "artifacts/bin/System.Reflection.Emit/Release/net10.0",
+    "System.Reflection.Emit.dll",
+    "Library"
+  ],
+  "src/libraries/System.Reflection.Metadata/src/System.Reflection.Metadata.csproj|net10.0": [
+    "artifacts/bin/System.Reflection.Metadata/Release/net10.0",
+    "System.Reflection.Metadata.dll",
+    "Library"
+  ],
+  "src/libraries/System.Reflection.Primitives/src/System.Reflection.Primitives.csproj|net10.0": [
+    "artifacts/bin/System.Reflection.Primitives/Release/net10.0",
+    "System.Reflection.Primitives.dll",
+    "Library"
+  ],
+  "src/libraries/System.Reflection.TypeExtensions/src/System.Reflection.TypeExtensions.csproj|net10.0": [
+    "artifacts/bin/System.Reflection.TypeExtensions/Release/net10.0",
+    "System.Reflection.TypeExtensions.dll",
+    "Library"
+  ],
+  "src/libraries/System.Resources.Writer/src/System.Resources.Writer.csproj|net10.0": [
+    "artifacts/bin/System.Resources.Writer/Release/net10.0",
+    "System.Resources.Writer.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.CompilerServices.VisualC/src/System.Runtime.CompilerServices.VisualC.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.CompilerServices.VisualC/Release/net10.0",
+    "System.Runtime.CompilerServices.VisualC.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.InteropServices.JavaScript/src/System.Runtime.InteropServices.JavaScript.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.InteropServices.JavaScript/Release/net10.0",
+    "System.Runtime.InteropServices.JavaScript.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.InteropServices/src/System.Runtime.InteropServices.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.InteropServices/Release/net10.0",
+    "System.Runtime.InteropServices.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.Intrinsics/src/System.Runtime.Intrinsics.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.Intrinsics/Release/net10.0",
+    "System.Runtime.Intrinsics.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.Loader/src/System.Runtime.Loader.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.Loader/Release/net10.0",
+    "System.Runtime.Loader.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.Numerics/src/System.Runtime.Numerics.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.Numerics/Release/net10.0",
+    "System.Runtime.Numerics.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.Serialization.Formatters/src/System.Runtime.Serialization.Formatters.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.Serialization.Formatters/Release/net10.0",
+    "System.Runtime.Serialization.Formatters.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.Serialization.Json/src/System.Runtime.Serialization.Json.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.Serialization.Json/Release/net10.0",
+    "System.Runtime.Serialization.Json.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.Serialization.Primitives/src/System.Runtime.Serialization.Primitives.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.Serialization.Primitives/Release/net10.0",
+    "System.Runtime.Serialization.Primitives.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime.Serialization.Xml/src/System.Runtime.Serialization.Xml.csproj|net10.0": [
+    "artifacts/bin/System.Runtime.Serialization.Xml/Release/net10.0",
+    "System.Runtime.Serialization.Xml.dll",
+    "Library"
+  ],
+  "src/libraries/System.Runtime/src/System.Runtime.csproj|net10.0": [
+    "artifacts/bin/System.Runtime/Release/net10.0",
+    "System.Runtime.dll",
+    "Library"
+  ],
+  "src/libraries/System.Security.AccessControl/src/System.Security.AccessControl.csproj|net10.0": [
+    "artifacts/bin/System.Security.AccessControl/Release/net10.0",
+    "System.Security.AccessControl.dll",
+    "Library"
+  ],
+  "src/libraries/System.Security.Claims/src/System.Security.Claims.csproj|net10.0": [
+    "artifacts/bin/System.Security.Claims/Release/net10.0",
+    "System.Security.Claims.dll",
+    "Library"
+  ],
+  "src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj|net10.0-unix": [
+    "artifacts/bin/System.Security.Cryptography/Release/net10.0-unix",
+    "System.Security.Cryptography.dll",
+    "Library"
+  ],
+  "src/libraries/System.Security.Principal.Windows/src/System.Security.Principal.Windows.csproj|net10.0": [
+    "artifacts/bin/System.Security.Principal.Windows/Release/net10.0",
+    "System.Security.Principal.Windows.dll",
+    "Library"
+  ],
+  "src/libraries/System.Text.Encoding.CodePages/src/System.Text.Encoding.CodePages.csproj|net10.0": [
+    "artifacts/bin/System.Text.Encoding.CodePages/Release/net10.0",
+    "System.Text.Encoding.CodePages.dll",
+    "Library"
+  ],
+  "src/libraries/System.Text.Encoding.Extensions/src/System.Text.Encoding.Extensions.csproj|net10.0": [
+    "artifacts/bin/System.Text.Encoding.Extensions/Release/net10.0",
+    "System.Text.Encoding.Extensions.dll",
+    "Library"
+  ],
+  "src/libraries/System.Text.Encodings.Web/src/System.Text.Encodings.Web.csproj|net10.0": [
+    "artifacts/bin/System.Text.Encodings.Web/Release/net10.0",
+    "System.Text.Encodings.Web.dll",
+    "Library"
+  ],
+  "src/libraries/System.Text.Json/src/System.Text.Json.csproj|net10.0": [
+    "artifacts/bin/System.Text.Json/Release/net10.0",
+    "System.Text.Json.dll",
+    "Library"
+  ],
+  "src/libraries/System.Text.RegularExpressions/src/System.Text.RegularExpressions.csproj|net10.0": [
+    "artifacts/bin/System.Text.RegularExpressions/Release/net10.0",
+    "System.Text.RegularExpressions.dll",
+    "Library"
+  ],
+  "src/libraries/System.Threading.AccessControl/src/System.Threading.AccessControl.csproj|net10.0": [
+    "artifacts/bin/System.Threading.AccessControl/Release/net10.0",
+    "System.Threading.AccessControl.dll",
+    "Library"
+  ],
+  "src/libraries/System.Threading.Channels/src/System.Threading.Channels.csproj|net10.0": [
+    "artifacts/bin/System.Threading.Channels/Release/net10.0",
+    "System.Threading.Channels.dll",
+    "Library"
+  ],
+  "src/libraries/System.Threading.Overlapped/src/System.Threading.Overlapped.csproj|net10.0": [
+    "artifacts/bin/System.Threading.Overlapped/Release/net10.0",
+    "System.Threading.Overlapped.dll",
+    "Library"
+  ],
+  "src/libraries/System.Threading.Tasks.Dataflow/src/System.Threading.Tasks.Dataflow.csproj|net10.0": [
+    "artifacts/bin/System.Threading.Tasks.Dataflow/Release/net10.0",
+    "System.Threading.Tasks.Dataflow.dll",
+    "Library"
+  ],
+  "src/libraries/System.Threading.Tasks.Parallel/src/System.Threading.Tasks.Parallel.csproj|net10.0": [
+    "artifacts/bin/System.Threading.Tasks.Parallel/Release/net10.0",
+    "System.Threading.Tasks.Parallel.dll",
+    "Library"
+  ],
+  "src/libraries/System.Threading.Thread/src/System.Threading.Thread.csproj|net10.0": [
+    "artifacts/bin/System.Threading.Thread/Release/net10.0",
+    "System.Threading.Thread.dll",
+    "Library"
+  ],
+  "src/libraries/System.Threading.ThreadPool/src/System.Threading.ThreadPool.csproj|net10.0": [
+    "artifacts/bin/System.Threading.ThreadPool/Release/net10.0",
+    "System.Threading.ThreadPool.dll",
+    "Library"
+  ],
+  "src/libraries/System.Threading/src/System.Threading.csproj|net10.0": [
+    "artifacts/bin/System.Threading/Release/net10.0",
+    "System.Threading.dll",
+    "Library"
+  ],
+  "src/libraries/System.Transactions.Local/src/System.Transactions.Local.csproj|net10.0": [
+    "artifacts/bin/System.Transactions.Local/Release/net10.0",
+    "System.Transactions.Local.dll",
+    "Library"
+  ],
+  "src/libraries/System.Web.HttpUtility/src/System.Web.HttpUtility.csproj|net10.0": [
+    "artifacts/bin/System.Web.HttpUtility/Release/net10.0",
+    "System.Web.HttpUtility.dll",
+    "Library"
+  ],
+  "src/libraries/System.Xml.ReaderWriter/src/System.Xml.ReaderWriter.csproj|net10.0": [
+    "artifacts/bin/System.Xml.ReaderWriter/Release/net10.0",
+    "System.Xml.ReaderWriter.dll",
+    "Library"
+  ],
+  "src/libraries/System.Xml.XDocument/src/System.Xml.XDocument.csproj|net10.0": [
+    "artifacts/bin/System.Xml.XDocument/Release/net10.0",
+    "System.Xml.XDocument.dll",
+    "Library"
+  ],
+  "src/libraries/System.Xml.XPath.XDocument/src/System.Xml.XPath.XDocument.csproj|net10.0": [
+    "artifacts/bin/System.Xml.XPath.XDocument/Release/net10.0",
+    "System.Xml.XPath.XDocument.dll",
+    "Library"
+  ],
+  "src/libraries/System.Xml.XPath/src/System.Xml.XPath.csproj|net10.0": [
+    "artifacts/bin/System.Xml.XPath/Release/net10.0",
+    "System.Xml.XPath.dll",
+    "Library"
+  ],
+  "src/libraries/System.Xml.XmlSerializer/src/System.Xml.XmlSerializer.csproj|net10.0": [
+    "artifacts/bin/System.Xml.XmlSerializer/Release/net10.0",
+    "System.Xml.XmlSerializer.dll",
+    "Library"
+  ],
+  "src/libraries/shims/Microsoft.VisualBasic/src/Microsoft.VisualBasic.csproj|net10.0-linux": [
+    "artifacts/bin/Microsoft.VisualBasic/Release/net10.0-linux",
+    "Microsoft.VisualBasic.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.AppContext/src/System.AppContext.csproj|net10.0-linux": [
+    "artifacts/bin/System.AppContext/Release/net10.0-linux",
+    "System.AppContext.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Buffers/src/System.Buffers.csproj|net10.0-linux": [
+    "artifacts/bin/System.Buffers/Release/net10.0-linux",
+    "System.Buffers.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.ComponentModel.DataAnnotations/src/System.ComponentModel.DataAnnotations.csproj|net10.0-linux": [
+    "artifacts/bin/System.ComponentModel.DataAnnotations/Release/net10.0-linux",
+    "System.ComponentModel.DataAnnotations.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Configuration/src/System.Configuration.csproj|net10.0-linux": [
+    "artifacts/bin/System.Configuration/Release/net10.0-linux",
+    "System.Configuration.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Core/src/System.Core.csproj|net10.0-linux": [
+    "artifacts/bin/System.Core/Release/net10.0-linux",
+    "System.Core.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Data.DataSetExtensions/src/System.Data.DataSetExtensions.csproj|net10.0-linux": [
+    "artifacts/bin/System.Data.DataSetExtensions/Release/net10.0-linux",
+    "System.Data.DataSetExtensions.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Data/src/System.Data.csproj|net10.0-linux": [
+    "artifacts/bin/System.Data/Release/net10.0-linux",
+    "System.Data.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Diagnostics.Debug/src/System.Diagnostics.Debug.csproj|net10.0-linux": [
+    "artifacts/bin/System.Diagnostics.Debug/Release/net10.0-linux",
+    "System.Diagnostics.Debug.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Diagnostics.Tools/src/System.Diagnostics.Tools.csproj|net10.0-linux": [
+    "artifacts/bin/System.Diagnostics.Tools/Release/net10.0-linux",
+    "System.Diagnostics.Tools.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Drawing/src/System.Drawing.csproj|net10.0-linux": [
+    "artifacts/bin/System.Drawing/Release/net10.0-linux",
+    "System.Drawing.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Dynamic.Runtime/src/System.Dynamic.Runtime.csproj|net10.0-linux": [
+    "artifacts/bin/System.Dynamic.Runtime/Release/net10.0-linux",
+    "System.Dynamic.Runtime.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Globalization.Calendars/src/System.Globalization.Calendars.csproj|net10.0-linux": [
+    "artifacts/bin/System.Globalization.Calendars/Release/net10.0-linux",
+    "System.Globalization.Calendars.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Globalization.Extensions/src/System.Globalization.Extensions.csproj|net10.0-linux": [
+    "artifacts/bin/System.Globalization.Extensions/Release/net10.0-linux",
+    "System.Globalization.Extensions.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Globalization/src/System.Globalization.csproj|net10.0-linux": [
+    "artifacts/bin/System.Globalization/Release/net10.0-linux",
+    "System.Globalization.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.IO.Compression.FileSystem/src/System.IO.Compression.FileSystem.csproj|net10.0-linux": [
+    "artifacts/bin/System.IO.Compression.FileSystem/Release/net10.0-linux",
+    "System.IO.Compression.FileSystem.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.IO.FileSystem.Primitives/src/System.IO.FileSystem.Primitives.csproj|net10.0-linux": [
+    "artifacts/bin/System.IO.FileSystem.Primitives/Release/net10.0-linux",
+    "System.IO.FileSystem.Primitives.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.IO.FileSystem/src/System.IO.FileSystem.csproj|net10.0-linux": [
+    "artifacts/bin/System.IO.FileSystem/Release/net10.0-linux",
+    "System.IO.FileSystem.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.IO.UnmanagedMemoryStream/src/System.IO.UnmanagedMemoryStream.csproj|net10.0-linux": [
+    "artifacts/bin/System.IO.UnmanagedMemoryStream/Release/net10.0-linux",
+    "System.IO.UnmanagedMemoryStream.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.IO/src/System.IO.csproj|net10.0-linux": [
+    "artifacts/bin/System.IO/Release/net10.0-linux",
+    "System.IO.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Net.ServicePoint/src/System.Net.ServicePoint.csproj|net10.0-linux": [
+    "artifacts/bin/System.Net.ServicePoint/Release/net10.0-linux",
+    "System.Net.ServicePoint.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Net/src/System.Net.csproj|net10.0-linux": [
+    "artifacts/bin/System.Net/Release/net10.0-linux",
+    "System.Net.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Numerics/src/System.Numerics.csproj|net10.0-linux": [
+    "artifacts/bin/System.Numerics/Release/net10.0-linux",
+    "System.Numerics.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Reflection.Extensions/src/System.Reflection.Extensions.csproj|net10.0-linux": [
+    "artifacts/bin/System.Reflection.Extensions/Release/net10.0-linux",
+    "System.Reflection.Extensions.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Reflection/src/System.Reflection.csproj|net10.0-linux": [
+    "artifacts/bin/System.Reflection/Release/net10.0-linux",
+    "System.Reflection.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Resources.Reader/src/System.Resources.Reader.csproj|net10.0-linux": [
+    "artifacts/bin/System.Resources.Reader/Release/net10.0-linux",
+    "System.Resources.Reader.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Resources.ResourceManager/src/System.Resources.ResourceManager.csproj|net10.0-linux": [
+    "artifacts/bin/System.Resources.ResourceManager/Release/net10.0-linux",
+    "System.Resources.ResourceManager.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Runtime.CompilerServices.Unsafe/src/System.Runtime.CompilerServices.Unsafe.csproj|net10.0-linux": [
+    "artifacts/bin/System.Runtime.CompilerServices.Unsafe/Release/net10.0-linux",
+    "System.Runtime.CompilerServices.Unsafe.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Runtime.Extensions/src/System.Runtime.Extensions.csproj|net10.0-linux": [
+    "artifacts/bin/System.Runtime.Extensions/Release/net10.0-linux",
+    "System.Runtime.Extensions.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Runtime.Handles/src/System.Runtime.Handles.csproj|net10.0-linux": [
+    "artifacts/bin/System.Runtime.Handles/Release/net10.0-linux",
+    "System.Runtime.Handles.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Runtime.InteropServices.RuntimeInformation/src/System.Runtime.InteropServices.RuntimeInformation.csproj|net10.0-linux": [
+    "artifacts/bin/System.Runtime.InteropServices.RuntimeInformation/Release/net10.0-linux",
+    "System.Runtime.InteropServices.RuntimeInformation.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Runtime.Serialization/src/System.Runtime.Serialization.csproj|net10.0-linux": [
+    "artifacts/bin/System.Runtime.Serialization/Release/net10.0-linux",
+    "System.Runtime.Serialization.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.Cryptography.Algorithms/src/System.Security.Cryptography.Algorithms.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.Cryptography.Algorithms/Release/net10.0-linux",
+    "System.Security.Cryptography.Algorithms.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.Cryptography.Cng/src/System.Security.Cryptography.Cng.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.Cryptography.Cng/Release/net10.0-linux",
+    "System.Security.Cryptography.Cng.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.Cryptography.Csp/src/System.Security.Cryptography.Csp.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.Cryptography.Csp/Release/net10.0-linux",
+    "System.Security.Cryptography.Csp.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.Cryptography.Encoding/src/System.Security.Cryptography.Encoding.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.Cryptography.Encoding/Release/net10.0-linux",
+    "System.Security.Cryptography.Encoding.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.Cryptography.OpenSsl/src/System.Security.Cryptography.OpenSsl.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.Cryptography.OpenSsl/Release/net10.0-linux",
+    "System.Security.Cryptography.OpenSsl.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.Cryptography.Primitives/src/System.Security.Cryptography.Primitives.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.Cryptography.Primitives/Release/net10.0-linux",
+    "System.Security.Cryptography.Primitives.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.Cryptography.X509Certificates/src/System.Security.Cryptography.X509Certificates.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.Cryptography.X509Certificates/Release/net10.0-linux",
+    "System.Security.Cryptography.X509Certificates.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.Principal/src/System.Security.Principal.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.Principal/Release/net10.0-linux",
+    "System.Security.Principal.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security.SecureString/src/System.Security.SecureString.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security.SecureString/Release/net10.0-linux",
+    "System.Security.SecureString.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Security/src/System.Security.csproj|net10.0-linux": [
+    "artifacts/bin/System.Security/Release/net10.0-linux",
+    "System.Security.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.ServiceModel.Web/src/System.ServiceModel.Web.csproj|net10.0-linux": [
+    "artifacts/bin/System.ServiceModel.Web/Release/net10.0-linux",
+    "System.ServiceModel.Web.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.ServiceProcess/src/System.ServiceProcess.csproj|net10.0-linux": [
+    "artifacts/bin/System.ServiceProcess/Release/net10.0-linux",
+    "System.ServiceProcess.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Text.Encoding/src/System.Text.Encoding.csproj|net10.0-linux": [
+    "artifacts/bin/System.Text.Encoding/Release/net10.0-linux",
+    "System.Text.Encoding.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Threading.Tasks.Extensions/src/System.Threading.Tasks.Extensions.csproj|net10.0-linux": [
+    "artifacts/bin/System.Threading.Tasks.Extensions/Release/net10.0-linux",
+    "System.Threading.Tasks.Extensions.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Threading.Tasks/src/System.Threading.Tasks.csproj|net10.0-linux": [
+    "artifacts/bin/System.Threading.Tasks/Release/net10.0-linux",
+    "System.Threading.Tasks.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Threading.Timer/src/System.Threading.Timer.csproj|net10.0-linux": [
+    "artifacts/bin/System.Threading.Timer/Release/net10.0-linux",
+    "System.Threading.Timer.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Transactions/src/System.Transactions.csproj|net10.0-linux": [
+    "artifacts/bin/System.Transactions/Release/net10.0-linux",
+    "System.Transactions.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.ValueTuple/src/System.ValueTuple.csproj|net10.0-linux": [
+    "artifacts/bin/System.ValueTuple/Release/net10.0-linux",
+    "System.ValueTuple.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Web/src/System.Web.csproj|net10.0-linux": [
+    "artifacts/bin/System.Web/Release/net10.0-linux",
+    "System.Web.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Windows/src/System.Windows.csproj|net10.0-linux": [
+    "artifacts/bin/System.Windows/Release/net10.0-linux",
+    "System.Windows.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Xml.Linq/src/System.Xml.Linq.csproj|net10.0-linux": [
+    "artifacts/bin/System.Xml.Linq/Release/net10.0-linux",
+    "System.Xml.Linq.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Xml.Serialization/src/System.Xml.Serialization.csproj|net10.0-linux": [
+    "artifacts/bin/System.Xml.Serialization/Release/net10.0-linux",
+    "System.Xml.Serialization.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Xml.XmlDocument/src/System.Xml.XmlDocument.csproj|net10.0-linux": [
+    "artifacts/bin/System.Xml.XmlDocument/Release/net10.0-linux",
+    "System.Xml.XmlDocument.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System.Xml/src/System.Xml.csproj|net10.0-linux": [
+    "artifacts/bin/System.Xml/Release/net10.0-linux",
+    "System.Xml.dll",
+    "Library"
+  ],
+  "src/libraries/shims/System/src/System.csproj|net10.0-linux": [
+    "artifacts/bin/System/Release/net10.0-linux",
+    "System.dll",
+    "Library"
+  ],
+  "src/libraries/shims/WindowsBase/src/WindowsBase.csproj|net10.0-linux": [
+    "artifacts/bin/WindowsBase/Release/net10.0-linux",
+    "WindowsBase.dll",
+    "Library"
+  ],
+  "src/libraries/shims/mscorlib/src/mscorlib.csproj|net10.0-linux": [
+    "artifacts/bin/mscorlib/Release/net10.0-linux",
+    "mscorlib.dll",
+    "Library"
+  ],
+  "src/libraries/shims/netstandard/src/netstandard.csproj|net10.0-linux": [
+    "artifacts/bin/netstandard/Release/net10.0-linux",
+    "netstandard.dll",
+    "Library"
+  ]
+}

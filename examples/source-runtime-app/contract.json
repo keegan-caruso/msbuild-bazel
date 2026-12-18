@@ -1,7 +1,7 @@
 {
   "Version": 1,
   "Entry": "App.csproj",
-  "SdkVersion": "10.0.400",
+  "SdkVersion": "11.0.100",
   "Properties": {
     "Configuration": "Release"
   },
@@ -17,5 +17,9 @@
         "obj/Release/net10.0"
       ]
     }
-  }
+  },
+  "PackageDigests": [
+    "71d5c46b014531d3226cb716e82b1a6e5434ac4a151a941d37ea34e1eb5e1c8e",
+    "ed66582a4c429d1af4b573cf769128d51774d079d1705e2f83a90d8915bfb7b4"
+  ]
 }

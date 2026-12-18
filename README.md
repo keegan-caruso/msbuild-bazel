@@ -10,7 +10,7 @@ Build, test, and cache .NET project graphs with Bazel while keeping standard `.c
 
 ## Start here
 
-See the [quick start](examples/quickstart/README.md) ([downloaded SDK](examples/quickstart/README.md#downloaded-sdk), [source-built SDK](examples/source-sdk-app/README.md)) for compilation. To run an app on a source-built runtime, choose [Bazel and the .NET 11 distribution](examples/source-runtime-11/README.md) or [the standalone .NET 10 runtime](examples/source-runtime-app/README.md). Requires Bazelisk and OS .NET prerequisites. Pins: SDK **11.0.100**; Bazel **9.3.3**. Bazel downloads [pinned Native AOT helpers](docs/api.md#native-aot-tools) for supported execution hosts.
+See the [quick start](examples/quickstart/README.md) ([downloaded SDK](examples/quickstart/README.md#downloaded-sdk), [source-built SDK](examples/source-sdk-app/README.md)) for compilation. To run an app on a source-built runtime, use Bazel to build [standalone .NET 10 CoreCLR](examples/source-runtime-app/README.md) or [the .NET 11 distribution with ASP.NET Core](examples/source-runtime-11/README.md). Requires Bazelisk and OS .NET prerequisites. Pins: SDK **11.0.100**; Bazel **9.3.3**. Bazel downloads [pinned Native AOT helpers](docs/api.md#native-aot-tools) for supported execution hosts.
 
 **Experimental 0.1.0** — [pin the release or a reviewed checkout](docs/api.md#pin-update-and-roll-back-the-rules). See [validated scope and limits](docs/support.md).
 
