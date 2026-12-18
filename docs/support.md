@@ -685,6 +685,8 @@ The large external graph uses a Bazel parameter file to stay within Linux argume
 
 The [web example](../examples/standalone-aspnet-11/README.md) builds 101 projects from [dotnet/aspnetcore](https://github.com/dotnet/aspnetcore/tree/1def4cdc07dc10fc267136060e3ef5c1a96d4a99) and 31 from the same dotnet/runtime revision as CoreCLR. A generated SDK-style graph uses the source CoreCLR targeting pack and Arcade resource task. The reference pack checks all 132 assembly versions and public key tokens against the [inventory](../msbuild/source_runtime/11.0.0/aspnet/projects.json).
 
+On Ubuntu 26.04 ARM64 with Bazel 9.3.3 and compiler SDK 11.0.100, `bazel test //:smoke --jobs=1 --nocache_test_results` passed from a fresh output base. The read-only same-host cache supplied eight hits, including CoreCLR managed Restore and Build. All three native producers ran locally. The test checked both source receipts, loaded 132 web assemblies and received HTTP 200 from Kestrel. A subsequent `bazel run //:app --jobs=1` returned HTTP 200 with 36 local action-cache hits. `bazel aquery 'deps(//:smoke)'` showed one CoreCLR graph and one ASP.NET Core graph with no SDK distribution build.
+
 This is a framework-dependent IL developer build. It omits ASP.NET Core analyzers, source generators and browser assets. The Windows-only EventLog assembly uses throwing stubs on Linux. The HTTP smoke test does not qualify those omitted workloads, self-contained web publishing or distribution parity.
 
 ### Complete source-runtime product
