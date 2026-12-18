@@ -12,14 +12,14 @@ using System.Xml.Linq;
 const string version = "11.0.0";
 const string tfm = "net11.0";
 const string rid = "linux-arm64";
-const string framework = "Microsoft.NETCore.App";
+var framework = args[0] == "aspnet" ? "Microsoft.AspNetCore.App" : "Microsoft.NETCore.App";
 var destination = Path.Combine(args[1], version);
 Directory.CreateDirectory(destination);
 var assets = new XElement("FileList",
     new XAttribute("TargetFrameworkIdentifier", ".NETCoreApp"),
     new XAttribute("TargetFrameworkVersion", "11.0"),
     new XAttribute("FrameworkName", framework),
-    new XAttribute("Name", ".NET Runtime"));
+    new XAttribute("Name", args[0] == "aspnet" ? "Microsoft ASP.NET Core" : ".NET Runtime"));
 var platform = new List<string>();
 var nativeDir = $"runtimes/{rid}/native";
 switch (args[0])
@@ -55,6 +55,33 @@ switch (args[0])
         assets.Save(Path.Combine(data.FullName, "FrameworkList.xml"));
         break;
 
+    case "aspnet":
+        var web = Directory.CreateDirectory(Path.Combine(destination, "data"));
+        var packages = new List<string>();
+        using (var plan = JsonDocument.Parse(File.ReadAllBytes(args[4])))
+        using (var selection = JsonDocument.Parse(File.ReadAllBytes(args[3])))
+        {
+            foreach (var project in selection.RootElement.EnumerateObject())
+            {
+                var assembly = project.Value[1].GetString()!;
+                var name = Path.GetFileNameWithoutExtension(assembly);
+                var entry = Copy(Path.Combine(args[2], "framework", name, "obj/Release", tfm, "ref", assembly), "ref/" + tfm, true);
+                var token = plan.RootElement.GetProperty("members").GetProperty(name).GetProperty("token").GetString();
+                if ((string?)entry.Attribute("AssemblyName") != name ||
+                    (string?)entry.Attribute("PublicKeyToken") != token ||
+                    (string?)entry.Attribute("AssemblyVersion") != version + ".0")
+                    throw new InvalidDataException("Unexpected ASP.NET Core assembly identity: " + name);
+                // The package supplies MSBuild targets absent from the framework.
+                if (name != "Microsoft.Extensions.FileProviders.Embedded") packages.Add($"{name}|{version}");
+            }
+        }
+        if (platform.Count != 132) throw new InvalidDataException("Unexpected shared framework membership");
+        packages.Add($"{framework}|{version}");
+        File.WriteAllLines(Path.Combine(web.FullName, "PackageOverrides.txt"), packages);
+        File.WriteAllLines(Path.Combine(web.FullName, "PlatformManifest.txt"), platform);
+        assets.Save(Path.Combine(web.FullName, "FrameworkList.xml"));
+        break;
+
     case "runtime":
         var shared = Path.Combine(args[2], "shared", framework, version);
         foreach (var path in Directory.EnumerateFiles(shared).Order(StringComparer.Ordinal))
@@ -72,10 +99,10 @@ switch (args[0])
         break;
 
     default:
-        throw new ArgumentException("Expected ref or runtime");
+        throw new ArgumentException("Expected ref, aspnet or runtime");
 }
 
-void Copy(string source, string directory, bool managed)
+XElement Copy(string source, string directory, bool managed)
 {
     var file = Path.GetFileName(source);
     var path = directory + "/" + file;
@@ -99,4 +126,5 @@ void Copy(string source, string directory, bool managed)
         else platform.Add($"{file}|{framework}.Ref|{identity.Version}|{fileVersion}");
     }
     assets.Add(entry);
+    return entry;
 }

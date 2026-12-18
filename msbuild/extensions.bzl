@@ -150,7 +150,7 @@ def _runtimes(ctx):
                 if source.name in names:
                     fail("Duplicate SDK/runtime repository name: " + source.name)
                 names[source.name] = True
-                if runtime_only and (source.kind == "coreclr" or (not source.kind and source.version == "10.0.0")):
+                if runtime_only and (source.kind in ["coreclr", "aspnetcore-standalone"] or (not source.kind and source.version == "10.0.0")):
                     standalone_repositories(ctx, source, names)
                 else:
                     if runtime_only and source.system_bwrap:
@@ -228,7 +228,7 @@ _source_attrs = {
 _source_sdk = tag_class(attrs = _source_attrs)
 _source_runtime = tag_class(attrs = dict(
     _source_attrs,
-    kind = attr.string(values = ["", "coreclr", "aspnetcore"]),
+    kind = attr.string(values = ["", "coreclr", "aspnetcore", "aspnetcore-standalone"]),
     system_bwrap = attr.bool(),
 ))
 

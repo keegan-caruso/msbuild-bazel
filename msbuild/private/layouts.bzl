@@ -6,9 +6,15 @@ load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":product.bzl", "MSBuildProductInfo", "product", "product_attrs")
 load(":providers.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
 
-def _add_layout_input(args, source, destination):
-    # Expand only Bazel-declared tree children, not a filesystem walk through
-    # sandbox links. Capture just the destination string in this callback.
+def add_layout_input(args, source, destination):
+    """Expand Bazel-declared children into a layout manifest.
+
+    Args:
+        args: Multiline argument file.
+        source: File or tree artifact.
+        destination: Relative path inside the layout.
+    """
+
     def entries(file, expander):
         if not file.is_directory:
             return [json.encode({"source": file.path, "path": destination})]
@@ -30,7 +36,7 @@ def _layout(ctx):
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1:
             fail("Layout paths require exactly one file or directory per label")
-        _add_layout_input(args, files[0], path)
+        add_layout_input(args, files[0], path)
     ctx.actions.write(request, json.encode({"output": output.path}))
 
     artifact_action(

@@ -3,6 +3,7 @@
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load(":graph_artifacts.bzl", "layout_args", "runtime_inputs")
+load(":layouts.bzl", "add_layout_input")
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":product.bzl", "MSBuildProductInfo")
 load(":providers.bzl", "MSBuildLayoutInfo")
@@ -84,6 +85,31 @@ def _runtime_layout(ctx):
     provenance = json.decode(ctx.attr.provenance)
     if type(provenance) != "dict":
         fail("Runtime provenance must be a JSON object")
+    base = ctx.attr.base_layout
+    frameworks = [ctx.attr.framework_name]
+    signed = provenance.get("signed")
+    ready_to_run = provenance.get("readyToRun")
+    for key in ["signed", "readyToRun"]:
+        if key in provenance and type(provenance[key]) != "bool":
+            fail("Runtime provenance requires a boolean for " + key)
+    if base:
+        identity = base[MSBuildProductInfo]
+        if identity.runtime_version != ctx.attr.version:
+            fail("Base runtime version does not match")
+        if identity.runtime_identifier != ctx.attr.runtime_identifier:
+            fail("Base runtime platform does not match")
+        if identity.frameworks != ["Microsoft.NETCore.App"] or ctx.attr.framework_name != "Microsoft.AspNetCore.App":
+            fail("ASP.NET Core requires a Microsoft.NETCore.App base layout")
+        frameworks = identity.frameworks + frameworks
+        if signed != identity.signed:
+            signed = None
+        if ready_to_run != identity.ready_to_run:
+            ready_to_run = None
+        provenance["baseSourceCommit"] = identity.source_revision
+        provenance["baseIntegrity"] = identity.integrity
+        directory = base[MSBuildLayoutInfo].directory
+        add_layout_input(args, directory, ".")
+        products = products + [directory]
     ctx.actions.write(request, json.encode({
         "output": output.path,
         "shared": shared,
@@ -104,20 +130,19 @@ def _runtime_layout(ctx):
         arguments = ["runtime-layout", request.path, args],
         inputs = products + [graph.contract, request] + ctx.files.native + ctx.files.data,
         outputs = [output],
+        # Released helpers predate the ASP.NET Core framework dependency.
+        managed = ctx.attr.framework_name == "Microsoft.AspNetCore.App",
         mnemonic = "MSBuildRuntimeLayout",
     )
-    for key in ["signed", "readyToRun"]:
-        if key in provenance and type(provenance[key]) != "bool":
-            fail("Runtime provenance requires a boolean for " + key)
     identity = MSBuildProductInfo(
         sdk_version = None,
         runtime_identifier = ctx.attr.runtime_identifier,
         runtime_version = ctx.attr.version,
-        frameworks = [ctx.attr.framework_name],
+        frameworks = frameworks,
         source_revision = provenance.get("sourceCommit"),
         integrity = None,
-        signed = provenance.get("signed"),
-        ready_to_run = provenance.get("readyToRun"),
+        signed = signed,
+        ready_to_run = ready_to_run,
     )
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output), identity]
 
@@ -126,6 +151,7 @@ msbuild_runtime_layout = rule(
     attrs = {
         "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
         "projects": attr.string_list(mandatory = True),
+        "base_layout": attr.label(providers = [MSBuildLayoutInfo, MSBuildProductInfo]),
         "native": attr.label_keyed_string_dict(allow_files = True),
         "data": attr.label_keyed_string_dict(allow_files = True),
         "framework_name": attr.string(default = "Microsoft.NETCore.App"),

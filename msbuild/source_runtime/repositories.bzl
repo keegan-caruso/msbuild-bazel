@@ -2,6 +2,7 @@
 
 load("//msbuild:nuget.bzl", "nuget_repositories")
 load("//msbuild/private:sdk_repositories.bzl", "sdk_archive")
+load(":aspnet.bzl", "aspnet_repository")
 load(":native.bzl", "native_repositories")
 
 def _prepare(ctx):
@@ -46,6 +47,7 @@ standalone_runtime(
     inputs = %s,
     restore_inputs = %s,
     packs = %s,
+    web = %s,
 )
 """ % (
         json.encode(str(ctx.attr._product)),
@@ -57,6 +59,7 @@ standalone_runtime(
         json.encode(sorted(inputs.keys())),
         json.encode(restore),
         json.encode(ctx.attr.packs),
+        repr(ctx.attr.web),
     ))
     return ctx.repo_metadata(reproducible = True)
 
@@ -73,6 +76,7 @@ _product = repository_rule(
         "locks": attr.label(mandatory = True),
         "outputs": attr.label(mandatory = True),
         "packs": attr.string_list(),
+        "web": attr.bool(),
         "_product": attr.label(default = Label(":product.bzl")),
     },
 )
@@ -98,7 +102,13 @@ def standalone_repositories(ctx, tag, names):
     packages = tag.name + "_packages"
     native_name = tag.name + "_native"
     bootstrap = tag.name + "_bootstrap"
-    for name in [bootstrap, native_name, native_name + "_tools"]:
+    web = tag.kind == "aspnetcore-standalone"
+    reserved = [bootstrap, native_name, native_name + "_tools"]
+    if web:
+        if tag.version != "11.0.0":
+            fail("Standalone ASP.NET Core requires 11.0.0")
+        reserved.append(tag.name + "_web")
+    for name in reserved:
         if name in names:
             fail("Duplicate runtime repository name: " + name)
         names[name] = True
@@ -117,6 +127,7 @@ def standalone_repositories(ctx, tag, names):
         bootstrap = "@" + bootstrap + "//:sdk_registered",
         name = tag.name,
         prefix = tag.name,
+        web = web,
         platform = platform,
         source = pin,
         archive = "@" + native_name + "//:runtime.tar.gz",
@@ -126,3 +137,10 @@ def standalone_repositories(ctx, tag, names):
         outputs = Label(metadata + "outputs.json"),
         packs = ["microsoft.netcore.app.ref__10.0.15", "microsoft.aspnetcore.app.ref__10.0.15"] if tag.version == "10.0.0" else [],
     )
+    if web:
+        aspnet_repository(
+            name = tag.name + "_web",
+            core = tag.name,
+            runtime_build = "@" + tag.name + "//:BUILD.bazel",
+            inventory = inventory,
+        )

@@ -1,6 +1,6 @@
 # App on standalone .NET 11 CoreCLR
 
-Use this example for a console app that needs only Microsoft.NETCore.App. For ASP.NET Core, use the [full distribution example](../source-runtime-11/README.md).
+Use this example for a console app that needs only Microsoft.NETCore.App. For ASP.NET Core, use the [standalone web app](../standalone-aspnet-11/README.md) or the [full distribution](../source-runtime-11/README.md).
 
 Use the [Linux ARM64 prerequisites](../source-runtime-app/README.md#linux-arm64-with-bazel). From the rules checkout, run these commands.
 

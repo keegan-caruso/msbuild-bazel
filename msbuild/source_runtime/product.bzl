@@ -1,13 +1,14 @@
 """Compose the standalone runtime from matching native and managed products."""
 
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout")
+load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain")
 load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
 load(":native_product.bzl", "runtime_files")
 load(":package.bzl", "runtime_package")
 load(":packs.bzl", "runtime_packs")
 
-def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, inputs, restore_inputs, packs):
+def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, inputs, restore_inputs, packs, web = False):
     """Create the product and a reproducible tarball in the source repository.
 
     Args:
@@ -20,6 +21,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
         inputs: Source closure from the qualified graph.
         restore_inputs: Declared inputs to the prepared Restore.
         packs: Targeting packs needed by an app using the bootstrap SDK.
+        web: Include the ASP.NET Core shared framework and targeting pack.
     """
     arch = platform.removeprefix("linux-")
     constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + {"arm64": "aarch64", "x64": "x86_64"}[arch])]
@@ -73,7 +75,8 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
         }),
         target_compatible_with = constraints,
     )
-    bootstrap_product(name = "layout", actual = ":product_layout", bootstrap = bootstrap)
+    companion = "@" + prefix + "_web//:" if web else None
+    bootstrap_product(name = "layout", actual = companion + "web_layout" if web else ":product_layout", bootstrap = bootstrap)
     bootstrap_product(name = "native_products", actual = ":native_files", bootstrap = bootstrap)
     msbuild_runtime(
         name = name,
@@ -85,10 +88,21 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
         target_compatible_with = constraints,
     )
     if version == "11.0.0" and platform == "linux-arm64":
-        runtime_packs("pack_sdk", bootstrap, prefix, constraints)
+        runtime_packs("pack_sdk", bootstrap, prefix, constraints, web = companion)
+    runtime_package(name = "runtime_package", constraints = constraints, native_layout = web)
+    if web:
+        # Share the runtime graph configuration with the compiler and archive.
+        sdk_native_runtime_toolchain(name = "runtime_toolchain", runtime = ":" + name)
+        native.toolchain(
+            name = "runtime_registered",
+            toolchain = ":runtime_toolchain",
+            toolchain_type = Label("//msbuild:runtime_toolchain_type"),
+            exec_compatible_with = constraints,
+            target_compatible_with = constraints,
+        )
+        return
     if packs:
         msbuild_package_lock(name = "targeting_packs", packages = [packages + p for p in packs])
-    runtime_package(name = "runtime_package", constraints = constraints)
     runtime_package_check(
         name = "package_test",
         bootstrap = bootstrap,

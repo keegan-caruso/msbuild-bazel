@@ -1,0 +1,14 @@
+<Project>
+  <Target Name="ExportProject">
+    <WriteLinesToFile File="$(MSBuildThisFileDirectory)items/$(MSBuildProjectName).txt"
+                      Overwrite="true"
+                      Lines="N|$(RootNamespace);
+                             L|$(Nullable);
+                             D|$(DefineConstants);
+                             @(Compile->'C|%(FullPath)');
+                             @(Reference->'R|%(Identity)');
+                             @(ProjectReference->'R|%(Filename)');
+                             @(EmbeddedResource->'E|%(FullPath)|%(ClassName)|%(ManifestResourceName)|%(LogicalName)');
+                             @(InternalsVisibleTo->'V|%(Identity)')" />
+  </Target>
+</Project>

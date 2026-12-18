@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Version>11.0.0</Version>
+    <NetCoreTargetingPackRoot>$(MSBuildThisFileDirectory)packs</NetCoreTargetingPackRoot>
+    <EnableTargetingPackDownload>false</EnableTargetingPackDownload>
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <LangVersion>preview</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RunAnalyzers>false</RunAnalyzers>
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
+    <GenerateResxSource>true</GenerateResxSource>
+    <!-- Same experimental API opt-in as the pinned runtime project. -->
+    <NoWarn Condition="'$(MSBuildProjectName)' == 'System.Security.Cryptography.Pkcs'">$(NoWarn);SYSLIB5006</NoWarn>
+  </PropertyGroup>
+</Project>
