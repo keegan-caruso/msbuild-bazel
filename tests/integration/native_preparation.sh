@@ -13,12 +13,13 @@ cp "$scratch/helpers/tests/runtime/source_repository.bzl" .
 python3 - "$sdk_metadata" <<'PY'
 import json, sys
 from pathlib import Path
+Path('global.json').write_text(json.dumps({'sdk': {'version': '11.0.100', 'rollForward': 'disable'}}))
 module = Path('MODULE.bazel')
 options = 'platforms = ["linux-arm64"], metadata_urls = [' + json.dumps(Path(sys.argv[1]).as_uri()) + '],'
 module.write_text(module.read_text().replace('dotnet.sdk(', 'dotnet.sdk(' + options))
 PY
 cat > native/Task.csproj <<'XML'
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><StartupObject>NativePreparation</StartupObject></PropertyGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType><StartupObject>NativePreparation</StartupObject></PropertyGroup></Project>
 XML
 cat > native/BUILD.bazel <<'BUILD'
 load(":native_action.bzl", "native_graph_driver")
@@ -54,7 +55,7 @@ with tarfile.open(archive,'w:gz') as output:
   entry.mode=0o755 if name.endswith('.sh') else 0o644
   output.addfile(entry,io.BytesIO(data))
 Path('MODULE.bazel').write_text(Path('module.template').read_text()+'runtime_source(name="runtime_source",urls=['+json.dumps(archive.as_uri())+'],sha256='+json.dumps(hashlib.sha256(archive.read_bytes()).hexdigest())+',commit="'+'a'*40+'")\n')
-Path('native/driver-contract.json').write_text(json.dumps(dict(Version=1,Entry='Task.csproj',SdkVersion='10.0.400',Properties=dict(Configuration='Release'),SharedInputs=[],Projects={'Task.csproj':dict(Inputs=['Task.csproj','NativeBuild.cs','NativePreparation.cs'],OutputDirectories=['bin/Release/net10.0','obj/Release/net10.0'])})))
+Path('native/driver-contract.json').write_text(json.dumps(dict(Version=1,Entry='Task.csproj',SdkVersion='11.0.100',Properties=dict(Configuration='Release'),SharedInputs=[],Projects={'Task.csproj':dict(Inputs=['Task.csproj','NativeBuild.cs','NativePreparation.cs'],OutputDirectories=['bin/Release/net11.0','obj/Release/net11.0'])})))
 PY
 python3 write-source.py 0 first no
 bazel build //native:sources --disk_cache="$scratch/cache"

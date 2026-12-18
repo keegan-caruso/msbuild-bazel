@@ -6,12 +6,6 @@
         "runtime-version": "10.0.11",
         "files": [
           {
-            "name": "dotnet-sdk-linux-arm64.tar.gz",
-            "rid": "linux-arm64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.400/dotnet-sdk-10.0.400-linux-arm64.tar.gz",
-            "hash": "a1b45da58e5591fff909a6126ac6bfc1ef9c12bc72c0625f7815e83a82be1a902317ee96926cbbf81324a45c6abf2ed8102a216d0507879cc166159af78d1b77"
-          },
-          {
             "name": "dotnet-sdk-linux-x64.tar.gz",
             "rid": "linux-x64",
             "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.400/dotnet-sdk-10.0.400-linux-x64.tar.gz",
