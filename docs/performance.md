@@ -17,6 +17,17 @@ The [source SDK app](../examples/source-sdk-app/README.md) built .NET SDK 11.0.1
 
 The edit changed the greeting in `Library/Message.cs` from a literal to `string.Concat` with the same result. No app command built or extracted an SDK distribution archive. [Product comparison](support.md#net-11-vmr-on-ubuntu-arm64) covers the optional export. The largest observed filesystem usage was 28.63 GiB across the guest. Sampling began four minutes into the run at 15-second intervals, so short peaks could be higher.
 
+### Independent SDK recovery
+
+A separate [seed and recovery](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) ran in the same ARM64 guest. The two batch processes had separate input-only checkouts and output bases. They shared a repository cache and a 16 GiB loopback HTTP action cache. The producer exited before the read-only consumer started. Both printed the expected greeting.
+
+| `run //:app` | Wall seconds | Bazel seconds | `SourceSdkBuild` seconds |
+| --- | ---: | ---: | ---: |
+| Local build with synchronous uploads | 1,734.390 | 1,733.085 | 1,675.307 |
+| Fresh checkout with required cache hits | 15.431 | 13.911 | 0.131 |
+
+The consumer recorded ten remote hits and one local native toolchain package extraction. The service stored 7,006,330,973 bytes and served 375 successful reads with no consumer writes. With top-level downloads the [verification script](../tests/source_sdk/verify-recovery.jq) matched action metadata for all 6,623 SDK outputs including the modes manifest (1,390,265,939 bytes). The timing covers a same-host app run with only the requested outputs materialized.
+
 ## Standalone runtime pack recovery
 
 On a MacBook running Ubuntu 26.04 ARM64 (4 CPUs, 12 GiB), the [runtime pack example](../examples/runtime-packs/README.md) used Bazel 9.3.3, `--jobs=1` and SDK 11.0.100. These are single runs with a 6 GiB loopback HTTP cache and no disk action cache. Each command recorded its own JSON execution log.
