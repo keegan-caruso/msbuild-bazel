@@ -18,10 +18,13 @@ def _archive(ctx):
     dotnet = "dotnet.exe" if ctx.attr.platform.startswith("win-") else "dotnet"
     if not ctx.path("runtime/" + dotnet).exists:
         fail("Runtime archive must contain %s at its root" % dotnet)
+    frameworks = ["Microsoft.NETCore.App"] if ctx.attr.kind else []
     if ctx.attr.kind == "aspnetcore":
-        for path in ["shared/Microsoft.NETCore.App", "shared/Microsoft.AspNetCore.App/" + ctx.attr.version]:
-            if not ctx.path("runtime/" + path).exists:
-                fail("ASP.NET runtime archive is missing declared layout component: " + path)
+        frameworks.append("Microsoft.AspNetCore.App")
+    for framework in frameworks:
+        path = "shared/" + framework + "/" + ctx.attr.version
+        if not ctx.path("runtime/" + path).exists:
+            fail(("ASP.NET " if ctx.attr.kind == "aspnetcore" else "") + "runtime archive is missing declared layout component: " + path)
     ctx.file("BUILD.bazel", """load(%s, "msbuild_layout", "msbuild_runtime")
 package(default_visibility = ["//visibility:public"])
 msbuild_layout(
@@ -31,12 +34,14 @@ msbuild_layout(
 msbuild_runtime(
     name = "runtime",
     layout = ":layout",
+    integrity = %s,
+    frameworks = %s,
     entry_point = %s,
     runtime_identifier = %s,
     version = %s,
     target_compatible_with = %s,
 )
-""" % (json.encode(str(ctx.attr._defs)), json.encode(dotnet), json.encode(ctx.attr.platform), json.encode(ctx.attr.version), json.encode(SDK_PLATFORMS[ctx.attr.platform])))
+""" % (json.encode(str(ctx.attr._defs)), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode(dotnet), json.encode(ctx.attr.platform), json.encode(ctx.attr.version), json.encode(SDK_PLATFORMS[ctx.attr.platform])))
 
 _runtime_archive = repository_rule(
     implementation = _archive,
@@ -45,7 +50,7 @@ _runtime_archive = repository_rule(
         "integrity": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
         "platform": attr.string(mandatory = True),
-        "kind": attr.string(default = "coreclr", values = ["coreclr", "aspnetcore"]),
+        "kind": attr.string(values = ["", "coreclr", "aspnetcore"]),
         "_defs": attr.label(default = Label("//msbuild:defs.bzl")),
     },
 )

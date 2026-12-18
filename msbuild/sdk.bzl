@@ -4,7 +4,7 @@ load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain", "sdk_runner", "sdk_runtime", "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
-def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_identifier, visibility = None, share_native_runtime = False, reuse_sdk_assemblies = False):
+def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_identifier, visibility = None, share_native_runtime = False, reuse_sdk_assemblies = False, source_revision = "", integrity = "", frameworks = ["Microsoft.NETCore.App"]):
     """Describe a complete SDK rooted beside its declared dotnet executable.
 
     Args:
@@ -19,6 +19,9 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         share_native_runtime: For configuration-independent SDK layouts, expose
             <name>_native_runtime_registered. Register before the standard
             runtime to reuse execution outputs on the same OS and CPU.
+        source_revision: Upstream commit for a source build.
+        integrity: Verified archive digest for a download.
+        frameworks: Shared frameworks included in the layout.
         reuse_sdk_assemblies: Load MSBuild from the selected SDK for Sync and
             graph actions instead of copying it into both tool payloads.
     """
@@ -38,7 +41,9 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         **common
     )
     native.filegroup(name = name + "_runner", srcs = [":" + name + "_runner_payload"], output_group = "runner", **common)
+    identity = dict(common, frameworks = frameworks, source_revision = source_revision, integrity = integrity)
     msbuild_toolchain(
+        runtime_version = runtime_version,
         name = name + "_toolchain",
         dotnet = dotnet,
         sdk = ":" + name + "_files",
@@ -47,10 +52,10 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         reuse_sdk_assemblies = reuse_sdk_assemblies,
         sdk_version = sdk_version,
         runtime_identifier = runtime_identifier,
-        **common
+        **identity
     )
-    sdk_runtime(name = name + "_runtime", dotnet = dotnet, files = ":" + name + "_files", runtime_identifier = runtime_identifier, version = runtime_version, runtime_only = True, **common)
-    sdk_runtime(name = name + "_host", dotnet = dotnet, files = ":" + name + "_files", runtime_identifier = runtime_identifier, version = runtime_version, **common)
+    sdk_runtime(name = name + "_runtime", dotnet = dotnet, files = ":" + name + "_files", runtime_identifier = runtime_identifier, version = runtime_version, runtime_only = True, **identity)
+    sdk_runtime(name = name + "_host", dotnet = dotnet, files = ":" + name + "_files", runtime_identifier = runtime_identifier, version = runtime_version, sdk_version = sdk_version, **identity)
     sdk_runtime_toolchain(name = name + "_runtime_toolchain", runtime = ":" + name + "_runtime", **common)
     native.toolchain(name = name + "_registered", toolchain = ":" + name + "_toolchain", toolchain_type = Label("//msbuild:toolchain_type"), exec_compatible_with = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]], **common)
     native.toolchain(name = name + "_runtime_registered", toolchain = ":" + name + "_runtime_toolchain", toolchain_type = Label("//msbuild:runtime_toolchain_type"), target_compatible_with = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]], **common)

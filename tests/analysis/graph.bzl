@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
@@ -223,6 +223,22 @@ def _selected_layout(env, target):
     layout = action(target, "MSBuildGraphLayout")
     env.expect.that_bool(any([arg.endswith("tests/analysis/multiple_frameworks.graph/workspace/bin/net10.0") for arg in layout.argv])).equals(True)
 
+def _sdk_product(env, target):
+    info = target[platform_common.ToolchainInfo].product
+    env.expect.that_str(info.sdk_version).equals("11.0.100")
+    env.expect.that_str(info.runtime_version).equals("11.0.0")
+    env.expect.that_str(info.integrity).equals("mock")
+    env.expect.that_bool(info.signed == None and info.ready_to_run == None).equals(True)
+
+def _product(env, target):
+    info = target[MSBuildProductInfo]
+    env.expect.that_str(info.runtime_version).equals("10.0.0")
+    env.expect.that_str(info.runtime_identifier).equals("linux-arm64")
+    env.expect.that_collection(info.frameworks).contains_exactly(["Microsoft.NETCore.App"])
+    env.expect.that_bool(info.ready_to_run).equals(False)
+    env.expect.that_bool(info.signed).equals(False)
+    env.expect.that_str(target[MSBuildRuntimeInfo].version).equals(info.runtime_version)
+
 def _runtime_layout(env, target):
     layout = action(target, "MSBuildRuntimeLayout")
     env.expect.that_collection(paths(layout.inputs)).contains_at_least(["tests/analysis/framework_graph.graph/workspace", "tests/analysis/contract.json", "tests/analysis/dotnet"])
@@ -283,9 +299,20 @@ def graph_tests(name):
     analysis_test(name = name + "_combined_layout", target = ":combined_export", impl = _combined_layout)
     msbuild_graph(name = "framework_graph", project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Library"]}, **common)
     runtime_attrs = {"graph": ":framework_graph", "projects": ["App.csproj|net10.0"], "native": {"dotnet": "dotnet"}, "version": "10.0.0", "target_framework": "net10.0", "target_framework_moniker": ".NETCoreApp,Version=v10.0", "runtime_identifier": "linux-arm64", "tags": ["manual"]}
-    msbuild_runtime_layout(name = "framework_layout", **runtime_attrs)
+    msbuild_runtime_layout(name = "framework_layout", provenance = json.encode({"readyToRun": False, "signed": False}), **runtime_attrs)
+    msbuild_runtime(name = "framework_host", layout = ":framework_layout", entry_point = "dotnet", tags = ["manual"])
+    analysis_test(name = name + "_sdk_product", target = ":fake_sdk", impl = _sdk_product)
+    analysis_test(name = name + "_product", target = ":framework_host", impl = _product)
+    for case, attrs, message in [
+        ("runtime_version", {"version": "11.0.0"}, "Runtime version does not match"),
+        ("runtime_platform", {"runtime_identifier": "linux-x64"}, "Runtime platform does not match"),
+        ("runtime_provenance", {"source_revision": "fake"}, "Runtime metadata is inherited"),
+    ]:
+        msbuild_runtime(name = case, layout = ":framework_layout", entry_point = "dotnet", tags = ["manual"], **attrs)
+        failure_test(name + "_" + case, ":" + case, message)
     analysis_test(name = name + "_runtime_layout", target = ":framework_layout", impl = _runtime_layout)
     for case, attrs, message in [
+        ("runtime_signing", {"provenance": json.encode({"signed": "false"})}, "Runtime provenance requires a boolean"),
         ("runtime_missing", {"projects": ["missing|net10.0"]}, "Unknown runtime graph project"),
         ("runtime_duplicate", {"projects": ["App.csproj|net10.0", "App.csproj|net10.0"]}, "Duplicate runtime assembly"),
         ("runtime_escape", {"native": {"dotnet": "../dotnet"}}, "Runtime layout requires a safe"),

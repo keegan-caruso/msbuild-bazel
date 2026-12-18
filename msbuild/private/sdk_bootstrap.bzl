@@ -1,6 +1,7 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
+load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components")
 
@@ -154,7 +155,9 @@ done
 """,
             mnemonic = "DotnetSdkRuntime",
         )
-    return [DefaultInfo(files = depset([output])), MSBuildRuntimeInfo(
+    identity = product(ctx, ctx.attr.version, ctx.attr.sdk_version)
+    return [DefaultInfo(files = depset([output])), identity, MSBuildRuntimeInfo(
+        product = identity,
         directory = output,
         entry_point = ctx.executable.dotnet.basename,
         launch_mode = "dotnet",
@@ -170,7 +173,8 @@ done
 sdk_runtime = rule(
     implementation = _runtime,
     toolchains = [NATIVE_TOOLS],
-    attrs = {
+    attrs = product_attrs() | {
+        "sdk_version": attr.string(),
         "dotnet": attr.label(allow_single_file = True, executable = True, cfg = "target", mandatory = True),
         "files": attr.label(mandatory = True),
         "runtime_only": attr.bool(default = False),

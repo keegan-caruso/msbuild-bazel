@@ -3,6 +3,7 @@
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load(":inputs.bzl", "msbuild_tool")
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
+load(":product.bzl", "MSBuildProductInfo", "product", "product_attrs")
 load(":providers.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
 
 def _add_layout_input(args, source, destination):
@@ -50,19 +51,30 @@ def _runtime(ctx):
     for name in ctx.attr.env:
         if not name or any([c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_" for c in name.elems()]) or name.startswith("DOTNET_ROOT") or name in ["DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP", "CORE_ROOT"]:
             fail("Reserved or invalid runtime environment variable: " + name)
+    if MSBuildProductInfo in ctx.attr.layout:
+        identity = ctx.attr.layout[MSBuildProductInfo]
+        if ctx.attr.version and ctx.attr.version != identity.runtime_version:
+            fail("Runtime version does not match the produced layout")
+        if ctx.attr.runtime_identifier and ctx.attr.runtime_identifier != identity.runtime_identifier:
+            fail("Runtime platform does not match the produced layout")
+        if ctx.attr.frameworks or ctx.attr.source_revision or ctx.attr.integrity:
+            fail("Runtime metadata is inherited from the produced layout")
+    else:
+        identity = product(ctx, ctx.attr.version)
     directory = ctx.attr.layout[MSBuildLayoutInfo].directory
     files = depset([directory] + ctx.files.data)
-    return [DefaultInfo(files = files), MSBuildRuntimeInfo(
+    return [DefaultInfo(files = files), identity, MSBuildRuntimeInfo(
+        product = identity,
         directory = directory,
         entry_point = path,
         launch_mode = ctx.attr.launch_mode,
-        runtime_identifier = ctx.attr.runtime_identifier,
-        version = ctx.attr.version,
+        runtime_identifier = identity.runtime_identifier,
+        version = identity.runtime_version,
         environment = ctx.attr.env,
         files = files,
     )]
 
-msbuild_runtime = rule(implementation = _runtime, attrs = {
+msbuild_runtime = rule(implementation = _runtime, attrs = product_attrs() | {
     "layout": attr.label(mandatory = True, providers = [MSBuildLayoutInfo]),
     "entry_point": attr.string(mandatory = True),
     "launch_mode": attr.string(default = "dotnet", values = ["dotnet", "corerun"]),

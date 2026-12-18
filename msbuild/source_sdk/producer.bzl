@@ -138,6 +138,8 @@ def source_sdk_toolchain(name, runtime_only, revision):
         )
         msbuild_runtime(
             name = "runtime",
+            source_revision = revision,
+            frameworks = ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"],
             layout = ":layout",
             entry_point = "dotnet",
             runtime_identifier = "linux-arm64",
@@ -149,6 +151,8 @@ def source_sdk_toolchain(name, runtime_only, revision):
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
     msbuild_sdk(
         name = "sdk",
+        source_revision = revision,
+        frameworks = ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"],
         dotnet = ":dotnet",
         files = [":layout"],
         sdk_version = "11.0.100",

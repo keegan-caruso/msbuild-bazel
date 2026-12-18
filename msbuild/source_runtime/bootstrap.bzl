@@ -1,6 +1,6 @@
 """Scope the producer SDK to a product and its transitive dependencies."""
 
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo")
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 
 _EXTRA = "//command_line_option:extra_toolchains"
@@ -20,7 +20,7 @@ producer_transition = transition(
 def _product_impl(ctx):
     actual = ctx.attr.actual[0]
     result = [DefaultInfo(files = actual.files)]
-    for info in [MSBuildLayoutInfo, MSBuildGraphInfo]:
+    for info in [MSBuildLayoutInfo, MSBuildGraphInfo, MSBuildProductInfo]:
         if info in actual:
             result.append(actual[info])
     return result

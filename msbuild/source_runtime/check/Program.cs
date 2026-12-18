@@ -4,6 +4,7 @@ using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -48,6 +49,7 @@ while (archive.GetNextEntry() is { } entry)
     if (directory) continue;
     Require(entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile, "Unexpected entry type " + name);
     Require(modes.Remove(name, out var mode) && (entry.Mode & execute) == mode, "Unexpected path or mode " + name);
+    if (name == "dotnet") Require(mode != 0, "Runtime host is not executable");
     using var data = entry.DataStream ?? Stream.Null;
     byte[] actual;
     if (name == "source-runtime.json")
@@ -57,6 +59,17 @@ while (archive.GetNextEntry() is { } entry)
         var json = buffer.ToArray();
         manifest = JsonSerializer.Deserialize<JsonElement>(json);
         actual = SHA256.HashData(json);
+    }
+    else if (name.StartsWith(shared, StringComparison.Ordinal) && name.EndsWith(".dll", StringComparison.Ordinal))
+    {
+        using var buffer = new MemoryStream();
+        data.CopyTo(buffer);
+        buffer.Position = 0;
+        using var pe = new PEReader(buffer);
+        var headers = pe.PEHeaders;
+        Require(headers.CorHeader?.ManagedNativeHeaderDirectory.Size == 0, "Expected IL assembly " + name);
+        Require(headers.PEHeader?.CertificateTableDirectory.Size == 0, "Unexpected Authenticode signature " + name);
+        actual = SHA256.HashData(buffer.GetBuffer().AsSpan(0, checked((int)buffer.Length)));
     }
     else
     {
@@ -71,7 +84,8 @@ while (archive.GetNextEntry() is { } entry)
 Require(modes.Count == 0 && hashes.Count == 0, "Archive omits layout files");
 Require(manifest.GetProperty("framework").GetString() == version &&
         manifest.GetProperty("platform").GetString() == rid &&
-        manifest.GetProperty("sourceCommit").GetString() == commit, "Source identity mismatch");
+        manifest.GetProperty("sourceCommit").GetString() == commit &&
+        !manifest.GetProperty("signed").GetBoolean() && !manifest.GetProperty("readyToRun").GetBoolean(), "Source identity mismatch");
 
 var managed = manifest.GetProperty("managed").EnumerateObject().Select(item => shared + item.Name).ToArray();
 var native = manifest.GetProperty("native").EnumerateObject().Select(item => item.Value.GetProperty("path").GetString()!).ToArray();

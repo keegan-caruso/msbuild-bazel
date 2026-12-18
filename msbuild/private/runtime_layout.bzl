@@ -4,6 +4,7 @@ load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load(":graph_artifacts.bzl", "layout_args", "runtime_inputs")
 load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
+load(":product.bzl", "MSBuildProductInfo")
 load(":providers.bzl", "MSBuildLayoutInfo")
 
 def _safe(value):
@@ -105,7 +106,20 @@ def _runtime_layout(ctx):
         outputs = [output],
         mnemonic = "MSBuildRuntimeLayout",
     )
-    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
+    for key in ["signed", "readyToRun"]:
+        if key in provenance and type(provenance[key]) != "bool":
+            fail("Runtime provenance requires a boolean for " + key)
+    identity = MSBuildProductInfo(
+        sdk_version = None,
+        runtime_identifier = ctx.attr.runtime_identifier,
+        runtime_version = ctx.attr.version,
+        frameworks = [ctx.attr.framework_name],
+        source_revision = provenance.get("sourceCommit"),
+        integrity = None,
+        signed = provenance.get("signed"),
+        ready_to_run = provenance.get("readyToRun"),
+    )
+    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output), identity]
 
 msbuild_runtime_layout = rule(
     implementation = _runtime_layout,

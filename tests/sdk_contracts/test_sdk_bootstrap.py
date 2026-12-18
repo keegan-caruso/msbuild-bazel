@@ -98,6 +98,7 @@ class RuntimeResponseFiles(unittest.TestCase):
         namespace = {
             'build_launcher': lambda ctx: None,
             'DefaultInfo': lambda **kw: SimpleNamespace(**kw),
+            'product': lambda *_: object(),
             'MSBuildRuntimeInfo': lambda **kw: SimpleNamespace(**kw),
             'depset': lambda value: value,
         }
@@ -122,11 +123,11 @@ class RuntimeResponseFiles(unittest.TestCase):
                 ctx = SimpleNamespace(
                     label=SimpleNamespace(name='host'), executable=SimpleNamespace(dotnet=dotnet),
                     files=SimpleNamespace(files=[dotnet, extra]),
-                    attr=SimpleNamespace(runtime_only=False, runtime_identifier='win-x64', version='11.0.0'),
+                    attr=SimpleNamespace(sdk_version='11.0.100', runtime_only=False, runtime_identifier='win-x64', version='11.0.0'),
                     actions=SimpleNamespace(declare_directory=lambda name: SimpleNamespace(path=name),
                                             args=lambda: arguments, run_shell=lambda **kw: captured.update(kw)))
                 providers = namespace['_runtime'](ctx)
-                self.assertEqual(providers[1].entry_point, 'dotnet.exe')
+                self.assertEqual(providers[2].entry_point, 'dotnet.exe')
                 self.assertEqual(options, {'format': 'multiline', 'template': '%s', 'use_always': True})
                 params = folder / 'copy response file.params'
                 params.write_bytes((newline.join(value if isinstance(value, str) else value.path for value in values) + newline).encode())
