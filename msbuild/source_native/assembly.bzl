@@ -34,6 +34,7 @@ def assemble(name, packages):
     native.genrule(
         name = "package_root",
         srcs = [":bundle", ":root"],
+        message = "Packaging compiler tools and Bubblewrap for the .NET SDK build",
         outs = ["native.tar", "bwrap"],
         cmd = """
 set -euo pipefail

@@ -48,6 +48,7 @@ def _native(ctx):
         files["%s/%s_%s_%s.deb" % (_OVERLAY[name], name, version, item["architecture"])] = item["sha256"]
 
     packages = {}
+    ctx.report_progress("Fetching %d Ubuntu packages for the .NET SDK build" % len(files))
     downloads = []
     for path, digest in files.items():
         target = path.split("/")[-1].split("_")[0] + ".deb"

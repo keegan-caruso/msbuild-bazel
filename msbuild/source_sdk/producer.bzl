@@ -37,6 +37,7 @@ host="$3"; tool="$4"; shift 4
 "$host" "$tool" prepare-sdk "$@"
 """,
         mnemonic = "SourceSdkPrepare",
+        progress_message = "Verifying signed .NET source and preparing offline SDK bootstrap inputs",
         execution_requirements = {"block-network": "1"},
     )
     return [DefaultInfo(files = depset([sources, bootstrap])), OutputGroupInfo(sources = depset([sources]), bootstrap = depset([bootstrap]))]

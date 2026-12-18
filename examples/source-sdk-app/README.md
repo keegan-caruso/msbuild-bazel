@@ -4,12 +4,13 @@ This example builds SDK 11.0.100, Core and ASP.NET Core 11.0.0 from the signed .
 
 ## Prerequisites
 
-Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`), `dpkg-deb` and the [Linux .NET prerequisites](../../docs/support.md#downloaded-sdk-platforms). The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID 1000 or 0. The measured guest had 4 CPUs and 8 GiB RAM. We recommend 60 GiB of free space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
+Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`), `dpkg-deb` and the [Linux .NET prerequisites](../../docs/support.md#downloaded-sdk-platforms). The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID and GID 1000 or 0. The measured guest had 4 CPUs and 8 GiB RAM. We recommend 60 GiB of free space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
 
-From the repository root run these commands.
+From the repository root, enter the example. The optional preflight uses `unshare` from util-linux to probe namespace and proc mount support and reports free space on the Bazel output filesystem. It starts Bazel without building the SDK. A successful probe cannot guarantee that the declared Bubblewrap binary will run under local security policies.
 
 ```sh
 cd examples/source-sdk-app
+bash ../../msbuild/source_sdk/preflight.sh  # optional
 bazel run //:app
 bazel test //:tests
 bazel run //:sync -- --check
@@ -21,7 +22,9 @@ Expect `Hello from MSBuild and Bazel`. Edit `Library/Message.cs` and rerun the a
 
 [MODULE.bazel](MODULE.bazel) registers the SDK and runtime toolchains together. Bazel verifies the signed source and pinned bootstrap packages, assembles a native compiler tree from Ubuntu packages and builds the SDK locally in a separate network namespace. A downloaded controller SDK builds the driver and archive tool. The upstream build uses an RC SDK and previously source-built packages. The resulting SDK compiles the app and supplies its runtime.
 
-Keep the workspace and Bazel output base between edits. The upstream build is a single large action, independent of app sources. Building the archive directly in a different configuration may schedule another SDK build. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).
+Watch Bazel progress for source and Ubuntu package downloads, signature verification, compiler packaging, the local SDK build and extraction. The SDK build runs as one action and may show the same message for about half an hour on a first run.
+
+Keep the workspace and Bazel output base between edits. App edits leave the SDK inputs unchanged. Building the archive directly in a different configuration may schedule another SDK build. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).
 
 ## Reuse a trusted remote cache
 
