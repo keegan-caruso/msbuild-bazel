@@ -559,7 +559,20 @@ Traversal coordinators keep Restore state without emitting assemblies (reject dy
 
 The [source SDK app](../examples/source-sdk-app/README.md) uses `dotnet.source_sdk` in a development checkout. On Ubuntu 26.04.1 ARM64 (4 CPUs, 8 GiB, Bazel 9.3.3, two jobs), `bazel run //:app` assembled 214 pinned native packages, verified the signed VMR, bootstrapped SDK 11.0.100 and ran the three-project app in **30m30s**. The local SDK action took **29m25s**. This single run reused some downloads after an earlier analysis failure. No prebuilt product SDK, native archive or remote action cache was supplied. The full compiler layout includes FSharp, DotnetTools and NativeAOT packs. A separate [cross-host cache test](performance.md#source-sdk-cache-recovery) recovered the app on a second ARM64 guest. Workloads and signing remain unqualified.
 
-With the same server, an unchanged run took **0.86s** and an implementation edit to Library/Message.cs took **2.66s**. Execution logs show only MSBuildGraph and MSBuildGraphRuntime reran for the edit. Forced tests passed before and after it, and `bazel run //:sync -- --check` passed. The lightweight `//tests/integration:source_sdk` test checks the generated repository and rejects incorrect versions, platforms and duplicate names without compiling the VMR.
+With the same server, an unchanged run took **0.86s** and an implementation edit to Library/Message.cs took **2.66s**. Execution logs show only MSBuildGraph and MSBuildGraphRuntime reran for the edit. Forced tests passed before and after it, and `bazel run //:sync -- --check` passed.
+
+The [optional host check](../msbuild/source_sdk/preflight.sh) probes prerequisites before the local build. On macOS ARM64, `bash msbuild/source_sdk/preflight.sh` rejected the unsupported host before starting Bazel. This check does not run Bubblewrap.
+
+`bash scripts/bazel.sh test //tests/integration:source_sdk` passed on macOS ARM64. It checked repository generation, rejected incorrect versions, platforms and duplicate names and exercised launcher overrides and startup flags with a simulated Linux host. It did not compile the VMR.
+
+For Pack, Razor and Publish checks, run this from a disposable copy of the [example](../examples/source-sdk-app/README.md) after building the app. It generates a `scenarios/` package, reads `global.json`, reuses the app’s output base and shuts down that Bazel server. Use a fresh report directory.
+
+```sh
+python3 ../../tests/source_sdk/consumer_scenarios.py /tmp/sdk-consumer-report \
+    --workspace . --output-base "$(bazel info output_base)" --require-source-reuse
+```
+
+On Ubuntu 26.04.1 ARM64, the preflight passed with a custom output base. With read-only remote caching enabled for both the app and the consumer commands, the app recovered SDK 11.0.100. Pack, package inspection and consumption, Razor rendering and Publish passed without recompiling the SDK. The published app ran on 11.0.0. Its executable and CoreLib paths matched the Publish graph’s execution SDK. Keep cache options consistent across commands using `--bazel-option` for the consumer script. Changing from remote top-level downloads to a local-only build can schedule a new SDK build.
 
 The following earlier measurements use the separate qualification recipe.
 

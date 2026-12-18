@@ -9,11 +9,13 @@ import unittest
 
 
 class ConsumerScenarioTests(unittest.TestCase):
-    def run_fixture(self, root, producer_miss=False, sdk_version='10.0.100', wrong_host=False):
+    def run_fixture(self, root, producer_miss=False, sdk_version='10.0.100', wrong_host=False, example=False):
         workspace = root / 'workspace'
         workspace.mkdir()
         (workspace / 'BUILD.bazel').write_text('')
-        (workspace / 'app-contract.json').write_text(json.dumps({'SdkVersion': sdk_version}))
+        (workspace / 'global.json').write_text(json.dumps({'sdk': {'version': sdk_version if example else '9.0.100'}}))
+        if not example:
+            (workspace / 'app-contract.json').write_text(json.dumps({'SdkVersion': sdk_version}))
         bazel = root / 'bazel'
         bazel.write_text('''#!/usr/bin/env python3
 import json, os, sys, zipfile
@@ -36,7 +38,8 @@ else:
     with zipfile.ZipFile(package, 'w') as archive:
         archive.writestr('package.nuspec', '<package><metadata><id>SourceSdk.Package</id><version>1.0.0</version></metadata></package>')
         archive.writestr('lib/' + os.environ['FIXTURE_TFM'] + '/Package.dll', b'MZfixture')
-    runtime = Path('bazel-bin/produced_runtime.runtime/dotnet')
+    assert '//scenarios:publish_host' in args
+    runtime = Path('exec-sdk/dotnet')
     runtime.parent.mkdir(parents=True)
     core = runtime.parent / 'shared/Microsoft.NETCore.App' / os.environ['FIXTURE_RUNTIME'] / 'System.Private.CoreLib.dll'
     core.parent.mkdir(parents=True)
@@ -44,6 +47,7 @@ else:
     identity = dict(runtimeVersion=os.environ['FIXTURE_RUNTIME'], processPath=str(runtime.resolve()) if os.environ['FIXTURE_WRONG_HOST'] == '0' else '/bin/sh', coreLibraryPath=str(core.resolve()))
     runtime.write_text('#!/bin/sh\\necho SOURCE_SDK_PUBLISH\\necho ' + repr(json.dumps(identity)) + '\\n')
     runtime.chmod(0o755)
+    Path('bazel-bin/scenarios/publish_host').symlink_to(runtime.resolve())
 ''')
         bazel.chmod(0o755)
         commands = root / 'commands.jsonl'
@@ -52,6 +56,8 @@ else:
                            FIXTURE_TFM='net' + '.'.join(sdk_version.split('.')[:2]),
                            FIXTURE_RUNTIME='.'.join(sdk_version.split('.')[:2]) + '.0',
                            FIXTURE_WRONG_HOST='1' if wrong_host else '0')
+        if example:
+            environment['RULES_MSBUILD_BAZELISK'] = environment.pop('RULES_MSBUILD_BAZEL')
         command = [sys.executable, str(Path(__file__).with_name('consumer_scenarios.py')),
                    str(root / 'reports'), '--workspace=' + str(workspace),
                    '--output-base=' + str(root / 'base'), '--batch',
@@ -81,6 +87,14 @@ else:
             self.assertIn('net11.0', (root / 'workspace/scenarios/Publish.csproj').read_text())
             self.assertNotIn('net10.0', (root / 'workspace/scenarios/BUILD.bazel').read_text())
             self.assertIn('--nocache_test_results', commands[0])
+
+    def test_example_uses_global_json_and_bazelisk_override(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result, _ = self.run_fixture(root, sdk_version='11.0.100', example=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            publish = json.loads((root / 'workspace/scenarios/publish.json').read_text())
+            self.assertEqual(publish['SdkVersion'], '11.0.100')
 
     def test_rejects_runtime_from_another_host(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -51,6 +51,7 @@ def _source_sdk(ctx):
         inputs = depset([driver, ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, ctx.file.bootstrap], transitive = [bootstrap.files]),
         outputs = [archive, evidence],
         mnemonic = "SourceSdkBuild",
+        progress_message = "Building the .NET SDK and runtime from source locally (one long action)",
         execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1", "block-network": "1"},
         env = {"LANG": "C.UTF-8"},
     )
@@ -209,6 +210,7 @@ PYTHON
 fi
 """,
         mnemonic = "SourceSdkLayout",
+        progress_message = "Extracting the source-built .NET SDK for %{label}",
     )
     groups = {"dotnet": depset([dotnet]), "managed": depset(files + managed_directories)}
     if ctx.attr.split_frameworks:

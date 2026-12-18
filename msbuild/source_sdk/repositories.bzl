@@ -38,6 +38,7 @@ def _inputs(ctx):
             "url": _FLAT % _FEEDS[record["feed"]] + "/".join([package, version, filename.lower()]),
             "sha256": record["sha256"],
         }
+    ctx.report_progress("Fetching signed .NET source, bootstrap SDK and %d packages" % len(packages))
     pending = [ctx.download(url = item["url"], output = path, sha256 = item["sha256"], block = False) for path, item in downloads.items()]
     for result in pending:
         result.wait()
