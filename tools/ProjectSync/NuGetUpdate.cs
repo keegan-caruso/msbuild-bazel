@@ -132,7 +132,7 @@ internal static class NuGetUpdate
             var originals = new Dictionary<string, string>(StringComparer.Ordinal);
             Copy(source, workspace, originals);
             NuGetConfigs.RequireRoot(workspace);
-            NuGetLocks.SeedSharedDirectories(workspace);
+            var seeds = NuGetLocks.SeedSharedDirectories(workspace);
             var packageRoot = Path.Combine(scratch, "packages");
             var locks = new SortedDictionary<string, string>(StringComparer.Ordinal);
             var lockOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -142,6 +142,15 @@ internal static class NuGetUpdate
                 var metadata = NuGetRestoreMetadata.Read(workspace);
                 CaptureLocks(workspace, metadata, locks, lockOwners);
                 NuGetConfigs.Capture(workspace, metadata, source, Path.Combine(scratch, "home"), originals);
+            }
+            // Unselected siblings have no published lock. Remove only our placeholders
+            // before default SDK globs can capture them as graph inputs.
+            foreach (var seed in seeds)
+            {
+                if (!lockOwners.ContainsKey(RelativePathComponents.LogicalRelative(workspace, seed)))
+                {
+                    File.Delete(seed);
+                }
             }
             foreach (var (name, value) in PrivateProfile(scratch))
             {
