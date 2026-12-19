@@ -56,7 +56,7 @@ internal static class GraphRunner
             var source = contractFiles.ResolveInput(path);
             if (!File.Exists(source) || ContractFiles.Digest(source) != digest)
             {
-                throw new InvalidDataException("Graph definition changed; rerun sync: " + path);
+                throw new InvalidDataException("Graph definition changed; rerun sync: " + path + ". Run your sync target (bazel run //:sync).");
             }
         }
         Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(sdkRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));

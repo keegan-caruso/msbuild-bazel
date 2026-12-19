@@ -59,7 +59,11 @@ public sealed class SyncContracts : SyncFixture
         Assert.Contains(FirstSource, Strings(First()["Inputs"]));
         Sync(flags: ["--check"]);
         Move(FirstSource, Sources + "/Renamed.cs");
-        Assert.Contains("stale", Sync(flags: ["--check"], success: false), StringComparison.OrdinalIgnoreCase);
+        var error = Sync(flags: ["--check"], success: false);
+        Assert.Contains("stale", error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Added " + Sources + "/Renamed.cs", error);
+        Assert.Contains("Removed " + FirstSource, error);
+        Assert.Contains("bazel run //:sync", error);
         Sync();
     }
 
