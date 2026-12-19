@@ -91,6 +91,26 @@ The archive contains the three executable files, their individual checksums, the
 
 The execution toolchain exposes `components.host`, `runtime`, `compiler`, `targets`, `nuget`, `packs`, `optional` and `other` as file sets. `tc.runtime` combines the host and CoreCLR. Managed tool bootstraps and shared-restore C# builds use `tc.managed`, excluding separately declared F#, NativeAOT compiler packs and templates. Shared restore also omits independently declared Roslyn `bincore` files. A whole directory artifact remains indivisible. Keep SDK targets and their symlink destinations together. General builds continue to use `tc.sdk`.
 
+## Application shortcut
+
+Use `msbuild_app` once in the root BUILD file of a package-free, single-framework workspace with a registered SDK. On the first run omit the generated load and the `graph` argument. Run `bazel run //:sync`, then add both and commit the generated files.
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
+load(":graph.generated.bzl", "app_graph")
+
+msbuild_app(
+    name = "app",
+    graph = app_graph,
+    project = "App/App.csproj",
+    tests = ["Tests/Tests.csproj"],
+)
+```
+
+Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. For NuGet locks, multi-targeting, or custom test protocols, use the explicit rules below.
+
+Pass `mappings = "mappings.json"` to opt into [reviewed source patterns](#sync). Otherwise run `bazel run //:sync` after adding, removing or renaming inputs. `bazel run //:sync -- --check` reports the first changed contract field and lists up to ten additions or removals in a changed input list.
+
 ## Sync
 
 ```starlark
