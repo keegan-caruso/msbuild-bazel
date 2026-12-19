@@ -1,0 +1,9 @@
+--- a/src/Humanizer.SourceGenerators/Common/LocaleYamlCatalog.cs
++++ b/src/Humanizer.SourceGenerators/Common/LocaleYamlCatalog.cs
+@@ -1055,5 +1055,5 @@
+                 case SimpleYamlMapping mapping:
+                     writer.WriteStartObject();
+-                    foreach (var entry in mapping.Values)
++                    foreach (var entry in mapping.Values.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+                     {
+                         writer.WritePropertyName(entry.Key);
