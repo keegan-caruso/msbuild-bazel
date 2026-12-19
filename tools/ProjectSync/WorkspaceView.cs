@@ -75,6 +75,11 @@ internal sealed class WorkspaceView : IDisposable
         }
         var resolver = new Runfiles(runfiles);
         var inputs = JsonSerializer.Deserialize<SyncInputs>(File.ReadAllText(manifest), new JsonSerializerOptions { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }) ?? throw new InvalidDataException("Empty sync input manifest");
+        return CreateBound(root, inputs, resolver);
+    }
+
+    internal static WorkspaceView CreateBound(string root, SyncInputs inputs, Runfiles resolver)
+    {
         var temporary = PhysicalPath(Directory.CreateTempSubdirectory("msbuild-sync-").FullName);
         var view = new WorkspaceView(temporary, temporary, inputs.PackageLock);
         try

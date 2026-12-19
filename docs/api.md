@@ -93,7 +93,7 @@ The execution toolchain exposes `components.host`, `runtime`, `compiler`, `targe
 
 ## Application shortcut
 
-Use `msbuild_app` once in the root BUILD file of a package-free, single-framework workspace with a registered SDK. On the first run omit the generated load and the `graph` argument. Run `bazel run //:sync`, then add both and commit the generated files.
+Use `msbuild_app` once in the root BUILD file of a single-framework workspace with a registered SDK. On the first run omit the generated load and the `graph` argument. Run `bazel run //:sync`, then add both and commit the generated files.
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
@@ -107,7 +107,7 @@ msbuild_app(
 )
 ```
 
-Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `explain`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. For NuGet locks, multi-targeting, or custom test protocols, use the explicit rules below.
+Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `explain`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. Pass `package_lock = "@nuget//:packages"` for a [registered NuGet inventory](#nuget-updates). This adds `//:update_packages` and wires the inventory into Sync. Use the explicit rules below for multiple locks, multi-targeting or custom test protocols.
 
 Pass `mappings = "mappings.json"` to opt into [reviewed source patterns](#sync). Otherwise run `bazel run //:sync` after adding, removing or renaming inputs. `bazel run //:sync -- --check` reports the first changed contract field and lists up to ten additions or removals in a changed input list.
 
@@ -129,7 +129,7 @@ The temporary execution log can contain private arguments and environment values
 
 ## Initialize an existing project
 
-In a trusted, package-free SDK-style workspace, use a reviewed rules checkout containing `@rules_msbuild//:init`. The 0.1.0 release predates this target. With the rules checkout at `../msbuild-bazel`, start with the following `MODULE.bazel` and match the exact SDK version to your root `global.json` if present.
+In a trusted SDK-style workspace, use a reviewed rules checkout containing `@rules_msbuild//:init`. The 0.1.0 release predates this target. With the rules checkout at `../msbuild-bazel`, start with the following `MODULE.bazel` and match the exact SDK version to your root `global.json` if present.
 
 ```starlark
 bazel_dep(name = "rules_msbuild", version = "0.0.0")
@@ -155,6 +155,8 @@ Init evaluates local C#, F# and Visual Basic projects in Release. It chooses a s
 bazel run @rules_msbuild//:init -- --project App/App.csproj --test Tests/Tests.csproj
 bazel test //:tests
 ```
+
+With `PackageReference` in a selected project or its references, Init resolves packages online using your authored root `NuGet.Config`. Configure a trusted HTTPS V3 source before starting. Central versions in `Directory.Packages.props` are supported. Init stages native locks and `nuget.lock.json`, evaluates the graph with the resolved archives offline, then appends the `nuget` registration to `MODULE.bazel` and writes the declarations. Reserve the name `nuget` and commit all lockfiles. Existing locks or NuGet registrations require [explicit setup](#nuget-updates). For later dependency changes run `bazel run //:update_packages` then `bazel run //:sync`.
 
 For a library use `bazel build //:app`. Review and commit `BUILD.bazel`, `graph.generated.bzl`, `graph.generated.json` and the module files. Init refuses to overwrite existing declarations. Use [sync](#sync) for later changes or explicit package locks, test adapters and custom mappings. Once the root package exists, you can replace the initial SDK version with `global_json = "//:global.json"` for [SDK selection](#sdks).
 
