@@ -43,7 +43,11 @@ def main():
     parser.add_argument('--socket', type=Path, required=True)
     parser.add_argument('--port', type=int, default=18726)
     parser.add_argument('--root', type=Path)
+    parser.add_argument('--sdk', action='store_true',
+                        help='Allow 18 GiB total and 4 GiB per upload for source SDK actions')
     args = parser.parse_args()
+    if args.sdk and args.mode != 'serve':
+        parser.error('--sdk requires serve')
     if args.socket.exists():
         parser.error('Use a new task-owned socket path')
     args.socket.parent.mkdir(parents=True, exist_ok=True)
@@ -60,7 +64,7 @@ def main():
                 self.server_address = ('127.0.0.1', args.port)
                 super().server_bind()
 
-        cache = FixedCache(blobs, 1024**3)
+        cache = FixedCache(blobs, 18 * 1024**3, 4 * 1024**3) if args.sdk else FixedCache(blobs, 1024**3)
         threading.Thread(target=cache.serve_forever, daemon=True).start()
         phase = args.root / 'phase'
         phase.write_text('seed\n')
@@ -70,6 +74,7 @@ def main():
                 with cache.lock:
                     cache.phase = phase.read_text().strip()
                     report = {'phase': cache.phase, 'bytes': cache.used, 'limit': cache.limit,
+                              'requestLimit': cache.request_limit,
                               'requests': {'|'.join(map(str, k)): v for k, v in sorted(cache.counts.items())}}
                 temporary = args.root / 'metrics.tmp'
                 temporary.write_text(json.dumps(report, indent=2) + '\n')
