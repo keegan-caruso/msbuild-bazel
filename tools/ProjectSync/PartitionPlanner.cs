@@ -68,7 +68,7 @@ internal static class PartitionPlanner
         }
         var whole = new PartitionEstimate(wholeCost, wholeCost, wholeCost, wholeCost);
         var baseline = new PartitionPlan("whole", whole, whole, null, options.Profile is not null);
-        if (pins.Count == 0 && (graph.Projects.Count < 32 || options.MaxPartitions == 1))
+        if (pins.Count == 0 && (options.MaxPartitions == 1 || (graph.Projects.Count < 32 && options.Profile is null)))
         {
             return baseline;
         }
