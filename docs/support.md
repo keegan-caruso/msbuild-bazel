@@ -59,6 +59,16 @@ A disposable quickstart loaded with `bazel query //:*`. The same query rejected 
 
 ## Application shortcut and sync diagnostics
 
+At [18d24d28](https://github.com/keegan-caruso/msbuild-bazel/commit/18d24d288486515890988de1078771c22cea325b) on macOS ARM64, Bazel 9.3.3 and SDK 11.0.100, the following checks passed 54 common targets and 86 analysis and integration targets. The nested workspaces used a shared repository download cache. The source SDK fixture exercises declarations and preflight behavior. See [component qualification](#component-sdk-qualification) for actual Linux builds.
+
+```bash
+bash scripts/check.sh
+bash scripts/validation.sh common
+bash scripts/bazel.sh test //tests/analysis/... //tests/integration:init \
+  //tests/integration:init_tests //tests/integration:quickstart //tests/integration:source_sdk \
+  --test_timeout=900 --jobs=2 --local_test_jobs=1 --test_output=errors
+```
+
 On macOS ARM64 with Bazel 9.3.3 and downloaded SDK 11.0.100, `bash scripts/bazel.sh test //tests/integration:quickstart //tests/suites:managed_SyncContracts --jobs=2 --local_test_jobs=1 --nocache_test_results` passed the disposable quick start and 40 contract tests. The [shortcut](api.md#application-shortcut) ran the first sync, app, Publish layout, library layout and single and multiple executable tests. A reviewed `Library/*.cs` glob accepted new and removed files without regenerating the graph. An explicit addition outside that pattern failed `--check` with the added path. These checks cover package-free projects with a single framework.
 
 ### Workspace initialization
