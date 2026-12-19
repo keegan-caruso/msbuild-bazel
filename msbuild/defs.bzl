@@ -90,3 +90,36 @@ def msbuild_app(name, project, graph = None, tests = [], library = False, mappin
         native.test_suite(name = "tests", tests = targets)
     graph(name = "publish_graph", target = "Publish", runner = ":graph_runner")
     msbuild_graph_layout(name = "publish", graph = ":publish_graph", project = project)
+
+def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappings = None, package_lock = None):
+    """Share one configured Build graph between named entry points.
+
+    Args:
+        name: Aggregate build target.
+        graph: Generated app_graph function.
+        apps: Binary label names mapped to project paths.
+        libraries: Layout label names mapped to project paths.
+        tests: Test label names mapped to project paths.
+        mappings: Optional ProjectSync mappings.
+        package_lock: Default NuGet inventory.
+    """
+    projects = apps.values() + libraries.values() + tests.values()
+    if not projects or len(depset(projects).to_list()) != len(projects):
+        fail("Expected distinct workspace entry projects")
+    if package_lock:
+        _msbuild_nuget_update(name = "update_packages", projects = projects, mappings = mappings)
+    _msbuild_sync(name = "sync", projects = projects, mappings = mappings, package_lock = package_lock)
+    graph(name = "graph")
+    native.alias(name = name, actual = ":graph")
+    _msbuild_explain(name = "explain", target = "//:" + name, tags = ["manual"])
+    if apps:
+        graph(name = "publish_graph", target = "Publish", runner = ":graph_runner")
+    for target, project in apps.items():
+        msbuild_graph_binary(name = target, graph = ":graph", project = project)
+        msbuild_graph_layout(name = target + "_publish", graph = ":publish_graph", project = project)
+    for target, project in libraries.items():
+        msbuild_graph_layout(name = target, graph = ":graph", project = project)
+    for target, project in tests.items():
+        msbuild_graph_test(name = target, graph = ":graph", project = project)
+    if tests:
+        native.test_suite(name = "tests", tests = [":" + target for target in tests])

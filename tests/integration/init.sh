@@ -67,6 +67,22 @@ rm BUILD.bazel graph.generated.bzl graph.generated.json
 bazel run @rules_msbuild//:init -- --project Library/Library.csproj
 assert_contains BUILD.bazel 'library = True'
 bazel build //:app
+rm BUILD.bazel graph.generated.bzl graph.generated.json
+cp -R App Worker
+mv Worker/App.csproj Worker/Worker.csproj
+bazel run @rules_msbuild//:init -- --workspace
+bazel run //:sync -- --check
+bazel build //:workspace //:library //:app_publish //:worker_publish
+bazel run //:worker > "$TEST_TMPDIR/worker.log"
+assert_contains "$TEST_TMPDIR/worker.log" 'Hello from MSBuild and Bazel'
+bazel test //:tests --test_output=errors
+rm BUILD.bazel graph.generated.bzl graph.generated.json
+echo '<Solution><Project Path="App/App.csproj" /><Project Path="Worker/Worker.csproj" /></Solution>' > sample.slnx
+bazel run @rules_msbuild//:init -- --solution sample.slnx
+assert_contains BUILD.bazel 'Worker/Worker.csproj'
+if grep -q 'Tests/Tests.csproj' BUILD.bazel; then exit 1; fi
+bazel build //:workspace
+rm -r Worker
 
 if [[ $SDK_TEST_RID != win-* ]]; then
     rm BUILD.bazel graph.generated.bzl graph.generated.json

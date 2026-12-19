@@ -16,6 +16,12 @@ internal static class WorkspaceInit
                 throw new InvalidDataException($"Refusing to replace {name}. For an initialized workspace run bazel run //:sync instead.");
             }
         }
+        var workspace = args is ["--workspace"] or ["--solution", _];
+        var solution = args is ["--solution", var file] ? WorkspaceView.Safe(file) : null;
+        if (workspace)
+        {
+            args = [];
+        }
         var entries = new List<string>();
         for (var index = 0; index < args.Length; index += 2)
         {
@@ -39,7 +45,7 @@ internal static class WorkspaceInit
         Console.WriteLine($"Using registered SDK {Path.GetFileName(sdk)}");
         using var collection = new ProjectCollection(new Dictionary<string, string> { ["Configuration"] = "Release" });
         var explicitSelection = entries.Count != 0;
-        var candidates = explicitSelection ? entries.ToArray() : Discover(root).Order(StringComparer.Ordinal).ToArray();
+        var candidates = explicitSelection ? entries.ToArray() : (solution is null ? Discover(root) : SolutionEntries(root, solution)).Order(StringComparer.Ordinal).ToArray();
         var applications = new List<string>();
         var tests = new List<string>();
         foreach (var path in candidates)
@@ -65,7 +71,19 @@ internal static class WorkspaceInit
                 applications.Add(path);
             }
         }
-        if (!explicitSelection)
+        var libraries = new List<string>();
+        if (workspace)
+        {
+            libraries.AddRange(candidates.Except(applications).Except(tests));
+            entries.AddRange(applications);
+            entries.AddRange(libraries);
+            entries.AddRange(tests);
+            if (entries.Count == 0)
+            {
+                throw new InvalidDataException("No supported projects in workspace");
+            }
+        }
+        else if (!explicitSelection)
         {
             if (applications.Count == 1)
             {
@@ -95,15 +113,42 @@ internal static class WorkspaceInit
         {
             build += "exports_files([\"global.json\"])\n\n";
         }
-        build += "msbuild_app(\n    name = \"app\",\n    graph = app_graph,\n";
-        if (applications.Count == 0)
+        if (workspace)
         {
-            build += "    library = True,\n";
+            build = build.Replace("msbuild_app", "msbuild_workspace", StringComparison.Ordinal);
+            build += "msbuild_workspace(\n    name = \"workspace\",\n    graph = app_graph,\n";
+            var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "tests", "explain", "update", "update_packages", "profile", "upgrade", "publish_graph", "publish_graph_runner"]);
+            foreach (var (kind, paths) in new[] { ("apps", applications), ("libraries", libraries), ("tests", tests) })
+            {
+                var targets = new Dictionary<string, string>();
+                foreach (var path in paths)
+                {
+                    var stem = new string(Path.GetFileNameWithoutExtension(path).ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
+                    var label = stem == "tests" ? "project_tests" : stem;
+                    if (!used.Add(label) || kind == "apps" && !used.Add(label + "_publish"))
+                    {
+                        throw new InvalidDataException($"Conflicting target {label} for {path}. Use explicit msbuild_workspace labels.");
+                    }
+                    targets.Add(label, path);
+                }
+                if (targets.Count > 0)
+                {
+                    build += $"    {kind} = {JsonSerializer.Serialize(targets)},\n";
+                }
+            }
         }
-        build += $"    project = {JsonSerializer.Serialize(entries[0])},\n";
-        if (tests.Count != 0)
+        else
         {
-            build += $"    tests = {JsonSerializer.Serialize(tests)},\n";
+            build += "msbuild_app(\n    name = \"app\",\n    graph = app_graph,\n";
+            if (applications.Count == 0)
+            {
+                build += "    library = True,\n";
+            }
+            build += $"    project = {JsonSerializer.Serialize(entries[0])},\n";
+            if (tests.Count != 0)
+            {
+                build += $"    tests = {JsonSerializer.Serialize(tests)},\n";
+            }
         }
         if (hasPackages)
         {
@@ -134,7 +179,7 @@ internal static class WorkspaceInit
             stage.Delete(recursive: true);
         }
         Console.WriteLine($"Created {string.Join(", ", outputs)} for {entries[0]}.");
-        Console.WriteLine(applications.Count == 0 ? "bazel build //:app" : "bazel run //:app");
+        Console.WriteLine(workspace ? "bazel build //:workspace" : applications.Count == 0 ? "bazel build //:app" : "bazel run //:app");
         if (tests.Count != 0)
         {
             Console.WriteLine("bazel test //:tests");
@@ -192,6 +237,23 @@ internal static class WorkspaceInit
                 }
                 products.Add(module, original + "\n" + registration + "\n");
             }).GetAwaiter().GetResult();
+    }
+
+    private static IEnumerable<string> SolutionEntries(string root, string solution)
+    {
+        GraphSolutions.Validate(root, [solution], []);
+        if (!GraphSolutions.IsSolution(solution))
+        {
+            throw new ArgumentException("Use --solution with a .sln or .slnx file");
+        }
+        var model = Microsoft.Build.Construction.SolutionFile.Parse(Path.Combine(root, solution));
+        foreach (var item in model.ProjectsInOrder)
+        {
+            if (item.ProjectType != Microsoft.Build.Construction.SolutionProjectType.SolutionFolder)
+            {
+                yield return WorkspaceView.Safe(Path.GetRelativePath(root, item.AbsolutePath).Replace('\\', '/'));
+            }
+        }
     }
 
     private static IEnumerable<string> Discover(string root)
