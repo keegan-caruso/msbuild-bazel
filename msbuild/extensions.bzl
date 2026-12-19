@@ -2,7 +2,7 @@
 
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
 load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version")
-load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_toolchains")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_doctor", "sdk_toolchains")
 load("//msbuild/source_runtime:repositories.bzl", "standalone_repositories")
 load("//msbuild/source_sdk:repositories.bzl", "source_repositories")
 
@@ -142,8 +142,10 @@ def _developer_sdk(ctx, sdk, names):
 def _pack_selection_impl(ctx):
     runtime = "@" + ctx.attr.runtime + "//:"
     compiler = "@" + ctx.attr.compiler + "//:"
-    ctx.file("BUILD.bazel", """load(%s, "runtime_pack_sdk")
+    doctor = sdk_doctor(ctx, "11.0.100", "11.0.0 standalone", ["linux-arm64"], "components-standalone" if ctx.attr.source else "downloaded-standalone")
+    ctx.file("BUILD.bazel", doctor + """load(%s, "runtime_pack_sdk")
 package(default_visibility = ["//visibility:public"])
+sdk_doctor_command(name = "doctor", script = "doctor.sh")
 runtime_pack_sdk(
     name = "sdk",
     base = %s,
@@ -210,7 +212,7 @@ def _runtimes(ctx):
                 name = sdk.name + "_" + platform.replace("-", "_")
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
-            sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name)
+            sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name, version = version, runtime_version = locked["runtime"])
         for sources, runtime_only in [(mod.tags.source_sdk, False), (mod.tags.source_runtime, True)]:
             for source in sources:
                 if source.name in names:

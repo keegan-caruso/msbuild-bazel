@@ -6,18 +6,18 @@ This example builds SDK 11.0.100, Core and ASP.NET Core 11.0.0 from the signed .
 
 Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`), `dpkg-deb` and the [Linux .NET prerequisites](../../docs/support.md#downloaded-sdk-platforms). The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID and GID 1000 or 0. The measured guest had 4 CPUs and 8 GiB RAM. We recommend 60 GiB of free space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
 
-From the repository root, enter the example. The optional preflight uses `unshare` from util-linux to probe namespace and proc mount support and reports free space on the Bazel output filesystem. It starts Bazel without building the SDK. A successful probe cannot guarantee that the declared Bubblewrap binary will run under local security policies.
+From the repository root, enter the example. The optional [SDK doctor](../../docs/api.md#check-the-local-build-environment) uses `unshare` from util-linux to probe namespace and proc mount support and reports free space on the Bazel output filesystem. It starts Bazel without building the SDK. A successful probe cannot guarantee that the declared Bubblewrap binary will run under local security policies.
 
 ```sh
 cd examples/source-sdk-app
-bash ../../msbuild/source_sdk/preflight.sh  # optional
+bazel run @dotnet//:doctor  # optional
 bazel run //:app
 bazel test //:tests
 bazel build //:publish
 bazel run //:sync -- --check
 ```
 
-For a custom output base, pass the same startup options to both commands, for example `bash ../../msbuild/source_sdk/preflight.sh --output_base=/work/base` and `bazel --output_base=/work/base run //:app`. Preflight uses `RULES_MSBUILD_BAZEL`, `RULES_MSBUILD_BAZELISK`, `bazel` or `bazelisk` in that order.
+For a custom output base, use `bazel --output_base=/work/base run @dotnet//:doctor -- --output_base=/work/base` and `bazel --output_base=/work/base run //:app`.
 
 Expect `Hello from MSBuild and Bazel`. The [application shortcut](../../docs/api.md#application-shortcut) exports the app under `bazel-bin/publish.layout`. Edit `Library/Message.cs` and rerun the app. The app and tests check the exact greeting, so update their expectations if you change it. Run `bazel run //:sync` after adding source files or changing project references.
 

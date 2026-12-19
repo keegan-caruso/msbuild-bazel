@@ -255,7 +255,7 @@
   "moduleExtensions": {
     "//msbuild:extensions.bzl%dotnet": {
       "general": {
-        "bzlTransitiveDigest": "t2KwW/2GsZ/QbaJYqax8kztaAuU5LmnSlvZ/n6oCDkQ=",
+        "bzlTransitiveDigest": "aIuaJb6AltqohVxhJxYUtdcvtoCRNDZO9s7zTUwHaz4=",
         "usagesDigest": "LejnKiHVi5fDVjuTWDhc1QALMz5TMOh8Ah6Kqi7ixEQ=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools",
@@ -320,7 +320,9 @@
                 "osx-arm64": "test_dotnet_osx_arm64",
                 "osx-x64": "test_dotnet_osx_x64"
               },
-              "update_name": "test_dotnet"
+              "update_name": "test_dotnet",
+              "version": "11.0.100",
+              "runtime_version": "11.0.0"
             }
           }
         },

@@ -1,5 +1,6 @@
 exports_files([
     "build-native.sh",
+    "preflight.sh",
     "runtime.sh",
     "compiler.sh",
     "packages.json",
