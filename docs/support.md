@@ -587,7 +587,7 @@ With the same server, an unchanged run took **0.86s** and an implementation edit
 
 The [optional host check](../msbuild/source_sdk/preflight.sh) probes prerequisites before the local build. On macOS ARM64, `bash msbuild/source_sdk/preflight.sh` rejected the unsupported host before starting Bazel. This check does not run Bubblewrap.
 
-`bash scripts/bazel.sh test //tests/integration:source_sdk` passed on macOS ARM64. It checked repository generation, rejected incorrect versions, platforms and duplicate names and exercised launcher overrides and startup flags with a simulated Linux host. It did not compile the VMR.
+`bash scripts/bazel.sh test //tests/integration:source_sdk` passed on macOS ARM64. It checked repository generation, rejected incorrect versions, platforms and duplicate names and exercised launcher overrides and startup flags with a simulated Linux host. It also ran a local Bazel fixture that waited for the [progress launcher](../examples/source-sdk-app/README.md#what-bazel-builds) to report repository events before allowing the action to finish. Both component and final product scratch paths passed. A failing fixture kept the first NuGet error despite 150 later lines. These checks did not compile the VMR.
 
 For Pack, Razor and Publish checks, run this from a disposable copy of the [example](../examples/source-sdk-app/README.md) after building the app. It generates a `scenarios/` package, reads `global.json`, reuses the app’s output base and shuts down that Bazel server. Use a fresh report directory.
 

@@ -26,6 +26,14 @@ Expect `Hello from MSBuild and Bazel`. Edit `Library/Message.cs` and rerun the a
 
 Watch Bazel progress for source and Ubuntu package downloads, signature verification, compiler packaging, the local SDK build and publication of the installer tree. The default SDK build runs as one action and may show the same message for about half an hour on a first run.
 
+For live repository milestones, use this optional launcher from the same example directory. It passes the command through to Bazel and follows the local SDK actions while they run.
+
+```sh
+bash ../../msbuild/source_sdk/progress.sh run //:app
+```
+
+Use `build`, `run` or `test`. Put startup options such as `--output_base=/work/base` before the command. The launcher uses the same Bazel overrides as preflight. It checks once a second, so short steps can disappear before the next check. Cache hits have no live output. For build failures, look for the last repository event and first compiler or restore errors in Bazel’s action output. The driver removes scratch logs on exit.
+
 To try [separate runtime, compiler and SDK actions](../../docs/api.md#cache-sdk-components-separately), add `components = True,` inside `dotnet.source_sdk(...)` in [MODULE.bazel](MODULE.bazel) before starting. Use the same commands above. To see repository timings, run `bazel build @dotnet//:layout --output_groups=+profile`.
 
 Keep the workspace and Bazel output base between edits. App edits leave the SDK inputs unchanged. The compiler and runtime consume the installer tree directly. Run `bazel build @dotnet//:archive` only to export a distribution tarball. This target restores the installer modes and relative links from a manifest recorded before Bazel normalizes outputs. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).
