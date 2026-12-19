@@ -1,5 +1,8 @@
 exports_files(
-    ["sdk-update.sh"] + glob(
+    [
+        "sdk-doctor.sh",
+        "sdk-update.sh",
+    ] + glob(
         ["*.bzl"],
         exclude = [
             "sdk_components.bzl",

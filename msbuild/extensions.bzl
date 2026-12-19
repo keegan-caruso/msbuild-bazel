@@ -144,7 +144,7 @@ def _runtimes(ctx):
                 name = sdk.name + "_" + platform.replace("-", "_")
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
-            sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name)
+            sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name, version = version, runtime_version = locked["runtime"])
         for runtime in mod.tags.runtime:
             if runtime.name in names:
                 fail("Duplicate runtime repository name: " + runtime.name)
