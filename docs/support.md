@@ -518,10 +518,24 @@ GraphBuild using the authored name, the WindowsBase RC SDK probe passed
 Build and Sync without renaming the file. All 16 layout hashes matched the
 renamed control and the repeat recorded zero spawns.
 
-PresentationCore and PresentationFramework both reach the native
-DirectWriteForwarder project during graph discovery. The Mac probes could
-not load that Visual C++ project. Windows native products, reference packs,
-upstream tests and execution against source-built desktop assemblies remain open.
+The manual [upstream solution controls](../tests/graph_build/upstream/desktop11.md)
+passed on GitHub image `win25-vs2026` version `20261213.340.1`, MSBuild
+18.13.1.56102, CMake 4.3.1-msvc1 and SDK 11.0.100-rc.1.26425.128. Both
+Windows 2022 attempts failed SDK resolution with MSBuild 17.14. The new
+image passed despite missing legacy component IDs including SDK 19041.
+
+| Release x64 solution | Job time | Build command | Warnings | DLL and EXE paths hashed |
+| --- | ---: | ---: | ---: | ---: |
+| [WinForms](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50550157264) | 4m 39s | 244s | 12 | 5,375 |
+| [WPF](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50550024587) | 8m 15s | 423s | 0 | 1,784 |
+
+Counts include test outputs and repeated copies. WinForms reported NuGet
+audit warnings in upstream test dependencies. WPF produced PresentationFramework,
+DirectWriteForwarder and wpfgfx_cor3. These jobs ran upstream build.cmd.
+They did not run the upstream tests. The Mac Bazel probes still stop at
+DirectWriteForwarder when loading PresentationCore and PresentationFramework.
+Native Bazel builds, reference packs and execution against source-built
+desktop assemblies remain open.
 
 ### Graph editor snapshots
 

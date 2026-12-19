@@ -2,7 +2,10 @@
 
 Run the [manual GitHub workflow](../../../.github/workflows/desktop.yml)
 from the Actions tab. Select `both`, `winforms` or `wpf`. Each solution uses
-a fresh Windows Server 2022 runner with 45 minutes for setup and build.
+a fresh runner with 45 minutes for setup and build. Both use
+`windows-2025-vs2026`. WPF selects Visual Studio MSBuild at startup and
+WinForms invokes it for AxHosts. The [Windows 2022 control](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50549608387)
+failed SDK resolution with MSBuild 17.14. The SDK requires at least 18.7.
 The [control script](desktop.ps1) inventories the Visual Studio components,
 checks the pinned SDK and WPF archives, and calls upstream build.cmd.
 Missing component IDs are warnings because replacement workloads may be
@@ -33,7 +36,10 @@ actual SDK, compiler, native tools and resolved package versions. The
 [downloaded SDK control](../../fixtures/windows-desktop/README.md) uses the
 rules SDK 11.0.100 and Bazel 9.3.3 independently.
 
-Use VS 2022 with managed desktop, C++, Windows SDK 10.0.19041 and ATL.
+Use VS 2026 with MSBuild 18.7 or newer. Install managed desktop, C++,
+Windows SDK and ATL. The upstream configurations list SDK 10.0.19041.
+The [successful controls](../../../docs/support.md#building-desktop-libraries-from-source)
+used a newer image without that component ID.
 Check WinForms.vsconfig for CMake and the WinForms developer guide for media
 features. WPF's Documentation/wpf.vsconfig includes MFC and C++/CLI. Its
 global.json lists Strawberry Perl 5.38.0.1, .NET Framework 4.8 reference

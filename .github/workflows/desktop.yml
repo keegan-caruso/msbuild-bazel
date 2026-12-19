@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: windows-2022
+    # Both solutions invoke Visual Studio MSBuild. Their SDK requires 18.7+.
+    runs-on: windows-2025-vs2026
     timeout-minutes: 55
     strategy:
       fail-fast: false
@@ -26,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build pinned upstream solution
+        shell: pwsh
         timeout-minutes: 45
         env:
           FRAMEWORK: ${{ matrix.framework }}
