@@ -16,30 +16,37 @@ internal static class WorkspaceUpdate
         var parent = Directory.GetParent(root) ?? throw new InvalidDataException("Expected a workspace below a writable parent");
         var stage = parent.CreateSubdirectory(".msbuild-update-" + Guid.NewGuid().ToString("N")).FullName;
         var output = Directory.CreateTempSubdirectory("msbuild-update-");
+        var launched = false;
+        void Bazel(params string[] command)
+        {
+            var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL") ?? "bazel")
+            {
+                WorkingDirectory = stage,
+                UseShellExecute = false,
+                ArgumentList = { "--max_idle_secs=60", "--output_base=" + output.FullName },
+            };
+            // Outer runner paths identify the updater, not the staged target.
+            foreach (var key in new[] { "RUNFILES_DIR", "RUNFILES_MANIFEST_FILE", "RUNFILES_MANIFEST_ONLY", "JAVA_RUNFILES", "TEST_SRCDIR", "RULES_MSBUILD_RUNFILES" })
+            {
+                start.Environment.Remove(key);
+            }
+            foreach (var argument in command)
+            {
+                start.ArgumentList.Add(argument);
+            }
+            using var process = Process.Start(start)!;
+            launched = true;
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidDataException($"Bazel {string.Join(' ', command)} failed. No workspace files published.");
+            }
+        }
+
         try
         {
             var originals = new Dictionary<string, string>(StringComparer.Ordinal);
             NuGetUpdate.Copy(root, stage, originals);
-            void Bazel(params string[] command)
-            {
-                var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL") ?? "bazel")
-                {
-                    WorkingDirectory = stage,
-                    UseShellExecute = false,
-                    ArgumentList = { "--batch", "--output_base=" + output.FullName },
-                };
-                foreach (var argument in command)
-                {
-                    start.ArgumentList.Add(argument);
-                }
-                using var process = Process.Start(start)!;
-                process.WaitForExit();
-                if (process.ExitCode != 0)
-                {
-                    throw new InvalidDataException($"Bazel {string.Join(' ', command)} failed. No workspace files published.");
-                }
-            }
-
             var files = new List<string> { "graph.generated.json", "graph.generated.bzl" };
             if (packages)
             {
@@ -94,8 +101,23 @@ internal static class WorkspaceUpdate
         }
         finally
         {
+            try
+            {
+                if (launched && File.Exists(Path.Combine(output.FullName, "DO_NOT_BUILD_HERE")))
+                {
+                    // Bazel owns read-only trees and the server in this private output base.
+                    Bazel("clean", "--expunge");
+                }
+                if (Directory.Exists(output.FullName))
+                {
+                    output.Delete(recursive: true);
+                }
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"Could not clean private Bazel base {output.FullName}: {error.Message}");
+            }
             Directory.Delete(stage, recursive: true);
-            output.Delete(recursive: true);
         }
     }
 }
