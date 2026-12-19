@@ -36,7 +36,10 @@ actual SDK, compiler, native tools and resolved package versions. The
 [downloaded SDK control](../../fixtures/windows-desktop/README.md) uses the
 rules SDK 11.0.100 and Bazel 9.3.3 independently.
 
-Use VS 2026 with MSBuild 18.7 or newer. Install managed desktop, C++, Windows SDK 10.0.19041 and ATL.
+Use VS 2026 with MSBuild 18.7 or newer. Install managed desktop, C++,
+Windows SDK and ATL. The upstream configurations list SDK 10.0.19041.
+The [successful controls](../../../docs/support.md#building-desktop-libraries-from-source)
+used a newer image without that component ID.
 Check WinForms.vsconfig for CMake and the WinForms developer guide for media
 features. WPF's Documentation/wpf.vsconfig includes MFC and C++/CLI. Its
 global.json lists Strawberry Perl 5.38.0.1, .NET Framework 4.8 reference
