@@ -48,6 +48,7 @@ internal static class WorkspaceInit
         var candidates = explicitSelection ? entries.ToArray() : (solution is null ? Discover(root) : SolutionEntries(root, solution)).Order(StringComparer.Ordinal).ToArray();
         var applications = new List<string>();
         var tests = new List<string>();
+        var options = new Dictionary<string, Dictionary<string, string>>();
         foreach (var path in candidates)
         {
             if (Path.GetExtension(path) is not (".csproj" or ".fsproj" or ".vbproj"))
@@ -58,9 +59,22 @@ internal static class WorkspaceInit
             var executable = project.GetPropertyValue("OutputType") is "Exe" or "WinExe";
             var name = Path.GetFileNameWithoutExtension(path);
             var test = explicitSelection ? path != entries[0] : name == "Tests" || name.EndsWith(".Tests", StringComparison.Ordinal);
-            if (project.GetPropertyValue("IsTestProject").Equals("true", StringComparison.OrdinalIgnoreCase) || test && !executable)
+            var protocol = TestProtocol(project, path);
+            if (protocol is not null)
             {
-                throw new InvalidDataException($"Use explicit test adapter declarations for {path}. Init supports executable tests only.");
+                if (explicitSelection && !test)
+                {
+                    throw new InvalidDataException($"Select {path} using --test or --workspace.");
+                }
+                test = true;
+                options.Add(path, new()
+                {
+                    ["test_protocol"] = protocol
+                });
+            }
+            else if (test && !executable)
+            {
+                throw new InvalidDataException($"Expected an executable test or a supported test adapter in {path}.");
             }
             if (test)
             {
@@ -150,6 +164,10 @@ internal static class WorkspaceInit
                 build += $"    tests = {JsonSerializer.Serialize(tests)},\n";
             }
         }
+        if (options.Count > 0)
+        {
+            build += $"    test_options = {JsonSerializer.Serialize(options)},\n";
+        }
         if (hasPackages)
         {
             build += "    package_lock = \"@nuget//:packages\",\n";
@@ -184,6 +202,29 @@ internal static class WorkspaceInit
         {
             Console.WriteLine("bazel test //:tests");
         }
+    }
+
+    private static string? TestProtocol(Project project, string path)
+    {
+        bool Enabled(string name) => project.GetPropertyValue(name).Equals("true", StringComparison.OrdinalIgnoreCase);
+        var packages = project.GetItems("PackageReference").Select(item => item.EvaluatedInclude).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (Enabled("UseMicrosoftTestingPlatformRunner") || Enabled("EnableMSTestRunner") || packages.Contains("xunit.v3.mtp-v2"))
+        {
+            return "mtp";
+        }
+        if (packages.Contains("Microsoft.NET.Test.Sdk"))
+        {
+            if (packages.Overlaps(["xunit.runner.visualstudio", "NUnit3TestAdapter", "MSTest.TestAdapter"]))
+            {
+                return "vstest";
+            }
+            throw new InvalidDataException($"Add xunit.runner.visualstudio, NUnit3TestAdapter or MSTest.TestAdapter to {path}, or configure an explicit test adapter.");
+        }
+        if (Enabled("IsTestProject"))
+        {
+            throw new InvalidDataException($"Missing Microsoft.NET.Test.Sdk or Microsoft.Testing.Platform runner in {path}.");
+        }
+        return null;
     }
 
     private static bool HasPackages(string root, List<string> entries)

@@ -286,9 +286,14 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     if ctx.attr.test_protocol not in ["mtp", "vstest"]:
         fail("Managed test adapter requires the mtp or vstest protocol")
     test_tools = ([ctx.attr.test_runner] if ctx.attr.test_runner else []) + ctx.attr.test_adapters + ([ctx.attr.test_coverage_collector] if ctx.attr.test_coverage_collector else [])
-    def_tool = None
+    runner = None
+    runner_files = [tool[MSBuildTestToolInfo].files for tool in test_tools]
     if ctx.attr.test_runner:
         def_tool = ctx.attr.test_runner[MSBuildTestToolInfo]
+        runner = _runfile(ctx, def_tool.directory) + "/" + def_tool.path
+    elif ctx.attr.test_sdk_runner:
+        runner = _runfile(ctx, tc.dotnet).rsplit("/", 1)[0] + "/sdk/" + tc.sdk_version + "/vstest.console.dll"
+        runner_files.append(tc.sdk)
     host = _runtime_host(ctx)
     launch_request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
     ctx.actions.write(launch_request, json.encode({
@@ -307,7 +312,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
             "diagnostics": ctx.attr.test_diagnostics,
             "outputDirectories": ctx.attr.test_output_dirs,
             "workingDirectory": ctx.attr.test_working_directory or None,
-            "runner": _runfile(ctx, def_tool.directory) + "/" + def_tool.path if def_tool else None,
+            "runner": runner,
             "adapters": [_runfile(ctx, tool[MSBuildTestToolInfo].directory) + "/" + tool[MSBuildTestToolInfo].path for tool in ctx.attr.test_adapters],
         },
         "data": [{"source": _runfile(ctx, row.file), "path": row.destination} for row in runtime_data.to_list()],
@@ -330,6 +335,6 @@ exec "$dotnet" "$runner" test-protocol "$request" "$@"
     runfiles = shell_runfiles(
         ctx,
         files = [launcher, tc.dotnet, tc.runner, runtime, launch_request] + [host.directory] + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else []),
-        transitive_files = depset(transitive = [host.files] + [tc.runtime, tc.runner_support] + [tool[MSBuildTestToolInfo].files for tool in test_tools]),
+        transitive_files = depset(transitive = [host.files] + [tc.runtime, tc.runner_support] + runner_files),
     )
     return [RunEnvironmentInfo(environment = ctx.attr.env)] + [DefaultInfo(executable = shell_launcher(ctx, launcher), files = depset([runtime]), runfiles = runfiles)]
