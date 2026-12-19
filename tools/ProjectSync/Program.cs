@@ -39,7 +39,7 @@ internal static class Program
             Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
             if (args[2] == "--update")
             {
-                WorkspaceUpdate.Run(WorkspaceView.PhysicalPath(args[0]), sdk, args[3] == "packages", args[4..]);
+                WorkspaceUpdate.Run(WorkspaceView.PhysicalPath(args[0]), sdk, args[3] == "packages", args[4] == "upgrade", args[5..]);
                 return 0;
             }
             if (args[2] == "--init")

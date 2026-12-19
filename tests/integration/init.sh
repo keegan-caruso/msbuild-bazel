@@ -71,6 +71,27 @@ SCRIPT
     assert_contains "$scratch/check" 'Stale workspace'
     cmp graph.generated.bzl "$scratch/stale"
     bazel run //:update
+    cp "$TEST_TMPDIR/with-global" MODULE.bazel
+    cp global.json "$scratch/before"
+    cp graph.generated.json "$scratch/before-graph"
+    if bazel run //:upgrade -- --sdk invalid > "$scratch/invalid" 2>&1; then exit 1; fi
+    assert_contains "$scratch/invalid" 'valid --sdk'
+    cmp global.json "$scratch/before"
+    cmp graph.generated.json "$scratch/before-graph"
+    bazel run //:upgrade -- --sdk 11.0.100
+    cmp global.json "$scratch/before"
+    cat > "$scratch/failing" <<'SCRIPT'
+#!/usr/bin/env bash
+echo '# partial' >> graph.generated.bzl
+exit 1
+SCRIPT
+    chmod +x "$scratch/failing"
+    cp graph.generated.bzl "$scratch/before-bzl"
+    if RULES_MSBUILD_BAZEL="$scratch/failing" bazel run //:upgrade -- --sdk 11.0.101 > "$scratch/rollback" 2>&1; then exit 1; fi
+    assert_contains "$scratch/rollback" 'No workspace files published'
+    cmp global.json "$scratch/before"
+    cmp graph.generated.bzl "$scratch/before-bzl"
+    sed "s/global_json = .*/version = \"11.0.100\", platforms = [\"$SDK_TEST_RID\"],/" "$TEST_TMPDIR/with-global" > MODULE.bazel
     bazel run //:sync -- --check
 fi
 bazel run //:app > "$TEST_TMPDIR/app.log"

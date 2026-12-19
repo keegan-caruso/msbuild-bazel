@@ -188,6 +188,17 @@ Both shortcuts stage the workspace beside the original, refresh registered NuGet
 
 Init records its selection and a checksum in the first comment of BUILD.bazel. Update repeats that selection and refreshes discovered targets. For manual target ownership, remove that comment before editing. Authored BUILD files and older workspaces without the comment retain their targets. Switching between a package-free project and a NuGet inventory requires changing registration explicitly. For a quick offline source check without package updates, use `bazel run //:sync -- --check`.
 
+### Upgrade an exact SDK pin
+
+With either application shortcut, register the downloaded SDK using `global_json = "//:global.json"` and set `sdk.rollForward` to `disable`. After reviewing the new version, run
+
+```bash
+bazel run //:upgrade -- --sdk 11.0.101
+bazel test //:tests
+```
+
+Upgrade uses the [workspace update](#refresh-a-workspace) staging area. It replaces the SDK version in the staged global.json, resolves registered NuGet dependencies, runs Sync, verifies the selected SDK and builds `//:graph` before publishing changes. It keeps comments and unrelated fields. Review the resulting diff and run your tests separately. This workflow requires an available SDK for the execution platform. The source SDK continues to require its own checked-in producer pins. For roll-forward policies use the [SDK policy updater](#sdks).
+
 ## Sync
 
 ```starlark
