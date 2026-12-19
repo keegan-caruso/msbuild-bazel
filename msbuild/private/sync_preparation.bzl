@@ -145,7 +145,7 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = []
             arguments.extend(["--framework", ctx.attr.framework])
     else:
         mode = "sync"
-        arguments = ["--init"] if ctx.attr.initialize else ctx.attr.projects + _sync_flags(ctx)
+        arguments = ["--" + ctx.attr.command] + ctx.attr.projects if ctx.attr.command else ctx.attr.projects + _sync_flags(ctx)
 
     mappings = None if prepared else ctx.file.mappings
     files = files + [tc.dotnet, payload] + [f for f in [prepared, manifest, mappings] if f]

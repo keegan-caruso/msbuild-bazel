@@ -29,6 +29,10 @@ The Ubuntu 26.04 ARM64 [standalone runtime and web checks](docs/support.md#stand
 
 The [component SDK](docs/api.md#cache-sdk-components-separately) builds runtime dependencies, compiler dependencies and the SDK in separate Bazel actions. The [profile and cross-host disk checks](docs/performance.md#component-sdk-build), [full-build comparison](docs/support.md#component-sdk-qualification) and [standalone pack consumer](examples/runtime-packs/component/README.md) cover Ubuntu 26.04 ARM64. The full VMR build remains the default.
 
+## Developer experience
+
+The [application shortcut](docs/api.md#application-shortcut) covers initialization, sync diagnostics and [build comparisons](docs/api.md#explain-an-incremental-build). See [SDK selection](docs/api.md#sdks), [host checks](docs/api.md#check-the-local-build-environment), [local progress](examples/source-sdk-app/README.md) and [macOS validation](docs/support.md#application-shortcut-and-sync-diagnostics).
+
 ## Dispatch and completion
 
 Coordinating instance owns queue edits; agents report results for recording. Max model: Sol 6.1 (medium/large); Terra 6.1 (simple/bounded). Assign non-overlapping files and a separate worktree per change. Create one named Rex session per work item on its execution host, record host/session ID in the queue, and reuse panes. Parallelize independent work across hosts/instances without requiring full upfront design; track dependencies before dispatch.

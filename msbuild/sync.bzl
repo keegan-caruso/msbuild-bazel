@@ -93,7 +93,7 @@ def _sync_impl(ctx):
         launcher = build_launcher(ctx),
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and not ctx.attr.nuget_update,
     )
-    if ctx.attr.nuget_update or ctx.attr.initialize:
+    if ctx.attr.nuget_update or ctx.attr.command:
         return sync_launcher(ctx, tc, payload)
     if any([target in ctx.attr.inputs for target in ctx.attr.build_inputs]):
         fail("A producer cannot be both inputs and build_inputs")
@@ -156,7 +156,7 @@ _sync = rule(
         "srcs": attr.label_list(allow_files = True),
         "output": attr.string(default = "nuget.lock.json"),
         "nuget_update": attr.bool(),
-        "initialize": attr.bool(),
+        "command": attr.string(values = ["", "init", "explain"]),
         "configuration": attr.string(default = "Release"),
         "framework": attr.string(),
         "package_build": attr.bool(),
@@ -177,7 +177,7 @@ _sync = rule(
 
 def msbuild_init(name, **kwargs):
     """Expose ProjectSync's create-only workspace initializer."""
-    _sync(name = name, projects = [], initialize = True, **kwargs)
+    _sync(name = name, projects = [], command = "init", **kwargs)
 
 def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, qualification_cache = None, seed_build_cache = None, *, infer_references = False, **kwargs):
     """Declare a tool that evaluates local projects and writes graph.generated.json and graph.generated.bzl.
@@ -242,3 +242,9 @@ def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configurati
     if not projects:
         fail("msbuild_nuget_update requires entry projects")
     _sync(name = name, projects = projects, output = output, configuration = configuration, framework = framework, mappings = mappings, nuget_update = True, **kwargs)
+
+def msbuild_explain(name, target, **kwargs):
+    """Compare workspace inputs recorded by Bazel for a local build target."""
+    if not target.startswith("//"):
+        fail("Use a workspace target such as //:app")
+    _sync(name = name, projects = [target], command = "explain", **kwargs)

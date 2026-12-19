@@ -65,6 +65,8 @@ On macOS ARM64 with Bazel 9.3.3 and downloaded SDK 11.0.100, `bash scripts/bazel
 
 On macOS ARM64, Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //tests/integration:init` created declarations for an app, its referenced library and an executable test. It checked sync, ran the app and tests, and built an explicitly selected library. Negative cases rejected an existing BUILD file, existing graph, traversal, SDK mismatch and ambiguous entry points. [Initialization](api.md#initialize-an-existing-project) requires a registered SDK and trusted MSBuild inputs. This case covers a package-free C# workspace.
 
+The same macOS fixture ran [build comparisons](api.md#explain-an-incremental-build) on an initial build, a warm build with no spawns and an edit to `Library/Message.cs`. The graph action named the edited input. A synthetic cache hit checked reporting and argument omission. Replaying the earlier Linux app and edit logs also identified the library edit. This checks diagnostics only.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.
