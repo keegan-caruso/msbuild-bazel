@@ -52,6 +52,7 @@ try {
     $vs = & $where -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
     if (!$vs) { throw 'Missing MSBuild' }
     $vs
+    & "$vs\MSBuild\Current\Bin\MSBuild.exe" -nologo -version
     $config = if ($Framework -eq 'wpf') { 'Documentation/wpf.vsconfig' } else { 'WinForms.vsconfig' }
     foreach ($component in (Get-Content $config -Raw | ConvertFrom-Json).components) {
         if (!(& $where -latest -products '*' -requires $component -property installationPath)) {
