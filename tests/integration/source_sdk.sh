@@ -130,3 +130,63 @@ reject 'Duplicate runtime repository name'
     RULES_MSBUILD_BAZELISK=launcher
     . "$scratch/msbuild-bazel/msbuild/source_sdk/preflight.sh" --batch --output_base=/work/base
 )
+
+# Exercise the real Bazel command and both driver scratch layouts with a
+# local fixture. The action waits for the observer before it may finish.
+(
+    sdk="$scratch/msbuild-bazel/msbuild/source_sdk"
+    mkdir "$scratch/observer"
+    cd "$scratch/observer"
+    echo 'module(name = "observer")' > MODULE.bazel
+    cp "$sdk/build-native.sh" .
+    cat > BUILD.bazel <<'BUILD'
+genrule(
+    name = "fixture",
+    srcs = ["build-native.sh", "fixture.sh"],
+    outs = ["ready"],
+    cmd = "bash fixture.sh $(@D) && touch $@",
+    tags = ["local", "no-cache"],
+)
+BUILD
+    cat > fixture.sh <<'FIXTURE'
+source ./build-native.sh
+mkdir -p "$1/external/producer"
+for stage in product.stages/runtime product.generated; do
+    (
+        dir="$1/external/producer/$stage/native-scratch/source"
+        mkdir -p "$dir"
+        cd "$dir"
+        emit() {
+            echo "  [19:11:00.21] Building runtime"
+            for i in {1..100}; do
+                if grep -Fq "[SDK producer/$stage]" "$OBSERVER_LOG"; then
+                    echo "  [19:29:25.78] Building runtime...done"
+                    return 0
+                fi
+                sleep 0.1
+            done
+            echo "Observer did not report $stage" >&2
+            return 1
+        }
+        log_build emit
+    )
+done
+FIXTURE
+    log="$scratch/live.log"
+    RULES_MSBUILD_BAZEL="$BIT_BAZEL_BINARY" bash "$sdk/progress.sh" \
+        --nosystem_rc --nohome_rc --noworkspace_rc "--output_base=$scratch/bazel" \
+        build //:fixture "--action_env=OBSERVER_LOG=$log" > "$log" 2>&1 || { cat "$log"; exit 1; }
+    assert_contains "$log" '[SDK producer/product.stages/runtime]'
+    assert_contains "$log" '[SDK producer/product.generated]'
+
+    # Preserve the first diagnostic even when it falls outside the log tail.
+    if (
+        source ./build-native.sh
+        log_build bash -c 'echo "[10:00:00.00] Building roslyn"; echo "App.csproj: error NU1101: missing"; printf "%s\n" {1..150}; exit 7'
+    ) > failure.log 2>&1; then
+        echo "VMR failure lost in log pipeline" >&2
+        exit 1
+    fi
+    assert_contains failure.log "Building roslyn"
+    assert_contains failure.log "App.csproj: error NU1101: missing"
+)

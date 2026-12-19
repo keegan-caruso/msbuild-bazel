@@ -1,4 +1,20 @@
 set -euo pipefail
+
+# Bazel buffers action stdout. Publish only VMR milestones for the live
+# observer while preserving the complete log for failure diagnostics.
+log_build() {
+    if ! "$@" 2>&1 | tee build.log |
+        { grep --line-buffered -E '\[[0-9:.]+\] Building [[:alnum:]-]+' || test $? -eq 1; } > repositories.log; then
+        tail -120 build.log
+        echo "SDK source build failed. Last repository event and first errors from build.log:" >&2
+        tail -1 repositories.log >&2
+        grep -Em 8 '(: |^)error( [[:alnum:]]+)?:|CMake Error|FAILED:' build.log >&2 ||
+            grep -R -m2 "error NU" artifacts/log src/source-build-reference-packages/artifacts/log 2>/dev/null | head -40 >&2 || true
+        exit 1
+    fi
+}
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
+
 export PATH=/usr/lib/llvm-18/bin:$PATH
 export CC=clang-18 CXX=clang++-18
 . /etc/os-release
@@ -9,7 +25,7 @@ clang-18 --version | grep -F "clang version 18.1.8"
 
 export DOTNET_PROCESSOR_COUNT=2 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false NuGetAudit=false
 export TAR_OPTIONS=--no-same-owner
-./prep-source-build.sh --no-sdk --no-bootstrap --no-artifacts --no-prebuilts > preparation.log 2>&1 || { tail -100 preparation.log; exit 1; }
+./prep-source-build.sh --no-sdk --no-bootstrap --no-artifacts --no-prebuilts > preparation.log 2>&1 || { tail -100 preparation.log; echo "SDK preparation failed. See preparation.log excerpt above." >&2; exit 1; }
 if test -f /tmp/sdk-stage.sh; then
     source /tmp/sdk-stage.sh
 fi
@@ -34,9 +50,8 @@ sed -i '/<Target Name="ExtractSdkArchive"/,/<\/Target>/d' eng/extract-sdk-archiv
 sed -i '/<Target Name="DetermineSourceBuiltSdkVersion"/,/<\/Target>/c\  <Target Name="DetermineSourceBuiltSdkVersion"><PropertyGroup><SourceBuiltSdkVersion>11.0.100</SourceBuiltSdkVersion></PropertyGroup></Target>' Directory.Build.targets
 # Preserve the source-build leak checks on the same SDK files.
 sed -i 's|<SdkArchive Include=.*|<SdkArchive Include="$(DotNetSdkExtractDir)**/*" />|' eng/PublishSourceBuild.props
-/usr/bin/time -v -o build.time ./build.sh -sb --clean-while-building --configuration Release --arch arm64 --official-build-id 20261029.18 --source-repository https://github.com/dotnet/dotnet --source-version 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f /p:BuildInParallel=false > build.log 2>&1 || { tail -120 build.log; grep -R -m2 "error NU" artifacts/log src/source-build-reference-packages/artifacts/log 2>/dev/null | head -40 || true; exit 1; }
+log_build /usr/bin/time -v -o build.time ./build.sh -sb --clean-while-building --configuration Release --arch arm64 --official-build-id 20261029.18 --source-repository https://github.com/dotnet/dotnet --source-version 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f /p:BuildInParallel=false
 test -z "$(find artifacts/assets -name 'dotnet-sdk-*.tar.gz' -print -quit)"
-grep -E "\[[0-9:.]+\] Building [[:alnum:]-]+" build.log > repositories.log || true
 if declare -F finish_component >/dev/null; then
     finish_component
     tar -cf result.tar build.time repositories.log
