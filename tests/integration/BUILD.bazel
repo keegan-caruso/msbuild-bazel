@@ -849,3 +849,18 @@ integration_suite(
     name = "source_sdk",
     cases = ["source_sdk_cases"],
 )
+
+integration_runner(
+    name = "init_runner",
+    srcs = ["init.sh"],
+)
+
+integration_case(
+    name = "init_cases",
+    test_runner = ":init_runner",
+)
+
+integration_suite(
+    name = "init",
+    cases = ["init_cases"],
+)

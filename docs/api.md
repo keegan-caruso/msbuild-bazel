@@ -111,6 +111,37 @@ Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publ
 
 Pass `mappings = "mappings.json"` to opt into [reviewed source patterns](#sync). Otherwise run `bazel run //:sync` after adding, removing or renaming inputs. `bazel run //:sync -- --check` reports the first changed contract field and lists up to ten additions or removals in a changed input list.
 
+## Initialize an existing project
+
+In a trusted, package-free SDK-style workspace, use a reviewed rules checkout containing `@rules_msbuild//:init`. The 0.1.0 release predates this target. With the rules checkout at `../msbuild-bazel`, start with the following `MODULE.bazel` and match the exact SDK version to your root `global.json` if present.
+
+```starlark
+bazel_dep(name = "rules_msbuild", version = "0.0.0")
+local_path_override(module_name = "rules_msbuild", path = "../msbuild-bazel")
+
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.sdk(name = "dotnet", version = "11.0.100")
+use_repo(dotnet, "dotnet")
+register_toolchains("@dotnet//:all")
+```
+
+Run with Bazel 9.3.3 from a workspace without a root BUILD file.
+
+```sh
+bazel run @rules_msbuild//:init
+bazel run //:app
+bazel run //:sync -- --check
+```
+
+Init evaluates local C#, F# and Visual Basic projects in Release. It chooses a single executable plus executable tests named `Tests` or ending in `.Tests`, or a lone library. It skips links, hidden directories, `bin`, `obj`, `node_modules` and `bazel-*`. For multiple applications or a subset, specify the entry projects on the **first** invocation. ProjectSync follows their project references.
+
+```sh
+bazel run @rules_msbuild//:init -- --project App/App.csproj --test Tests/Tests.csproj
+bazel test //:tests
+```
+
+For a library use `bazel build //:app`. Review and commit `BUILD.bazel`, `graph.generated.bzl`, `graph.generated.json` and the module files. Init refuses to overwrite existing declarations. Use [sync](#sync) for later changes or explicit package locks, test adapters and custom mappings. Once the root package exists, you can replace the initial SDK version with `global_json = "//:global.json"` for [SDK selection](#sdks).
+
 ## Sync
 
 ```starlark

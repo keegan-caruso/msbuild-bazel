@@ -33,6 +33,11 @@ internal static class Program
             Environment.SetEnvironmentVariable("MSBuildEnableWorkloadResolver", "false");
             Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
             Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
+            if (args[2] == "--init")
+            {
+                WorkspaceInit.Run(WorkspaceView.PhysicalPath(args[0]), sdk, args[3..]);
+                return 0;
+            }
             var projects = new List<string>();
             string? mappings = null;
             var check = false;

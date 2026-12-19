@@ -1,3 +1,10 @@
+load("//msbuild:sync.bzl", "msbuild_init")
+
+msbuild_init(
+    name = "init",
+    visibility = ["//visibility:public"],
+)
+
 # Environment scaffold only; this target does not compile .NET.
 filegroup(
     name = "repo_setup",
