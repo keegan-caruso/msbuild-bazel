@@ -69,6 +69,8 @@ The same macOS fixture ran [build comparisons](api.md#explain-an-incremental-bui
 
 [Build profiles](api.md#profile-a-build) read the same execution log format. On macOS ARM64 the initializer test exercised a live edit, a saved hit with missing timing and command argument omission. Replaying saved Linux logs with ProjectSync on macOS ARM64 showed two executions after the source edit (graph 2.227 s, runtime layout 0.002 s) and ten hits among eleven recorded actions for recovery. These are sums of recorded action durations, independent of the wall clock and compiler counts.
 
+The same initialization target exercised [multiple applications](api.md#multiple-applications) on macOS ARM64. It checked a shared library, both published layouts, a worker run, the aggregate test suite and an explicit .slnx subset. This covers project discovery and common Release settings.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.

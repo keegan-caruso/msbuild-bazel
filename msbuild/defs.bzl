@@ -112,6 +112,7 @@ def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappin
     graph(name = "graph")
     native.alias(name = name, actual = ":graph")
     _msbuild_explain(name = "explain", target = "//:" + name, tags = ["manual"])
+    _msbuild_profile(name = "profile", target = "//:" + name, tags = ["manual"])
     if apps:
         graph(name = "publish_graph", target = "Publish", runner = ":graph_runner")
     for target, project in apps.items():
