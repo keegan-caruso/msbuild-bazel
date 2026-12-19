@@ -89,15 +89,8 @@ public sealed class NuGetUpdate : ToolFixture
         }
     }
 
-    public enum CacheMode { Explicit, Default, Disabled }
-
-    [Theory]
-    [InlineData(CacheMode.Explicit)]
-    [InlineData(CacheMode.Default)]
-    [InlineData(CacheMode.Disabled)]
-    public async Task AcquisitionFollowsHttpCachePolicyWithoutChangingLocks(CacheMode mode)
+    private void WritePackageProject(PackageFeed feed)
     {
-        await using var feed = new PackageFeed();
         Write("source/NuGet.Config", $"""
             <configuration>
               <packageSources>
@@ -113,6 +106,38 @@ public sealed class NuGetUpdate : ToolFixture
             </Project>
             """);
         Write("source/Code.cs", "public class C {}");
+    }
+
+    [Fact]
+    public async Task InitOmitsUnusedSiblingLockSeeds()
+    {
+        await using var feed = new PackageFeed();
+        WritePackageProject(feed);
+        Write("source/MODULE.bazel", "module(name = \"sample\")");
+        Write("source/Unused.csproj", Read("source/App.csproj"));
+        Write("source/Existing.csproj", Read("source/App.csproj"));
+        Write("source/packages.Existing.lock.json", "{}");
+
+        ExpectSuccess([Runner, PathOf("source"), Path.Combine(SDK, "sdk", "11.0.100"), "--init", "--project", "App.csproj"]);
+        Assert.True(File.Exists(PathOf("source/packages.App.lock.json")));
+        Assert.False(File.Exists(PathOf("source/packages.Unused.lock.json")));
+        Assert.Equal("{}", Read("source/packages.Existing.lock.json"));
+        var graph = Read("source/graph.generated.json");
+        Assert.Contains("packages.App.lock.json", graph);
+        Assert.Contains("packages.Existing.lock.json", graph);
+        Assert.DoesNotContain("packages.Unused.lock.json", graph);
+    }
+
+    public enum CacheMode { Explicit, Default, Disabled }
+
+    [Theory]
+    [InlineData(CacheMode.Explicit)]
+    [InlineData(CacheMode.Default)]
+    [InlineData(CacheMode.Disabled)]
+    public async Task AcquisitionFollowsHttpCachePolicyWithoutChangingLocks(CacheMode mode)
+    {
+        await using var feed = new PackageFeed();
+        WritePackageProject(feed);
         string home = Directory.CreateDirectory(PathOf("home")).FullName;
         var environment = new Dictionary<string, string?> { ["HOME"] = home, ["XDG_DATA_HOME"] = PathOf("data") };
         if (OperatingSystem.IsMacOS())
