@@ -616,6 +616,8 @@ The source SDK smoke test selects the stripped runtime through `runtime_host`. O
 
 The [historical zstd probe](https://github.com/keegan-caruso/msbuild-bazel/blob/a623f952/tests/source_sdk/LINUX_ARM64_11.md#smaller-transfers) compressed a 411,487,487-byte SDK to 323,545,085 bytes (21.4% smaller). Both formats decoded to the same tar SHA-256. The [current module extension](api.md#migrating-archive-declarations) cannot import that archive.
 
+The [unified SDK options](api.md#choose-the-sdk-and-application-runtime) passed the module integration fixture and Linux ARM64 action analysis from macOS. For both compiler choices, `bazel aquery 'deps(//:app)'` on the source SDK example with standalone mode showed one runtime layout, three native runtime actions and three standalone pack actions. Only the source compiler selected the three VMR actions. These checks cover selection. The end-to-end Linux measurements below used the explicit declarations.
+
 #### Component SDK qualification
 
 The [three-stage SDK](api.md#cache-sdk-components-separately) passed the same Ubuntu 26.04 ARM64 application, forced tests, library edit, sync check and optional archive export as the full VMR producer. The [consumer harness](../tests/source_sdk/consumer_scenarios.py) packed a library, restored and tested the package, changed the app output from 42 to 43, rendered Razor and executed the published app with the produced host and CoreLib. A separate checkout and fresh output base with the same disk cache passed `consumer_scenarios.py --require-source-reuse`. The harness requests the package explicitly for inspection even when its consuming graph is cached. The [measurements](performance.md#component-sdk-build) cover build stages and cross-host disk reuse.

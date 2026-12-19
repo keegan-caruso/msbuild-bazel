@@ -214,6 +214,8 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False):
         )
         runtime_package(name = "runtime_package", constraints = platforms)
         return
+    native.alias(name = "runtime", actual = ":sdk_runtime")
+    native.alias(name = "files", actual = ":sdk_files")
     _sdk_archive(name = "archive", layout = ":layout")
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
     msbuild_sdk(
