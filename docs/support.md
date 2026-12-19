@@ -73,6 +73,8 @@ The same initialization target exercised [multiple applications](api.md#multiple
 
 On macOS ARM64 with SDK 11.0.100 and Bazel 9.3.3, `bash scripts/bazel.sh test //tests/integration:init_tests //tests/analysis/... --jobs=2 --local_test_jobs=1` passed 83 targets. A shared workspace discovered three VSTest projects with Microsoft.NET.Test.Sdk 17.14.1 and ran them with `--test_filter=Passes`. The fixture covered xUnit 2.9.3 with VS adapter 3.1.1, NUnit 4.3.2 with NUnit3TestAdapter 5.0.0 and MSTest 3.8.3. It ran xunit.v3.mtp-v2 4.0.0 with TrxReport 2.3.3 directly. These [test options](api.md#tests) were checked with the downloaded SDK and default dotnet host.
 
+On the same host, the initializer fixture checked [workspace maintenance](api.md#refresh-a-workspace). The stale check preserved the edited graph, discovery added and removed an executable test, a hand-edited BUILD file stopped publication and changing a central package version refreshed the native locks and inventory. The new test and final Sync check passed.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.

@@ -5,7 +5,7 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class WorkspaceUpdate
 {
-    internal static void Run(string root, bool packages, string[] args)
+    internal static void Run(string root, string sdk, bool packages, string[] args)
     {
         var check = args is ["--check"];
         if (args.Length != 0 && !check)
@@ -26,7 +26,7 @@ internal static class WorkspaceUpdate
                 ArgumentList = { "--max_idle_secs=60", "--output_base=" + output.FullName },
             };
             // Outer runner paths identify the updater, not the staged target.
-            foreach (var key in new[] { "RUNFILES_DIR", "RUNFILES_MANIFEST_FILE", "RUNFILES_MANIFEST_ONLY", "JAVA_RUNFILES", "TEST_SRCDIR", "RULES_MSBUILD_RUNFILES" })
+            foreach (var key in new[] { "RUNFILES_DIR", "RUNFILES_MANIFEST_FILE", "RUNFILES_MANIFEST_ONLY", "JAVA_RUNFILES", "MSBUILD_EXE_PATH", "MSBuildSDKsPath", "DOTNET_HOST_PATH", "TEST_SRCDIR", "RULES_MSBUILD_RUNFILES" })
             {
                 start.Environment.Remove(key);
             }
@@ -48,6 +48,10 @@ internal static class WorkspaceUpdate
             var originals = new Dictionary<string, string>(StringComparer.Ordinal);
             NuGetUpdate.Copy(root, stage, originals);
             var files = new List<string> { "graph.generated.json", "graph.generated.bzl" };
+            if (WorkspaceInit.Refresh(stage, sdk, packages))
+            {
+                files.Add("BUILD.bazel");
+            }
             if (packages)
             {
                 Bazel("run", "//:update_packages");

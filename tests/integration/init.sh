@@ -86,6 +86,22 @@ mv Worker/App.csproj Worker/Worker.csproj
 bazel run @rules_msbuild//:init -- --workspace
 bazel run //:sync -- --check
 bazel build //:workspace //:library //:app_publish //:worker_publish
+if [[ $SDK_TEST_RID != win-* ]]; then
+    cp -R Tests Extra.Tests
+    mv Extra.Tests/Tests.csproj Extra.Tests/Extra.Tests.csproj
+    bazel run //:update
+    assert_contains BUILD.bazel 'Extra.Tests/Extra.Tests.csproj'
+    bazel test //:extra_tests
+    mv Extra.Tests "$scratch/removed"
+    bazel run //:update
+    if grep -q Extra.Tests BUILD.bazel; then exit 1; fi
+    cp BUILD.bazel "$scratch/generated"
+    echo '# local edit' >> BUILD.bazel
+    if bazel run //:update > "$scratch/manual" 2>&1; then exit 1; fi
+    assert_contains "$scratch/manual" 'Edited BUILD.bazel'
+    assert_contains BUILD.bazel '# local edit'
+    cp "$scratch/generated" BUILD.bazel
+fi
 bazel run //:worker > "$TEST_TMPDIR/worker.log"
 assert_contains "$TEST_TMPDIR/worker.log" 'Hello from MSBuild and Bazel'
 bazel test //:tests --test_output=errors

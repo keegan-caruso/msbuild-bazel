@@ -25,11 +25,6 @@ internal static class Program
             {
                 throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.fsproj|project.ilproj|dirs.proj>... [--check] [--partition-report] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json]");
             }
-            if (args[2] == "--update")
-            {
-                WorkspaceUpdate.Run(WorkspaceView.PhysicalPath(args[0]), args[3] == "packages", args[4..]);
-                return 0;
-            }
             if (args.Length >= 4 && args[2] is "--explain" or "--profile")
             {
                 return BuildExplanation.Run(args[0], args[3], args[4..], args[2] == "--profile").GetAwaiter().GetResult();
@@ -42,6 +37,11 @@ internal static class Program
             Environment.SetEnvironmentVariable("MSBuildEnableWorkloadResolver", "false");
             Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
             Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
+            if (args[2] == "--update")
+            {
+                WorkspaceUpdate.Run(WorkspaceView.PhysicalPath(args[0]), sdk, args[3] == "packages", args[4..]);
+                return 0;
+            }
             if (args[2] == "--init")
             {
                 WorkspaceInit.Run(WorkspaceView.PhysicalPath(args[0]), sdk, args[3..]);
