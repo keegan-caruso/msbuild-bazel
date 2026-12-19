@@ -156,7 +156,7 @@ _sync = rule(
         "srcs": attr.label_list(allow_files = True),
         "output": attr.string(default = "nuget.lock.json"),
         "nuget_update": attr.bool(),
-        "command": attr.string(values = ["", "init", "explain"]),
+        "command": attr.string(values = ["", "init", "explain", "profile"]),
         "configuration": attr.string(default = "Release"),
         "framework": attr.string(),
         "package_build": attr.bool(),
@@ -248,3 +248,9 @@ def msbuild_explain(name, target, **kwargs):
     if not target.startswith("//"):
         fail("Use a workspace target such as //:app")
     _sync(name = name, projects = [target], command = "explain", **kwargs)
+
+def msbuild_profile(name, target, **kwargs):
+    """Summarize recorded actions and timings for a local build target."""
+    if not target.startswith("//"):
+        fail("Use a workspace target such as //:app")
+    _sync(name = name, projects = [target], command = "profile", **kwargs)

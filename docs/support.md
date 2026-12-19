@@ -67,6 +67,8 @@ On macOS ARM64, Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //test
 
 The same macOS fixture ran [build comparisons](api.md#explain-an-incremental-build) on an initial build, a warm build with no spawns and an edit to `Library/Message.cs`. The graph action named the edited input. A synthetic cache hit checked reporting and argument omission. Replaying the earlier Linux app and edit logs also identified the library edit. This checks diagnostics only.
 
+[Build profiles](api.md#profile-a-build) read the same execution log format. On macOS ARM64 the initializer test exercised a live edit, a saved hit with missing timing and command argument omission. Replaying saved Linux logs with ProjectSync on macOS ARM64 showed two executions after the source edit (graph 2.227 s, runtime layout 0.002 s) and ten hits among eleven recorded actions for recovery. These are sums of recorded action durations, independent of the wall clock and compiler counts.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.
