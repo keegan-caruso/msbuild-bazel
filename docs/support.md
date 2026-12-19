@@ -507,6 +507,16 @@ The Windows Server 2025 x64 rerun with SDK 11.0.100 and Bazel 9.3.3 passed both 
 
 WPF `Page` inputs use the existing explicit sync item mapping shown in the fixture. This qualifies control creation, compiled XAML and event behavior under the caller's Windows desktop. Interactive rendering/input, designers, deployment/Publish, and ARM64 desktop execution remain unqualified. The public PE argument limitation described above is unchanged.
 
+#### Building desktop libraries from source
+
+The [pinned source probes](../tests/graph_build/upstream/desktop11.md)
+cover System.Windows.Forms, WindowsBase and PresentationBuildTasks on macOS
+ARM64. See [managed DLL comparisons](performance.md#managed-desktop-projects).
+PresentationCore and PresentationFramework both reach the native
+DirectWriteForwarder project during graph discovery. The Mac probes could
+not load that Visual C++ project. Windows native products, reference packs,
+upstream tests and execution against source-built desktop assemblies remain open.
+
 ### Graph editor snapshots
 
 User setup and export procedure: [graph-editor snapshot workflow](../examples/graph-editor/README.md) (report contract: [`DesignTimeBuild`](api.md#build-and-artifacts)).

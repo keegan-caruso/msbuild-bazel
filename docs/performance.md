@@ -1839,6 +1839,37 @@ For two independent CLI controls, use the offline commands above with `NUGET_PAC
 
 The three implementation DLL hashes differed. Their embedded PDBs listed the same 336 documents, with ordering differences in 69 generated token maps and four profile catalogs. To reproduce a deterministic comparison in a disposable copy, run `git -C "$root" apply "$rules/tests/graph_build/upstream/humanizer-ordering.patch"` before both builds. This [optional patch](../tests/graph_build/upstream/humanizer-ordering.patch) sorts YAML mapping keys ordinally during JSON serialization in Humanizer's source generator. With that single change, the Bazel and locked CLI implementation DLLs matched byte for byte. The rules never apply the patch automatically. These checks cover the selected library and sample calls only.
 
+### Managed desktop projects
+
+[Source pins, mappings and commands](../tests/graph_build/upstream/desktop11.md#managed-probes-on-macos-arm64)
+for individual .NET 11 library graphs on macOS ARM64 with Bazel 9.3.3,
+SDK 11.0.100 and two jobs. Each row is one successful build following
+initialization and troubleshooting, then one immediate repeat. Downloads
+and prior work may be cached. Each repeat recorded zero spawns and Sync
+`--check` passed. WPF used host Perl and skipped reference API validation.
+
+| Graph root | Projects | Locked archives | Build | Repeat | Identical DLLs vs CLI |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| System.Windows.Forms | 8 | 49 | 76.732 s | 0.243 s | 29/32 |
+| WindowsBase | 6 | 24 | 16.079 s | 0.188 s | 14/14 |
+| PresentationBuildTasks | 1 | 9 | 7.025 s | 0.204 s | 14/14 |
+
+A separate run selected the upstream SDK 11.0.100-rc.1.26425.128 through
+the public Init target. With the same mappings and the WindowsBase filename
+workaround, Build and Sync passed for all three roots. Build took 81.533 s,
+18.590 s and 10.235 s respectively. The DLL match counts were identical
+against CLI builds with that SDK. These single runs used different cache
+states and do not establish a performance difference between SDKs.
+
+The independent locked CLI builds used the same adapted inputs outside
+Git. All 52 satellite DLLs matched by SHA-256. Accessibility.dll from
+ILAsm differed in 18 bytes including the PE timestamp. Rebuilding
+System.Windows.Forms.Primitives and then System.Windows.Forms in the
+CLI tree with the Bazel Accessibility.dll and project reference builds
+disabled reproduced both Bazel DLLs exactly. That diagnostic shares an
+input, so the table retains the independent comparison. These runs do
+not measure Windows runtime builds, upstream tests or remote cache reuse.
+
 ### CoreWCF libraries and solution
 
 Use a fresh archive of [CoreWCF at aef18198](https://github.com/CoreWCF/CoreWCF/tree/aef18198b56b608d6940ddb2b8c0050a6bfe0862) without Git metadata. Keep the original projects, sources and NuGet.config. [Register SDK 11.0.100](api.md#initialize-an-existing-project) and copy [corewcf.json](../tests/graph_build/upstream/corewcf.json) to the workspace root as `mappings.json`. The mapping selects `net11.0` for projects using `TestTargetFrameworks`, disables Nerdbank's private project cache, declares the two Roslyn DLLs packaged from the Primitives output directory and pins the resource generation and configuration targets.

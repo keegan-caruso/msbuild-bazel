@@ -1,0 +1,102 @@
+# Windows x64 desktop source controls
+
+Use separate clean Windows x64 checkouts with Git long paths enabled and
+`core.autocrlf=false`. Budget 80 GiB free for full source, tools, packages,
+intermediates and logs as an initial estimate. Measure free space before and
+after each run. Avoid simultaneous builds on a four-core host.
+
+| Repository | v11.0.0 commit | Arcade SDK | Entry point |
+| --- | --- | --- | --- |
+| [WinForms](https://github.com/dotnet/winforms/tree/b49a70610a82133a395227d80efce1ed2c296131) | b49a7061 | 11.0.0-beta.26480.113 | Winforms.sln |
+| [WPF](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f) | ae7ab9b2 | 11.0.0-beta.26461.115 | Microsoft.Dotnet.Wpf.sln |
+
+Both repositories bootstrap SDK `11.0.100-rc.1.26425.128` and use Microsoft.Testing.Platform.
+Keep their separate NuGet.config files and dnceng public feeds. Record the
+actual SDK, compiler, native tools and resolved package versions. The
+[downloaded SDK control](../../fixtures/windows-desktop/README.md) uses the
+rules SDK 11.0.100 and Bazel 9.3.3 independently.
+
+Use VS 2022 with managed desktop, C++, Windows SDK 10.0.19041 and ATL.
+Check WinForms.vsconfig for CMake and the WinForms developer guide for media
+features. WPF's Documentation/wpf.vsconfig includes MFC and C++/CLI. Its
+global.json lists Strawberry Perl 5.38.0.1, .NET Framework 4.8 reference
+assemblies 0.0.0.1 and D3D redist 1.0.0. These are build prerequisites even
+when the applications target modern .NET.
+
+Run each command from the corresponding checkout. Archive the binlogs,
+product hashes and test summaries separately. After a successful control build, start with
+the WinForms primitives tests and WPF DrtXaml. Record the test host and
+confirm the loaded framework modules before interpreting any pass.
+
+```powershell
+# WinForms
+.\build.cmd -configuration Release -platform x64
+# WPF
+.\build.cmd -configuration Release -platform x64 -bl
+```
+
+WinForms' first root is `src/System.Windows.Forms/System.Windows.Forms.csproj`.
+Include the private generator, Accessibility.ilproj, System.Private.Windows.Core
+and System.Windows.Forms.Primitives. Track generated interop and resources.
+For WPF start under `src/Microsoft.DotNet.Wpf/src` with System.Xaml, WindowsBase,
+its reference project, System.Windows.Primitives and PresentationBuildTasks.
+WindowsBase generates package XML tables and trace sources. Check generated
+XAML and BAML before expanding to PresentationCore and PresentationFramework.
+Keep DirectWriteForwarder, WpfGfx, System.Printing, PenImc and native redists
+in the inventory. A managed build alone cannot establish desktop runtime parity.
+
+## Managed probes on macOS ARM64
+
+Use one fresh Git archive per row, extracted outside a Git checkout.
+The CLI can otherwise embed an unrelated parent repository URL and commit.
+These mappings are scoped to the pins above. Review changes to the hashed
+MSBuild documents before updating them.
+
+| Mapping to copy as mappings.json | Project relative to the archive |
+| --- | --- |
+| [WinForms](winforms11.json) | src/System.Windows.Forms/System.Windows.Forms.csproj |
+| [WindowsBase](windowsbase11.json) | src/Microsoft.DotNet.Wpf/src/WindowsBase/WindowsBase.csproj |
+| [PresentationBuildTasks](presentationbuildtasks11.json) | src/Microsoft.DotNet.Wpf/src/PresentationBuildTasks/PresentationBuildTasks.csproj |
+
+For the WindowsBase probe on case-insensitive APFS, rename
+`src/Microsoft.DotNet.Wpf/src/System.Xaml/Directory.Build.Props` through
+a temporary name to `Directory.Build.props` to avoid duplicate Bazel inputs.
+The WPF mappings use host Perl for generated sources and turn off reference
+API validation. The pinned task expects a netcoreapp2.1 tool path while the
+package contains net9.0. PresentationBuildTasks selects net11.0 and declares
+the XLIFF inputs read by the localization targets.
+
+Copy the [quickstart module](../../../examples/quickstart/MODULE.bazel)
+and point the rules override at this checkout. To use the upstream SDK
+pin, replace the SDK's `global_json` argument with
+`version = "11.0.100-rc.1.26425.128"`. Leave global.json untouched.
+Set PROJECT to the selected path and run from the extracted archive.
+
+```sh
+bazel run @rules_msbuild//:init -- --project "$PROJECT" --mappings mappings.json
+bazel build //:app --jobs=2
+bazel run //:sync -- --check
+```
+
+For the separate [stable SDK comparison](../../../docs/performance.md#managed-desktop-projects)
+use a fresh archive. Set the module's SDK version and only `sdk.version`
+in global.json to 11.0.100. Keep the Arcade pins. With ProjectSync built
+in Release, set RULES to the absolute rules checkout.
+
+```sh
+bash "$RULES/scripts/dotnet.sh" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
+  "$PWD" "$RULES/.tools/dotnet/sdk/11.0.100" --init --project "$PROJECT" --mappings mappings.json
+bazel build //:app --jobs=2
+bazel build //:app --jobs=2 --execution_log_json_file="$PWD/../warm.json"
+bazel run //:sync -- --check
+```
+
+For a CLI comparison, copy the sources and generated locks without Bazel
+symlinks to a fresh directory outside Git. Use an empty NUGET_PACKAGES and
+a local feed containing only the locked archives. With the same SDK,
+restore the selected project with `--locked-mode --source "$FEED"` and
+build with `--no-restore -m:2`. Pass Release, NuGetAudit=false,
+UseSharedCompilation=false and the same mapping properties to both commands.
+For Build also pass `"-p:PathMap=$PWD=/_/workspace%2C$DOTNET_ROOT=/_/sdk"`
+using physical paths. Compare each DLL under bazel-bin/app.layout with
+the corresponding product under artifacts/bin and include culture directories.
