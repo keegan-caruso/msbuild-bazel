@@ -107,7 +107,7 @@ msbuild_app(
 )
 ```
 
-Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `explain`, `profile`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. Pass `package_lock = "@nuget//:packages"` for a [registered NuGet inventory](#nuget-updates). This adds `//:update_packages` and wires the inventory into Sync. Use the explicit rules below for multiple locks, multi-targeting or custom test protocols.
+Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `update`, `upgrade`, `explain`, `profile`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. Pass `package_lock = "@nuget//:packages"` for a [registered NuGet inventory](#nuget-updates). This adds `//:update_packages` and wires the inventory into Sync. Use the explicit rules below for multiple locks, multi-targeting or custom test protocols.
 
 Pass `mappings = "mappings.json"` to opt into [reviewed source patterns](#sync). Otherwise run `bazel run //:sync` after adding, removing or renaming inputs. `bazel run //:sync -- --check` reports the first changed contract field and lists up to ten additions or removals in a changed input list.
 
@@ -164,7 +164,7 @@ bazel test //:tests
 
 With `PackageReference` in a selected project or its references, Init resolves packages online using your authored root `NuGet.Config`. Configure a trusted HTTPS V3 source before starting. Central versions in `Directory.Packages.props` are supported. Init stages native locks and `nuget.lock.json`, evaluates the graph with the resolved archives offline, then appends the `nuget` registration to `MODULE.bazel` and writes the declarations. Reserve the name `nuget` and commit all lockfiles. Existing locks or NuGet registrations require [explicit setup](#nuget-updates). For later dependency changes run `bazel run //:update_packages` then `bazel run //:sync`.
 
-For a library use `bazel build //:app`. Review and commit `BUILD.bazel`, `graph.generated.bzl`, `graph.generated.json` and the module files. Init refuses to overwrite existing declarations. Use [sync](#sync) for later changes or explicit package locks, test adapters and custom mappings. Once the root package exists, you can replace the initial SDK version with `global_json = "//:global.json"` for [SDK selection](#sdks).
+For a library use `bazel build //:app`. Review and commit `BUILD.bazel`, `graph.generated.bzl`, `graph.generated.json` and the module files. Init refuses to overwrite existing declarations. Use [update](#refresh-a-workspace) for later changes or [sync](#sync) for a graph with manually maintained declarations. Once the root package exists, you can replace the initial SDK version with `global_json = "//:global.json"` for [SDK selection](#sdks).
 
 ### Multiple applications
 

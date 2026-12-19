@@ -31,7 +31,7 @@ The [component SDK](docs/api.md#cache-sdk-components-separately) builds runtime 
 
 ## Developer experience
 
-The [application shortcut](docs/api.md#application-shortcut) covers initialization, sync diagnostics and [build comparisons](docs/api.md#explain-an-incremental-build). See [SDK selection](docs/api.md#sdks), [host checks](docs/api.md#check-the-local-build-environment), [local progress](examples/source-sdk-app/README.md) and [macOS validation](docs/support.md#application-shortcut-and-sync-diagnostics).
+[Initialization](docs/api.md#initialize-an-existing-project) supports NuGet, multiple projects and managed tests. See [updates and SDK upgrades](docs/api.md#refresh-a-workspace), [build diagnostics](docs/api.md#explain-an-incremental-build), [small graph measurements](docs/performance.md#profiling-a-smaller-graph) and [seven upstream probes](docs/performance.md#upstream-onboarding-and-aspnet-core-build). The [validation record](docs/support.md#application-shortcut-and-sync-diagnostics) covers the host and test scope.
 
 ## Dispatch and completion
 
