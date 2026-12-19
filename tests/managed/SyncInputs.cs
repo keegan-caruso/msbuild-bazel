@@ -205,6 +205,26 @@ public sealed class SyncInputs : SyncFixture
     }
 
     [Fact]
+    public void RestoreAndValidationResolveTheSameAssetsPath()
+    {
+        // The outer build retains the original spelling of ProjectAssetsFile.
+        Write(App, Project.Replace("TargetFramework>", "TargetFrameworks>"));
+        Write("Directory.Build.props", """
+            <Project>
+              <PropertyGroup>
+                <ProjectAssetsFile>$(MSBuildProjectDirectory)/obj//project.assets.json</ProjectAssetsFile>
+              </PropertyGroup>
+            </Project>
+            """);
+        Sync();
+        using var temp = new Scratch();
+        File.Move(PathOf(Contract), temp.At(Contract));
+        File.Delete(PathOf(Declaration));
+        var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+    }
+
+    [Fact]
     public void SingleNodeRestoreAndQualification()
     {
         const string hook = """
