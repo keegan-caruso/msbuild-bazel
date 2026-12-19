@@ -19,6 +19,11 @@ reject 'Refusing to replace BUILD.bazel'
 test ! -e graph.generated.json
 rm BUILD.bazel
 reject 'safe relative input' --project ../Outside.csproj
+reject 'safe relative input' --mappings ../mappings.json
+reject 'Specify --mappings once' --mappings a.json --mappings b.json
+echo '{"entryProperties":{"Missing.csproj":{"TargetFrameworks":"net11.0"}}}' > mappings.json
+reject 'Entry properties require a selected graph root' --mappings mappings.json
+rm mappings.json
 cp global.json "$TEST_TMPDIR/global"
 sed 's/11.0.100/11.0.101/' "$TEST_TMPDIR/global" > global.json
 reject 'global.json requests 11.0.101'
@@ -141,7 +146,31 @@ if [[ $SDK_TEST_RID != win-* ]]; then
     echo '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup></Project>' > Directory.Packages.props
     reject 'authored root NuGet.Config'
     echo '<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>' > NuGet.Config
-    bazel run @rules_msbuild//:init
+    # Exercise reviewed custom targets, evaluation-only items and properties
+    # throughout discovery, package resolution, offline Sync and Update.
+    echo '<Project><Target Name="CheckContract" BeforeTargets="CoreCompile"><Error Condition="&apos;$(NBGV_CacheMode)&apos; != &apos;None&apos;" Text="Missing mapped property"/></Target></Project>' > Directory.Build.targets
+    sed 's|</Project>|<ItemGroup><Folder Include="Properties/" /></ItemGroup></Project>|' Library/Library.csproj > "$scratch/project"
+    cp "$scratch/project" Library/Library.csproj
+    if command -v sha256sum >/dev/null; then
+        digest=$(sha256sum Directory.Build.targets)
+    else
+        digest=$(shasum -a 256 Directory.Build.targets)
+    fi
+    digest=${digest%% *}
+    echo '1' > version.json
+    cat > mappings.json <<MAP
+{"projectDefaults":{"properties":{"NBGV_CacheMode":"None"},"documents":{"Directory.Build.targets":{"sha256":"$digest","targets":["CheckContract"],"inputs":["version.json"]}}},"projects":{"Library/Library.csproj":{"evaluationItems":["Folder"]}}}
+MAP
+    echo '<!-- changed -->' >> Directory.Build.targets
+    reject 'Custom document contract changed' --mappings mappings.json
+    test ! -e nuget.lock.json
+    test ! -e BUILD.bazel
+    sed '$d' Directory.Build.targets > "$scratch/target"
+    cp "$scratch/target" Directory.Build.targets
+    bazel run @rules_msbuild//:init -- --mappings mappings.json
+    assert_contains BUILD.bazel 'mappings = "mappings.json"'
+    assert_contains graph.generated.json '"version.json"'
+    assert_contains nuget.lock.json '"NBGV_CacheMode"'
     assert_contains MODULE.bazel 'nuget.lock('
     assert_contains BUILD.bazel '@nuget//:packages'
     test -s Library/packages.lock.json
