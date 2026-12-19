@@ -20,6 +20,8 @@ All initial release qualification gates passed (latest `main` at `9377a27`; evid
 
 ## Developer experience
 
+Initialization supports NuGet, multiple projects and managed tests. See updates and SDK upgrades, build diagnostics, small graph measurements. The [validation record](docs/support.md) covers the host and test scope.
+
 ## Dispatch and completion
 
 Coordinating instance owns queue edits; agents report results for recording. Max model: Sol 6.1 (medium/large); Terra 6.1 (simple/bounded). Assign non-overlapping files and a separate worktree per change. Create one named Rex session per work item on its execution host, record host/session ID in the queue, and reuse panes. Parallelize independent work across hosts/instances without requiring full upfront design; track dependencies before dispatch.

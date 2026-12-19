@@ -10,7 +10,18 @@ Build, test, and cache .NET project graphs with Bazel while keeping standard `.c
 
 ## Start here
 
-For an existing SDK-style project, register the SDK and initialize the workspace with `bazel run @rules_msbuild//:init`. The generated application shortcut exposes app, test and publish targets. Use `bazel run //:explain` to compare builds around an edit.
+For an existing SDK-style project, register the SDK with a reviewed checkout of the rules. These commands are available on `main` and postdate the 0.1.0 release. Projects with package references need a root `NuGet.Config` and network access for initialization.
+
+| Task | Command |
+|---|---|
+| Check SDK prerequisites and disk usage | `bazel run @dotnet//:doctor -- --storage` |
+| Initialize one app or library | `bazel run @rules_msbuild//:init` |
+| Initialize multiple projects instead | `bazel run @rules_msbuild//:init -- --workspace` |
+| Run a single app and its tests | `bazel run //:app` and `bazel test //:tests` |
+| Refresh discovered targets and locks | `bazel run //:update` |
+| Check an edit or time a build | `bazel run //:explain` or `bazel build //:app --profile=trace.json` |
+
+Review and commit the generated declarations. For existing workspaces, run the diagnostic command before the build you want to investigate. See [application support](docs/support.md) for the required adaptations and remaining blockers.
 
 **Experimental 0.1.0** — pin the release or a reviewed checkout. See [validated scope and limits](docs/support.md).
 
