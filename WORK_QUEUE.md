@@ -27,7 +27,7 @@ The Ubuntu 26.04 ARM64 [standalone runtime and web checks](docs/support.md#stand
 
 ## Phase 3 — SDK decomposition
 
-The [component SDK](docs/api.md#cache-sdk-components-separately) builds runtime dependencies, compiler dependencies and the SDK in separate Bazel actions. The [profile and cross-host disk checks](docs/performance.md#component-sdk-build), [full-build comparison](docs/support.md#component-sdk-qualification) and [standalone pack consumer](examples/runtime-packs/component/README.md) cover Ubuntu 26.04 ARM64. The full VMR build remains the default.
+The [component SDK](docs/api.md#cache-sdk-components-separately) builds runtime dependencies, compiler dependencies and the SDK in separate Bazel actions. The [profile and cross-host disk checks](docs/performance.md#component-sdk-build), [full-build comparison](docs/support.md#component-sdk-qualification) and [standalone pack consumer](examples/runtime-packs/component/README.md) cover Ubuntu 26.04 ARM64. The full VMR build remains the default for `dotnet.source_sdk`. The optional [F# split and read-only HTTP check](docs/performance.md#independent-f-compilation-and-http-recovery) cover a fresh output base on the same Ubuntu ARM64 guest.
 
 ## Developer experience
 

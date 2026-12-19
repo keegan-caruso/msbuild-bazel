@@ -16,6 +16,23 @@ The repository reports show 1,105.57 s inside runtime, 192.01 s inside F# and 22
 
 With the SDK built, the first `run //:app` took 7.519 s. A repeat took 0.165 s with no spawns. The same library edit as the full build below took 2.930 s and ran only `MSBuildGraph` and `MSBuildGraphRuntime`. Forced tests took 0.342 s before and 0.256 s after the edit. Sync took 2.735 s and the optional archive took 35.902 s.
 
+### Independent F# compilation and HTTP recovery
+
+On a Mac mini running an Ubuntu 26.04 ARM64 guest (4 CPUs, 12 GiB), the [source SDK app](../examples/source-sdk-app/README.md) used SDK 11.0.100, VMR `297acf93` and Bazel 9.3.3 with `--jobs=2`. The [private HTTP cache](support.md#component-cache-checks) had an 18 GiB limit. Disk action caching was disabled. A first producer with `components = True` seeded the runtime, then was interrupted after the compiler started. A second output base with [`split_fsharp = True`](api.md#cache-sdk-components-separately) reused the runtime over HTTP and ran F# alongside the other 13 compiler repositories. Both branches fed SDK assembly. The single action measurements below include source extraction and preparation. The branches overlap, so adding all four times would double count work.
+
+| Producer action | Seconds | Declared outputs |
+| --- | ---: | ---: |
+| Runtime | 1,129.113 | 341 |
+| Compiler dependencies without F# | 465.700 | 156 |
+| F# | 396.080 | 3 |
+| SDK assembly | 264.656 | 6,624 |
+
+The second `bazel run //:app` took 760.497 s with a cached runtime and printed the expected greeting. The private cache retained 8,101,724,262 bytes. The compressed bootstrap package archive inside `bootstrap.tar` measured 813,459,876 bytes. The archive writer now closes its temporary copy before source expansion. Peak disk usage was not measured. Each branch extracted its own source and bootstrap trees. Hardware and cache state differ from the three-stage measurement, so the figures cannot establish a speedup.
+
+After the producer stopped, the service switched to read-only mode. With a fresh output base in the same guest, run `bazel fetch //:app` then the [recovery command](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) with `--remote_download_outputs=all`. Bazel reported **43.987 s** excluding fetch, 13 remote hits and one local native toolchain package action. The app printed the same greeting. The server counted 12,177 successful GETs, no misses and no writes. Bazel shutdown timed out on defunct JVM PIDs. The producer JVM was confirmed defunct before consumer startup.
+
+Run `tests/source_sdk/verify-recovery.jq` with `--arg components required` and the local runtime, compiler, F# and assembly entries from the two producer logs. The consumer matched all four action digests, 500 intermediate outputs including stage reports and 6,623 SDK layout files (1,390,265,628 bytes). This covers HTTP recovery within one guest, with shared repository downloads. Cross-machine HTTP transfer and eviction were not tested.
+
 ### Cross-host component recovery
 
 We copied the three stages’ action entries and content blobs from the MacBook disk cache to a Mac mini Ubuntu 26.04 ARM64 guest. The mini prepared bootstrap inputs and native tools locally first. It requested the runtime, then both components, then the layout. Each request recovered one additional action from disk. Bazel reported 1.359 s, 0.786 s and 2.477 s respectively, excluding transfer and preflight.

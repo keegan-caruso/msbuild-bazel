@@ -33,6 +33,11 @@ bazel query 'labels(layout, @dotnet//:archive)' > "$TEST_TMPDIR/archive.log"
 assert_contains "$TEST_TMPDIR/archive.log" "//:layout"
 bazel query 'labels(stages, @dotnet//:product)' > "$TEST_TMPDIR/stages.log"
 test ! -s "$TEST_TMPDIR/stages.log"
+declare_product sdk 11.0.100 linux-arm64 '' ', split_fsharp = True'
+reject 'split_fsharp requires components = True'
+declare_product sdk 11.0.100 linux-arm64 '' ', components = True, split_fsharp = True'
+bazel query 'attr(split_fsharp, 1, @dotnet//:product)' > "$TEST_TMPDIR/split.log"
+assert_contains "$TEST_TMPDIR/split.log" '//:product'
 declare_product sdk 11.0.100 linux-arm64 '' ', components = True'
 bazel query 'labels(stages, @dotnet//:product)' > "$TEST_TMPDIR/stages.log"
 for stage in runtime compiler; do

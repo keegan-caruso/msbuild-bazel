@@ -269,7 +269,7 @@ _source_attrs = {
     "platforms": attr.string_list(default = ["linux-arm64"]),
 }
 
-_source_sdk = tag_class(attrs = dict(_source_attrs, components = attr.bool()))
+_source_sdk = tag_class(attrs = dict(_source_attrs, components = attr.bool(), split_fsharp = attr.bool()))
 _source_runtime = tag_class(attrs = dict(
     _source_attrs,
     kind = attr.string(values = ["", "coreclr", "aspnetcore", "aspnetcore-standalone"]),

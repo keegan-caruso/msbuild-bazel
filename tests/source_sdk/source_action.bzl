@@ -86,8 +86,18 @@ def _source_sdk(ctx):
     reports = []
     if ctx.files.stages and (not ctx.attr.direct_layout or len(ctx.files.stages) != 2):
         fail("The staged SDK requires runtime and compiler scripts and a direct layout")
-    for stage in ctx.files.stages:
-        name = stage.basename.removesuffix(".sh")
+    stages = [(f.basename.removesuffix(".sh"), f) for f in ctx.files.stages]
+    assemble = ctx.files.stages[-1] if stages else None
+    if ctx.attr.split_fsharp:
+        if len(stages) != 2:
+            fail("split_fsharp requires the staged SDK")
+        stages = stages[:1]
+        for name in ["compiler", "fsharp"]:
+            script = ctx.actions.declare_file(ctx.label.name + ".stages/" + name + ".sh")
+            ctx.actions.expand_template(template = assemble, output = script, substitutions = {"component=all": "component=" + name})
+            stages.append((name, script))
+
+    for name, stage in stages:
         root = ctx.label.name + ".stages/" + name + "/"
         component = ctx.actions.declare_directory(root + name)
         report = ctx.actions.declare_file(root + "report.tar")
@@ -100,7 +110,8 @@ def _source_sdk(ctx):
             "SourceSdkComponent" + name.capitalize(),
             "Building VMR " + name + " dependencies",
             stage,
-            previous,
+            # Both compiler branches require the runtime handoff only.
+            previous[:1],
         )
         previous.append(component)
         reports.append(report)
@@ -113,7 +124,7 @@ def _source_sdk(ctx):
         outputs,
         "SourceSdkAssemble" if previous else "SourceSdkBuild",
         "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source locally (one long action)",
-        ctx.files.stages[-1] if previous else None,
+        assemble,
         previous,
     )
     groups = {"evidence": depset([evidence]), "driver": depset([driver])}
@@ -127,6 +138,7 @@ source_sdk = rule(
     implementation = _source_sdk,
     attrs = {
         "direct_layout": attr.bool(),
+        "split_fsharp": attr.bool(),
         "stages": attr.label_list(allow_files = [".sh"]),
         "system_bwrap": attr.bool(doc = "Verify and use root-owned packaged /usr/bin/bwrap; no fallback."),
         "driver_sdk": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
