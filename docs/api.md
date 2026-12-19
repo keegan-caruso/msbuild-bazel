@@ -107,9 +107,25 @@ msbuild_app(
 )
 ```
 
-Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. For NuGet locks, multi-targeting, or custom test protocols, use the explicit rules below.
+Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `explain`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. For NuGet locks, multi-targeting, or custom test protocols, use the explicit rules below.
 
 Pass `mappings = "mappings.json"` to opt into [reviewed source patterns](#sync). Otherwise run `bazel run //:sync` after adding, removing or renaming inputs. `bazel run //:sync -- --check` reports the first changed contract field and lists up to ten additions or removals in a changed input list.
+
+## Explain an incremental build
+
+In an initialized workspace or one using `msbuild_app`, run the following before and after a source edit. Run it **before** building the app another way so it can observe the actions.
+
+```bash
+bazel run //:explain
+# Edit a declared source file, then repeat.
+bazel run //:explain
+```
+
+The command calls `bazel build` on the application or library target from the workspace root. Set `RULES_MSBUILD_BAZEL` to the absolute path of a Bazel executable or wrapper if needed. The inner build uses its own defaults and workspace configuration. To compare two existing Bazel JSON execution logs, use `bazel run //:explain -- before.json after.json` with workspace-relative or absolute paths. This mode skips the inner build and leaves history unchanged. For explicit rules, load `msbuild_explain` from `@rules_msbuild//msbuild:sync.bzl` and declare `msbuild_explain(name = "explain", target = "//:app")`.
+
+Each recorded action shows the mnemonic, target, runner and cache result. Up to 20 workspace input changes are shown per action compared with its previous observation. A warm build can produce an empty log, which leaves history intact. A file change is evidence of a different input. Generated files, toolchains, flags and cache availability can also affect reuse. An empty log cannot prove a remote hit.
+
+The temporary execution log can contain private arguments and environment values. The command deletes it on exit and saves only action identifiers, workspace paths and hashes under the user's local application data directory in `rules_msbuild/explain`. Set `RULES_MSBUILD_EXPLAIN_DIR` to an absolute directory to isolate history. Keep manually recorded logs private.
 
 ## Initialize an existing project
 

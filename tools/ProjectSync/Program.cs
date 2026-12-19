@@ -25,6 +25,10 @@ internal static class Program
             {
                 throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.fsproj|project.ilproj|dirs.proj>... [--check] [--partition-report] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json]");
             }
+            if (args[2] == "--explain")
+            {
+                return BuildExplanation.Run(args[0], args[3], args[4..]).GetAwaiter().GetResult();
+            }
             using var profile = SyncProfile.Measure("sync-total");
             using var sdkDirectory = new SdkDirectory(OperatingSystem.IsWindows() ? args[1] : WorkspaceView.PhysicalPath(args[1]));
             var sdk = sdkDirectory.Path;
