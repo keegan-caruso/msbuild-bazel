@@ -92,7 +92,7 @@ def _sync_impl(ctx):
         "MSBuildSyncBootstrap",
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and not ctx.attr.nuget_update,
     )
-    if ctx.attr.nuget_update:
+    if ctx.attr.nuget_update or ctx.attr.initialize:
         return sync_launcher(ctx, tc, payload)
     if any([target in ctx.attr.inputs for target in ctx.attr.build_inputs]):
         fail("A producer cannot be both inputs and build_inputs")
@@ -155,6 +155,7 @@ _sync = rule(
         "srcs": attr.label_list(allow_files = True),
         "output": attr.string(default = "nuget.lock.json"),
         "nuget_update": attr.bool(),
+        "initialize": attr.bool(),
         "configuration": attr.string(default = "Release"),
         "framework": attr.string(),
         "package_build": attr.bool(),
@@ -172,6 +173,10 @@ _sync = rule(
         "_project": attr.label(default = Label("//tools/ProjectSync:ProjectSync.csproj"), allow_single_file = True),
     } | _shell_launcher_attrs(),
 )
+
+def msbuild_init(name, **kwargs):
+    """Expose ProjectSync's create-only workspace initializer."""
+    _sync(name = name, projects = [], initialize = True, **kwargs)
 
 def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, *, infer_references = False, **kwargs):
     """Declare a tool that evaluates local projects and writes graph.generated.json and graph.generated.bzl.
