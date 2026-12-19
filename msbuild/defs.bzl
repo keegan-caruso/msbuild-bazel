@@ -1,7 +1,7 @@
 """Public API for declared MSBuild graphs, artifacts and executable tests."""
 
 load("//msbuild:graph.bzl", _msbuild_graph = "msbuild_graph", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_layouts = "msbuild_graph_layouts", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_restore = "msbuild_graph_restore", _msbuild_graph_runner = "msbuild_graph_runner", _msbuild_graph_test = "msbuild_graph_test")
-load("//msbuild:sync.bzl", _msbuild_explain = "msbuild_explain", _msbuild_sync = "msbuild_sync")
+load("//msbuild:sync.bzl", _msbuild_explain = "msbuild_explain", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_sync = "msbuild_sync")
 load("//msbuild/private:inputs.bzl", _msbuild_file_binding = "msbuild_file_binding", _msbuild_tool = "msbuild_tool")
 load("//msbuild/private:layouts.bzl", _msbuild_layout = "msbuild_layout", _msbuild_native_tool = "msbuild_native_tool", _msbuild_runtime = "msbuild_runtime")
 load("//msbuild/private:native_toolchain.bzl", _msbuild_native_toolchain = "msbuild_native_toolchain", _msbuild_native_toolchain_archive = "msbuild_native_toolchain_archive", _msbuild_native_toolchain_packages = "msbuild_native_toolchain_packages")
@@ -51,7 +51,7 @@ msbuild_graph_layouts = _msbuild_graph_layouts
 
 msbuild_graph_output = _msbuild_graph_output
 
-def msbuild_app(name, project, graph = None, tests = [], library = False, mappings = None):
+def msbuild_app(name, project, graph = None, tests = [], library = False, mappings = None, package_lock = None):
     """Declare a workspace's sync, application, executable tests and publish layout.
 
     Args:
@@ -60,13 +60,16 @@ def msbuild_app(name, project, graph = None, tests = [], library = False, mappin
         graph: Generated app_graph function. Omit only for the first sync.
         tests: Executable test project paths.
         library: Export a library layout instead of a runnable application.
+        package_lock: Default archive inventory, also enables update_packages.
         mappings: Optional reviewed ProjectSync mappings, including compileGlobs.
     """
     if native.package_name():
         fail("msbuild_app must be called from the workspace root")
     if project in tests or len(depset(tests).to_list()) != len(tests):
         fail("msbuild_app needs distinct application and test projects")
-    _msbuild_sync(name = "sync", projects = [project] + tests, mappings = mappings)
+    if package_lock:
+        _msbuild_nuget_update(name = "update_packages", projects = [project] + tests, mappings = mappings)
+    _msbuild_sync(name = "sync", projects = [project] + tests, mappings = mappings, package_lock = package_lock)
     if graph == None:
         return
     graph(name = "graph")
