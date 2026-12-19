@@ -55,6 +55,40 @@ public sealed class NuGetUpdate : ToolFixture
         });
     }
 
+    [Fact]
+    public void RestorePreservesAuthoredConfigSpellingAndChecksContents()
+    {
+        Write("nuget.config", EmptySources);
+        const string project = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            """;
+        Write("App.csproj", project + "</Project>");
+        ExpectSuccess(Update(Root, "App.csproj"));
+        var original = Read("nuget.lock.json");
+        Assert.Contains("\"nuget.config\"", original);
+        Write("App.csproj", project + """
+              <Target Name="ChangeConfig" AfterTargets="Restore">
+                <WriteLinesToFile File="nuget.config" Lines="&lt;!-- changed --&gt;" />
+              </Target>
+            </Project>
+            """);
+        var result = Run(Dotnet, Update(Root, "App.csproj"));
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("NuGet config changed", result.Stdout + result.Stderr);
+        Assert.Equal(original, Read("nuget.lock.json"));
+        Assert.Equal(EmptySources, Read("nuget.config"));
+
+        if (!File.Exists(PathOf("NuGet.Config")))
+        {
+            Write("NuGet.Config", EmptySources);
+            var ambiguous = Run(Dotnet, Update(Root, "App.csproj"));
+            Assert.NotEqual(0, ambiguous.Code);
+            Assert.Contains("unambiguous authored root", ambiguous.Stdout + ambiguous.Stderr);
+            Assert.Equal(original, Read("nuget.lock.json"));
+        }
+    }
+
     public enum CacheMode { Explicit, Default, Disabled }
 
     [Theory]
