@@ -37,6 +37,10 @@ internal static class Program
                 var files = Runfiles.ForLauncher(out _);
                 return TestProtocolLaunch.Run(Read(files.Resolve(request), ArtifactJson.Default.TestProtocolRequest), args, files);
             }
+            if (args is ["explain", var explainRoot, var explainTarget, .. var explainArgs])
+            {
+                return BuildExplanation.Run(explainRoot, explainTarget, explainArgs);
+            }
             if (args is ["graph-output", var graphOutput])
             {
                 GraphOutputs.Export(Read(graphOutput, ArtifactJson.Default.GraphOutputRequest));
@@ -77,7 +81,7 @@ internal static class Program
                 return TestProtocolLaunch.Run(Read(args[1], ArtifactJson.Default.TestProtocolRequest), args[2..]);
             }
 
-            throw new ArgumentException("Expected layout/extract/native-toolchain/test-protocol/select");
+            throw new ArgumentException("Expected layout/extract/native-toolchain/test-protocol/select/explain");
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
     }

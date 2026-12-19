@@ -33,6 +33,26 @@ assert_contains BUILD.bazel 'exports_files(["global.json"])'
 assert_contains BUILD.bazel 'Tests/Tests.csproj'
 reject 'Refusing to replace graph.generated.json'
 bazel run //:sync -- --check
+if [[ $SDK_TEST_RID != win-* ]]; then
+    export RULES_MSBUILD_EXPLAIN_DIR="$scratch/history"
+    export RULES_MSBUILD_BAZEL="$scratch/nested"
+    cat > "$scratch/nested" <<SCRIPT
+#!/usr/bin/env bash
+exec "$BIT_BAZEL_BINARY" --nosystem_rc --nohome_rc --noworkspace_rc "--output_base=$scratch/bazel" "\$@"
+SCRIPT
+    chmod +x "$scratch/nested"
+    bazel run //:explain > "$scratch/first"
+    assert_contains "$scratch/first" 'MSBuildGraph //:graph'
+    bazel run //:explain > "$scratch/warm"
+    assert_contains "$scratch/warm" 'No recorded actions'
+    echo '// explain' >> Library/Message.cs
+    bazel run //:explain > "$scratch/edited"
+    assert_contains "$scratch/edited" 'changed Library/Message.cs'
+    echo '{"targetLabel":"//:graph","mnemonic":"MSBuildGraph","runner":"remote","cacheHit":true,"listedOutputs":["out"],"inputs":[],"commandArgs":["secret"]}' > "$scratch/hit"
+    bazel run //:explain -- "$scratch/hit" "$scratch/hit" > "$scratch/result"
+    assert_contains "$scratch/result" 'cache hit (remote)'
+    if grep -q secret "$scratch/result" "$scratch/history/"*.json; then exit 1; fi
+fi
 bazel run //:app > "$TEST_TMPDIR/app.log"
 assert_contains "$TEST_TMPDIR/app.log" 'Hello from MSBuild and Bazel'
 bazel test //:tests --test_output=errors

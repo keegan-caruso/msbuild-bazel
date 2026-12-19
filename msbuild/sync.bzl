@@ -1,11 +1,10 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
 load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS")
-
-load("//msbuild/private:paths.bzl", _TOOLCHAIN = "TOOLCHAIN", _runfile = "runfile")
+load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs", _shell_runfiles = "shell_runfiles", _write_shell_script = "write_shell_script")
 load("//msbuild/private:sync_preparation.bzl", "prepare_sync", "sync_launcher")
 
 def _source_globs_impl(ctx):
@@ -92,7 +91,7 @@ def _sync_impl(ctx):
         "MSBuildSyncBootstrap",
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and not ctx.attr.nuget_update,
     )
-    if ctx.attr.nuget_update or ctx.attr.initialize:
+    if ctx.attr.nuget_update or ctx.attr.command:
         return sync_launcher(ctx, tc, payload)
     if any([target in ctx.attr.inputs for target in ctx.attr.build_inputs]):
         fail("A producer cannot be both inputs and build_inputs")
@@ -155,7 +154,7 @@ _sync = rule(
         "srcs": attr.label_list(allow_files = True),
         "output": attr.string(default = "nuget.lock.json"),
         "nuget_update": attr.bool(),
-        "initialize": attr.bool(),
+        "command": attr.string(values = ["", "init"]),
         "configuration": attr.string(default = "Release"),
         "framework": attr.string(),
         "package_build": attr.bool(),
@@ -176,7 +175,7 @@ _sync = rule(
 
 def msbuild_init(name, **kwargs):
     """Expose ProjectSync's create-only workspace initializer."""
-    _sync(name = name, projects = [], initialize = True, **kwargs)
+    _sync(name = name, projects = [], command = "init", **kwargs)
 
 def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, *, infer_references = False, **kwargs):
     """Declare a tool that evaluates local projects and writes graph.generated.json and graph.generated.bzl.
@@ -237,3 +236,69 @@ def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configurati
     if not projects:
         fail("msbuild_nuget_update requires entry projects")
     _sync(name = name, projects = projects, output = output, configuration = configuration, framework = framework, mappings = mappings, nuget_update = True, **kwargs)
+
+def _explain_impl(ctx):
+    target = ctx.attr.target
+
+    tc = ctx.toolchains[_TOOLCHAIN]
+    if tc == None:
+        fail("msbuild_explain requires a registered MSBuild SDK toolchain")
+
+    runtime_tc = ctx.toolchains[_RUNTIME_TOOLCHAIN]
+    if runtime_tc != None and runtime_tc.runtime.launch_mode == "dotnet":
+        host = runtime_tc.runtime
+        direct = getattr(host, "runfiles_host", None)
+        host_input = direct.dotnet if direct else host.directory
+        host_files = direct.files if direct else host.files
+        entry_point = host.entry_point
+    else:
+        direct = struct(dotnet = tc.dotnet, files = tc.runtime)
+        host_input = tc.dotnet
+        host_files = tc.runtime
+        entry_point = tc.dotnet.basename
+    launcher = ctx.actions.declare_file(ctx.label.name)
+    _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
+set -euo pipefail
+resolve_runfile %s
+host_root="${RULES_MSBUILD_RESOLVED_RUNFILE%s}"
+native_host_root="${RULES_MSBUILD_NATIVE_RUNFILE%s}"
+dotnet="$host_root/"%s
+resolve_runfile %s
+runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+export DOTNET_ROOT="$native_host_root"
+workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
+case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
+%s
+exec "$dotnet" "$runner" explain "$workspace" %s "$@"
+""" % (
+        _quote(_runfile(ctx, host_input)),
+        "%/*" if direct else "",
+        "%/*" if direct else "",
+        _quote(entry_point),
+        _quote(_runfile(ctx, tc.runner)),
+        "export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1",
+        _quote(target),
+    ))
+    return [DefaultInfo(
+        executable = _shell_launcher(ctx, launcher),
+        runfiles = _shell_runfiles(ctx, files = [launcher, host_input, tc.runner], transitive_files = depset(transitive = [host_files, tc.runner_support])),
+    )]
+
+_explain = rule(
+    implementation = _explain_impl,
+    executable = True,
+    toolchains = [
+        _TOOLCHAIN,
+        config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False),
+        config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False),
+    ],
+    attrs = {
+        "target": attr.string(mandatory = True),
+    } | _shell_launcher_attrs(),
+)
+
+def msbuild_explain(name, target, **kwargs):
+    """Compare workspace inputs recorded by Bazel for a local build target."""
+    if not target.startswith("//"):
+        fail("Use a workspace target such as //:app")
+    _explain(name = name, target = target, **kwargs)
