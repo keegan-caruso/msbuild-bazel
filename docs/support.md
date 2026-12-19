@@ -638,6 +638,19 @@ The [historical zstd probe](https://github.com/keegan-caruso/msbuild-bazel/blob/
 
 The [unified SDK options](api.md#choose-the-sdk-and-application-runtime) passed the module integration fixture and Linux ARM64 action analysis from macOS. For both compiler choices, `bazel aquery 'deps(//:app)'` on the source SDK example with standalone mode showed one runtime layout, three native runtime actions and three standalone pack actions. Only the source compiler selected the three VMR actions. These checks cover selection. The end-to-end Linux measurements below used the explicit declarations.
 
+#### Component cache checks
+
+For private HTTP qualification on a single trusted test host, create an empty scratch directory and start the existing loopback service there. `--sdk` raises its limits to 18 GiB total and 4 GiB per PUT for large VMR inputs. The service rejects oversized uploads without eviction. It has no authentication and is for disposable test environments only.
+
+```sh
+work=$(mktemp -d)
+python3 tests/graph_build/private_http_cache.py serve --sdk --socket "$work/cache.sock" --root "$work/data"
+```
+
+Follow the [component cache instructions](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) with `CACHE=http://127.0.0.1:18726`. Between producer and consumer write `recovery` to the service's `data/phase` file and wait for `data/metrics.json` to show that phase before allowing consumer access. It rejects writes in recovery mode. Stop the service after collecting request counts and compare the action logs.
+
+On macOS ARM64, `python3.14 -m unittest discover -s tests/host_tooling -p test_cross_host_recovery.py` passed eight tests. A separate loopback probe got 404 for a missing blob, 400 for an invalid upload, 200 for a valid upload and 403 for a read-only upload. The blob remained readable. The component verifier accepted matching synthetic hits from recorded Linux action metadata and rejected an omitted compiler action, changed output size and local fallback. These controls check the protocol and verifier only.
+
 #### Component SDK qualification
 
 The [three-stage SDK](api.md#cache-sdk-components-separately) passed the same Ubuntu 26.04 ARM64 application, forced tests, library edit, sync check and optional archive export as the full VMR producer. The [consumer harness](../tests/source_sdk/consumer_scenarios.py) packed a library, restored and tested the package, changed the app output from 42 to 43, rendered Razor and executed the published app with the produced host and CoreLib. A separate checkout and fresh output base with the same disk cache passed `consumer_scenarios.py --require-source-reuse`. The harness requests the package explicitly for inspection even when its consuming graph is cached. The [measurements](performance.md#component-sdk-build) cover build stages and cross-host disk reuse.

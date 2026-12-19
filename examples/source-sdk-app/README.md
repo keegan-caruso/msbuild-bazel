@@ -68,4 +68,8 @@ jq -en --slurpfile seed "$LOG/seed.json" --slurpfile recovery "$LOG/recovery.jso
   -f ../../tests/source_sdk/verify-recovery.jq
 ```
 
+For the component SDK use a fresh output base on each side. Add `--arg components required` to the jq invocation to check that the runtime and compiler stages were also recovered. This compares action keys, paths, sizes and content hashes, including each intermediate stage report. It rejects missing, duplicate, failed or locally executed stages. An ordinary warm build can skip stages entirely.
+
+After verification, replace `--experimental_remote_require_cached` with ordinary read-only access (`--remote_upload_local_results=false`) when developers should build misses locally. A cache hit proves reuse of an action. Top-level downloads can leave intermediate blobs unmaterialized. To exercise every download, request `@dotnet//:layout --output_groups=+components` with `--remote_download_outputs=all` on a fresh consumer. Keep seed permissions limited to trusted producers.
+
 Repository downloads and local Debian package extraction still run. With top-level downloads Bazel can leave unused SDK outputs in the cache. The comparison uses action metadata. See the [earlier archive-based measurements](../../docs/performance.md#source-sdk-cache-recovery).
