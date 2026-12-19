@@ -503,6 +503,8 @@ Public sync/check, generated `app_graph` Build and both `msbuild_graph_binary` l
 & $env:RULES_MSBUILD_PYTHON tests/graph_build/windows_desktop.py C:\fresh-desktop-results
 ```
 
+The Windows Server 2025 x64 rerun with SDK 11.0.100 and Bazel 9.3.3 passed both versions after the driver requested retained intermediates and read BAML there. The earlier workspace-only lookup failed after both apps ran. This check uses the downloaded framework.
+
 WPF `Page` inputs use the existing explicit sync item mapping shown in the fixture. This qualifies control creation, compiled XAML and event behavior under the caller's Windows desktop. Interactive rendering/input, designers, deployment/Publish, and ARM64 desktop execution remain unqualified. The public PE argument limitation described above is unchanged.
 
 ### Graph editor snapshots

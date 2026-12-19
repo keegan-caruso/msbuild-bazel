@@ -52,7 +52,7 @@ def main():
         build.write_text(build.read_text() + '''
 load(":graph.generated.bzl", "app_graph")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-app_graph(name="graph", profile_build=True)
+app_graph(name="graph", profile_build=True, retain_intermediates=True)
 msbuild_graph_binary(name="wpf", graph=":graph", project="WpfApp/WpfApp.csproj")
 msbuild_graph_binary(name="forms", graph=":graph", project="FormsApp/FormsApp.csproj")
 ''')
@@ -63,7 +63,7 @@ msbuild_graph_binary(name="forms", graph=":graph", project="FormsApp/FormsApp.cs
                 for name in ['Logic/Message.cs', 'WpfApp/MainWindow.xaml', 'WpfApp/Program.cs']:
                     path = workspace / name
                     path.write_text(path.read_text().replace('v1', 'v2'))
-            bazel('build-' + version, 'build', '//:graph', '--remote_cache=', '--disk_cache=',
+            bazel('build-' + version, 'build', '//:graph', '--output_groups=+intermediates,+diagnostics', '--remote_cache=', '--disk_cache=',
                 '--execution_log_json_file=' + str(base / ('execution-' + version + '.json')))
             text = (base / ('execution-' + version + '.json')).read_text()
             actions = []
@@ -82,15 +82,16 @@ msbuild_graph_binary(name="forms", graph=":graph", project="FormsApp/FormsApp.cs
             forms = bazel('forms-' + version, 'run', '//:forms')
             assert f'WPF:STA:compiled-xaml-{version}:desktop-{version}:2' in wpf, wpf
             assert f'WINFORMS:STA:desktop-{version}:2' in forms, forms
-            baml = staged / 'WpfApp/obj/Release/net11.0-windows/MainWindow.baml'
+            baml_name = 'WpfApp/obj/Release/net11.0-windows/MainWindow.baml'
+            baml = graph / 'intermediates' / baml_name
             assert baml.is_file(), 'WPF markup compiler did not emit BAML'
             hashes = {name: hashlib.sha256((staged / name).read_bytes()).hexdigest() for name in [
-                'WpfApp/obj/Release/net11.0-windows/MainWindow.baml',
                 'WpfApp/bin/Release/net11.0-windows/WpfApp.dll',
                 'FormsApp/bin/Release/net11.0-windows/FormsApp.dll',
                 'Logic/bin/Release/net11.0/Logic.dll']}
+            hashes[baml_name] = hashlib.sha256(baml.read_bytes()).hexdigest()
             if original:
-                for name in [next(iter(hashes)), 'Logic/bin/Release/net11.0/Logic.dll']:
+                for name in [baml_name, 'Logic/bin/Release/net11.0/Logic.dll']:
                     assert hashes[name] != original[name], 'Edited input did not change output: ' + name
             original = hashes
             results.append(dict(version=version, hashes=hashes, graph=report))
