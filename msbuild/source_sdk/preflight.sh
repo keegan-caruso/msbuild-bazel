@@ -52,6 +52,11 @@ if [[ $selection != downloaded ]]; then
 fi
 [[ " $platforms " == *" $os-$arch "* ]] || fail "Add $os-$arch to dotnet.sdk platforms for a local build."
 if [[ -n ${BUILD_WORKSPACE_DIRECTORY:-} ]]; then cd "$BUILD_WORKSPACE_DIRECTORY"; fi
+storage=false
+if [[ ${1:-} == --storage ]]; then
+    storage=true
+    shift
+fi
 launcher=${RULES_MSBUILD_BAZEL:-${RULES_MSBUILD_BAZELISK:-bazel}}
 command -v "$launcher" >/dev/null || fail "Set RULES_MSBUILD_BAZEL to your Bazel launcher."
 if [[ $doctor == true ]]; then
@@ -78,4 +83,14 @@ else
     available=$(df -Pk "$base" | awk 'END {printf "%.1f GiB", $4 / 1048576}')
 fi
 echo "Bazel output base $base has $available available."
+if [[ $storage == true ]]; then
+    [[ -d "$base" && "$base" == /* && "$base" != / ]] || fail "Invalid Bazel output base."
+    echo "Disk usage in KiB (allocated blocks, links are not followed)"
+    for name in external execroot sandbox; do
+        if [[ -d "$base/$name" ]]; then
+            du -sk "$base/$name" || fail "Stop active builds and check permissions before measuring storage."
+        fi
+    done
+    echo "The output base excludes separately configured disk and repository caches."
+fi
 echo "SDK host checks passed."

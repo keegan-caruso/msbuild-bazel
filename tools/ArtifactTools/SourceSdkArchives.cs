@@ -14,12 +14,13 @@ internal static class SourceSdkArchives
     {
         using var document = JsonDocument.Parse(File.ReadAllBytes(pin));
         var expected = document.RootElement.GetProperty("portableBootstrap").GetProperty("inventorySha256").GetString();
-        using var packages = new FileStream(Path.GetTempFileName(), FileMode.Open, FileAccess.ReadWrite,
-            FileShare.None, 65536, FileOptions.DeleteOnClose);
-        WritePackages(packages, raw, replacements, expected);
-        packages.Position = 0;
         using (var writer = new TarWriter(File.Create(bootstrap), TarEntryFormat.Gnu))
         {
+            // Release the package spool before expanding the much larger VMR.
+            using var packages = new FileStream(Path.GetTempFileName(), FileMode.Open, FileAccess.ReadWrite,
+                FileShare.None, 65536, FileOptions.DeleteOnClose);
+            WritePackages(packages, raw, replacements, expected);
+            packages.Position = 0;
             Repack(writer, rc, ".dotnet/");
             writer.WriteEntry(Entry("prereqs/packages/archive/Private.SourceBuilt.Artifacts.Bootstrap.tar.gz", packages));
         }

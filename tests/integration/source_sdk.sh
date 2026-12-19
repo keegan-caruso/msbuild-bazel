@@ -61,6 +61,10 @@ RULES_MSBUILD_BAZEL="$TEST_TMPDIR/info" bazel run @dotnet//:doctor > "$TEST_TMPD
 assert_contains "$TEST_TMPDIR/doctor.log" "SDK 11.0.100 (downloaded)"
 assert_contains "$TEST_TMPDIR/doctor.log" "remote_cache option found"
 if grep -E 'secret.invalid|private/path' "$TEST_TMPDIR/doctor.log"; then exit 1; fi
+mkdir -p "$TEST_TMPDIR/execroot"
+RULES_MSBUILD_BAZEL="$TEST_TMPDIR/info" bazel run @dotnet//:doctor -- --storage > "$TEST_TMPDIR/storage.log"
+assert_contains "$TEST_TMPDIR/storage.log" "$TEST_TMPDIR/execroot"
+if grep -E 'secret.invalid|private/path' "$TEST_TMPDIR/storage.log"; then exit 1; fi
 unified_sdk 'source = True, global_json = "//:global.json"'
 bazel query 'labels(stages, @dotnet//:product)' > "$TEST_TMPDIR/stages.log"
 assert_contains "$TEST_TMPDIR/stages.log" "//msbuild/source_sdk:compiler.sh"

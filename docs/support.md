@@ -585,6 +585,8 @@ Traversal coordinators keep Restore state without emitting assemblies (reject dy
 
 On macOS ARM64, `bazel run @dotnet//:doctor` for SDK 11.0.100 reported the host, runtime, disk space and a configured disk cache. The source SDK check rejected the unsupported host before building the VMR.
 
+On macOS ARM64, `bash scripts/bazel.sh test //tests/integration:source_sdk //tests/suites:managed_SourceSdkArchiveTests` passed the doctor storage fixture with a stubbed output base and archive preparation tests. The managed bootstrap writer releases its temporary package file before expanding the VMR source. These tests check behavior and archive contents. They do not measure peak disk savings.
+
 ### .NET 11 VMR on Ubuntu ARM64
 
 The [source SDK app](../examples/source-sdk-app/README.md) uses `dotnet.source_sdk` in a development checkout.
