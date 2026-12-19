@@ -77,7 +77,9 @@ On macOS ARM64, Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //test
 
 On case-insensitive macOS ARM64, `bash scripts/bazel.sh test //tests/suites:managed_NuGetUpdate` preserved the authored `nuget.config` spelling in the lock when NuGet reported `NuGet.Config`. A change to the staged file during restore failed and left the original config and lock intact. Keep one root config. The duplicate-name control requires a case-sensitive volume.
 
-The same macOS fixture ran [build comparisons](api.md#explain-an-incremental-build) on an initial build, a warm build with no spawns and an edit to `Library/Message.cs`. The graph action named the edited input. A synthetic cache hit checked reporting and argument omission. Replaying the earlier Linux app and edit logs also identified the library edit. This checks diagnostics only.
+Fresh copies of [Dapper](performance.md#dapper-with-reviewed-mappings) and [Humanizer](performance.md#humanizer-with-a-reviewed-target) also passed the documented `init`, `bazel build //:app` and `bazel run //:sync -- --check` commands with their original lowercase configs, including Humanizer’s trusted signers. These runs kept the rules SDK pin and selected one framework per library. Dapper’s DLL still matched the locked CLI build.
+
+The Init fixture ran [build comparisons](api.md#explain-an-incremental-build) on an initial build, a warm build with no spawns and an edit to `Library/Message.cs`. The graph action named the edited input. A synthetic cache hit checked reporting and argument omission. Replaying the earlier Linux app and edit logs also identified the library edit. This checks diagnostics only.
 
 [Build profiles](api.md#profile-a-build) read the same execution log format. On macOS ARM64 the initializer test exercised a live edit, a saved hit with missing timing and command argument omission. Replaying saved Linux logs with ProjectSync on macOS ARM64 showed two executions after the source edit (graph 2.227 s, runtime layout 0.002 s) and ten hits among eleven recorded actions for recovery. These are sums of recorded action durations, independent of the wall clock and compiler counts.
 
