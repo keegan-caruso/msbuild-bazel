@@ -10,7 +10,7 @@ Build, test, and cache .NET project graphs with Bazel while keeping standard `.c
 
 ## Start here
 
-For an existing package-free project, register the SDK and initialize the workspace with `bazel run @rules_msbuild//:init`. The generated application shortcut exposes app, test and publish targets. Use `bazel run //:explain` to compare builds around an edit.
+For an existing SDK-style project, register the SDK and initialize the workspace with `bazel run @rules_msbuild//:init`. The generated application shortcut exposes app, test and publish targets. Use `bazel run //:explain` to compare builds around an edit.
 
 **Experimental 0.1.0** — pin the release or a reviewed checkout. See [validated scope and limits](docs/support.md).
 

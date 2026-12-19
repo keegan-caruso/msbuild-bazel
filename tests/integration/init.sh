@@ -60,3 +60,20 @@ rm BUILD.bazel graph.generated.bzl graph.generated.json
 bazel run @rules_msbuild//:init -- --project Library/Library.csproj
 assert_contains BUILD.bazel 'library = True'
 bazel build //:app
+
+if [[ $SDK_TEST_RID != win-* ]]; then
+    rm BUILD.bazel graph.generated.bzl graph.generated.json
+    sed 's|</Project>|<ItemGroup><PackageReference Include="Newtonsoft.Json" /></ItemGroup></Project>|' Library/Library.csproj > "$scratch/project"
+    cp "$scratch/project" Library/Library.csproj
+    echo '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup></Project>' > Directory.Packages.props
+    reject 'authored root NuGet.Config'
+    echo '<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>' > NuGet.Config
+    bazel run @rules_msbuild//:init
+    assert_contains MODULE.bazel 'nuget.lock('
+    assert_contains BUILD.bazel '@nuget//:packages'
+    test -s Library/packages.lock.json
+    test -s nuget.lock.json
+    bazel run //:sync -- --check
+    bazel run //:app
+    bazel test //:tests
+fi

@@ -7,7 +7,7 @@ namespace RulesMSBuild.ProjectSync;
 // NuGet resolves in an owned workspace. Builds consume only the resulting locks.
 internal static class NuGetUpdate
 {
-    internal static async Task Run(string[] args)
+    internal static async Task Run(string[] args, Action<string, string, NuGetArchive[], Dictionary<string, string>>? prepare = null)
     {
         if (args.Length < 3)
         {
@@ -189,17 +189,18 @@ internal static class NuGetUpdate
                 lockFiles = locks.Keys.ToArray(),
                 packages,
             }, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
+            var products = locks.ToDictionary(pair => Path.Combine(source, pair.Key), pair => pair.Value, StringComparer.Ordinal);
+            if (!products.TryAdd(destination, manifest))
+            {
+                throw new InvalidDataException("NuGet manifest overlaps a project lockfile");
+            }
+            prepare?.Invoke(workspace, packageRoot, packages, products);
             foreach (var (path, digest) in originals)
             {
                 if (!File.Exists(path) || Digest(path) != digest)
                 {
                     throw new InvalidDataException("Input changed during NuGet update: " + Path.GetRelativePath(source, path));
                 }
-            }
-            var products = locks.ToDictionary(pair => Path.Combine(source, pair.Key), pair => pair.Value, StringComparer.Ordinal);
-            if (!products.TryAdd(destination, manifest))
-            {
-                throw new InvalidDataException("NuGet manifest overlaps a project lockfile");
             }
             if (check)
             {

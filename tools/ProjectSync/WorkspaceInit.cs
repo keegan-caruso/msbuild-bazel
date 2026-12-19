@@ -85,6 +85,7 @@ internal static class WorkspaceInit
         {
             throw new ArgumentException("Each project can be selected only once");
         }
+        var hasPackages = HasPackages(root, entries);
         var build = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
             load(":graph.generated.bzl", "app_graph")
@@ -104,17 +105,28 @@ internal static class WorkspaceInit
         {
             build += $"    tests = {JsonSerializer.Serialize(tests)},\n";
         }
+        if (hasPackages)
+        {
+            build += "    package_lock = \"@nuget//:packages\",\n";
+        }
         build += ")\n";
 
         var stage = Directory.CreateTempSubdirectory("msbuild-init-");
         try
         {
-            using var view = WorkspaceView.Create(root, null, null);
-            GraphGenerator.Run(view.Root, sdk, entries.ToArray(), false, root, view: view, publicationRoot: stage.FullName);
             File.WriteAllText(Path.Combine(stage.FullName, "BUILD.bazel"), build);
-            foreach (var name in outputs)
+            if (hasPackages)
             {
-                File.Copy(Path.Combine(stage.FullName, name), Path.Combine(root, name), overwrite: false);
+                PreparePackages(root, sdk, entries.ToArray(), outputs, stage.FullName);
+            }
+            else
+            {
+                using var view = WorkspaceView.Create(root, null, null);
+                GraphGenerator.Run(view.Root, sdk, entries.ToArray(), false, root, view: view, publicationRoot: stage.FullName);
+                foreach (var name in outputs)
+                {
+                    File.Copy(Path.Combine(stage.FullName, name), Path.Combine(root, name), overwrite: false);
+                }
             }
         }
         finally
@@ -127,6 +139,59 @@ internal static class WorkspaceInit
         {
             Console.WriteLine("bazel test //:tests");
         }
+    }
+
+    private static bool HasPackages(string root, List<string> entries)
+    {
+        using var projects = new ProjectCollection();
+        var graph = new Microsoft.Build.Graph.ProjectGraph(entries.Select(path =>
+            new Microsoft.Build.Graph.ProjectGraphEntryPoint(Path.Combine(root, path),
+                new Dictionary<string, string> { ["Configuration"] = "Release", ["ImportProjectExtensionProps"] = "false", ["ImportProjectExtensionTargets"] = "false" })), projects, null);
+        return graph.ProjectNodes.Any(node => node.ProjectInstance.GetItems("PackageReference").Count != 0);
+    }
+
+    private static void PreparePackages(string root, string sdk, string[] entries, string[] outputs, string stage)
+    {
+        const string registration = """
+
+            nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+            nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json")
+            use_repo(nuget, "nuget")
+            """;
+        var module = Path.Combine(root, "MODULE.bazel");
+        var original = File.ReadAllText(module);
+        if (original.Contains("nuget.bzl", StringComparison.Ordinal) || File.Exists(Path.Combine(root, "nuget.lock.json")))
+        {
+            throw new InvalidDataException("Existing NuGet declarations detected. Use explicit package_lock and sync.");
+        }
+        NuGetConfigs.RequireRoot(root);
+        Console.WriteLine("Resolving PackageReference dependencies using workspace NuGet.Config");
+        var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
+        NuGetUpdate.Run([root, sdkRoot, .. entries, "--sdk-version", Path.GetFileName(sdk)],
+            (workspace, packageRoot, packages, products) =>
+            {
+                var archives = packages.Select(package =>
+                {
+                    var id = package.id.ToLowerInvariant();
+                    var path = $"{id}/{package.version}/{id}.{package.version}.nupkg";
+                    return new SyncPackage(package.id, package.version, path, Archive: true);
+                }).ToArray();
+                using var view = WorkspaceView.CreateBound(workspace, new SyncInputs([], archives, "@nuget//:packages"), new Runfiles(packageRoot));
+                GraphGenerator.Run(view.Root, sdk, entries, false, workspace, view: view,
+                    packageBuild: true, resolveReferences: true, publicationRoot: stage);
+                foreach (var name in outputs)
+                {
+                    products.Add(Path.Combine(root, name), File.ReadAllText(Path.Combine(stage, name)));
+                }
+                foreach (var path in products.Keys)
+                {
+                    if (Path.Exists(path) || new FileInfo(path).LinkTarget is not null)
+                    {
+                        throw new InvalidDataException("Refusing to replace " + Path.GetRelativePath(root, path));
+                    }
+                }
+                products.Add(module, original + "\n" + registration + "\n");
+            }).GetAwaiter().GetResult();
     }
 
     private static IEnumerable<string> Discover(string root)
