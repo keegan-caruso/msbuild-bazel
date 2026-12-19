@@ -61,6 +61,10 @@ A disposable quickstart loaded with `bazel query //:*`. The same query rejected 
 
 On macOS ARM64 with Bazel 9.3.3 and downloaded SDK 11.0.100, `bash scripts/bazel.sh test //tests/integration:quickstart //tests/suites:managed_SyncContracts --jobs=2 --local_test_jobs=1 --nocache_test_results` passed the disposable quick start and 40 contract tests. The [shortcut](api.md#application-shortcut) ran the first sync, app, Publish layout, library layout and single and multiple executable tests. A reviewed `Library/*.cs` glob accepted new and removed files without regenerating the graph. An explicit addition outside that pattern failed `--check` with the added path. These checks cover package-free projects with a single framework.
 
+### Workspace initialization
+
+On macOS ARM64, Bazel 9.3.3 and SDK 11.0.100, `bash scripts/bazel.sh test //tests/integration:init` created declarations for an app, its referenced library and an executable test. It checked sync, ran the app and tests, and built an explicitly selected library. Negative cases rejected an existing BUILD file, existing graph, traversal, SDK mismatch and ambiguous entry points. [Initialization](api.md#initialize-an-existing-project) requires a registered SDK and trusted MSBuild inputs. This case covers a package-free C# workspace.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.
