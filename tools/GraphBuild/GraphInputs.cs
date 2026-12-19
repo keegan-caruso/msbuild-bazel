@@ -475,6 +475,14 @@ internal sealed class GraphInputs : IDisposable
         {
             if (!allowed.Contains(path) && !sharedPaths.Contains(path))
             {
+                if (RelativePathComponents.IsDirectoryBuildProbe(path))
+                {
+                    var authored = RelativePathComponents.AuthoredDirectoryBuildPath(path);
+                    if (allowed.Contains(authored) || sharedPaths.Contains(authored))
+                    {
+                        return;
+                    }
+                }
                 // Some SDK resolvers return Sdk/Sdk.props for archives containing
                 // sdk/Sdk.props on case-insensitive filesystems. Require matching
                 // bytes from the declared package; never accept a case-only match.

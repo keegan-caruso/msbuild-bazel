@@ -603,6 +603,8 @@ On Linux ARM64, `python3 tests/graph_build/protocols.py` (ordinary + `--graph-wo
 
 ## Graph inputs
 
+- `bash scripts/bazel.sh test //tests/suites:managed_SyncContracts` on macOS ARM64 with case-insensitive APFS verified that a default item named `Directory.Build.Props` and MSBuild's `Directory.Build.props` import produce a single graph input with the authored spelling. Sync also checks this spelling for `Directory.Build.targets`. The test exercises distinct files only on case-sensitive volumes.
+
 - `//tests/integration:preparation` (Linux ARM64, 8.8.0 / 9.3.0): shared multi-root offline Restore, root hooks, escaped/per-root props, all-TFM Restore, parallel private Build (≤4 nodes, CPU-bounded; see [measurements](performance.md#parallel-compiler-qualification)).
 - `//tests/integration:cached_sync` (Linux ARM64, SDK 10.0.400, 8.8.0 / 9.3.0): declared-source prep, cached checks, invalidation, shell tasks, directory producers (rejecting authored links), and stopped-producer strict-lock recovery (4-project, runtime-bootstrap, 543-config managed, and live runtime/JIT handoff with **227 remote hits / 0 executions**, 5 native producers, 6 JIT tests, forced 9-hit / 0-compile JIT recovery via `runtime_jit_public_consumer.py --preparation-base=BASE`; see [cached preparation](performance.md#cached-preparation); RBE unqualified).
 - `//tests/integration:source_globs`, `:dynamic_sources`, `:recursive_sources` (Linux ARM64, 8.8.0 / 9.2.0): body edits, add/remove/rename/empty sets without sync/Restore (recursive covers new subdirs and `bazel-*` filenames), 3-eval reuse on body edits, membership reset, guard rejections, and HTTP recovery (`DYNAMIC_SOURCE_CACHE_URL`; small fixture on one host).
