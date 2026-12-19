@@ -75,6 +75,8 @@ On macOS ARM64 with SDK 11.0.100 and Bazel 9.3.3, `bash scripts/bazel.sh test //
 
 On the same host, the initializer fixture checked [workspace maintenance](api.md#refresh-a-workspace). The stale check preserved the edited graph, discovery added and removed an executable test, a hand-edited BUILD file stopped publication and changing a central package version refreshed the native locks and inventory. The new test and final Sync check passed.
 
+On macOS ARM64 a disposable quickstart using exact `global.json` registration passed `bazel run //:upgrade -- --sdk 11.0.101` from SDK 11.0.100. The selected graph SDK and global pin matched, the application ran, the executable test passed and `bazel run //:update -- --check` reported no changes. The initializer fixture also rejected a malformed version and preserved the original declarations after a simulated Bazel failure. This [upgrade check](api.md#upgrade-an-exact-sdk-pin) covers the downloaded SDK only.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.
