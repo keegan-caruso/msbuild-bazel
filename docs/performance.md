@@ -328,6 +328,14 @@ matched all 52, 580 and 2,180 files respectively by graph size. Both edits
 skipped Sync preparation and Restore and rebuilt one and two partitions
 respectively. Repeating an unchanged build ran zero spawns.
 
+#### Profiling a smaller graph
+
+On macOS ARM64 with Bazel 9.3.3 and SDK 11.0.100, a 22-project C# fixture used the fan-out shape from `SmallGraphUsesExplicitMeasurementsWithinCleanBudget` in [Partitions.cs](../tests/managed/Partitions.cs). Each of four branches referenced four private leaves and one shared project. Compare whole `app_graph(name = "graph")` with [profiled](api.md#automatic-partitions) `partitions = "auto"` after Sync. Use setup cost 100, default compile and external costs, and 5,000 body edits with zero API edits for `Leaf1_0`. These synthetic weights favor frequent private edits.
+
+After each seed, change a private method in that leaf three times and run `bazel build //:graph --jobs=2` with a separate JSON execution log each time. Whole-graph edits took 6.010, 6.069 and 6.753 s. Profiled edits took 1.445, 1.367 and 1.417 s. Each profiled log showed one MSBuild graph action for the isolated leaf. The unprofiled default for small graphs stays whole. The single sequential seed runs took 8.192 s whole and 11.515 s split with different bootstrap reuse, so the modeled 5% clean-time limit is no guarantee of measured build time. Validate the tradeoff on the target graph.
+
+Run `bash scripts/bazel.sh test //tests/suites:managed_Partitions` to check plan selection, explicit partition limits and fallback when setup is expensive.
+
 #### Partition boundaries for a frequently edited leaf
 
 Use the static 73-project fixture above, with two jobs and two local CPUs.
