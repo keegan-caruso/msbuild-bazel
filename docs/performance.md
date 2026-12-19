@@ -1762,3 +1762,46 @@ component actions on a cold build, zero on a no-op and two after a left-branch
 implementation edit. Only the left branch and SDK reran. A fresh output base
 ran all four and reproduced the edited fixture digest. This measures scheduling
 and isolation only. It supplies no Linux VMR timings or SDK equivalence claim.
+
+## Upstream onboarding and ASP.NET Core build
+
+On macOS ARM64, [rules at 28a442b0](https://github.com/keegan-caruso/msbuild-bazel/tree/28a442b09d0ed3f55e47d38898eb466bf165b936), Bazel 9.3.3 and SDK 11.0.100, ProjectSync initialized the original [CustomBindingExample](https://github.com/dotnet/AspNetCore.Docs/tree/52ce13bd5ae5a41046a84034201c4db551a875ca/aspnetcore/fundamentals/minimal-apis/samples/10.0/CustomBindingExample). The pinned SDK had only the .NET 11 ASP.NET Core reference pack. For builds, copy the sample directory at its original relative path and the upstream root `.editorconfig` into two fresh workspaces. Change only `net10.0` to `net11.0` in both projects and use an empty package source list.
+
+Run `dotnet build "$project" -c Release -m:2` in one copy. In the other, [register the pinned SDK](api.md#initialize-an-existing-project) and run `bazel run @rules_msbuild//:init --jobs=2 -- --project "$project"` once. Measure `bazel build //:app --jobs=2` with separate JSON execution logs. Use the sample's relative project path for `project`. Repeat without edits, then change the root greeting in `Program.cs` to `Hello after edit!` and build again.
+
+| Wall time, seconds | First build | No change | Greeting edit |
+|---|---:|---:|---:|
+| .NET CLI | 1.255 | 0.736 | 0.781 |
+| Bazel | 5.935 | 0.239 | 2.396 |
+
+These are single sequential runs, CLI first, with local tool downloads available. Bazel's first build excludes initialization (9.218 s reported by Bazel before executing the initializer) and includes graph runner bootstrap. No spawns ran on the repeat. The edit ran only `MSBuildGraph` and `MSBuildGraphRuntime`. Bazel was faster on the unchanged build and slower on this small edit.
+
+After the edit, launch the CLI DLL and Bazel app independently with `ASPNETCORE_URLS=http://127.0.0.1:0`. The five requests in `TestCustomBindingExample.http` against their loopback ports matched response bodies and status codes (four 200, one 400). The original DLL hashes differed and the embedded PDB paths differed. In a separate CLI rebuild with `--no-restore --no-incremental -p:UseSharedCompilation=false "-p:PathMap=$baselineRoot=/_/workspace"`, the edited DLL matched Bazel byte for byte, as did both settings files, dependencies, runtime configuration and static web asset endpoints. This covers the adapted sample only.
+
+### Other upstream project probes
+
+For each pinned checkout below, run the Release ProjectSync DLL with `"$root" "$sdkDirectory" --init --project "$project"`. These probes measure the first onboarding blocker at the same rules revision. They do not establish build or test compatibility. For the first four projects, the initial SDK check failed. To check the next step, replace only the root `global.json` in a disposable copy with the rules pin. Those four and Roslyn required a [package lock](api.md#nuget-updates). The runtime pin was left intact.
+
+| Pinned project | Requested SDK | First package requiring a lock, where reached |
+|---|---|---|
+| [Dapper](https://github.com/DapperLib/Dapper/blob/050288cf5c186af282848fbe760322c25de9a9ae/Dapper/Dapper.csproj) | 10.0.102 | Microsoft.NETFramework.ReferenceAssemblies 1.0.3 |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/blob/5903fa65863ec66dabf10646b9c09b33130a03e8/src/FluentValidation/FluentValidation.csproj) | 10.0.0 | Zomp.SyncMethodGenerator 1.6.17 |
+| [Serilog](https://github.com/serilog/serilog/blob/f951c20cbccf2154eb09920437bd95e8b37f75c0/src/Serilog/Serilog.csproj) | 11.0.101 | PolySharp 1.17.1 |
+| [Humanizer](https://github.com/Humanizr/Humanizer/blob/2af006adb52d9697a00e5efee4a9a29a3b558a84/src/Humanizer/Humanizer.csproj) | 11.0.100-rc.1.26425.128 | Polyfill 11.0.1 |
+| [Roslyn core](https://github.com/dotnet/roslyn/blob/73470d978c7389401c92365a7161ebe6efef58ba/src/Compilers/Core/Portable/Microsoft.CodeAnalysis.csproj) | 11.0.100 | Roslyn.Diagnostics.Analyzers 5.15.0-1.26613.2 |
+| [System.Collections](https://github.com/dotnet/runtime/blob/7cb993bb4abd2ca26fcc02e0234a4716e7a49ece/src/libraries/System.Collections/src/System.Collections.csproj) | 12.0.100-alpha.1.26609.104 | SDK mismatch |
+
+### Upstream libraries with NuGet initialization
+
+With [rules at 8b8e6d1a](https://github.com/keegan-caruso/msbuild-bazel/tree/8b8e6d1a), repeat the first four probes on fresh copies of those pins without Git metadata. Keep the macOS ARM64 host, Bazel 9.3.3 and SDK 11.0.100. For these compatibility probes, use the rules `global.json`, target only `net11.0` in each selected library and move Serilog's `net10.0` feature condition to that framework. Leave C# sources unchanged. Register the downloaded SDK as in [initialization](api.md#initialize-an-existing-project). Replace the root NuGet configuration with a single HTTPS V3 source at `https://api.nuget.org/v3/index.json` after `<clear/>`.
+
+Use the same ProjectSync invocation as above. After initialization run `bazel build //:app --jobs=2` twice with separate JSON execution logs and `bazel run //:sync --jobs=2 -- --check`. Both successful cases generated native locks, an archive inventory and a library layout. Both Sync checks passed.
+
+| Adapted library | Locked archives | First build | No change |
+|---|---:|---:|---:|
+| FluentValidation | 3 | 10.663 s | 0.313 s |
+| Serilog | 2 | 8.978 s | 0.287 s |
+
+Times are single Bazel elapsed measurements after initialization. The first builds ran package validation, graph bootstrap, graph build and layout. Neither repeat recorded a spawn. For each library, copy the Bazel-fetched archives to a local feed and use an empty `NUGET_PACKAGES` directory. Run `dotnet restore "$project" --locked-mode --source "$feed" -p:Configuration=Release -p:NuGetAudit=false`, then `dotnet build "$project" -c Release --no-restore -m:2 -p:UseSharedCompilation=false "-p:PathMap=$root=/_/workspace%2C$NUGET_PACKAGES=/_/packages"`. The DLL SHA-256 and XML documentation matched the Bazel layout in both cases. This compares the adapted library builds only. It does not cover upstream test suites or their original framework matrices.
+
+Dapper and Humanizer both restored, then rejected a project reference outside the workspace to Nerdbank.GitVersioning's `build/PrivateP2PCaching.proj` (3.9.50 and 3.10.94 respectively). Setting `NBGV_CacheMode` to `None` in the disposable root `Directory.Build.props` let both reach offline Sync. Dapper required explicit transfer of `EmbeddedFiles`, `Folder` and `SourceRoot`. Humanizer required a reviewed mapping for its custom `Directory.Build.targets`. Neither completed initialization.
