@@ -569,6 +569,8 @@ def graph_tests(name):
         ("settings", {"test_settings": "settings.xml", "test_settings_output": "generated.xml"}, "Declare either test_settings or test_settings_output"),
         ("test_directory", {"test_working_directory": "../outside"}, "test_working_directory must be a safe"),
         ("runner", {"test_protocol": "vstest"}, "VSTest requires an explicit test_runner"),
+        ("two_runners", {"test_protocol": "vstest", "test_runner": ":executable_test_tool", "test_sdk_runner": True}, "VSTest requires an explicit test_runner"),
+        ("mtp_runner", {"test_protocol": "mtp", "test_sdk_runner": True}, "only supported by VSTest"),
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
     ]:
         msbuild_graph_test(name = case, graph = ":graph", project = "App.csproj", tags = ["manual"], **attrs)

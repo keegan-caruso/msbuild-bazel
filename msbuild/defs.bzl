@@ -51,15 +51,22 @@ msbuild_graph_layouts = _msbuild_graph_layouts
 
 msbuild_graph_output = _msbuild_graph_output
 
-def msbuild_app(name, project, graph = None, tests = [], library = False, mappings = None, package_lock = None):
+def _project_test(name, project, options):
+    kwargs = dict(options.get(project, {}))
+    if kwargs.get("test_protocol") == "vstest" and not kwargs.get("test_runner"):
+        kwargs.setdefault("test_sdk_runner", True)
+    msbuild_graph_test(name = name, graph = ":graph", project = project, **kwargs)
+
+def msbuild_app(name, project, graph = None, tests = [], library = False, mappings = None, package_lock = None, test_options = {}):
     """Declare a workspace's sync, application, executable tests and publish layout.
 
     Args:
         name: Application target name.
         project: Main project path, relative to the workspace root.
         graph: Generated app_graph function. Omit only for the first sync.
-        tests: Executable test project paths.
+        tests: Test project paths.
         library: Export a library layout instead of a runnable application.
+        test_options: Test project path to msbuild_graph_test keyword arguments.
         package_lock: Default archive inventory, also enables update_packages.
         mappings: Optional reviewed ProjectSync mappings, including compileGlobs.
     """
@@ -67,6 +74,9 @@ def msbuild_app(name, project, graph = None, tests = [], library = False, mappin
         fail("msbuild_app must be called from the workspace root")
     if project in tests or len(depset(tests).to_list()) != len(tests):
         fail("msbuild_app needs distinct application and test projects")
+    for path in test_options:
+        if path not in (tests.values() if type(tests) == "dict" else tests):
+            fail("Unknown test project in test_options: " + path)
     if package_lock:
         _msbuild_nuget_update(name = "update_packages", projects = [project] + tests, mappings = mappings)
     _msbuild_sync(name = "sync", projects = [project] + tests, mappings = mappings, package_lock = package_lock)
@@ -80,18 +90,18 @@ def msbuild_app(name, project, graph = None, tests = [], library = False, mappin
     else:
         msbuild_graph_binary(name = name, graph = ":graph", project = project)
     if len(tests) == 1:
-        msbuild_graph_test(name = "tests", graph = ":graph", project = tests[0])
+        _project_test("tests", tests[0], test_options)
     elif tests:
         targets = []
         for index, test in enumerate(tests):
             target = "tests_" + str(index + 1)
-            msbuild_graph_test(name = target, graph = ":graph", project = test)
+            _project_test(target, test, test_options)
             targets.append(":" + target)
         native.test_suite(name = "tests", tests = targets)
     graph(name = "publish_graph", target = "Publish", runner = ":graph_runner")
     msbuild_graph_layout(name = "publish", graph = ":publish_graph", project = project)
 
-def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappings = None, package_lock = None):
+def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappings = None, package_lock = None, test_options = {}):
     """Share one configured Build graph between named entry points.
 
     Args:
@@ -101,11 +111,15 @@ def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappin
         libraries: Layout label names mapped to project paths.
         tests: Test label names mapped to project paths.
         mappings: Optional ProjectSync mappings.
+        test_options: Test project path to msbuild_graph_test keyword arguments.
         package_lock: Default NuGet inventory.
     """
     projects = apps.values() + libraries.values() + tests.values()
     if not projects or len(depset(projects).to_list()) != len(projects):
         fail("Expected distinct workspace entry projects")
+    for path in test_options:
+        if path not in (tests.values() if type(tests) == "dict" else tests):
+            fail("Unknown test project in test_options: " + path)
     if package_lock:
         _msbuild_nuget_update(name = "update_packages", projects = projects, mappings = mappings)
     _msbuild_sync(name = "sync", projects = projects, mappings = mappings, package_lock = package_lock)
@@ -121,6 +135,6 @@ def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappin
     for target, project in libraries.items():
         msbuild_graph_layout(name = target, graph = ":graph", project = project)
     for target, project in tests.items():
-        msbuild_graph_test(name = target, graph = ":graph", project = project)
+        _project_test(target, project, test_options)
     if tests:
         native.test_suite(name = "tests", tests = [":" + target for target in tests])
