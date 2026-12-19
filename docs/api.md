@@ -180,6 +180,14 @@ The initializer emits `msbuild_workspace` with named `apps`, `libraries` and `te
 
 For App, Worker and a shared Library, run `bazel build //:workspace`, `bazel run //:worker`, `bazel build //:library` or `bazel build //:worker_publish`. Build and test targets share one graph. The per-app publication layouts share a separate Publish graph. `bazel test //:tests` selects all declared tests.
 
+### Refresh a workspace
+
+Run `bazel run //:update` after changing project membership, package versions or graph inputs. Use `bazel run //:update -- --check` to report stale files without publishing changes. Bazel itself may refresh its module lock before the command starts. Use `--lockfile_mode=error` on the outer invocation for a strict check.
+
+Both shortcuts stage the workspace beside the original, refresh registered NuGet packages online and run Sync in a separate Bazel output base. The updater checks that the original inputs are unchanged before publishing changed locks and graph files. A failed staged command leaves them untouched. Use a trusted checkout with a writable parent, ordinary files and workspace-relative inputs. Set `RULES_MSBUILD_BAZEL` to an absolute Bazel launcher path when needed. The launcher must forward startup options including the private output base.
+
+Init records its selection and a checksum in the first comment of BUILD.bazel. Update repeats that selection and refreshes discovered targets. For manual target ownership, remove that comment before editing. Authored BUILD files and older workspaces without the comment retain their targets. Switching between a package-free project and a NuGet inventory requires changing registration explicitly. For a quick offline source check without package updates, use `bazel run //:sync -- --check`.
+
 ## Sync
 
 ```starlark

@@ -59,6 +59,19 @@ SCRIPT
     assert_contains "$scratch/live" 'Build elapsed'
     assert_contains "$scratch/live" '1 x MSBuildGraph  executed'
     if grep -q secret "$scratch/summary" "$scratch/result" "$scratch/history/"*.json; then exit 1; fi
+    cat > "$scratch/maintenance" <<SCRIPT
+#!/usr/bin/env bash
+exec "$BIT_BAZEL_BINARY" --nosystem_rc --nohome_rc --noworkspace_rc "\$@"
+SCRIPT
+    chmod +x "$scratch/maintenance"
+    export RULES_MSBUILD_BAZEL="$scratch/maintenance"
+    echo '# stale' >> graph.generated.bzl
+    cp graph.generated.bzl "$scratch/stale"
+    if bazel run //:update -- --check > "$scratch/check" 2>&1; then exit 1; fi
+    assert_contains "$scratch/check" 'Stale workspace'
+    cmp graph.generated.bzl "$scratch/stale"
+    bazel run //:update
+    bazel run //:sync -- --check
 fi
 bazel run //:app > "$TEST_TMPDIR/app.log"
 assert_contains "$TEST_TMPDIR/app.log" 'Hello from MSBuild and Bazel'
@@ -73,6 +86,22 @@ mv Worker/App.csproj Worker/Worker.csproj
 bazel run @rules_msbuild//:init -- --workspace
 bazel run //:sync -- --check
 bazel build //:workspace //:library //:app_publish //:worker_publish
+if [[ $SDK_TEST_RID != win-* ]]; then
+    cp -R Tests Extra.Tests
+    mv Extra.Tests/Tests.csproj Extra.Tests/Extra.Tests.csproj
+    bazel run //:update
+    assert_contains BUILD.bazel 'Extra.Tests/Extra.Tests.csproj'
+    bazel test //:extra_tests
+    mv Extra.Tests "$scratch/removed"
+    bazel run //:update
+    if grep -q Extra.Tests BUILD.bazel; then exit 1; fi
+    cp BUILD.bazel "$scratch/generated"
+    echo '# local edit' >> BUILD.bazel
+    if bazel run //:update > "$scratch/manual" 2>&1; then exit 1; fi
+    assert_contains "$scratch/manual" 'Edited BUILD.bazel'
+    assert_contains BUILD.bazel '# local edit'
+    cp "$scratch/generated" BUILD.bazel
+fi
 bazel run //:worker > "$TEST_TMPDIR/worker.log"
 assert_contains "$TEST_TMPDIR/worker.log" 'Hello from MSBuild and Bazel'
 bazel test //:tests --test_output=errors
@@ -99,4 +128,11 @@ if [[ $SDK_TEST_RID != win-* ]]; then
     bazel run //:sync -- --check
     bazel run //:app
     bazel test //:tests
+fi
+if [[ $SDK_TEST_RID != win-* ]]; then
+    sed 's/13.0.3/13.0.2/' Directory.Packages.props > "$scratch/versions"
+    cp "$scratch/versions" Directory.Packages.props
+    bazel run //:update
+    assert_contains Library/packages.lock.json '13.0.2'
+    bazel run //:sync -- --check
 fi

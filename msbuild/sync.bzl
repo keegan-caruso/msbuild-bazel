@@ -156,7 +156,7 @@ _sync = rule(
         "srcs": attr.label_list(allow_files = True),
         "output": attr.string(default = "nuget.lock.json"),
         "nuget_update": attr.bool(),
-        "command": attr.string(values = ["", "init", "explain", "profile"]),
+        "command": attr.string(values = ["", "init", "explain", "profile", "update"]),
         "configuration": attr.string(default = "Release"),
         "framework": attr.string(),
         "package_build": attr.bool(),
@@ -254,3 +254,7 @@ def msbuild_profile(name, target, **kwargs):
     if not target.startswith("//"):
         fail("Use a workspace target such as //:app")
     _sync(name = name, projects = [target], command = "profile", **kwargs)
+
+def msbuild_update(name, packages, **kwargs):
+    """Refresh generated locks and graph in a disposable workspace."""
+    _sync(name = name, projects = ["packages" if packages else "graph"], command = "update", **kwargs)
