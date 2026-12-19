@@ -1,5 +1,22 @@
 # Windows x64 desktop source controls
 
+Run the [manual GitHub workflow](../../../.github/workflows/desktop.yml)
+from the Actions tab. Select `both`, `winforms` or `wpf`. Each solution uses
+a fresh Windows Server 2022 runner with 45 minutes for setup and build.
+The [control script](desktop.ps1) inventories the Visual Studio components,
+checks the pinned SDK and WPF archives, and calls upstream build.cmd.
+Missing component IDs are warnings because replacement workloads may be
+installed. Check the actual build result.
+
+Download the desktop artifact for each job within seven days. Setup writes
+the image and tool inventory. The build writes console output and a binlog.
+Completed builds also record exit status and hashes of available binaries.
+An interrupted build may leave a partial binlog. Treat logs as public.
+This workflow exercises upstream compilation only. It runs independently
+of the automatic unit suite and the Bazel probes below.
+
+## Local controls
+
 Use separate clean Windows x64 checkouts with Git long paths enabled and
 `core.autocrlf=false`. Budget 80 GiB free for full source, tools, packages,
 intermediates and logs as an initial estimate. Measure free space before and
