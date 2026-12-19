@@ -1155,6 +1155,54 @@ internal static class GraphGenerator
         }
     }
 
+    private static string DescribeChange(JsonElement before, JsonElement after, string path = "")
+    {
+        if (before.ValueKind == after.ValueKind && after.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in after.EnumerateObject())
+            {
+                var key = path.Length == 0 ? property.Name : path + "." + property.Name;
+                if (!before.TryGetProperty(property.Name, out var old))
+                {
+                    return "Added " + key;
+                }
+                if (!JsonElement.DeepEquals(old, property.Value))
+                {
+                    return DescribeChange(old, property.Value, key);
+                }
+            }
+            foreach (var property in before.EnumerateObject())
+            {
+                if (!after.TryGetProperty(property.Name, out _))
+                {
+                    return "Removed " + (path.Length == 0 ? property.Name : path + "." + property.Name);
+                }
+            }
+        }
+        if (before.ValueKind == after.ValueKind && after.ValueKind == JsonValueKind.Array)
+        {
+            if (path.EndsWith(".Inputs", StringComparison.Ordinal) || path is "SharedInputs" or "Entries")
+            {
+                var old = before.EnumerateArray().Select(item => item.ToString()).ToHashSet(StringComparer.Ordinal);
+                var current = after.EnumerateArray().Select(item => item.ToString()).ToHashSet(StringComparer.Ordinal);
+                var changes = current.Except(old).Select(file => "Added " + file)
+                    .Concat(old.Except(current).Select(file => "Removed " + file)).Take(10).ToArray();
+                if (changes.Length != 0)
+                {
+                    return path + " (" + string.Join(", ", changes) + ")";
+                }
+            }
+            for (int i = 0; i < Math.Min(before.GetArrayLength(), after.GetArrayLength()); i++)
+            {
+                if (!JsonElement.DeepEquals(before[i], after[i]))
+                {
+                    return DescribeChange(before[i], after[i], $"{path}[{i}]");
+                }
+            }
+        }
+        return path.Length == 0 ? "Generated content differs" : "Changed " + path;
+    }
+
     internal static void Publish(string outputRoot, bool check, string contract, string text)
     {
         using var document = JsonDocument.Parse(contract);
@@ -1178,11 +1226,29 @@ internal static class GraphGenerator
             {
                 throw new InvalidDataException("Refusing to replace a linked or directory " + name);
             }
-            if (check && (!File.Exists(path) || File.ReadAllText(path) != expected))
+            if (check)
             {
-                throw new InvalidDataException(name + " is stale; run your sync target (bazel run //:sync), then commit the generated files");
+                var current = File.Exists(path) ? File.ReadAllText(path) : null;
+                if (current == expected)
+                {
+                    return;
+                }
+                var reason = current == null ? "Missing file" : "Generated declaration differs";
+                if (name == ContractName && current != null)
+                {
+                    try
+                    {
+                        using var previous = JsonDocument.Parse(current);
+                        reason = DescribeChange(previous.RootElement, document.RootElement);
+                    }
+                    catch (JsonException)
+                    {
+                        reason = "Invalid JSON";
+                    }
+                }
+                throw new InvalidDataException($"{name} is stale. {reason}. Run your sync target (bazel run //:sync), then commit the generated files.");
             }
-            if (!check && File.Exists(path) && !File.ReadAllText(path).ReplaceLineEndings("\n").StartsWith(header, StringComparison.Ordinal))
+            if (File.Exists(path) && !File.ReadAllText(path).ReplaceLineEndings("\n").StartsWith(header, StringComparison.Ordinal))
             {
                 throw new InvalidDataException("Refusing to overwrite an authored " + name);
             }

@@ -57,6 +57,10 @@ After option removal, `bash scripts/bazel.sh test //tests/... --jobs=2 --local_t
 
 A disposable quickstart loaded with `bazel query //:*`. The same query rejected obsolete positional Build and Sync calls, both Windows isolation settings, the former direct smoke attribute and a disabled Build cache attribute. See [migration](api.md#graph-caching). Native Windows was not requalified. The [prior ARM64 runs](https://github.com/keegan-caruso/msbuild-bazel/blob/79b7f0f10b7e3a38f6b4a64e7c7b06732c2795ff/docs/support.md#bazel-test-suites) covered the former 166-target suite.
 
+## Application shortcut and sync diagnostics
+
+On macOS ARM64 with Bazel 9.3.3 and downloaded SDK 11.0.100, `bash scripts/bazel.sh test //tests/integration:quickstart //tests/suites:managed_SyncContracts --jobs=2 --local_test_jobs=1 --nocache_test_results` passed the disposable quick start and 40 contract tests. The [shortcut](api.md#application-shortcut) ran the first sync, app, Publish layout, library layout and single and multiple executable tests. A reviewed `Library/*.cs` glob accepted new and removed files without regenerating the graph. An explicit addition outside that pattern failed `--check` with the added path. These checks cover package-free projects with a single framework.
+
 ## Bazel-only graph validation
 
 The retirement branch uses Bazel 9.3.3 and SDK 11.0.100 unless a fixture selects another SDK. Use fresh directories and run commands from the matching checkout. CI was not dispatched.

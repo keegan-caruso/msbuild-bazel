@@ -1,27 +1,11 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
 load(":graph.generated.bzl", "app_graph")
 
 exports_files(["global.json"])
 
-msbuild_sync(
-    name = "sync",
-    projects = [
-        "App/App.csproj",
-        "Tests/Tests.csproj",
-    ],
-)
-
-app_graph(name = "graph")
-
-msbuild_graph_binary(
+msbuild_app(
     name = "app",
-    graph = ":graph",
+    graph = app_graph,
     project = "App/App.csproj",
-)
-
-msbuild_graph_test(
-    name = "tests",
-    graph = ":graph",
-    project = "Tests/Tests.csproj",
+    tests = ["Tests/Tests.csproj"],
 )

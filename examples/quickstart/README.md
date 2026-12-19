@@ -49,7 +49,7 @@ msbuild_graph_binary(name = "app", graph = ":graph", project = "App/App.csproj")
 msbuild_graph_test(name = "tests", graph = ":graph", project = "Tests/Tests.csproj")
 ```
 
-New apps: declare only `msbuild_sync`, run it, add the generated load and build/run/test targets, and commit both generated files. Method-body edits build normally; resync after project/import, source-list, package, or configuration changes. `--check` verifies declarations on build servers.
+For a shorter BUILD file in a development checkout, use the [application shortcut](../../docs/api.md#application-shortcut) shown in the [source SDK example](../source-sdk-app/BUILD.bazel). It works with either compiler. It adds `bazel build //:publish` for the app layout. Run `bazel run //:sync` after project, import, package or explicit source-list changes and commit both generated files. Method-body edits build immediately.
 
 ## Source-built SDK
 
