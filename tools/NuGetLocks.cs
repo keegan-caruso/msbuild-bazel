@@ -30,8 +30,9 @@ internal static class NuGetLocks
 
     // Seed only in the owned updater copy. NuGet fills these blank native locks;
     // publication includes only projects reached by Restore, never unused seeds.
-    internal static void SeedSharedDirectories(string root)
+    internal static List<string> SeedSharedDirectories(string root)
     {
+        var seeds = new List<string>();
         var projects = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Where(path => Path.GetExtension(path) is ".csproj" or ".vbproj" or ".fsproj" or ".ilproj" or ".proj");
         foreach (var group in projects.GroupBy(Path.GetDirectoryName).Where(group => group.Count() > 1))
@@ -40,7 +41,9 @@ internal static class NuGetLocks
             foreach (var path in paths.Where(path => !File.Exists(path)))
             {
                 File.WriteAllText(path, "");
+                seeds.Add(path);
             }
         }
+        return seeds;
     }
 }
