@@ -152,13 +152,14 @@ _source_runtime_layout = rule(
     },
 )
 
-def source_sdk_toolchain(name, runtime_only, revision, components = False):
+def source_sdk_toolchain(name, runtime_only, revision, components = False, split_fsharp = False):
     """Bind one VMR build to both the compiler and native execution runtime.
 
     Args:
         name: Repository prefix for this SDK.
         runtime_only: Expose the runtime without registering compiler toolchains.
         components: Build the VMR in independently cached stages.
+        split_fsharp: Cache F# separately from the other compiler dependencies.
         revision: Expected VMR commit in both shared frameworks.
     """
     inputs = "@" + name + "_inputs//:"
@@ -181,6 +182,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False):
     source_sdk(
         name = "product",
         direct_layout = True,
+        split_fsharp = split_fsharp,
         stages = [Label(":runtime.sh"), Label(":compiler.sh")] if components else [],
         sources = ":sources",
         bootstrap = ":bootstrap",
