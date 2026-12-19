@@ -187,7 +187,7 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
         aspnet = ":aspnet_targeting_pack" if web else None,
     )
 
-def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = None):
+def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = None, application_runtime = None):
     """Compose a Linux ARM64 .NET 11 compiler with standalone application packs.
 
     Args:
@@ -197,6 +197,7 @@ def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = N
         references: Standalone Microsoft.NETCore.App.Ref tree.
         runtime: Standalone Microsoft.NETCore.App.Runtime.linux-arm64 tree.
         apphost: Standalone Microsoft.NETCore.App.Host.linux-arm64 tree.
+        application_runtime: Optional declared runtime for application execution.
         aspnet: Optional standalone ASP.NET reference pack.
     """
     constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
@@ -220,4 +221,6 @@ def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = N
         runtime_version = "11.0.0",
         runtime_identifier = "linux-arm64",
         frameworks = ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"],
+        share_native_runtime = application_runtime != None,
+        application_runtime = application_runtime,
     )

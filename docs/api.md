@@ -562,6 +562,30 @@ Updates the named root-module policy, keeping existing hashes and unrelated pins
 
 `platforms` defaults to Linux/macOS ARM64/x64. Windows is opt-in with `platforms = ["win-x64"]` or `["win-arm64"]`; metadata resolution selects the verified ZIP archive and declares `dotnet.exe`. Native Windows execution has a separate bootstrap qualification gate; see [support limits](support.md). Optional `metadata_urls` sets `releases.json` mirrors (changing creates a separate resolution). See [qualified SDKs](support.md#qualified-sdks).
 
+### Choose the SDK and application runtime
+
+Keep `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")` unchanged. For example, select the component SDK with standalone CoreCLR and application packs using
+
+```starlark
+dotnet.sdk(
+    name = "dotnet",
+    global_json = "//:global.json",
+    source = True,
+    runtime = "standalone",
+)
+```
+
+| Selection | Compiler | App runtime and packs |
+| --- | --- | --- |
+| Neither option | Verified download | Bundled |
+| `source = True` | [Component SDK](#cache-sdk-components-separately) | Bundled |
+| `runtime = "standalone"` | Pinned download | Standalone CoreCLR |
+| Both options | Component SDK | Standalone CoreCLR |
+
+The three source-based combinations require Ubuntu 26.04 ARM64 and the exact SDK version 11.0.100 in `global.json` or `version`. They default to `platforms = ["linux-arm64"]`, use the checked-in pins and do not roll forward or accept metadata mirrors. The standalone option selects the [developer packs](../examples/runtime-packs/README.md) for console applications. Use the [web example](../examples/standalone-aspnet-11/README.md) for an ASP.NET Core host. The compiler keeps its own runtime.
+
+Use `@dotnet//:runtime` for the selected app runtime. For standalone mode, `@dotnet//:layout` is the composed compiler layout. Reserve the suffixes `_standalone` and `_compiler` for the producer repositories. Keep separate declarations for custom names, independent artifact exports or the full reference build.
+
 ### Build SDK 11.0.100 from source
 
 In a development checkout, replace the downloaded SDK registration with:

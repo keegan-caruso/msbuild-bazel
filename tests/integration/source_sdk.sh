@@ -38,6 +38,30 @@ bazel query 'labels(stages, @dotnet//:product)' > "$TEST_TMPDIR/stages.log"
 for stage in runtime compiler; do
     assert_contains "$TEST_TMPDIR/stages.log" "//msbuild/source_sdk:$stage.sh"
 done
+# The unified declaration also defaults to the component producer, while
+# explicit source_sdk keeps the reference build available.
+unified_sdk() {
+    cat base.module - > MODULE.bazel <<MODULE
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.sdk(name = "dotnet", $1)
+use_repo(dotnet, "dotnet")
+register_toolchains("@dotnet//:all")
+MODULE
+}
+unified_sdk 'source = True, global_json = "//:global.json"'
+bazel query 'labels(stages, @dotnet//:product)' > "$TEST_TMPDIR/stages.log"
+assert_contains "$TEST_TMPDIR/stages.log" "//msbuild/source_sdk:compiler.sh"
+for source in True False; do
+    unified_sdk "source = $source, version = \"11.0.100\", runtime = \"standalone\""
+    bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
+    for target in runtime sdk_registered sdk_runtime_registered sdk_layout; do
+        assert_contains "$TEST_TMPDIR/query.log" "//:$target"
+    done
+done
+unified_sdk 'source = True, version = "10.0.100"'
+reject 'requires SDK 11.0.100 and linux-arm64'
+unified_sdk 'version = "11.0.100", runtime = "standalone", platforms = ["linux-x64"]'
+reject 'requires SDK 11.0.100 and linux-arm64'
 declare_product sdk 10.0.100 linux-arm64
 reject 'dotnet.source_sdk supports only'
 declare_product sdk 11.0.100 linux-x64

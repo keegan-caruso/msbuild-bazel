@@ -120,6 +120,65 @@ def _selection(ctx, declaration, version, facts, kind, metadata = None):
         facts[key] = selected
     return selected
 
+def _developer_sdk(ctx, sdk, names):
+    if sdk.metadata_urls:
+        fail("Source builds use pinned inputs. Remove metadata_urls or use the downloaded SDK.")
+    version = global_json_sdk(ctx.read(sdk.global_json))["version"] if sdk.global_json else sdk.version
+    if version != "11.0.100" or sdk.platforms not in [["auto"], ["linux-arm64"]]:
+        fail("Source SDK and standalone runtime selection requires SDK 11.0.100 and linux-arm64")
+    standalone = sdk.runtime == "standalone"
+    compiler = sdk.name + "_compiler" if standalone else sdk.name
+    runtime = sdk.name + "_standalone"
+    for name in ([runtime] if standalone else []) + ([compiler] if standalone and sdk.source else []):
+        if name in names:
+            fail("Duplicate SDK/runtime repository name: " + name)
+        names[name] = True
+    if sdk.source:
+        source_repositories(struct(name = compiler, version = version, platforms = ["linux-arm64"], components = True), False)
+    if standalone:
+        standalone_repositories(ctx, struct(name = runtime, version = "11.0.0", platforms = ["linux-arm64"], kind = "coreclr", system_bwrap = False), names)
+        _pack_selection(name = sdk.name, runtime = runtime, compiler = compiler if sdk.source else runtime + "_bootstrap", source = sdk.source)
+
+def _pack_selection_impl(ctx):
+    runtime = "@" + ctx.attr.runtime + "//:"
+    compiler = "@" + ctx.attr.compiler + "//:"
+    ctx.file("BUILD.bazel", """load(%s, "runtime_pack_sdk")
+package(default_visibility = ["//visibility:public"])
+runtime_pack_sdk(
+    name = "sdk",
+    base = %s,
+    muxer = %s,
+    references = %s,
+    runtime = %s,
+    apphost = %s,
+    application_runtime = %s,
+)
+alias(name = "runtime", actual = %s)
+alias(name = "files", actual = ":sdk_files")
+alias(name = "dotnet", actual = ":sdk_dotnet")
+alias(name = "layout", actual = ":sdk_layout")
+""" % (
+        json.encode(str(ctx.attr._packs)),
+        json.encode(compiler + ("layout" if ctx.attr.source else "files")),
+        json.encode(compiler + ("dotnet" if ctx.attr.source else "sdk/dotnet")),
+        json.encode(runtime + "targeting_packs"),
+        json.encode(runtime + "runtime_packs"),
+        json.encode(runtime + "apphost_packs"),
+        json.encode(runtime + "runtime"),
+        json.encode(runtime + "runtime"),
+    ))
+    return ctx.repo_metadata(reproducible = True)
+
+_pack_selection = repository_rule(
+    implementation = _pack_selection_impl,
+    attrs = {
+        "runtime": attr.string(mandatory = True),
+        "compiler": attr.string(mandatory = True),
+        "source": attr.bool(),
+        "_packs": attr.label(default = Label("//msbuild/source_runtime:packs.bzl")),
+    },
+)
+
 def _runtimes(ctx):
     names = {}
     facts = dict(ctx.facts.get("sdk-v1", {}))
@@ -135,12 +194,19 @@ def _runtimes(ctx):
             names[sdk.name] = True
             if bool(sdk.version) == bool(sdk.global_json):
                 fail("Specify exactly one of sdk.version or sdk.global_json")
-            version, metadata = _sdk_pin(ctx, sdk, policies, facts, mod.is_root and sdk.name == update)
+            updating = mod.is_root and sdk.name == update
+            if sdk.source or sdk.runtime == "standalone":
+                if updating:
+                    fail("Source SDK and runtime pins cannot roll forward. Edit the exact version instead.")
+                _developer_sdk(ctx, sdk, names)
+                continue
+            version, metadata = _sdk_pin(ctx, sdk, policies, facts, updating)
+            platforms = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"] if sdk.platforms == ["auto"] else sdk.platforms
             sdk_version(version)
-            sdk_platforms(sdk.platforms)
-            locked = _selection(ctx, sdk, version, facts, "sdk", metadata)
+            sdk_platforms(platforms)
+            locked = _selection(ctx, struct(platforms = platforms, metadata_urls = sdk.metadata_urls), version, facts, "sdk", metadata)
             repositories = {}
-            for platform in sdk.platforms:
+            for platform in platforms:
                 name = sdk.name + "_" + platform.replace("-", "_")
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
@@ -190,7 +256,9 @@ _dotnet_sdk = tag_class(attrs = {
     "version": attr.string(),
     "global_json": attr.label(),
     "metadata_urls": attr.string_list(),
-    "platforms": attr.string_list(default = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]),
+    "platforms": attr.string_list(default = ["auto"]),
+    "source": attr.bool(),
+    "runtime": attr.string(default = "bundled", values = ["bundled", "standalone"]),
 })
 
 _source_attrs = {
