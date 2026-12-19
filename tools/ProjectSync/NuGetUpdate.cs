@@ -334,13 +334,13 @@ internal static class NuGetUpdate
         }
     }
 
-    private static string Digest(string path)
+    internal static string Digest(string path)
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    private static void Copy(string source, string destination, Dictionary<string, string> originals)
+    internal static void Copy(string source, string destination, Dictionary<string, string> originals)
     {
         foreach (var path in Directory.EnumerateFileSystemEntries(source))
         {
@@ -367,7 +367,7 @@ internal static class NuGetUpdate
         }
     }
 
-    private static void Publish(Dictionary<string, string> products)
+    internal static void Publish(Dictionary<string, string> products)
     {
         var previous = products.Keys.ToDictionary(path => path, path => File.Exists(path) ? File.ReadAllText(path) : null);
         try

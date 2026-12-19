@@ -16,8 +16,79 @@ internal static class WorkspaceInit
                 throw new InvalidDataException($"Refusing to replace {name}. For an initialized workspace run bazel run //:sync instead.");
             }
         }
+        var (build, entries, hasPackages, library, hasTests) = Describe(root, sdk, args);
+        var workspace = args is ["--workspace"] or ["--solution", _];
+        var stage = Directory.CreateTempSubdirectory("msbuild-init-");
+        try
+        {
+            File.WriteAllText(Path.Combine(stage.FullName, "BUILD.bazel"), build);
+            if (hasPackages)
+            {
+                PreparePackages(root, sdk, entries, outputs, stage.FullName);
+            }
+            else
+            {
+                using var view = WorkspaceView.Create(root, null, null);
+                GraphGenerator.Run(view.Root, sdk, entries, false, root, view: view, publicationRoot: stage.FullName);
+                foreach (var name in outputs)
+                {
+                    File.Copy(Path.Combine(stage.FullName, name), Path.Combine(root, name), overwrite: false);
+                }
+            }
+        }
+        finally
+        {
+            stage.Delete(recursive: true);
+        }
+        Console.WriteLine($"Created {string.Join(", ", outputs)} for {entries[0]}.");
+        Console.WriteLine(workspace ? "bazel build //:workspace" : library ? "bazel build //:app" : "bazel run //:app");
+        if (hasTests)
+        {
+            Console.WriteLine("bazel test //:tests");
+        }
+    }
+
+    private const string Marker = "# ProjectSync selection ";
+
+    private static string Stamp(string build, string[] selection)
+    {
+        var data = JsonSerializer.Serialize(selection) + "\n" + build;
+        return Marker + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(data))) + " " + data;
+    }
+
+    internal static bool Refresh(string root, string sdk, bool packages)
+    {
+        var path = Path.Combine(root, "BUILD.bazel");
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+        var original = File.ReadAllText(path);
+        if (!original.StartsWith(Marker, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var lines = original.Split('\n', 2);
+        var header = lines[0][Marker.Length..].Split(' ', 2);
+        if (lines.Length != 2 || header.Length != 2 || JsonSerializer.Deserialize<string[]>(header[1]) is not { } selection ||
+            original != Stamp(lines[1], selection))
+        {
+            throw new InvalidDataException("Edited BUILD.bazel. Remove the ProjectSync selection comment to maintain targets manually.");
+        }
+        var description = Describe(root, sdk, selection);
+        if (description.HasPackages != packages)
+        {
+            throw new InvalidDataException("Changing between a package-free workspace and NuGet requires an explicit package registration change.");
+        }
+        File.WriteAllText(path, description.Build);
+        return true;
+    }
+
+    private static (string Build, string[] Entries, bool HasPackages, bool Library, bool HasTests) Describe(string root, string sdk, string[] args)
+    {
         var workspace = args is ["--workspace"] or ["--solution", _];
         var solution = args is ["--solution", var file] ? WorkspaceView.Safe(file) : null;
+        var selection = args;
         if (workspace)
         {
             args = [];
@@ -174,34 +245,7 @@ internal static class WorkspaceInit
         }
         build += ")\n";
 
-        var stage = Directory.CreateTempSubdirectory("msbuild-init-");
-        try
-        {
-            File.WriteAllText(Path.Combine(stage.FullName, "BUILD.bazel"), build);
-            if (hasPackages)
-            {
-                PreparePackages(root, sdk, entries.ToArray(), outputs, stage.FullName);
-            }
-            else
-            {
-                using var view = WorkspaceView.Create(root, null, null);
-                GraphGenerator.Run(view.Root, sdk, entries.ToArray(), false, root, view: view, publicationRoot: stage.FullName);
-                foreach (var name in outputs)
-                {
-                    File.Copy(Path.Combine(stage.FullName, name), Path.Combine(root, name), overwrite: false);
-                }
-            }
-        }
-        finally
-        {
-            stage.Delete(recursive: true);
-        }
-        Console.WriteLine($"Created {string.Join(", ", outputs)} for {entries[0]}.");
-        Console.WriteLine(workspace ? "bazel build //:workspace" : applications.Count == 0 ? "bazel build //:app" : "bazel run //:app");
-        if (tests.Count != 0)
-        {
-            Console.WriteLine("bazel test //:tests");
-        }
+        return (Stamp(build, selection), entries.ToArray(), hasPackages, applications.Count == 0, tests.Count != 0);
     }
 
     private static string? TestProtocol(Project project, string path)
