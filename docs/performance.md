@@ -1838,3 +1838,27 @@ Run `bazel run @rules_msbuild//:init -- --mappings mappings.json --project src/H
 For two independent CLI controls, use the offline commands above with `NUGET_PACKAGES="$root/.nuget"`, add `-p:NBGV_CacheMode=None -p:TargetFrameworks=net11.0` to restore and build, and replace the path map with `"-p:PathMap=$root=/_/workspace%2C$sdkRoot=/_/sdk"` where `sdkRoot` contains the dotnet host. Both matched the Bazel reference assembly, XML and deps file byte for byte. All three implementations pluralized “person” to “people”, rendered 42 as “forty-two” and “quarante-deux” and parsed “one hundred five” as 105.
 
 The three implementation DLL hashes differed. Their embedded PDBs listed the same 336 documents, with ordering differences in 69 generated token maps and four profile catalogs. To reproduce a deterministic comparison in a disposable copy, run `git -C "$root" apply "$rules/tests/graph_build/upstream/humanizer-ordering.patch"` before both builds. This [optional patch](../tests/graph_build/upstream/humanizer-ordering.patch) sorts YAML mapping keys ordinally during JSON serialization in Humanizer's source generator. With that single change, the Bazel and locked CLI implementation DLLs matched byte for byte. The rules never apply the patch automatically. These checks cover the selected library and sample calls only.
+
+### CoreWCF libraries and solution
+
+Use a fresh archive of [CoreWCF at aef18198](https://github.com/CoreWCF/CoreWCF/tree/aef18198b56b608d6940ddb2b8c0050a6bfe0862) without Git metadata. Keep the original projects, sources and NuGet.config. [Register SDK 11.0.100](api.md#initialize-an-existing-project) and copy [corewcf.json](../tests/graph_build/upstream/corewcf.json) to the workspace root as `mappings.json`. The mapping selects `net11.0` for projects using `TestTargetFrameworks`, disables Nerdbank's private project cache, declares the two Roslyn DLLs packaged from the Primitives output directory and pins the resource generation and configuration targets.
+
+```sh
+bazel run @rules_msbuild//:init -- --solution CoreWCF.sln --mappings mappings.json
+bazel build //:workspace --jobs=2
+bazel run //:sync -- --check
+bazel test //:corewcf_primitives_tests //:corewcf_http_tests --jobs=2 \
+  --test_env=ASPNETCORE_TEST_CONTENTROOT_COREWCF_HTTP_TESTS=.
+```
+
+Single elapsed measurements on macOS ARM64 with Bazel 9.3.3 exclude initialization. Each repeat recorded zero spawns and each Sync check passed. The separate library probes used `--project` with the respective `src/CoreWCF.NAME/src/CoreWCF.NAME.csproj` and built `//:app`. They omitted unrelated mappings and test settings.
+
+| Selection | Projects | Locked archives | First build | No change |
+|---|---:|---:|---:|---:|
+| Primitives, netstandard2.0 | 3 | 74 | 12.270 s | 0.223 s |
+| HTTP, netstandard2.0 | 4 | 87 | 14.381 s | 0.306 s |
+| CoreWCF.sln | 31 | 240 | 52.267 s | 0.283 s |
+
+The HTTP layout's Primitives and HTTP DLLs matched a locked Release CLI build byte for byte. Use the [offline comparison](#upstream-libraries-with-nuget-initialization) with `-p:NBGV_CacheMode=None` on restore and build. The CLI solution build also succeeded with `-p:TestTargetFrameworks=net11.0`, with warnings including NuGet audit findings. The solution probe covers the selected frameworks and excludes packaging.
+
+Both sandboxed test targets failed. Primitives had 144 passes, 2 skips and 2 failures. HTTP had 297 passes, 11 skips and 81 failures. Across both, 56 failures reported a missing default keychain and 27 lacked an HTTPS certificate. The content-root setting above resolved 40 additional HTTP failures. Outside Bazel, `dotnet test` passed 146 Primitives tests with two skips. The CLI HTTP run was stopped after three minutes without completion.
