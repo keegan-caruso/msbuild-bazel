@@ -166,6 +166,20 @@ With `PackageReference` in a selected project or its references, Init resolves p
 
 For a library use `bazel build //:app`. Review and commit `BUILD.bazel`, `graph.generated.bzl`, `graph.generated.json` and the module files. Init refuses to overwrite existing declarations. Use [sync](#sync) for later changes or explicit package locks, test adapters and custom mappings. Once the root package exists, you can replace the initial SDK version with `global_json = "//:global.json"` for [SDK selection](#sdks).
 
+### Multiple applications
+
+After SDK registration, initialize all discovered projects or use a solution as an explicit project list. Choose one command in a new workspace.
+
+```bash
+bazel run @rules_msbuild//:init -- --workspace
+# Or select the projects listed in a solution.
+bazel run @rules_msbuild//:init -- --solution Example.slnx
+```
+
+The initializer emits `msbuild_workspace` with named `apps`, `libraries` and `tests` dictionaries mapping labels to paths. It lowercases each project filename, drops the extension and replaces punctuation with underscores. A project named `Tests` gets `project_tests`. Resolve collisions by declaring the mappings explicitly. Solution selection reads .sln or .slnx membership only. It uses Release and follows referenced projects. Use the dedicated solution graph for solution-specific build configuration.
+
+For App, Worker and a shared Library, run `bazel build //:workspace`, `bazel run //:worker`, `bazel build //:library` or `bazel build //:worker_publish`. Build and test targets share one graph. The per-app publication layouts share a separate Publish graph. `bazel test //:tests` selects all declared tests.
+
 ## Sync
 
 ```starlark
