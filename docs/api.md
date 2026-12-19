@@ -155,7 +155,7 @@ bazel run //:app
 bazel run //:sync -- --check
 ```
 
-Init evaluates local C#, F# and Visual Basic projects in Release. It chooses a single executable plus executable tests named `Tests` or ending in `.Tests`, or a lone library. It skips links, hidden directories, `bin`, `obj`, `node_modules` and `bazel-*`. For multiple applications or a subset, specify the entry projects on the **first** invocation. ProjectSync follows their project references.
+Init evaluates local C#, F# and Visual Basic projects in Release. It chooses a single executable plus [managed tests](#tests), executable tests named `Tests` or ending in `.Tests`, or a lone library. It skips links, hidden directories, `bin`, `obj`, `node_modules` and `bazel-*`. For multiple applications or a subset, specify the entry projects on the **first** invocation. ProjectSync follows their project references.
 
 ```sh
 bazel run @rules_msbuild//:init -- --project App/App.csproj --test Tests/Tests.csproj
@@ -825,9 +825,13 @@ For source-runtime builds: export a reference tree via `msbuild_graph_output`, b
 
 ## Tests
 
-`test_protocol`: `executable` (default; `expected_exit_code` 0–255, default 0, CoreCLR often 100), `mtp` (direct execution, no separate runner), or `vstest` (declared `test_runner`/`test_adapters` from locked packages; requires dotnet host). Implementation dep changes invalidate tests via their complete runtime layout even when the test DLL is unchanged.
+Init detects VSTest projects with `Microsoft.NET.Test.Sdk` and a direct reference to `xunit.runner.visualstudio`, `NUnit3TestAdapter` or `MSTest.TestAdapter`. The adapter must be included in the test output. The registered SDK supplies `vstest.console.dll`. For Microsoft.Testing.Platform, Init recognizes `UseMicrosoftTestingPlatformRunner`, `EnableMSTestRunner` or `xunit.v3.mtp-v2`. Include a TRX reporting extension. Use `--workspace` for repositories with only tests or multiple applications.
 
-Supports `data_paths`, `env`, `test_working_directory`, `test_output_dirs`, `test_settings`/`test_settings_output`, and `--test_filter` (MTP supports `test_filter_argument`). Empty selections fail unless `allow_empty_tests` is set. MTP/VSTest collect TRX and emit Bazel XML; failures, crashes, timeouts, and missing/malformed results fail. Sharding unsupported. See [test attributes](../msbuild/private/test_options.bzl).
+In `msbuild_app` and `msbuild_workspace`, pass `test_options` keyed by test project path to configure individual targets. Each value accepts test attributes such as `{"test_protocol": "vstest", "shard_count": 2}`. Supply a locked `test_runner` to override the SDK runner and `test_adapters` for adapters outside the output.
+
+`test_protocol`: `executable` (default; `expected_exit_code` 0–255, default 0, CoreCLR often 100), `mtp` (direct execution, no separate runner), or `vstest` (`test_sdk_runner = True` or declared `test_runner` from locked packages; requires dotnet host). Implementation dep changes invalidate tests via their complete runtime layout even when the test DLL is unchanged.
+
+Supports `data_paths`, `env`, `test_working_directory`, `test_output_dirs`, `test_settings`/`test_settings_output`, and `--test_filter` (MTP supports `test_filter_argument`). Empty selections fail unless `allow_empty_tests` is set. MTP/VSTest collect TRX and emit Bazel XML; failures, crashes, timeouts, and missing/malformed results fail. See [test attributes](../msbuild/private/test_options.bzl).
 
 After sync, the public `msbuild_graph_binary` and `msbuild_graph_test` macros automatically use read-only Bazel runfiles for eligible split POSIX applications and executable tests. Use `native_runfiles = False` for programs that write beside their executable, for a writable working directory or for dynamic copy selection. The staged mode gives each invocation a private writable copy.
 

@@ -864,3 +864,18 @@ integration_suite(
     name = "init",
     cases = ["init_cases"],
 )
+
+integration_runner(
+    name = "init_tests_runner",
+    srcs = ["init_tests.sh"],
+)
+
+integration_case(
+    name = "init_tests_cases",
+    test_runner = ":init_tests_runner",
+)
+
+integration_suite(
+    name = "init_tests",
+    cases = ["init_tests_cases"],
+)
