@@ -512,6 +512,12 @@ WPF `Page` inputs use the existing explicit sync item mapping shown in the fixtu
 The [pinned source probes](../tests/graph_build/upstream/desktop11.md)
 cover System.Windows.Forms, WindowsBase and PresentationBuildTasks on macOS
 ARM64. See [managed DLL comparisons](performance.md#managed-desktop-projects).
+On case-insensitive APFS the original System.Xaml props spelling and
+MSBuild's import spelling initially collided in Bazel. With both Sync and
+GraphBuild using the authored name, the WindowsBase RC SDK probe passed
+Build and Sync without renaming the file. All 16 layout hashes matched the
+renamed control and the repeat recorded zero spawns.
+
 PresentationCore and PresentationFramework both reach the native
 DirectWriteForwarder project during graph discovery. The Mac probes could
 not load that Visual C++ project. Windows native products, reference packs,
@@ -602,6 +608,8 @@ The [executable smoke test](../tests/graph_build/executable_smoke.py) checks the
 On Linux ARM64, `python3 tests/graph_build/protocols.py` (ordinary + `--graph-worker` + mixed-runtime .NET 11.0.0 adapter / .NET 10.0.10 test CoreLib) passed MTP and VSTest pass, failure, filtered, empty-selection, and dep-edit cases. On macOS, the protocol adapter built/tested on SDKs 10.0.400 and 11.0.100, and a .NET 11 adapter launched a .NET 10 app on 10.0.11.
 
 ## Graph inputs
+
+- `bash scripts/bazel.sh test //tests/suites:managed_SyncContracts` on macOS ARM64 with case-insensitive APFS verified that a default item named `Directory.Build.Props` and MSBuild's `Directory.Build.props` import produce a single graph input with the authored spelling. Sync also checks this spelling for `Directory.Build.targets`. The test exercises distinct files only on case-sensitive volumes.
 
 - `//tests/integration:preparation` (Linux ARM64, 8.8.0 / 9.3.0): shared multi-root offline Restore, root hooks, escaped/per-root props, all-TFM Restore, parallel private Build (≤4 nodes, CPU-bounded; see [measurements](performance.md#parallel-compiler-qualification)).
 - `//tests/integration:cached_sync` (Linux ARM64, SDK 10.0.400, 8.8.0 / 9.3.0): declared-source prep, cached checks, invalidation, shell tasks, directory producers (rejecting authored links), and stopped-producer strict-lock recovery (4-project, runtime-bootstrap, 543-config managed, and live runtime/JIT handoff with **227 remote hits / 0 executions**, 5 native producers, 6 JIT tests, forced 9-hit / 0-compile JIT recovery via `runtime_jit_public_consumer.py --preparation-base=BASE`; see [cached preparation](performance.md#cached-preparation); RBE unqualified).

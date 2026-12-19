@@ -66,6 +66,7 @@ internal static class GraphGenerator
         var fixedInputs = new System.Collections.Concurrent.ConcurrentDictionary<string, string[]>();
         var deferred = new System.Collections.Concurrent.ConcurrentDictionary<string, List<string>>();
         var outputs = new System.Collections.Concurrent.ConcurrentDictionary<string, string[]>();
+        var directoryBuildPaths = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.Ordinal);
         var definitions = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var evaluationProducers = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         var customRestoreDocuments = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
@@ -1141,6 +1142,10 @@ internal static class GraphGenerator
         bool IsSdk(string path) => Path.GetFullPath(path).StartsWith(sdkRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);
         string Relative(string path)
         {
+            if (RelativePathComponents.IsDirectoryBuildProbe(path))
+            {
+                path = directoryBuildPaths.GetOrAdd(path, RelativePathComponents.AuthoredDirectoryBuildPath);
+            }
             var relative = WorkspaceView.Safe(Path.GetRelativePath(root, path).Replace('\\', '/'));
             var parent = Path.GetDirectoryName(Path.GetFullPath(path));
             while (parent is not null && parent != root)

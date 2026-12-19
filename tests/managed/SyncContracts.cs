@@ -48,6 +48,32 @@ public sealed class SyncContracts : SyncFixture
     private byte[][] Snapshot() => [File.ReadAllBytes(PathOf(Bzl)), File.ReadAllBytes(PathOf(Contract))];
 
     [Fact]
+    public void DirectoryBuildImportUsesAuthoredSpelling()
+    {
+        const string authored = "Directory.Build.Props";
+        const string imported = "Directory.Build.props";
+        Write(authored, "<Project />");
+        var distinct = !File.Exists(PathOf(imported));
+        if (distinct)
+        {
+            Write(imported, "<Project />");
+        }
+
+        Sync();
+        var inputs = Strings(First()["Inputs"]);
+        Assert.Contains(authored, inputs);
+        Assert.Equal(distinct, inputs.Contains(imported));
+        Sync(flags: ["--check"]);
+
+        using var scratch = new Scratch();
+        var payload = scratch.FilePath(Contract);
+        File.Move(PathOf(Contract), payload);
+        Delete(Bzl);
+        var result = Run(Dotnet, [GraphRunner, "action", Root, payload, scratch.FilePath("report.json")]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+    }
+
+    [Fact]
     public void GlobsCompactPrefixesWithPinnedMembership()
     {
         SourceGroup();
