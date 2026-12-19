@@ -22,6 +22,10 @@ point loads compiled XAML and invokes the bound button event twice. WinForms
 uses `UseWindowsForms`, creates a form handle, processes messages and invokes a
 button event twice. Both depend on the ordinary `Logic` project.
 
+The graph retains intermediates and requests the intermediates and diagnostics
+output groups. The driver reads compiled BAML from graph.graph/intermediates
+and the application and library DLLs from graph.graph/workspace.
+
 A second build edits the shared C# source and WPF XAML, checks changed BAML and
 library bytes, runs both public binaries again and checks the generated contract.
 Logs, execution records, graph reports and output hashes stay in the requested
