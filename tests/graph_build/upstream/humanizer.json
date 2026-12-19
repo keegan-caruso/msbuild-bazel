@@ -1,0 +1,23 @@
+{
+  "entryProperties": {
+    "src/Humanizer/Humanizer.csproj": {
+      "TargetFrameworks": "net11.0"
+    }
+  },
+  "projectDefaults": {
+    "documents": {
+      "Directory.Build.targets": {
+        "sha256": "10efbeeaf2d4450e4b9e922f1525dd2727769d8cc7c6052e5ca93f2348bebc0d",
+        "targets": [
+          "AddCommitHashToAssemblyAttributes"
+        ],
+        "inputs": [
+          "version.json"
+        ]
+      }
+    },
+    "properties": {
+      "NBGV_CacheMode": "None"
+    }
+  }
+}
