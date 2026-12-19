@@ -226,6 +226,27 @@ public sealed class Partitions : ToolFixture
     }
 
     [Fact]
+    public void SmallGraphUsesExplicitMeasurementsWithinCleanBudget()
+    {
+        Fanout(4);
+        var baseline = Report();
+        ExpectNull(baseline["plan"]!, "groups");
+        var profile = SetProfile(baseline, Hot, new { bodyEdits = 5000, apiEdits = 0 });
+        profile["setupCost"] = 100;
+        var measured = Report();
+        Assert.True(HasGroup(measured, Hot));
+        var plan = measured["plan"]!;
+        Assert.True((long)plan["estimate"]!["clean"]! * 100 <= (long)plan["whole"]!["clean"]! * 105);
+        Assert.True((long)plan["estimate"]!["edit"]! < (long)plan["whole"]!["edit"]!);
+        EqualJson(plan, Report("--check")["plan"]);
+        settings["partitioning"]!["maxPartitions"] = 1;
+        ExpectNull(Report()["plan"]!, "groups");
+        settings["partitioning"]!["maxPartitions"] = 64;
+        profile["setupCost"] = 10000;
+        ExpectNull(Report()["plan"]!, "groups");
+    }
+
+    [Fact]
     public void HotProfileIsolatesAPrivateLeafAndPreservesPins()
     {
         Fanout(8);
