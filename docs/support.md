@@ -512,6 +512,12 @@ WPF `Page` inputs use the existing explicit sync item mapping shown in the fixtu
 The [pinned source probes](../tests/graph_build/upstream/desktop11.md)
 cover System.Windows.Forms, WindowsBase and PresentationBuildTasks on macOS
 ARM64. See [managed DLL comparisons](performance.md#managed-desktop-projects).
+On case-insensitive APFS the original System.Xaml props spelling and
+MSBuild's import spelling initially collided in Bazel. With both Sync and
+GraphBuild using the authored name, the WindowsBase RC SDK probe passed
+Build and Sync without renaming the file. All 16 layout hashes matched the
+renamed control and the repeat recorded zero spawns.
+
 PresentationCore and PresentationFramework both reach the native
 DirectWriteForwarder project during graph discovery. The Mac probes could
 not load that Visual C++ project. Windows native products, reference packs,

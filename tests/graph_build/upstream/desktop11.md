@@ -58,9 +58,10 @@ MSBuild documents before updating them.
 | [WindowsBase](windowsbase11.json) | src/Microsoft.DotNet.Wpf/src/WindowsBase/WindowsBase.csproj |
 | [PresentationBuildTasks](presentationbuildtasks11.json) | src/Microsoft.DotNet.Wpf/src/PresentationBuildTasks/PresentationBuildTasks.csproj |
 
-For the WindowsBase probe on case-insensitive APFS, rename
-`src/Microsoft.DotNet.Wpf/src/System.Xaml/Directory.Build.Props` through
-a temporary name to `Directory.Build.props` to avoid duplicate Bazel inputs.
+Keep the original `System.Xaml/Directory.Build.Props` filename. Sync
+and GraphBuild resolve MSBuild's `Directory.Build.props` probe to the
+authored spelling on case-insensitive volumes.
+
 The WPF mappings use host Perl for generated sources and turn off reference
 API validation. The pinned task expects a netcoreapp2.1 tool path while the
 package contains net9.0. PresentationBuildTasks selects net11.0 and declares
