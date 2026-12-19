@@ -5,10 +5,15 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class WorkspaceUpdate
 {
-    internal static void Run(string root, string sdk, bool packages, string[] args)
+    internal static void Run(string root, string sdk, bool packages, bool upgrade, string[] args)
     {
+        if (upgrade && args is not ["--sdk", _])
+        {
+            throw new ArgumentException("Usage: bazel run //:upgrade -- --sdk 11.0.100");
+        }
+        var version = upgrade ? args[1] : null;
         var check = args is ["--check"];
-        if (args.Length != 0 && !check)
+        if (!upgrade && args.Length != 0 && !check)
         {
             throw new ArgumentException("Usage: bazel run //:update [-- --check]");
         }
@@ -52,6 +57,11 @@ internal static class WorkspaceUpdate
             {
                 files.Add("BUILD.bazel");
             }
+            if (version is not null)
+            {
+                ChangePin(Path.Combine(stage, "global.json"), version);
+                files.Add("global.json");
+            }
             if (packages)
             {
                 Bazel("run", "//:update_packages");
@@ -69,6 +79,15 @@ internal static class WorkspaceUpdate
                 }
             }
             Bazel("run", "//:sync");
+            if (version is not null)
+            {
+                using var graph = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(stage, "graph.generated.json")));
+                if (graph.RootElement.GetProperty("SdkVersion").GetString() != version)
+                {
+                    throw new InvalidDataException($"Expected SDK {version}. Register global_json in MODULE.bazel and select an exact SDK.");
+                }
+                Bazel("build", "//:graph");
+            }
             if (File.Exists(Path.Combine(stage, "MODULE.bazel.lock")))
             {
                 files.Add("MODULE.bazel.lock");
@@ -123,5 +142,47 @@ internal static class WorkspaceUpdate
             }
             Directory.Delete(stage, recursive: true);
         }
+    }
+
+    // Keep comments, indentation and unrelated SDK policy fields intact.
+    private static void ChangePin(string path, string version)
+    {
+        if (!File.Exists(path) || !Version.TryParse(version.Split('-', 2)[0], out var number) || number.Build < 0 ||
+            number.Revision != -1 || version.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '-'))
+        {
+            throw new ArgumentException("Provide a valid --sdk version and an existing global.json with sdk.version");
+        }
+        var data = File.ReadAllBytes(path);
+        var offset = data.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble) ? 3 : 0;
+        var reader = new Utf8JsonReader(data.AsSpan(offset), new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        var inSdk = false;
+        var start = -1;
+        var end = -1;
+        while (reader.Read())
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                continue;
+            }
+            if (reader.CurrentDepth == 1)
+            {
+                inSdk = reader.ValueTextEquals("sdk");
+            }
+            else if (inSdk && reader.CurrentDepth == 2 && reader.ValueTextEquals("version"))
+            {
+                if (start >= 0 || !reader.Read() || reader.TokenType != JsonTokenType.String)
+                {
+                    throw new InvalidDataException("Expected a single sdk.version string in global.json");
+                }
+                start = offset + (int)reader.TokenStartIndex;
+                end = offset + (int)reader.BytesConsumed;
+            }
+        }
+        if (start < 0)
+        {
+            throw new InvalidDataException("Missing global.json sdk.version");
+        }
+        byte[] updated = [.. data[..start], .. JsonSerializer.SerializeToUtf8Bytes(version), .. data[end..]];
+        File.WriteAllBytes(path, updated);
     }
 }
