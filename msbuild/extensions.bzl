@@ -133,12 +133,14 @@ def _runtimes(ctx):
             names[sdk.name] = True
             if bool(sdk.version) == bool(sdk.global_json):
                 fail("Specify exactly one of sdk.version or sdk.global_json")
-            version, metadata = _sdk_pin(ctx, sdk, policies, facts, mod.is_root and sdk.name == update)
+            updating = mod.is_root and sdk.name == update
+            version, metadata = _sdk_pin(ctx, sdk, policies, facts, updating)
+            platforms = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"] if sdk.platforms == ["auto"] else sdk.platforms
             sdk_version(version)
-            sdk_platforms(sdk.platforms)
-            locked = _selection(ctx, sdk, version, facts, "sdk", metadata)
+            sdk_platforms(platforms)
+            locked = _selection(ctx, struct(platforms = platforms, metadata_urls = sdk.metadata_urls), version, facts, "sdk", metadata)
             repositories = {}
-            for platform in sdk.platforms:
+            for platform in platforms:
                 name = sdk.name + "_" + platform.replace("-", "_")
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
@@ -177,7 +179,7 @@ _dotnet_sdk = tag_class(attrs = {
     "version": attr.string(),
     "global_json": attr.label(),
     "metadata_urls": attr.string_list(),
-    "platforms": attr.string_list(default = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]),
+    "platforms": attr.string_list(default = ["auto"]),
 })
 
 dotnet = module_extension(
