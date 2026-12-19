@@ -25,6 +25,11 @@ internal static class Program
             {
                 throw new ArgumentException("ProjectSync <workspace> <sdk-directory> <project.csproj|project.fsproj|project.ilproj|dirs.proj>... [--check] [--partition-report] [--configuration Release] [--framework TFM] [--package-build] [--resolve-references] [--package-input FILE] [--mappings mappings.json]");
             }
+            if (args[2] == "--update")
+            {
+                WorkspaceUpdate.Run(WorkspaceView.PhysicalPath(args[0]), args[3] == "packages", args[4..]);
+                return 0;
+            }
             if (args.Length >= 4 && args[2] is "--explain" or "--profile")
             {
                 return BuildExplanation.Run(args[0], args[3], args[4..], args[2] == "--profile").GetAwaiter().GetResult();
