@@ -1,0 +1,29 @@
+{
+  "projectDefaults": {
+    "properties": {
+      "NBGV_CacheMode": "None"
+    }
+  },
+  "projects": {
+    "Dapper/Dapper.csproj": {
+      "evaluationItems": [
+        "EmbeddedFiles",
+        "Folder",
+        "SourceRoot"
+      ],
+      "documents": {
+        "Directory.Build.targets": {
+          "sha256": "712238c8bd9ea114e28fbf26b774117e9f0ead1b6394a2091632bc526c4f80bb",
+          "inputs": [
+            "version.json"
+          ]
+        }
+      }
+    }
+  },
+  "entryProperties": {
+    "Dapper/Dapper.csproj": {
+      "TargetFrameworks": "net10.0"
+    }
+  }
+}
