@@ -51,7 +51,14 @@ SCRIPT
     echo '{"targetLabel":"//:graph","mnemonic":"MSBuildGraph","runner":"remote","cacheHit":true,"listedOutputs":["out"],"inputs":[],"commandArgs":["secret"]}' > "$scratch/hit"
     bazel run //:explain -- "$scratch/hit" "$scratch/hit" > "$scratch/result"
     assert_contains "$scratch/result" 'cache hit (remote)'
-    if grep -q secret "$scratch/result" "$scratch/history/"*.json; then exit 1; fi
+    bazel run //:profile -- "$scratch/hit" > "$scratch/summary"
+    assert_contains "$scratch/summary" 'Recorded actions 1, cache hits 1'
+    assert_contains "$scratch/summary" 'unknown  1 x MSBuildGraph'
+    echo '// profile' >> Library/Message.cs
+    bazel run //:profile > "$scratch/live"
+    assert_contains "$scratch/live" 'Build elapsed'
+    assert_contains "$scratch/live" '1 x MSBuildGraph  executed'
+    if grep -q secret "$scratch/summary" "$scratch/result" "$scratch/history/"*.json; then exit 1; fi
 fi
 bazel run //:app > "$TEST_TMPDIR/app.log"
 assert_contains "$TEST_TMPDIR/app.log" 'Hello from MSBuild and Bazel'

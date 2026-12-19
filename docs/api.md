@@ -107,7 +107,7 @@ msbuild_app(
 )
 ```
 
-Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `explain`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. Pass `package_lock = "@nuget//:packages"` for a [registered NuGet inventory](#nuget-updates). This adds `//:update_packages` and wires the inventory into Sync. Use the explicit rules below for multiple locks, multi-targeting or custom test protocols.
+Use `bazel run //:app`, `bazel test //:tests` and `bazel build //:publish`. Publish exports the selected project under `bazel-bin/publish.layout`. Use `library = True` for a buildable library layout instead of an executable. Omit `tests` for no test target. For multiple executable test projects, `//:tests` runs the suite. The macro reserves `sync`, `explain`, `profile`, `graph`, `publish_graph`, `publish`, their helper targets and any test labels. Pass `package_lock = "@nuget//:packages"` for a [registered NuGet inventory](#nuget-updates). This adds `//:update_packages` and wires the inventory into Sync. Use the explicit rules below for multiple locks, multi-targeting or custom test protocols.
 
 Pass `mappings = "mappings.json"` to opt into [reviewed source patterns](#sync). Otherwise run `bazel run //:sync` after adding, removing or renaming inputs. `bazel run //:sync -- --check` reports the first changed contract field and lists up to ten additions or removals in a changed input list.
 
@@ -126,6 +126,12 @@ The command calls `bazel build` on the application or library target from the wo
 Each recorded action shows the mnemonic, target, runner and cache result. Up to 20 workspace input changes are shown per action compared with its previous observation. A warm build can produce an empty log, which leaves history intact. A file change is evidence of a different input. Generated files, toolchains, flags and cache availability can also affect reuse. An empty log cannot prove a remote hit.
 
 The temporary execution log can contain private arguments and environment values. The command deletes it on exit and saves only action identifiers, workspace paths and hashes under the user's local application data directory in `rules_msbuild/explain`. Set `RULES_MSBUILD_EXPLAIN_DIR` to an absolute directory to isolate history. Keep manually recorded logs private.
+
+## Profile a build
+
+Run `bazel run //:profile` before building the app another way. It times the same inner Bazel build as [explain](#explain-an-incremental-build) and summarizes recorded actions by mnemonic, runner and cache result. The elapsed time includes the inner Bazel invocation. Cumulative action durations can overlap. A graph action may compile many projects. Empty logs show no recorded actions and missing durations show as unknown.
+
+Use `bazel run //:profile -- execution.json` to read an existing Bazel JSON execution log without invoking another app build. The log alone cannot measure end-to-end elapsed time. For explicit rules, load `msbuild_profile` from `@rules_msbuild//msbuild:sync.bzl` and declare `msbuild_profile(name = "profile", target = "//:app")`.
 
 ## Initialize an existing project
 

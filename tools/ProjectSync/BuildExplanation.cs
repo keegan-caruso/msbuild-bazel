@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -13,8 +14,17 @@ internal static class BuildExplanation
     {
     }
 
-    internal static async Task<int> Run(string root, string target, string[] args)
+    internal static async Task<int> Run(string root, string target, string[] args, bool profile)
     {
+        if (profile && args.Length != 0)
+        {
+            if (args.Length != 1)
+            {
+                throw new ArgumentException("Usage: bazel run //:profile [-- execution.json]");
+            }
+            await Profile(Path.GetFullPath(args[0], root));
+            return 0;
+        }
         if (args.Length == 2)
         {
             var baseline = new History();
@@ -40,11 +50,18 @@ internal static class BuildExplanation
                 UseShellExecute = false,
                 ArgumentList = { "build", target, "--execution_log_json_file=" + log },
             };
+            var start = Stopwatch.GetTimestamp();
             using var process = Process.Start(command)!;
             await process.WaitForExitAsync();
             if (process.ExitCode != 0)
             {
                 return process.ExitCode;
+            }
+            if (profile)
+            {
+                Console.WriteLine(FormattableString.Invariant($"Build elapsed {Stopwatch.GetElapsedTime(start).TotalSeconds:F3}s"));
+                await Profile(log);
+                return 0;
             }
             var history = File.Exists(state) ? JsonSerializer.Deserialize<History>(await File.ReadAllTextAsync(state))! : new History();
             if (await Compare(log, history, true))
@@ -59,6 +76,44 @@ internal static class BuildExplanation
         finally
         {
             temporary.Delete(true);
+        }
+    }
+
+    private static async Task Profile(string path)
+    {
+        var rows = new Dictionary<(string Action, string Runner, bool Hit), (int Count, decimal Seconds, int Missing)>();
+        await using var stream = File.OpenRead(path);
+        await foreach (var action in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(stream, topLevelValues: true))
+        {
+            var key = (action.GetProperty("mnemonic").GetString()!, action.GetProperty("runner").GetString()!,
+                action.GetProperty("cacheHit").GetBoolean());
+            var row = rows.GetValueOrDefault(key);
+            row.Count++;
+            if (action.TryGetProperty("metrics", out var metrics) && metrics.TryGetProperty("totalTime", out var time)
+                && time.GetString() is string duration && duration.EndsWith('s')
+                && decimal.TryParse(duration.AsSpan(0, duration.Length - 1), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds))
+            {
+                row.Seconds += seconds;
+            }
+            else
+            {
+                row.Missing++;
+            }
+            rows[key] = row;
+        }
+        if (rows.Count == 0)
+        {
+            Console.WriteLine("No recorded actions. Bazel may already have up-to-date outputs.");
+            return;
+        }
+        var hits = rows.Where(pair => pair.Key.Hit).Sum(pair => pair.Value.Count);
+        Console.WriteLine($"Recorded actions {rows.Values.Sum(row => row.Count)}, cache hits {hits}");
+        Console.WriteLine("Cumulative action time (parallel actions overlap)");
+        foreach (var ((action, runner, hit), row) in rows.OrderByDescending(pair => pair.Value.Seconds).ThenBy(pair => pair.Key.Action, StringComparer.Ordinal))
+        {
+            var duration = row.Missing == 0 ? FormattableString.Invariant($"{row.Seconds:F3}s") : "unknown";
+            var result = hit ? "cache hit" : "executed";
+            Console.WriteLine($"  {duration,10}  {row.Count} x {action}  {result} ({runner})");
         }
     }
 
