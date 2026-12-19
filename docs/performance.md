@@ -27,7 +27,7 @@ On a Mac mini running an Ubuntu 26.04 ARM64 guest (4 CPUs, 12 GiB), the [source 
 | F# | 396.080 | 3 |
 | SDK assembly | 264.656 | 6,624 |
 
-The second `bazel run //:app` took 760.497 s with a cached runtime and printed the expected greeting. The private cache retained 8,101,724,262 bytes. Each branch extracted its own source and bootstrap trees. Hardware and cache state differ from the three-stage measurement, so the figures cannot establish a speedup.
+The second `bazel run //:app` took 760.497 s with a cached runtime and printed the expected greeting. The private cache retained 8,101,724,262 bytes. The compressed bootstrap package archive inside `bootstrap.tar` measured 813,459,876 bytes. The archive writer now closes its temporary copy before source expansion. Peak disk usage was not measured. Each branch extracted its own source and bootstrap trees. Hardware and cache state differ from the three-stage measurement, so the figures cannot establish a speedup.
 
 After the producer stopped, the service switched to read-only mode. With a fresh output base in the same guest, run `bazel fetch //:app` then the [recovery command](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) with `--remote_download_outputs=all`. Bazel reported **43.987 s** excluding fetch, 13 remote hits and one local native toolchain package action. The app printed the same greeting. The server counted 12,177 successful GETs, no misses and no writes. Bazel shutdown timed out on defunct JVM PIDs. The producer JVM was confirmed defunct before consumer startup.
 
