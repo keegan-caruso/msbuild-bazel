@@ -24,7 +24,7 @@ reject() {
 }
 declare_product sdk 11.0.100 linux-arm64
 bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
-for target in prepare product layout archive sdk_registered sdk_native_runtime_registered; do
+for target in doctor prepare product layout archive sdk_registered sdk_native_runtime_registered; do
     assert_contains "$TEST_TMPDIR/query.log" "//:$target"
 done
 bazel query 'labels(product, @dotnet//:layout)' > "$TEST_TMPDIR/view.log"
@@ -48,13 +48,26 @@ use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 MODULE
 }
+# The doctor requires no application SDK build. Never print rc values.
+cat > "$TEST_TMPDIR/info" <<'INFO'
+#!/usr/bin/env bash
+test "$*" = "info --announce_rc output_base" || exit 1
+echo "build --disk_cache=/private/path --remote_cache=https://secret.invalid" >&2
+echo "$TEST_TMPDIR"
+INFO
+chmod +x "$TEST_TMPDIR/info"
+unified_sdk "version = \"11.0.100\", platforms = [\"$SDK_TEST_RID\"]"
+RULES_MSBUILD_BAZEL="$TEST_TMPDIR/info" bazel run @dotnet//:doctor > "$TEST_TMPDIR/doctor.log"
+assert_contains "$TEST_TMPDIR/doctor.log" "SDK 11.0.100 (downloaded)"
+assert_contains "$TEST_TMPDIR/doctor.log" "remote_cache option found"
+if grep -E 'secret.invalid|private/path' "$TEST_TMPDIR/doctor.log"; then exit 1; fi
 unified_sdk 'source = True, global_json = "//:global.json"'
 bazel query 'labels(stages, @dotnet//:product)' > "$TEST_TMPDIR/stages.log"
 assert_contains "$TEST_TMPDIR/stages.log" "//msbuild/source_sdk:compiler.sh"
 for source in True False; do
     unified_sdk "source = $source, version = \"11.0.100\", runtime = \"standalone\""
     bazel query @dotnet//:all > "$TEST_TMPDIR/query.log"
-    for target in runtime sdk_registered sdk_runtime_registered sdk_layout; do
+    for target in doctor runtime sdk_registered sdk_runtime_registered sdk_layout; do
         assert_contains "$TEST_TMPDIR/query.log" "//:$target"
     done
 done

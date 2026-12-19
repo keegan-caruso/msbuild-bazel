@@ -575,6 +575,8 @@ Traversal coordinators keep Restore state without emitting assemblies (reject dy
 
 ## Source toolchains and NativeAOT
 
+On macOS ARM64, `bazel run @dotnet//:doctor` for SDK 11.0.100 reported the host, runtime, disk space and a configured disk cache. The source SDK check rejected the unsupported host before building the VMR.
+
 ### .NET 11 VMR on Ubuntu ARM64
 
 The [source SDK app](../examples/source-sdk-app/README.md) uses `dotnet.source_sdk` in a development checkout.

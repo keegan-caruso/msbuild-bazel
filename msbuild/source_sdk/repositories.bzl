@@ -1,6 +1,6 @@
 """Pinned Linux ARM64 VMR inputs for dotnet.source_sdk."""
 
-load("//msbuild/private:sdk_repositories.bzl", "sdk_archive")
+load("//msbuild/private:sdk_repositories.bzl", "sdk_archive", "sdk_doctor")
 load("//msbuild/source_native:repositories.bzl", "native_repositories")
 
 _FEEDS = {
@@ -67,8 +67,10 @@ def _producer(ctx):
   </PropertyGroup>
 </Project>
 """)
-    ctx.file("BUILD.bazel", """load(%s, "source_sdk_toolchain")
+    doctor = sdk_doctor(ctx, "11.0.100", "11.0.0", ["linux-arm64"], "components" if ctx.attr.components else "source")
+    ctx.file("BUILD.bazel", doctor + """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
+sdk_doctor_command(name = "doctor", script = "doctor.sh")
 source_sdk_toolchain(name = %s, runtime_only = %s, revision = %s, components = %s)
 """ % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), ctx.attr.runtime_only, json.encode(revision), ctx.attr.components))
     return ctx.repo_metadata(reproducible = True)

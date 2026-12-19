@@ -613,6 +613,12 @@ Updates the named root-module policy, keeping existing hashes and unrelated pins
 
 `platforms` defaults to Linux/macOS ARM64/x64. Windows is opt-in with `platforms = ["win-x64"]` or `["win-arm64"]`; metadata resolution selects the verified ZIP archive and declares `dotnet.exe`. Native Windows execution has a separate bootstrap qualification gate; see [support limits](support.md). Optional `metadata_urls` sets `releases.json` mirrors (changing creates a separate resolution). See [qualified SDKs](support.md#qualified-sdks).
 
+### Check the local build environment
+
+Run `bazel run @dotnet//:doctor` before the first app build. Substitute the repository name from `use_repo`. The command resolves module metadata and reads the selected versions, host platform and available space without building the SDK. Source builds also check the Ubuntu version, build utilities, user IDs and namespace support. This probe cannot guarantee that nested Bubblewrap mounts will work.
+
+Doctor uses Bash and invokes `bazel info --announce_rc output_base` from the workspace. Set `RULES_MSBUILD_BAZEL` to an absolute launcher path if needed. Forward custom startup options after `--`, for example `bazel --output_base=/work/base run @dotnet//:doctor -- --output_base=/work/base`. Cache hints report options seen in rc output and omit values. Command-specific overrides, connectivity and cache hits require separate checks.
+
 ### Choose the SDK and application runtime
 
 Keep `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")` unchanged. For example, select the component SDK with standalone CoreCLR and application packs using
