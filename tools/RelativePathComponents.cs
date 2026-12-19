@@ -5,6 +5,24 @@ namespace RulesMSBuild;
 // Filesystem containment and reparse-point checks remain the caller's job.
 internal static class RelativePathComponents
 {
+    // MSBuild probes these names with fixed casing. On a case-insensitive
+    // volume a default item can also name the same file as authored.
+    internal static bool IsDirectoryBuildProbe(string path) =>
+        Path.GetFileName(path.AsSpan()) is "Directory.Build.props" or "Directory.Build.targets";
+
+    internal static string AuthoredDirectoryBuildPath(string file)
+    {
+        if (!File.Exists(file))
+        {
+            return file;
+        }
+        var name = Path.GetFileName(file);
+        var matches = Directory.EnumerateFiles(Path.GetDirectoryName(file)!)
+            .Where(candidate => name.Equals(Path.GetFileName(candidate), StringComparison.OrdinalIgnoreCase))
+            .Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : file;
+    }
+
     // Contract keys are logical paths; native full paths are used for filesystem IO.
     internal static string LogicalRelative(string root, string path)
     {
