@@ -1,0 +1,73 @@
+{
+  "projectDefaults": {
+    "properties": {
+      "NBGV_CacheMode": "None",
+      "TestTargetFrameworks": "net11.0"
+    },
+    "documents": {
+      "resources.targets": {
+        "sha256": "89748319041ae9f9881113db29c25c8d0c01c752485376d5426da3990862c460",
+        "targets": [
+          "GenerateResourcesSource"
+        ],
+        "tasks": [
+          "GenerateStringResources"
+        ],
+        "inputs": [
+          "src/Common/src/CoreWCF/Resources/Strings.resx",
+          "src/CoreWCF.ConfigurationManager/src/Resources/Strings.resx",
+          "src/CoreWCF.Http/src/Resources/Strings.resx",
+          "src/CoreWCF.Kafka.Client/src/Resources/Strings.resx",
+          "src/CoreWCF.Kafka/src/Resources/Strings.resx",
+          "src/CoreWCF.MSMQ/src/Resources/Strings.resx",
+          "src/CoreWCF.NetFramingBase/src/Resources/Strings.resx",
+          "src/CoreWCF.NetNamedPipe/src/Resources/Strings.resx",
+          "src/CoreWCF.NetTcp/src/Resources/Strings.resx",
+          "src/CoreWCF.Primitives/src/Resources/Strings.resx",
+          "src/CoreWCF.Queue/src/Resources/Strings.resx",
+          "src/CoreWCF.RabbitMQ.Client/src/Resources/Strings.resx",
+          "src/CoreWCF.RabbitMQ/src/Resources/Strings.resx",
+          "src/CoreWCF.UnixDomainSocket/src/Resources/Strings.resx",
+          "src/CoreWCF.WebHttp/src/Resources/Strings.resx"
+        ]
+      },
+      "Directory.Build.targets": {
+        "sha256": "5706ea5c4523e216d324d674314a4bf31c8dc1475f8e104b241b78eb8ac25c02",
+        "inputs": [
+          "corewcf.snk",
+          "version.json"
+        ]
+      },
+      "src/CoreWCF.Http/tests/CoreWCF.Http.Tests.csproj": {
+        "sha256": "449a524a9ca01abacc5f6a5ffca0b93e10e7d09fbb3fe2ed7b94dbaae58ccd57",
+        "targets": [
+          "AddBclIdentityModelAlias"
+        ]
+      },
+      "src/CoreWCF.ConfigurationManager/src/CoreWCF.ConfigurationManager.targets": {
+        "sha256": "3d0e107959d18b62944594ff96f804d777fb1f317ff9ee5b007cbe8d37262a87",
+        "targets": [
+          "CopyCoreWCFConfigFiles",
+          "CopyCoreWCFConfigFilesToPublishDir"
+        ],
+        "inputs": [
+          "src/CoreWCF.ConfigurationManager/src/CoreWCF.machine.config"
+        ]
+      }
+    },
+    "evaluationItems": [
+      "CompilerVisibleProperty",
+      "Folder",
+      "Service",
+      "_CoreWCFConfigFiles"
+    ]
+  },
+  "projects": {
+    "src/CoreWCF.Primitives/src/CoreWCF.Primitives.csproj": {
+      "outputFiles": [
+        "$(OutputPath)CoreWCF.BuildTools.Roslyn4.0.dll",
+        "$(OutputPath)CoreWCF.BuildTools.Roslyn3.11.dll"
+      ]
+    }
+  }
+}

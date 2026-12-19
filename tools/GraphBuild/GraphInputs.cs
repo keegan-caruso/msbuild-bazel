@@ -456,9 +456,13 @@ internal sealed class GraphInputs : IDisposable
             }
         }
         var assets = node.ProjectInstance.GetPropertyValue("ProjectAssetsFile");
-        if (assets.Length != 0 && File.Exists(assets))
+        if (assets.Length != 0)
         {
-            Require(assets);
+            var path = Path.GetFullPath(assets, Path.GetDirectoryName(node.ProjectInstance.FullPath)!);
+            if (File.Exists(path))
+            {
+                Require(path);
+            }
         }
         foreach (var path in allowed)
         {
