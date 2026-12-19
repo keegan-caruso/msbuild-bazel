@@ -15,7 +15,7 @@ def _source_globs_impl(ctx):
     if actual != sorted(ctx.attr.expected) or any([not file.is_source for file in ctx.files.srcs]):
         expected = {path: True for path in ctx.attr.expected}
         found = {path: True for path in actual}
-        fail("Source glob membership changed; rerun sync. Globs require source files. Missing: %s; added: %s" % (
+        fail("Source glob membership changed; rerun sync (bazel run //:sync). Globs require source files. Missing: %s; added: %s" % (
             sorted([path for path in expected if path not in found])[:10],
             sorted([path for path in found if path not in expected])[:10],
         ))
