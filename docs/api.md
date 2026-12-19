@@ -657,6 +657,8 @@ Run `bazel run @dotnet//:doctor` before the first app build. Substitute the repo
 
 Doctor uses Bash and invokes `bazel info --announce_rc output_base` from the workspace. Set `RULES_MSBUILD_BAZEL` to an absolute launcher path if needed. Forward custom startup options after `--`, for example `bazel --output_base=/work/base run @dotnet//:doctor -- --output_base=/work/base`. Cache hints report options seen in rc output and omit values. Command-specific overrides, connectivity and cache hits require separate checks.
 
+For a read-only storage breakdown, run `bazel run @dotnet//:doctor -- --storage`. It measures allocated KiB under `external`, `execroot` and `sandbox` in the output base. It skips missing directories and does not follow symlinks. Stop active builds before measuring. Scanning a large tree can take time. Put any forwarded startup options after `--storage`. Separately configured caches and other workspaces require separate measurement.
+
 ### Choose the SDK and application runtime
 
 Keep `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")` unchanged. For example, select the component SDK with standalone CoreCLR and application packs using
