@@ -5,6 +5,9 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class WorkspaceInit
 {
+    private sealed record Description(string Build, string[] Entries, bool HasPackages, string Command,
+        bool HasTests, string? MappingPath, GraphMappings Mappings);
+
     internal static void Run(string root, string sdk, string[] args)
     {
         string[] outputs = ["graph.generated.json", "graph.generated.bzl", "BUILD.bazel"];
@@ -16,20 +19,20 @@ internal static class WorkspaceInit
                 throw new InvalidDataException($"Refusing to replace {name}. For an initialized workspace run bazel run //:sync instead.");
             }
         }
-        var (build, entries, hasPackages, library, hasTests) = Describe(root, sdk, args);
-        var workspace = args is ["--workspace"] or ["--solution", _];
+        var description = Describe(root, sdk, args);
         var stage = Directory.CreateTempSubdirectory("msbuild-init-");
         try
         {
-            File.WriteAllText(Path.Combine(stage.FullName, "BUILD.bazel"), build);
-            if (hasPackages)
+            File.WriteAllText(Path.Combine(stage.FullName, "BUILD.bazel"), description.Build);
+            if (description.HasPackages)
             {
-                PreparePackages(root, sdk, entries, outputs, stage.FullName);
+                PreparePackages(root, sdk, outputs, stage.FullName, description);
             }
             else
             {
                 using var view = WorkspaceView.Create(root, null, null);
-                GraphGenerator.Run(view.Root, sdk, entries, false, root, view: view, publicationRoot: stage.FullName);
+                GraphGenerator.Run(view.Root, sdk, description.Entries, false, root, view: view,
+                    mappings: description.Mappings, publicationRoot: stage.FullName);
                 foreach (var name in outputs)
                 {
                     File.Copy(Path.Combine(stage.FullName, name), Path.Combine(root, name), overwrite: false);
@@ -40,9 +43,9 @@ internal static class WorkspaceInit
         {
             stage.Delete(recursive: true);
         }
-        Console.WriteLine($"Created {string.Join(", ", outputs)} for {entries[0]}.");
-        Console.WriteLine(workspace ? "bazel build //:workspace" : library ? "bazel build //:app" : "bazel run //:app");
-        if (hasTests)
+        Console.WriteLine($"Created {string.Join(", ", outputs)} for {description.Entries[0]}.");
+        Console.WriteLine(description.Command);
+        if (description.HasTests)
         {
             Console.WriteLine("bazel test //:tests");
         }
@@ -84,11 +87,27 @@ internal static class WorkspaceInit
         return true;
     }
 
-    private static (string Build, string[] Entries, bool HasPackages, bool Library, bool HasTests) Describe(string root, string sdk, string[] args)
+    private static Description Describe(string root, string sdk, string[] args)
     {
+        var selection = args;
+        string? mappingPath = null;
+        var indexOfMappings = Array.IndexOf(args, "--mappings");
+        if (indexOfMappings >= 0)
+        {
+            if (indexOfMappings + 1 == args.Length || args.Count(arg => arg == "--mappings") != 1)
+            {
+                throw new ArgumentException("Specify --mappings once with a workspace-relative JSON file");
+            }
+            mappingPath = WorkspaceView.Safe(args[indexOfMappings + 1]);
+            if (!mappingPath.EndsWith(".json", StringComparison.Ordinal) || mappingPath.Contains(':') || mappingPath.StartsWith('@'))
+            {
+                throw new ArgumentException("Expected a workspace-relative .json mapping file");
+            }
+            args = [.. args[..indexOfMappings], .. args[(indexOfMappings + 2)..]];
+        }
+        var mappings = new GraphMappings(mappingPath is null ? null : Path.Combine(root, mappingPath));
         var workspace = args is ["--workspace"] or ["--solution", _];
         var solution = args is ["--solution", var file] ? WorkspaceView.Safe(file) : null;
-        var selection = args;
         if (workspace)
         {
             args = [];
@@ -98,7 +117,7 @@ internal static class WorkspaceInit
         {
             if (args[index] != (index == 0 ? "--project" : "--test") || index + 1 == args.Length)
             {
-                throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--project App/App.csproj] [--test Tests/Tests.csproj ...]");
+                throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
             }
             entries.Add(WorkspaceView.Safe(args[index + 1]));
         }
@@ -114,9 +133,16 @@ internal static class WorkspaceInit
             }
         }
         Console.WriteLine($"Using registered SDK {Path.GetFileName(sdk)}");
-        using var collection = new ProjectCollection(new Dictionary<string, string> { ["Configuration"] = "Release" });
+        var properties = new Dictionary<string, string>(mappings.Properties, StringComparer.OrdinalIgnoreCase)
+        {
+            ["Configuration"] = "Release",
+            ["ImportProjectExtensionProps"] = "false",
+            ["ImportProjectExtensionTargets"] = "false"
+        };
+        using var collection = new ProjectCollection();
         var explicitSelection = entries.Count != 0;
         var candidates = explicitSelection ? entries.ToArray() : (solution is null ? Discover(root) : SolutionEntries(root, solution)).Order(StringComparer.Ordinal).ToArray();
+        GraphEntryProperties.Validate(candidates, mappings.EntryProperties, []);
         var applications = new List<string>();
         var tests = new List<string>();
         var options = new Dictionary<string, Dictionary<string, string>>();
@@ -126,7 +152,7 @@ internal static class WorkspaceInit
             {
                 throw new ArgumentException("Expected a workspace-relative .csproj, .fsproj or .vbproj path");
             }
-            var project = collection.LoadProject(Path.Combine(root, path));
+            var project = collection.LoadProject(Path.Combine(root, path), GraphEntryProperties.For(path, properties, mappings.EntryProperties), null);
             var executable = project.GetPropertyValue("OutputType") is "Exe" or "WinExe";
             var name = Path.GetFileNameWithoutExtension(path);
             var test = explicitSelection ? path != entries[0] : name == "Tests" || name.EndsWith(".Tests", StringComparison.Ordinal);
@@ -188,7 +214,7 @@ internal static class WorkspaceInit
         {
             throw new ArgumentException("Each project can be selected only once");
         }
-        var hasPackages = HasPackages(root, entries);
+        var hasPackages = HasPackages(root, entries, properties, mappings);
         var build = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
             load(":graph.generated.bzl", "app_graph")
@@ -235,6 +261,10 @@ internal static class WorkspaceInit
                 build += $"    tests = {JsonSerializer.Serialize(tests)},\n";
             }
         }
+        if (mappingPath is not null)
+        {
+            build += $"    mappings = {JsonSerializer.Serialize(mappingPath)},\n";
+        }
         if (options.Count > 0)
         {
             build += $"    test_options = {JsonSerializer.Serialize(options)},\n";
@@ -245,7 +275,8 @@ internal static class WorkspaceInit
         }
         build += ")\n";
 
-        return (Stamp(build, selection), entries.ToArray(), hasPackages, applications.Count == 0, tests.Count != 0);
+        var command = workspace ? "bazel build //:workspace" : applications.Count == 0 ? "bazel build //:app" : "bazel run //:app";
+        return new Description(Stamp(build, selection), entries.ToArray(), hasPackages, command, tests.Count != 0, mappingPath, mappings);
     }
 
     private static string? TestProtocol(Project project, string path)
@@ -271,16 +302,16 @@ internal static class WorkspaceInit
         return null;
     }
 
-    private static bool HasPackages(string root, List<string> entries)
+    private static bool HasPackages(string root, List<string> entries, Dictionary<string, string> properties, GraphMappings mappings)
     {
         using var projects = new ProjectCollection();
         var graph = new Microsoft.Build.Graph.ProjectGraph(entries.Select(path =>
             new Microsoft.Build.Graph.ProjectGraphEntryPoint(Path.Combine(root, path),
-                new Dictionary<string, string> { ["Configuration"] = "Release", ["ImportProjectExtensionProps"] = "false", ["ImportProjectExtensionTargets"] = "false" })), projects, null);
+                GraphEntryProperties.For(path, properties, mappings.EntryProperties))), projects, null);
         return graph.ProjectNodes.Any(node => node.ProjectInstance.GetItems("PackageReference").Count != 0);
     }
 
-    private static void PreparePackages(string root, string sdk, string[] entries, string[] outputs, string stage)
+    private static void PreparePackages(string root, string sdk, string[] outputs, string stage, Description description)
     {
         const string registration = """
 
@@ -297,7 +328,9 @@ internal static class WorkspaceInit
         NuGetConfigs.RequireRoot(root);
         Console.WriteLine("Resolving PackageReference dependencies using workspace NuGet.Config");
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
-        NuGetUpdate.Run([root, sdkRoot, .. entries, "--sdk-version", Path.GetFileName(sdk)],
+        var entries = description.Entries;
+        string[] mappingArgs = description.MappingPath is null ? [] : ["--mappings", description.MappingPath];
+        NuGetUpdate.Run([root, sdkRoot, .. entries, "--sdk-version", Path.GetFileName(sdk), .. mappingArgs],
             (workspace, packageRoot, packages, products) =>
             {
                 var archives = packages.Select(package =>
@@ -308,7 +341,7 @@ internal static class WorkspaceInit
                 }).ToArray();
                 using var view = WorkspaceView.CreateBound(workspace, new SyncInputs([], archives, "@nuget//:packages"), new Runfiles(packageRoot));
                 GraphGenerator.Run(view.Root, sdk, entries, false, workspace, view: view,
-                    packageBuild: true, resolveReferences: true, publicationRoot: stage);
+                    packageBuild: true, mappings: description.Mappings, resolveReferences: true, publicationRoot: stage);
                 foreach (var name in outputs)
                 {
                     products.Add(Path.Combine(root, name), File.ReadAllText(Path.Combine(stage, name)));

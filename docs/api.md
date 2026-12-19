@@ -162,6 +162,15 @@ bazel run @rules_msbuild//:init -- --project App/App.csproj --test Tests/Tests.c
 bazel test //:tests
 ```
 
+For projects with custom build logic, pass one workspace-relative JSON file with `--mappings`. This works with automatic discovery, project selection, `--workspace` and `--solution`. Init applies mapped properties during discovery and restore, checks the reviewed contracts during Sync and records the path for `//:update`. Commit the file alongside the generated declarations.
+
+For example, copy the [Dapper mapping](../tests/graph_build/upstream/dapper.json) to `mappings.json` for the [tested Dapper configuration](performance.md#dapper-with-reviewed-mappings). Review custom targets and their inputs again if a document digest changes.
+
+```sh
+bazel run @rules_msbuild//:init -- --mappings mappings.json --project Dapper/Dapper.csproj
+bazel build //:app
+```
+
 With `PackageReference` in a selected project or its references, Init resolves packages online using your authored root `NuGet.Config`. Configure a trusted HTTPS V3 source before starting. Central versions in `Directory.Packages.props` are supported. Init stages native locks and `nuget.lock.json`, evaluates the graph with the resolved archives offline, then appends the `nuget` registration to `MODULE.bazel` and writes the declarations. Reserve the name `nuget` and commit all lockfiles. Existing locks or NuGet registrations require [explicit setup](#nuget-updates). For later dependency changes run `bazel run //:update_packages` then `bazel run //:sync`.
 
 For a library use `bazel build //:app`. Review and commit `BUILD.bazel`, `graph.generated.bzl`, `graph.generated.json` and the module files. Init refuses to overwrite existing declarations. Use [update](#refresh-a-workspace) for later changes or [sync](#sync) for a graph with manually maintained declarations. Once the root package exists, you can replace the initial SDK version with `global_json = "//:global.json"` for [SDK selection](#sdks).
