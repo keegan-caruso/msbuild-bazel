@@ -242,6 +242,8 @@ internal sealed class GraphInputs : IDisposable
     internal IEnumerable<string> OutputDirectories(ProjectGraphNode node) => For(node).OutputDirectories.Select(Files.Resolve);
     internal IEnumerable<string> PublishDirectories => packaging.Select(configuration => configuration.PublishDirectory).OfType<string>().Select(Files.Resolve);
 
+    // Outer multi-targeting projects and NoBuild handoffs may bypass snapshot
+    // capture. Verify their products too, before reporting successful execution.
     internal void VerifyPackagingOutputs(string target)
     {
         if (target == "Pack")
@@ -274,7 +276,7 @@ internal sealed class GraphInputs : IDisposable
             .Concat(DeclaredOutputFiles(node));
 
     // A complete inventory is reviewed at sync and checked against the SDK's
-    // resolved compiler inputs before publishing the build outputs.
+    // resolved compiler inputs before publishing each newly built snapshot.
     internal void VerifyCompilerReferences(ProjectGraphNode node, ProjectInstance? state)
     {
         if (!For(node).CompilerReferencesComplete)
@@ -417,9 +419,13 @@ internal sealed class GraphInputs : IDisposable
             }
         }
         var assets = node.ProjectInstance.GetPropertyValue("ProjectAssetsFile");
-        if (assets.Length != 0 && File.Exists(assets))
+        if (assets.Length != 0)
         {
-            Require(assets);
+            var path = Path.GetFullPath(assets, Path.GetDirectoryName(node.ProjectInstance.FullPath)!);
+            if (File.Exists(path))
+            {
+                Require(path);
+            }
         }
         foreach (var path in allowed)
         {
