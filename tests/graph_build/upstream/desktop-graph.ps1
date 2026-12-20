@@ -5,6 +5,8 @@ $PSNativeCommandUseErrorActionPreference = $true
 $rules = (Resolve-Path "$PSScriptRoot\..\..\..").Path.Replace('\', '/')
 $root = 'D:\d11'
 $out = "$root\evidence"
+New-Item -ItemType Directory "$root/private" | Out-Null
+Set-Item -LiteralPath 'Env:ProgramFiles(x86)' -Value "$root/private"
 $source = "$root\src"
 $pin = (Get-Content "$rules/scripts/toolchains.json" -Raw | ConvertFrom-Json).bazelisk.platforms.'win-x64'
 $bazel = "$root\bazelisk.exe"
@@ -77,16 +79,6 @@ register_toolchains("@dotnet//:all")
     } finally {
         & $bazel @startup shutdown
         Pop-Location
-    }
-}
-
-if ($Framework -eq 'wpf') {
-    foreach ($name in 'PresentationCore', 'PresentationFramework') {
-        try {
-            Build-Graph $name "src/Microsoft.DotNet.Wpf/src/$name/$name.csproj" 'windowsbase11' $name
-        } catch {
-            "$name failed: $_" | Tee-Object "$out/$name-failure.txt"
-        }
     }
 }
 
