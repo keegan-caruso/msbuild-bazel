@@ -3,6 +3,10 @@ name: Desktop source controls
 on:
   workflow_dispatch:
     inputs:
+      graph:
+        description: Compare managed Bazel graphs and probe native project boundaries
+        type: boolean
+        default: false
       tests:
         description: Run upstream unit suites and check loaded assemblies
         type: boolean
@@ -21,7 +25,7 @@ jobs:
   desktop:
     # Both solutions invoke Visual Studio MSBuild. Their SDK requires 18.7+.
     runs-on: windows-2025-vs2026
-    timeout-minutes: 55
+    timeout-minutes: 85
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +46,14 @@ jobs:
           if ($runTests -and !(Test-Path D:/d11/evidence/*.sha256)) {
             throw 'Missing source assembly test evidence'
           }
+      - name: Compare Bazel products and probe unsupported native roots
+        if: inputs.graph
+        shell: pwsh
+        timeout-minutes: 30
+        env:
+          FRAMEWORK: ${{ matrix.framework }}
+          DESKTOP_TESTS: ${{ inputs.tests }}
+        run: ./tests/graph_build/upstream/desktop-graph.ps1 -Framework $env:FRAMEWORK
       - name: Preserve build evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
