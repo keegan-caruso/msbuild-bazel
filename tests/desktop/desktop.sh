@@ -31,7 +31,13 @@ done
 cd "$src"
 export DOTNET_ROOT="$root/sdk" DOTNET_GLOBAL_INSTALL_DIR="$root/sdk" NUGET_PACKAGES="$root/packages"
 export DOTNET_CLI_HOME="$root/home" DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
-export PATH="$(cygpath -u "$DOTNET_ROOT"):$PATH"
+# Upstream's installer needs Windows tar, not the MSYS executable on Git Bash's PATH.
+vswhere='/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe'
+vs=$(cygpath -u "$("$vswhere" -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath | tr -d '\r')")
+export PATH="$(cygpath -u "$DOTNET_ROOT"):${tar_exe%/*}:$vs/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin:$PATH"
+"$vs/MSBuild/Current/Bin/MSBuild.exe" -nologo -version
+cmake.exe --version
+ls "$vs/VC/Tools/MSVC"
 [[ $(dotnet --version) == "$version" ]]
 echo '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>' > "$root/probe/Desktop.csproj"
 dotnet build "$root/probe/Desktop.csproj" -o "$root/bin" -p:NuGetAudit=false
