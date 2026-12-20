@@ -13,7 +13,7 @@ if ((Get-FileHash $bazel).Hash -ne $pin.sha256) { throw 'Bazelisk digest mismatc
 $env:USE_BAZEL_VERSION = (Get-Content "$rules/.bazelversion" -Raw).Trim()
 $env:BAZEL_SH = 'C:/Program Files/Git/usr/bin/bash.exe'
 $version = (Get-Content "$source/global.json" -Raw | ConvertFrom-Json).sdk.version
-git -C $source archive HEAD -o "$root\source.tar"
+git -C $source -c core.autocrlf=false -c core.eol=lf archive HEAD -o "$root\source.tar"
 
 function Build-Graph($name, $project, $mapping, $index) {
     $workspace = "D:\g$index"
