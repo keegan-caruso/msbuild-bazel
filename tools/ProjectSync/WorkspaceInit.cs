@@ -142,16 +142,18 @@ internal static class WorkspaceInit
         using var collection = new ProjectCollection();
         var explicitSelection = entries.Count != 0;
         var candidates = explicitSelection ? entries.ToArray() : (solution is null ? Discover(root) : SolutionEntries(root, solution)).Order(StringComparer.Ordinal).ToArray();
+        var unsupported = candidates.Where(path => Path.GetExtension(path) is not (".csproj" or ".fsproj" or ".vbproj")).ToArray();
+        if (unsupported.Length != 0)
+        {
+            throw new ArgumentException($"Unsupported Init entries: {string.Join(", ", unsupported)}. " +
+                "Use --project to select a workspace-relative .csproj, .fsproj or .vbproj with supported dependencies.");
+        }
         GraphEntryProperties.Validate(candidates, mappings.EntryProperties, []);
         var applications = new List<string>();
         var tests = new List<string>();
         var options = new Dictionary<string, Dictionary<string, string>>();
         foreach (var path in candidates)
         {
-            if (Path.GetExtension(path) is not (".csproj" or ".fsproj" or ".vbproj"))
-            {
-                throw new ArgumentException("Expected a workspace-relative .csproj, .fsproj or .vbproj path");
-            }
             var project = collection.LoadProject(Path.Combine(root, path), GraphEntryProperties.For(path, properties, mappings.EntryProperties), null);
             var executable = project.GetPropertyValue("OutputType") is "Exe" or "WinExe";
             var name = Path.GetFileNameWithoutExtension(path);

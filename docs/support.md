@@ -518,6 +518,13 @@ GraphBuild using the authored name, the WindowsBase RC SDK probe passed
 Build and Sync without renaming the file. All 16 layout hashes matched the
 renamed control and the repeat recorded zero spawns.
 
+On macOS ARM64, `bazel run @rules_msbuild//:init -- --solution Winforms.sln --mappings mappings.json`
+with the upstream RC SDK identified three unsupported entries (Accessibility.ilproj,
+BuildAssist.msbuildproj and Microsoft.Private.Windows.Polyfills.shproj).
+The same command for Microsoft.Dotnet.Wpf.sln identified 32 .vcxproj entries.
+Both stopped before compilation. Accessibility works as a dependency of the
+managed WinForms graph.
+
 The manual [upstream solution controls](../tests/graph_build/upstream/desktop11.md)
 passed on GitHub image `win25-vs2026` version `20261213.340.1`, MSBuild
 18.13.1.56102, CMake 4.3.1-msvc1 and SDK 11.0.100-rc.1.26425.128. Both
