@@ -26,6 +26,9 @@ function Build-Graph($name, $project, $mapping, $index) {
         $config.projectDefaults.properties.RunNetFrameworkApiCompat = 'false'
         # Explicit host Perl from the digest-verified control prerequisite.
         $config.projectDefaults.properties.PerlCommand = "$source\.tools\native\bin\strawberry-perl\5.38.0.1\portableshell.bat"
+    } else {
+        # Exclude the legacy net462 target that selects host reference assemblies.
+        $config.projectDefaults.properties = @{ NetFrameworkMinimum = '' }
     }
     $config | ConvertTo-Json -Depth 32 | Set-Content "$workspace\mappings.json"
     @"
