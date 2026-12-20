@@ -4,14 +4,15 @@ set -euo pipefail
 framework=$1 revision=$2 version=$3 root=D:/d11
 src=$root/src out=$root/evidence
 mkdir "$root"
-mkdir "$out" "$root/sdk" "$root/probe"
+mkdir "$out"
 exec > >(tee "$out/setup.log") 2>&1
 echo "Image ${ImageOS:-local} ${ImageVersion:-local}, $framework $revision" | tee "$out/image.txt"
 if [[ -n ${RUNFILES_DIR:-} ]]; then cd "$RUNFILES_DIR/_main"; fi
 tar_exe=$(cygpath -u "$WINDIR")/System32/tar.exe
-"$tar_exe" -xf "$4" -C "$root/sdk"
-cp "$5" "$6" "$root/probe"
-shift 6
+# The upstream build installs additional runtimes, so keep Bazel's SDK immutable.
+cp -RL "$(dirname "$4")" "$root/sdk"
+cp -RL "$5" "$root/bin"
+shift 5
 git init -q "$src"
 git -C "$src" config core.longpaths true
 git -C "$src" config core.autocrlf false
@@ -31,7 +32,7 @@ done
 cd "$src"
 export DOTNET_ROOT="$root/sdk" DOTNET_GLOBAL_INSTALL_DIR="$root/sdk" NUGET_PACKAGES="$root/packages"
 export DOTNET_CLI_HOME="$root/home" DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
-# Upstream's installer needs Windows tar, not the MSYS executable on Git Bash's PATH.
+# Use the Windows tar executable for upstream runtime installation.
 vswhere='/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe'
 vs=$(cygpath -u "$("$vswhere" -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath | tr -d '\r')")
 export PATH="$(cygpath -u "$DOTNET_ROOT"):${tar_exe%/*}:$vs/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin:$PATH"
@@ -39,14 +40,15 @@ export PATH="$(cygpath -u "$DOTNET_ROOT"):${tar_exe%/*}:$vs/Common7/IDE/CommonEx
 cmake.exe --version
 ls "$vs/VC/Tools/MSVC"
 [[ $(dotnet --version) == "$version" ]]
-echo '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>' > "$root/probe/Desktop.csproj"
-dotnet build "$root/probe/Desktop.csproj" -o "$root/bin" -p:NuGetAudit=false
+
 verify() { dotnet "$root/bin/Desktop.dll" "$framework" "$@" ; }
 verify control 2>&1 | tee "$out/build.log"
+dotnet --list-runtimes > "$out/runtimes.txt"
 [[ ${DESKTOP_GRAPH:-false} == true ]] || exit 0
 
 git -c core.eol=lf archive HEAD -o "$root/source.tar"
-export USE_BAZEL_VERSION=$(cat "$BUILD_WORKSPACE_DIRECTORY/.bazelversion")
+USE_BAZEL_VERSION=$(cat "$BUILD_WORKSPACE_DIRECTORY/.bazelversion")
+export USE_BAZEL_VERSION
 bazelisk="$BUILD_WORKSPACE_DIRECTORY/.tools/bin/bazelisk.exe"
 # Pass Bazel labels and native paths unchanged through Git Bash.
 export MSYS2_ARG_CONV_EXCL='*'

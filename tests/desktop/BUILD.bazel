@@ -1,4 +1,5 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//tests/suites:test_support.bzl", "test_adapter")
 load(":deps.bzl", "SDK", "WPF_TOOLS")
 load(":mappings.bzl", "desktop_mapping")
 
@@ -27,27 +28,50 @@ filegroup(
     srcs = _PROJECTS,
 )
 
+filegroup(
+    name = "sources",
+    srcs = [
+        "Desktop.cs",
+        "Desktop.csproj",
+        "StartupHook.cs",
+    ],
+)
+
+test_adapter(
+    name = "Desktop",
+    srcs = ":sources",
+    dotnet = select({
+        "@platforms//os:windows": "@desktop_sdk//:sdk/dotnet.exe",
+        "//conditions:default": "@test_dotnet//:dotnet",
+    }),
+    project = "Desktop.csproj",
+    sdk = select({
+        "@platforms//os:windows": "@desktop_sdk//:files",
+        "//conditions:default": "@test_dotnet//:files",
+    }),
+)
+
 _TOOLS = {"@%s//file" % tool.replace("-", "_"): tool + "/" + version for tool, (version, _) in WPF_TOOLS.items()}
 
 [
     sh_binary(
         name = framework,
+        testonly = True,
         srcs = ["desktop.sh"],
         args = [
             framework,
             revision,
             SDK,
-            "$(rootpath @desktop_sdk//file)",
-            "$(rootpath Desktop.cs)",
-            "$(rootpath StartupHook.cs)",
+            "$(rootpath @desktop_sdk//:sdk/dotnet.exe)",
+            "$(rootpath :Desktop)",
         ] + ["%s=$(rootpath %s)" % (directory, tool) for tool, directory in tools.items()] + [
             "%s=$(rootpath :win_%s)" % (project, project)
             for project in projects
         ],
         data = [
-            "Desktop.cs",
-            "StartupHook.cs",
-            "@desktop_sdk//file",
+            ":Desktop",
+            "@desktop_sdk//:files",
+            "@desktop_sdk//:sdk/dotnet.exe",
         ] + tools.keys() + [":win_" + project for project in projects],
         tags = ["manual"],
         target_compatible_with = [

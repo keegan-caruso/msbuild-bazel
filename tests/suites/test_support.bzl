@@ -30,7 +30,7 @@ _test_adapter = rule(
     },
 )
 
-def test_adapter(name, project = None, srcs = None, packages = None):
+def test_adapter(name, project = None, srcs = None, packages = None, sdk = None, dotnet = None):
     """Declare one reusable output tree for the named tool.
 
     Args:
@@ -38,10 +38,14 @@ def test_adapter(name, project = None, srcs = None, packages = None):
         project: Optional explicit project label.
         srcs: Optional explicit input filegroup.
         packages: Verified archives in a single directory.
+        sdk: Optional SDK files for a pinned control.
+        dotnet: Corresponding SDK host.
     """
     _test_adapter(
         name = name,
         testonly = True,
+        sdk = sdk,
+        dotnet = dotnet,
         packages = packages,
         project = project or "//tools/%s:%s.csproj" % (name, name),
         srcs = srcs or "//tools/%s:sources" % name,

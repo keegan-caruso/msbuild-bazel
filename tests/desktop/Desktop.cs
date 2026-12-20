@@ -37,7 +37,7 @@ if (control)
 var files = Directory.EnumerateFiles(bin, "*", SearchOption.AllDirectories)
     .Where(p => p.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || control && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
 var hashes = files.ToDictionary(p => Path.GetRelativePath(bin, p), Hash, StringComparer.OrdinalIgnoreCase);
-string inventory = Path.Combine(evidence, "hashes.json");
+string inventory = Path.Combine(root, "hashes.json");
 if (control)
 {
     File.WriteAllText(inventory, JsonSerializer.Serialize(hashes));
@@ -46,11 +46,12 @@ if (control)
 else
 {
     var original = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(inventory))!;
+    string Expected(string path) => original.GetValueOrDefault(path) ?? original.GetValueOrDefault(path.Replace(@"\Release\", @"\x64\Release\"));
     using var csv = File.CreateText(Path.Combine(output, "products.csv"));
     csv.WriteLine("Path,Bazel,Upstream,Match");
     foreach (var (file, hash) in hashes)
     {
-        var expected = original.GetValueOrDefault(file) ?? original.GetValueOrDefault(file.Replace(@"\Release\", @"\x64\Release\"));
+        var expected = Expected(file);
         csv.WriteLine($"\"{file}\",{hash},{expected},{expected == hash}");
     }
     string[] required = graph switch
@@ -63,7 +64,7 @@ else
     {
         var directory = name is "System.Drawing" or "Microsoft.VisualBasic" ? name + ".Facade" : name;
         var path = Product(directory, name);
-        if (!original.ContainsKey(path) && !original.ContainsKey(path.Replace(@"\Release\", @"\x64\Release\")))
+        if (Expected(path) is null)
             throw new Exception("Missing upstream control for " + path);
     }
 }
@@ -86,7 +87,8 @@ void Test(string name, string tfm)
 {
     string suite = name + ".Tests", file = name + ".dll";
     string dir = Path.Combine(upstream, suite, forms ? "Release" : @"x64\Release", tfm);
-    string product = Path.Combine(bin, Product(name, name));
+    string relative = Product(name, name);
+    string product = Path.Combine(bin, relative);
     if (!control)
     {
         var copy = Directory.CreateDirectory(Path.Combine(root, suite)).FullName;
@@ -111,9 +113,9 @@ void Test(string name, string tfm)
     test.WaitForExit();
     File.WriteAllText(log + ".log", text);
     string loaded = File.ReadLines(log + ".loaded").Distinct().Single();
-    if (test.ExitCode != 0 || loaded != Path.Combine(dir, file) || Hash(loaded) != Hash(product))
+    if (test.ExitCode != 0 || loaded != Path.Combine(dir, file) || Hash(loaded) != hashes[relative])
         throw new Exception("Test failed or loaded unexpected product: " + suite);
-    File.WriteAllText(log + ".sha256", $"{Hash(loaded)} {product} -> {loaded}");
+    File.WriteAllText(log + ".sha256", $"{hashes[relative]} {product} -> {loaded}");
     if (!control)
     {
         var before = File.ReadAllText(Path.Combine(evidence, suite + ".log"));

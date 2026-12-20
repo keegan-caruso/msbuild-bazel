@@ -2,6 +2,9 @@
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
+# buildifier: disable=bzl-visibility
+load("//msbuild/private:sdk_repositories.bzl", "sdk_archive")
+
 SDK = "11.0.100-rc.1.26425.128"
 WPF_TOOLS = {
     "strawberry-perl": ("5.38.0.1", "ca6402a466939d5d658cc0d09a20dc59635ae68f6903a92a747a802539e40908"),
@@ -10,16 +13,19 @@ WPF_TOOLS = {
 }
 
 def _inputs(_ctx):
-    http_file(
+    sdk_archive(
         name = "desktop_sdk",
+        platform = "win-x64",
+        version = SDK,
+        runtime_version = "11.0.0-rc.1.26425.128",
         urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/%s/dotnet-sdk-%s-win-x64.zip" % (SDK, SDK)],
         integrity = "sha512-w+7RZIdK3FJMNjRfdLDYZVIPRCeMHkKdrqW1S5TTi7jzhrddrraJoNa/heoH95WciZnrxeHpXywWZQVGiYI8Lw==",
     )
-    for tool, (version, _) in WPF_TOOLS.items():
+    for tool, (version, digest) in WPF_TOOLS.items():
         http_file(
             name = tool.replace("-", "_"),
             urls = ["https://netcorenativeassets.blob.core.windows.net/resource-packages/external/windows/{0}/{0}-{1}-win64-x64.zip".format(tool, version)],
-            sha256 = WPF_TOOLS[tool][1],
+            sha256 = digest,
         )
 
 desktop_inputs = module_extension(implementation = _inputs)
