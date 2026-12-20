@@ -15,8 +15,13 @@ Download the desktop artifact for each job within seven days. Setup writes
 the image and tool inventory. The build writes console output and a binlog.
 Completed builds also record exit status and hashes of available binaries.
 An interrupted build may leave a partial binlog. Treat logs as public.
-This workflow exercises upstream compilation only. It runs independently
-of the automatic unit suite and the Bazel probes below.
+Enable `tests` to run the upstream WinForms Primitives, System.Xaml and
+WindowsBase suites for the selected frameworks. The [test driver](desktop-tests.ps1)
+runs each test assembly with the bootstrapped SDK. A [.NET startup hook](DesktopProbe.cs.txt)
+records the loaded product path. The job requires that path to point to
+the test-local copy and its SHA-256 to match the corresponding Release
+product. Logs, runtime configurations, paths and hashes accompany the build
+evidence. The manual workflow runs independently of automatic unit CI.
 
 ## Local controls
 
@@ -47,9 +52,9 @@ assemblies 0.0.0.1 and D3D redist 1.0.0. These are build prerequisites even
 when the applications target modern .NET.
 
 Run each command from the corresponding checkout. Archive the binlogs,
-product hashes and test summaries separately. After a successful control build, start with
-the WinForms primitives tests and WPF DrtXaml. Record the test host and
-confirm the loaded framework modules before interpreting any pass.
+product hashes and test summaries separately. The manual workflow checks the loaded
+modules automatically. DrtXaml is a separate integration project outside
+the selected .NET 11 unit suites.
 
 ```powershell
 # WinForms

@@ -3,6 +3,10 @@ name: Desktop source controls
 on:
   workflow_dispatch:
     inputs:
+      tests:
+        description: Run upstream unit suites and check loaded assemblies
+        type: boolean
+        default: false
       framework:
         description: Upstream solution to build
         type: choice
@@ -30,8 +34,14 @@ jobs:
         shell: pwsh
         timeout-minutes: 45
         env:
+          DESKTOP_TESTS: ${{ inputs.tests }}
           FRAMEWORK: ${{ matrix.framework }}
-        run: ./tests/graph_build/upstream/desktop.ps1 -Framework $env:FRAMEWORK
+        run: |
+          $runTests = $env:DESKTOP_TESTS -eq 'true'
+          ./tests/graph_build/upstream/desktop.ps1 -Framework $env:FRAMEWORK -Tests:$runTests
+          if ($runTests -and !(Test-Path D:/d11/evidence/*.sha256)) {
+            throw 'Missing source assembly test evidence'
+          }
       - name: Preserve build evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

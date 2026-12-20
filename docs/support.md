@@ -539,7 +539,25 @@ image passed despite missing legacy component IDs including SDK 19041.
 Counts include test outputs and repeated copies. WinForms reported NuGet
 audit warnings in upstream test dependencies. WPF produced PresentationFramework,
 DirectWriteForwarder and wpfgfx_cor3. These jobs ran upstream build.cmd.
-They did not run the upstream tests. The Mac Bazel probes still stop at
+
+A [separate manual run](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50565416811)
+enabled `tests` with the same source pins. Each x64 test process loaded
+the corresponding product from its test directory and its SHA-256 matched
+the source-built Release DLL.
+
+| Upstream suite | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| System.Windows.Forms.Primitives | 1,323 | 22 | 0 |
+| System.Xaml | 2,394 | 0 | 0 |
+| WindowsBase | 21,014 | 2 | 0 |
+
+These are representative unit suites. The pinned WPF tree disables the
+local DrtXaml hook. A separate macOS SDK 11.0.100 restore probe found
+an unversioned System.Reflection.Emit dependency (NU1015). Supplying 4.7.0
+in a disposable copy exposed .NET 6 test projects referencing .NET 11
+products (NU1201). DrtXaml did not run.
+
+The Mac Bazel probes still stop at
 DirectWriteForwarder when loading PresentationCore and PresentationFramework.
 Native Bazel builds, reference packs and execution against source-built
 desktop assemblies remain open.
