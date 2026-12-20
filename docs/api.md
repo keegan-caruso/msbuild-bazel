@@ -185,6 +185,10 @@ bazel run @rules_msbuild//:init -- --workspace
 bazel run @rules_msbuild//:init -- --solution Example.slnx
 ```
 
+Init accepts .csproj, .fsproj and .vbproj entry points. For mixed solutions
+it lists unsupported entries before evaluating any project. Select an
+individual supported root with `--project` if its dependencies are supported.
+
 The initializer emits `msbuild_workspace` with named `apps`, `libraries` and `tests` dictionaries mapping labels to paths. It lowercases each project filename, drops the extension and replaces punctuation with underscores. A project named `Tests` gets `project_tests`. Resolve collisions by declaring the mappings explicitly. Solution selection reads .sln or .slnx membership only. It uses Release and follows referenced projects. Use the dedicated solution graph for solution-specific build configuration.
 
 For App, Worker and a shared Library, run `bazel build //:workspace`, `bazel run //:worker`, `bazel build //:library` or `bazel build //:worker_publish`. Build and test targets share one graph. The per-app publication layouts share a separate Publish graph. `bazel test //:tests` selects all declared tests.

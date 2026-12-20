@@ -109,6 +109,32 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public void InitReportsUnsupportedSolutionProjectsBeforeEvaluation()
+    {
+        Write("source/MODULE.bazel", "module(name = \"sample\")");
+        Write("source/Desktop.sln", """
+            Microsoft Visual Studio Solution File, Format Version 12.00
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App", "App.csproj", "{A137A0A8-4B0C-4C09-8320-62979E8A025B}"
+            EndProject
+            Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Text", "native/Text.vcxproj", "{8CC52C34-45B8-4183-A3B4-A24450CA5368}"
+            EndProject
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Build", "tools/Build.msbuildproj", "{CF4DAD86-908B-4EEE-8077-0D74B187C5CC}"
+            EndProject
+            Global
+            EndGlobal
+            """);
+        Write("source/App.csproj", "<Project><Import Project='missing.targets'/></Project>");
+        Write("source/native/Text.vcxproj", "<Project />");
+        Write("source/tools/Build.msbuildproj", "<Project />");
+        var result = Run(Dotnet, [Runner, PathOf("source"), Path.Combine(SDK, "sdk", "11.0.100"),
+            "--init", "--solution", "Desktop.sln"]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("native/Text.vcxproj", result.Stderr);
+        Assert.Contains("tools/Build.msbuildproj", result.Stderr);
+        Assert.False(File.Exists(PathOf("source/BUILD.bazel")));
+    }
+
+    [Fact]
     public async Task InitOmitsUnusedSiblingLockSeeds()
     {
         await using var feed = new PackageFeed();
