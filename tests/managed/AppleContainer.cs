@@ -77,7 +77,11 @@ public sealed class AppleContainer : ToolFixture
         Assert.Contains("libicu78 libssl3t64", guest);
         Assert.Contains("export RULES_MSBUILD_TAR=/usr/bin/bsdtar", guest);
         Assert.Contains(" g++ ", guest);
-        Assert.Contains("libarchive-tools=3.8.5-1ubuntu2.3", guest);
+        foreach (var package in new[] { "libarchive-tools=3.8.5-1ubuntu2.4", "bubblewrap=0.11.1-1ubuntu0.3" })
+        {
+            Assert.Contains(package, guest);
+            Assert.Contains(package, Dockerfile);
+        }
         Assert.Contains("FROM " + pin, Dockerfile);
 
         env[arch] = "amd64";
