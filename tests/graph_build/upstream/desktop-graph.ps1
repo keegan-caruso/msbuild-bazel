@@ -36,27 +36,41 @@ use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 "@ | Set-Content "$workspace\MODULE.bazel"
 
+    $selection = @('--project', $project)
+    $target = '//:app'
+    if ($Framework -eq 'winforms') {
+        # Select runtime roots only, letting Sync follow their ProjectReferences.
+        @'
+<Solution>
+  <Project Path="src/System.Drawing/src/System.Drawing.Facade.csproj" />
+  <Project Path="src/Microsoft.VisualBasic/src/Microsoft.VisualBasic.Facade.csproj" />
+  <Project Path="src/System.Windows.Forms/System.Windows.Forms.csproj" />
+</Solution>
+'@ | Set-Content "$workspace/Desktop.slnx"
+        $selection = @('--solution', 'Desktop.slnx')
+        $target = '//:workspace'
+    }
     Push-Location $workspace
     $startup = @('--ignore_all_rc_files', "--output_base=D:/b$index")
     try {
-        & $bazel @startup run '@rules_msbuild//:init' --jobs=2 -- --project $project --mappings mappings.json 2>&1 | Tee-Object "$result\init.log"
+        & $bazel @startup run '@rules_msbuild//:init' --jobs=2 -- @selection --mappings mappings.json 2>&1 | Tee-Object "$result\init.log"
         Copy-Item graph.generated.json, nuget.lock.json, MODULE.bazel.lock -Destination $result
-        & $bazel @startup build //:app --jobs=2 2>&1 | Tee-Object "$result\build.log"
-        & $bazel @startup build //:app --jobs=2 "--execution_log_json_file=$result\warm.json" 2>&1 | Tee-Object "$result\warm.log"
+        & $bazel @startup build $target --jobs=2 2>&1 | Tee-Object "$result\build.log"
+        & $bazel @startup build $target --jobs=2 "--execution_log_json_file=$result\warm.json" 2>&1 | Tee-Object "$result\warm.log"
         & $bazel @startup run //:sync --jobs=2 -- --check 2>&1 | Tee-Object "$result\check.log"
-        $layout = (Resolve-Path 'bazel-bin/app.layout').Path
+        $layout = (Resolve-Path 'bazel-bin/graph.graph/workspace/artifacts/bin').Path
         $rows = foreach ($file in Get-ChildItem $layout -Recurse -File -Filter '*.dll') {
             $relative = [IO.Path]::GetRelativePath($layout, $file.FullName)
-            $assembly = $file.BaseName -replace '\.resources$', ''
-            $target = "$source\artifacts\bin\$assembly"
-            if ($Framework -eq 'wpf' -and $name -ne 'PresentationBuildTasks') { $target += '\x64' }
-            $control = "$target\Release\net11.0\$relative"
+            $control = "$source\artifacts\bin\$relative"
+            if ($name -eq 'WindowsBase' -and !(Test-Path $control)) {
+                $control = $control.Replace('\Release\', '\x64\Release\')
+            }
             $digest = (Get-FileHash $file.FullName).Hash
             $expected = if (Test-Path $control) { (Get-FileHash $control).Hash }
             [pscustomobject]@{ Path = $relative; Bazel = $digest; Upstream = $expected; Match = $expected -eq $digest }
         }
         $rows | Export-Csv "$result\products.csv" -NoTypeInformation
-        if (!($rows | Where-Object { $_.Path -eq "$name.dll" -and $_.Upstream })) {
+        if (!($rows | Where-Object { $_.Path.EndsWith("\$name.dll") -and $_.Upstream })) {
             throw "Missing $name.dll or control"
         }
         "$name identical DLLs $(@($rows | Where-Object Match).Count)/$(@($rows).Count)"
@@ -67,7 +81,7 @@ register_toolchains("@dotnet//:all")
 }
 
 if ($Framework -eq 'winforms') {
-    Build-Graph 'System.Windows.Forms' 'src/System.Windows.Forms/System.Windows.Forms.csproj' 'winforms11' 1
+    Build-Graph 'System.Windows.Forms' $null 'winforms11' 1
 } else {
     $failed = @()
     foreach ($name in 'WindowsBase', 'PresentationBuildTasks') {
