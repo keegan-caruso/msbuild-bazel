@@ -43,3 +43,7 @@ test_packages(
     dev_dependency = True,
     lock = "//tests/managed:packages.lock.json",
 )
+
+
+desktop = use_extension("//tests/desktop:deps.bzl", "desktop_inputs", dev_dependency = True)
+use_repo(desktop, "desktop_sdk", "net_framework_48_ref_assemblies", "strawberry_perl", "windows_sdk_d3d_redist")
