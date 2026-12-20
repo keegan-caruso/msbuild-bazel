@@ -161,7 +161,16 @@ public sealed class NuGetUpdate : ToolFixture
         Write("source/Existing.csproj", Read("source/App.csproj"));
         Write("source/packages.Existing.lock.json", "{}");
 
-        ExpectSuccess([Runner, PathOf("source"), Path.Combine(SDK, "sdk", "11.0.100"), "--init", "--project", "App.csproj"]);
+        // Force a longer SDK path than the temporary Windows view used by Init.
+        var sdkLink = Directory.CreateSymbolicLink(PathOf("linked-sdk-" + new string('x', 40)), SDK);
+        try
+        {
+            ExpectSuccess([Runner, PathOf("source"), Path.Combine(sdkLink.FullName, "sdk", "11.0.100"), "--init", "--project", "App.csproj"]);
+        }
+        finally
+        {
+            sdkLink.Delete();
+        }
         Assert.True(File.Exists(PathOf("source/packages.App.lock.json")));
         Assert.False(File.Exists(PathOf("source/packages.Unused.lock.json")));
         Assert.Equal("{}", Read("source/packages.Existing.lock.json"));
