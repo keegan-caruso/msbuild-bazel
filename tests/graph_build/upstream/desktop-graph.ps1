@@ -80,6 +80,16 @@ register_toolchains("@dotnet//:all")
     }
 }
 
+if ($Framework -eq 'wpf') {
+    foreach ($name in 'PresentationCore', 'PresentationFramework') {
+        try {
+            Build-Graph $name "src/Microsoft.DotNet.Wpf/src/$name/$name.csproj" 'windowsbase11' $name
+        } catch {
+            "$name failed: $_" | Tee-Object "$out/$name-failure.txt"
+        }
+    }
+}
+
 if ($Framework -eq 'winforms') {
     Build-Graph 'System.Windows.Forms' $null 'winforms11' 1
 } else {
