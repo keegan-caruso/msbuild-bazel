@@ -14,7 +14,9 @@ internal static class NuGetUpdate
             throw new ArgumentException("nuget-update <workspace> <sdk-root> <project>... [--output nuget.lock.json] [--configuration Release] [--check]");
         }
         var source = WorkspaceView.PhysicalPath(args[0]);
-        var sdk = WorkspaceView.PhysicalPath(args[1]);
+        // Init passes its selected SDK view. Keep MSBuild imports under the same root
+        // that the graph callback uses to distinguish SDK files from workspace inputs.
+        var sdk = prepare is null ? WorkspaceView.PhysicalPath(args[1]) : args[1];
         var projects = new List<string>();
         var output = "nuget.lock.json";
         var configuration = "Release";
