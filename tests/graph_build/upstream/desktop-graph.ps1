@@ -13,7 +13,7 @@ if ((Get-FileHash $bazel).Hash -ne $pin.sha256) { throw 'Bazelisk digest mismatc
 $env:USE_BAZEL_VERSION = (Get-Content "$rules/.bazelversion" -Raw).Trim()
 $env:BAZEL_SH = 'C:/Program Files/Git/usr/bin/bash.exe'
 $version = (Get-Content "$source/global.json" -Raw | ConvertFrom-Json).sdk.version
-git -C $source archive HEAD -o "$root\source.tar"
+git -C $source -c core.autocrlf=false -c core.eol=lf archive HEAD -o "$root\source.tar"
 
 function Build-Graph($name, $project, $mapping, $index) {
     $workspace = "D:\g$index"
@@ -51,12 +51,11 @@ register_toolchains("@dotnet//:all")
         $target = '//:workspace'
     }
     Push-Location $workspace
-    # Avoid SDK junction aliases during Windows MSBuild import discovery.
     $startup = @('--ignore_all_rc_files', "--output_base=D:/b$index")
     try {
         $native = $name -in 'PresentationCore', 'PresentationFramework'
         try {
-            & $bazel @startup run '@rules_msbuild//:init' --jobs=2 --repo_contents_cache= -- @selection --mappings mappings.json 2>&1 |
+            & $bazel @startup run '@rules_msbuild//:init' --jobs=2 -- @selection --mappings mappings.json 2>&1 |
                 Tee-Object "$result\init.log"
         } catch {
             if ($native -and (Select-String -LiteralPath "$result\init.log" -SimpleMatch "DirectWriteForwarder.vcxproj' could not be loaded when referenced by")) {
@@ -67,9 +66,9 @@ register_toolchains("@dotnet//:all")
         }
         if ($native) { throw "Review newly supported $name before extending the graph" }
         Copy-Item graph.generated.json, nuget.lock.json, MODULE.bazel.lock -Destination $result
-        & $bazel @startup build $target --jobs=2 --repo_contents_cache= 2>&1 | Tee-Object "$result\build.log"
-        & $bazel @startup build $target --jobs=2 --repo_contents_cache= "--execution_log_json_file=$result\warm.json" 2>&1 | Tee-Object "$result\warm.log"
-        & $bazel @startup run //:sync --jobs=2 --repo_contents_cache= -- --check 2>&1 | Tee-Object "$result\check.log"
+        & $bazel @startup build $target --jobs=2 2>&1 | Tee-Object "$result\build.log"
+        & $bazel @startup build $target --jobs=2 "--execution_log_json_file=$result\warm.json" 2>&1 | Tee-Object "$result\warm.log"
+        & $bazel @startup run //:sync --jobs=2 -- --check 2>&1 | Tee-Object "$result\check.log"
         $layout = (Resolve-Path 'bazel-bin/graph.graph/workspace/artifacts/bin').Path
         $rows = foreach ($file in Get-ChildItem $layout -Recurse -File -Filter '*.dll') {
             $relative = [IO.Path]::GetRelativePath($layout, $file.FullName)
