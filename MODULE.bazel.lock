@@ -256,7 +256,7 @@
     "//msbuild:extensions.bzl%dotnet": {
       "general": {
         "bzlTransitiveDigest": "/POXLtwZudC8qTlJImBENcWQfscL9+Oeh9Gstw7LETA=",
-        "usagesDigest": "LejnKiHVi5fDVjuTWDhc1QALMz5TMOh8Ah6Kqi7ixEQ=",
+        "usagesDigest": "qNphpMrVZ9xfH1Jvgcz5W/hxBmdMiHWD4IY0yVVKuEU=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools",
           "ENV:RULES_MSBUILD_SDK_UPDATE \\0",
@@ -311,6 +311,30 @@
               ]
             }
           },
+          "test_dotnet_win_arm64": {
+            "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_archive",
+            "attributes": {
+              "version": "11.0.100",
+              "runtime_version": "11.0.0",
+              "platform": "win-arm64",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-win-arm64.zip"
+              ],
+              "integrity": "sha512-gEb5QKcMV0KMCacyyeYYk5rxaVsGy6gPxTbi0tIwOc3J7tMUGTqqI6sgCWSAqp4ibZ9f0WbqQ1cYXzC6MeN/eg=="
+            }
+          },
+          "test_dotnet_win_x64": {
+            "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_archive",
+            "attributes": {
+              "version": "11.0.100",
+              "runtime_version": "11.0.0",
+              "platform": "win-x64",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-win-x64.zip"
+              ],
+              "integrity": "sha512-XN2RIshIc/CQA4VI6+ikeG5cUKaxuXksosbauC/XSg1/HWzfWefc0l5JA91E83r11+1z7NO8pNDM6Ui1VyRSww=="
+            }
+          },
           "test_dotnet": {
             "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_toolchains",
             "attributes": {
@@ -318,7 +342,9 @@
                 "linux-arm64": "test_dotnet_linux_arm64",
                 "linux-x64": "test_dotnet_linux_x64",
                 "osx-arm64": "test_dotnet_osx_arm64",
-                "osx-x64": "test_dotnet_osx_x64"
+                "osx-x64": "test_dotnet_osx_x64",
+                "win-arm64": "test_dotnet_win_arm64",
+                "win-x64": "test_dotnet_win_x64"
               },
               "update_name": "test_dotnet",
               "version": "11.0.100",
@@ -747,6 +773,18 @@
               "integrity": "sha512-jpyINcTR7Y4wRfGgDlgxsCj7CQFh0ay+tuiyaILLeD/xirBPR4E0v1G1OPK+y7+ZlzfBjxfFaO83+5SpGgPWpQ==",
               "urls": [
                 "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-osx-x64.tar.gz"
+              ]
+            },
+            "win-arm64": {
+              "integrity": "sha512-gEb5QKcMV0KMCacyyeYYk5rxaVsGy6gPxTbi0tIwOc3J7tMUGTqqI6sgCWSAqp4ibZ9f0WbqQ1cYXzC6MeN/eg==",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-win-arm64.zip"
+              ]
+            },
+            "win-x64": {
+              "integrity": "sha512-XN2RIshIc/CQA4VI6+ikeG5cUKaxuXksosbauC/XSg1/HWzfWefc0l5JA91E83r11+1z7NO8pNDM6Ui1VyRSww==",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-win-x64.zip"
               ]
             }
           },

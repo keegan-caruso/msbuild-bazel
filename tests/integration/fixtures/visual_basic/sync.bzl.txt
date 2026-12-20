@@ -1,0 +1,1 @@
+msbuild_sync(name="sync_auto", projects=["Library/Library.vbproj","App/App.csproj"], mappings="mappings.json", srcs=glob(["App/**", "Library/**", "global.json", "NuGet.Config"], allow_empty=True))

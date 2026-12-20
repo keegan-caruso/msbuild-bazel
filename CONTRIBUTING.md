@@ -26,6 +26,21 @@ bash scripts/validation.sh acceptance /tmp/fresh-graph-acceptance
 
 Setup acquires pinned contributor tools. Checks cover shell/Starlark/pins, owned .NET formatting/warnings/unit tests, and rule contracts. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
 
+## Integration tests
+
+Run one consumer with `bash scripts/bazel.sh test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite groups the 13 macOS and Linux consumers. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
+
+Declare each case once in [BUILD.bazel](tests/integration/BUILD.bazel). The [integration macro](tests/integration/integration.bzl) uses `rules_bazel_integration_test` to supply the pinned Bazel binary and fixture. Use [steps](tests/integration/steps.bzl) for ordered edits and commands. For output comparisons, process control or structured assertions, add a method to the [shared C# runner](tests/integration/Scenario.cs) and register it in [Dispatch.cs](tests/integration/scenarios/Dispatch.cs). The runner extracts the rules archive beside an independent consumer and shuts down its private Bazel server on exit.
+
+For manual Linux ARM64 HTTP cache checks, choose `complete_remote`, `traversal_remote`, `notargets_remote` or `sdk_remote`. Use the corresponding uppercase prefix in place of `COMPLETE`. The SDK case uses the Worker fixture and needs `SDK_CACHE_NODES=2`. Supply a private writable cache endpoint and disable outer test result reuse.
+
+```sh
+COMPLETE_CACHE_PHASE=producer COMPLETE_CACHE_URL="$url" \
+  bash scripts/bazel.sh test //tests/integration:complete_remote --nocache_test_results --nozip_undeclared_test_outputs
+```
+
+Save `producer.json` from the test's `test.outputs` directory, then stop the producer. On a separate host run the same command with `COMPLETE_CACHE_PHASE=consumer` and `COMPLETE_CACHE_SEED` set to the absolute path of the copied file. The consumer disables uploads. The complete case also verifies host and workspace separation, fresh test execution, edit invalidation and recovery after a compiler error.
+
 ## Pull requests
 
 Describe the problem, change, checks, and limits. Bug reports need a small reproducer, revision, command, SDK/Bazel versions, platform, and expected/actual results. Scrub logs before sharing; report vulnerabilities via [SECURITY.md](SECURITY.md). Keep SDKs, packages, build products, and raw reports out of Git. Contributions are [MIT licensed](LICENSE); preserve third-party notices.
