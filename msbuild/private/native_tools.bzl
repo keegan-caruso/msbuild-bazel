@@ -72,7 +72,12 @@ def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, en
         outputs = [executable],
         mnemonic = "MSBuildNativeLauncher",
     )
+
+    # Bazel emits an empty _main/.runfile entry for external-only trees.
+    # Give the main workspace a real file for manifest-only PE launchers.
+    aliases = {".rules_msbuild/" + runfile(ctx, request): request} if request.short_path.startswith("../") else {}
+    runfiles = ctx.runfiles(files = inputs + [request], transitive_files = transitive, symlinks = aliases)
     return [
-        DefaultInfo(executable = executable, files = outputs, runfiles = ctx.runfiles(files = inputs + [request], transitive_files = transitive)),
+        DefaultInfo(executable = executable, files = outputs, runfiles = runfiles),
         RunEnvironmentInfo(environment = dict(environment, RULES_MSBUILD_LAUNCH_REQUEST = runfile(ctx, request))),
     ]
