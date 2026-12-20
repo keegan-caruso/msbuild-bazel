@@ -1,5 +1,8 @@
 <Project>
   <PropertyGroup>
+    <!-- Local Bazel actions can place a consumer's Directory.Build.targets
+         above this external tools tree. Never import it into the tools. -->
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
     <!-- Redirected bootstrap outputs must not turn local bin/obj into sources. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
     <OutputType>Exe</OutputType>
