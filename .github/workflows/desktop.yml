@@ -3,6 +3,10 @@ name: Desktop source controls
 on:
   workflow_dispatch:
     inputs:
+      tests:
+        description: Run upstream unit suites and check loaded assemblies
+        type: boolean
+        default: false
       framework:
         description: Upstream solution to build
         type: choice
@@ -30,6 +34,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 45
         env:
+          DESKTOP_TESTS: ${{ inputs.tests }}
           FRAMEWORK: ${{ matrix.framework }}
         run: ./tests/graph_build/upstream/desktop.ps1 -Framework $env:FRAMEWORK
       - name: Preserve build evidence

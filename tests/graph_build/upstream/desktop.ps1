@@ -94,3 +94,7 @@ if (Test-Path artifacts\bin) {
 }
 if ($code) { exit $code }
 if (!(Test-Path "$out\Build.binlog")) { throw 'Missing upstream build binlog' }
+
+if ($env:DESKTOP_TESTS -eq 'true') {
+    & "$PSScriptRoot\desktop-tests.ps1" -Framework $Framework -Root $root
+}
