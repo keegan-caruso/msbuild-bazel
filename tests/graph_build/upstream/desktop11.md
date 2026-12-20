@@ -1,123 +1,61 @@
-# Windows x64 desktop source controls
+# Desktop source controls
 
-Run the [manual GitHub workflow](../../../.github/workflows/desktop.yml)
-from the Actions tab. Select `both`, `winforms` or `wpf`. Each solution uses
-a fresh runner with 45 minutes for setup and build. Both use
-`windows-2025-vs2026`. WPF selects Visual Studio MSBuild at startup and
-WinForms invokes it for AxHosts. The [Windows 2022 control](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50549608387)
-failed SDK resolution with MSBuild 17.14. The SDK requires at least 18.7.
-The [control script](desktop.ps1) inventories the Visual Studio components,
-checks the pinned SDK and WPF archives, and calls upstream build.cmd.
-Missing component IDs are warnings because replacement workloads may be
-installed. Check the actual build result.
-
-Download the desktop artifact for each job within seven days. Setup writes
-the image and tool inventory. The build writes console output and a binlog.
-Completed builds also record exit status and hashes of available binaries.
-An interrupted build may leave a partial binlog. Treat logs as public.
-Enable `tests` to run the upstream WinForms Primitives, System.Xaml and
-WindowsBase suites for the selected frameworks. The [test driver](desktop-tests.ps1)
-runs each test assembly with the bootstrapped SDK. A [.NET startup hook](DesktopProbe.cs.txt)
-records the loaded product path. The job requires that path to point to
-the test-local copy and its SHA-256 to match the corresponding Release
-product. Logs, runtime configurations, paths and hashes accompany the build
-evidence. The manual workflow runs independently of automatic unit CI.
-
-## Windows Bazel graphs
-
-Enable `graph` to run the [Bazel comparison](desktop-graph.ps1) after
-the upstream control. It extracts a fresh archive per graph, selects the
-same SDK release candidate via the registered Windows x64 toolchain and
-runs Init, Build, a repeat with an execution log and Sync `--check`.
-WinForms selects the Forms library and the System.Drawing and
-Microsoft.VisualBasic facades through a generated solution list.
-It sets `NetFrameworkMinimum` to an empty value so System.Drawing.Common
-omits net462. That target otherwise picks installed .NET Framework
-reference assemblies during project discovery on Windows.
-
-WPF selects WindowsBase and PresentationBuildTasks separately. It uses the
-control's verified Perl installation. In addition to the reference API
-exception in the [managed mappings](#managed-probes-on-macos-arm64), it
-sets `RunNetFrameworkApiCompat=false`. Otherwise the Windows lock includes
-an API validation package absent from offline restore. The upstream
-solution builds retain their own settings.
-PresentationCore and PresentationFramework are negative probes. They
-must stop at the DirectWriteForwarder Visual C++ project during Init.
-
-Each successful build records the generated contract, NuGet locks and
-SHA-256 comparison by product path. The check requires each primary
-Release DLL and its control. It reports byte differences for review.
-Git metadata, configuration and ILAsm can affect those
-hashes. The warm execution log covers one local repeat only.
-
-Enable both `tests` and `graph` to run each suite again in a copied
-test directory. Only its product DLL is replaced with the Bazel output.
-The startup hook verifies the loaded path and bytes. Success, failure
-and skip totals must match the upstream control. All other dependencies
-remain from the control. This does not qualify a complete desktop runtime.
-
-## Local controls
-
-Use separate clean Windows x64 checkouts with Git long paths enabled and
-`core.autocrlf=false`. Budget 80 GiB free for full source, tools, packages,
-intermediates and logs as an initial estimate. Measure free space before and
-after each run. Avoid simultaneous builds on a four-core host.
+Use the [manual workflow](../../../.github/workflows/desktop.yml) with
+`framework=both`, `winforms` or `wpf`. Each Windows x64 runner builds the
+selected solution with upstream `build.cmd`. The optional `tests` and
+`graph` inputs default to false. Download the public logs, binlogs and
+hashes within seven days. See [results and limits](../../../docs/support.md#building-desktop-libraries-from-source).
 
 | Repository | v11.0.0 commit | Arcade SDK | Entry point |
 | --- | --- | --- | --- |
 | [WinForms](https://github.com/dotnet/winforms/tree/b49a70610a82133a395227d80efce1ed2c296131) | b49a7061 | 11.0.0-beta.26480.113 | Winforms.sln |
 | [WPF](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f) | ae7ab9b2 | 11.0.0-beta.26461.115 | Microsoft.Dotnet.Wpf.sln |
 
-Both repositories bootstrap SDK `11.0.100-rc.1.26425.128` and use Microsoft.Testing.Platform.
-Keep their separate NuGet.config files and dnceng public feeds. Record the
-actual SDK, compiler, native tools and resolved package versions. The
-[downloaded SDK control](../../fixtures/windows-desktop/README.md) uses the
-rules SDK 11.0.100 and Bazel 9.3.3 independently.
+Both repositories use SDK `11.0.100-rc.1.26425.128`. Keep the pinned
+NuGet.config files and feeds. Use VS 2026 with MSBuild 18.7 or newer,
+managed desktop, C++, the Windows SDK, ATL and CMake. WPF also needs MFC
+and C++/CLI. Bazel verifies the SDK and WPF prerequisite archives.
 
-Use VS 2026 with MSBuild 18.7 or newer. Install managed desktop, C++,
-Windows SDK and ATL. The upstream configurations list SDK 10.0.19041.
-The [successful controls](../../../docs/support.md#building-desktop-libraries-from-source)
-used a newer image without that component ID.
-Check WinForms.vsconfig for CMake and the WinForms developer guide for media
-features. WPF's Documentation/wpf.vsconfig includes MFC and C++/CLI. Its
-global.json lists Strawberry Perl 5.38.0.1, .NET Framework 4.8 reference
-assemblies 0.0.0.1 and D3D redist 1.0.0. These are build prerequisites even
-when the applications target modern .NET.
+## Windows Bazel graphs
 
-Run each command from the corresponding checkout. Archive the binlogs,
-product hashes and test summaries separately. The manual workflow checks the loaded
-modules automatically. DrtXaml is a separate integration project outside
-the selected .NET 11 unit suites.
+On a fresh Windows runner with Git Bash, pinned Bazelisk from
+`scripts/setup.sh` and a writable D: drive, run one target per machine.
+The [targets](../../desktop/BUILD.bazel) use short paths under D: and
+require physical runfiles. The example enables both optional checks.
 
-```powershell
-# WinForms
-.\build.cmd -configuration Release -platform x64
-# WPF
-.\build.cmd -configuration Release -platform x64 -bl
+```sh
+export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
+export DESKTOP_GRAPH=true DESKTOP_TESTS=true MSYS2_ARG_CONV_EXCL='//'
+bash scripts/bazel.sh --output_base=D:/desktop run --enable_runfiles //tests/desktop:wpf
+# For WinForms select //tests/desktop:winforms on a fresh runner.
 ```
 
-WinForms' first root is `src/System.Windows.Forms/System.Windows.Forms.csproj`.
-Include the private generator, Accessibility.ilproj, System.Private.Windows.Core
-and System.Windows.Forms.Primitives. Track generated interop and resources.
-For WPF start under `src/Microsoft.DotNet.Wpf/src` with System.Xaml, WindowsBase,
-its reference project, System.Windows.Primitives and PresentationBuildTasks.
-WindowsBase generates package XML tables and trace sources. Check generated
-XAML and BAML before expanding to PresentationCore and PresentationFramework.
-Keep DirectWriteForwarder, WpfGfx, System.Printing, PenImc and native redists
-in the inventory. A managed build alone cannot establish desktop runtime parity.
+- `graph` runs Init, Build, a warm repeat and Sync `--check` in fresh
+  source archives. Review SHA-256 differences in each products.csv.
+- `tests` runs the upstream unit suites. With both flags the [verifier](../../desktop/Desktop.cs)
+  reruns each suite with only its product DLL replaced, checking the loaded
+  path, hash and test totals. Other dependencies come from the control.
+
+WinForms selects the Forms library and Drawing and Visual Basic facades.
+An empty `NetFrameworkMinimum` excludes System.Drawing.Common's net462
+target, which would use installed reference assemblies. WPF builds
+WindowsBase and PresentationBuildTasks using verified Perl. It also sets
+`RunNetFrameworkApiCompat=false` so offline restore agrees with the lock.
+PresentationCore and PresentationFramework must stop at DirectWriteForwarder.
+The upstream solutions retain their original settings.
 
 ## Managed probes on macOS ARM64
 
-Use one fresh Git archive per row, extracted outside a Git checkout.
-The CLI can otherwise embed an unrelated parent repository URL and commit.
-These mappings are scoped to the pins above. Review changes to the hashed
-MSBuild documents before updating them.
+From the rules checkout run `bash scripts/bazel.sh build //tests/desktop:mappings`.
+Copy the selected JSON from `bazel-bin/tests/desktop` to `mappings.json`
+in a fresh source archive outside Git. Review the [document hashes](../../desktop/mappings.bzl)
+before changing pins.
 
-| Mapping to copy as mappings.json | Project relative to the archive |
+| Mapping | Project relative to the archive |
 | --- | --- |
-| [WinForms](winforms11.json) | src/System.Windows.Forms/System.Windows.Forms.csproj |
-| [WindowsBase](windowsbase11.json) | src/Microsoft.DotNet.Wpf/src/WindowsBase/WindowsBase.csproj |
-| [PresentationBuildTasks](presentationbuildtasks11.json) | src/Microsoft.DotNet.Wpf/src/PresentationBuildTasks/PresentationBuildTasks.csproj |
+| System.Windows.Forms.json | src/System.Windows.Forms/System.Windows.Forms.csproj |
+| WindowsBase.json | src/Microsoft.DotNet.Wpf/src/WindowsBase/WindowsBase.csproj |
+| PresentationBuildTasks.json | src/Microsoft.DotNet.Wpf/src/PresentationBuildTasks/PresentationBuildTasks.csproj |
 
 Keep the original `System.Xaml/Directory.Build.Props` filename. Sync
 and GraphBuild resolve MSBuild's `Directory.Build.props` probe to the

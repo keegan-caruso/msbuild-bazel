@@ -1,0 +1,96 @@
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//tests/suites:test_support.bzl", "test_adapter")
+load(":deps.bzl", "SDK", "WPF_TOOLS")
+load(":mappings.bzl", "desktop_mapping")
+
+_PROJECTS = [
+    "System.Windows.Forms",
+    "WindowsBase",
+    "PresentationBuildTasks",
+]
+
+[
+    desktop_mapping(
+        name = prefix + project,
+        perl = "D:\\d11\\src\\.tools\\native\\bin\\strawberry-perl\\%s\\portableshell.bat" % WPF_TOOLS["strawberry-perl"][0],
+        project = project,
+        windows = bool(prefix),
+    )
+    for prefix in [
+        "",
+        "win_",
+    ]
+    for project in _PROJECTS
+]
+
+filegroup(
+    name = "mappings",
+    srcs = _PROJECTS,
+)
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "Desktop.cs",
+        "Desktop.csproj",
+        "StartupHook.cs",
+    ],
+)
+
+test_adapter(
+    name = "Desktop",
+    srcs = ":sources",
+    dotnet = select({
+        "@platforms//os:windows": "@desktop_sdk//:sdk/dotnet.exe",
+        "//conditions:default": "@test_dotnet//:dotnet",
+    }),
+    project = "Desktop.csproj",
+    sdk = select({
+        "@platforms//os:windows": "@desktop_sdk//:files",
+        "//conditions:default": "@test_dotnet//:files",
+    }),
+)
+
+_TOOLS = {"@%s//file" % tool.replace("-", "_"): tool + "/" + version for tool, (version, _) in WPF_TOOLS.items()}
+
+[
+    sh_binary(
+        name = framework,
+        testonly = True,
+        srcs = ["desktop.sh"],
+        args = [
+            framework,
+            revision,
+            SDK,
+            "$(rootpath @desktop_sdk//:sdk/dotnet.exe)",
+            "$(rootpath :Desktop)",
+        ] + ["%s=$(rootpath %s)" % (directory, tool) for tool, directory in tools.items()] + [
+            "%s=$(rootpath :win_%s)" % (project, project)
+            for project in projects
+        ],
+        data = [
+            ":Desktop",
+            "@desktop_sdk//:files",
+            "@desktop_sdk//:sdk/dotnet.exe",
+        ] + tools.keys() + [":win_" + project for project in projects],
+        tags = ["manual"],
+        target_compatible_with = [
+            "@platforms//os:windows",
+            "@platforms//cpu:x86_64",
+        ],
+    )
+    for framework, revision, tools, projects in [
+        (
+            "winforms",
+            "b49a70610a82133a395227d80efce1ed2c296131",
+            {},
+            _PROJECTS[:1],
+        ),
+        (
+            "wpf",
+            "ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f",
+            _TOOLS,
+            _PROJECTS[1:],
+        ),
+    ]
+]
