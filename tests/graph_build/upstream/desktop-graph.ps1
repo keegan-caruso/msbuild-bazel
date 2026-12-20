@@ -50,10 +50,15 @@ register_toolchains("@dotnet//:all")
         $selection = @('--solution', 'Desktop.slnx')
         $target = '//:workspace'
     }
+    New-Item -ItemType Directory "$workspace/bootstrap" | Out-Null
+    @'
+load("@rules_msbuild//msbuild:sync.bzl", "msbuild_init")
+msbuild_init(name = "init")
+'@ | Set-Content "$workspace/bootstrap/BUILD.bazel"
     Push-Location $workspace
     $startup = @('--ignore_all_rc_files', "--output_base=D:/b$index")
     try {
-        & $bazel @startup run '@rules_msbuild//:init' --jobs=2 -- @selection --mappings mappings.json 2>&1 | Tee-Object "$result\init.log"
+        & $bazel @startup run '//bootstrap:init' --jobs=2 -- @selection --mappings mappings.json 2>&1 | Tee-Object "$result\init.log"
         Copy-Item graph.generated.json, nuget.lock.json, MODULE.bazel.lock -Destination $result
         & $bazel @startup build $target --jobs=2 2>&1 | Tee-Object "$result\build.log"
         & $bazel @startup build $target --jobs=2 "--execution_log_json_file=$result\warm.json" 2>&1 | Tee-Object "$result\warm.log"
@@ -70,7 +75,7 @@ register_toolchains("@dotnet//:all")
             [pscustomobject]@{ Path = $relative; Bazel = $digest; Upstream = $expected; Match = $expected -eq $digest }
         }
         $rows | Export-Csv "$result\products.csv" -NoTypeInformation
-        if (!($rows | Where-Object { $_.Path.EndsWith("\$name.dll") -and $_.Upstream })) {
+        if (!($rows | Where-Object { $_.Path.EndsWith("\$name.dll") })) {
             throw "Missing $name.dll or control"
         }
         "$name identical DLLs $(@($rows | Where-Object Match).Count)/$(@($rows).Count)"

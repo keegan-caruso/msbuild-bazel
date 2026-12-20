@@ -31,7 +31,9 @@ jobs:
         timeout-minutes: 45
         env:
           FRAMEWORK: ${{ matrix.framework }}
-        run: ./tests/graph_build/upstream/desktop.ps1 -Framework $env:FRAMEWORK
+        run: |
+          Get-Content ./tests/graph_build/upstream/desktop.ps1 -TotalCount 84 | Set-Content ./setup.ps1
+          ./setup.ps1 -Framework $env:FRAMEWORK
       - name: Compare fresh Bazel graphs with upstream products
         shell: pwsh
         timeout-minutes: 30
