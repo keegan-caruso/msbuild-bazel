@@ -561,10 +561,29 @@ an unversioned System.Reflection.Emit dependency (NU1015). Supplying 4.7.0
 in a disposable copy exposed .NET 6 test projects referencing .NET 11
 products (NU1201). DrtXaml did not run.
 
-The Mac Bazel probes still stop at
-DirectWriteForwarder when loading PresentationCore and PresentationFramework.
-Native Bazel builds, reference packs and execution against source-built
-desktop assemblies remain open.
+The [Windows Bazel comparison](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50570512421)
+used `desktop.yml` with `framework=both`, `graph=true` and `tests=true`.
+On the same image and SDK, each fresh managed graph passed Init, Build
+and Sync `--check`. Each local repeat recorded zero spawns. See the
+[graph selections and exclusions](../tests/graph_build/upstream/desktop11.md#windows-bazel-graphs)
+for .NET Framework and API validation limits.
+
+| Bazel graph | Projects | NuGet archives | DLL paths | Identical SHA-256 |
+| --- | ---: | ---: | ---: | ---: |
+| WinForms with Drawing and Visual Basic facades | 12 | 51 | 252 | 195 |
+| WindowsBase | 6 | 24 | 32 | 26 |
+| PresentationBuildTasks | 1 | 9 | 14 | 13 |
+
+Every DLL path had a control, counting repeated copies. Only the 234
+resource DLLs matched by hash. All 64 other DLL paths differed. Each
+suite above ran again with its Bazel-built DLL in a copy of the upstream
+test directory. The startup hook verified the loaded file and hash.
+All three matched the control totals, with other dependencies still
+supplied by the control.
+
+On both Windows and macOS, PresentationCore and PresentationFramework
+stop at DirectWriteForwarder during graph loading. Native Bazel builds,
+reference packs and a complete source-built desktop runtime remain open.
 
 ### Graph editor snapshots
 

@@ -23,6 +23,39 @@ the test-local copy and its SHA-256 to match the corresponding Release
 product. Logs, runtime configurations, paths and hashes accompany the build
 evidence. The manual workflow runs independently of automatic unit CI.
 
+## Windows Bazel graphs
+
+Enable `graph` to run the [Bazel comparison](desktop-graph.ps1) after
+the upstream control. It extracts a fresh archive per graph, selects the
+same SDK release candidate via the registered Windows x64 toolchain and
+runs Init, Build, a repeat with an execution log and Sync `--check`.
+WinForms selects the Forms library and the System.Drawing and
+Microsoft.VisualBasic facades through a generated solution list.
+It sets `NetFrameworkMinimum` to an empty value so System.Drawing.Common
+omits net462. That target otherwise picks installed .NET Framework
+reference assemblies during project discovery on Windows.
+
+WPF selects WindowsBase and PresentationBuildTasks separately. It uses the
+control's verified Perl installation. In addition to the reference API
+exception in the [managed mappings](#managed-probes-on-macos-arm64), it
+sets `RunNetFrameworkApiCompat=false`. Otherwise the Windows lock includes
+an API validation package absent from offline restore. The upstream
+solution builds retain their own settings.
+PresentationCore and PresentationFramework are negative probes. They
+must stop at the DirectWriteForwarder Visual C++ project during Init.
+
+Each successful build records the generated contract, NuGet locks and
+SHA-256 comparison by product path. The check requires each primary
+Release DLL and its control. It reports byte differences for review.
+Git metadata, configuration and ILAsm can affect those
+hashes. The warm execution log covers one local repeat only.
+
+Enable both `tests` and `graph` to run each suite again in a copied
+test directory. Only its product DLL is replaced with the Bazel output.
+The startup hook verifies the loaded path and bytes. Success, failure
+and skip totals must match the upstream control. All other dependencies
+remain from the control. This does not qualify a complete desktop runtime.
+
 ## Local controls
 
 Use separate clean Windows x64 checkouts with Git long paths enabled and
