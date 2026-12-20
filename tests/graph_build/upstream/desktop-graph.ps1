@@ -27,6 +27,7 @@ function Build-Graph($name, $project, $mapping, $index) {
     if ($Framework -eq 'wpf') {
         # Explicit host Perl from the digest-verified control prerequisite.
         $config.projectDefaults.properties.PerlCommand = "$source\.tools\native\bin\strawberry-perl\5.38.0.1\portableshell.bat"
+        $config.projectDefaults.properties.RunNetFrameworkApiCompat = "false"
     }
     $config | ConvertTo-Json -Depth 32 | Set-Content "$workspace\mappings.json"
     @"
