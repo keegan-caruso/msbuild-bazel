@@ -31,15 +31,23 @@ same SDK release candidate via the registered Windows x64 toolchain and
 runs Init, Build, a repeat with an execution log and Sync `--check`.
 WinForms selects the Forms library and the System.Drawing and
 Microsoft.VisualBasic facades through a generated solution list.
+It sets `NetFrameworkMinimum` to an empty value so System.Drawing.Common
+omits net462. That target otherwise picks installed .NET Framework
+reference assemblies during project discovery on Windows.
+
 WPF selects WindowsBase and PresentationBuildTasks separately. It uses the
-control's verified Perl installation and the reference API validation
-exception in the [managed mappings](#managed-probes-on-macos-arm64).
+control's verified Perl installation. In addition to the reference API
+exception in the [managed mappings](#managed-probes-on-macos-arm64), it
+sets `RunNetFrameworkApiCompat=false`. Otherwise the Windows lock includes
+an API validation package absent from offline restore. The upstream
+solution builds retain their own settings.
 PresentationCore and PresentationFramework are negative probes. They
 must stop at the DirectWriteForwarder Visual C++ project during Init.
 
-Each result directory records the generated contract, NuGet locks and
-SHA-256 comparison by product path. A missing or different hash needs
-investigation. Git metadata, configuration and ILAsm can affect those
+Each successful build records the generated contract, NuGet locks and
+SHA-256 comparison by product path. The check requires each primary
+Release DLL and its control. It reports byte differences for review.
+Git metadata, configuration and ILAsm can affect those
 hashes. The warm execution log covers one local repeat only.
 
 Enable both `tests` and `graph` to run each suite again in a copied

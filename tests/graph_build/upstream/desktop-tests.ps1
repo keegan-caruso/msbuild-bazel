@@ -48,10 +48,14 @@ function Test-Product([string]$Product, [string]$Configuration, [string]$Tfm) {
     }
     if ($code) { throw "$suite exited with $code" }
     if ($BazelBin) {
+        # The console runner can emit ANSI colors even through Tee-Object.
+        $colors = '\x1b\[[0-9;]*m'
+        $control = (Get-Content "$Root\evidence\$suite.log" -Raw) -replace $colors
+        $candidate = (Get-Content "$out\$suite.log" -Raw) -replace $colors
         foreach ($field in 'succeeded', 'failed', 'skipped') {
             $pattern = "(?m)^\s*$($field):\s*(\d+)\s*$"
-            $before = [regex]::Match((Get-Content "$Root\evidence\$suite.log" -Raw), $pattern)
-            $after = [regex]::Match((Get-Content "$out\$suite.log" -Raw), $pattern)
+            $before = [regex]::Match($control, $pattern)
+            $after = [regex]::Match($candidate, $pattern)
             if (!$before.Success -or !$after.Success -or $before.Groups[1].Value -ne $after.Groups[1].Value) {
                 throw "$suite has missing or different $field totals"
             }
