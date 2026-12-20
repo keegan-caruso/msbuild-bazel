@@ -561,8 +561,9 @@ an unversioned System.Reflection.Emit dependency (NU1015). Supplying 4.7.0
 in a disposable copy exposed .NET 6 test projects referencing .NET 11
 products (NU1201). DrtXaml did not run.
 
-The [Windows Bazel comparison](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50570512421)
-used `desktop.yml` with `framework=both`, `graph=true` and `tests=true`.
+The [Windows Bazel comparison](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50591979126)
+ran `//tests/desktop:winforms` and `//tests/desktop:wpf` through the manual
+workflow with `graph=true` and `tests=true`.
 On the same image and SDK, each fresh managed graph passed Init, Build
 and Sync `--check`. Each local repeat recorded zero spawns. See the
 [graph selections and exclusions](../tests/graph_build/upstream/desktop11.md#windows-bazel-graphs)
