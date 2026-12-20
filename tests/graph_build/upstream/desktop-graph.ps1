@@ -5,6 +5,9 @@ $PSNativeCommandUseErrorActionPreference = $true
 $rules = (Resolve-Path "$PSScriptRoot\..\..\..").Path.Replace('\', '/')
 $root = 'D:\d11'
 $out = "$root\evidence"
+if ($Framework -eq 'winforms') {
+    $env:TargetFrameworkRootPath = "$root\reference-packs"
+}
 $source = "$root\src"
 $pin = (Get-Content "$rules/scripts/toolchains.json" -Raw | ConvertFrom-Json).bazelisk.platforms.'win-x64'
 $bazel = "$root\bazelisk.exe"
