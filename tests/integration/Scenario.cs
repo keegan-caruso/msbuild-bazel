@@ -1,0 +1,233 @@
+global using System.Security.Cryptography;
+global using System.Text.Json;
+global using System.Text.Json.Nodes;
+global using System.Text.RegularExpressions;
+using System.Diagnostics;
+using System.Formats.Tar;
+using System.Runtime.InteropServices;
+
+internal sealed partial class Scenario
+{
+    private const string ModuleFile = "MODULE.bazel", BuildFile = "BUILD.bazel", ModuleLock = "MODULE.bazel.lock";
+    private const string Contract = "graph.generated.json", GraphDefs = "graph.generated.bzl";
+    private const string DirectoryProps = "Directory.Build.props", DirectoryTargets = "Directory.Build.targets";
+    private const string GraphWorkspace = "bazel-bin/graph.graph/workspace", GraphReport = "bazel-bin/graph.graph/report.json";
+    private const string Sandbox = "--strategy=MSBuildGraph=linux-sandbox";
+
+    private readonly string runfiles = Environment.CurrentDirectory;
+    private readonly string Scratch = Directory.CreateTempSubdirectory("msbuild-bazel-integration-").FullName;
+    private string Consumer => Path.Combine(Scratch, "consumer");
+    private string Rules => Path.Combine(Scratch, "msbuild-bazel");
+    private string IntegrationDir => Path.Combine(runfiles, "tests", "integration");
+    private string Temp => Env("TEST_TMPDIR");
+    private string Rid => RuntimeInformation.RuntimeIdentifier;
+    private string OutputBase { get; set; }
+
+    private Scenario() => OutputBase = Path.Combine(Scratch, "bazel");
+
+    private string Env(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name) ?? "";
+        if (value.Length == 0) return value;
+        if (name == "BAZEL_9" || name.EndsWith("_METADATA", StringComparison.Ordinal))
+            return string.Join(' ', value.Split(' ').Select(path => Path.GetFullPath(path, runfiles)));
+        return name is "RULES_ARCHIVE" or "NATIVE_HELPERS" ? Path.GetFullPath(value, runfiles) : value;
+    }
+
+    private static int Main()
+    {
+        try { RunScenario(); return 0; }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+    }
+
+    private static void RunScenario()
+    {
+        var test = new Scenario();
+        try
+        {
+            // The framework's TEST_TMPDIR can inherit the rules checkout's .editorconfig.
+            Copy(test.Env("BIT_WORKSPACE_DIR"), test.Consumer);
+            Directory.CreateDirectory(test.Rules);
+            TarFile.ExtractToDirectory(test.Env("RULES_ARCHIVE"), test.Rules, false);
+            Check(!Directory.EnumerateFileSystemEntries(test.Rules, "*", SearchOption.AllDirectories)
+                .Any(p => File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint)), "Linked rules archive entry");
+            Directory.SetCurrentDirectory(test.Consumer);
+            test.Execute(test.Env("SCENARIO"));
+        }
+        finally
+        {
+            try { test.Shutdown(); }
+            finally
+            {
+                Directory.SetCurrentDirectory(test.runfiles);
+                Delete(test.Scratch);
+            }
+        }
+    }
+
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new InvalidDataException(message);
+    }
+    private static void Contains(string text, string needle)
+    {
+        if (!text.Contains(needle)) throw new InvalidDataException($"Missing {needle} in {text}");
+    }
+    private static string Read(string path) => File.ReadAllText(path);
+    private static void Write(string path, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        File.WriteAllText(path, text);
+    }
+    private static void Append(string path, string text) => File.AppendAllText(path, text);
+    private static void Replace(string path, string oldText, string newText)
+    {
+        string text = Read(path);
+        Contains(text, oldText);
+        Write(path, text.Replace(oldText, newText));
+    }
+    private static void In(string directory, Action body)
+    {
+        string previous = Directory.GetCurrentDirectory();
+        Directory.SetCurrentDirectory(directory);
+        try { body(); }
+        finally { Directory.SetCurrentDirectory(previous); }
+    }
+    private static void Copy(string from, string to)
+    {
+        if (Directory.Exists(from))
+        {
+            Directory.CreateDirectory(to);
+            foreach (string child in Directory.EnumerateFileSystemEntries(from))
+                Copy(child, Path.Combine(to, Path.GetFileName(child)));
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(to))!);
+        File.Copy(from, to, true);
+        File.SetAttributes(to, File.GetAttributes(to) & ~FileAttributes.ReadOnly);
+    }
+
+    // Bazel makes its outputs read-only. Never chmod through output symlinks.
+    private static void Delete(params string[] paths)
+    {
+        foreach (string path in paths)
+        {
+            if (!Directory.Exists(path))
+            {
+                if (OperatingSystem.IsWindows() && File.Exists(path) && new FileInfo(path).LinkTarget == null)
+                    File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+                continue;
+            }
+            if (new DirectoryInfo(path).LinkTarget == null)
+            {
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.UserWrite);
+                foreach (string child in Directory.EnumerateFileSystemEntries(path)) Delete(child);
+            }
+            Directory.Delete(path);
+        }
+    }
+
+    private static JsonNode Json(string path) => JsonNode.Parse(Read(path))!;
+    private static void Save(string path, JsonNode data) => Write(path, data.ToJsonString());
+    private static string Hash(string path)
+    {
+        using var input = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(input));
+    }
+
+    private static IEnumerable<(string, string)> FileHashes(string root) =>
+        Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(p => (Path.GetRelativePath(root, p), Hash(p)));
+
+    private static int FileModeBits(string path) =>
+        OperatingSystem.IsWindows() ? (int)File.GetAttributes(path) : (int)File.GetUnixFileMode(path);
+
+    private static JsonObject InventoryFiles(params string[] roots)
+    {
+        var files = new JsonObject();
+        foreach (string root in roots)
+            foreach (var (path, hash) in FileHashes(root))
+                if (!path.EndsWith(".AssemblyReference.cache", StringComparison.Ordinal))
+                    files.Add(path, new JsonObject { ["sha256"] = hash, ["mode"] = FileModeBits(Path.Combine(root, path)) & 511 });
+        return files;
+    }
+
+    private static string Run(string executable, params string[] args) => Invoke(executable, args);
+    private static string RunFails(string executable, params string[] args) => Invoke(executable, args, failure: true);
+    private static string Invoke(string executable, string[] args, bool failure = false, bool stdoutOnly = false, int alternateExit = 0)
+    {
+        var start = new ProcessStartInfo(executable) { RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (string arg in args) start.ArgumentList.Add(arg);
+        using var child = Process.Start(start)!;
+        var errors = child.StandardError.ReadToEndAsync();
+        var output = child.StandardOutput.ReadToEnd();
+        child.WaitForExit();
+        var stderr = errors.GetAwaiter().GetResult();
+        if ((child.ExitCode != 0 && child.ExitCode != alternateExit) != failure)
+            throw new InvalidDataException($"{executable} {Describe(args)} exited {child.ExitCode}\n{stderr}{output}");
+        return stdoutOnly ? output : stderr + output;
+    }
+
+    private static string Describe(string[] args) => string.Join(' ', args.Select(arg =>
+        arg.StartsWith("--remote_cache=", StringComparison.Ordinal) ? "--remote_cache=<redacted>" : arg));
+
+    private string Bazel(params string[] args) => Nested(args);
+    private string BazelStdout(params string[] args) => Nested(args, stdoutOnly: true);
+    private string Fails(params string[] args) => Nested(args, failure: true);
+    private string Nested(string[] args, bool failure = false, bool stdoutOnly = false)
+    {
+        string[] options = ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + OutputBase, args[0]];
+        var cache = Env("RULES_MSBUILD_TEST_REPOSITORY_CACHE");
+        if (cache != "" && args[0] is "build" or "test" or "run") options = [.. options, "--repository_cache=" + cache];
+        Console.WriteLine($"bazel {Describe(args)}");
+        return Invoke(Env("BIT_BAZEL_BINARY"), [.. options, .. args[1..]], failure, stdoutOnly);
+    }
+    private void Shutdown()
+    {
+        if (Directory.Exists(OutputBase)) Bazel("shutdown");
+    }
+    private void Reset()
+    {
+        Shutdown();
+        Delete(OutputBase);
+    }
+    private string SdkRoot(string repo = "@dotnet")
+    {
+        string files = repo + "//:files";
+        Bazel("build", files);
+        string path = BazelStdout("cquery", files, "--output=files").Split('\n', StringSplitOptions.TrimEntries)
+            .Single(s => s.EndsWith("/sdk/dotnet") || s.EndsWith("/sdk/dotnet.exe"));
+        string full = Path.Combine(BazelStdout("info", "execution_root").Trim(), path);
+        // Nested builds replace the execroot external symlink between invocations.
+        if (OperatingSystem.IsLinux()) return Path.GetDirectoryName(Run("realpath", full).Trim())!;
+        return Path.GetDirectoryName(File.ResolveLinkTarget(full, true)?.FullName ?? full)!;
+    }
+
+    private static JsonNode[] Actions(string log)
+    {
+        var reader = new Utf8JsonReader(File.ReadAllBytes(log), new JsonReaderOptions { AllowMultipleValues = true });
+        var actions = new List<JsonNode>();
+        while (reader.Read()) actions.Add(JsonNode.Parse(ref reader)!);
+        return actions.ToArray();
+    }
+    private static void RemoteHits(string log, params (string Mnemonic, int Count)[] expected)
+    {
+        var actions = Actions(log);
+        foreach (var (name, count) in expected)
+        {
+            var found = actions.Where(a => (string?)a["mnemonic"] == name).ToArray();
+            Check(found.Length == count && found.All(a => (bool?)a["cacheHit"] == true && (string?)a["runner"] == "remote cache hit"),
+                $"Expected {count} remote hits for {name} in {log}");
+        }
+    }
+    private string[] CacheOptions(string url, string row, bool consumer) =>
+        ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all",
+         "--execution_log_json_file=" + Path.Combine(Temp, row + ".execution.json"),
+         .. consumer ? new[] { "--remote_upload_local_results=false" } : Array.Empty<string>()];
+}
