@@ -1,0 +1,181 @@
+internal sealed partial class Scenario
+{
+    private const string WebPathMap = "<PathMap>/__rules_msbuild_graph/output/workspace=/_/workspace,/__rules_msbuild_graph/sdk=/_/sdk</PathMap>";
+    private const string WebCache = "SDK_WEB_CACHE_URL";
+
+    private void SdkWeb()
+    {
+        Replace("App/App.csproj", "Microsoft.NET.Sdk\"", "Microsoft.NET.Sdk.Web\"");
+        Copy(IntegrationDir + "/WebProgram.cs.txt", "App/Program.cs");
+        Write("Directory.Build.props", $"<Project><PropertyGroup>{WebPathMap}</PropertyGroup></Project>\n");
+        StableSdkGraph();
+        Append(BuildFile, """
+
+            app_graph(name="publish", target="Publish", linux_stable_paths=True)
+            msbuild_graph_binary(name="published_app", graph=":publish", project="App/App.csproj")
+            msbuild_graph_test(name="web_test", graph=":graph", project="App/App.csproj")
+            msbuild_graph_test(name="published_test", graph=":publish", project="App/App.csproj", env={"EXPECT_PUBLISHED_ASSETS":"1"})
+
+            """);
+        var options = SdkOptions(WebCache);
+        void Content(int version)
+        {
+            Write("App/Pages/Index.cshtml", $"@page\n<p>page-v{version}</p>\n");
+            Write("App/wwwroot/message.txt", $"asset-v{version}\n");
+        }
+        void Smoke(int version)
+        {
+            foreach (string app in new[] { "app", "published_app" })
+            {
+                var output = Bazel(["run", "//:" + app, ..options]);
+                Write($"{Temp}/{app}.log", output);
+                Contains(output, "HTTP: " + Greeting);
+                Contains(output, $"PAGE: <p>page-v{version}</p>");
+                Contains(output, "/shared/Microsoft.AspNetCore.App/11.0.0/");
+                Contains(output, "ARCH: " + (Rid == "linux-x64" ? "X64" : "Arm64"));
+                if (app == "published_app") Contains(output, $"ASSET: asset-v{version}");
+            }
+            Bazel(["test", "//:web_test", "//:published_test", ..version == 1 ? new[] { "//:tests" } : Array.Empty<string>(),
+                ..options, "--test_output=errors"]);
+        }
+        Content(1);
+        WebPublish("App", "net11.0", options, () => Smoke(1), () =>
+        {
+            Content(2);
+            Smoke(2);
+        }, ["App", "Library", "Tests"], ["PAGE: <p>page-v2</p>", "ASSET: asset-v2"]);
+    }
+
+    private void CatalogWeb()
+    {
+        var mappings = Json("mappings.json");
+        mappings["projectDefaults"]!["preparedRestore"] = true;
+        Save("mappings.json", mappings);
+        Replace("Directory.Build.props", "</PropertyGroup>",
+            $"{WebPathMap}<QualificationNonce>{Guid.NewGuid():N}</QualificationNonce></PropertyGroup>");
+        Replace(BuildFile, "app_graph(name = \"build\")", "app_graph(name = \"build\", linux_stable_paths = True)");
+        Replace(BuildFile, "name = \"publish\",", "name = \"publish\", linux_stable_paths = True,");
+        string[] options = ["--strategy=MSBuildGraph=linux-sandbox", ..SdkOptions(WebCache)];
+        void Smoke(string app, string stage, string revision)
+        {
+            var log = $"{Temp}/{stage}.execution.json";
+            var output = Bazel(["run", "//:" + app, ..options, "--execution_log_json_file=" + log, "--", "--smoke"]);
+            Write($"{Temp}/{stage}.log", output);
+            Contains(output, "HTTP: " + revision);
+            Contains(output, "ARCH: Arm64");
+            if (app == "published_app") return;
+            if (stage != "seed")
+                Check((int)Json("bazel-bin/build.graph/report.json")["evaluatedProjects"]! >= 5, stage);
+            if (stage == "body")
+                Check(Actions(log).All(a => (string?)a["mnemonic"] != "MSBuildGraphRestore"), "Body edit ran restore");
+            var tests = Bazel(["test", "//:tests", "//:web_test", ..options, "--test_output=all"]);
+            Write($"{Temp}/{stage}-test.log", tests);
+            Contains(tests, "UNIT: " + revision);
+        }
+        WebPublish("Web", "net10.0", options, () =>
+        {
+            Smoke("app", "seed", "warehouse-v1");
+            Smoke("published_app", "publish", "warehouse-v1");
+            Bazel(["test", "//:published_test", ..options, "--test_output=errors"]);
+        }, () =>
+        {
+            const string reference = "bazel-bin/build.graph/workspace/Data/obj/Release/net10.0/ref/Data.dll";
+            var original = Hash(reference);
+            Replace("Data/CatalogStore.cs", "warehouse-v1", "warehouse-v2");
+            Smoke("app", "body", "warehouse-v2");
+            Check(Hash(reference) == original, "Body edit changed reference assembly");
+            const string method = "public static string Revision()";
+            Replace("Data/CatalogStore.cs", method, "public static int ApiVersion() => 2;\n    " + method);
+            Smoke("app", "api", "warehouse-v2");
+            Check(Hash(reference) != original, "API edit left reference assembly unchanged");
+            Smoke("published_app", "edited-publish", "warehouse-v2");
+        }, ["Domain", "Data", "Services", "Web", "Tests", "NuGet.Config", "Directory.Packages.props", "mappings.json", "nuget.lock.json"],
+            ["HTTP: warehouse-v2"]);
+    }
+
+    private sealed record WebProducts(string Inventory, string Files, JsonNode Endpoints)
+    {
+        public void Compare(WebProducts other)
+        {
+            Check(Files == other.Files, $"Published files differ\n{Files}\n{other.Files}");
+            Check(JsonNode.DeepEquals(Endpoints, other.Endpoints), "Static asset endpoints differ");
+        }
+    }
+
+    private WebProducts SnapshotWeb(string root, string project, string tfm, string row)
+    {
+        var dir = $"{root}/{project}/bin/Release/{tfm}/publish";
+        var name = project + ".staticwebassets.endpoints.json";
+        var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
+            .ToDictionary(p => Path.GetRelativePath(dir, p), Hash);
+        string Inventory() => string.Concat(files.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Value}  ./{p.Key}\n"));
+        var inventory = Inventory();
+        Write($"{Temp}/{row}.sha256", inventory);
+        string manifest = $"{Temp}/{row}.endpoints.json";
+        Copy(Path.Combine(dir, name), manifest);
+        Check(files.Remove(name, out var digest) && digest == Hash(manifest), manifest);
+
+        // The SDK includes compression times in Last-Modified. Only normalize those headers.
+        var data = Json(manifest);
+        var headers = data["Endpoints"]!.AsArray().SelectMany(e => e!["ResponseHeaders"]!.AsArray())
+            .Where(h => (string?)h!["Name"] == "Last-Modified").ToArray();
+        Check(headers.Length > 0, manifest);
+        foreach (var header in headers)
+        {
+            var date = (string)header!["Value"]!;
+            Check(DateTimeOffset.TryParseExact(date, "R", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _), date);
+            header["Value"] = "<timestamp>";
+        }
+        return new(inventory, Inventory(), data);
+    }
+
+    private void WebPublish(string project, string tfm, string[] options, Action seed, Action edit, string[] inputs, string[] expected)
+    {
+        const string published = "bazel-bin/publish.graph/workspace";
+        bool catalog = project == "Web";
+        var authored = Scratch + "/authored";
+        Copy(Consumer, authored);
+        string sdk = SdkRoot();
+        if (catalog) StagePackages(authored, "@nuget//:packages");
+        Bazel("run", "//:sync");
+        Bazel("run", "//:sync", "--", "--check");
+        foreach (var file in new[] { "graph.generated.json", "graph.generated.bzl" }) Copy(file, Path.Combine(Temp, file));
+        seed();
+        var baseline = SnapshotWeb(published, project, tfm, "publish");
+
+        var restore = catalog ? "-p:RestoreSources=/__rules_msbuild_graph/output/workspace/.package-source" : "-p:NuGetAudit=false";
+        WebProducts Raw(string row, bool graph)
+        {
+            string dir = SdkRawBuild(sdk, authored, row, $"{project}/{project}.csproj", graph, "Publish", restore);
+            return SnapshotWeb(dir, project, tfm, row);
+        }
+        var ordinary = Raw("raw-ordinary", false);
+        var graph = Raw("raw-graph", true);
+        ordinary.Compare(graph);
+        graph.Compare(baseline);
+        edit();
+        var edited = SnapshotWeb(published, project, tfm, "edited");
+        Check(baseline.Inventory != edited.Inventory, "Edits did not change published outputs");
+        Shutdown();
+        SdkClone("recovery", () =>
+        {
+            string[] flags = [..options, StrictLock, ..SdkCache(true)];
+            var log = Temp + "/recovered.execution.json";
+            SdkBatch("recovered", ["test", "//:published_test", ..flags, "--test_output=all", "--execution_log_json_file=" + log]);
+            string[] smoke = catalog ? ["--", "--smoke"] : [];
+            var output = SdkBatch("recovered", ["run", "//:published_app", ..flags,
+                "--run_under=env -u RUNFILES_DIR -u RUNFILES_MANIFEST_FILE -u TEST_SRCDIR", ..smoke]);
+            Write(Temp + "/recovered-app.log", output);
+            foreach (var text in expected) Contains(output, text);
+            var recovered = SnapshotWeb(published, project, tfm, "recovered");
+            if (Env(WebCache) == "") edited.Compare(recovered);
+            else
+            {
+                Check(edited.Inventory == recovered.Inventory, "Cache recovery must preserve all bytes, including timestamps");
+                RemoteHits(log, ("MSBuildGraph", 1));
+                if (catalog) RemoteHits(log, ("MSBuildGraphRestore", 1));
+            }
+        }, [..inputs, "Directory.Build.props", "graph.generated.json", "graph.generated.bzl"]);
+    }
+}

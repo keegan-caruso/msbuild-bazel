@@ -45,7 +45,22 @@ bash scripts/run-apple-container.sh bash -lc '
 '
 ```
 
-The disposable runner copies a read-only source mount and saves reports in `artifacts/apple-container/run.*` (excluding checkout/build/download caches). Native tests use `rules_bazel_integration_test`, private fixtures, and the pinned Bazel version. Linux stable-path tests require a namespace-enabled Ubuntu environment. Edit tests use a private loopback HTTP cache unless a fixture selects an explicit endpoint. `RULES_MSBUILD_TEST_REPOSITORY_CACHE` shares verified archives across tests. Native runtime checks need driver-specific prerequisites. See [cache configuration](docs/api.md#graph-caching) for HTTP AC/CAS.
+The disposable runner copies a read-only source mount and saves reports in `artifacts/apple-container/run.*` (excluding checkout/build/download caches). Native runtime checks need driver-specific prerequisites.
+
+## Integration tests
+
+Run one consumer with `bash scripts/bazel.sh test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite groups the 13 macOS and Linux consumers. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
+
+Declare each case once in [BUILD.bazel](tests/integration/BUILD.bazel). The [integration macro](tests/integration/integration.bzl) uses `rules_bazel_integration_test` to supply the pinned Bazel binary and fixture. Use [steps](tests/integration/steps.bzl) for ordered edits and commands. For output comparisons, process control or structured assertions, add a method to the [shared C# runner](tests/integration/Scenario.cs) and register it in [Dispatch.cs](tests/integration/scenarios/Dispatch.cs). The runner extracts the rules archive beside an independent consumer and shuts down its private Bazel server on exit.
+
+For manual Linux ARM64 [HTTP cache](docs/api.md#graph-caching) checks, choose `complete_remote`, `traversal_remote`, `notargets_remote` or `sdk_remote`. Use the corresponding uppercase prefix in place of `COMPLETE`. The SDK case uses the Worker fixture and needs `SDK_CACHE_NODES=2`. Supply a private writable cache endpoint and disable outer test result reuse.
+
+```sh
+COMPLETE_CACHE_PHASE=producer COMPLETE_CACHE_URL="$url" \
+  bash scripts/bazel.sh test //tests/integration:complete_remote --nocache_test_results --nozip_undeclared_test_outputs
+```
+
+Save `producer.json` from the test's `test.outputs` directory, then stop the producer. On a separate host run the same command with `COMPLETE_CACHE_PHASE=consumer` and `COMPLETE_CACHE_SEED` set to the absolute path of the copied file. The consumer disables uploads. The complete case also verifies host and workspace separation, fresh test execution, edit invalidation and recovery after a compiler error.
 
 ## Pull requests
 

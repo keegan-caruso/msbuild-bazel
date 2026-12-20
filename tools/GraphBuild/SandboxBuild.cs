@@ -1,13 +1,5 @@
 namespace RulesMSBuild.GraphBuild;
 
-// Retain the logical contract paths for output verification and publication.
-// Only declared generated inputs may redirect to a file in bazel-out.
-internal sealed class SandboxInputs(string[] pairs) : Dictionary<string, string>(StringComparer.Ordinal)
-{
-    internal string[] Pairs => pairs;
-    internal Dictionary<string, string> References { get; } = new(StringComparer.Ordinal);
-}
-
 // Local Build. MSBuild writes to real directories in the disposable
 // sandbox. Only the files declared by the Bazel action are read through links.
 internal static class SandboxBuild

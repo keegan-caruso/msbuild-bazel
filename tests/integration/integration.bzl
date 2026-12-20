@@ -1,33 +1,73 @@
-"""Shared declaration defaults for the integration qualification suite."""
+"""One versioned integration case and its public manual suite."""
 
 load("@bazel_binaries//:defs.bzl", "bazel_binaries")
 load("@rules_bazel_integration_test//bazel_integration_test:defs.bzl", "bazel_integration_tests", "integration_test_utils")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
-def integration_runner(name, srcs, data = ["common.sh"]):
-    """Declare an integration shell runner with its exact runfiles."""
-    sh_binary(name = name, testonly = True, srcs = srcs, data = data + ["//:tests/graph_build/linux_action_recovery.py"])
+LINUX = ["@platforms//os:linux"]
+ARM = LINUX + ["@platforms//cpu:aarch64"]
+UNIX = select({
+    "@platforms//os:linux": [],
+    "@platforms//os:osx": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
 
-def integration_case(name, test_runner, workspace_files = ["//:quickstart_sources"], workspace_path = "examples/quickstart", data = [":rules_archive"], env = {}, additional_env_inherit = ["BAZELISK_HOME", "RULES_MSBUILD_TEST_REPOSITORY_CACHE"], target_compatible_with = []):
-    """Declare a case for every pinned Bazel with isolated nested-build defaults."""
+def integration(name, fixture = "quickstart", platforms = [], suite = None, reuse = None, data = [], env = {}, inherit = [], helpers = [], steps = []):
+    """Declare the fixture, runner inputs and constraints once for all pinned Bazel versions.
+
+    Args:
+        name: Scenario identifier.
+        fixture: Public example or package-local fixture.
+        platforms: Target compatibility constraints.
+        suite: Public suite label if different from name.
+        reuse: Reuse an existing runner for a different configuration.
+        data: Extra case runfiles.
+        env: Case-specific environment.
+        inherit: Additional opt-in host variables.
+        helpers: Additional runner inputs.
+        steps: Ordered file operations and Bazel commands for declarative tests.
+    """
+    runner = (reuse or name) + "_runner"
+    case = name + "_cases"
+    if fixture in ["quickstart", "catalog-web"]:
+        path = "examples/" + fixture
+        files = ["//:" + fixture.replace("-", "_") + "_sources"]
+    else:
+        path = "tests/integration/fixtures/" + fixture
+        files = native.glob(["fixtures/" + fixture + "/**"])
+
+    settings = dict(env, RULES_ARCHIVE = "$(rootpath :rules_archive)")
+    inputs = [":rules_archive", ":Integration", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + data
+    settings.update(
+        INTEGRATION_HOST = "$(rootpath @test_dotnet//:dotnet)",
+        INTEGRATION_TOOL = "$(rootpath :Integration)",
+        SCENARIO = reuse or name,
+    )
+    if steps:
+        settings["INTEGRATION_STEPS"] = json.encode(steps).replace("$", "$$")
+    if not reuse:
+        sh_binary(
+            name = runner,
+            testonly = True,
+            srcs = ["managed.sh"],
+            data = helpers,
+        )
+
     bazel_integration_tests(
-        name = name,
-        additional_env_inherit = additional_env_inherit,
+        name = case,
+        additional_env_inherit = ["BAZELISK_HOME", "RULES_MSBUILD_TEST_REPOSITORY_CACHE"] + inherit,
         bazel_binaries = bazel_binaries,
         bazel_versions = bazel_binaries.versions.all,
-        data = data,
-        env = dict({"RULES_ARCHIVE": "$(rootpath :rules_archive)"}, **env),
+        data = inputs,
+        env = settings,
         tags = ["exclusive", "manual", "no-sandbox"],
-        target_compatible_with = target_compatible_with,
-        test_runner = test_runner,
-        workspace_files = workspace_files,
-        workspace_path = workspace_path,
+        target_compatible_with = platforms,
+        test_runner = ":" + runner,
+        workspace_files = files,
+        workspace_path = path,
     )
-
-def integration_suite(name, cases):
-    """Keep manual suite membership explicit, including suites with several cases."""
     native.test_suite(
-        name = name,
+        name = suite or name,
         tags = ["manual"],
-        tests = [test for case in cases for test in integration_test_utils.bazel_integration_test_names(case, bazel_binaries.versions.all)],
+        tests = integration_test_utils.bazel_integration_test_names(case, bazel_binaries.versions.all),
     )

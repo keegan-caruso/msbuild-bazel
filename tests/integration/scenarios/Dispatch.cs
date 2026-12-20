@@ -1,0 +1,69 @@
+internal sealed partial class Scenario
+{
+    private void Execute(string name)
+    {
+        if (Env("INTEGRATION_STEPS") is string { Length: > 0 } plan)
+        {
+            if (OperatingSystem.IsWindows())
+                Replace("MODULE.bazel", "global_json = ", $"platforms = [\"{Rid}\"], global_json = ");
+            foreach (var step in JsonNode.Parse(plan)!.AsArray())
+            {
+                if (step!["write"] is { } path) Write(path.ToString(), step["text"]!.ToString());
+                else if (step["delete"] is { } file) Delete(file.ToString());
+                else
+                {
+                    var output = Nested(step["args"]!.Deserialize<string[]>()!, failure: (bool?)step["failure"] == true);
+                    foreach (string text in step["contains"]?.Deserialize<string[]>() ?? []) Contains(output, text);
+                    if (step["file"] is { } expected) Check(File.Exists(expected.ToString()), $"Missing {expected}");
+                }
+            }
+            return;
+        }
+        if (name.EndsWith("_remote", StringComparison.Ordinal))
+        {
+            Remote(name[..^7].ToUpperInvariant());
+            return;
+        }
+        switch (name)
+        {
+            case "arcade_sdk": ArcadeSdk(); break;
+            case "aspnet_runtime": AspnetRuntime(); break;
+            case "cached_sync": CachedSync(); break;
+            case "catalog_web": CatalogWeb(); break;
+            case "compiler_inputs": CompilerInputs(); break;
+            case "dynamic_sources": DynamicSources(); break;
+            case "evaluation_reuse": EvaluationReuse(); break;
+            case "evaluation_transfer": EvaluationTransfer(); break;
+            case "graph_layouts": GraphLayouts(); break;
+            case "il_sdk": IlSdk(); break;
+            case "init": Init(); break;
+            case "init_tests": InitTests(); break;
+            case "native_preparation": NativePreparation(); break;
+            case "native_sdk": NativeSdk(); break;
+            case "notargets": Notargets(); break;
+            case "nuget_configured": NugetConfigured(); break;
+            case "nuget_graph": NugetGraph(); break;
+            case "nuget_hierarchy": NugetHierarchy(); break;
+            case "nuget_sdks": NugetSdks(); break;
+            case "nuget_shared_projects": NugetSharedProjects(); break;
+            case "nuget_update": NugetUpdate(); break;
+            case "pack_publish_hooks": PackPublishHooks(); break;
+            case "package_copies": PackageCopies(); break;
+            case "preparation": Preparation(); break;
+            case "resolved_inputs": ResolvedInputs(); break;
+            case "restore_inputs": RestoreInputs(); break;
+            case "runtime_lock": RuntimeLock(); break;
+            case "sdk_lock": SdkLock(); break;
+            case "sdk_policy": SdkPolicy(); break;
+            case "sdk_versions": SdkVersions(); break;
+            case "sdk_web": SdkWeb(); break;
+            case "solutions": Solutions(); break;
+            case "source_globs": SourceGlobs(); break;
+            case "source_sdk": SourceSdk(); break;
+            case "traversal": Traversal(); break;
+            case "visual_basic": VisualBasic(); break;
+            case "worker_sdk": WorkerSdk(); break;
+            default: throw new ArgumentException(name);
+        }
+    }
+}
