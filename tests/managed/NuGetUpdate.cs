@@ -37,6 +37,23 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public void RestoreIgnoresWindowsMachineSettings()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        Write("machine/NuGet/Config/host.config", "<invalid");
+        Write("app/NuGet.Config", EmptySources);
+        Write("app/App.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
+        ExpectSuccess(Update(PathOf("app"), "App.csproj"), new Dictionary<string, string?>
+        {
+            ["ProgramFiles(x86)"] = PathOf("machine"),
+            ["ProgramFiles"] = PathOf("machine")
+        });
+    }
+
+    [Fact]
     public void RestoreDisablesAmbientMSBuildServer()
     {
         Write("NuGet.Config", EmptySources);
