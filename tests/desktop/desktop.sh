@@ -26,7 +26,7 @@ for input; do
         mkdir -p "$dest"
         "$tar_exe" -xf "$file" -C "$dest"
     else
-        cp "$file" "$root/$name.json"
+        cat "$file" > "$root/$name.json"
     fi
 done
 cd "$src"
@@ -39,6 +39,12 @@ export PATH="$(cygpath -u "$DOTNET_ROOT"):${tar_exe%/*}:$vs/Common7/IDE/CommonEx
 "$vs/MSBuild/Current/Bin/MSBuild.exe" -nologo -version
 cmake.exe --version
 ls "$vs/VC/Tools/MSVC"
+config=WinForms.vsconfig
+[[ $framework != wpf ]] || config=Documentation/wpf.vsconfig
+while read -r component; do
+    [[ -n $("$vswhere" -latest -products '*' -requires "$component" -property installationPath) ]] ||
+        echo "Missing Visual Studio component ID $component" >&2
+done < <(sed -n 's/^[[:space:]]*"\([^"]*\)"[[:space:]]*,*[[:space:]]*$/\1/p' "$config")
 [[ $(dotnet --version) == "$version" ]]
 
 verify() { dotnet "$root/bin/Desktop.dll" "$framework" "$@" ; }
@@ -82,14 +88,15 @@ SLN
     fi
     mapping=$name
     [[ $name != PresentationCore && $name != PresentationFramework ]] || mapping=WindowsBase
-    cp "$root/$mapping.json" mappings.json
+    # Init works on a writable copy. Bazel outputs have the Windows read-only attribute.
+    cat "$root/$mapping.json" > mappings.json
     bazel=("$bazelisk" --ignore_all_rc_files "--output_base=D:/b$index")
     trap '"${bazel[@]}" shutdown' EXIT
     if ! "${bazel[@]}" run @rules_msbuild//:init --jobs=2 -- "${selection[@]}" --mappings mappings.json 2>&1 | tee "$result/init.log"; then
         [[ $mapping != "$name" ]] && grep -F "DirectWriteForwarder.vcxproj' could not be loaded when referenced by" "$result/init.log"
         exit $?
     fi
-    [[ $mapping == "$name" ]]
+    [[ $mapping == "$name" ]] || { echo "Unexpected native graph success for $name" >&2; exit 1; }
     cp graph.generated.json nuget.lock.json MODULE.bazel.lock "$result"
     "${bazel[@]}" build "$target" --jobs=2 2>&1 | tee "$result/build.log"
     "${bazel[@]}" build "$target" --jobs=2 "--execution_log_json_file=$result/warm.json" 2>&1 | tee "$result/warm.log"
