@@ -1,5 +1,8 @@
 # Manual upstream controls on a fresh Windows Actions runner.
-param([Parameter(Mandatory)][ValidateSet('winforms', 'wpf')][string]$Framework)
+param(
+    [Parameter(Mandatory)][ValidateSet('winforms', 'wpf')][string]$Framework,
+    [switch]$Tests
+)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = 'D:\d11'
@@ -95,6 +98,6 @@ if (Test-Path artifacts\bin) {
 if ($code) { exit $code }
 if (!(Test-Path "$out\Build.binlog")) { throw 'Missing upstream build binlog' }
 
-if ($env:DESKTOP_TESTS -eq 'true') {
+if ($Tests) {
     & "$PSScriptRoot\desktop-tests.ps1" -Framework $Framework -Root $root
 }
