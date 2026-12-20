@@ -4,12 +4,18 @@ internal sealed partial class Scenario
         ? ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all"]
         : ["--disk_cache=", "--remote_cache="];
 
+    // Prime the same archive cache the relocated, offline build will read.
+    private void PreparePackageCache()
+    {
+        const string cache = "RULES_MSBUILD_TEST_REPOSITORY_CACHE";
+        if (Env(cache) == "") Environment.SetEnvironmentVariable(cache, Scratch + "/repository-cache");
+    }
+
     private void RecoverPackages(string[] files, string[] command, Action<string> verify, params (string, int)[] hits)
     {
         Shutdown();
         var cache = Env("RULES_MSBUILD_TEST_REPOSITORY_CACHE");
         string recovery = Scratch + "/recovery", log = Temp + "/recovery.execution.json";
-        if (cache == "") cache = Scratch + "/repository-cache";
         foreach (var file in files.Concat(["MODULE.bazel", "MODULE.bazel.lock", "BUILD.bazel", "global.json", "NuGet.Config",
             "mappings.json", Inventory, Contract, "graph.generated.bzl"]))
             Copy(file, Path.Combine(recovery, file));
@@ -27,6 +33,7 @@ internal sealed partial class Scenario
 
     private void NugetGraph()
     {
+        PreparePackageCache();
         File.Move("BUILD.template", "BUILD.bazel");
         string original = Read(LibraryProject);
         Replace(LibraryProject, "</Project>", """
@@ -70,8 +77,8 @@ internal sealed partial class Scenario
 
     private void NugetSdks()
     {
-        const string cache = "RULES_MSBUILD_TEST_REPOSITORY_CACHE", props = "Directory.Build.props", global = "global.json";
-        if (Env(cache) == "") Environment.SetEnvironmentVariable(cache, Scratch + "/repository-cache");
+        PreparePackageCache();
+        const string props = "Directory.Build.props", global = "global.json";
         var mappings = Json("mappings.json");
         mappings["projectDefaults"]!["properties"] = new JsonObject { ["QualificationIdentity"] = Guid.NewGuid().ToString("N") };
         Save("mappings.json", mappings);
