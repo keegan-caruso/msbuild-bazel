@@ -30,21 +30,25 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Check external Init manifest
+      - name: Build pinned upstream solution
         shell: pwsh
+        timeout-minutes: 45
+        env:
+          DESKTOP_TESTS: ${{ inputs.tests }}
+          FRAMEWORK: ${{ matrix.framework }}
         run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $rules = $PWD.Path.Replace('\','/')
-          $pin = (Get-Content scripts/toolchains.json -Raw | ConvertFrom-Json).bazelisk.platforms.'win-x64'
-          curl.exe -fsSL --retry 3 $pin.url -o D:\bazelisk.exe
-          if ((Get-FileHash D:\bazelisk.exe).Hash -ne $pin.sha256) { throw 'Bazelisk integrity mismatch' }
-          $env:USE_BAZEL_VERSION = (Get-Content .bazelversion -Raw).Trim()
-          $env:BAZEL_SH = 'C:/Program Files/Git/usr/bin/bash.exe'
-          New-Item -ItemType Directory D:\probe | Out-Null
-          (Get-Content examples/quickstart/MODULE.bazel -Raw).Replace('../msbuild-bazel',$rules).Replace('global_json = "//:global.json"','version = "11.0.100"') | Set-Content D:\probe\MODULE.bazel
-          Copy-Item global.json D:\probe
-          Set-Location D:\probe
-          '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>' | Set-Content App.csproj
-          & D:\bazelisk.exe --output_base=D:/b run --noenable_runfiles '@rules_msbuild//:init' -- --project App.csproj
-          & D:\bazelisk.exe --output_base=D:/b build //:app
-          & D:\bazelisk.exe --output_base=D:/b run //:sync -- --check
+          $runTests = $env:DESKTOP_TESTS -eq 'true'
+          ./tests/graph_build/upstream/desktop.ps1 -Framework $env:FRAMEWORK -Tests:$runTests
+          if ($runTests -and !(Test-Path D:/d11/evidence/*.sha256)) {
+            throw 'Missing source assembly test evidence'
+          }
+      - name: Preserve build evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.framework }}-${{ github.run_attempt }}
+          path: |
+            D:/d11/evidence/
+            D:/d11/src/artifacts/log/**/*.binlog
+          if-no-files-found: error
+          retention-days: 7
