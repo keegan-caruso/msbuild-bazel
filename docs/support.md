@@ -205,7 +205,7 @@ Optional benchmark env pins GitPython **3.2.1** (replacing 3.1.62, which had 7 G
 
 ## Shared cache on two Macs
 
-General Apple Container wrapper defaults to pinned Ubuntu 26.04 ARM64 (`RULES_MSBUILD_CONTAINER_ARCH=amd64` for Rosetta; SDK 11.0.100 and Bazel 9.3.3 pinned independently). Extraction uses pinned `libarchive-tools` 3.8.5-1ubuntu2.3 because GNU tar fails nested extraction under Rosetta on `openat2`/`ENOSYS` ([Ubuntu bug 2166326](https://bugs.launchpad.net/ubuntu/+source/tar/+bug/2166326)); source archive creation keeps GNU tar; outside container `RULES_MSBUILD_TAR` overrides `tar` (SDK archives hash-verified first).
+The Apple Container wrapper defaults to pinned Ubuntu 26.04 ARM64 (`RULES_MSBUILD_CONTAINER_ARCH=amd64` for Rosetta). The SDK 11.0.100 and Bazel 9.3.3 pins are independent. The wrapper and prebuilt image install Bubblewrap 0.11.1-1ubuntu0.3 for isolated MSBuild comparisons and `libarchive-tools` 3.8.5-1ubuntu2.4 for extraction. GNU tar fails nested extraction under Rosetta on `openat2`/`ENOSYS` ([Ubuntu bug 2166326](https://bugs.launchpad.net/ubuntu/+source/tar/+bug/2166326)). Source archive creation still uses GNU tar. Outside the container, `RULES_MSBUILD_TAR` overrides `tar` after SDK archive hash verification.
 
 Fresh Ubuntu 26.04 ARM64 and AMD64 Rosetta containers passed public downloaded-SDK quickstart (sandboxed Build, test, `RuntimeInformation.ProcessArchitecture` `Arm64`/`X64`, sync `--check`; does not qualify x64 source-runtime producer or Linux workers/recovery).
 

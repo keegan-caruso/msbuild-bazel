@@ -51,7 +51,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 if [[ "${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" != 1 ]]; then
     apt-get update -qq
-    apt-get install -y -qq python3 curl ca-certificates libbrotli1 libc6 libgcc-s1 libgssapi-krb5-2 libicu78 libssl3t64 libstdc++6 tzdata zlib1g git g++ libarchive-tools=3.8.5-1ubuntu2.3
+    apt-get install -y -qq python3 curl ca-certificates libbrotli1 libc6 libgcc-s1 libgssapi-krb5-2 libicu78 libssl3t64 libstdc++6 tzdata zlib1g git g++ libarchive-tools=3.8.5-1ubuntu2.4 bubblewrap=0.11.1-1ubuntu0.3
 fi
 export RULES_MSBUILD_TAR=/usr/bin/bsdtar
 mkdir /workspace
