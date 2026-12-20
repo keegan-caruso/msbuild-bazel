@@ -51,11 +51,12 @@ register_toolchains("@dotnet//:all")
         $target = '//:workspace'
     }
     Push-Location $workspace
+    # Avoid SDK junction aliases during Windows MSBuild import discovery.
     $startup = @('--ignore_all_rc_files', "--output_base=D:/b$index")
     try {
         $native = $name -in 'PresentationCore', 'PresentationFramework'
         try {
-            & $bazel @startup run '@rules_msbuild//:init' --jobs=2 -- @selection --mappings mappings.json 2>&1 |
+            & $bazel @startup run '@rules_msbuild//:init' --jobs=2 --repo_contents_cache= -- @selection --mappings mappings.json 2>&1 |
                 Tee-Object "$result\init.log"
         } catch {
             if ($native -and (Select-String -LiteralPath "$result\init.log" -SimpleMatch "DirectWriteForwarder.vcxproj' could not be loaded when referenced by")) {
@@ -66,9 +67,9 @@ register_toolchains("@dotnet//:all")
         }
         if ($native) { throw "Review newly supported $name before extending the graph" }
         Copy-Item graph.generated.json, nuget.lock.json, MODULE.bazel.lock -Destination $result
-        & $bazel @startup build $target --jobs=2 2>&1 | Tee-Object "$result\build.log"
-        & $bazel @startup build $target --jobs=2 "--execution_log_json_file=$result\warm.json" 2>&1 | Tee-Object "$result\warm.log"
-        & $bazel @startup run //:sync --jobs=2 -- --check 2>&1 | Tee-Object "$result\check.log"
+        & $bazel @startup build $target --jobs=2 --repo_contents_cache= 2>&1 | Tee-Object "$result\build.log"
+        & $bazel @startup build $target --jobs=2 --repo_contents_cache= "--execution_log_json_file=$result\warm.json" 2>&1 | Tee-Object "$result\warm.log"
+        & $bazel @startup run //:sync --jobs=2 --repo_contents_cache= -- --check 2>&1 | Tee-Object "$result\check.log"
         $layout = (Resolve-Path 'bazel-bin/graph.graph/workspace/artifacts/bin').Path
         $rows = foreach ($file in Get-ChildItem $layout -Recurse -File -Filter '*.dll') {
             $relative = [IO.Path]::GetRelativePath($layout, $file.FullName)
