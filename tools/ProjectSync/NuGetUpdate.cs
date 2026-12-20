@@ -259,6 +259,9 @@ internal static class NuGetUpdate
         // NuGet reads the Windows roaming profile independently of HOME.
         if (OperatingSystem.IsWindows())
         {
+            // NuGet probes ProgramFiles(x86) first for machine-wide settings.
+            environment["PROGRAMFILES(X86)"] = Path.Combine(home, "ProgramFilesX86");
+            environment["PROGRAMFILES"] = Path.Combine(home, "ProgramFiles");
             environment["USERPROFILE"] = home;
             environment["APPDATA"] = Path.Combine(home, "AppData", "Roaming");
             environment["LOCALAPPDATA"] = Path.Combine(home, "AppData", "Local");
