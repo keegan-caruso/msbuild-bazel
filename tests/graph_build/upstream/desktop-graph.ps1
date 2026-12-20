@@ -1,0 +1,82 @@
+# Run after desktop.ps1. Export only tracked sources to each fresh Bazel workspace.
+param([Parameter(Mandatory)][ValidateSet('winforms', 'wpf')][string]$Framework)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$rules = (Resolve-Path "$PSScriptRoot\..\..\..").Path.Replace('\', '/')
+$root = 'D:\d11'
+$out = "$root\evidence"
+$source = "$root\src"
+$pin = (Get-Content "$rules/scripts/toolchains.json" -Raw | ConvertFrom-Json).bazelisk.platforms.'win-x64'
+$bazel = "$root\bazelisk.exe"
+curl.exe -fsSL --retry 3 $pin.url -o $bazel
+if ((Get-FileHash $bazel).Hash -ne $pin.sha256) { throw 'Bazelisk digest mismatch' }
+$env:USE_BAZEL_VERSION = (Get-Content "$rules/.bazelversion" -Raw).Trim()
+$env:BAZEL_SH = 'C:/Program Files/Git/usr/bin/bash.exe'
+$version = (Get-Content "$source/global.json" -Raw | ConvertFrom-Json).sdk.version
+git -C $source archive HEAD -o "$root\source.tar"
+
+function Build-Graph($name, $project, $mapping, $index) {
+    $workspace = "D:\g$index"
+    $result = "$out\$name"
+    New-Item -ItemType Directory $workspace, $result | Out-Null
+    tar.exe -xf "$root\source.tar" -C $workspace
+    $config = Get-Content "$PSScriptRoot/$mapping.json" -Raw | ConvertFrom-Json -AsHashtable
+    if ($Framework -eq 'wpf') {
+        # Explicit host Perl from the digest-verified control prerequisite.
+        $config.projectDefaults.properties.PerlCommand = "$source\.tools\native\bin\strawberry-perl\5.38.0.1\portableshell.bat"
+    }
+    $config | ConvertTo-Json -Depth 32 | Set-Content "$workspace\mappings.json"
+    @"
+module(name = "desktop")
+bazel_dep(name = "rules_msbuild", version = "0.0.0")
+local_path_override(module_name = "rules_msbuild", path = "$rules")
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.sdk(name = "dotnet", version = "$version", platforms = ["win-x64"])
+use_repo(dotnet, "dotnet")
+register_toolchains("@dotnet//:all")
+"@ | Set-Content "$workspace\MODULE.bazel"
+
+    Push-Location $workspace
+    $startup = @('--ignore_all_rc_files', "--output_base=D:/b$index")
+    try {
+        & $bazel @startup run '@rules_msbuild//:init' --jobs=2 -- --project $project --mappings mappings.json 2>&1 | Tee-Object "$result\init.log"
+        Copy-Item graph.generated.json, nuget.lock.json, MODULE.bazel.lock -Destination $result
+        & $bazel @startup build //:app --jobs=2 2>&1 | Tee-Object "$result\build.log"
+        & $bazel @startup build //:app --jobs=2 "--execution_log_json_file=$result\warm.json" 2>&1 | Tee-Object "$result\warm.log"
+        & $bazel @startup run //:sync --jobs=2 -- --check 2>&1 | Tee-Object "$result\check.log"
+        $layout = (Resolve-Path 'bazel-bin/app.layout').Path
+        $rows = foreach ($file in Get-ChildItem $layout -Recurse -File -Filter '*.dll') {
+            $relative = [IO.Path]::GetRelativePath($layout, $file.FullName)
+            $assembly = $file.BaseName -replace '\.resources$', ''
+            $target = "$source\artifacts\bin\$assembly"
+            if ($Framework -eq 'wpf' -and $name -ne 'PresentationBuildTasks') { $target += '\x64' }
+            $control = "$target\Release\net11.0\$relative"
+            $digest = (Get-FileHash $file.FullName).Hash
+            $expected = if (Test-Path $control) { (Get-FileHash $control).Hash }
+            [pscustomobject]@{ Path = $relative; Bazel = $digest; Upstream = $expected; Match = $expected -eq $digest }
+        }
+        $rows | Export-Csv "$result\products.csv" -NoTypeInformation
+        if (!($rows | Where-Object { $_.Path -eq "$name.dll" -and $_.Upstream })) {
+            throw "Missing $name.dll or control"
+        }
+        "$name identical DLLs $(@($rows | Where-Object Match).Count)/$(@($rows).Count)"
+    } finally {
+        & $bazel @startup shutdown
+        Pop-Location
+    }
+}
+
+if ($Framework -eq 'winforms') {
+    Build-Graph 'System.Windows.Forms' 'src/System.Windows.Forms/System.Windows.Forms.csproj' 'winforms11' 1
+} else {
+    $failed = @()
+    foreach ($name in 'WindowsBase', 'PresentationBuildTasks') {
+        try {
+            $mapping = if ($name -eq 'WindowsBase') { 'windowsbase11' } else { 'presentationbuildtasks11' }
+            Build-Graph $name "src/Microsoft.DotNet.Wpf/src/$name/$name.csproj" $mapping $name.Substring(0, 1)
+        } catch {
+            $failed += "$name $_"
+        }
+    }
+    if ($failed.Count) { throw ($failed -join [Environment]::NewLine) }
+}
