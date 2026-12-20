@@ -22,6 +22,8 @@ function Build-Graph($name, $project, $mapping, $index) {
     tar.exe -xf "$root\source.tar" -C $workspace
     $config = Get-Content "$PSScriptRoot/$mapping.json" -Raw | ConvertFrom-Json -AsHashtable
     if ($Framework -eq 'wpf') {
+        # Keep the lock and offline restore aligned without .NET Framework API checks.
+        $config.projectDefaults.properties.RunNetFrameworkApiCompat = 'false'
         # Explicit host Perl from the digest-verified control prerequisite.
         $config.projectDefaults.properties.PerlCommand = "$source\.tools\native\bin\strawberry-perl\5.38.0.1\portableshell.bat"
     }
@@ -87,7 +89,9 @@ register_toolchains("@dotnet//:all")
             default { $name }
         }
         foreach ($product in $required) {
-            if (!($rows | Where-Object { $_.Path.EndsWith("\$product.dll") -and $_.Upstream })) {
+            $directory = if ($product -in 'System.Drawing', 'Microsoft.VisualBasic') { "$product.Facade" } else { $product }
+            $release = "Release\net11.0\$product.dll"
+            if (!($rows | Where-Object { $_.Path -in "$directory\$release", "$directory\x64\$release" -and $_.Upstream })) {
                 throw "Missing $product.dll or matching control path"
             }
         }
