@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup><MSBuildAllProjects>$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects></PropertyGroup>
+  <Target Name="RecordImportState" BeforeTargets="CoreCompile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)import-state.txt" Lines="$([System.String]::Copy('$(MSBuildAllProjects)').Contains('$(MSBuildThisFileFullPath)'))" Overwrite="true" />
+  </Target>
+</Project>

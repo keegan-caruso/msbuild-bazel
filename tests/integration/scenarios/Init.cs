@@ -1,0 +1,169 @@
+internal sealed partial class Scenario
+{
+    private string InitModule(string module) =>
+        Regex.Replace(module, "global_json = .*", $"version = \"11.0.100\", platforms = [\"{Rid}\"],");
+
+    private void Init()
+    {
+        const string init = "@rules_msbuild//:init", build = "BUILD.bazel", defs = "graph.generated.bzl";
+        const string global = "global.json", module = "MODULE.bazel", mappings = "mappings.json";
+        const string message = "Hello from MSBuild and Bazel";
+        var original = Read(module);
+        Write(module, InitModule(original));
+        Delete(defs, Contract);
+        void Reject(string error, params string[] args) => Contains(Fails(["run", init, "--", ..args]), error);
+        void VerifySync() => Bazel("run", "//:sync", "--", "--check");
+        void Launch(string app)
+        {
+            Contains(BazelStdout("run", "//:" + app), message);
+            Bazel("test", "//:tests", "--test_output=errors");
+        }
+
+        Reject("Refusing to replace BUILD.bazel");
+        Check(!File.Exists(Contract), "Rejected init published a graph");
+        Delete(build);
+        Reject("safe relative input", "--project", "../Outside.csproj");
+        Reject("safe relative input", "--mappings", "../mappings.json");
+        Reject("Specify --mappings once", "--mappings", "a.json", "--mappings", "b.json");
+        Write(mappings, """{"entryProperties":{"Missing.csproj":{"TargetFrameworks":"net11.0"}}}""");
+        Reject("Entry properties require a selected graph root", "--mappings", mappings);
+        Delete(mappings);
+        Replace(global, "11.0.100", "11.0.101");
+        Reject("global.json requests 11.0.101");
+        Replace(global, "11.0.101", "11.0.100");
+        Write("obj/Ignore.csproj", "broken\n");
+        Copy("App/App.csproj", "App/Second.csproj");
+        Reject("Select an entry");
+        Delete("App/Second.csproj");
+        Bazel("run", init);
+        Contains(Read(build), """exports_files(["global.json"])""");
+        Contains(Read(build), "Tests/Tests.csproj");
+        Reject("Refusing to replace graph.generated.json");
+        VerifySync();
+        if (!OperatingSystem.IsWindows())
+        {
+            InitMaintenance(original);
+            Write(module, InitModule(original));
+            VerifySync();
+        }
+        Launch("app");
+
+        Delete(build, defs, Contract);
+        Bazel("run", init, "--", "--project", LibraryProject);
+        Contains(Read(build), "library = True");
+        Bazel("build", "//:app");
+        Delete(build, defs, Contract);
+        Copy("App", "Worker");
+        File.Move("Worker/App.csproj", "Worker/Worker.csproj");
+        Bazel("run", init, "--", "--workspace");
+        VerifySync();
+        Bazel("build", "//:workspace", "//:library", "//:app_publish", "//:worker_publish");
+        if (!OperatingSystem.IsWindows())
+        {
+            Copy("Tests", "Extra.Tests");
+            File.Move("Extra.Tests/Tests.csproj", "Extra.Tests/Extra.Tests.csproj");
+            Bazel("run", "//:update");
+            Contains(Read(build), "Extra.Tests/Extra.Tests.csproj");
+            Bazel("test", "//:extra_tests");
+            Delete("Extra.Tests");
+            Bazel("run", "//:update");
+            var generated = Read(build);
+            Check(!generated.Contains("Extra.Tests"), "Removed project still present");
+            Append(build, "# local edit\n");
+            Contains(Fails("run", "//:update"), "Edited BUILD.bazel");
+            Contains(Read(build), "# local edit");
+            Write(build, generated);
+        }
+        Launch("worker");
+        Delete(build, defs, Contract);
+        Write("sample.slnx", """<Solution><Project Path="App/App.csproj" /><Project Path="Worker/Worker.csproj" /></Solution>""");
+        Bazel("run", init, "--", "--solution", "sample.slnx");
+        Contains(Read(build), "Worker/Worker.csproj");
+        Check(!Read(build).Contains("Tests/Tests.csproj"), "Unselected project in solution");
+        Bazel("build", "//:workspace");
+        Delete("Worker");
+        if (OperatingSystem.IsWindows()) return;
+
+        Delete(build, defs, Contract);
+        const string versions = "Directory.Packages.props", targets = "Directory.Build.targets";
+        Replace(LibraryProject, "</Project>", """<ItemGroup><PackageReference Include="Newtonsoft.Json" /></ItemGroup></Project>""");
+        Write(versions, """<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup></Project>""");
+        Reject("authored root NuGet.Config");
+        Write("NuGet.Config", FeedXml);
+        Write(targets, """<Project><Target Name="CheckContract" BeforeTargets="CoreCompile"><Error Condition="'$(NBGV_CacheMode)' != 'None'" Text="Missing mapped property"/></Target></Project>""" + "\n");
+        Replace(LibraryProject, "</Project>", """<ItemGroup><Folder Include="Properties/" /></ItemGroup></Project>""");
+        Write("version.json", "1\n");
+        var documents = new Dictionary<string, object> { [targets] = new { sha256 = Hash(targets), targets = new[] { "CheckContract" }, inputs = new[] { "version.json" } } };
+        var projects = new Dictionary<string, object> { [LibraryProject] = new { evaluationItems = new[] { "Folder" } } };
+        Write(mappings, JsonSerializer.Serialize(new { projectDefaults = new { properties = new { NBGV_CacheMode = "None" }, documents }, projects }));
+        Append(targets, "<!-- changed -->\n");
+        Reject("Custom document contract changed", "--mappings", mappings);
+        Check(!File.Exists(Inventory) && !File.Exists(build), "Rejected init published files");
+        Replace(targets, "<!-- changed -->\n", "");
+        Bazel("run", init, "--", "--mappings", mappings);
+        Contains(Read(build), "mappings = \"mappings.json\"");
+        Contains(Read(Contract), "\"version.json\"");
+        Contains(Read(Inventory), "\"NBGV_CacheMode\"");
+        Contains(Read(module), "nuget.lock(");
+        Contains(Read(build), "@nuget//:packages");
+        Check(new FileInfo(LibraryLock).Length > 0 && new FileInfo(Inventory).Length > 0, "Empty package locks");
+        VerifySync();
+        Bazel("run", "//:app");
+        Bazel("test", "//:tests");
+        Replace(versions, "13.0.3", "13.0.2");
+        Bazel("run", "//:update");
+        Contains(Read(LibraryLock), "13.0.2");
+        VerifySync();
+    }
+
+    private void InitMaintenance(string module)
+    {
+        const string global = "global.json", defs = "graph.generated.bzl", bazel = "RULES_MSBUILD_BAZEL";
+        string history = Scratch + "/history", hit = Scratch + "/hit";
+        void Launcher(string body)
+        {
+            if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+            var path = Scratch + "/launcher";
+            Write(path, "#!/bin/sh\n" + body + "\n");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Environment.SetEnvironmentVariable(bazel, path);
+        }
+        string command = $"exec \"{Env("BIT_BAZEL_BINARY")}\" --nosystem_rc --nohome_rc --noworkspace_rc";
+        Environment.SetEnvironmentVariable("RULES_MSBUILD_EXPLAIN_DIR", history);
+        Launcher($"{command} \"--output_base={OutputBase}\" \"$@\"");
+        Contains(BazelStdout("run", "//:explain"), "MSBuildGraph //:graph");
+        Contains(BazelStdout("run", "//:explain"), "No recorded actions");
+        Append("Library/Message.cs", "// explain\n");
+        Contains(BazelStdout("run", "//:explain"), "changed Library/Message.cs");
+        Write(hit, """{"targetLabel":"//:graph","mnemonic":"MSBuildGraph","runner":"remote","cacheHit":true,"listedOutputs":["out"],"inputs":[],"commandArgs":["secret"]}""");
+        var result = BazelStdout("run", "//:explain", "--", hit, hit);
+        Contains(result, "cache hit (remote)");
+        var summary = BazelStdout("run", "//:profile", "--", hit);
+        Contains(summary, "Recorded actions 1, cache hits 1");
+        Contains(summary, "unknown  1 x MSBuildGraph");
+        Append("Library/Message.cs", "// profile\n");
+        var live = BazelStdout("run", "//:profile");
+        Contains(live, "Build elapsed");
+        Contains(live, "1 x MSBuildGraph  executed");
+        Check(!Directory.EnumerateFiles(history, "*.json").Select(Read).Append(summary).Append(result).Any(s => s.Contains("secret")),
+            "Command arguments leaked into history or output");
+
+        Launcher(command + " \"$@\"");
+        Append(defs, "# stale\n");
+        var stale = Hash(defs);
+        Contains(Fails("run", "//:update", "--", "--check"), "Stale workspace");
+        Check(Hash(defs) == stale, "Check rewrote generated rules");
+        Bazel("run", "//:update");
+        Write("MODULE.bazel", module);
+        var before = (Hash(global), Hash(Contract));
+        Contains(Fails("run", "//:upgrade", "--", "--sdk", "invalid"), "valid --sdk");
+        Check(before == (Hash(global), Hash(Contract)), "Invalid upgrade modified workspace");
+        Bazel("run", "//:upgrade", "--", "--sdk", "11.0.100");
+        Check(before.Item1 == Hash(global), "Upgrade changed an identical pin");
+        var rules = Hash(defs);
+        Launcher("echo '# partial' >> graph.generated.bzl\nexit 1");
+        Contains(Fails("run", "//:upgrade", "--", "--sdk", "11.0.101"), "No workspace files published");
+        Check(before.Item1 == Hash(global) && rules == Hash(defs), "Failed upgrade modified workspace");
+        Launcher(command + " \"$@\"");
+    }
+}

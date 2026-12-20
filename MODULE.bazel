@@ -41,6 +41,14 @@ test_sdk = use_extension("//msbuild:extensions.bzl", "dotnet", dev_dependency = 
 test_sdk.sdk(
     name = "test_dotnet",
     global_json = "//:global.json",
+    platforms = [
+        "linux-arm64",
+        "linux-x64",
+        "osx-arm64",
+        "osx-x64",
+        "win-arm64",
+        "win-x64",
+    ],
 )
 use_repo(test_sdk, "test_dotnet")
 

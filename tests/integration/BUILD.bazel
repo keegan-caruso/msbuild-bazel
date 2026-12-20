@@ -1,7 +1,22 @@
 load("@bazel_binaries//:defs.bzl", "bazel_binaries")
-load(":integration.bzl", "integration_case", "integration_runner", "integration_suite")
+load("//tests/suites:test_support.bzl", "test_adapter")
+load(":integration.bzl", "ARM", "LINUX", "UNIX", "integration")
+load(":steps.bzl", "QUICKSTART")
 
-# Archive only declared files. The runner extracts this into a private scratch directory.
+filegroup(
+    name = "integration_sources",
+    srcs = [
+        "Integration.csproj",
+        "Scenario.cs",
+    ] + glob(["scenarios/*.cs"]),
+)
+
+test_adapter(
+    name = "Integration",
+    srcs = ":integration_sources",
+    project = "Integration.csproj",
+)
+
 genrule(
     name = "rules_archive",
     testonly = True,
@@ -10,235 +25,10 @@ genrule(
     cmd = 'tar -chf "$@" $(SRCS)',
 )
 
-integration_runner(
-    name = "quickstart_runner",
-    srcs = ["quickstart.sh"],
-)
-
-integration_runner(
-    name = "sdk_lock_runner",
-    srcs = ["sdk_lock.sh"],
-)
-
 filegroup(
     name = "sdk_lock_bazel_9",
     testonly = True,
     srcs = [bazel_binaries.label(bazel_binaries.versions.current)],
-)
-
-integration_case(
-    name = "sdk_lock_cases",
-    data = [
-        "sdk-10.0.302.metadata.json",
-        ":rules_archive",
-        ":sdk_lock_bazel_9",
-    ],
-    env = {
-        "BAZEL_9": "$(rootpaths :sdk_lock_bazel_9)",
-        "SDK_QUALIFICATION_METADATA": "$(rootpath sdk-10.0.302.metadata.json)",
-    },
-    target_compatible_with = ["@platforms//os:linux"],
-    test_runner = ":sdk_lock_runner",
-)
-
-integration_suite(
-    name = "sdk_locks",
-    cases = ["sdk_lock_cases"],
-)
-
-integration_runner(
-    name = "sdk_versions_runner",
-    srcs = ["sdk_versions.sh"],
-)
-
-integration_runner(
-    name = "sdk_policy_runner",
-    srcs = ["sdk_policy.sh"],
-)
-
-integration_case(
-    name = "sdk_policy_cases",
-    data = [
-        "sdk-10.0.302.metadata.json",
-        ":rules_archive",
-    ],
-    env = {"SDK_POLICY_METADATA": "$(rootpath sdk-10.0.302.metadata.json)"},
-    target_compatible_with = ["@platforms//os:linux"],
-    test_runner = ":sdk_policy_runner",
-)
-
-integration_suite(
-    name = "sdk_policies",
-    cases = ["sdk_policy_cases"],
-)
-
-integration_case(
-    name = "sdk_versions_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "SDK_VERSION_CACHE_URL",
-    ],
-    data = [
-        "sdk-10.0.302.metadata.json",
-        "sdk-11.0.100.metadata.json",
-        ":rules_archive",
-    ],
-    env = {"SDK_VERSION_METADATA": "$(rootpath sdk-10.0.302.metadata.json) $(rootpath sdk-11.0.100.metadata.json)"},
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":sdk_versions_runner",
-)
-
-integration_suite(
-    name = "sdk_versions",
-    cases = ["sdk_versions_cases"],
-)
-
-integration_runner(
-    name = "runtime_lock_runner",
-    srcs = ["runtime_lock.sh"],
-)
-
-integration_case(
-    name = "runtime_lock_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "RUNTIME_CACHE_URL",
-    ],
-    data = [
-        "runtime-10.0.12.metadata.json",
-        "runtime-11.0.0.metadata.json",
-        "runtime-9.0.20.metadata.json",
-        ":rules_archive",
-    ],
-    env = {"RUNTIME_TEST_METADATA": "$(rootpath runtime-9.0.20.metadata.json) $(rootpath runtime-10.0.12.metadata.json) $(rootpath runtime-11.0.0.metadata.json)"},
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":runtime_lock_runner",
-)
-
-integration_suite(
-    name = "runtime_locks",
-    cases = ["runtime_lock_cases"],
-)
-
-integration_runner(
-    name = "aspnet_runtime_runner",
-    srcs = ["aspnet_runtime.sh"],
-)
-
-integration_runner(
-    name = "sdk_web_runner",
-    srcs = ["sdk_web.sh"],
-    data = [
-        "common.sh",
-        "raw_namespace.sh",
-    ],
-)
-
-integration_runner(
-    name = "native_sdk_runner",
-    srcs = ["native_sdk.sh"],
-)
-
-integration_case(
-    name = "native_sdk_cases",
-    target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:osx": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
-    test_runner = ":native_sdk_runner",
-    workspace_files = ["//:catalog_web_sources"],
-    workspace_path = "examples/catalog-web",
-)
-
-integration_suite(
-    name = "native_sdk",
-    cases = ["native_sdk_cases"],
-)
-
-integration_runner(
-    name = "catalog_web_runner",
-    srcs = ["catalog_web.sh"],
-    data = [
-        "common.sh",
-        "raw_namespace.sh",
-    ],
-)
-
-integration_case(
-    name = "catalog_web_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "SDK_WEB_CACHE_URL",
-    ],
-    target_compatible_with = ["@platforms//os:linux"],
-    test_runner = ":catalog_web_runner",
-    workspace_files = ["//:catalog_web_sources"],
-    workspace_path = "examples/catalog-web",
-)
-
-integration_suite(
-    name = "catalog_web",
-    cases = ["catalog_web_cases"],
-)
-
-integration_case(
-    name = "sdk_web_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "SDK_WEB_CACHE_URL",
-    ],
-    target_compatible_with = ["@platforms//os:linux"],
-    test_runner = ":sdk_web_runner",
-)
-
-integration_suite(
-    name = "sdk_web",
-    cases = ["sdk_web_cases"],
-)
-
-integration_case(
-    name = "aspnet_runtime_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "RUNTIME_CACHE_URL",
-    ],
-    data = [
-        "aspnet-10.0.12.metadata.json",
-        "aspnet-11.0.0.metadata.json",
-        "runtime-10.0.12.metadata.json",
-        ":rules_archive",
-    ],
-    env = {
-        "ASPNET_TEST_METADATA": "$(rootpath aspnet-10.0.12.metadata.json) $(rootpath aspnet-11.0.0.metadata.json)",
-        "CORE_TEST_METADATA": "$(rootpath runtime-10.0.12.metadata.json)",
-    },
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":aspnet_runtime_runner",
-)
-
-integration_suite(
-    name = "aspnet_runtimes",
-    cases = ["aspnet_runtime_cases"],
-)
-
-integration_runner(
-    name = "graph_layouts_runner",
-    srcs = ["graph_layouts.sh"],
 )
 
 genrule(
@@ -249,633 +39,303 @@ genrule(
     cmd = 'tar -chf "$@" $(SRCS)',
 )
 
-integration_runner(
-    name = "native_preparation_runner",
-    srcs = ["native_preparation.sh"],
+integration(
+    name = "sdk_lock",
+    data = [
+        "sdk-10.0.302.metadata.json",
+        ":sdk_lock_bazel_9",
+    ],
+    env = {
+        "BAZEL_9": "$(rootpaths :sdk_lock_bazel_9)",
+        "SDK_QUALIFICATION_METADATA": "$(rootpath sdk-10.0.302.metadata.json)",
+    },
+    platforms = LINUX,
+    suite = "sdk_locks",
 )
 
-integration_case(
-    name = "native_preparation_cases",
+integration(
+    name = "sdk_policy",
+    data = ["sdk-10.0.302.metadata.json"],
+    env = {"SDK_POLICY_METADATA": "$(rootpath sdk-10.0.302.metadata.json)"},
+    helpers = ["sdk_update_fixture.sh"],
+    platforms = LINUX,
+    suite = "sdk_policies",
+)
+
+integration(
+    name = "sdk_versions",
+    data = [
+        "sdk-10.0.302.metadata.json",
+        "sdk-11.0.100.metadata.json",
+    ],
+    env = {"SDK_VERSION_METADATA": "$(rootpath sdk-10.0.302.metadata.json) $(rootpath sdk-11.0.100.metadata.json)"},
+    inherit = ["SDK_VERSION_CACHE_URL"],
+    platforms = ARM,
+)
+
+integration(
+    name = "runtime_lock",
+    data = [
+        "runtime-10.0.12.metadata.json",
+        "runtime-11.0.0.metadata.json",
+        "runtime-9.0.20.metadata.json",
+    ],
+    env = {"RUNTIME_TEST_METADATA": "$(rootpath runtime-9.0.20.metadata.json) $(rootpath runtime-10.0.12.metadata.json) $(rootpath runtime-11.0.0.metadata.json)"},
+    inherit = ["RUNTIME_CACHE_URL"],
+    platforms = ARM,
+    suite = "runtime_locks",
+)
+
+integration(
+    name = "native_sdk",
+    fixture = "catalog-web",
+    platforms = UNIX,
+)
+
+integration(
+    name = "catalog_web",
+    fixture = "catalog-web",
+    helpers = ["raw_namespace.sh"],
+    inherit = ["SDK_WEB_CACHE_URL"],
+    platforms = LINUX,
+)
+
+integration(
+    name = "sdk_web",
+    helpers = [
+        "raw_namespace.sh",
+        "WebProgram.cs.txt",
+    ],
+    inherit = ["SDK_WEB_CACHE_URL"],
+    platforms = LINUX,
+)
+
+integration(
+    name = "aspnet_runtime",
+    data = [
+        "aspnet-10.0.12.metadata.json",
+        "aspnet-11.0.0.metadata.json",
+        "runtime-10.0.12.metadata.json",
+    ],
+    env = {
+        "ASPNET_TEST_METADATA": "$(rootpath aspnet-10.0.12.metadata.json) $(rootpath aspnet-11.0.0.metadata.json)",
+        "CORE_TEST_METADATA": "$(rootpath runtime-10.0.12.metadata.json)",
+    },
+    inherit = ["RUNTIME_CACHE_URL"],
+    platforms = ARM,
+    suite = "aspnet_runtimes",
+)
+
+integration(
+    name = "native_preparation",
     data = [
         "sdk-11.0.100.metadata.json",
         ":native_preparation_helpers",
-        ":rules_archive",
     ],
     env = {
         "NATIVE_HELPERS": "$(rootpath :native_preparation_helpers)",
         "SDK_METADATA": "$(rootpath sdk-11.0.100.metadata.json)",
     },
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":native_preparation_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
+    fixture = "worker",
+    platforms = ARM,
 )
 
-integration_suite(
-    name = "native_preparation",
-    cases = ["native_preparation_cases"],
-)
-
-integration_case(
-    name = "graph_layouts_cases",
-    test_runner = ":graph_layouts_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
+integration(
     name = "graph_layouts",
-    cases = ["graph_layouts_cases"],
+    fixture = "worker",
 )
 
-integration_runner(
-    name = "source_globs_runner",
-    srcs = ["source_globs.sh"],
-)
+integration(name = "source_globs")
 
-integration_case(
-    name = "source_globs_cases",
-    test_runner = ":source_globs_runner",
-)
-
-integration_suite(
-    name = "source_globs",
-    cases = ["source_globs_cases"],
-)
-
-integration_runner(
-    name = "dynamic_sources_runner",
-    srcs = ["dynamic_sources.sh"],
-)
-
-integration_case(
-    name = "dynamic_sources_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "DYNAMIC_SOURCE_CACHE_URL",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":dynamic_sources_runner",
-)
-
-integration_suite(
+integration(
     name = "dynamic_sources",
-    cases = ["dynamic_sources_cases"],
+    inherit = ["DYNAMIC_SOURCE_CACHE_URL"],
+    platforms = ARM,
 )
 
-integration_case(
-    name = "recursive_sources_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "DYNAMIC_SOURCE_CACHE_URL",
-    ],
-    env = {"DYNAMIC_SOURCE_RECURSIVE": "1"},
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":dynamic_sources_runner",
-)
-
-integration_suite(
+integration(
     name = "recursive_sources",
-    cases = ["recursive_sources_cases"],
+    env = {"DYNAMIC_SOURCE_RECURSIVE": "1"},
+    inherit = ["DYNAMIC_SOURCE_CACHE_URL"],
+    platforms = ARM,
+    reuse = "dynamic_sources",
 )
 
-integration_case(
-    name = "quickstart_cases",
-    test_runner = ":quickstart_runner",
-)
-
-# Explicit suites keep expensive nested builds out of //... and quick validation.
-integration_suite(
+integration(
     name = "quickstart",
-    cases = ["quickstart_cases"],
+    steps = QUICKSTART,
 )
 
-integration_runner(
-    name = "traversal_runner",
-    srcs = ["traversal.sh"],
-    data = [
-        "CompilationLog.cs.txt",
-        "common.sh",
-        "raw_namespace.sh",
-        "traversal_edits.sh",
-        "traversal_helpers.sh",
-        "traversal_raw.sh",
-        "traversal_selection.sh",
-        "traversal_targets.sh",
-    ],
-)
-
-integration_case(
-    name = "traversal_cases",
-    additional_env_inherit = [
-        "TRAVERSAL_SLICE",
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":traversal_runner",
-    workspace_files = glob(["fixtures/traversal/**"]),
-    workspace_path = "tests/integration/fixtures/traversal",
-)
-
-integration_suite(
+integration(
     name = "traversal",
-    cases = ["traversal_cases"],
-)
-
-integration_runner(
-    name = "notargets_runner",
-    srcs = ["notargets.sh"],
-    data = [
-        "common.sh",
+    fixture = "traversal",
+    helpers = [
+        "CompilationLog.cs.txt",
         "raw_namespace.sh",
     ],
-)
-
-integration_case(
-    name = "notargets_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":notargets_runner",
-    workspace_files = glob(["fixtures/notargets/**"]),
-    workspace_path = "tests/integration/fixtures/notargets",
-)
-
-integration_suite(
-    name = "notargets",
-    cases = ["notargets_cases"],
-)
-
-integration_runner(
-    name = "worker_sdk_runner",
-    srcs = ["worker_sdk.sh"],
-    data = [
-        "common.sh",
-        "raw_namespace.sh",
-    ],
-)
-
-integration_case(
-    name = "worker_sdk_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":worker_sdk_runner",
-    workspace_files = glob(["fixtures/worker_sdk/**"]),
-    workspace_path = "tests/integration/fixtures/worker_sdk",
-)
-
-integration_suite(
-    name = "worker_sdk",
-    cases = ["worker_sdk_cases"],
-)
-
-integration_runner(
-    name = "il_sdk_runner",
-    srcs = ["il_sdk.sh"],
-    data = [
-        "common.sh",
-        "raw_namespace.sh",
-    ],
-)
-
-integration_case(
-    name = "il_sdk_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":il_sdk_runner",
-    workspace_files = glob(["fixtures/il_sdk/**"]),
-    workspace_path = "tests/integration/fixtures/il_sdk",
-)
-
-integration_suite(
-    name = "il_sdk",
-    cases = ["il_sdk_cases"],
-)
-
-integration_runner(
-    name = "arcade_sdk_runner",
-    srcs = ["arcade_sdk.sh"],
-    data = [
-        "common.sh",
-        "raw_namespace.sh",
-    ],
-)
-
-integration_case(
-    name = "arcade_sdk_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":arcade_sdk_runner",
-    workspace_files = glob(["fixtures/arcade_sdk/**"]),
-    workspace_path = "tests/integration/fixtures/arcade_sdk",
-)
-
-integration_suite(
-    name = "arcade_sdk",
-    cases = ["arcade_sdk_cases"],
-)
-
-integration_runner(
-    name = "evaluation_transfer_runner",
-    srcs = ["evaluation_transfer.sh"],
-    data = [
-        "EvaluationTransfer.cs.txt",
-        "common.sh",
-    ],
-)
-
-integration_case(
-    name = "evaluation_transfer_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":evaluation_transfer_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "evaluation_transfer",
-    cases = ["evaluation_transfer_cases"],
-)
-
-integration_runner(
-    name = "evaluation_reuse_runner",
-    srcs = ["evaluation_reuse.sh"],
-    data = [
-        "EvaluationReuse.cs.txt",
-        "common.sh",
-    ],
-)
-
-integration_case(
-    name = "evaluation_reuse_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":evaluation_reuse_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "evaluation_reuse",
-    cases = ["evaluation_reuse_cases"],
-)
-
-integration_runner(
-    name = "package_copies_runner",
-    srcs = ["package_copies.sh"],
-)
-
-integration_case(
-    name = "package_copies_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":package_copies_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "package_copies",
-    cases = ["package_copies_cases"],
-)
-
-integration_runner(
-    name = "pack_publish_hooks_runner",
-    srcs = ["pack_publish_hooks.sh"],
-)
-
-integration_case(
-    name = "pack_publish_hooks_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":pack_publish_hooks_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "pack_publish_hooks",
-    cases = ["pack_publish_hooks_cases"],
-)
-
-integration_runner(
-    name = "compiler_inputs_runner",
-    srcs = ["compiler_inputs.sh"],
-)
-
-integration_case(
-    name = "compiler_inputs_cases",
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":compiler_inputs_runner",
-    workspace_files = glob(["fixtures/worker/**"]),
-    workspace_path = "tests/integration/fixtures/worker",
-)
-
-integration_suite(
-    name = "compiler_inputs",
-    cases = ["compiler_inputs_cases"],
-)
-
-integration_runner(
-    name = "resolved_inputs_runner",
-    srcs = ["resolved_inputs.sh"],
-)
-
-integration_runner(
-    name = "restore_inputs_runner",
-    srcs = ["restore_inputs.sh"],
-)
-
-integration_runner(
-    name = "preparation_runner",
-    srcs = ["preparation.sh"],
-)
-
-integration_runner(
-    name = "cached_sync_runner",
-    srcs = ["cached_sync.sh"],
+    inherit = ["TRAVERSAL_SLICE"],
+    platforms = ARM,
 )
 
 [
-    integration_case(
-        name = name + "_cases",
-        env = {"RESOLVE_REFERENCES": "1"},
-        target_compatible_with = [
-            "@platforms//os:linux",
-            "@platforms//cpu:aarch64",
-        ],
-        test_runner = runner,
-        workspace_files = glob(["fixtures/" + fixture + "/**"]),
-        workspace_path = "tests/integration/fixtures/" + fixture,
+    integration(
+        name = name,
+        fixture = name,
+        helpers = ["raw_namespace.sh"],
+        platforms = ARM,
     )
-    for name, runner, fixture in [
-        ("resolved_inputs", ":resolved_inputs_runner", "worker"),
-        ("restore_inputs", ":restore_inputs_runner", "worker"),
-        ("preparation", ":preparation_runner", "worker"),
-        ("cached_sync", ":cached_sync_runner", "worker"),
-        ("resolved_package_copies", ":package_copies_runner", "worker"),
-        ("resolved_il_sdk", ":il_sdk_runner", "il_sdk"),
+    for name in [
+        "notargets",
+        "worker_sdk",
+        "il_sdk",
+        "arcade_sdk",
+    ]
+]
+
+integration(
+    name = "evaluation_transfer",
+    fixture = "worker",
+    helpers = ["EvaluationTransfer.cs.txt"],
+    platforms = ARM,
+)
+
+integration(
+    name = "evaluation_reuse",
+    fixture = "worker",
+    helpers = ["EvaluationReuse.cs.txt"],
+    platforms = ARM,
+)
+
+[
+    integration(
+        name = name,
+        fixture = "worker",
+        platforms = ARM,
+    )
+    for name in [
+        "package_copies",
+        "pack_publish_hooks",
+        "compiler_inputs",
     ]
 ]
 
 [
-    integration_suite(
+    integration(
         name = name,
-        cases = [name + "_cases"],
+        env = {"RESOLVE_REFERENCES": "1"},
+        fixture = "worker",
+        platforms = ARM,
     )
     for name in [
         "resolved_inputs",
         "restore_inputs",
         "preparation",
         "cached_sync",
-        "resolved_package_copies",
-        "resolved_il_sdk",
     ]
 ]
 
-integration_runner(
-    name = "nuget_update_runner",
-    srcs = ["nuget_update.sh"],
+integration(
+    name = "resolved_package_copies",
+    env = {"RESOLVE_REFERENCES": "1"},
+    fixture = "worker",
+    platforms = ARM,
+    reuse = "package_copies",
 )
 
-integration_case(
-    name = "nuget_update_cases",
-    target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:osx": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
-    test_runner = ":nuget_update_runner",
-    workspace_files = ["//:catalog_web_sources"],
-    workspace_path = "examples/catalog-web",
+integration(
+    name = "resolved_il_sdk",
+    env = {"RESOLVE_REFERENCES": "1"},
+    fixture = "il_sdk",
+    platforms = ARM,
+    reuse = "il_sdk",
 )
 
-integration_suite(
+integration(
     name = "nuget_update",
-    cases = ["nuget_update_cases"],
+    fixture = "catalog-web",
+    platforms = UNIX,
 )
 
-integration_runner(
-    name = "nuget_graph_runner",
-    srcs = ["nuget_graph.sh"],
-)
-
-integration_case(
-    name = "nuget_graph_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "SDK_WEB_CACHE_URL",
-    ],
-    target_compatible_with = ["@platforms//os:linux"],
-    test_runner = ":nuget_graph_runner",
-    workspace_files = glob(["fixtures/nuget/**"]),
-    workspace_path = "tests/integration/fixtures/nuget",
-)
-
-integration_suite(
+integration(
     name = "nuget_graph",
-    cases = ["nuget_graph_cases"],
+    fixture = "nuget",
+    inherit = ["SDK_WEB_CACHE_URL"],
+    platforms = LINUX,
 )
 
-integration_runner(
-    name = "nuget_sdks_runner",
-    srcs = ["nuget_sdks.sh"],
-)
-
-integration_case(
-    name = "nuget_sdks_cases",
-    additional_env_inherit = [
-        "BAZELISK_HOME",
-        "RULES_MSBUILD_TEST_REPOSITORY_CACHE",
-        "SDK_WEB_CACHE_URL",
-    ],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-    test_runner = ":nuget_sdks_runner",
-    workspace_files = glob(["fixtures/notargets/**"]),
-    workspace_path = "tests/integration/fixtures/notargets",
-)
-
-integration_suite(
+integration(
     name = "nuget_sdks",
-    cases = ["nuget_sdks_cases"],
+    fixture = "notargets",
+    inherit = ["SDK_WEB_CACHE_URL"],
+    platforms = ARM,
 )
 
-integration_runner(
-    name = "nuget_configured_runner",
-    srcs = ["nuget_configured.sh"],
-)
+[
+    integration(
+        name = name,
+        platforms = UNIX,
+    )
+    for name in [
+        "nuget_configured",
+        "nuget_hierarchy",
+        "solutions",
+        "nuget_shared_projects",
+    ]
+]
 
-integration_case(
-    name = "nuget_configured_cases",
-    target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:osx": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
-    test_runner = ":nuget_configured_runner",
-)
-
-integration_suite(
-    name = "nuget_configured",
-    cases = ["nuget_configured_cases"],
-)
-
-integration_runner(
-    name = "nuget_hierarchy_runner",
-    srcs = ["nuget_hierarchy.sh"],
-)
-
-integration_case(
-    name = "nuget_hierarchy_cases",
-    target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:osx": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
-    test_runner = ":nuget_hierarchy_runner",
-)
-
-integration_suite(
-    name = "nuget_hierarchy",
-    cases = ["nuget_hierarchy_cases"],
-)
-
-integration_runner(
-    name = "solutions_runner",
-    srcs = ["solutions.sh"],
-)
-
-integration_case(
-    name = "solutions_cases",
-    target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:osx": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
-    test_runner = ":solutions_runner",
-)
-
-integration_suite(
-    name = "solutions",
-    cases = ["solutions_cases"],
-)
-
-integration_runner(
-    name = "nuget_shared_projects_runner",
-    srcs = ["nuget_shared_projects.sh"],
-)
-
-integration_case(
-    name = "nuget_shared_projects_cases",
-    target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:osx": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
-    test_runner = ":nuget_shared_projects_runner",
-)
-
-integration_suite(
-    name = "nuget_shared_projects",
-    cases = ["nuget_shared_projects_cases"],
-)
-
-integration_runner(
-    name = "visual_basic_runner",
-    srcs = ["visual_basic.sh"],
-)
-
-integration_case(
-    name = "visual_basic_cases",
-    test_runner = ":visual_basic_runner",
-    workspace_files = glob(["fixtures/visual_basic/**"]),
-    workspace_path = "tests/integration/fixtures/visual_basic",
-)
-
-integration_suite(
+integration(
     name = "visual_basic",
-    cases = ["visual_basic_cases"],
+    fixture = "visual_basic",
 )
 
-integration_runner(
-    name = "source_sdk_runner",
-    srcs = ["source_sdk.sh"],
-)
-
-integration_case(
-    name = "source_sdk_cases",
-    test_runner = ":source_sdk_runner",
-)
-
-integration_suite(
+integration(
     name = "source_sdk",
-    cases = ["source_sdk_cases"],
+    helpers = [
+        "source_sdk_host.sh",
+        "sdk_doctor_fixture.sh",
+    ],
 )
 
-integration_runner(
-    name = "init_runner",
-    srcs = ["init.sh"],
-)
+integration(name = "init")
 
-integration_case(
-    name = "init_cases",
-    test_runner = ":init_runner",
-)
+integration(name = "init_tests")
 
-integration_suite(
-    name = "init",
-    cases = ["init_cases"],
-)
+# Separate invocations on independent hosts, with an explicit cache and seed.
+[
+    integration(
+        name = kind + "_remote",
+        fixture = fixture,
+        inherit = [prefix + "_CACHE_" + key for key in [
+            "PHASE",
+            "URL",
+            "SEED",
+        ]] + (["SDK_CACHE_NODES"] if prefix == "SDK" else []),
+        platforms = ARM,
+    )
+    for kind, fixture, prefix in [
+        ("complete", "traversal", "COMPLETE"),
+        ("traversal", "traversal", "TRAVERSAL"),
+        ("notargets", "notargets", "NOTARGETS"),
+        ("sdk", "worker_sdk", "SDK"),
+    ]
+]
 
-integration_runner(
-    name = "init_tests_runner",
-    srcs = ["init_tests.sh"],
-)
-
-integration_case(
-    name = "init_tests_cases",
-    test_runner = ":init_tests_runner",
-)
-
-integration_suite(
-    name = "init_tests",
-    cases = ["init_tests_cases"],
+test_suite(
+    name = "unix",
+    tags = ["manual"],
+    tests = [
+        ":graph_layouts",
+        ":init",
+        ":init_tests",
+        ":native_sdk",
+        ":nuget_configured",
+        ":nuget_hierarchy",
+        ":nuget_shared_projects",
+        ":nuget_update",
+        ":quickstart",
+        ":solutions",
+        ":source_globs",
+        ":source_sdk",
+        ":visual_basic",
+    ],
 )
