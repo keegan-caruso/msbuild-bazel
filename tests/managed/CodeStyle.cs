@@ -252,6 +252,16 @@ public sealed class CodeStyle : ToolFixture
     public void CompilerWarningFailsInOwnedScopes() => ExpectError(Prepare(), WarningSource, "CS1030");
 
     [Fact]
+    public void ToolBootstrapIgnoresConsumerTargets()
+    {
+        var project = Prepare();
+        Write("Directory.Build.targets", "<Project><PropertyGroup><ConsumerImported>true</ConsumerImported></PropertyGroup></Project>");
+        var query = Execute("msbuild", project, "-nologo", "-getProperty:ConsumerImported");
+        Assert.True(query.Code == 0, query.Log);
+        Assert.Equal("", query.Log.Trim());
+    }
+
+    [Fact]
     public void FixtureDoesNotInheritOwnedBuildPolicy()
     {
         var project = Prepare(Fixture);
