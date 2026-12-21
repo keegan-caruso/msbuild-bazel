@@ -585,8 +585,22 @@ All three matched the control totals, with other dependencies still
 supplied by the control.
 
 On both Windows and macOS, PresentationCore and PresentationFramework
-stop at DirectWriteForwarder during graph loading. Native Bazel builds,
-reference packs and a complete source-built desktop runtime remain open.
+stop at DirectWriteForwarder during graph loading. On macOS ARM64, Init
+with the pinned PresentationCore project and SDK 11.0.100 reports the
+missing `$(VCTargetsPath)/Microsoft.Cpp.Default.props` import. Windows
+still needs a separate check of the failing import and toolchain.
+
+Sync accepts an evaluable C++/CLI NetCore dynamic library dependency
+with a Build target and TargetPath. It tracks ClCompile and ClInclude
+items and keeps implementation dependencies through managed consumers.
+Custom targets still require reviewed mappings. The macOS check below
+uses a fixture with an empty Build target. It covers graph generation and
+missing inputs only. Transitive header discovery, Visual C++ execution,
+native Bazel builds and the complete desktop runtime remain open.
+
+```sh
+bash scripts/test-managed.sh -method SyncInputs.CppCliDependencyTracksSourcesAndManagedDependencies -method SyncInputs.InitReportsMissingCppImportOnReferencedProject
+```
 
 ### Graph editor snapshots
 
