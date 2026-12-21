@@ -50,9 +50,9 @@ internal sealed class Mappings
         foreach (var project in mappings.Projects.Keys)
         {
             WorkspaceView.Safe(project);
-            if (!project.EndsWith(".csproj", StringComparison.Ordinal) && !project.EndsWith(".vbproj", StringComparison.Ordinal) && !project.EndsWith(".fsproj", StringComparison.Ordinal) && !project.EndsWith(".proj", StringComparison.Ordinal) && !project.EndsWith(".ilproj", StringComparison.Ordinal))
+            if (Path.GetExtension(project) is not (".csproj" or ".vbproj" or ".fsproj" or ".proj" or ".ilproj" or ".vcxproj"))
             {
-                throw new InvalidDataException("Expected a workspace-relative .csproj, .vbproj, .fsproj, .proj or .ilproj: " + project);
+                throw new InvalidDataException("Expected a workspace-relative .csproj, .vbproj, .fsproj, .proj, .ilproj or .vcxproj: " + project);
             }
         }
         foreach (var binding in mappings.Projects.Values.Append(mappings.ProjectDefaults).SelectMany(binding => binding.FrameworkOverrides.Values.Prepend(binding)))

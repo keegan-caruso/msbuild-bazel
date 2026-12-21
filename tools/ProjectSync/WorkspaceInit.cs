@@ -1,5 +1,8 @@
 using System.Text.Json;
+using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
+using Microsoft.Build.Exceptions;
+using Microsoft.Build.Execution;
 
 namespace RulesMSBuild.ProjectSync;
 
@@ -309,7 +312,19 @@ internal static class WorkspaceInit
         using var projects = new ProjectCollection();
         var graph = new Microsoft.Build.Graph.ProjectGraph(entries.Select(path =>
             new Microsoft.Build.Graph.ProjectGraphEntryPoint(Path.Combine(root, path),
-                GraphEntryProperties.For(path, properties, mappings.EntryProperties))), projects, null);
+                GraphEntryProperties.For(path, properties, mappings.EntryProperties))), projects, (path, globals, collection) =>
+            {
+                try
+                {
+                    return ProjectInstance.FromFile(path, new ProjectOptions { GlobalProperties = globals, ProjectCollection = collection });
+                }
+                catch (InvalidProjectFileException error) when (Path.GetExtension(path) == ".vcxproj")
+                {
+                    // ProjectGraph replaces the import diagnostic with the parent edge.
+                    Console.Error.WriteLine(error.Message);
+                    throw;
+                }
+            });
         return graph.ProjectNodes.Any(node => node.ProjectInstance.GetItems("PackageReference").Count != 0);
     }
 

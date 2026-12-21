@@ -11,7 +11,7 @@ public sealed class SyncInputs : SyncFixture
     private const string Declaration = "graph.generated.bzl";
     private static readonly string[] Outputs = [Contract, Declaration];
     private static readonly string[] Resolve = ["--package-build", "--resolve-references"];
-    private const string BoundaryError = "F# graphs require implementation dependency fingerprints";
+    private const string BoundaryError = "F# and C++/CLI graphs require implementation dependency fingerprints";
     private string SelectedSdk => Path.Combine(SDK, "sdk", "11.0.100");
 
     public static bool Windows => OperatingSystem.IsWindows();
@@ -65,6 +65,67 @@ public sealed class SyncInputs : SyncFixture
         Write(App, Project.Replace("</PropertyGroup>", "<PackageOutputPath>../outside/</PackageOutputPath></PropertyGroup>"));
         Assert.Contains("safe relative input path", Sync(success: false));
         Assert.False(Path.Exists(PathOf(Contract)));
+    }
+
+    [Fact]
+    public void InitReportsMissingCppImportOnReferencedProject()
+    {
+        Write("MODULE.bazel", "module(name = 'sample')");
+        Write(App, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="Bridge.vcxproj" /></ItemGroup></Project>"""));
+        Write("Bridge.vcxproj", """<Project><Import Project="missing/Microsoft.Cpp.Default.props" /></Project>""");
+        var result = Run(Dotnet, [Runner, Root, SelectedSdk, "--init", "--project", App]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("Bridge.vcxproj", result.Stderr);
+        Assert.Contains("Microsoft.Cpp.Default.props", result.Stderr);
+        Assert.False(File.Exists(PathOf("BUILD.bazel")));
+    }
+
+    [Fact]
+    public void CppCliDependencyTracksSourcesAndManagedDependencies()
+    {
+        const string native = "bridge/Bridge.vcxproj";
+        const string targets = """<Project><Target Name="Build" /></Project>""";
+        Write(App, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="bridge/Bridge.vcxproj" /></ItemGroup></Project>"""));
+        Write("base/Base.csproj", Project.Replace("Exe", "Library"));
+        Write(native, """
+            <Project>
+              <PropertyGroup>
+                <CLRSupport>NetCore</CLRSupport>
+                <ConfigurationType>DynamicLibrary</ConfigurationType>
+                <TargetPath>$(MSBuildProjectDirectory)/bin/Bridge.dll</TargetPath>
+                <OutputPath>bin/</OutputPath>
+                <IntermediateOutputPath>obj/</IntermediateOutputPath>
+              </PropertyGroup>
+              <ItemGroup>
+                <ClCompile Include="bridge.cpp" />
+                <CLCompile Include="loader.cxx" />
+                <ClInclude Include="bridge.hxx" />
+                <ProjectReference Include="../base/Base.csproj" ReferenceOutputAssembly="false" OutputItemType="_BaseReference" />
+              </ItemGroup>
+              <Import Project="cpp.targets" />
+            </Project>
+            """);
+        Write("bridge/cpp.targets", targets);
+        Write("bridge/bridge.cpp", "#include \"bridge.hxx\"");
+        Write("bridge/loader.cxx", "");
+        Write("bridge/bridge.hxx", "");
+        var mapping = Mapping(native, new { documents = Documents("bridge/cpp.targets", targets, "Build") });
+        Sync(mapping);
+        var graph = Graph();
+        var bridge = Configuration(graph, native);
+        Assert.Contains("base/Base.csproj", graph["Projects"]!.AsObject().Select(pair => pair.Key));
+        foreach (var input in new[] { "bridge.cpp", "loader.cxx", "bridge.hxx", "cpp.targets" })
+            Assert.Contains("bridge/" + input, Strings(bridge["Inputs"]));
+        Assert.False((bool)bridge["ReferenceBoundary"]!);
+        Assert.False((bool)Configuration(graph)["ReferenceBoundary"]!);
+        Sync(mapping, ["--check"]);
+        var unsafeMapping = Mapping(native, new { documents = Documents("bridge/cpp.targets", targets, "Build"), referenceBoundary = true });
+        Assert.Contains(BoundaryError, Sync(unsafeMapping, success: false));
+        Write(native, Read(native).Replace("NetCore", "false"));
+        Assert.Contains("C++/CLI NetCore", Sync(mapping, success: false));
+        Write(native, Read(native).Replace("<CLRSupport>false", "<CLRSupport>NetCore"));
+        File.Delete(PathOf("bridge/bridge.hxx"));
+        Assert.Contains("bridge/bridge.hxx", Sync(mapping, success: false));
     }
 
     private void FSharpProject()

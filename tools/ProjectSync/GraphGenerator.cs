@@ -135,9 +135,16 @@ internal static class GraphGenerator
                     project.GetPropertyValue("UsingMicrosoftNoTargetsSdk").Equals("true", StringComparison.OrdinalIgnoreCase);
                 var il = Path.GetExtension(path) == ".ilproj" && sdkNames.Contains("Microsoft.NET.Sdk.IL", StringComparer.Ordinal) &&
                     project.GetPropertyValue("Language") == "IL";
+                var cpp = Path.GetExtension(path) == ".vcxproj";
+                if (cpp && (project.GetPropertyValue("CLRSupport") != "NetCore" ||
+                    project.GetPropertyValue("ConfigurationType") != "DynamicLibrary" ||
+                    project.GetPropertyValue("TargetPath").Length == 0 || !project.Targets.ContainsKey("Build")))
+                {
+                    throw new InvalidDataException("Expected a C++/CLI NetCore dynamic library with Build and TargetPath: " + Relative(path));
+                }
                 var managed = il || sdkNames.Any(name => name is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly");
                 var supportedSdks = sdkNames.All(name => name is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly" or "Microsoft.Build.Traversal" or "Microsoft.Build.NoTargets" or "Microsoft.NET.Sdk.IL" or "Microsoft.DotNet.Arcade.Sdk");
-                if (!supportedSdks || (Path.GetExtension(path) == ".ilproj" && !il) || (Path.GetExtension(path) == ".proj" && !traversal && !noTargets) || (!traversal && !noTargets && !managed) ||
+                if (!supportedSdks || (Path.GetExtension(path) == ".ilproj" && !il) || (Path.GetExtension(path) == ".proj" && !traversal && !noTargets) || (!traversal && !noTargets && !managed && !cpp) ||
                     project.GetItems("Reference").Any(reference =>
                     {
                         var value = reference.GetMetadataValue("HintPath");
@@ -215,10 +222,11 @@ internal static class GraphGenerator
                     throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + Relative(path));
                 }
                 var taskInputs = documents.SelectMany(document => GraphMappings.Inputs(document, Relative(document.FullPath), binding)).ToArray();
+                string[] fileItems = cpp ? [.. FileItems, "ClCompile", "ClInclude"] : FileItems;
                 var unsupportedItems = project.AllEvaluatedItems
                     .Where(item => !IsSdk(item.Xml.ContainingProject.FullPath) && !IsRestored(item.Xml.ContainingProject.FullPath))
                     .Select(item => item.ItemType).Distinct(StringComparer.Ordinal)
-                    .Where(type => !FileItems.Contains(type, StringComparer.Ordinal) && !binding.InputItems.ContainsKey(type) &&
+                    .Where(type => !fileItems.Contains(type, cpp ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) && !binding.InputItems.ContainsKey(type) &&
                         !binding.EvaluationItems.Contains(type, StringComparer.Ordinal) && type is not "PackageReference" and not "PackageVersion" and not "GlobalPackageReference" and not "ProjectReference" and not "InternalsVisibleTo" and not "Using" and not "FrameworkReference" and not "Reference" and not "AssemblyAttribute")
                     .Order(StringComparer.Ordinal).ToArray();
                 if (unsupportedItems.Length != 0)
@@ -283,7 +291,7 @@ internal static class GraphGenerator
                     .Select(value => Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(project.FullPath)!))
                     .Where(IsBoundReference).Select(Relative));
                 var generated = new List<string>();
-                foreach (var item in FileItems.Concat(binding.InputItems.Keys).SelectMany(project.GetItems))
+                foreach (var item in fileItems.Concat(binding.InputItems.Keys).SelectMany(project.GetItems))
                 {
                     if (AnalyzerConfigs.IsAmbient(item, root, sdkRoot))
                     {
@@ -966,7 +974,7 @@ internal static class GraphGenerator
             {
                 if (binding.ReferenceBoundary == true)
                 {
-                    throw new InvalidDataException("F# graphs require implementation dependency fingerprints: " + Relative(node.ProjectInstance.FullPath));
+                    throw new InvalidDataException("F# and C++/CLI graphs require implementation dependency fingerprints: " + Relative(node.ProjectInstance.FullPath));
                 }
                 return boundaries[node] = false;
             }

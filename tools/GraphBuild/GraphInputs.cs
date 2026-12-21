@@ -383,7 +383,7 @@ internal sealed class GraphInputs : IDisposable
     {
         if (For(node).ReferenceBoundary && implementationReferenceNodes.Value.Contains(node))
         {
-            throw new InvalidDataException("F# graphs require implementation dependency fingerprints: " + Relative(node));
+            throw new InvalidDataException("F# and C++/CLI graphs require implementation dependency fingerprints: " + Relative(node));
         }
         if (contract.Version < 3 && For(node).ImplementationDependencies?.Length > 0)
         {
