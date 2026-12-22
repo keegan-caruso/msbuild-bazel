@@ -68,6 +68,20 @@ public sealed class SyncInputs : SyncFixture
     }
 
     [Fact]
+    public void RootProjectExcludesPrivateRestoreConfiguration()
+    {
+        Sync(flags: ["--package-build"]);
+        var inputs = Strings(Configuration(Graph())["Inputs"]);
+        Assert.DoesNotContain(".graph.nuget.config", inputs);
+        Assert.DoesNotContain(".package-source/NuGet.Config", inputs);
+        using var scratch = new Scratch();
+        File.Move(PathOf(Contract), scratch.At(Contract));
+        File.Delete(PathOf(Declaration));
+        var result = Run(Dotnet, [GraphRunner, "action", Root, scratch.At(Contract), scratch.At("report.json")]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+    }
+
+    [Fact]
     public void InitReportsMissingCppImportOnReferencedProject()
     {
         Write("MODULE.bazel", "module(name = 'sample')");

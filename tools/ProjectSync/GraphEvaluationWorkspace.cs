@@ -51,7 +51,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 var destination = Path.Combine(feed, Path.GetFileName(archive));
                 SyncFiles.Copy(archive, destination);
             }
-            var config = Path.Combine(Root, ".graph.nuget.config");
+            var config = Path.Combine(feed, "NuGet.Config");
             File.WriteAllText(config, "<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
             // Package SDK resolution happens before generated NuGet imports.
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(Root, ".nuget"));
