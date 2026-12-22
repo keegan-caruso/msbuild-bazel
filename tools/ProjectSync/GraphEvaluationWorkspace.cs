@@ -11,7 +11,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
     }
 
     internal GraphEvaluationWorkspace(string source, string sdk, IEnumerable<string> entries,
-        Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties = null, Dictionary<string, Dictionary<string, string>>? entryProperties = null, bool singleNode = false)
+        Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties, GraphMappings mappings, bool singleNode)
     {
         Root = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("graph-sync-").FullName);
         using var profile = SyncProfile.Measure("offline-preparation");
@@ -73,12 +73,42 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 }
             }
 
+            if (mappings.CppCliHelpers.Count != 0)
+            {
+                using var helperProfile = SyncProfile.Measure("offline-cpp-cli-restore");
+                var metadata = NuGetRestoreMetadata.Read(Root);
+                var restored = metadata.Select(item => RelativePathComponents.LogicalRelative(Root, item.ProjectPath))
+                    .ToHashSet(StringComparer.Ordinal);
+                var (missing, selected) = NuGetGraph.Evaluate(Root, roots, properties, mappings, restored);
+                if (missing.Length != 0)
+                {
+                    throw new InvalidDataException("Offline Restore skipped graph projects: " + string.Join(", ", missing));
+                }
+                foreach (var (native, helper) in mappings.CppCliHelpers)
+                {
+                    helper.StageLock(Root, native);
+                    selected[native]["RestoreLockedMode"] = "true";
+                    selected[native]["RestorePackagesWithLockFile"] = "true";
+                    selected[native]["NETCoreSdkBundledVersionsProps"] = properties["NETCoreSdkBundledVersionsProps"];
+                }
+                start.ArgumentList.Clear();
+                if (OfflineRestore.Run(start, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode, target: "CppCliHelper") != 0)
+                {
+                    throw new InvalidDataException("Graph sync offline C++/CLI helper Restore failed");
+                }
+                var finalMetadata = NuGetRestoreMetadata.Read(Root);
+                foreach (var helper in mappings.CppCliHelpers.Values)
+                {
+                    helper.Verify(Root, finalMetadata);
+                }
+            }
+
             packageSdks?.Dispose();
 
             Dictionary<string, string> RestoreProperties(string entry)
             {
                 // Restore all authored frameworks, even when Build selects one.
-                var selected = GraphEntryProperties.For(entry, properties, entryProperties ?? []);
+                var selected = GraphEntryProperties.For(entry, properties, mappings.EntryProperties);
                 selected.Remove("TargetFramework");
                 if (File.Exists(NuGetLocks.ForProject(Path.Combine(Root, entry))) ||
                     GraphSolutions.IsSolution(entry) && Directory.EnumerateFiles(Root, "*.lock.json", SearchOption.AllDirectories).Any(NuGetLocks.IsLockFile))

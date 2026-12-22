@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 
 public sealed class NuGetUpdate : ToolFixture
 {
@@ -18,8 +19,7 @@ public sealed class NuGetUpdate : ToolFixture
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
     }
 
-    [Fact]
-    public void CppCliHelperPublishesOnlyVerifiedLocks()
+    private void WriteCppCliFixture()
     {
         Write("NuGet.Config", EmptySources);
         Write("App.csproj", """
@@ -36,6 +36,8 @@ public sealed class NuGetUpdate : ToolFixture
                 <RestoreProjectStyle>Unknown</RestoreProjectStyle>
                 <TargetFramework>net11.0</TargetFramework>
                 <Architecture>x64</Architecture>
+                <OutputPath>bin/</OutputPath>
+                <TargetPath>$(MSBuildProjectDirectory)/bin/Bridge.dll</TargetPath>
                 <IntermediateOutputPath>obj/</IntermediateOutputPath>
               </PropertyGroup>
               <Import Project="$(MSBuildToolsPath)/NuGet.targets" />
@@ -69,6 +71,12 @@ public sealed class NuGetUpdate : ToolFixture
               }
             }
             """);
+    }
+
+    [Fact]
+    public void CppCliHelperPublishesOnlyVerifiedLocks()
+    {
+        WriteCppCliFixture();
         string[] args = [.. Update(Root, "App.csproj"), "--mappings", "map.json"];
         ExpectSuccess(args);
         const string stable = "bridge/packages.Bridge.lock.json";
@@ -98,6 +106,7 @@ public sealed class NuGetUpdate : ToolFixture
         Write("map.json", mapping);
         const string native = "bridge/Bridge.vcxproj";
         var project = Read(native);
+        var helper = Read("bridge/helper.xml");
         Write(native, project.Replace("RuntimeIdentifier=win-$(Architecture)", "RuntimeIdentifier=win-arm64"));
         Reject("incompatible C++/CLI helper assets");
         Write(native, project);
@@ -114,6 +123,63 @@ public sealed class NuGetUpdate : ToolFixture
         Assert.Equal(original.Replace("net11.0", "net10.0"), Read(stable));
         Write(stable, original);
         ExpectSuccess([.. args, "--check"]);
+    }
+
+    [Fact]
+    public void OfflineSyncRequiresTheDeclaredCppCliHelperLock()
+    {
+        WriteCppCliFixture();
+        const string native = "bridge/Bridge.vcxproj";
+        const string stable = "bridge/packages.Bridge.lock.json";
+        var mapping = JsonNode.Parse(Read("map.json"))!;
+        var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf(native))));
+        mapping["projects"] = JsonNode.Parse($$$"""
+            {
+              "bridge/Bridge.vcxproj": {
+                "documents": {
+                  "bridge/Bridge.vcxproj": {
+                    "sha256": "{{{hash}}}",
+                    "targets": ["CppCliHelper", "Build"],
+                    "inputs": ["bridge/helper.xml"]
+                  }
+                }
+              }
+            }
+            """);
+        Write("map.json", mapping.ToJsonString());
+        ExpectSuccess([.. Update(Root, "App.csproj"), "--mappings", "map.json"]);
+        string[] sync = [Runner, Root, Path.Combine(SDK, "sdk", "11.0.100"), "App.csproj",
+            "--package-build", "--mappings", "map.json"];
+        ExpectSuccess(sync);
+        var contract = Read("graph.generated.json");
+        var graph = JsonNode.Parse(contract)!;
+        Assert.Contains(stable, graph["SharedInputs"]!.AsArray().Select(item => item!.GetValue<string>()));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf(stable)))),
+            graph["DefinitionDigests"]![stable]!.GetValue<string>());
+        Assert.True(graph["Projects"]!.AsObject().ContainsKey(native));
+        Assert.False(Directory.Exists(PathOf("bridge/obj")));
+
+        void Reject(string reason, string[]? args = null)
+        {
+            var result = Run(Dotnet, args ?? sync);
+            Assert.NotEqual(0, result.Code);
+            Assert.Contains(reason, result.Stdout + result.Stderr);
+            Assert.Equal(contract, Read("graph.generated.json"));
+            Assert.False(Directory.Exists(PathOf("bridge/obj")));
+        }
+
+        Reject("require --package-build", sync.Where(arg => arg != "--package-build").ToArray());
+        var original = Read(stable);
+        File.Delete(PathOf(stable));
+        Reject("Missing C++/CLI helper lock");
+        Write(stable, original.Replace("net11.0", "net10.0"));
+        Reject("NU1004");
+        Write(stable, original);
+        var helper = Read("bridge/helper.xml");
+        Write("bridge/helper.xml", helper + "\n");
+        Reject("helper digest");
+        Write("bridge/helper.xml", helper);
+        ExpectSuccess([.. sync, "--check"]);
     }
 
     [Fact]

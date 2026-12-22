@@ -54,9 +54,13 @@ internal static class GraphGenerator
             properties["TargetFramework"] = framework;
         }
         GraphEntryProperties.Validate(entries, mappings.EntryProperties, (view?.GraphToolProperties ?? []).Keys);
+        if (!packageBuild && mappings.CppCliHelpers.Count != 0)
+        {
+            throw new InvalidDataException("C++/CLI helper mappings require --package-build for locked offline Restore");
+        }
         var solution = GraphSolutions.Validate(root, entries, properties.Keys.Concat(mappings.EntryProperties.Values.SelectMany(values => values.Keys)).Concat((view?.GraphToolProperties ?? []).Keys));
         using var restored = packageBuild ? new GraphEvaluationWorkspace(root, sdk, entries, properties,
-            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings.EntryProperties, singleNode) : null;
+            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings, singleNode) : null;
         if (restored is not null)
         {
             root = restored.Root;
