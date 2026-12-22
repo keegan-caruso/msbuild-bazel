@@ -30,19 +30,27 @@ internal static class GraphEntryProperties
         }
     }
 
-    // Keep the declared marker file in the contract. The VC imports concatenate
-    // filenames onto this property, so MSBuild needs its containing directory.
+    // Native imports append a relative path to a layout root. Keep the marker
+    // file in the contract and derive the root only after staging the layout.
     internal static string ToolValue(string name, string entry)
     {
-        if (!name.Equals("VCTargetsPath", StringComparison.OrdinalIgnoreCase))
+        var marker = name.ToUpperInvariant() switch
+        {
+            "VCTARGETSPATH" => "Microsoft.Cpp.Default.props",
+            "WINDOWSSDKDIR" or "UNIVERSALCRTSDKDIR" => "DesignTime/CommonConfiguration/Neutral/ucrt.props",
+            _ => null,
+        };
+        if (marker is null)
         {
             return entry;
         }
-        if (Path.GetFileName(entry) != "Microsoft.Cpp.Default.props" || !File.Exists(entry))
+        var path = Path.GetFullPath(entry);
+        var suffix = Path.DirectorySeparatorChar + marker.Replace('/', Path.DirectorySeparatorChar);
+        if (!path.EndsWith(suffix, StringComparison.Ordinal) || !File.Exists(path))
         {
-            throw new InvalidDataException("VCTargetsPath requires a declared Microsoft.Cpp.Default.props entry");
+            throw new InvalidDataException(name + " requires a declared " + marker + " entry");
         }
-        return Path.GetDirectoryName(entry)! + Path.DirectorySeparatorChar;
+        return path[..^marker.Length];
     }
 
     internal static string Argument(string name, string value) => "-p:" + Assignment(name, value);
