@@ -164,26 +164,26 @@ internal static class NuGetUpdate
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", packageRoot);
             Environment.SetEnvironmentVariable("NUGET_HTTP_CACHE_PATH", httpCache);
             Environment.SetEnvironmentVariable("MSBuildEnableWorkloadResolver", "false");
-            string[] required;
+            var finalMetadata = NuGetRestoreMetadata.Read(workspace);
+            var restored = finalMetadata.Select(metadata => WorkspaceView.Safe(
+                Path.GetRelativePath(workspace, metadata.ProjectPath).Replace('\\', '/'))).ToHashSet(StringComparer.Ordinal);
+            string[] missing;
             try
             {
-                required = NuGetGraph.Projects(workspace, projects.Distinct(), new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = Path.Combine(engine, "Microsoft.NETCoreSdk.BundledVersions.props") }, mappings.EntryProperties);
+                missing = NuGetGraph.MissingProjects(workspace, projects.Distinct(), new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = Path.Combine(engine, "Microsoft.NETCoreSdk.BundledVersions.props") }, mappings.EntryProperties, restored);
             }
             catch (Exception error)
             {
                 throw new InvalidDataException("NuGet graph evaluation failed; existing locks were left unchanged: " + error.Message, error);
             }
-            var finalMetadata = NuGetRestoreMetadata.Read(workspace);
-            var restored = finalMetadata.Select(metadata => WorkspaceView.Safe(
-                Path.GetRelativePath(workspace, metadata.ProjectPath).Replace('\\', '/'))).ToHashSet(StringComparer.Ordinal);
             if (locks.Count == 0)
             {
                 throw new InvalidDataException("Restore produced no project lockfiles");
             }
-            if (required.Any(project => !restored.Contains(project)))
+            if (missing.Length != 0)
             {
                 throw new InvalidDataException("NuGet Restore skipped graph projects; existing locks were left unchanged: " +
-                    string.Join(", ", required.Where(project => !restored.Contains(project))));
+                    string.Join(", ", missing));
             }
             var packages = await NuGetArchives.Read(packageRoot);
             var manifest = JsonSerializer.Serialize(new

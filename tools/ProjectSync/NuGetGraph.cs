@@ -7,7 +7,7 @@ internal static class NuGetGraph
 {
     // Traversal Restore can skip projects with failed SDK resolution and still
     // exit successfully. Require a complete evaluation before publishing locks.
-    internal static string[] Projects(string root, IEnumerable<string> entries, Dictionary<string, string> defaults, Dictionary<string, Dictionary<string, string>> overrides)
+    internal static string[] MissingProjects(string root, IEnumerable<string> entries, Dictionary<string, string> defaults, Dictionary<string, Dictionary<string, string>> overrides, HashSet<string> restored)
     {
         var previous = Directory.GetCurrentDirectory();
         try
@@ -20,8 +20,18 @@ internal static class NuGetGraph
                 // collects conditioned properties inside false item groups; an
                 // outer build can then evaluate functions needing an inner TFM.
                 null);
-            return graph.ProjectNodes.Select(node => WorkspaceView.Safe(Path.GetRelativePath(root, node.ProjectInstance.FullPath).Replace('\\', '/')))
-                .Distinct().Order(StringComparer.Ordinal).ToArray();
+            var missing = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var node in graph.ProjectNodes)
+            {
+                var project = node.ProjectInstance;
+                var path = WorkspaceView.Safe(Path.GetRelativePath(root, project.FullPath).Replace('\\', '/'));
+                if (!restored.Contains(path))
+                {
+                    var style = project.GetPropertyValue("RestoreProjectStyle");
+                    missing.Add(style.Length == 0 ? path : $"{path} (RestoreProjectStyle={style})");
+                }
+            }
+            return [.. missing];
         }
         finally
         {

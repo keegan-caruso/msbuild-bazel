@@ -19,6 +19,46 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public void NativeProjectWithoutRestoreMetadataPreservesManagedLocks()
+    {
+        Write("NuGet.Config", EmptySources);
+        const string app = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """;
+        Write("App.csproj", app);
+        var args = Update(Root, "App.csproj");
+        ExpectSuccess(args);
+        var manifest = Read("nuget.lock.json");
+        var managedLock = Read("packages.lock.json");
+
+        Write("App.csproj", app.Replace("</Project>", """
+              <ItemGroup><ProjectReference Include="bridge/Bridge.vcxproj" /></ItemGroup>
+            </Project>
+            """));
+        Write("bridge/Bridge.vcxproj", """
+            <Project>
+              <PropertyGroup>
+                <CLRSupport>NetCore</CLRSupport>
+                <ConfigurationType>DynamicLibrary</ConfigurationType>
+                <RestoreProjectStyle>Unknown</RestoreProjectStyle>
+              </PropertyGroup>
+              <Import Project="$(MSBuildToolsPath)/NuGet.targets" />
+              <Target Name="Build" />
+            </Project>
+            """);
+        var result = Run(Dotnet, args);
+        var output = result.Stdout + result.Stderr;
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("existing locks were left unchanged", output);
+        Assert.Contains("bridge/Bridge.vcxproj (RestoreProjectStyle=Unknown)", output);
+        Assert.Equal(manifest, Read("nuget.lock.json"));
+        Assert.Equal(managedLock, Read("packages.lock.json"));
+        Assert.False(File.Exists(PathOf("bridge/packages.lock.json")));
+    }
+
+    [Fact]
     public void FSharpProjectsInSharedDirectoryGetDistinctNativeLocks()
     {
         Write("Directory.Build.props", "<Project><PropertyGroup><BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath></PropertyGroup></Project>");
