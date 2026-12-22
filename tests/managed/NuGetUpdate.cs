@@ -74,6 +74,24 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public void CppCliHelpersCannotShareTheStagedLock()
+    {
+        WriteCppCliFixture();
+        var mapping = JsonNode.Parse(Read("map.json"))!;
+        var helpers = mapping["cppCliHelpers"]!;
+        var other = helpers["bridge/Bridge.vcxproj"]!.DeepClone();
+        other["project"] = "bridge/obj/CppCliSupport/CppClrSupport_Other.csproj";
+        helpers["bridge/Other.vcxproj"] = other;
+        Write("map.json", mapping.ToJsonString());
+
+        var result = Run(Dotnet, [.. Update(Root, "App.csproj"), "--mappings", "map.json"]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("Conflicting C++/CLI helper mapping", result.Stdout + result.Stderr);
+        Assert.False(Directory.Exists(PathOf("bridge/obj")));
+        Assert.False(File.Exists(PathOf("nuget.lock.json")));
+    }
+
+    [Fact]
     public void CppCliHelperPublishesOnlyVerifiedLocks()
     {
         WriteCppCliFixture();

@@ -48,11 +48,11 @@ internal sealed class Mappings
     internal static Mappings Read(string? path)
     {
         var mappings = path is null ? new Mappings() : MappingDefaults.Expand(File.ReadAllText(path)).Deserialize<Mappings>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }) ?? throw new InvalidDataException("Empty sync mappings");
-        var helperPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var helperLocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (native, helper) in mappings.CppCliHelpers)
         {
             helper.Validate(native);
-            if (!helperPaths.Add(helper.Project) || !helperPaths.Add(CppCliHelper.LockPath(native)))
+            if (!helperLocks.Add(helper.StagedLockPath()) || !helperLocks.Add(CppCliHelper.LockPath(native)))
             {
                 throw new InvalidDataException("Conflicting C++/CLI helper mapping: " + native);
             }

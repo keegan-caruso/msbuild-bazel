@@ -9,6 +9,9 @@ internal sealed record CppCliHelper(string Project, string Sha256, string Target
     internal static string LockPath(string native) =>
         NuGetLocks.Named(native).Replace('\\', '/');
 
+    internal string StagedLockPath() =>
+        Path.Combine(Path.GetDirectoryName(Project)!, "packages.lock.json").Replace('\\', '/');
+
     internal void StageLock(string root, string native)
     {
         var stable = Path.Combine(root, LockPath(native));
@@ -16,9 +19,9 @@ internal sealed record CppCliHelper(string Project, string Sha256, string Target
         {
             throw new InvalidDataException("Missing C++/CLI helper lock: " + LockPath(native));
         }
-        var directory = Path.GetDirectoryName(Path.Combine(root, Project))!;
-        Directory.CreateDirectory(directory);
-        File.Copy(stable, Path.Combine(directory, "packages.lock.json"));
+        var staged = Path.Combine(root, StagedLockPath());
+        Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
+        File.Copy(stable, staged);
     }
 
     internal void Validate(string native)
