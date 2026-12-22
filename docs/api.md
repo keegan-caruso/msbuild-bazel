@@ -258,6 +258,8 @@ Set `msbuild_sync(..., infer_references = True)` with complete `srcs`, default `
 
 After [reference inference](#reference-inference), eligible graphs with a nonempty plan default to planned partitions + portable `cache_restore` (plus direct sandbox reads on macOS ARM64) on plain `app_graph(name = "app")`. Pass `partitions = None`, `cache_restore = False`, or `sandbox_inputs = False` to override ([comparison](performance.md#inferred-locked-graph-defaults)). On qualified Linux hosts, set `linux_stable_paths = True` with explicit partitions and omit `cache_restore` for per-group in-action Restore ([stable Linux measurements](performance.md#stable-linux-partitions)). All packages must qualify for the reduced library layout. See [locked graph benchmark](performance.md#locked-graph-partitions).
 
+For a `VCTargetsPath` file binding, select `Microsoft.Cpp.Default.props` as the tool entry point within the declared layout. Sync and GraphBuild retain the file path in the contract and pass its containing directory with a trailing separator to MSBuild. Other bindings still pass their entry file. The VC targets layout alone does not supply the compiler, Windows SDK, headers or libraries.
+
 ## SDKs
 
 ```starlark

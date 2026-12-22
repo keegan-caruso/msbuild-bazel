@@ -82,6 +82,50 @@ public sealed class SyncInputs : SyncFixture
     }
 
     [Fact]
+    public void VcTargetsBindingUsesTheDeclaredPropsDirectory()
+    {
+        using var temp = new Scratch();
+        const string marker = "vc/v180/Microsoft.Cpp.Default.props";
+        const string layout = ".graph-tools/0/";
+        var source = temp.At("tool/" + marker);
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllText(source, "<Project><PropertyGroup><VcMarker>true</VcMarker></PropertyGroup></Project>");
+        var inputs = temp.At("inputs.json");
+        File.WriteAllText(inputs, JsonSerializer.Serialize(new
+        {
+            inputs = Array.Empty<object>(),
+            packages = Array.Empty<object>(),
+            bindings = new[] { new { label = "//:vc", property = "VCTargetsPath", runfiles = new[] { "tool" }, entry = marker, closure = true } }
+        }));
+        var project = Project.Replace("</Project>", """
+            <Import Project="$(VCTargetsPath)Microsoft.Cpp.Default.props" />
+            <Target Name="CheckVc" BeforeTargets="Restore;CoreCompile">
+              <Error Condition="'$(VcMarker)' != 'true'" Text="Missing declared VC props" />
+            </Target>
+            </Project>
+            """);
+        Write(App, project);
+        var mapping = Mapping(App, new { documents = Documents(App, project, "CheckVc") });
+        string[] flags = ["--inputs", inputs, "--runfiles", temp.Root, "--package-build"];
+        var manifest = File.ReadAllText(inputs);
+        File.Copy(source, temp.At("tool/vc/v180/Other.props"));
+        File.WriteAllText(inputs, manifest.Replace("Microsoft.Cpp.Default.props", "Other.props"));
+        Assert.Contains("requires a declared Microsoft.Cpp.Default.props", Sync(mapping, flags, success: false));
+        File.WriteAllText(inputs, manifest);
+        Sync(mapping, flags);
+        var graph = Graph();
+        Assert.Equal(layout + marker, (string?)graph["ToolProperties"]!["VCTargetsPath"]);
+        Assert.DoesNotContain(temp.Root, Read(Contract));
+        Sync(mapping, [.. flags, "--check"]);
+        File.Move(PathOf(Contract), temp.At(Contract));
+        File.Delete(PathOf(Declaration));
+        Write(layout + marker, File.ReadAllText(source));
+        Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
+        var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+    }
+
+    [Fact]
     public void InitReportsMissingCppImportOnReferencedProject()
     {
         Write("MODULE.bazel", "module(name = 'sample')");

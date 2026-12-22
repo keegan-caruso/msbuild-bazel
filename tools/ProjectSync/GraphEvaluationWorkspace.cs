@@ -42,7 +42,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             foreach (var (name, path) in toolProperties ?? [])
             {
                 GraphGenerator.ValidateToolProperty(name, properties);
-                properties.Add(name, Path.Combine(Root, path));
+                properties.Add(name, GraphEntryProperties.ToolValue(name, Path.Combine(Root, path)));
             }
             var feed = Path.Combine(Root, ".package-source");
             Directory.CreateDirectory(feed);

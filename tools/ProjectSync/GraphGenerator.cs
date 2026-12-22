@@ -99,7 +99,7 @@ internal static class GraphGenerator
         foreach (var (name, path) in view?.GraphToolProperties ?? [])
         {
             ValidateToolProperty(name, evaluationProperties);
-            evaluationProperties.Add(name, Path.Combine(root, path));
+            evaluationProperties.Add(name, GraphEntryProperties.ToolValue(name, Path.Combine(root, path)));
         }
         var entry = WorkspaceView.Safe(entries[0]);
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);

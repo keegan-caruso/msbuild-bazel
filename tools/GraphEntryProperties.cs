@@ -30,6 +30,21 @@ internal static class GraphEntryProperties
         }
     }
 
+    // Keep the declared marker file in the contract. The VC imports concatenate
+    // filenames onto this property, so MSBuild needs its containing directory.
+    internal static string ToolValue(string name, string entry)
+    {
+        if (!name.Equals("VCTargetsPath", StringComparison.OrdinalIgnoreCase))
+        {
+            return entry;
+        }
+        if (Path.GetFileName(entry) != "Microsoft.Cpp.Default.props" || !File.Exists(entry))
+        {
+            throw new InvalidDataException("VCTargetsPath requires a declared Microsoft.Cpp.Default.props entry");
+        }
+        return Path.GetDirectoryName(entry)! + Path.DirectorySeparatorChar;
+    }
+
     internal static string Argument(string name, string value) => "-p:" + Assignment(name, value);
 
     internal static string Assignment(string name, string value) => name + "=" +
