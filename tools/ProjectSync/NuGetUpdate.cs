@@ -168,9 +168,14 @@ internal static class NuGetUpdate
             var restored = finalMetadata.Select(metadata => WorkspaceView.Safe(
                 Path.GetRelativePath(workspace, metadata.ProjectPath).Replace('\\', '/'))).ToHashSet(StringComparer.Ordinal);
             string[] missing;
+            Dictionary<string, Dictionary<string, string>> helperProperties;
             try
             {
-                missing = NuGetGraph.MissingProjects(workspace, projects.Distinct(), new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = Path.Combine(engine, "Microsoft.NETCoreSdk.BundledVersions.props") }, mappings.EntryProperties, restored);
+                var defaults = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase)
+                {
+                    ["NETCoreSdkBundledVersionsProps"] = Path.Combine(engine, "Microsoft.NETCoreSdk.BundledVersions.props")
+                };
+                (missing, helperProperties) = NuGetGraph.Evaluate(workspace, projects.Distinct(), defaults, mappings, restored);
             }
             catch (Exception error)
             {
@@ -184,6 +189,37 @@ internal static class NuGetUpdate
             {
                 throw new InvalidDataException("NuGet Restore skipped graph projects; existing locks were left unchanged: " +
                     string.Join(", ", missing));
+            }
+            if (mappings.CppCliHelpers.Count != 0)
+            {
+                var helperLocks = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (native, helper) in mappings.CppCliHelpers)
+                {
+                    var stable = CppCliHelper.LockPath(native);
+                    var generated = Path.Combine(workspace, helper.Project);
+                    if (File.Exists(generated) || File.Exists(NuGetLocks.ForProject(generated)) || lockOwners.ContainsKey(stable))
+                    {
+                        throw new InvalidDataException("Conflicting C++/CLI helper outputs: " + native);
+                    }
+
+                    if (check)
+                    {
+                        helper.StageLock(workspace, native);
+                    }
+                    await Restore(sdk, workspace, packageRoot, native, helperProperties[native], scratch, engine, httpCache, helper: true, locked: check);
+                    helperLocks.Add(helper.Project, stable);
+                }
+                finalMetadata = NuGetRestoreMetadata.Read(workspace);
+                foreach (var helper in mappings.CppCliHelpers.Values)
+                {
+                    helper.Verify(workspace, finalMetadata);
+                }
+
+                CaptureLocks(workspace, finalMetadata, locks, lockOwners, helperLocks);
+                foreach (var stable in helperLocks.Values)
+                {
+                    File.WriteAllText(Path.Combine(workspace, stable), locks[stable]);
+                }
             }
             var packages = await NuGetArchives.Read(packageRoot);
             var manifest = JsonSerializer.Serialize(new
@@ -275,16 +311,19 @@ internal static class NuGetUpdate
         return environment;
     }
 
-    private static async Task Restore(string sdk, string workspace, string packages, string project, Dictionary<string, string> properties, string scratch, string engine, string httpCache)
+    private static async Task Restore(string sdk, string workspace, string packages, string project, Dictionary<string, string> properties, string scratch, string engine, string httpCache, bool helper = false, bool locked = false)
     {
         if (!File.Exists(Path.Combine(workspace, project)))
         {
             throw new InvalidDataException("Missing entry project: " + project);
         }
         var start = new ProcessStartInfo(Path.Combine(sdk, "dotnet")) { WorkingDirectory = workspace, UseShellExecute = false };
-        foreach (var argument in new[] { "restore", project, "--packages", packages, "--force-evaluate",
-            "-p:RestorePackagesWithLockFile=true", "-p:RestoreLockedMode=false", "-p:NuGetAudit=false",
-            "-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectFallbackFolders=" })
+        string[] command = helper
+            ? ["msbuild", project, "-t:CppCliHelper", GraphEntryProperties.Argument("RestorePackagesPath", packages), "-p:RestoreForce=true"]
+            : ["restore", project, "--packages", packages, "--force-evaluate"];
+        foreach (var argument in command.Concat([
+            "-p:RestorePackagesWithLockFile=true", locked ? "-p:RestoreLockedMode=true" : "-p:RestoreLockedMode=false", "-p:NuGetAudit=false",
+            "-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectFallbackFolders="]))
         {
             start.ArgumentList.Add(argument);
         }
@@ -324,7 +363,7 @@ internal static class NuGetUpdate
         }
     }
 
-    private static void CaptureLocks(string workspace, NuGetRestoreMetadata[] metadata, SortedDictionary<string, string> locks, Dictionary<string, string> owners)
+    private static void CaptureLocks(string workspace, NuGetRestoreMetadata[] metadata, SortedDictionary<string, string> locks, Dictionary<string, string> owners, Dictionary<string, string>? helperLocks = null)
     {
         foreach (var project in metadata.Select(item => item.ProjectPath))
         {
@@ -333,7 +372,8 @@ internal static class NuGetUpdate
             {
                 throw new InvalidDataException("Missing standard native lock for " + project + "; custom NuGetLockFilePath is unsupported");
             }
-            var relative = WorkspaceView.Safe(Path.GetRelativePath(workspace, native).Replace('\\', '/'));
+            var relative = helperLocks?.GetValueOrDefault(RelativePathComponents.LogicalRelative(workspace, project))
+                ?? WorkspaceView.Safe(Path.GetRelativePath(workspace, native).Replace('\\', '/'));
             if (owners.TryGetValue(relative, out var owner) && owner != project)
             {
                 throw new InvalidDataException("Project-specific NuGet lock names collide: " + relative);

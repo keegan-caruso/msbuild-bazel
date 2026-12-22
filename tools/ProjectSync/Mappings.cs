@@ -40,6 +40,7 @@ internal sealed class Mappings
     {
         get; init;
     }
+    public Dictionary<string, CppCliHelper> CppCliHelpers { get; set; } = [];
     public ProjectBinding ProjectDefaults { get; set; } = new();
     public Dictionary<string, Dictionary<string, string>> EntryProperties { get; set; } = [];
     public Dictionary<string, ProjectBinding> Projects { get; set; } = [];
@@ -47,6 +48,15 @@ internal sealed class Mappings
     internal static Mappings Read(string? path)
     {
         var mappings = path is null ? new Mappings() : MappingDefaults.Expand(File.ReadAllText(path)).Deserialize<Mappings>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }) ?? throw new InvalidDataException("Empty sync mappings");
+        var helperPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (native, helper) in mappings.CppCliHelpers)
+        {
+            helper.Validate(native);
+            if (!helperPaths.Add(helper.Project) || !helperPaths.Add(CppCliHelper.LockPath(native)))
+            {
+                throw new InvalidDataException("Conflicting C++/CLI helper mapping: " + native);
+            }
+        }
         foreach (var project in mappings.Projects.Keys)
         {
             WorkspaceView.Safe(project);

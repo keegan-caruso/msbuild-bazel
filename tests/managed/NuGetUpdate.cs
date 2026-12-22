@@ -19,6 +19,104 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public void CppCliHelperPublishesOnlyVerifiedLocks()
+    {
+        Write("NuGet.Config", EmptySources);
+        Write("App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="bridge/Bridge.vcxproj" /></ItemGroup>
+            </Project>
+            """);
+        Write("bridge/Bridge.vcxproj", """
+            <Project>
+              <PropertyGroup>
+                <CLRSupport>NetCore</CLRSupport>
+                <ConfigurationType>DynamicLibrary</ConfigurationType>
+                <RestoreProjectStyle>Unknown</RestoreProjectStyle>
+                <TargetFramework>net11.0</TargetFramework>
+                <Architecture>x64</Architecture>
+                <IntermediateOutputPath>obj/</IntermediateOutputPath>
+              </PropertyGroup>
+              <Import Project="$(MSBuildToolsPath)/NuGet.targets" />
+              <Target Name="Build" />
+              <Target Name="CppCliHelper">
+                <Error Condition="'$(Flavor)' != 'test'" Text="Missing entry override" />
+                <MakeDir Directories="obj/CppCliSupport" />
+                <Copy SourceFiles="helper.xml" DestinationFiles="obj/CppCliSupport/CppClrSupport_Bridge.csproj" />
+                <MSBuild Projects="obj/CppCliSupport/CppClrSupport_Bridge.csproj" Targets="Restore"
+                         Properties="TargetFramework=$(TargetFramework);RuntimeIdentifier=win-$(Architecture)" />
+              </Target>
+            </Project>
+            """);
+        const string helper = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads></PropertyGroup>
+            </Project>
+            """;
+        Write("bridge/helper.xml", helper);
+        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(helper)));
+        Write("map.json", $$"""
+            {
+              "entryProperties": { "App.csproj": { "Flavor": "test" } },
+              "cppCliHelpers": {
+                "bridge/Bridge.vcxproj": {
+                  "project": "bridge/obj/CppCliSupport/CppClrSupport_Bridge.csproj",
+                  "sha256": "{{digest}}",
+                  "targetFramework": "net11.0",
+                  "runtimeIdentifier": "win-x64"
+                }
+              }
+            }
+            """);
+        string[] args = [.. Update(Root, "App.csproj"), "--mappings", "map.json"];
+        ExpectSuccess(args);
+        const string stable = "bridge/packages.Bridge.lock.json";
+        var manifest = Read("nuget.lock.json");
+        var original = Read(stable);
+        Assert.Contains(stable, manifest);
+        Assert.DoesNotContain("bridge/obj", manifest);
+        Assert.False(Directory.Exists(PathOf("bridge/obj")));
+        ExpectSuccess([.. args, "--check"]);
+
+        void Reject(string reason, params string[] flags)
+        {
+            var result = Run(Dotnet, [.. args, .. flags]);
+            Assert.NotEqual(0, result.Code);
+            Assert.Contains(reason, result.Stdout + result.Stderr);
+            Assert.Equal(manifest, Read("nuget.lock.json"));
+            Assert.False(Directory.Exists(PathOf("bridge/obj")));
+        }
+
+        var mapping = Read("map.json");
+        Write("map.json", mapping.Replace("win-x64", "win-arm64"));
+        Reject("does not match evaluated project");
+        Write("map.json", mapping.Replace("bridge/obj/", "../obj/"));
+        Reject("safe relative input path");
+        Write("map.json", mapping.Replace("Bridge.vcxproj", "Other.vcxproj").Replace("CppClrSupport_Bridge", "CppClrSupport_Other"));
+        Reject("outside the selected graph");
+        Write("map.json", mapping);
+        const string native = "bridge/Bridge.vcxproj";
+        var project = Read(native);
+        Write(native, project.Replace("RuntimeIdentifier=win-$(Architecture)", "RuntimeIdentifier=win-arm64"));
+        Reject("incompatible C++/CLI helper assets");
+        Write(native, project);
+        Write("bridge/helper.xml", helper + "\n");
+        Reject("helper digest");
+        Assert.Equal(original, Read(stable));
+
+        Write("bridge/helper.xml", helper);
+        File.Delete(PathOf(stable));
+        Reject("Missing C++/CLI helper lock", "--check");
+        Assert.False(File.Exists(PathOf(stable)));
+        Write(stable, original.Replace("net11.0", "net10.0"));
+        Reject("NU1004", "--check");
+        Assert.Equal(original.Replace("net11.0", "net10.0"), Read(stable));
+        Write(stable, original);
+        ExpectSuccess([.. args, "--check"]);
+    }
+
+    [Fact]
     public void NativeProjectWithoutRestoreMetadataPreservesManagedLocks()
     {
         Write("NuGet.Config", EmptySources);
