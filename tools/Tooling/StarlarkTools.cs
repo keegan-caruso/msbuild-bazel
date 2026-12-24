@@ -47,7 +47,10 @@ internal static class StarlarkTools
                     }
                     if (!OperatingSystem.IsWindows())
                     {
-                        File.SetUnixFileMode(temporary, (UnixFileMode)493);
+                        File.SetUnixFileMode(temporary,
+                            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                            UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
                     }
                     File.Move(temporary, binary, true);
                 }

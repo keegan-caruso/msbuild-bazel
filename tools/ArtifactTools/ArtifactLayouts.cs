@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal sealed record LayoutRequest(string Output);
 internal sealed record LayoutEntry(string Source, string Path, bool Directory = false, string? Copies = null);
 internal sealed record RuntimeHost(string Directory, string EntryPoint, string LaunchMode = "dotnet", string RuntimeIdentifier = "", string Version = "", Dictionary<string, string>? Environment = null);

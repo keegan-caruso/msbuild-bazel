@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal sealed record RuntimeAssembly(string Project, string Framework, string Path);
 internal sealed record RuntimeNative(string Label, string Path);
 internal sealed record RuntimeLayoutRequest(string Output, string Shared, string FrameworkName, string Version,

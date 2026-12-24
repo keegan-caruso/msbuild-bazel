@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal sealed record GraphOutputRequest(string Contract, string Workspace, string Path, string Output, bool Directory = false, bool BazelInputs = false, bool Restore = false, string Target = "Build");
 internal sealed record OutputContract(Dictionary<string, OutputDeclaration> Projects, RestoreOutputDeclaration? Restore = null);
 internal sealed record RestoreOutputDeclaration(string[] Outputs);

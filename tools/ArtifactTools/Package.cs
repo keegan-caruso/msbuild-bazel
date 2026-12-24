@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal sealed record PackageRequest(string Id, string Version, string Archive, string ContentHash, string ArchiveSha256, string Output = "", bool Generated = false, string? ValidationOutput = null);
 internal static class Package
 {

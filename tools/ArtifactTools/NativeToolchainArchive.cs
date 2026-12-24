@@ -1,6 +1,8 @@
 using System.Formats.Tar;
 using System.Runtime.Versioning;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal static class NativeToolchainArchive
 {
     [SupportedOSPlatform("linux")]
