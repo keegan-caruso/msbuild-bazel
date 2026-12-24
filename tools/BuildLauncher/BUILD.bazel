@@ -3,5 +3,8 @@ exports_files(
         "IsolatedDotnet.cs",
         "Staging.cs",
     ],
-    visibility = ["//tests/managed:__pkg__"],
+    visibility = [
+        "//tests/managed:__pkg__",
+        "//tools/GraphBuild:__pkg__",
+    ],
 )

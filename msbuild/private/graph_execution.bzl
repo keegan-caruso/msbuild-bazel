@@ -197,12 +197,16 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
     set -- "${params[@]}"
     unset params
 """ + command
+
+    # Pinned native-v0.1.1 BuildLauncher only handles ordinary (non-Bubblewrap) graphs;
+    # fall back to the shell script when linux_stable_paths is active or no native tool is bound.
     if native_launcher and not linux_stable_paths:
         action["arguments"] = ["graph", args]
         if unused:
             action["unused_inputs_list"] = unused
         ctx.actions.run(executable = native_launcher, **action)
     elif unused:
+        # Bazel's ctx.actions.run_shell does not accept unused_inputs_list.
         launcher = ctx.actions.declare_file(ctx.label.name + ".build.sh")
         ctx.actions.write(launcher, "#!/bin/bash\n" + command, is_executable = True)
         ctx.actions.run(executable = launcher, unused_inputs_list = unused, **action)
