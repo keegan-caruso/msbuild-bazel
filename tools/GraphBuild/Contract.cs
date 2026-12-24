@@ -8,7 +8,8 @@ internal sealed record GraphContract(
     string[] SharedInputs,
     Dictionary<string, ProjectContract> Projects,
     Dictionary<string, string>? DefinitionDigests = null, string[]? Entries = null, string[]? PackageDigests = null, Dictionary<string, string>? ToolProperties = null, RestoreContract? Restore = null, string[]? InputDirectories = null, string[]? TemporaryDirectories = null, Dictionary<string, Dictionary<string, string>>? EntryProperties = null, Dictionary<string, InputTreeContract>? InputTrees = null,
-    Dictionary<string, ExternalProject>? ExternalProjects = null, bool StaticGraphRestoreEligible = false, Dictionary<string, string[]>? PartitionReferences = null, bool BatchRestoreEligible = false)
+    Dictionary<string, ExternalProject>? ExternalProjects = null, bool StaticGraphRestoreEligible = false, Dictionary<string, string[]>? PartitionReferences = null, bool BatchRestoreEligible = false,
+    Dictionary<string, CppCliHelperContract>? CppCliHelpers = null)
 {
     internal bool OwnedOnly
     {

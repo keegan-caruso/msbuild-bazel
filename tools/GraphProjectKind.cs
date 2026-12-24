@@ -17,12 +17,13 @@ internal static class GraphProjectKind
                 path.StartsWith(folder + "/obj/", StringComparison.Ordinal));
     }
 
+    // C++/CLI can consume implementation DLLs through custom reference items.
     // F# inline bodies and optimization metadata live in implementation DLLs.
     internal static HashSet<ProjectGraphNode> ImplementationReferenceNodes(ProjectGraph graph)
     {
         var result = new HashSet<ProjectGraphNode>();
         var pending = new Stack<ProjectGraphNode>(graph.ProjectNodes.Where(node =>
-            Path.GetExtension(node.ProjectInstance.FullPath).Equals(".fsproj", StringComparison.OrdinalIgnoreCase)));
+            Path.GetExtension(node.ProjectInstance.FullPath).ToLowerInvariant() is ".fsproj" or ".vcxproj"));
         while (pending.TryPop(out var current))
         {
             if (!result.Add(current))

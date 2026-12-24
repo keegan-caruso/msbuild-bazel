@@ -15,6 +15,7 @@ internal sealed class GraphInputs : IDisposable
     private readonly Dictionary<string, string> inputDigests;
     private readonly Dictionary<string, string> resolvedInputs;
     private readonly HashSet<string> sharedPaths;
+    private readonly Dictionary<string, string> helperOutputs;
     private readonly Dictionary<string, string[]> packagePathAliases;
     private readonly Dictionary<ProjectGraphNode, ProjectContract> projects = [];
     private readonly List<ProjectConfiguration> packaging = [];
@@ -33,6 +34,8 @@ internal sealed class GraphInputs : IDisposable
     internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null)
     {
         Files = new(root, sdkRoot, links);
+        helperOutputs = Files.ResolveInputs((contract.CppCliHelpers ?? []).Values.SelectMany(helper => helper.Outputs)
+            .Where(path => File.Exists(Files.Resolve(path))));
         GraphTrees.Verify(contract, Files);
         contract = CompileGlobInputs.Expand(contract, Files);
         this.contract = contract;
@@ -165,7 +168,8 @@ internal sealed class GraphInputs : IDisposable
         {
             ownership.Validate();
         }
-        inputDigests = resolvedInputs.ToDictionary(pair => pair.Key, pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
+        inputDigests = resolvedInputs.Concat(helperOutputs).DistinctBy(pair => pair.Key).ToDictionary(pair => pair.Key,
+            pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
     }
 
     internal bool IsExternal(ProjectGraphNode node) => contract.ExternalProjects?.ContainsKey(Relative(node)) == true;
@@ -206,8 +210,10 @@ internal sealed class GraphInputs : IDisposable
         var instance = node.ProjectInstance;
         var assets = instance.GetPropertyValue("ProjectAssetsFile");
         var extensions = instance.GetPropertyValue("MSBuildProjectExtensionsPath");
-        // Traversal projects may not use NuGet at all.
-        if (assets.Length == 0 && extensions.Length == 0)
+        // VC imports set an extensions directory even when only the verified
+        // helper owns NuGet assets. Traversal projects can omit both paths.
+        if (assets.Length == 0 && (extensions.Length == 0 ||
+            instance.GetPropertyValue("RestoreProjectStyle") == "Unknown" && contract.CppCliHelpers?.ContainsKey(Relative(node)) == true))
         {
             return project;
         }
@@ -346,7 +352,7 @@ internal sealed class GraphInputs : IDisposable
     {
         if (For(node).ReferenceBoundary && implementationReferenceNodes.Value.Contains(node))
         {
-            throw new InvalidDataException("F# graphs require implementation dependency fingerprints: " + Relative(node));
+            throw new InvalidDataException("F# and C++/CLI graphs require implementation dependency fingerprints: " + Relative(node));
         }
         if (contract.Version < 3 && For(node).ImplementationDependencies?.Length > 0)
         {
@@ -436,7 +442,7 @@ internal sealed class GraphInputs : IDisposable
         }
         void Require(string path)
         {
-            if (!allowed.Contains(path) && !sharedPaths.Contains(path))
+            if (!allowed.Contains(path) && !sharedPaths.Contains(path) && !helperOutputs.Values.Contains(path, StringComparer.Ordinal))
             {
                 if (RelativePathComponents.IsDirectoryBuildProbe(path))
                 {
