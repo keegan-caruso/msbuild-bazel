@@ -164,6 +164,18 @@ use_repo(nuget, "nuget", "iced_assets")
 
 Requirements: unambiguous root config, public HTTPS V3 feeds, no source symlinks; authenticated feeds, custom lock paths, and workloads are unqualified. Traversal, NoTargets, IL, and Arcade SDKs resolve from `global.json` `msbuild-sdks` or inline versions. `.editorconfig`/`.globalconfig` files up to workspace root are tracked automatically. For custom tasks/analyzers, bind complete layouts via `msbuild_graph_layout` → `msbuild_tool` → `msbuild_file_binding` and pass `bindings = [...]` to sync and graph.
 
+### Experimental C++/CLI dependencies
+
+For trusted WPF projects with `RestoreProjectStyle=Unknown`, map each workspace-relative `.vcxproj` in `cppCliHelpers` to its generated `project` under `obj`, `sha256`, `targetFramework` and `runtimeIdentifier`. The updater runs `CppCliHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
+
+Bind complete tool layouts using these entry files. MSBuild receives the directory above each suffix.
+
+| Property | Entry relative to root |
+| --- | --- |
+| `VCTargetsPath` | `Microsoft.Cpp.Default.props` |
+| `VSInstallDir` (MSVC 14, x64) | `VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt` |
+| `WindowsSdkDir`, `UniversalCRTSdkDir` | `DesignTime/CommonConfiguration/Neutral/ucrt.props` |
+
 ## Build and artifacts
 
 | Rule | Use |
@@ -257,19 +269,6 @@ Set `msbuild_sync(..., infer_references = True)` with complete `srcs`, default `
 #### Partitioning a locked graph
 
 After [reference inference](#reference-inference), eligible graphs with a nonempty plan default to planned partitions + portable `cache_restore` (plus direct sandbox reads on macOS ARM64) on plain `app_graph(name = "app")`. Pass `partitions = None`, `cache_restore = False`, or `sandbox_inputs = False` to override ([comparison](performance.md#inferred-locked-graph-defaults)). On qualified Linux hosts, set `linux_stable_paths = True` with explicit partitions and omit `cache_restore` for per-group in-action Restore ([stable Linux measurements](performance.md#stable-linux-partitions)). All packages must qualify for the reduced library layout. See [locked graph benchmark](performance.md#locked-graph-partitions).
-
-For native imports, use one file binding per property. Sync and GraphBuild keep the declared entry file in the contract and pass the directory above the required suffix to MSBuild with a trailing separator.
-
-| Property | Required entry path relative to the desired root |
-| --- | --- |
-| `VCTargetsPath` | `Microsoft.Cpp.Default.props` |
-| `VSInstallDir` | `VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt` |
-| `WindowsSdkDir`, `UniversalCRTSdkDir` | `DesignTime/CommonConfiguration/Neutral/ucrt.props` |
-
-For example, an entry of `kits/DesignTime/CommonConfiguration/Neutral/ucrt.props` selects the staged `kits/` directory. Other bindings pass the entry file.
-
-`VSInstallDir` reads the marker's default MSVC 14 version (`major.minor.build`) and requires `bin/Hostx64/x64/{cl.exe,link.exe,c1xx.dll}`, `include/{vcruntime.h,vcclr.h}` and `lib/x64/{msvcrt.lib,msvcmrt.lib}` under `VC/Tools/MSVC/<version>/`. These checks cover the default x64 C++/CLI layout, including rejection of malformed versions and missing files. They do not inventory every compiler dependency or verify a project-selected version override. Include the complete compiler, header, library and imported-target closure; these marker files alone cannot supply it.
-
 
 ## SDKs
 
