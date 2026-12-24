@@ -15,7 +15,7 @@ bash scripts/bazel.sh test //tests/suites:contributor_tests --jobs=2 --local_tes
 bash scripts/bazel.sh test //tests/suites:managed_SyncInputs --test_output=errors
 ```
 
-The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit class has a `managed_<ClassName>` target and writes JUnit XML. Add new classes and their input files in [managed.bzl](tests/suites/managed.bzl). When changing packages, update [the lockfile](tests/managed/packages.lock.json) and the archive hashes in [test_packages.bzl](tests/suites/test_packages.bzl). For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md#bazel-test-suites).
+The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit class has a `managed_<ClassName>` target and writes JUnit XML. Add new classes and their input files in [managed.bzl](tests/suites/managed.bzl). When changing packages, update [the lockfile](tests/managed/packages.lock.json) and [the archive manifest](tests/managed/nuget.lock.json). For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md#bazel-test-suites).
 
 ## Checks
 

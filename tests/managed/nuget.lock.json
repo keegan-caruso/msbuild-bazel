@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "generatedBy": "RulesMSBuild.NuGetUpdate",
+  "packages": [
+    {
+      "id": "Microsoft.ApplicationInsights",
+      "version": "2.23.0",
+      "sha256": "e6c7f76e0ec26598c7b1e2be1777e839c84486655e8a878fc4c655bd2e918dbd",
+      "archiveSha512": "3Ul7+tDGXlSk940qFkTz0IVNTNAd2DulBvjV1TY14oFSx8EyEN1d05hXgKqxRqdiDePrrq2O8SxvhwiGdsIVfw==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/microsoft.applicationinsights/2.23.0/microsoft.applicationinsights.2.23.0.nupkg"
+      ]
+    },
+    {
+      "id": "Microsoft.Bcl.AsyncInterfaces",
+      "version": "6.0.0",
+      "sha256": "e3df87fe2170a7e01f0880af59caa8f6eb380b3c40a4f282dfb43912aaf0f895",
+      "archiveSha512": "IhoFoMkQ96h7Yg2PODHtOStOuV0RK+4nTTXycAmtKiZEXenXzSNf5vtKA/JVCHS9o7493dlu2vnAhSqcI9ewmQ==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/microsoft.bcl.asyncinterfaces/6.0.0/microsoft.bcl.asyncinterfaces.6.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "Microsoft.Testing.Extensions.Telemetry",
+      "version": "2.3.3",
+      "sha256": "0e8a35200c270e56eaca0d90ea9f3646e618010ed59099d8e0f9fd30366a08eb",
+      "archiveSha512": "Ke+by5TGlRDpiVV1O0UbYC7onVLkfMgPsNl0+wx3i6QeDCFgDQSbPulGaogo9zuLLK1e6zwNLIlrTleXDUswxQ==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/microsoft.testing.extensions.telemetry/2.3.3/microsoft.testing.extensions.telemetry.2.3.3.nupkg"
+      ]
+    },
+    {
+      "id": "Microsoft.Testing.Extensions.TrxReport.Abstractions",
+      "version": "2.3.3",
+      "sha256": "6008074b70742f046f2077abdbce50b92ad808ee45712a405daccbe693470786",
+      "archiveSha512": "yvEoXwlgoMnsoWK+EHbDF09Yu37auCSeIk1EEYCWmbWGCL4jl+sf2Pe9HzdyKThH4MI3myCfNLB7N9/+F9yLhw==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/microsoft.testing.extensions.trxreport.abstractions/2.3.3/microsoft.testing.extensions.trxreport.abstractions.2.3.3.nupkg"
+      ]
+    },
+    {
+      "id": "Microsoft.Testing.Platform",
+      "version": "2.3.3",
+      "sha256": "b07d00cab5f49f2d0981592044baef3d720a079e6941601c7790044584b3174a",
+      "archiveSha512": "kYPjF+w6/ArdC2O5xIV7mztkjs4bYV157hm3YPu1g42pO/gDnJHTjl4Jsj4C8FI9kpzd0kK9Dca1JK0I4g1lRg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/microsoft.testing.platform/2.3.3/microsoft.testing.platform.2.3.3.nupkg"
+      ]
+    },
+    {
+      "id": "Microsoft.Testing.Platform.MSBuild",
+      "version": "2.3.3",
+      "sha256": "25e537fbc39e6ce0c0da4e8a4a8ae6d8fee98ae41945d4b586124a03075f4890",
+      "archiveSha512": "aS+7Ld3SBoCZohPx01DTJ/4f7xXI7PBporEHdu9bERGTyrcWeGtLTQliO+uf47D0JnuOvVQT9QFb7/nuqMrRmg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/microsoft.testing.platform.msbuild/2.3.3/microsoft.testing.platform.msbuild.2.3.3.nupkg"
+      ]
+    },
+    {
+      "id": "Microsoft.Win32.Registry",
+      "version": "5.0.0",
+      "sha256": "f64ca53c67ca65ce7cc85a8d29aefbb2da2672836731e1115e8cd62730dc5080",
+      "archiveSha512": "Rx5mVnzlnMhkda7OeBXQUmEmTOEU4MFoi6JVHdUUlJAfpy3XqPdPjo8PPbp0r4WV8XdVLzwGq7S/znZpIZcHbg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/microsoft.win32.registry/5.0.0/microsoft.win32.registry.5.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "System.Security.AccessControl",
+      "version": "6.0.1",
+      "sha256": "462e26f796417e8a4350655a85bbd4233b94cbd0f7150c1c5e9acfd88e885141",
+      "archiveSha512": "4b66cLRfjMWuBv3s82Xwu1tYua9tfHmsz+8VtafHu+9l4Qz58plBjrQTqshv/vqg6rnZFlDOd8w5jTkPBZftQg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/system.security.accesscontrol/6.0.1/system.security.accesscontrol.6.0.1.nupkg"
+      ]
+    },
+    {
+      "id": "xunit.analyzers",
+      "version": "2.0.0",
+      "sha256": "9d040d284a972ac50dc6b149cbd7f76933f30b03e9214903b1dcd7d117b308af",
+      "archiveSha512": "lrgduGwyth3BYIajdzxx/rJQUVWY1a0yKQDldxWbuKVAHDtZnBA7OXVI+BfAYfNeFnw5qCWva7yNXCLlFPOppA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/xunit.analyzers/2.0.0/xunit.analyzers.2.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "xunit.v3.assert",
+      "version": "4.0.0",
+      "sha256": "58e041a132ba8092aa78779616fe953ae2e5ec9102e2b480bf6776a9297d51d1",
+      "archiveSha512": "5HS5G6TPk+jD77LDDTuWQ1MSBVpTEdYmlEJhmJdTpTjc7b7LBjUrFyDRN8wpqqXY/Gc5cDSZfdhSKF1JfsKNEA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/xunit.v3.assert/4.0.0/xunit.v3.assert.4.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "xunit.v3.common",
+      "version": "4.0.0",
+      "sha256": "165a769dce914cf894744c76c641d84ec12687d366a2823bf11021d4c471f25b",
+      "archiveSha512": "VJpeLguWpAu9rq9OA2ZnYV23ak4ALGEc9SIvg3i9hMETEoTloI9+1TfsEFOn3rjpYzWNPJbNdOQtRrnHP9TlmA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/xunit.v3.common/4.0.0/xunit.v3.common.4.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "xunit.v3.core.mtp-v2",
+      "version": "4.0.0",
+      "sha256": "6a3f3397f6b0104e2fb55e0f8bd97d409210525eb3c73d497efd716a29dcc4b2",
+      "archiveSha512": "iyMAfc1aSz662BQCQ3edaKhLzZkBLUVT6szCF7ok+clwAOW/3pZSlEr0i/411WaS29EjRl/FwTJyWkBq2rh0dA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/xunit.v3.core.mtp-v2/4.0.0/xunit.v3.core.mtp-v2.4.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "xunit.v3.extensibility.core",
+      "version": "4.0.0",
+      "sha256": "6e489a237720169f91ba59b0d801495a28cdc956399995afa69f7aaea0992c11",
+      "archiveSha512": "cIk4WuUACprxgILO10+zWg37du6baXxuLiD/PzLEHJIyZOnEByAiUGqpXBCV5vZcN1Rs8ONx8nxT/uQVu/j+Bg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/xunit.v3.extensibility.core/4.0.0/xunit.v3.extensibility.core.4.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "xunit.v3.mtp-v2",
+      "version": "4.0.0",
+      "sha256": "b131a89b59141ce5dd1ad89a736e0e2e959a44d5951d596e548d0c7a31825507",
+      "archiveSha512": "of5FRrtsWLReExKaAN5BU7zRAe2nQfNjM5Oyj6jZq+VEKUoaSbI5S/uuoNubmz7UGRz51Ta7aRm+jU0Ui5kh2g==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/xunit.v3.mtp-v2/4.0.0/xunit.v3.mtp-v2.4.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "xunit.v3.runner.common",
+      "version": "4.0.0",
+      "sha256": "328c2a49436464bf54c40d5e544922f72252b9bc8dbcd322dfead5e52420bb94",
+      "archiveSha512": "WlZ1vD9AN1DSW2TPn9Xvn0aUfur3O4oHitvkaN1e/E69bOn/FrQHrka5fYA67mv0fuVfzDqsQzhXBx/FNgcRmA==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/xunit.v3.runner.common/4.0.0/xunit.v3.runner.common.4.0.0.nupkg"
+      ]
+    },
+    {
+      "id": "xunit.v3.runner.inproc.console",
+      "version": "4.0.0",
+      "sha256": "1446b39b1c6f43662993d71a53d51597b6ff5849f4f9369e42a0f5808f7189a5",
+      "archiveSha512": "a7U5pAD9uNh90pafVmDg0kKG/7R7rSiM8YGjgJ7n+Nh6AZLntpiohuPEHhSB0BwPFtU7PtSgEnoWs81BpUBJMg==",
+      "urls": [
+        "https://api.nuget.org/v3-flatcontainer/xunit.v3.runner.inproc.console/4.0.0/xunit.v3.runner.inproc.console.4.0.0.nupkg"
+      ]
+    }
+  ]
+}

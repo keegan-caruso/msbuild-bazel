@@ -52,13 +52,12 @@ test_sdk.sdk(
 )
 use_repo(test_sdk, "test_dotnet")
 
-test_packages = use_repo_rule("//tests/suites:test_packages.bzl", "test_packages")
-
-test_packages(
+managed_nuget = use_extension("//msbuild:nuget.bzl", "nuget", dev_dependency = True)
+managed_nuget.lock(
     name = "managed_test_packages",
-    dev_dependency = True,
-    lock = "//tests/managed:packages.lock.json",
+    lockfile = "//tests/managed:nuget.lock.json",
 )
+use_repo(managed_nuget, "managed_test_packages")
 
 released = use_extension("//msbuild:native_tools.bzl", "released_tools")
 use_repo(released, "msbuild_tools_linux_arm64", "msbuild_tools_linux_x64", "msbuild_tools_osx_arm64", "msbuild_tools_win_x64")
