@@ -244,6 +244,9 @@ def _partitions(env, targets):
 
 def _project_edges(env, targets):
     # Both branches need Leaf. Spare shares their partition but is unrelated.
+    contract_action = action(targets.contracts, "MSBuildGraphContract")
+    env.expect.that_collection(contract_action.argv).contains("select")
+    env.expect.that_bool(any(["GraphBuild.dll" in arg for arg in contract_action.argv])).equals(False)
     plans = request(targets.contracts, ".selection.json")
     selection = [plan for output, plan in plans.items() if output.endswith("/diamond__app.contract.json")][0]
     env.expect.that_collection(selection["Projects"]).contains_exactly(["App.csproj", "Left.csproj", "Right.csproj", "Leaf.csproj"])

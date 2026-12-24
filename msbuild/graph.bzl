@@ -119,7 +119,7 @@ def _graph_action(ctx, prepare = False):
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
         fail("Project selection does not support prepared Restore")
-    selection = select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], runner[0], tc, linux_stable_paths)
+    selection = select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], tc, linux_stable_paths)
     contract = selection.contract if selection else ctx.file.contract
     design_time = ctx.attr.target == "DesignTimeBuild"
     artifacts = None
@@ -476,7 +476,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         project_roots = [labels[path] for part in targets.values() for path in part["entry_projects"]],
         tags = ["manual"],
         visibility = ["//visibility:private"],
-        **{key: kwargs[key] for key in ["contract", "runner", "project_outputs", "project_artifacts", "reference_inputs", "resolve_external_dependencies", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
+        **{key: kwargs[key] for key in ["contract", "project_outputs", "project_artifacts", "reference_inputs", "resolve_external_dependencies", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
     )
     kwargs["partition_contracts"] = ":" + name + "__contracts"
     for target, selection in targets.items():

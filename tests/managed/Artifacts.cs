@@ -704,5 +704,90 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
+    public void ContractSelectionProjectsPartitionWithoutGraphBuild()
+    {
+        Write("contract.json", """
+            {
+              "Version": 3,
+              "Entry": "App.csproj",
+              "SdkVersion": "11.0.100",
+              "Properties": {},
+              "SharedInputs": ["global.json"],
+              "DefinitionDigests": {
+                "App.csproj": "aaa",
+                "Lib.csproj": "bbb",
+                "Unused.csproj": "ccc"
+              },
+              "PartitionReferences": {
+                "App.csproj": ["Lib.csproj"],
+                "Lib.csproj": [],
+                "Unused.csproj": []
+              },
+              "Projects": {
+                "App.csproj": {
+                  "Inputs": ["App.csproj"],
+                  "OutputDirectories": [],
+                  "Configurations": [{
+                    "Properties": {},
+                    "Inputs": ["App.csproj", "App.cs"],
+                    "OutputDirectories": ["app"],
+                    "ReferenceBoundary": true
+                  }]
+                },
+                "Lib.csproj": {
+                  "Inputs": ["Lib.csproj"],
+                  "OutputDirectories": [],
+                  "Configurations": [{
+                    "Properties": {},
+                    "Inputs": ["Lib.csproj", "Lib.cs"],
+                    "OutputDirectories": ["lib"],
+                    "ReferenceBoundary": true
+                  }]
+                },
+                "Unused.csproj": {
+                  "Inputs": ["Unused.csproj"],
+                  "OutputDirectories": [],
+                  "Configurations": [{
+                    "Properties": {},
+                    "Inputs": ["Unused.csproj", "Unused.cs"],
+                    "OutputDirectories": ["unused"],
+                    "ReferenceBoundary": true
+                  }]
+                }
+              }
+            }
+            """);
+        var output = PathOf("app.contract.json");
+        Write("selection.json", JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            [output] = new
+            {
+                Entries = new[] { "App.csproj" },
+                Projects = new[] { "App.csproj", "Lib.csproj" },
+                ExternalProjects = new Dictionary<string, object>
+                {
+                    ["Lib.csproj"] = new
+                    {
+                        Framework = "net11.0",
+                        Implementation = "lib/Lib.dll",
+                        Reference = "obj/ref/Lib.dll",
+                        Symbols = "lib/Lib.pdb",
+                        ResolveDependencies = false,
+                        ReferenceOnly = false,
+                    }
+                }
+            }
+        }));
+        var (code, stdout, stderr) = Run(Dotnet, [ArtifactRunner, "select", PathOf("contract.json"), PathOf("selection.json")]);
+        Assert.True(code == 0, stdout + stderr);
+        var selected = JsonNode.Parse(File.ReadAllText(output))!.AsObject();
+        Assert.Equal("App.csproj", selected["Entry"]!.GetValue<string>());
+        Assert.Equal(["App.csproj", "Lib.csproj"], selected["Projects"]!.AsObject().Select(pair => pair.Key).Order());
+        Assert.Equal(["App.csproj", "Lib.csproj"], selected["DefinitionDigests"]!.AsObject().Select(pair => pair.Key).Order());
+        var libInputs = selected["Projects"]!["Lib.csproj"]!["Configurations"]![0]!["Inputs"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        Assert.Equal(["Lib.csproj", ".graph-refs/lib/Lib.dll"], libInputs);
+    }
+
+    [Fact]
     public void OldCompilationDispatchIsRemoved() => Assert.Contains("Expected layout", Reject("build", new { }));
 }

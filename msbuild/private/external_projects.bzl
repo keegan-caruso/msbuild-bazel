@@ -1,5 +1,7 @@
 """Select a project's build closure and bind already-built project references."""
 
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+
 ProjectReferencesInfo = provider(
     "Synchronized project dependencies, without build actions or source files.",
     fields = {"project": "Project path", "edges": "Transitive depset of (path, direct references) pairs"},
@@ -71,14 +73,16 @@ def _selection(ctx, entries, reachable, external):
             bindings[project] = {"Framework": framework, "Implementation": directory + "/" + assembly, "Reference": reference, "Symbols": symbols, "ResolveDependencies": resolve, "ReferenceOnly": resolve and indirect}
     return {"Entries": entries, "Projects": sorted(reachable), "ExternalProjects": bindings}
 
-def _write_contracts(ctx, runner, tc, plans):
+def _write_contracts(ctx, plans):
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = ["exec", runner.path + "/GraphBuild.dll", "select", ctx.file.contract.path, plan.path],
-        inputs = depset([runner, ctx.file.contract, plan], transitive = [tc.runtime]),
+    artifact_action(
+        ctx,
+        arguments = ["select", ctx.file.contract.path, plan.path],
+        inputs = [ctx.file.contract, plan],
         outputs = plans.keys(),
+        # Released native-v0.1.1 helpers predate contract selection.
+        managed = True,
         mnemonic = "MSBuildGraphContract",
     )
 
@@ -94,14 +98,13 @@ def _contracts(ctx):
         file = ctx.actions.declare_file(name + ".contract.json")
         files[name] = file
         plans[file] = _selection(ctx, entries, reachable, external)
-    _write_contracts(ctx, ctx.file.runner, ctx.toolchains["//msbuild:toolchain_type"], plans)
+    _write_contracts(ctx, plans)
     return [PartitionContractsInfo(files = files, bindings = {name: plans[file]["ExternalProjects"] for name, file in files.items()})]
 
 partition_contracts = rule(
     implementation = _contracts,
     attrs = {
         "contract": attr.label(allow_single_file = [".json"], mandatory = True),
-        "runner": attr.label(allow_single_file = True, cfg = "exec", mandatory = True),
         "entries": attr.string_list_dict(),
         "owners": attr.string_list_dict(),
         "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
@@ -110,16 +113,15 @@ partition_contracts = rule(
         "reference_inputs": attr.bool(),
         "resolve_external_dependencies": attr.bool(),
     },
-    toolchains = ["//msbuild:toolchain_type"],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )
 
-def select_projects(ctx, graphs, runner, tc, linux_stable_paths = False):
+def select_projects(ctx, graphs, tc, linux_stable_paths = False):
     """Bind reachable producer products and project the synchronized contract.
 
     Args:
       ctx: Graph action context.
       graphs: External MSBuildGraphInfo providers.
-      runner: GraphBuild tool directory.
       tc: Execution toolchain.
       linux_stable_paths: Whether Bubblewrap stable paths are active on this exec platform.
 
@@ -170,7 +172,7 @@ def select_projects(ctx, graphs, runner, tc, linux_stable_paths = False):
         contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
         selection = _selection(ctx, entries, reachable, external)
         bindings = selection["ExternalProjects"]
-        _write_contracts(ctx, runner, tc, {contract: selection})
+        _write_contracts(ctx, {contract: selection})
 
     # In a single-consumer graph, the SDK still reads indirect DLLs for runtime
     # versions and copy-local. Producer manifests key those observations.

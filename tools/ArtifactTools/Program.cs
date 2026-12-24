@@ -43,6 +43,11 @@ internal static class Program
                 GraphOutputs.Export(Read(graphOutput, ArtifactJson.Default.GraphOutputRequest));
                 return 0;
             }
+            if (args is ["select", var contractPath, var selectionPath])
+            {
+                ContractSelection.Write(contractPath, selectionPath);
+                return 0;
+            }
             if (args is ["layout", var layout, var manifest] && manifest.StartsWith('@'))
             {
                 ArtifactLayouts.Compose(Read(layout, ArtifactJson.Default.LayoutRequest), manifest[1..]);
