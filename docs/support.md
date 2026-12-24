@@ -1,5 +1,17 @@
 # Support and limits
 
+## Current support matrix
+
+Baseline: Bazel **9.3.3** and .NET SDK **11.0.100** (runtime **11.0.0**). Only the qualified scopes below are supported; see [Limits](#limits) and the section details for exact prerequisites and boundaries.
+
+| Execution host | Downloaded SDK builds & tests | Native AOT helpers | Cache & remote execution | Source SDK & runtime | Key limits |
+| --- | --- | --- | --- | --- | --- |
+| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host only for Apple Container Ubuntu ARM64 guest | No native Linux stable paths; Blazor Server rerun unrecorded post-retirement |
+| **Ubuntu 26.04 ARM64** | Qualified (ordinary + Bubblewrap stable paths, `//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | Stable paths and source builds require Bubblewrap & nested namespaces; cross-host full runtime recovery open |
+| **Ubuntu 26.04 x64** | Qualified (downloaded SDK quickstart; native x64 controls on 9.3.2) | Qualified (`native-v0.1.1`) | RBE & cross-VM recovery (NativeLink) | Historical SDK 10 / runtime 10.0.0 controls (Bazel 9.3.2); not a launch blocker | Whole upstream graphs, component SDK, and .NET 11 source builds unqualified |
+| **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms desktop, managed desktop-from-source graphs) | Qualified (`native-v0.1.1`, requires VC++ redistributable) | Loopback RBE (Buildbarn) | Unqualified (WPF native `.vcxproj` in progress) | Bash fallback apostrophe limitation; no filesystem isolation; cross-host recovery/sharding/coverage unqualified |
+| **Windows ARM64** (Win 11 Pro) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, quickstart) | Unqualified (uses fallback) | Unqualified | Unqualified | Same Bash fallback apostrophe limitation; desktop & native helpers unqualified |
+
 ## Source release
 
 The [native-v0.1.1 archives](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) remove macOS metadata from native-v0.1.0. All four public downloads passed SHA-256 verification. The twelve executables and all other payload files matched the previous release byte for byte, including executable modes.
@@ -151,100 +163,123 @@ The measured run used two resumes. After a live Ubuntu package URL returned 404,
 
 Both `//:app_test` and `//:runtime_test` passed. The verifier checked 172 managed assemblies and 16 native files against their producers, verified the archive bytes and executable modes, ran the app without an SDK using both the layout and extracted package, and rejected a missing CoreCLR (exit 135). The exported archive SHA-256 was `667664c057d300c8cf227a987b5879cb8df87e8737c1214fa0aa1a27bee5ba83`. This covers the unsigned IL developer product and selected APIs. Signing and the full upstream test suite remain outside this check.
 
-## Historical qualification
+## Source toolchains and NativeAOT
 
-**Retirement branch status:** the qualification evidence below is historical. Project snapshot, qualification-cache and Build-seed commands require the [pre-retirement rules revision](https://github.com/keegan-caruso/msbuild-bazel/tree/a7c86358984de8c60915fca651fb8a525895a0f3) or the specific earlier revision recorded with the measurement. They do not qualify the new Bazel-only cache implementation. See the work queue for review status and the API for current usage.
+On macOS ARM64, `bazel run @dotnet//:doctor` for SDK 11.0.100 reported the host, runtime, disk space and a configured disk cache. The source SDK check rejected the unsupported host before building the VMR.
 
-Each uncached graph action starts a fresh MSBuild process. Previous platform-worker qualifications and commands apply to revision `e51c0e0`. See [graph caching](api.md#graph-caching) for migration. The [previous qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/6cb6a95/docs/support.md) covers the retired platform workers.
+On macOS ARM64, `bash scripts/bazel.sh test //tests/integration:source_sdk //tests/suites:managed_SourceSdkArchiveTests` passed the doctor storage fixture with a stubbed output base and archive preparation tests. The managed bootstrap writer releases its temporary package file before expanding the VMR source. These tests check behavior and archive contents. They do not measure peak disk savings.
 
-MSBuild graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.3** only (Bazel 8.x dropped). Adapter compilation requires MSBuild 18+ (SDK 10+; SDK 8/9 unsupported; repository resolution controls may still use synthetic older names without compiling adapters).
+### .NET 11 VMR on Ubuntu ARM64
 
-`USE_BAZEL_VERSION` overrides `.bazelversion`; source-runtime setup records it and rejects resume with a different version. Native macOS ARM64 passed all 54 Bazel analysis tests and the execution-requirements checks on 9.3.3. Historical measurements below retain the Bazel version used for each run; release gates are tracked in [the work queue](../WORK_QUEUE.md). See [release distribution and rollback](api.md#pin-update-and-roll-back-the-rules).
+The [source SDK app](../examples/source-sdk-app/README.md) uses `dotnet.source_sdk` in a development checkout.
 
-Inputs, packages, tool layouts, generated files, and output ownership must be explicit (sync does not trace arbitrary task reads or acquire missing packages).
+On native Ubuntu 26.04 ARM64 (4 CPUs, 11 GiB, Bazel 9.3.3), `bazel build @dotnet//:layout --jobs=2` built the installer tree directly from signed VMR 11.0.100 at `297acf93`. The rules verify the exact source files before changing the SDK packaging target, direct the upstream finish and leak checks to the installer tree, and record original modes and links before Bazel normalizes them. Both shared frameworks reported revision `297acf93` and version 11.0.0. These checks do not qualify distribution signing.
 
-Native macOS ARM64 (SDK **11.0.100**, Bazel **9.3.2**) passes `scripts/check.sh`, analysis/execution-requirements/version controls, and `scripts/check-dotnet.sh` (all 4 owned projects compile/format cleanly; style, tooling, artifact, and 72 ProjectSync tests with 7 Linux-only skips). Graph evaluation and Restore bind the selected SDK's `Microsoft.NETCoreSdk.BundledVersions.props` explicitly so the SDK initializes `NetCoreSdkRoot` (supports SDK 11.0.100 earlier imports; authored properties cannot override either; macOS ProjectSync passes with SDK 10.0.400 and 11.0.100, 61 tests each / 7 skips). Owned SDK bootstrap and Restore disable the CLI MSBuild server ([enabled by default in SDK 11](https://github.com/dotnet/docs/blob/main/docs/core/whats-new/dotnet-11/sdk.md#msbuild-server-enabled-by-default); disabling Roslyn shared compilation alone is insufficient; ambient opt-in cannot override).
+We compared the tree with the [archive from rules 770e5087](performance.md#source-sdk-cache-recovery). All 7,560 paths and modes and 332 link targets matched. Of 6,290 regular files, 6,260 matched byte for byte. The differences were 20 `.deps.json` files and 10 NuGet packages. The packages had identical entry names and order, 129 changed ZIP timestamps and 2,361 of 2,364 identical uncompressed files. The remaining three were also `.deps.json`. All 23 JSON documents matched except for package SHA-512 values. All binaries matched. This comparison covers independent builds and does not establish reproducible package hashes.
 
-Full native graph acceptance passes all **22 slices** and quickstart (offline package SDKs, signed archives, MTP/VSTest, tool replay, independent publication; replay fixtures make copied roots writable for temp `NuGet.Config`; default HTTP-cache fixture isolates macOS LocalApplicationData).
+`bazel build @dotnet//:archive` then ran only the packaging action. After extraction, `diff -r` matched the original layout, and a sorted inventory from `find . -mindepth 1 -printf '%P\t%m\t%l\n'` matched the producer’s mode and link manifest exactly. `dotnet --info` ran from the extracted SDK.
 
-Historical 9.3.0 upgrade passed 29 analysis/integration checks on Linux ARM64 (8.8 compat, SDK facts, workers, compiler selections, recursive-source HTTP recovery, cached HTTPS SDK acquisition with downloader URLs blocked). Current-baseline gate:
+The [consumer checks](performance.md#direct-source-sdk-build) passed before and after an app-only edit, including forced tests and sync. The [consumer scenarios](../tests/source_sdk/consumer_scenarios.py) exercised Pack, package consumption, Razor rendering and framework-dependent Publish using the recovered SDK. Two independent direct builds differed in the same 30 package and dependency files as the earlier archive comparison.
 
-```sh
-SDK_VERSION_CACHE_URL=http://cache:8080 DYNAMIC_SOURCE_CACHE_URL=http://cache:8080 \
-  bash scripts/bazel.sh test \
-  //tests/analysis/... \
-  //tests/integration:{sdk_versions,quickstart,sdk_locks,recursive_sources,resolved_inputs} \
-  --test_output=errors
-```
+The [runtime-only app](../examples/source-runtime-11/README.md) ran and passed its forced smoke test using a recovered SDK action and a direct runtime projection. The app required no installer archive or product extraction. Only the explicit `@dotnet//:runtime_package` export created a runtime archive. After extraction, all 337 files and eight child directories matched the projected layout by path and mode, and all file contents matched. The exported host listed both 11.0.0 shared frameworks.
 
-Earlier 481-compilation runtime baseline and historical source-SDK component consumers retain 9.2 qualification; downloaded-SDK runtime slice and current source-SDK producer have separate 9.3 results.
+**Earlier archive-based handoff.** On Ubuntu 26.04.1 ARM64 (4 CPUs, 8 GiB, Bazel 9.3.3, two jobs), `bazel run //:app` assembled 214 pinned native packages, verified the signed VMR, bootstrapped SDK 11.0.100 and ran the three-project app in **30m30s**. The local SDK action took **29m25s**. This single run reused some downloads after an earlier analysis failure. No prebuilt product SDK, native archive or remote action cache was supplied. The full compiler layout includes FSharp, DotnetTools and NativeAOT packs. A separate [cross-host cache test](performance.md#source-sdk-cache-recovery) recovered the app on a second ARM64 guest. Workloads and signing remain unqualified.
 
-## Cache diagnosis
+With the same server, an unchanged run took **0.86s** and an implementation edit to Library/Message.cs took **2.66s**. Execution logs show only MSBuildGraph and MSBuildGraphRuntime reran for the edit. Forced tests passed before and after it, and `bazel run //:sync -- --check` passed.
 
-Record exact rules commit, SDK/Bazel versions, platform, and command. Keep the first failure before retrying; use a fresh disposable output base for recovery checks; track SDK acquisition separately from Bazel action hits.
+The [optional host check](../msbuild/source_sdk/preflight.sh) probes prerequisites before the local build. On macOS ARM64, `bash msbuild/source_sdk/preflight.sh` rejected the unsupported host before starting Bazel. This check does not run Bubblewrap.
 
-| Symptom | Evidence to inspect | Next check |
-| --- | --- | --- |
-| Unchanged Bazel action runs again | Execution log `mnemonic`, `runner`, `cacheHit`; changed command/action env | Compare declared inputs, flags, and SDK/rules pins (a cache endpoint flag change alters the experiment). |
-| Graph recompiles after an edit | Compare `MSBuildGraph` execution logs and profiled `compilerTasks` | Check partition boundaries, direct inputs, compiler references and runtime copies. |
-| Restore runs after a source edit | Inspect `MSBuildGraphRestore` inputs and `preparedRestore` | Check membership, package locks, project definitions and the declared Restore contract. |
-| TLS handshake/body timeout | First client error and cache/relay connection counts | Confirm guest TLS trust and reachability, then bound concurrent connections. Keep verification enabled. |
+`bash scripts/bazel.sh test //tests/integration:source_sdk` passed on macOS ARM64. It checked repository generation, rejected incorrect versions, platforms and duplicate names and exercised launcher overrides and startup flags with a simulated Linux host. It also ran a local Bazel fixture that waited for the [progress launcher](../examples/source-sdk-app/README.md#what-bazel-builds) to report repository events before allowing the action to finish. Both component and final product scratch paths passed. A failing fixture kept the first NuGet error despite 150 later lines. These checks did not compile the VMR.
 
-For graph diagnostics, set `profile_build = True` and build the graph with `--output_groups=+diagnostics --execution_log_json_file=PATH`. Keep `bazel-bin/NAME.graph/report.json`, the sibling binlog and the execution log. The report includes operation totals and phase timings. Remove `RULES_MSBUILD_GRAPH_EVALUATION_PROFILE` from scripts and stop reading `evaluationProfile` from reports. The per-import logger is retired. Profiling adds work and some phases overlap. Remote counters cover successful logical payloads only. An unchanged cache size or read-only mode alone cannot establish zero network PUTs. For sync diagnostics, set both the launcher and action environment variables below.
+For Pack, Razor and Publish checks, run this from a disposable copy of the [example](../examples/source-sdk-app/README.md) after building the app. It generates a `scenarios/` package, reads `global.json`, reuses the app’s output base and shuts down that Bazel server. Use a fresh report directory.
 
 ```sh
-RULES_MSBUILD_SYNC_PROFILE=1 bazel run //:sync \
-  --action_env=RULES_MSBUILD_SYNC_PROFILE=1
+python3 ../../tests/source_sdk/consumer_scenarios.py /tmp/sdk-consumer-report \
+    --workspace . --output-base "$(bazel info output_base)" --require-source-reuse
 ```
 
-Retain `PROJECT_SYNC_PROFILE` phase records from the log (launcher reads process env; cached preparation reads `--action_env`). Keep logs and binlogs outside Git.
+On Ubuntu 26.04.1 ARM64, the preflight passed with a custom output base. With read-only remote caching enabled for both the app and the consumer commands, the app recovered SDK 11.0.100. Pack, package inspection and consumption, Razor rendering and Publish passed without recompiling the SDK. The published app ran on 11.0.0. Its executable and CoreLib paths matched the Publish graph’s execution SDK. Keep cache options consistent across commands using `--bazel-option` for the consumer script. Changing from remote top-level downloads to a local-only build can schedule a new SDK build.
 
-## Dependency updates and security triage
+The [.NET 11 runtime example](../examples/source-runtime-11/README.md) uses a downloaded 11.0.100 compiler. On the same Ubuntu ARM64 configuration, `bazel run //:app` and `bazel test //:smoke --nocache_test_results` loaded CoreLib and ASP.NET Core from the extracted 11.0.0 frameworks. `bazel build @dotnet//:runtime` exposed a 215 MiB tree with no installed SDK. A control with the wrong expected source revision failed during extraction.
 
-Maintainers own bootstrap pins, package catalogs, and optional benchmark deps: verify upstream advisory/fix, call sites, and fresh-env validation before updating; keep source-product, bootstrap, and historical measurement pins separate.
+With repository downloads prepared and the [source SDK archive cached](performance.md#source-sdk-cache-recovery), the app took 49.63 s of Bazel elapsed time in one run using two jobs, read-only remote caching and top-level downloads. This included downloading the archive, extracting the runtime (3.64 s) and compiling the app locally. An uncached producer builds the full distribution.
 
-Optional benchmark env pins GitPython **3.2.1** (replacing 3.1.62, which had 7 GitHub alerts: 5 high, 2 moderate; used by pinned bazel-bench for clone/fetch/checkout). Fresh `scripts/setup-bench.sh` passed dep checks, real clone/fetch/checkout controls, and 4 owned measurement tests (does not audit arbitrary repos or guarantee zero future alerts). For release candidates, review alerts and [work queue](../WORK_QUEUE.md), run behavioral/scaffold/style gates, preserve pins/reports/limits, and publish via reviewed change.
+The following earlier measurements use the separate qualification recipe.
 
-## Shared cache on two Macs
+[ARM64 VMR recipe](../tests/source_sdk/LINUX_ARM64_11.md) builds SDK **11.0.100** and Core/ASP.NET **11.0.0** (`ubuntu.26.04-arm64`) from signed release VMR commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f` using Clang 18.1.8 and [pin](../tests/source_sdk/pin-linux-arm64-11.json):
+- Standalone Core runtime archive: **75,756,582 bytes**, SHA-256 `2600fd21410a9f04aa10b8130195b8e95dd87369efb1712578940edbb36c68d0` (ARM64 ELF host, hostfxr, CoreCLR, JIT).
+- SDK archive: **411,487,487 bytes**, SHA-256 `993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85` (native binaries match standalone runtime byte-for-byte).
 
-The Apple Container wrapper defaults to pinned Ubuntu 26.04 ARM64 (`RULES_MSBUILD_CONTAINER_ARCH=amd64` for Rosetta). The SDK 11.0.100 and Bazel 9.3.3 pins are independent. The wrapper and prebuilt image install Bubblewrap 0.11.1-1ubuntu0.3 for isolated MSBuild comparisons and `libarchive-tools` 3.8.5-1ubuntu2.4 for extraction. GNU tar fails nested extraction under Rosetta on `openat2`/`ENOSYS` ([Ubuntu bug 2166326](https://bugs.launchpad.net/ubuntu/+source/tar/+bug/2166326)). Source archive creation still uses GNU tar. Outside the container, `RULES_MSBUILD_TAR` overrides `tar` after SDK archive hash verification.
+Producer Bazel smoke test built/ran a net11.0 app on 11.0.0; a separate ARM64 guest on the Mac mini ran the app DLL on both the SDK-derived and standalone Core runtimes. With producer stopped, a fresh guest recovered all 12 Bazel actions from read-only HTTP cache in **957 s** (matching SDK digest), ran body/API edits without rebuilding SDK, and passed NuGet Pack/consume, Razor, and Publish/run (runtime 11.0.0).
 
-Fresh Ubuntu 26.04 ARM64 and AMD64 Rosetta containers passed public downloaded-SDK quickstart (sandboxed Build, test, `RuntimeInformation.ProcessArchitecture` `Arm64`/`X64`, sync `--check`; does not qualify x64 source-runtime producer or Linux workers/recovery).
+The pinned VMR11 C# layout omits `sdk/11.0.100/DotnetTools` and `FSharp` (214.55 MiB combined), plus the two NativeAOT packs. Extraction checks the seven pack directories and the immediate SDK version-directory inventory. The full compiler retains their original paths (`--extra_toolchains=//:produced_registered`). On Ubuntu 26.04 ARM64, the compact layout passed a Bazel graph build and forced smoke, NuGet Pack/consume, Razor rendering, and framework-dependent Publish/run. Earlier qualification exercised offline NativeAOT Publish/run with the full toolchain and Clang 18.
 
-Share one HTTP(S) endpoint via host env (outside Git):
+The source SDK smoke test selects the stripped runtime through `runtime_host`. On Linux ARM64, `PYTHONPATH=tests/source_sdk python3 -m unittest test_sdk_benchmark test_source_action_prepare test_source_action_recovery test_component_sdk11 test_runtime_strip` passed 37 tests. These fixture checks do not rebuild the VMR or measure remote recovery.
+
+The [historical zstd probe](https://github.com/keegan-caruso/msbuild-bazel/blob/a623f952/tests/source_sdk/LINUX_ARM64_11.md#smaller-transfers) compressed a 411,487,487-byte SDK to 323,545,085 bytes (21.4% smaller). Both formats decoded to the same tar SHA-256. The [current module extension](api.md#migrating-archive-declarations) cannot import that archive.
+
+The [unified SDK options](api.md#choose-the-sdk-and-application-runtime) passed the module integration fixture and Linux ARM64 action analysis from macOS. For both compiler choices, `bazel aquery 'deps(//:app)'` on the source SDK example with standalone mode showed one runtime layout, three native runtime actions and three standalone pack actions. Only the source compiler selected the three VMR actions. These checks cover selection. The end-to-end Linux measurements below used the explicit declarations.
+
+#### Component cache checks
+
+For private HTTP qualification on a single trusted test host, create an empty scratch directory and start the existing loopback service there. `--sdk` raises its limits to 18 GiB total and 4 GiB per PUT for large VMR inputs. The service rejects oversized uploads without eviction. It has no authentication and is for disposable test environments only.
 
 ```sh
-# Export a reachable endpoint as RULES_MSBUILD_SHARED_CACHE_URL first.
-bash scripts/run-apple-container.sh bash scripts/bazel.sh test \
-  //tests/integration:quickstart --test_output=errors
+work=$(mktemp -d)
+python3 tests/graph_build/private_http_cache.py serve --sdk --socket "$work/cache.sock" --root "$work/data"
 ```
 
-When set, the wrapper configures guest-only Bazel defaults: HTTP action cache, no disk cache, synchronous uploads, all downloads, 2 jobs, 1 local test (CLI flags override, `RULES_MSBUILD_CONTAINER_PREBUILT=1` forwarded for matching prebuilt images).
+Follow the [component cache instructions](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) with `CACHE=http://127.0.0.1:18726`. Between producer and consumer write `recovery` to the service's `data/phase` file and wait for `data/metrics.json` to show that phase before allowing consumer access. It rejects writes in recovery mode. Stop the service after collecting request counts and compare the action logs.
 
-If guests cannot route directly to HTTPS, set `RULES_MSBUILD_SHARED_CACHE_SOCKET` to a running host UNIX socket forwarding raw bytes: wrapper mounts it and starts an opt-in Python 3 guest TCP relay mapping `/etc/hosts` to loopback (TLS verifies original DNS hostname without terminating TLS or URL credentials; lifetime follows disposable container).
+On macOS ARM64, `python3.14 -m unittest discover -s tests/host_tooling -p test_cross_host_recovery.py` passed eight tests. A separate loopback probe got 404 for a missing blob, 400 for an invalid upload, 200 for a valid upload and 403 for a read-only upload. The blob remained readable. The component verifier accepted matching synthetic hits from recorded Linux action metadata and rejected an omitted compiler action, changed output size and local fallback. These controls check the protocol and verifier only.
 
-Run one heavy container per host (default 4 CPUs / 6 GiB); check `df -h` (remote cache avoids duplicate action caches, not active outputs/SDK/package/repo space). Containers use `--rm`, keeping only `/evidence` and `artifacts/apple-container/run.*`. Recovery evidence still requires fresh bases and a stopped producer.
+#### Component SDK qualification
 
-### Cross-host downloaded-SDK graph recovery
+The [three-stage SDK](api.md#cache-sdk-components-separately) passed the same Ubuntu 26.04 ARM64 application, forced tests, library edit, sync check and optional archive export as the full VMR producer. The [consumer harness](../tests/source_sdk/consumer_scenarios.py) packed a library, restored and tested the package, changed the app output from 42 to 43, rendered Razor and executed the published app with the produced host and CoreLib. A separate checkout and fresh output base with the same disk cache passed `consumer_scenarios.py --require-source-reuse`. The harness requests the package explicitly for inspection even when its consuming graph is cached. The [measurements](performance.md#component-sdk-build) cover build stages and cross-host disk reuse.
 
-The [quickstart recovery fixture](../tests/graph_build/cross_host_recovery.py) checks that a fresh consumer recovers the producer’s Bazel actions and runs the tests. Set `RULES_MSBUILD_SHARED_CACHE_URL` in each guest. Use the same rules revision and nonce for both phases. See the [historical snapshot comparison](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/support.md#cross-host-downloaded-sdk-graph-recovery) for the retired third phase.
+Compared with the independent full VMR installer export, all 7,560 paths, modes and link targets matched. The 30 differing files were 20 `.deps.json` files and 10 NuGet packages. Package entry names and order matched. The differences were ZIP timestamps and package SHA-512 values in dependency metadata, including three embedded dependency files. All binary payloads matched. The full producer remains the default reference for release provenance and package comparisons. Neither workflow qualifies signing or byte-for-byte reproducible packages.
 
-For repeat runs, the Apple Container wrapper accepts a host download directory in `RULES_MSBUILD_CONTAINER_ACQUISITION`; pass `--acquisition /acquisition` to reuse verified SDK downloads in the guest. Each host can prepare its own downloads.
+### F# and Visual Basic consumers
 
-Run inside the producer guest and save its report before stopping the guest:
+On Ubuntu 26.04 ARM64, Bazel 9.3.3 and the direct source SDK 11.0.100, both consumers recovered the same SDK action as the [C# app](performance.md#independent-sdk-recovery). Each sync log matched all 6,623 SDK output digests and sizes. A fresh output base then recovered both the SDK and app graph from the disk cache. Debian package assembly for link-preserving bundles runs locally because Bazel’s disk cache can omit empty directories referenced by symlinks. Prepared sync gives NuGet a writable scratch home.
+
+- **Visual Basic** uses an explicit VB library and a C# app. A method-body edit changed `VB:1` to `VB:2`. The recovered app printed `VB:2`, and a second edit printed `VB:3`. Automatic compiler-reference qualification and Compile globs remain C# only.
+- **F#** takes `FSharp.Core` from the SDK’s library packs and declares ordered `.fsi` and `.fs` inputs. An inline implementation edit changed 42 to 43. A forced test after recovery returned 43. Sync verification passed, and reversing the signature and implementation produced FS0238. The compact C# toolchain omits the F# compiler.
+
+Use the [source SDK prerequisites](../examples/source-sdk-app/README.md#prerequisites). The commands require fresh directories. To require a previously seeded SDK action, append `--cache-url "$CACHE"` to each command.
 
 ```sh
-python3 tests/graph_build/cross_host_recovery.py seed /qualification \
-  --rules "$PWD" --revision "$REVISION" --nonce "$NONCE"
-cp /qualification/report.json /evidence/seed.json
+python3 tests/source_sdk/visual_basic_consumer.py "$work/vb"
+python3 tests/source_sdk/fsharp_consumer.py "$work/fs"
 ```
 
-Transfer only `seed.json` to the consumer. Run the consumer in a fresh guest on the second host with the report at `/evidence/seed.json`:
+### Standalone CoreCLR with Bazel
 
-```sh
-python3 tests/graph_build/cross_host_recovery.py action /qualification \
-  --rules "$PWD" --revision "$REVISION" --nonce "$NONCE" --seed /evidence/seed.json
-```
+Use the [Linux ARM64 app commands](../examples/source-runtime-app/README.md#linux-arm64-with-bazel) with Bazel 9.3.3, SDK 11.0.100 and `--jobs=1`. The qualification guest ran Ubuntu 26.04 ARM64 on Apple silicon with 4 CPUs and 12 GiB RAM. Bazel built the native products first, then the app and archive, forced both tests and ran the app directly. Disk and remote action caches were disabled. Retries reused local outputs, so these checks establish correctness only.
+
+**10.0.0** at `60629d14374c56f1cb51819049ad1fa529307f8d` used the reviewed linker adjustment for CA1830, 121 pinned packages and 631 project configurations. The Bazel input audit matched 10,064 digests from the qualified workspace. The app loaded 172 framework assemblies. The archive check passed for those and 16 native binaries. All 648 files other than the changed provenance manifest matched the earlier setup archive in name, SHA-256 and mode.
+
+**11.0.0** at `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` used 137 packages and 702 project configurations. The [standalone .NET 11 app](../examples/standalone-runtime-11/README.md) requires `kind = "coreclr"`. Its contract includes 13 XLIFF translations and 9 API compatibility files beyond the original sync. All 10,716 source, lock and license files matched the qualified tree. The native build enables `FEATURE_DYNAMIC_CODE_COMPILED` as upstream `runtime.proj` does. Without it the archive check passed but the app crashed during JIT startup. After the fix both forced tests passed for 181 managed and 16 native binaries. Running the app from a freshly extracted runtime also passed with no SDK in that layout.
+
+On macOS ARM64, `bash scripts/check-analysis.sh` passed 76 analysis tests and two SDK contract tests, including [product identity](api.md#product-identity) propagation and rejection of conflicting versions, platforms and provenance. These checks exercise declared metadata. The package test separately inspects executable modes and managed PE headers.
+
+To check bootstrap independence, remove the compiler declaration, import and registration in a disposable copy of the [standalone module](../examples/standalone-runtime-11/MODULE.bazel). On Ubuntu 26.04 ARM64 (4 CPUs, 12 GiB), `bazel test @dotnet//:package_test --jobs=1 --nocache_test_results` verified 181 managed and 16 native binaries with only the producer SDK. Repeating the test with `@dotnet//:targeting_packs @dotnet//:runtime_packs @dotnet//:apphost_packs` also passed the managed PE checks. Both runs reused local actions. With an application source SDK registered, `bazel aquery 'deps(set(@dotnet//:runtime @dotnet//:native_products @dotnet//:package_test))'` still showed three native actions, one runtime layout and no VMR build. That mixed registration was checked at analysis only.
+
+The [developer pack example](../examples/runtime-packs/README.md) passed `bazel test //:verify --jobs=1 --nocache_test_results` in a separate output base with a loopback action cache. Both C# publishes selected all 176 source-built reference assemblies and the Linux ARM64 apphost template. The framework-dependent app loaded CoreLib from the standalone runtime. All 196 self-contained runtime assets matched the declared runtime pack byte for byte and the app loaded its own CoreLib. In a separate empty-feed control, omitting the apphost pack failed restore with NU1101. This covers package-free console apps on the pinned 11.0.100 compiler. [Independent recovery](performance.md#standalone-runtime-pack-recovery) reused the managed and native builds on the same host.
+
+The [component SDK example](../examples/runtime-packs/component/README.md) passed `bazel test @runtime_packs_app//:verify --jobs=1 --nocache_test_results --test_output=all` on the Mac mini Ubuntu ARM64 guest. Both publishes ran with the recovered VMR compiler and the standalone packs. The compiler digest matched the SDK product. The Linux and Ubuntu apphost templates matched the standalone apphost and differed from the VMR template. Both executables loaded CoreLib from the expected directory. The SDK build itself still needs the runtime packages produced by its own VMR graph.
+
+The large external graph uses a Bazel parameter file to stay within Linux argument limits. Packaging dereferences the input tree staged by Bazel, and the test rejects archive links. Native x64 and remote-cache recovery evidence below applies to the earlier setup workflow.
+
+### Standalone ASP.NET Core with Bazel
+
+The [web example](../examples/standalone-aspnet-11/README.md) builds 101 projects from [dotnet/aspnetcore](https://github.com/dotnet/aspnetcore/tree/1def4cdc07dc10fc267136060e3ef5c1a96d4a99) and 31 from the same dotnet/runtime revision as CoreCLR. A generated SDK-style graph uses the source CoreCLR targeting pack and Arcade resource task. The reference pack checks all 132 assembly versions and public key tokens against the [inventory](../msbuild/source_runtime/11.0.0/aspnet/projects.json).
+
+On Ubuntu 26.04 ARM64 with Bazel 9.3.3 and compiler SDK 11.0.100, `bazel test //:smoke --jobs=1 --nocache_test_results` passed from a fresh output base. The read-only same-host cache supplied eight hits, including CoreCLR managed Restore and Build. The native build driver changed after seeding, so all three native producers ran locally. The test checked both source receipts, loaded 132 web assemblies and received HTTP 200 from Kestrel. A subsequent `bazel run //:app --jobs=1` returned HTTP 200 with 36 local action-cache hits. `bazel aquery 'deps(//:smoke)'` showed one CoreCLR graph and one ASP.NET Core graph with no SDK distribution build.
+
+Request the optional archive with `bazel build @dotnet//:runtime_package`. The standalone ASP.NET Core export matched all 824 regular files by path, SHA-256 and Unix mode. All 11 directory modes matched the read-only layout after removing sandbox write permissions during packaging. The extracted host listed both shared frameworks at 11.0.0.
+
+This is a framework-dependent IL developer build. It omits ASP.NET Core analyzers, source generators and browser assets. The Windows-only EventLog assembly uses throwing stubs on Linux. The HTTP smoke test does not qualify those omitted workloads, self-contained web publishing or distribution parity.
 
 ## Remote build execution
 
@@ -292,93 +327,46 @@ $env:USE_BAZEL_VERSION = "9.3.3"
 python tests/graph_build/remote_execution.py C:/new-rbe --bazel .tools/bin/bazelisk.exe --executor grpc://127.0.0.1:8980
 ```
 
-## Native Linux x64 controls
+## Shared cache on two Macs
 
-Native Ubuntu 26.04 x64 (SDK **11.0.100**, Bazel **9.3.2**, 4 CPUs / 6 GiB) passed all 4 owned builds/format, 5 style, 81 tooling, 19 artifact, and 63 ProjectSync tests (0 skips), plus 9 standalone broker/publication/transfer/integrity/ownership controls and zero-budget worker preparation.
+The Apple Container wrapper defaults to pinned Ubuntu 26.04 ARM64 (`RULES_MSBUILD_CONTAINER_ARCH=amd64` for Rosetta). The SDK 11.0.100 and Bazel 9.3.3 pins are independent. The wrapper and prebuilt image install Bubblewrap 0.11.1-1ubuntu0.3 for isolated MSBuild comparisons and `libarchive-tools` 3.8.5-1ubuntu2.4 for extraction. GNU tar fails nested extraction under Rosetta on `openat2`/`ENOSYS` ([Ubuntu bug 2166326](https://bugs.launchpad.net/ubuntu/+source/tar/+bug/2166326)). Source archive creation still uses GNU tar. Outside the container, `RULES_MSBUILD_TAR` overrides `tar` after SDK archive hash verification.
 
-Historical pre-retirement stopped-seed quickstart consumer (Bazel 9.3.2, fresh base, `--nocache_test_results`, same retired read-only project cache) recovered the graph action, ran its test, and matched all 112 output entries (bytes/modes; 498 GETs, 0 PUTs; qualifies same-host whole-action recovery only). Current Bazel-only action recovery runs without a project cache:
+Fresh Ubuntu 26.04 ARM64 and AMD64 Rosetta containers passed public downloaded-SDK quickstart (sandboxed Build, test, `RuntimeInformation.ProcessArchitecture` `Arm64`/`X64`, sync `--check`; does not qualify x64 source-runtime producer or Linux workers/recovery).
 
-```sh
-python3 tests/graph_build/linux_action_recovery.py /tmp/action-recovery \
-  --rules "$PWD" --bazel "$PWD/.tools/bin/bazelisk" \
-  --expected-revision "$(git rev-parse HEAD)"
-```
-
-Cache-reuse fixtures previously assumed mode `0644` (failing under umask `002`); restoring each file's starting mode passes under `022`, `002`, and `077` (SDK inventory unchanged). Run the current input and ownership controls with the declared tools.
+Share one HTTP(S) endpoint via host env (outside Git):
 
 ```sh
-bash scripts/bazel.sh test //tests/suites:graph_input_integrity //tests/suites:graph_output_ownership
-bash scripts/bazel.sh test //tests/suites:managed_SyncInputs //tests/suites:managed_SyncContracts
+# Export a reachable endpoint as RULES_MSBUILD_SHARED_CACHE_URL first.
+bash scripts/run-apple-container.sh bash scripts/bazel.sh test \
+  //tests/integration:quickstart --test_output=errors
 ```
 
-### Native x64 cross-host source recovery
+When set, the wrapper configures guest-only Bazel defaults: HTTP action cache, no disk cache, synchronous uploads, all downloads, 2 jobs, 1 local test (CLI flags override, `RULES_MSBUILD_CONTAINER_PREBUILT=1` forwarded for matching prebuilt images).
 
-A native producer build on Ubuntu 26.04.1 x64 stopped before its frozen HTTP cache was served to a separate Azure VM (4 vCPUs, 16 GiB). The consumer used Bazel **9.3.2**, a fresh workspace and empty output roots. Input handoffs contained declared inputs, pinned rules and verified acquisition archives, not recovered products or action caches. The downloaded-SDK graph action/project-cache gate is [qualified separately](#cross-host-downloaded-sdk-graph-recovery).
+If guests cannot route directly to HTTPS, set `RULES_MSBUILD_SHARED_CACHE_SOCKET` to a running host UNIX socket forwarding raw bytes: wrapper mounts it and starts an opt-in Python 3 guest TCP relay mapping `/etc/hosts` to loopback (TLS verifies original DNS hostname without terminating TLS or URL credentials; lifetime follows disposable container).
 
-**Source SDK 10.0.100.** Using the [pinned SDK producer](#native-ubuntu-2604-x64-sdk), the consumer recovered all ten build actions, including `SourceSdkBuild`. All 15,623 declared output files matched the producer in content and Unix permissions, including 664 symlink targets. The recovered SDK archive was 578,504,698 bytes (SHA256 `322aefcd7cfcbd4e76625ed86d1c3ae9937559b90f7a9c788e92040228af23db`). The forced smoke test executed and printed `SDK_FROM_SOURCE=10.0.0`.
+Run one heavy container per host (default 4 CPUs / 6 GiB); check `df -h` (remote cache avoids duplicate action caches, not active outputs/SDK/package/repo space). Containers use `--rm`, keeping only `/evidence` and `artifacts/apple-container/run.*`. Recovery evidence still requires fresh bases and a stopped producer.
 
-Recovery took 623.47 s and transferred 4,646,770,550 HTTP response-body bytes in 14,987 successful GETs; the separate forced smoke command took 15.54 s. Preparation of the 13 declared inputs (6,154,224,627 bytes) preceded these timings. All 7,428 cached files were unchanged afterward. These single-run observations include full output materialization.
+### Cross-host downloaded-SDK graph recovery
 
-**Source runtime 10.0.0.** On [rules `7e82ad6f`](https://github.com/keegan-caruso/msbuild-bazel/commit/7e82ad6fe3d19e22be67c569a2c493ed1a785585), the consumer recovered 140 build actions, including every native source producer and managed graph. Exactly one action executed locally: `MSBuildNativeToolchainPackages //native:tools`, whose declared `no-remote` preparation unpacks the native toolchain using host `dpkg-deb`. All 14,996 preparation entries matched the cold producer's bytes, modes and links. All 649 runtime files and modes matched, as did the runtime archive SHA256 `08199700d6f2e5c2bf32c7d3b32ef2294f26adcd4504f8ecb10d828ce92e28f6`. Both `app_test` and `runtime_test` actually executed and passed.
+The [quickstart recovery fixture](../tests/graph_build/cross_host_recovery.py) checks that a fresh consumer recovers the producer’s Bazel actions and runs the tests. Set `RULES_MSBUILD_SHARED_CACHE_URL` in each guest. Use the same rules revision and nonce for both phases. See the [historical snapshot comparison](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/support.md#cross-host-downloaded-sdk-graph-recovery) for the retired third phase.
 
-| Runtime phase | Command wall time | HTTP GET 200 responses | Response-body bytes |
-| --- | ---: | ---: | ---: |
-| Recover app and runtime package | 284.45 s | 29,747 | 5,347,668,317 |
-| Force both tests | 177.64 s | 6 | 28,045 |
+For repeat runs, the Apple Container wrapper accepts a host download directory in `RULES_MSBUILD_CONTAINER_ACQUISITION`; pass `--acquisition /acquisition` to reuse verified SDK downloads in the guest. Each host can prepare its own downloads.
 
-The runtime cache's 14,104 files / 3,079,201,746 logical bytes were unchanged afterward. Its 10,216-file source handoff preceded timing; transfer and output/cache verification are excluded. Source and consumer HTTP body counters agreed for both products. Both phases of both products had zero misses and zero attempted PUTs. Times include guarded Bazel batch execution and response-handler draining; bytes exclude headers and transport overhead. These are single observations with full output materialization, not paired speedups, RBE, general filesystem hermeticity or byte-reproducibility claims.
-
-The [read-only phase guard](../tests/graph_build/read_only_cache_proxy.py) requires POSIX process groups; its CLI rejects unsupported hosts before starting a command. It rejects writes and stops only its owned Bazel process group before returning an upstream miss. Positive, miss, transport-failure and signal-ignoring-child controls accompany it. `python3 -m unittest discover -s tests/host_tooling -p test_read_only_cache_proxy.py -v` passes six cases on macOS (one native-only skip) and Windows ARM64 (four POSIX-only skips); the latter executes HTTP byte/write controls and verifies that unsupported CLI execution starts no producer. Forced phases use `--nocache_test_results` plus the TestRunner-only `no-remote-cache` modifier, so source-action misses remain prohibited while actual tests execute. The measured guard revision is `f69afb3`.
-
-To repeat the SDK recovery check, prepare the pinned SDK fixture on the consumer. Set `GUARD` to the absolute path of [the read-only proxy](../tests/graph_build/read_only_cache_proxy.py), `CACHE` to the frozen HTTP endpoint, `BAZEL` to the pinned executable, `BASE` to a fresh output base and `OUT` to an existing directory for receipts. From the fixture root, run each phase separately:
+Run inside the producer guest and save its report before stopping the guest:
 
 ```sh
-python3 "$GUARD" --cache "$CACHE" --report "$OUT/recover.json" -- \
-  "$BAZEL" --batch --output_base="$BASE" --ignore_all_rc_files build //:smoke \
-  --disk_cache= --remote_download_outputs=all --experimental_remote_require_cached \
-  --execution_log_json_file="$OUT/build.json"
-python3 "$GUARD" --cache "$CACHE" --phase smoke --report "$OUT/smoke.json" -- \
-  "$BAZEL" --batch --output_base="$BASE" --ignore_all_rc_files test //:smoke \
-  --disk_cache= --nocache_test_results --modify_execution_info=TestRunner=+no-remote-cache \
-  --execution_log_json_file="$OUT/test.json"
+python3 tests/graph_build/cross_host_recovery.py seed /qualification \
+  --rules "$PWD" --revision "$REVISION" --nonce "$NONCE"
+cp /qualification/report.json /evidence/seed.json
 ```
 
-For runtime recovery, use the [pinned native x64 source-to-app recipe](../examples/source-runtime-app/README.md#native-linux-x64). Close the producer's inputs and retain its seed inventory with [the product recovery helper](../tests/graph_build/upstream/runtime_product_recovery.py), then transfer that input-only closure and the pinned rules to the independent consumer. Set `RULES`, `BASE`, `USER_ROOT`, `ACQUISITION` and `OUT` to consumer-local paths; `BASE` and `USER_ROOT` start empty, and `ACQUISITION` contains only verified repository download archives. From the transferred workspace:
+Transfer only `seed.json` to the consumer. Run the consumer in a fresh guest on the second host with the report at `/evidence/seed.json`:
 
 ```sh
-python3 "$GUARD" --cache "$CACHE" --report "$OUT/recover.json" -- \
-  "$BAZEL" --batch --output_base="$BASE" --output_user_root="$USER_ROOT" \
-  --ignore_all_rc_files build //:app //:runtime_package \
-  --override_module=rules_msbuild="$RULES" --jobs=1 \
-  --strategy=MSBuildGraph=linux-sandbox --disk_cache= \
-  --repository_cache="$ACQUISITION" --repo_contents_cache= --remote_download_outputs=all \
-  --execution_log_json_file="$OUT/build.json"
-python3 "$GUARD" --cache "$CACHE" --phase forced-tests --report "$OUT/tests.json" -- \
-  "$BAZEL" --batch --output_base="$BASE" --output_user_root="$USER_ROOT" \
-  --ignore_all_rc_files test //:app_test //:runtime_test \
-  --override_module=rules_msbuild="$RULES" --jobs=1 \
-  --strategy=MSBuildGraph=linux-sandbox --disk_cache= \
-  --repository_cache="$ACQUISITION" --repo_contents_cache= --remote_download_outputs=all \
-  --nocache_test_results --modify_execution_info=TestRunner=+no-remote-cache \
-  --execution_log_json_file="$OUT/test.json"
+python3 tests/graph_build/cross_host_recovery.py action /qualification \
+  --rules "$PWD" --revision "$REVISION" --nonce "$NONCE" --seed /evidence/seed.json
 ```
-
-These runtime tests require the exact generic amd64 Bubblewrap binary [recorded with the native product](#complete-source-runtime-product). The measured consumer bound it read-only at `/usr/bin/bwrap` in a private mount namespace and dropped to UID/GID 1000 before Bazel; the live system package was unchanged. Inspect every build spawn: only the documented toolchain unpack may execute locally. Check producer/consumer file and archive parity, and require distinct real `app_test` and `runtime_test` spawns in the forced phase. The product helper's mnemonic checks alone do not exclude extra local execution.
-
-## SDK 11 platform qualification
-
-SDK **11.0.100** / runtime **11.0.0** and Bazel **9.3.2**:
-
-| Environment | Observed scope |
-| --- | --- |
-| Native macOS ARM64 | Owned build/format/tests, all 22 graph acceptance slices, Bazel quickstart test. |
-| Ubuntu 26.04 ARM64, 4 CPUs / 6 GiB | Owned checks (all 61 ProjectSync controls at that rev), real broker lifetime/prep, cached/uncached workers, evaluation worker, quickstart, automatic worker defaults (body edit: 2 hits / 1 compile). |
-| Ubuntu 26.04 AMD64 under Rosetta, 4 CPUs / 6 GiB | Prebuilt toolchain image, public quickstart sync/check, greeting, forced executable test. |
-| Native Ubuntu 26.04 x64, 4 CPUs / 6 GiB | Full owned gate (0 skips), 9 broker/transfer/input controls, stopped-seed fresh-output HTTP graph recovery with forced test and 0 consumer PUTs. |
-| Ubuntu 26.04 ARM64 dotnet/runtime graph, 4 CPUs / 12 GiB | Official source-to-app setup, managed compilation, runtime packaging, 2 forced tests, retained host launcher (upstream product remains .NET 10; see [product qualification](#complete-source-runtime-product)). |
-| Ubuntu 26.04 ARM64 VMR source producer, 4 CPUs / 8 GiB | Built SDK 11.0.100 + runtime 11.0.0, built/ran net11.0 app; separate ARM64 guest ran probe on SDK-derived and standalone runtimes ([VMR qualification](#net-11-vmr-on-ubuntu-arm64)). |
-
-Rosetta integration-test archive helper fails in GNU tar following Bazel symlinks (`Function not implemented`); direct quickstart passes without it (separate from `libarchive` extraction). Retained source-built SDK 10.0.100 and NativeAOT keep their own pins.
 
 ## Instrumented test coverage
 
@@ -432,36 +420,6 @@ Windows executable-test output directories use private writable folders and copy
 Contract keys use `/`; native paths handle filesystem IO. Device names, alternate streams, invalid filename characters, trailing dots/spaces, and case/separator ownership aliases have controls. Windows 8.3 aliases and hardlinks remain outside these lexical checks. Run `python3 tests/graph_build/input_integrity.py` and `python3 tests/graph_build/output_ownership.py` after building GraphBuild for the portable source controls.
 
 Native Windows Build and Sync use the caller's permissions. The [historical Windows isolation qualification](https://github.com/keegan-caruso/msbuild-bazel/blob/79b7f0f10b7e3a38f6b4a64e7c7b06732c2795ff/docs/support.md#windows-graph-filesystem-isolation) applies only to the retired implementation.
-
-## Downloaded SDK platforms
-
-Downloaded-SDK controls passed on native Linux ARM64 and Linux x64 **under Apple Rosetta**: 29 analysis/integration checks (8.8.0 / 9.3.0) + 21 SDK/runtime repo controls (SDK selection/locks, quickstart, Web/Razor Build/test/Publish + HTTP recovery, cached/uncached workers, body/API edits, raw parity; Web fixture verifies arch):
-
-```sh
-SDK_WEB_CACHE_URL=http://cache:8080 bash scripts/bazel.sh test \
-  //tests/analysis/... \
-  //tests/integration:{quickstart,sdk_locks,sdk_policies,sdk_web} \
-  --test_output=errors
-python3 -m unittest discover -s tests/sdk_repository -v
-```
-
-Rosetta controls establish emulated x64 behavior only. Current native x64 coverage: [SDK 11 matrix](#sdk-11-platform-qualification), [source-runtime](#complete-source-runtime-product), and [source-SDK](#native-ubuntu-2604-x64-sdk) (whole upstream graphs remain unqualified).
-
-Native macOS ARM64 passed `//tests/integration:{quickstart,native_sdk}` (8.8.0 / 9.3.0, SDK **10.0.400**: catalog packages, Razor/Publish, app/tests, body/API ref checks, sync/check, strict-lock consumer; ordinary sandboxed actions, remote off) and all 24 SDK/runtime repo controls (9.3; also passed on Linux ARM64; `native_sdk` ready for native x64 but unrun in SDK 11 matrix).
-
-### F# and Visual Basic consumers
-
-On Ubuntu 26.04 ARM64, Bazel 9.3.3 and the direct source SDK 11.0.100, both consumers recovered the same SDK action as the [C# app](performance.md#independent-sdk-recovery). Each sync log matched all 6,623 SDK output digests and sizes. A fresh output base then recovered both the SDK and app graph from the disk cache. Debian package assembly for link-preserving bundles runs locally because Bazel’s disk cache can omit empty directories referenced by symlinks. Prepared sync gives NuGet a writable scratch home.
-
-- **Visual Basic** uses an explicit VB library and a C# app. A method-body edit changed `VB:1` to `VB:2`. The recovered app printed `VB:2`, and a second edit printed `VB:3`. Automatic compiler-reference qualification and Compile globs remain C# only.
-- **F#** takes `FSharp.Core` from the SDK’s library packs and declares ordered `.fsi` and `.fs` inputs. An inline implementation edit changed 42 to 43. A forced test after recovery returned 43. Sync verification passed, and reversing the signature and implementation produced FS0238. The compact C# toolchain omits the F# compiler.
-
-Use the [source SDK prerequisites](../examples/source-sdk-app/README.md#prerequisites). The commands require fresh directories. To require a previously seeded SDK action, append `--cache-url "$CACHE"` to each command.
-
-```sh
-python3 tests/source_sdk/visual_basic_consumer.py "$work/vb"
-python3 tests/source_sdk/fsharp_consumer.py "$work/fs"
-```
 
 ## Qualified SDKs
 
@@ -619,11 +577,179 @@ Watch and managed hot reload passed on native macOS ARM64 / SDK **11.0.100** / B
 
 Limits: qualifies a C# method-body edit, explicit restart and automatic restart-on-edit on macOS ARM64, not general rude edits, Razor/UI hot reload, IDE debugger integration, other hosts, or coverage with local PDB paths.
 
-## Project qualification cache
+## Cache diagnosis
+
+Record exact rules commit, SDK/Bazel versions, platform, and command. Keep the first failure before retrying; use a fresh disposable output base for recovery checks; track SDK acquisition separately from Bazel action hits.
+
+| Symptom | Evidence to inspect | Next check |
+| --- | --- | --- |
+| Unchanged Bazel action runs again | Execution log `mnemonic`, `runner`, `cacheHit`; changed command/action env | Compare declared inputs, flags, and SDK/rules pins (a cache endpoint flag change alters the experiment). |
+| Graph recompiles after an edit | Compare `MSBuildGraph` execution logs and profiled `compilerTasks` | Check partition boundaries, direct inputs, compiler references and runtime copies. |
+| Restore runs after a source edit | Inspect `MSBuildGraphRestore` inputs and `preparedRestore` | Check membership, package locks, project definitions and the declared Restore contract. |
+| TLS handshake/body timeout | First client error and cache/relay connection counts | Confirm guest TLS trust and reachability, then bound concurrent connections. Keep verification enabled. |
+
+For graph diagnostics, set `profile_build = True` and build the graph with `--output_groups=+diagnostics --execution_log_json_file=PATH`. Keep `bazel-bin/NAME.graph/report.json`, the sibling binlog and the execution log. The report includes operation totals and phase timings. Remove `RULES_MSBUILD_GRAPH_EVALUATION_PROFILE` from scripts and stop reading `evaluationProfile` from reports. The per-import logger is retired. Profiling adds work and some phases overlap. Remote counters cover successful logical payloads only. An unchanged cache size or read-only mode alone cannot establish zero network PUTs. For sync diagnostics, set both the launcher and action environment variables below.
+
+```sh
+RULES_MSBUILD_SYNC_PROFILE=1 bazel run //:sync \
+  --action_env=RULES_MSBUILD_SYNC_PROFILE=1
+```
+
+Retain `PROJECT_SYNC_PROFILE` phase records from the log (launcher reads process env; cached preparation reads `--action_env`). Keep logs and binlogs outside Git.
+
+## Dependency updates and security triage
+
+Maintainers own bootstrap pins, package catalogs, and optional benchmark deps: verify upstream advisory/fix, call sites, and fresh-env validation before updating; keep source-product, bootstrap, and historical measurement pins separate.
+
+Optional benchmark env pins GitPython **3.2.1** (replacing 3.1.62, which had 7 GitHub alerts: 5 high, 2 moderate; used by pinned bazel-bench for clone/fetch/checkout). Fresh `scripts/setup-bench.sh` passed dep checks, real clone/fetch/checkout controls, and 4 owned measurement tests (does not audit arbitrary repos or guarantee zero future alerts). For release candidates, review alerts and [work queue](../WORK_QUEUE.md), run behavioral/scaffold/style gates, preserve pins/reports/limits, and publish via reviewed change.
+
+## Limits
+
+- Linux stable paths require Bubblewrap and nested namespaces.
+- Unknown SDKs/workloads and whole-repo runtime/native parity are unqualified.
+- Custom task/analyzer/generator reads, package side effects, and output ownership require contracts; Build compiler selections do not qualify Pack/Publish.
+- Build trusted projects. Sandboxing and graph isolation provide different guarantees. Tree exports reject project-authored links. Bazel may create symlinks for exact split file exports.
+- HTTP publication lacks atomic divergent-writer guarantees. Executable-test sharding remains unsupported.
+
+Run suites: `bash scripts/bazel.sh test //tests/integration:SUITE --test_output=errors` (fresh dirs, separate containers for recovery, reports outside Git). See [Contributing](../CONTRIBUTING.md) and the [versioned record](https://github.com/keegan-caruso/msbuild-bazel/blob/fa2764b55f630ae0462e836aa3163b0807f07f7f/docs/support.md).
+
+## Historical qualification
+
+**Retirement branch status:** the qualification evidence below is historical. Project snapshot, qualification-cache and Build-seed commands require the [pre-retirement rules revision](https://github.com/keegan-caruso/msbuild-bazel/tree/a7c86358984de8c60915fca651fb8a525895a0f3) or the specific earlier revision recorded with the measurement. They do not qualify the new Bazel-only cache implementation. See the work queue for review status and the API for current usage.
+
+Each uncached graph action starts a fresh MSBuild process. Previous platform-worker qualifications and commands apply to revision `e51c0e0`. See [graph caching](api.md#graph-caching) for migration. The [previous qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/6cb6a95/docs/support.md) covers the retired platform workers.
+
+MSBuild graph execution is the sole backend. Current baseline: SDK **11.0.100**, Bazel **9.3.3** only (Bazel 8.x dropped). Adapter compilation requires MSBuild 18+ (SDK 10+; SDK 8/9 unsupported; repository resolution controls may still use synthetic older names without compiling adapters).
+
+`USE_BAZEL_VERSION` overrides `.bazelversion`; source-runtime setup records it and rejects resume with a different version. Native macOS ARM64 passed all 54 Bazel analysis tests and the execution-requirements checks on 9.3.3. Historical measurements below retain the Bazel version used for each run; release gates are tracked in [the work queue](../WORK_QUEUE.md). See [release distribution and rollback](api.md#pin-update-and-roll-back-the-rules).
+
+Inputs, packages, tool layouts, generated files, and output ownership must be explicit (sync does not trace arbitrary task reads or acquire missing packages).
+
+Native macOS ARM64 (SDK **11.0.100**, Bazel **9.3.2**) passes `scripts/check.sh`, analysis/execution-requirements/version controls, and `scripts/check-dotnet.sh` (all 4 owned projects compile/format cleanly; style, tooling, artifact, and 72 ProjectSync tests with 7 Linux-only skips). Graph evaluation and Restore bind the selected SDK's `Microsoft.NETCoreSdk.BundledVersions.props` explicitly so the SDK initializes `NetCoreSdkRoot` (supports SDK 11.0.100 earlier imports; authored properties cannot override either; macOS ProjectSync passes with SDK 10.0.400 and 11.0.100, 61 tests each / 7 skips). Owned SDK bootstrap and Restore disable the CLI MSBuild server ([enabled by default in SDK 11](https://github.com/dotnet/docs/blob/main/docs/core/whats-new/dotnet-11/sdk.md#msbuild-server-enabled-by-default); disabling Roslyn shared compilation alone is insufficient; ambient opt-in cannot override).
+
+Full native graph acceptance passes all **22 slices** and quickstart (offline package SDKs, signed archives, MTP/VSTest, tool replay, independent publication; replay fixtures make copied roots writable for temp `NuGet.Config`; default HTTP-cache fixture isolates macOS LocalApplicationData).
+
+Historical 9.3.0 upgrade passed 29 analysis/integration checks on Linux ARM64 (8.8 compat, SDK facts, workers, compiler selections, recursive-source HTTP recovery, cached HTTPS SDK acquisition with downloader URLs blocked). Current-baseline gate:
+
+```sh
+SDK_VERSION_CACHE_URL=http://cache:8080 DYNAMIC_SOURCE_CACHE_URL=http://cache:8080 \
+  bash scripts/bazel.sh test \
+  //tests/analysis/... \
+  //tests/integration:{sdk_versions,quickstart,sdk_locks,recursive_sources,resolved_inputs} \
+  --test_output=errors
+```
+
+Earlier 481-compilation runtime baseline and historical source-SDK component consumers retain 9.2 qualification; downloaded-SDK runtime slice and current source-SDK producer have separate 9.3 results.
+
+### Native Linux x64 controls
+
+Native Ubuntu 26.04 x64 (SDK **11.0.100**, Bazel **9.3.2**, 4 CPUs / 6 GiB) passed all 4 owned builds/format, 5 style, 81 tooling, 19 artifact, and 63 ProjectSync tests (0 skips), plus 9 standalone broker/publication/transfer/integrity/ownership controls and zero-budget worker preparation.
+
+Historical pre-retirement stopped-seed quickstart consumer (Bazel 9.3.2, fresh base, `--nocache_test_results`, same retired read-only project cache) recovered the graph action, ran its test, and matched all 112 output entries (bytes/modes; 498 GETs, 0 PUTs; qualifies same-host whole-action recovery only). Current Bazel-only action recovery runs without a project cache:
+
+```sh
+python3 tests/graph_build/linux_action_recovery.py /tmp/action-recovery \
+  --rules "$PWD" --bazel "$PWD/.tools/bin/bazelisk" \
+  --expected-revision "$(git rev-parse HEAD)"
+```
+
+Cache-reuse fixtures previously assumed mode `0644` (failing under umask `002`); restoring each file's starting mode passes under `022`, `002`, and `077` (SDK inventory unchanged). Run the current input and ownership controls with the declared tools.
+
+```sh
+bash scripts/bazel.sh test //tests/suites:graph_input_integrity //tests/suites:graph_output_ownership
+bash scripts/bazel.sh test //tests/suites:managed_SyncInputs //tests/suites:managed_SyncContracts
+```
+
+#### Native x64 cross-host source recovery
+
+A native producer build on Ubuntu 26.04.1 x64 stopped before its frozen HTTP cache was served to a separate Azure VM (4 vCPUs, 16 GiB). The consumer used Bazel **9.3.2**, a fresh workspace and empty output roots. Input handoffs contained declared inputs, pinned rules and verified acquisition archives, not recovered products or action caches. The downloaded-SDK graph action/project-cache gate is [qualified separately](#cross-host-downloaded-sdk-graph-recovery).
+
+**Source SDK 10.0.100.** Using the [pinned SDK producer](#native-ubuntu-2604-x64-sdk), the consumer recovered all ten build actions, including `SourceSdkBuild`. All 15,623 declared output files matched the producer in content and Unix permissions, including 664 symlink targets. The recovered SDK archive was 578,504,698 bytes (SHA256 `322aefcd7cfcbd4e76625ed86d1c3ae9937559b90f7a9c788e92040228af23db`). The forced smoke test executed and printed `SDK_FROM_SOURCE=10.0.0`.
+
+Recovery took 623.47 s and transferred 4,646,770,550 HTTP response-body bytes in 14,987 successful GETs; the separate forced smoke command took 15.54 s. Preparation of the 13 declared inputs (6,154,224,627 bytes) preceded these timings. All 7,428 cached files were unchanged afterward. These single-run observations include full output materialization.
+
+**Source runtime 10.0.0.** On [rules `7e82ad6f`](https://github.com/keegan-caruso/msbuild-bazel/commit/7e82ad6fe3d19e22be67c569a2c493ed1a785585), the consumer recovered 140 build actions, including every native source producer and managed graph. Exactly one action executed locally: `MSBuildNativeToolchainPackages //native:tools`, whose declared `no-remote` preparation unpacks the native toolchain using host `dpkg-deb`. All 14,996 preparation entries matched the cold producer's bytes, modes and links. All 649 runtime files and modes matched, as did the runtime archive SHA256 `08199700d6f2e5c2bf32c7d3b32ef2294f26adcd4504f8ecb10d828ce92e28f6`. Both `app_test` and `runtime_test` actually executed and passed.
+
+| Runtime phase | Command wall time | HTTP GET 200 responses | Response-body bytes |
+| --- | ---: | ---: | ---: |
+| Recover app and runtime package | 284.45 s | 29,747 | 5,347,668,317 |
+| Force both tests | 177.64 s | 6 | 28,045 |
+
+The runtime cache's 14,104 files / 3,079,201,746 logical bytes were unchanged afterward. Its 10,216-file source handoff preceded timing; transfer and output/cache verification are excluded. Source and consumer HTTP body counters agreed for both products. Both phases of both products had zero misses and zero attempted PUTs. Times include guarded Bazel batch execution and response-handler draining; bytes exclude headers and transport overhead. These are single observations with full output materialization, not paired speedups, RBE, general filesystem hermeticity or byte-reproducibility claims.
+
+The [read-only phase guard](../tests/graph_build/read_only_cache_proxy.py) requires POSIX process groups; its CLI rejects unsupported hosts before starting a command. It rejects writes and stops only its owned Bazel process group before returning an upstream miss. Positive, miss, transport-failure and signal-ignoring-child controls accompany it. `python3 -m unittest discover -s tests/host_tooling -p test_read_only_cache_proxy.py -v` passes six cases on macOS (one native-only skip) and Windows ARM64 (four POSIX-only skips); the latter executes HTTP byte/write controls and verifies that unsupported CLI execution starts no producer. Forced phases use `--nocache_test_results` plus the TestRunner-only `no-remote-cache` modifier, so source-action misses remain prohibited while actual tests execute. The measured guard revision is `f69afb3`.
+
+To repeat the SDK recovery check, prepare the pinned SDK fixture on the consumer. Set `GUARD` to the absolute path of [the read-only proxy](../tests/graph_build/read_only_cache_proxy.py), `CACHE` to the frozen HTTP endpoint, `BAZEL` to the pinned executable, `BASE` to a fresh output base and `OUT` to an existing directory for receipts. From the fixture root, run each phase separately:
+
+```sh
+python3 "$GUARD" --cache "$CACHE" --report "$OUT/recover.json" -- \
+  "$BAZEL" --batch --output_base="$BASE" --ignore_all_rc_files build //:smoke \
+  --disk_cache= --remote_download_outputs=all --experimental_remote_require_cached \
+  --execution_log_json_file="$OUT/build.json"
+python3 "$GUARD" --cache "$CACHE" --phase smoke --report "$OUT/smoke.json" -- \
+  "$BAZEL" --batch --output_base="$BASE" --ignore_all_rc_files test //:smoke \
+  --disk_cache= --nocache_test_results --modify_execution_info=TestRunner=+no-remote-cache \
+  --execution_log_json_file="$OUT/test.json"
+```
+
+For runtime recovery, use the [pinned native x64 source-to-app recipe](../examples/source-runtime-app/README.md#native-linux-x64). Close the producer's inputs and retain its seed inventory with [the product recovery helper](../tests/graph_build/upstream/runtime_product_recovery.py), then transfer that input-only closure and the pinned rules to the independent consumer. Set `RULES`, `BASE`, `USER_ROOT`, `ACQUISITION` and `OUT` to consumer-local paths; `BASE` and `USER_ROOT` start empty, and `ACQUISITION` contains only verified repository download archives. From the transferred workspace:
+
+```sh
+python3 "$GUARD" --cache "$CACHE" --report "$OUT/recover.json" -- \
+  "$BAZEL" --batch --output_base="$BASE" --output_user_root="$USER_ROOT" \
+  --ignore_all_rc_files build //:app //:runtime_package \
+  --override_module=rules_msbuild="$RULES" --jobs=1 \
+  --strategy=MSBuildGraph=linux-sandbox --disk_cache= \
+  --repository_cache="$ACQUISITION" --repo_contents_cache= --remote_download_outputs=all \
+  --execution_log_json_file="$OUT/build.json"
+python3 "$GUARD" --cache "$CACHE" --phase forced-tests --report "$OUT/tests.json" -- \
+  "$BAZEL" --batch --output_base="$BASE" --output_user_root="$USER_ROOT" \
+  --ignore_all_rc_files test //:app_test //:runtime_test \
+  --override_module=rules_msbuild="$RULES" --jobs=1 \
+  --strategy=MSBuildGraph=linux-sandbox --disk_cache= \
+  --repository_cache="$ACQUISITION" --repo_contents_cache= --remote_download_outputs=all \
+  --nocache_test_results --modify_execution_info=TestRunner=+no-remote-cache \
+  --execution_log_json_file="$OUT/test.json"
+```
+
+These runtime tests require the exact generic amd64 Bubblewrap binary [recorded with the native product](#complete-source-runtime-product). The measured consumer bound it read-only at `/usr/bin/bwrap` in a private mount namespace and dropped to UID/GID 1000 before Bazel; the live system package was unchanged. Inspect every build spawn: only the documented toolchain unpack may execute locally. Check producer/consumer file and archive parity, and require distinct real `app_test` and `runtime_test` spawns in the forced phase. The product helper's mnemonic checks alone do not exclude extra local execution.
+
+### SDK 11 platform qualification
+
+SDK **11.0.100** / runtime **11.0.0** and Bazel **9.3.2**:
+
+| Environment | Observed scope |
+| --- | --- |
+| Native macOS ARM64 | Owned build/format/tests, all 22 graph acceptance slices, Bazel quickstart test. |
+| Ubuntu 26.04 ARM64, 4 CPUs / 6 GiB | Owned checks (all 61 ProjectSync controls at that rev), real broker lifetime/prep, cached/uncached workers, evaluation worker, quickstart, automatic worker defaults (body edit: 2 hits / 1 compile). |
+| Ubuntu 26.04 AMD64 under Rosetta, 4 CPUs / 6 GiB | Prebuilt toolchain image, public quickstart sync/check, greeting, forced executable test. |
+| Native Ubuntu 26.04 x64, 4 CPUs / 6 GiB | Full owned gate (0 skips), 9 broker/transfer/input controls, stopped-seed fresh-output HTTP graph recovery with forced test and 0 consumer PUTs. |
+| Ubuntu 26.04 ARM64 dotnet/runtime graph, 4 CPUs / 12 GiB | Official source-to-app setup, managed compilation, runtime packaging, 2 forced tests, retained host launcher (upstream product remains .NET 10; see [product qualification](#complete-source-runtime-product)). |
+| Ubuntu 26.04 ARM64 VMR source producer, 4 CPUs / 8 GiB | Built SDK 11.0.100 + runtime 11.0.0, built/ran net11.0 app; separate ARM64 guest ran probe on SDK-derived and standalone runtimes ([VMR qualification](#net-11-vmr-on-ubuntu-arm64)). |
+
+Rosetta integration-test archive helper fails in GNU tar following Bazel symlinks (`Function not implemented`); direct quickstart passes without it (separate from `libarchive` extraction). Retained source-built SDK 10.0.100 and NativeAOT keep their own pins.
+
+### Downloaded SDK platforms
+
+Downloaded-SDK controls passed on native Linux ARM64 and Linux x64 **under Apple Rosetta**: 29 analysis/integration checks (8.8.0 / 9.3.0) + 21 SDK/runtime repo controls (SDK selection/locks, quickstart, Web/Razor Build/test/Publish + HTTP recovery, cached/uncached workers, body/API edits, raw parity; Web fixture verifies arch):
+
+```sh
+SDK_WEB_CACHE_URL=http://cache:8080 bash scripts/bazel.sh test \
+  //tests/analysis/... \
+  //tests/integration:{quickstart,sdk_locks,sdk_policies,sdk_web} \
+  --test_output=errors
+python3 -m unittest discover -s tests/sdk_repository -v
+```
+
+Rosetta controls establish emulated x64 behavior only. Current native x64 coverage: [SDK 11 matrix](#sdk-11-platform-qualification), [source-runtime](#complete-source-runtime-product), and [source-SDK](#native-ubuntu-2604-x64-sdk) (whole upstream graphs remain unqualified).
+
+Native macOS ARM64 passed `//tests/integration:{quickstart,native_sdk}` (8.8.0 / 9.3.0, SDK **10.0.400**: catalog packages, Razor/Publish, app/tests, body/API ref checks, sync/check, strict-lock consumer; ordinary sandboxed actions, remote off) and all 24 SDK/runtime repo controls (9.3; also passed on Linux ARM64; `native_sdk` ready for native x64 but unrun in SDK 11 matrix).
+
+### Project qualification cache
 
 Bazel caches declared sync preparation. See [graph caching](api.md#graph-caching) for current options. The [qualification, replay and Build-seed experiments](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/support.md#project-qualification-cache) require the pre-retirement revision.
 
-## Downloaded SDK and runtime sources
+### Downloaded SDK and runtime sources
 
 Public `dotnet.sdk(version="10.0.400")` → NuGet update/check → offline sync/check passed on runtime v10.0.0 (Linux ARM64, Bazel 9.3.0; retains out-of-process `Runtime="NET"` tasks):
 
@@ -634,7 +760,7 @@ Public `dotnet.sdk(version="10.0.400")` → NuGet update/check → offline sync/
 
 Both passed paired body/API parity, compiler-workset controls, and stopped-producer recovery (normal Restore + graph hits, then forced HTTP hits with 0 compilations and identical bytes/modes). Large slice consumer runs app + 8 suites after normal hits and after forced **481 HTTP hits / 0 compilations**, matching **10,780 files/modes**, **118,952 passed / 64 skipped** cases, and source-runtime hashes (test caching off; see [measurements](performance.md#large-downloaded-sdk-graph) and [CI demo](performance.md#runtime-ci-demo)). Clean setup, interrupted resume, and post-deletion recovery pass on Linux ARM64. Batched layouts (`msbuild_graph_layouts`) passed 8.8.0 / 9.3.0 (1 action replacing 124 host exports, matching 490 files/modes; stopped-producer recovered **186 build actions + 9 test results**, body/API ran all 9 tests with **6 / 17** compilations). Bounded slice only (not full runtime repo, full source SDK, Linux x64, or RBE).
 
-## NuGet inventories
+### NuGet inventories
 
 All suites below passed on Linux ARM64 (Bazel **8.8.0 / 9.3.0**, SDK **10.0.400**, NuGet.org V3, standard lockfiles; see [API](api.md#nuget-updates)):
 
@@ -650,7 +776,7 @@ All suites below passed on Linux ARM64 (Bazel **8.8.0 / 9.3.0**, SDK **10.0.400*
 
 Reproduce: `SDK_WEB_CACHE_URL=http://cache:8080 bash scripts/bazel.sh test //tests/integration:{nuget_update,nuget_graph,nuget_sdks,native_sdk,catalog_web,sdk_policies} --test_output=errors`.
 
-## Downloaded runtimes
+### Downloaded runtimes
 
 Active fixtures compile net10.0 with SDK 10.0.302: runtime locks test 9.0.20 (older-major reject), 10.0.12 (match), and 11.0.0 (default reject / `RollForward=Major` pass); ASP.NET tests CoreCLR/ASP.NET 10.0.12 and ASP.NET 11.0.0 (require fresh qualification).
 
@@ -666,13 +792,13 @@ python3 -m unittest discover -s tests/sdk_repository -v
 
 Small managed fixtures on one host; other shared frameworks need a complete declared layout (see [runtime configuration](api.md#runtimes)).
 
-## Graph executable and test launchers
+### Graph executable and test launchers
 
 The [executable smoke test](../tests/graph_build/executable_smoke.py) checks the declared .NET host and CoreLib, argument forwarding, expected exit codes, and failures for missing hosts. On macOS ARM64, `python3 tests/graph_build/executable_launcher.py` verified stdin/pipe, descendant cancellation, collisions, and output dirs; a Bazel binary returned 100 via dotnet/runtime v11.0.0 CoreRun (`expected_exit_code = 100`).
 
 On Linux ARM64, `python3 tests/graph_build/protocols.py` (ordinary + `--graph-worker` + mixed-runtime .NET 11.0.0 adapter / .NET 10.0.10 test CoreLib) passed MTP and VSTest pass, failure, filtered, empty-selection, and dep-edit cases. On macOS, the protocol adapter built/tested on SDKs 10.0.400 and 11.0.100, and a .NET 11 adapter launched a .NET 10 app on 10.0.11.
 
-## Graph inputs
+### Graph inputs
 
 - `bash scripts/bazel.sh test //tests/suites:managed_SyncContracts` on macOS ARM64 with case-insensitive APFS verified that a default item named `Directory.Build.Props` and MSBuild's `Directory.Build.props` import produce a single graph input with the authored spelling. Sync also checks this spelling for `Directory.Build.targets`. The test exercises distinct files only on case-sensitive volumes.
 
@@ -683,82 +809,6 @@ On Linux ARM64, `python3 tests/graph_build/protocols.py` (ordinary + `--graph-wo
 <a id="traversal-projects"></a>
 
 Traversal coordinators keep Restore state without emitting assemblies (reject dynamic skipping, per-ref target overrides, `TraversalPublishGlobalProperties`; use conditional refs + explicit props). NoTargets requires reviewed tasks and `outputFiles` (Build only). IL requires locked ILAsm/ILDasm (`IlasmFlags=-DET`; hashes impl without ref assembly). Arcade requires implicit packages, explicit version/repo inputs, `OfficialBuildId` for shipping, `GeneratePackageOnBuild=false` for cold Pack (ambient Git/Helix/full native Arcade unqualified).
-
-## Source toolchains and NativeAOT
-
-On macOS ARM64, `bazel run @dotnet//:doctor` for SDK 11.0.100 reported the host, runtime, disk space and a configured disk cache. The source SDK check rejected the unsupported host before building the VMR.
-
-On macOS ARM64, `bash scripts/bazel.sh test //tests/integration:source_sdk //tests/suites:managed_SourceSdkArchiveTests` passed the doctor storage fixture with a stubbed output base and archive preparation tests. The managed bootstrap writer releases its temporary package file before expanding the VMR source. These tests check behavior and archive contents. They do not measure peak disk savings.
-
-### .NET 11 VMR on Ubuntu ARM64
-
-The [source SDK app](../examples/source-sdk-app/README.md) uses `dotnet.source_sdk` in a development checkout.
-
-On native Ubuntu 26.04 ARM64 (4 CPUs, 11 GiB, Bazel 9.3.3), `bazel build @dotnet//:layout --jobs=2` built the installer tree directly from signed VMR 11.0.100 at `297acf93`. The rules verify the exact source files before changing the SDK packaging target, direct the upstream finish and leak checks to the installer tree, and record original modes and links before Bazel normalizes them. Both shared frameworks reported revision `297acf93` and version 11.0.0. These checks do not qualify distribution signing.
-
-We compared the tree with the [archive from rules 770e5087](performance.md#source-sdk-cache-recovery). All 7,560 paths and modes and 332 link targets matched. Of 6,290 regular files, 6,260 matched byte for byte. The differences were 20 `.deps.json` files and 10 NuGet packages. The packages had identical entry names and order, 129 changed ZIP timestamps and 2,361 of 2,364 identical uncompressed files. The remaining three were also `.deps.json`. All 23 JSON documents matched except for package SHA-512 values. All binaries matched. This comparison covers independent builds and does not establish reproducible package hashes.
-
-`bazel build @dotnet//:archive` then ran only the packaging action. After extraction, `diff -r` matched the original layout, and a sorted inventory from `find . -mindepth 1 -printf '%P\t%m\t%l\n'` matched the producer’s mode and link manifest exactly. `dotnet --info` ran from the extracted SDK.
-
-The [consumer checks](performance.md#direct-source-sdk-build) passed before and after an app-only edit, including forced tests and sync. The [consumer scenarios](../tests/source_sdk/consumer_scenarios.py) exercised Pack, package consumption, Razor rendering and framework-dependent Publish using the recovered SDK. Two independent direct builds differed in the same 30 package and dependency files as the earlier archive comparison.
-
-The [runtime-only app](../examples/source-runtime-11/README.md) ran and passed its forced smoke test using a recovered SDK action and a direct runtime projection. The app required no installer archive or product extraction. Only the explicit `@dotnet//:runtime_package` export created a runtime archive. After extraction, all 337 files and eight child directories matched the projected layout by path and mode, and all file contents matched. The exported host listed both 11.0.0 shared frameworks.
-
-**Earlier archive-based handoff.** On Ubuntu 26.04.1 ARM64 (4 CPUs, 8 GiB, Bazel 9.3.3, two jobs), `bazel run //:app` assembled 214 pinned native packages, verified the signed VMR, bootstrapped SDK 11.0.100 and ran the three-project app in **30m30s**. The local SDK action took **29m25s**. This single run reused some downloads after an earlier analysis failure. No prebuilt product SDK, native archive or remote action cache was supplied. The full compiler layout includes FSharp, DotnetTools and NativeAOT packs. A separate [cross-host cache test](performance.md#source-sdk-cache-recovery) recovered the app on a second ARM64 guest. Workloads and signing remain unqualified.
-
-With the same server, an unchanged run took **0.86s** and an implementation edit to Library/Message.cs took **2.66s**. Execution logs show only MSBuildGraph and MSBuildGraphRuntime reran for the edit. Forced tests passed before and after it, and `bazel run //:sync -- --check` passed.
-
-The [optional host check](../msbuild/source_sdk/preflight.sh) probes prerequisites before the local build. On macOS ARM64, `bash msbuild/source_sdk/preflight.sh` rejected the unsupported host before starting Bazel. This check does not run Bubblewrap.
-
-`bash scripts/bazel.sh test //tests/integration:source_sdk` passed on macOS ARM64. It checked repository generation, rejected incorrect versions, platforms and duplicate names and exercised launcher overrides and startup flags with a simulated Linux host. It also ran a local Bazel fixture that waited for the [progress launcher](../examples/source-sdk-app/README.md#what-bazel-builds) to report repository events before allowing the action to finish. Both component and final product scratch paths passed. A failing fixture kept the first NuGet error despite 150 later lines. These checks did not compile the VMR.
-
-For Pack, Razor and Publish checks, run this from a disposable copy of the [example](../examples/source-sdk-app/README.md) after building the app. It generates a `scenarios/` package, reads `global.json`, reuses the app’s output base and shuts down that Bazel server. Use a fresh report directory.
-
-```sh
-python3 ../../tests/source_sdk/consumer_scenarios.py /tmp/sdk-consumer-report \
-    --workspace . --output-base "$(bazel info output_base)" --require-source-reuse
-```
-
-On Ubuntu 26.04.1 ARM64, the preflight passed with a custom output base. With read-only remote caching enabled for both the app and the consumer commands, the app recovered SDK 11.0.100. Pack, package inspection and consumption, Razor rendering and Publish passed without recompiling the SDK. The published app ran on 11.0.0. Its executable and CoreLib paths matched the Publish graph’s execution SDK. Keep cache options consistent across commands using `--bazel-option` for the consumer script. Changing from remote top-level downloads to a local-only build can schedule a new SDK build.
-
-The [.NET 11 runtime example](../examples/source-runtime-11/README.md) uses a downloaded 11.0.100 compiler. On the same Ubuntu ARM64 configuration, `bazel run //:app` and `bazel test //:smoke --nocache_test_results` loaded CoreLib and ASP.NET Core from the extracted 11.0.0 frameworks. `bazel build @dotnet//:runtime` exposed a 215 MiB tree with no installed SDK. A control with the wrong expected source revision failed during extraction.
-
-With repository downloads prepared and the [source SDK archive cached](performance.md#source-sdk-cache-recovery), the app took 49.63 s of Bazel elapsed time in one run using two jobs, read-only remote caching and top-level downloads. This included downloading the archive, extracting the runtime (3.64 s) and compiling the app locally. An uncached producer builds the full distribution.
-
-The following earlier measurements use the separate qualification recipe.
-
-[ARM64 VMR recipe](../tests/source_sdk/LINUX_ARM64_11.md) builds SDK **11.0.100** and Core/ASP.NET **11.0.0** (`ubuntu.26.04-arm64`) from signed release VMR commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f` using Clang 18.1.8 and [pin](../tests/source_sdk/pin-linux-arm64-11.json):
-- Standalone Core runtime archive: **75,756,582 bytes**, SHA-256 `2600fd21410a9f04aa10b8130195b8e95dd87369efb1712578940edbb36c68d0` (ARM64 ELF host, hostfxr, CoreCLR, JIT).
-- SDK archive: **411,487,487 bytes**, SHA-256 `993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85` (native binaries match standalone runtime byte-for-byte).
-
-Producer Bazel smoke test built/ran a net11.0 app on 11.0.0; a separate ARM64 guest on the Mac mini ran the app DLL on both the SDK-derived and standalone Core runtimes. With producer stopped, a fresh guest recovered all 12 Bazel actions from read-only HTTP cache in **957 s** (matching SDK digest), ran body/API edits without rebuilding SDK, and passed NuGet Pack/consume, Razor, and Publish/run (runtime 11.0.0).
-
-The pinned VMR11 C# layout omits `sdk/11.0.100/DotnetTools` and `FSharp` (214.55 MiB combined), plus the two NativeAOT packs. Extraction checks the seven pack directories and the immediate SDK version-directory inventory. The full compiler retains their original paths (`--extra_toolchains=//:produced_registered`). On Ubuntu 26.04 ARM64, the compact layout passed a Bazel graph build and forced smoke, NuGet Pack/consume, Razor rendering, and framework-dependent Publish/run. Earlier qualification exercised offline NativeAOT Publish/run with the full toolchain and Clang 18.
-
-The source SDK smoke test selects the stripped runtime through `runtime_host`. On Linux ARM64, `PYTHONPATH=tests/source_sdk python3 -m unittest test_sdk_benchmark test_source_action_prepare test_source_action_recovery test_component_sdk11 test_runtime_strip` passed 37 tests. These fixture checks do not rebuild the VMR or measure remote recovery.
-
-The [historical zstd probe](https://github.com/keegan-caruso/msbuild-bazel/blob/a623f952/tests/source_sdk/LINUX_ARM64_11.md#smaller-transfers) compressed a 411,487,487-byte SDK to 323,545,085 bytes (21.4% smaller). Both formats decoded to the same tar SHA-256. The [current module extension](api.md#migrating-archive-declarations) cannot import that archive.
-
-The [unified SDK options](api.md#choose-the-sdk-and-application-runtime) passed the module integration fixture and Linux ARM64 action analysis from macOS. For both compiler choices, `bazel aquery 'deps(//:app)'` on the source SDK example with standalone mode showed one runtime layout, three native runtime actions and three standalone pack actions. Only the source compiler selected the three VMR actions. These checks cover selection. The end-to-end Linux measurements below used the explicit declarations.
-
-#### Component cache checks
-
-For private HTTP qualification on a single trusted test host, create an empty scratch directory and start the existing loopback service there. `--sdk` raises its limits to 18 GiB total and 4 GiB per PUT for large VMR inputs. The service rejects oversized uploads without eviction. It has no authentication and is for disposable test environments only.
-
-```sh
-work=$(mktemp -d)
-python3 tests/graph_build/private_http_cache.py serve --sdk --socket "$work/cache.sock" --root "$work/data"
-```
-
-Follow the [component cache instructions](../examples/source-sdk-app/README.md#reuse-a-trusted-remote-cache) with `CACHE=http://127.0.0.1:18726`. Between producer and consumer write `recovery` to the service's `data/phase` file and wait for `data/metrics.json` to show that phase before allowing consumer access. It rejects writes in recovery mode. Stop the service after collecting request counts and compare the action logs.
-
-On macOS ARM64, `python3.14 -m unittest discover -s tests/host_tooling -p test_cross_host_recovery.py` passed eight tests. A separate loopback probe got 404 for a missing blob, 400 for an invalid upload, 200 for a valid upload and 403 for a read-only upload. The blob remained readable. The component verifier accepted matching synthetic hits from recorded Linux action metadata and rejected an omitted compiler action, changed output size and local fallback. These controls check the protocol and verifier only.
-
-#### Component SDK qualification
-
-The [three-stage SDK](api.md#cache-sdk-components-separately) passed the same Ubuntu 26.04 ARM64 application, forced tests, library edit, sync check and optional archive export as the full VMR producer. The [consumer harness](../tests/source_sdk/consumer_scenarios.py) packed a library, restored and tested the package, changed the app output from 42 to 43, rendered Razor and executed the published app with the produced host and CoreLib. A separate checkout and fresh output base with the same disk cache passed `consumer_scenarios.py --require-source-reuse`. The harness requests the package explicitly for inspection even when its consuming graph is cached. The [measurements](performance.md#component-sdk-build) cover build stages and cross-host disk reuse.
-
-Compared with the independent full VMR installer export, all 7,560 paths, modes and link targets matched. The 30 differing files were 20 `.deps.json` files and 10 NuGet packages. Package entry names and order matched. The differences were ZIP timestamps and package SHA-512 values in dependency metadata, including three embedded dependency files. All binary payloads matched. The full producer remains the default reference for release provenance and package comparisons. Neither workflow qualifies signing or byte-for-byte reproducible packages.
 
 ### .NET 10 VMR on Ubuntu ARM64
 
@@ -787,13 +837,13 @@ Earlier Bazel 9.2 component consumers used Ubuntu 22.04 + StaticWebAssets supple
 
 Graph NativeAOT Build/Publish/run, body edits, missing-compiler rejection, and independent 1-hit / 0-compile ELF-exact recovery passed historically on Linux ARM64 with the retired LLVM 14 catalog (downloaded AOT packs + declared tools only; not source-built AOT or RBE). Active SDK consumer driver: [SDK consumers](../tests/source_sdk/consumer_scenarios.py).
 
-## Runtime and cache evidence
+### Runtime and cache evidence
 
 Runtime and source-SDK native qualification share `tests/runtime/NativeBuild.cs.txt` (`--sdk-archive` / `--sdk-layout` for SDK components). Ubuntu 26.04 ARM64 / SDK **11.0.100** passed 26 Bubblewrap differential controls (byte-identical archives/layouts/modes, staging, overrides, errors, cleanup; declared and packaged launchers). Explicit `--system-bwrap` verifies root ownership via Linux `statx` (non-symlinks `/`, `/usr`, `/usr/bin`, launcher; not group/other writable; executable + SHA-256 match; `NativeBuild.SelectSandbox` probe passed on Ubuntu 26.04 ARM64 / SDK **10.0.400** even with `/usr/bin/stat` symlinked to Rust coreutils).
 
 Managed runtime fixture (**260 paths / 543 configs / 481 compilations / 39 roots**, Linux ARM64, Bazel 9.2.0) passed **118,952 tests, 64 skips, 0 failures**. Complete compiler inventories compile **1 / 47** projects on LINQ body/API edits (matching **2,814 required files**); generic sync captures all **2,970** compiler selections. `resolved_inputs`, `resolved_package_copies`, `resolved_il_sdk` (8.8.0 / 9.2.0; plus `resolved_inputs` and `restore_inputs` on 8.8 / 9.3) pass static role snapshotting, direct-edge analyzer assignment, build-only producer edits without Restore, and 20 sync rejection controls. Normal remote recovery hits Restore + graph; forced stopped-producer recovery yields **481 hits / 0 compilations** matching **9,972 files/modes** (Traversal, NoTargets, Worker, IL, Arcade also passed Bazel-cache-off HTTP recovery; see [performance](performance.md)).
 
-### Unchanged JIT tests
+#### Unchanged JIT tests
 
 Six runtime v10.0.0 tests pass on source-built corerun (Linux ARM64, 4 CPUs / 6 GiB, SDK **10.0.400**, Bazel **8.8.0 / 9.3.0**):
 
@@ -825,35 +875,7 @@ Independent recovery: `runtime_jit_public_consumer.py OUTPUT RESULTS/seed.json F
 
 Runtime demo checkpoints preserve ordinary permissions and internal hardlinks while stripping special bits (`test_runtime_demo_setup.py` passes all 11 controls on Ubuntu 26.04 / Python 3.14.4 under umasks `022`, `002`, `077`).
 
-### Standalone CoreCLR with Bazel
-
-Use the [Linux ARM64 app commands](../examples/source-runtime-app/README.md#linux-arm64-with-bazel) with Bazel 9.3.3, SDK 11.0.100 and `--jobs=1`. The qualification guest ran Ubuntu 26.04 ARM64 on Apple silicon with 4 CPUs and 12 GiB RAM. Bazel built the native products first, then the app and archive, forced both tests and ran the app directly. Disk and remote action caches were disabled. Retries reused local outputs, so these checks establish correctness only.
-
-**10.0.0** at `60629d14374c56f1cb51819049ad1fa529307f8d` used the reviewed linker adjustment for CA1830, 121 pinned packages and 631 project configurations. The Bazel input audit matched 10,064 digests from the qualified workspace. The app loaded 172 framework assemblies. The archive check passed for those and 16 native binaries. All 648 files other than the changed provenance manifest matched the earlier setup archive in name, SHA-256 and mode.
-
-**11.0.0** at `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` used 137 packages and 702 project configurations. The [standalone .NET 11 app](../examples/standalone-runtime-11/README.md) requires `kind = "coreclr"`. Its contract includes 13 XLIFF translations and 9 API compatibility files beyond the original sync. All 10,716 source, lock and license files matched the qualified tree. The native build enables `FEATURE_DYNAMIC_CODE_COMPILED` as upstream `runtime.proj` does. Without it the archive check passed but the app crashed during JIT startup. After the fix both forced tests passed for 181 managed and 16 native binaries. Running the app from a freshly extracted runtime also passed with no SDK in that layout.
-
-On macOS ARM64, `bash scripts/check-analysis.sh` passed 76 analysis tests and two SDK contract tests, including [product identity](api.md#product-identity) propagation and rejection of conflicting versions, platforms and provenance. These checks exercise declared metadata. The package test separately inspects executable modes and managed PE headers.
-
-To check bootstrap independence, remove the compiler declaration, import and registration in a disposable copy of the [standalone module](../examples/standalone-runtime-11/MODULE.bazel). On Ubuntu 26.04 ARM64 (4 CPUs, 12 GiB), `bazel test @dotnet//:package_test --jobs=1 --nocache_test_results` verified 181 managed and 16 native binaries with only the producer SDK. Repeating the test with `@dotnet//:targeting_packs @dotnet//:runtime_packs @dotnet//:apphost_packs` also passed the managed PE checks. Both runs reused local actions. With an application source SDK registered, `bazel aquery 'deps(set(@dotnet//:runtime @dotnet//:native_products @dotnet//:package_test))'` still showed three native actions, one runtime layout and no VMR build. That mixed registration was checked at analysis only.
-
-The [developer pack example](../examples/runtime-packs/README.md) passed `bazel test //:verify --jobs=1 --nocache_test_results` in a separate output base with a loopback action cache. Both C# publishes selected all 176 source-built reference assemblies and the Linux ARM64 apphost template. The framework-dependent app loaded CoreLib from the standalone runtime. All 196 self-contained runtime assets matched the declared runtime pack byte for byte and the app loaded its own CoreLib. In a separate empty-feed control, omitting the apphost pack failed restore with NU1101. This covers package-free console apps on the pinned 11.0.100 compiler. [Independent recovery](performance.md#standalone-runtime-pack-recovery) reused the managed and native builds on the same host.
-
-The [component SDK example](../examples/runtime-packs/component/README.md) passed `bazel test @runtime_packs_app//:verify --jobs=1 --nocache_test_results --test_output=all` on the Mac mini Ubuntu ARM64 guest. Both publishes ran with the recovered VMR compiler and the standalone packs. The compiler digest matched the SDK product. The Linux and Ubuntu apphost templates matched the standalone apphost and differed from the VMR template. Both executables loaded CoreLib from the expected directory. The SDK build itself still needs the runtime packages produced by its own VMR graph.
-
-The large external graph uses a Bazel parameter file to stay within Linux argument limits. Packaging dereferences the input tree staged by Bazel, and the test rejects archive links. Native x64 and remote-cache recovery evidence below applies to the earlier setup workflow.
-
-### Standalone ASP.NET Core with Bazel
-
-The [web example](../examples/standalone-aspnet-11/README.md) builds 101 projects from [dotnet/aspnetcore](https://github.com/dotnet/aspnetcore/tree/1def4cdc07dc10fc267136060e3ef5c1a96d4a99) and 31 from the same dotnet/runtime revision as CoreCLR. A generated SDK-style graph uses the source CoreCLR targeting pack and Arcade resource task. The reference pack checks all 132 assembly versions and public key tokens against the [inventory](../msbuild/source_runtime/11.0.0/aspnet/projects.json).
-
-On Ubuntu 26.04 ARM64 with Bazel 9.3.3 and compiler SDK 11.0.100, `bazel test //:smoke --jobs=1 --nocache_test_results` passed from a fresh output base. The read-only same-host cache supplied eight hits, including CoreCLR managed Restore and Build. The native build driver changed after seeding, so all three native producers ran locally. The test checked both source receipts, loaded 132 web assemblies and received HTTP 200 from Kestrel. A subsequent `bazel run //:app --jobs=1` returned HTTP 200 with 36 local action-cache hits. `bazel aquery 'deps(//:smoke)'` showed one CoreCLR graph and one ASP.NET Core graph with no SDK distribution build.
-
-Request the optional archive with `bazel build @dotnet//:runtime_package`. The standalone ASP.NET Core export matched all 824 regular files by path, SHA-256 and Unix mode. All 11 directory modes matched the read-only layout after removing sandbox write permissions during packaging. The extracted host listed both shared frameworks at 11.0.0.
-
-This is a framework-dependent IL developer build. It omits ASP.NET Core analyzers, source generators and browser assets. The Windows-only EventLog assembly uses throwing stubs on Linux. The HTTP smoke test does not qualify those omitted workloads, self-contained web publishing or distribution parity.
-
-### Complete source-runtime product
+#### Complete source-runtime product
 
 Newer bootstrap SDKs select net10 targeting pack versions from bundled SDK props; the app graph declares only those packages from the verified NuGet lock and records their archive hashes (portable controls cover selection, SDK 10 no-package path, and mismatch rejection).
 
@@ -881,13 +903,13 @@ Qualification runs (all verify 172 framework members, bytes/modes, archive conte
 - **Ubuntu 26.04 ARM64 SDK 10** (4 CPUs / 8 GiB, SDK **10.0.400**, Bazel **9.3.2**, Clang **18.1.8**): 563 misses / 0 project hits; resumed after host interruption reusing cached native outputs; 22 MiB archive SHA-256 `5bc7ec87952a0062eaaf991e7a04fd8b090e4f73c95139d7ea96db2a71d0d3a6` ([phases](performance.md#source-runtime-product)).
 - **Historical Ubuntu 22.04 ARM64** (4 CPUs / 8 GiB, SDK **10.0.400**, Bazel **9.3.0**): 631 configs / 563 compilations, 119 archives, 320 locks; stopped-producer consumer recovered all **649 runtime files** + archive (package extraction sole local action) and source-only consumer recovered `MSBuildSyncPrepare` (122 remote hits / 0 executions; [timings](performance.md#source-runtime-product)). For compiling with a source-built **SDK**, see [quick start](../examples/quickstart/README.md#source-built-sdk).
 
-### Declared native preparation
+#### Declared native preparation
 
 Source selection, 3 version files, shared source archives, and tool trees are Bazel outputs. ARM64 uses 194 hash-locked Ubuntu 26.04 packages; x64 uses [native-packages-x64.json](../tests/runtime/native-packages-x64.json) (incl. compiler-rt) and [native-packages-sdk-x64.json](../tests/runtime/native-packages-sdk-x64.json) referencing [shared x64 records](../tests/runtime/native-packages-shared-x64.json) by name + canonical JSON SHA-256 (assembler writes expanded catalog for provenance). Clang/LLD/LLVM pinned to `1:18.1.8-20ubuntu8`; explicit aliases replace package scripts (`Etc/UTC` for `/etc/localtime`); extraction uses host `dpkg-deb`, compilation uses declared tool FS.
 
 Historical `//tests/integration:native_preparation` (8.8 / 9.3, Ubuntu 22.04) verified suffixless URLs, body/version invalidation, Brotli nested BUILD, failure recovery, link-preserving archives (**7,806 members** matched), and downloader-off / experimental HTTP repo-contents recovery (producers: `//native:{runtime_coreclr,runtime_libraries,runtime_host}`).
 
-### Connected source-runtime workflow
+#### Connected source-runtime workflow
 
 Prepare (qualified Linux ARM64 container, nested namespaces, Python, download access, 12 GiB headroom; `--resume` validates inputs; pins `Microsoft.TestPlatform.ObjectModel` to `dotnet-public`):
 
@@ -920,16 +942,6 @@ python3 tests/graph_build/upstream/runtime_jit_connected_edits.py EDITED_INPUTS 
 
 Omit `--case` for body + API + native. Bounded graph only (no full repo bootstrap, signing, native toolchain bootstrap, other archs, or RBE).
 
-## Project-cache publication
+### Project-cache publication
 
 The [publication, streaming and snapshot materialization controls](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/support.md#project-cache-publication) apply to the retired project store. For Bazel HTTP recovery see [cross-host qualification](#cross-host-downloaded-sdk-graph-recovery).
-
-## Limits
-
-- Linux stable paths require Bubblewrap and nested namespaces.
-- Unknown SDKs/workloads and whole-repo runtime/native parity are unqualified.
-- Custom task/analyzer/generator reads, package side effects, and output ownership require contracts; Build compiler selections do not qualify Pack/Publish.
-- Build trusted projects. Sandboxing and graph isolation provide different guarantees. Tree exports reject project-authored links. Bazel may create symlinks for exact split file exports.
-- HTTP publication lacks atomic divergent-writer guarantees. Executable-test sharding remains unsupported.
-
-Run suites: `bash scripts/bazel.sh test //tests/integration:SUITE --test_output=errors` (fresh dirs, separate containers for recovery, reports outside Git). See [Contributing](../CONTRIBUTING.md) and the [versioned record](https://github.com/keegan-caruso/msbuild-bazel/blob/fa2764b55f630ae0462e836aa3163b0807f07f7f/docs/support.md).
