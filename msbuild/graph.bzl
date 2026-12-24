@@ -176,6 +176,8 @@ def _graph_action(ctx, prepare = False):
         matching_sdk = sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list())
     direct_build = not prepare and (ctx.attr.sandbox_inputs or (automatic and matching_sdk and (shared or getattr(prepared, "scope", None) != None)))
     coverage_sources = {}
+    for dep in ctx.attr.external_projects:
+        coverage_sources.update(dep[MSBuildGraphInfo].coverage_sources)
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
     sources = []
     args = None
@@ -276,7 +278,7 @@ def _graph_action(ctx, prepare = False):
         DefaultInfo(files = depset(artifacts.outputs if artifacts else (outputs if design_time else [output]))),
         OutputGroupInfo(runner = depset(runner), workspace = depset([output]), diagnostics = depset(diagnostics), intermediates = depset([intermediates] if intermediates else [])),
         MSBuildGraphInfo(target = ctx.attr.target, directory = output, boundary = project_boundary(ctx, selection, artifacts), artifacts = artifacts, intermediates = intermediates, contract = contract, dotnet = tc.dotnet, sdk = tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else (selection.outputs if selection else ctx.attr.project_outputs), coverage_sources = coverage_sources),
-        coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], extensions = ["cs"]),
+        coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], dependency_attributes = ["external_projects"], extensions = ["cs"]),
     ]
 
 def _graph(ctx):

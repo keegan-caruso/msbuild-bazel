@@ -1,6 +1,7 @@
 """Graph inputs, stable defaults, complete layouts and launch contracts."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
+load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
@@ -339,6 +340,15 @@ def _coverage(env, target):
     env.expect.that_str(data["testOptions"]["coverage"]).equals("coverlet")
     env.expect.that_str(data["testOptions"]["coverageSources"]["tests/analysis/Source.cs"]).equals("tests/analysis/Source.cs")
 
+def _external_coverage(env, target):
+    env.expect.that_collection(paths(target[InstrumentedFilesInfo].instrumented_files)).contains_at_least([
+        "tests/analysis/Library.cs",
+        "tests/analysis/Source.cs",
+    ])
+    data = request(target, ".launch.json")
+    env.expect.that_str(data["testOptions"]["coverageSources"]["Library.cs"]).equals("tests/analysis/Library.cs")
+    env.expect.that_str(data["testOptions"]["coverageSources"]["Source.cs"]).equals("tests/analysis/Source.cs")
+
 def graph_tests(name):
     """Declare graph analysis controls.
 
@@ -399,6 +409,16 @@ def graph_tests(name):
     msbuild_graph_test(name = "coverage_test", graph = ":graph", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
     analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = {"//command_line_option:collect_code_coverage": True})
     msbuild_graph_test(name = "registered_smoke", graph = ":graph", project = "App.csproj", tags = ["manual"])
+    analysis_test(
+        name = name + "_coverage_executable_enabled",
+        target = ":registered_smoke",
+        expect_failure = True,
+        config_settings = {
+            "//command_line_option:collect_code_coverage": True,
+            "//command_line_option:instrument_test_targets": False,
+        },
+        impl = lambda env, subject: env.expect.that_target(subject).failures().contains_predicate(matching.contains("Instrumented coverage requires the mtp or vstest test protocol")),
+    )
     analysis_test(name = name + "_registered_executable_launch", targets = {"host": ":fake_runtime", "app": ":registered_smoke"}, impl = _executable_launch)
     msbuild_graph_test(name = "writable_smoke", graph = ":graph", project = "App.csproj", runtime_host = ":smoke_host", tags = ["manual"])
     analysis_test(name = name + "_writable_launch", targets = {"host": ":smoke_host", "app": ":writable_smoke"}, impl = _executable_launch)
@@ -626,6 +646,8 @@ def graph_tests(name):
         msbuild_graph(name = prefix + "producer", entry_projects = ["Library.csproj"], **attributes)
         msbuild_graph(name = prefix + "consumer", entry_projects = ["App.csproj"], external_projects = [":" + prefix + "producer"], **attributes)
     msbuild_graph_layout(name = "external_layout", project = "App.csproj", graph = ":consumer", tags = ["manual"])
+    msbuild_graph_test(name = "external_coverage_test", graph = ":consumer", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
+    analysis_test(name = name + "_external_coverage", target = ":external_coverage_test", impl = _external_coverage, config_settings = {"//command_line_option:collect_code_coverage": True})
     analysis_test(name = name + "_external", targets = {"producer": ":producer", "consumer": ":consumer", "layout": ":external_layout", "fallback": ":impl_consumer"}, impl = _external_projects)
     for case, entries, dependencies, message in [
         ("unknown_entry", ["Unknown.csproj"], [], "Unknown synchronized project"),

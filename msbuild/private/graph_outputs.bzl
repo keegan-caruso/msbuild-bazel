@@ -156,7 +156,7 @@ def _runtime(ctx, test = False):
 
 def _test(ctx):
     _validate_test(ctx)
-    if ctx.coverage_instrumented() and ctx.attr.test_protocol == "executable":
+    if ctx.configuration.coverage_enabled and ctx.attr.test_protocol == "executable":
         fail("Instrumented coverage requires the mtp or vstest test protocol")
     return _runtime(ctx, test = True) + [coverage_common.instrumented_files_info(ctx, dependency_attributes = ["graph"])]
 
