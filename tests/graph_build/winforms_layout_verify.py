@@ -35,7 +35,7 @@ def verify(request):
 def main():
     if len(sys.argv) != 3:
         raise SystemExit('Expected request.json output.json')
-    Path(sys.argv[2]).write_text(verify(json.loads(Path(sys.argv[1]).read_text())))
+    Path(sys.argv[2]).write_bytes(verify(json.loads(Path(sys.argv[1]).read_text())).encode('utf-8'))
 
 
 if __name__ == '__main__':

@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -54,8 +55,19 @@ class WinFormsLayoutsTests(unittest.TestCase):
             path = root / item['path']
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(item['source'], path)
-        (root / '.verified.json').write_text(checker.verify(request))
+        (root / '.verified.json').write_bytes(checker.verify(request).encode('utf-8'))
         return root
+
+    def test_cli_marker_bytes_are_utf8_with_lf(self):
+        request = self.request('references')
+        request_file = self.base / 'request.json'
+        request_file.write_text(json.dumps(request))
+        output = self.base / 'marker.json'
+        result = subprocess.run([sys.executable, str(Path(checker.__file__)), str(request_file), str(output)],
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(checker.verify(request).encode('utf-8'), output.read_bytes())
+        self.assertNotIn(b'\r\n', output.read_bytes())
 
     def test_consumer_uses_two_declared_trees_and_consistent_reference_alias(self):
         self.assertFalse((self.workspace / 'assets').exists())
