@@ -30,7 +30,7 @@ def main():
     parser.add_argument('--run', action='store_true', help='run the app from a completed setup; remaining arguments go to the app')
     parser.add_argument('--test', action='store_true', help='actually execute the prepared app test')
     parser.add_argument('--bazel-cache-read-only', action='store_true', default=None, help='disable uploads to the Bazel action cache')
-    parser.add_argument('--cache-url', help='optional Bazel and project AC/CAS endpoint')
+    parser.add_argument('--cache-url', help='optional Bazel AC/CAS endpoint')
     parser.add_argument('--registry', help='optional verified Bazel registry URL')
     parser.add_argument('--repository-cache', type=Path, help='optional acquisition cache')
     parser.add_argument('--host-space-path', type=Path, help='physical host filesystem mount when running inside a VM')
