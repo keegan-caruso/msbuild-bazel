@@ -10,6 +10,7 @@ load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN")
 
 MSBuildGraphInfo = _MSBuildGraphInfo
 MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
@@ -333,13 +334,13 @@ _GRAPH_ATTRS = {
 _msbuild_graph = rule(
     implementation = _graph,
     attrs = _GRAPH_ATTRS,
-    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type", config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
     implementation = _restore,
     attrs = _GRAPH_ATTRS,
-    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type", config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):
