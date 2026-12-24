@@ -31,3 +31,6 @@ uses its runtime DLL as a reference. Package binaries remain package-origin.
 This qualifies a portable source build, live byte verification and compiler
 selection. It does not qualify Windows execution, STA behavior or desktop packs.
 No control code runs in these commands.
+
+For separate checked Bazel tree artifacts and direct consumer dependencies, use
+the [two-layout fixture](winforms-layouts.md) after materializing these products.

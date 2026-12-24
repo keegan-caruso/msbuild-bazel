@@ -74,6 +74,7 @@ _TESTS = {
         "tests/runtime/native_driver.py",
         "tests/runtime/native_environment.py",
     ],
+    "test_winforms_layouts": ["tests/graph_build/winforms_layouts.py", "tests/graph_build/winforms_layout_verify.py", "tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
     "test_winforms_live_products": ["tests/graph_build/winforms_live_products.py", "tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py", "tests/graph_build/upstream/winforms-live-products.json"],
     "test_winforms_inventory": ["tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
     "test_winforms_source": ["tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
