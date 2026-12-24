@@ -249,7 +249,7 @@ Assign every synchronized project exactly once; Bazel rejects group cycles durin
 
 ### Direct sandbox inputs
 
-Eligible macOS ARM64 partitions with `share_restore = True` or `cache_restore = True` default to reading sources and boundary references directly through Bazel sandbox links (`sandbox_inputs = False` forces staging; `True` requires direct execution; disable globally with `--@rules_msbuild//msbuild:sandbox_inputs=false`). Uses 1 MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1` (or legacy `--action_env=DOTNET_PROCESSOR_COUNT=1`). Requires a local symlink sandbox, separate top-level project folders, standard `bin`/`obj`, and no custom targets/remapped inputs/stable paths/RBE/Windows. Verifies input links and post-build digests ([benchmarks](performance.md#direct-reads-in-the-bazel-sandbox)).
+Eligible macOS ARM64 and ordinary Linux (`linux-arm64`, `linux-x64` with `linux_stable_paths = False`) partitions with `share_restore = True` or `cache_restore = True` default to reading sources and boundary references directly through Bazel sandbox links (`sandbox_inputs = False` forces staging; `True` requires direct execution; disable globally with `--@rules_msbuild//msbuild:sandbox_inputs=false`). Uses 1 MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1` (or legacy `--action_env=DOTNET_PROCESSOR_COUNT=1`). Requires a local symlink sandbox, separate top-level project folders, standard `bin`/`obj`, and no custom targets/remapped inputs/stable paths/RBE/Windows. Verifies input links and post-build digests ([benchmarks](performance.md#direct-reads-in-the-bazel-sandbox)).
 
 ### Automatic and planned partitions
 
