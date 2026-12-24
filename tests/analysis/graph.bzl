@@ -6,6 +6,27 @@ load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo", "MSBuildRu
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
+_NativeToolsProbeInfo = provider("Whether native helper tools resolved in this configuration.", fields = ["enabled"])
+
+def _native_tools_probe_impl(ctx):
+    return [_NativeToolsProbeInfo(enabled = ctx.toolchains[Label("//msbuild:native_tools_type")] != None)]
+
+_native_tools_probe = rule(
+    implementation = _native_tools_probe_impl,
+    toolchains = [config_common.toolchain_type(Label("//msbuild:native_tools_type"), mandatory = False)],
+)
+
+def _exec_probe_wrapper_impl(ctx):
+    return [ctx.attr.dep[_NativeToolsProbeInfo]]
+
+_exec_probe_wrapper = rule(
+    implementation = _exec_probe_wrapper_impl,
+    attrs = {"dep": attr.label(providers = [_NativeToolsProbeInfo], cfg = "exec", mandatory = True)},
+)
+
+def _native_helpers_in_exec(env, target, expected):
+    env.expect.that_bool(target[_NativeToolsProbeInfo].enabled).equals(expected)
+
 def _adapter_flags(env, target):
     args = action(target, "MSBuildGraphBootstrap").argv
     if args[1] == "bootstrap":
@@ -304,6 +325,20 @@ def graph_tests(name):
     Args:
         name: Test prefix.
     """
+    _native_tools_probe(name = "native_tools_probe", tags = ["manual"])
+    _exec_probe_wrapper(name = "exec_native_tools_probe", dep = ":native_tools_probe", tags = ["manual"])
+    analysis_test(
+        name = name + "_native_helpers_enabled_in_exec",
+        target = ":exec_native_tools_probe",
+        config_settings = {str(Label("//msbuild:native_helpers")): True},
+        impl = lambda env, target: _native_helpers_in_exec(env, target, True),
+    )
+    analysis_test(
+        name = name + "_native_helpers_disabled_in_exec",
+        target = ":exec_native_tools_probe",
+        config_settings = {str(Label("//msbuild:native_helpers")): False},
+        impl = lambda env, target: _native_helpers_in_exec(env, target, False),
+    )
     msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
     native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])
