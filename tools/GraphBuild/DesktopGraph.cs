@@ -17,6 +17,13 @@ internal static class DesktopGraph
         {
             throw new InvalidDataException("DesktopGraphHost requires a single-entry Windows C++/CLI graph without temporary outputs");
         }
+        foreach (var name in new[] { "VSInstallDir", "VCTargetsPath", "WindowsSdkDir", "UniversalCRTSdkDir", "IjwHostSourcePath" })
+        {
+            if (!contract.ToolProperties.Keys.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("DesktopGraphHost requires a declared binding for " + name);
+            }
+        }
         return contract.Properties["DesktopGraphHost"];
     }
 
@@ -70,12 +77,35 @@ internal static class DesktopGraph
                 ArgumentList = { input, output }
             };
             var env = start.Environment;
+            // Arcade uses OS to generate the Windows version resource header.
+            env["OS"] = "Windows_NT";
+            // Desktop NuGet uses the Windows known folder. Without an existing
+            // profile tree its migration stamp can land beside the helper.
+            env["USERPROFILE"] = directory.FullName;
+            env["LOCALAPPDATA"] = Directory.CreateDirectory(Path.Combine(directory.FullName, "AppData", "Local")).FullName;
+            env["APPDATA"] = Directory.CreateDirectory(Path.Combine(directory.FullName, "AppData", "Roaming")).FullName;
             // A desktop override leaks into nested .NET task hosts and selects MSBuild.exe inside the SDK.
             env.Remove("MSBUILD_EXE_PATH");
             env["MSBuildEnableWorkloadResolver"] = "false";
             env["DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR"] = files.Sdk;
             env["DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR"] = Path.Combine(files.Sdk, "sdk", sdkVersion, "Sdks");
             env["DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER"] = sdkVersion;
+            // Tracker resolves compiler and SDK executables by name. The action
+            // inherits no Visual Studio environment from the build machine.
+            var search = new List<string>();
+            if (properties.TryGetValue("VSInstallDir", out var vs))
+            {
+                var version = File.ReadAllText(Path.Combine(vs, "VC", "Auxiliary", "Build", "Microsoft.VCToolsVersion.default.txt")).Trim();
+                search.Add(Path.Combine(vs, "VC", "Tools", "MSVC", version, "bin", "Hostx64", "x64"));
+            }
+            if (properties.TryGetValue("WindowsSdkDir", out var kits) &&
+                properties.TryGetValue("WindowsTargetPlatformVersion", out var platform) && Version.TryParse(platform, out _))
+            {
+                search.Add(Path.Combine(kits, "bin", platform, "x64"));
+            }
+            search.Add(files.Sdk);
+            search.Add(Environment.SystemDirectory);
+            env["PATH"] = string.Join(Path.PathSeparator, search);
             if (properties.TryGetValue("IjwHostSourcePath", out var ijw))
             {
                 env["LIB"] = Path.GetDirectoryName(ijw);
