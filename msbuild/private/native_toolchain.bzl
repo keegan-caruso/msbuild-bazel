@@ -105,5 +105,5 @@ def _native_toolchain(ctx):
 
 msbuild_native_toolchain = rule(
     implementation = _native_toolchain,
-    attrs = {"root": attr.label(allow_single_file = True, mandatory = True)},
+    attrs = {"root": attr.label(allow_single_file = True, cfg = "exec", mandatory = True)},
 )

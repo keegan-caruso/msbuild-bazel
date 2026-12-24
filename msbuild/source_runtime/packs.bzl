@@ -30,7 +30,7 @@ _build_pack = rule(
     implementation = _pack,
     attrs = {
         "kind": attr.string(mandatory = True, values = ["ref", "runtime", "aspnet"]),
-        "driver": attr.label(providers = [MSBuildLayoutInfo], mandatory = True),
+        "driver": attr.label(providers = [MSBuildLayoutInfo], cfg = "exec", mandatory = True),
         "graph": attr.label(providers = [MSBuildGraphInfo]),
         "layout": attr.label(providers = [MSBuildLayoutInfo]),
         "manifest": attr.label(allow_single_file = True),

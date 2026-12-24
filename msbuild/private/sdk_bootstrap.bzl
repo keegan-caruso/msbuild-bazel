@@ -114,7 +114,7 @@ sdk_runner = rule(
     toolchains = [NATIVE_TOOLS],
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
-        "sdk": attr.label(mandatory = True),
+        "sdk": attr.label(mandatory = True, cfg = "exec"),
         "sdk_version": attr.string(default = "11.0.100"),
         "project": attr.label(allow_single_file = True, mandatory = True),
         "sources": attr.label(mandatory = True),

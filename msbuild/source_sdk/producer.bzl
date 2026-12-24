@@ -52,9 +52,9 @@ _prepare_sdk = rule(
         "sdk": attr.label(allow_single_file = True, mandatory = True),
         "raw": attr.label(allow_single_file = True, mandatory = True),
         "packages": attr.label(mandatory = True),
-        "host": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True),
-        "entry": attr.label(allow_single_file = True, mandatory = True),
-        "runner": attr.label(mandatory = True),
+        "host": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
+        "entry": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
+        "runner": attr.label(mandatory = True, cfg = "exec"),
         "_pin": attr.label(default = Label("//:tests/source_sdk/pin-linux-arm64-11.json"), allow_single_file = True),
         "_script": attr.label(default = Label(":build-native.sh"), allow_single_file = True),
     },
@@ -165,6 +165,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
     inputs = "@" + name + "_inputs//:"
     controller = "@" + name + "_controller//:"
     tools = "@" + name + "_native//:"
+    platforms = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
     _prepare_sdk(
         name = "prepare",
         source = inputs + "source.tar.gz",
@@ -176,6 +177,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         host = controller + "sdk_host",
         entry = controller + "sdk_runner",
         runner = controller + "sdk_runner_payload",
+        exec_compatible_with = platforms,
     )
     for group in ["bootstrap", "sources"]:
         native.filegroup(name = group, srcs = [":prepare"], output_group = group)
@@ -191,12 +193,11 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         driver_sdk = controller + "sdk_host",
         driver_project = "Driver.csproj",
         driver_source = "Driver.cs",
-        exec_compatible_with = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")],
+        exec_compatible_with = platforms,
     )
     view = "sdk_layout" if runtime_only else "layout"
     _sdk_view(name = view, product = ":product")
     if runtime_only:
-        platforms = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
         _source_runtime_layout(
             name = "layout",
             sdk = ":" + view,
@@ -218,7 +219,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         return
     native.alias(name = "runtime", actual = ":sdk_runtime")
     native.alias(name = "files", actual = ":sdk_files")
-    _sdk_archive(name = "archive", layout = ":layout")
+    _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms)
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
     msbuild_sdk(
         name = "sdk",
