@@ -35,6 +35,28 @@ internal static class DesktopGraph
                 inputs.ProjectFiles(node).Select(path => new XElement("File", path)),
                 node.ProjectInstance.GlobalProperties.Select(p => new XElement("Property", new XAttribute("Name", p.Key), p.Value)),
                 node.ProjectReferences.Select(reference => new XElement("Edge", ids[reference])))));
+        var response = Run(host, files, sdkVersion, request, entry.ProjectInstance.GlobalProperties);
+        var results = response.Elements("Node").ToDictionary(
+            item => nodes[(int)item.Attribute("Id")!], item => item.Elements("Reference").Select(r => r.Value).ToArray());
+        if (results.Count != nodes.Length)
+        {
+            throw new InvalidDataException("Incomplete DesktopGraphHost results");
+        }
+        return results;
+    }
+
+    // NuGet's dependency spec and cache depend on the restore host. Run both
+    // helper invocations under the same engine so the byte checks stay strict.
+    internal static void Restore(string host, ContractFiles files, string sdkVersion, string native, Dictionary<string, string> properties)
+    {
+        var request = new XElement("Helper", new XAttribute("Sdk", files.Sdk),
+            new XElement("Node", new XAttribute("Entry", true), new XAttribute("Path", files.Resolve(native)),
+                properties.Select(p => new XElement("Property", new XAttribute("Name", p.Key), p.Value))));
+        Run(host, files, sdkVersion, request, properties);
+    }
+
+    private static XElement Run(string host, ContractFiles files, string sdkVersion, XElement request, IDictionary<string, string> properties)
+    {
         var directory = Directory.CreateTempSubdirectory();
         try
         {
@@ -54,7 +76,7 @@ internal static class DesktopGraph
             env["DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR"] = files.Sdk;
             env["DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR"] = Path.Combine(files.Sdk, "sdk", sdkVersion, "Sdks");
             env["DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER"] = sdkVersion;
-            if (entry.ProjectInstance.GlobalProperties.TryGetValue("IjwHostSourcePath", out var ijw))
+            if (properties.TryGetValue("IjwHostSourcePath", out var ijw))
             {
                 env["LIB"] = Path.GetDirectoryName(ijw);
             }
@@ -64,13 +86,7 @@ internal static class DesktopGraph
             {
                 throw new InvalidOperationException("DesktopGraphHost failed: " + process.ExitCode);
             }
-            var results = XElement.Load(output).Elements("Node").ToDictionary(
-                item => nodes[(int)item.Attribute("Id")!], item => item.Elements("Reference").Select(r => r.Value).ToArray());
-            if (results.Count != nodes.Length)
-            {
-                throw new InvalidDataException("Incomplete DesktopGraphHost results");
-            }
-            return results;
+            return XElement.Load(output);
         }
         finally
         {

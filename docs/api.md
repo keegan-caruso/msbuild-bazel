@@ -173,8 +173,11 @@ Bind complete tool layouts using these entry files. MSBuild receives the directo
 | Property | Entry relative to root |
 | --- | --- |
 | `VCTargetsPath` | `Microsoft.Cpp.Default.props` |
+| `PbtDir` (net472 publish) | `PresentationBuildTasks.dll` |
 | `VSInstallDir` (MSVC 14, x64) | `VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt` |
 | `WindowsSdkDir`, `UniversalCRTSdkDir` | `DesignTime/CommonConfiguration/Neutral/ucrt.props` |
+
+For a single-entry Windows x64 graph without temporary directories, bind `DesktopGraphHost` to `MSBuild/Current/Bin/amd64/DesktopGraphHost.exe` to run the helper and Build under desktop MSBuild. Run [build.ps1](../tools/DesktopGraphHost/build.ps1) on a private layout with Roslyn, SDK resolvers, Common props and targets, and the Framework XAML, ServiceModel and Workflow targets under `MSBuild/Framework`. Bind `IjwHostSourcePath` to `ijwhost.dll` with its import library alongside.
 
 ## Build and artifacts
 

@@ -53,6 +53,25 @@ internal static class Program
         globals.Remove("TaskFactoryAssemblyToUse");
         foreach (var pair in overrides) globals[pair.Key] = pair.Value;
         using var collection = new ProjectCollection();
+        var parameters = new BuildParameters(collection)
+        {
+            MaxNodeCount = 1,
+            EnableNodeReuse = false,
+            Loggers = new ILogger[] { new ConsoleLogger(LoggerVerbosity.Minimal) }
+        };
+        using var manager = new BuildManager();
+        if (request.Name == "Helper")
+        {
+            var restore = manager.Build(parameters, new BuildRequestData((string)root.Attribute("Path"), globals, null,
+                new[] { "CppCliHelper" }, null));
+            if (restore.OverallResult != BuildResultCode.Success)
+            {
+                Console.Error.WriteLine(restore.Exception);
+                return 1;
+            }
+            new XElement("Restored").Save(output);
+            return 0;
+        }
         var graph = new ProjectGraph((string)root.Attribute("Path"), globals, collection);
         if (graph.ProjectNodes.Count != expected.Length) throw new InvalidDataException("Desktop graph size changed");
         var shared = new HashSet<string>(request.Elements("File").Select(f => f.Value), StringComparer.OrdinalIgnoreCase);
@@ -95,13 +114,6 @@ internal static class Program
             if (!references.SequenceEqual(pair.Value.Elements("Edge").Select(e => (int)e).OrderBy(i => i)))
                 throw new InvalidDataException("Desktop graph edges changed: " + pair.Key.ProjectInstance.FullPath);
         }
-        var parameters = new BuildParameters(collection)
-        {
-            MaxNodeCount = 1,
-            EnableNodeReuse = false,
-            Loggers = new ILogger[] { new ConsoleLogger(LoggerVerbosity.Minimal) }
-        };
-        using var manager = new BuildManager();
         var flags = expected.Any(n => (bool)n.Attribute("References")) ?
             BuildRequestDataFlags.ProvideProjectStateAfterBuild : BuildRequestDataFlags.None;
         var result = manager.Build(parameters, new GraphBuildRequestData(graph, new[] { "Build" }, null, flags));

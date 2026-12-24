@@ -122,7 +122,7 @@ Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [de
 | WindowsBase | 6 | 24 | 32 | 26 |
 | PresentationBuildTasks | 1 | 9 | 14 | 13 |
 
-**WPF C++/CLI (experimental).** On Windows x64, `ProjectSync --package-build` with [reviewed mappings](api.md#experimental-ccli-dependencies) published PresentationCore (15 projects) and PresentationFramework (27) at [WPF ae7ab9b](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f). Desktop `MSBuild.exe -graphBuild -t:Build -m:1` built both and DirectWriteForwarder twice with unchanged locks but differing DLL hashes. GraphBuild’s .NET host fails loading `CanonicalTrackedOutputFiles` (MSB4018). Native WPF Bazel builds and cache recovery remain unqualified.
+**WPF C++/CLI (experimental).** On Windows x64, `GraphBuild action` with the [desktop host](api.md#experimental-ccli-dependencies), SDK 11.0.100-rc.1.26425.128 and MSVC 14.52.37025 built and verified the 27-project [PresentationFramework graph](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f), including DirectWriteForwarder and PresentationCore. Both helper restores used desktop MSBuild. The default .NET host still fails the VC task (MSB4018). Native WPF Bazel cache recovery remains unqualified.
 
 ### Graph editor snapshots
 
