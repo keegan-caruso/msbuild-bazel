@@ -300,6 +300,14 @@ def _automatic_partitions(env, targets):
         env.expect.that_collection(paths(action(target, "MSBuildGraph").inputs)).contains(prefix + "Source.cs")
     env.expect.that_collection(paths(targets.small_ref[DefaultInfo].files)).contains_exactly([prefix + "small.graph/files/obj/ref/Library.dll"])
 
+def _direct_runtime_runfiles(env, targets):
+    app = targets.app[DefaultInfo]
+    runfiles = paths(app.default_runfiles.files)
+    env.expect.that_collection(runfiles).contains("tests/analysis/dotnet")
+    env.expect.that_collection(runfiles).contains("tests/analysis/host/fxr/mock")
+    env.expect.that_collection(runfiles).not_contains("tests/analysis/direct_host_layout.layout")
+    env.expect.that_collection([a.mnemonic for a in targets.app[TestingAspectInfo].actions]).not_contains("MSBuildGraphRuntime")
+
 def _launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
@@ -431,6 +439,31 @@ def graph_tests(name):
     msbuild_runtime(name = "smoke_host", layout = ":smoke_host_layout", entry_point = "dotnet", runtime_identifier = "linux-arm64", version = "11.0.0", data = ["payload.txt"], tags = ["manual"])
     msbuild_graph_test(name = "coverage_test", graph = ":graph", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
     analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = {"//command_line_option:collect_code_coverage": True})
+    msbuild_layout(name = "direct_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
+    msbuild_runtime(
+        name = "direct_host",
+        layout = ":direct_host_layout",
+        runfiles_entry = "dotnet",
+        runfiles_files = [":sdk_files"],
+        entry_point = "dotnet",
+        runtime_identifier = "linux-arm64",
+        version = "11.0.0",
+        tags = ["manual"],
+    )
+    msbuild_graph_binary(
+        name = "direct_runfiles_app",
+        graph = ":selected",
+        project = "App.csproj",
+        runtime_host = ":direct_host",
+        native_runfiles = True,
+        tags = ["manual"],
+    )
+    analysis_test(
+        name = name + "_direct_runtime_runfiles",
+        targets = {"app": ":direct_runfiles_app"},
+        config_settings = {"//command_line_option:platforms": "@platforms//host"},
+        impl = _direct_runtime_runfiles,
+    )
     msbuild_graph_test(name = "registered_smoke", graph = ":graph", project = "App.csproj", tags = ["manual"])
     analysis_test(
         name = name + "_coverage_executable_enabled",
