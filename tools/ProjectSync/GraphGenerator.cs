@@ -553,6 +553,14 @@ internal static class GraphGenerator
         {
             contractData["Restore"] = JsonSerializer.SerializeToNode(restore);
         }
+        if (mappings.CppCliHelpers.Count != 0)
+        {
+            if (restore is not null || mappings.Partitioning is not null)
+            {
+                throw new InvalidDataException("C++/CLI helper graphs require a whole graph action without prepared or partitioned Restore");
+            }
+            contractData["CppCliHelpers"] = JsonSerializer.SerializeToNode(mappings.CppCliHelpers);
+        }
         if (inputDirectories.Length != 0)
         {
             contractData["Version"] = 4;
@@ -1146,7 +1154,8 @@ internal static class GraphGenerator
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
             return packageBuild && (relative.StartsWith(".nuget/", StringComparison.Ordinal) ||
-                relative.EndsWith(".nuget.g.props", StringComparison.Ordinal) || relative.EndsWith(".nuget.g.targets", StringComparison.Ordinal));
+                relative.EndsWith(".nuget.g.props", StringComparison.Ordinal) || relative.EndsWith(".nuget.g.targets", StringComparison.Ordinal) ||
+                mappings.CppCliHelpers.Values.Any(helper => relative.StartsWith(Path.GetDirectoryName(helper.Project)!.Replace('\\', '/') + "/", StringComparison.Ordinal)));
         }
         bool IsBoundReference(string path) => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
             view?.Labels.ContainsKey(Relative(path)) == true;

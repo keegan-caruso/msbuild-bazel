@@ -70,6 +70,7 @@ internal static class GraphRunner
         }
         RulesMSBuild.GraphEntryProperties.Validate(contract.Entries ?? [contract.Entry], contract.EntryProperties ?? [], (contract.ToolProperties ?? []).Keys);
         var target = args[0] is "build" or "action" && args.Length > 4 ? args[4] : "Build";
+        CppCliRestore.ValidateMode(contract, args[0], target, options);
         // Restore keys the full synchronized contract before target-specific
         // output selection. Check directory overlaps against the requested target.
         var restoreContract = GraphTools.Bind(contract, root, sdkRoot);
@@ -142,7 +143,8 @@ internal static class GraphRunner
             }
             foreach (var directory in inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories))
             {
-                if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
+                if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any() &&
+                    !CppCliRestore.ContainsOnlyHelperOutputs(contract, contractFiles, directory))
                 {
                     throw new InvalidDataException("Graph execution requires empty declared output directories: " + directory);
                 }
@@ -214,6 +216,7 @@ internal static class GraphRunner
             var executionSeconds = timer.Elapsed.TotalSeconds;
             var verificationTimer = System.Diagnostics.Stopwatch.StartNew();
             inputs.VerifyUnchangedInputs();
+            CppCliRestore.Verify(contract, contractFiles);
             var temporaryDirectoriesRemoved = temporaryOutputs.Discard(result);
             inputs.VerifyPackagingOutputs(target);
             new GraphVerification(inputs, temporaryOutputs).VerifyFreshBuild(result);

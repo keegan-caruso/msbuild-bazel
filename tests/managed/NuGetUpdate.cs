@@ -201,6 +201,122 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public async Task GraphBuildRestoresLockedCppCliHelperAndKeepsBuildOffline()
+    {
+        WriteCppCliFixture();
+        const string native = "bridge/Bridge.vcxproj";
+        var package = PathOf("distdir/" + PackageName);
+        Write("bridge/helper.xml", Read("bridge/helper.xml").Replace("</Project>", """
+            <ItemGroup><PackageReference Include="Fixture.Cache" Version="1.0.0" /></ItemGroup></Project>
+            """));
+        const string helper = "bridge/obj/CppCliSupport/CppClrSupport_Bridge.csproj";
+        Write(native, Read(native).Replace("<Project>", "<Project DefaultTargets=\"Build\">").Replace("<Target Name=\"Build\" />", """
+            <Target Name="Build" DependsOnTargets="CppCliHelper">
+              <Error Condition="'$(RestoreLockedMode)' != 'true' or '$(RestorePackagesWithLockFile)' != 'true'" Text="Build helper must stay locked" />
+              <Error Condition="'$(RestoreConfigFile)' == '' or '$(RestoreSources)' == ''" Text="Build helper must stay offline" />
+              <MakeDir Directories="bin" />
+              <WriteLinesToFile File="bin/Bridge.dll" Lines="synthetic native output" Overwrite="true" />
+            </Target>
+            """));
+        Write(native, Read(native).Replace("</Project>", """
+            <Target Name="GetNativeManifest" />
+            <Target Name="GetTargetPath" />
+            <Target Name="GetCopyToOutputDirectoryItems" />
+            </Project>
+            """));
+        Write("App.csproj", Read("App.csproj").Replace("Include=\"bridge/Bridge.vcxproj\"", "Include=\"bridge/Bridge.vcxproj\" ReferenceOutputAssembly=\"false\""));
+        var mapping = JsonNode.Parse(Read("map.json"))!;
+        mapping["cppCliHelpers"]![native]!["sha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf("bridge/helper.xml"))));
+        mapping["projects"] = System.Text.Json.JsonSerializer.SerializeToNode(new Dictionary<string, object>
+        {
+            [native] = new
+            {
+                documents = new Dictionary<string, object>
+                {
+                    [native] = new
+                    {
+                        sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf(native)))),
+                        targets = new[] { "CppCliHelper", "Build", "GetNativeManifest", "GetTargetPath", "GetCopyToOutputDirectoryItems" },
+                        inputs = new[] { "bridge/helper.xml" }
+                    }
+                }
+            }
+        });
+        Write("map.json", mapping.ToJsonString());
+        await using (var feed = new PackageFeed())
+        {
+            Write("NuGet.Config", $"""<configuration><packageSources><clear/><add key="fixture" value="{feed.Address}/index.json" allowInsecureConnections="true"/></packageSources></configuration>""");
+            ExpectSuccess([.. Update(Root, "App.csproj"), "--mappings", "map.json"]);
+        }
+        // Acquisition has stopped. Sync and both runtime Restore passes must use the declared archive.
+        Write("inputs.json", System.Text.Json.JsonSerializer.Serialize(new
+        {
+            inputs = Array.Empty<object>(),
+            packages = new[] { new { id = "Fixture.Cache", version = "1.0.0", runfile = "distdir/" + PackageName, archive = true } },
+            packageLock = "//:locked"
+        }));
+        ExpectSuccess([Runner, Root, Path.Combine(SDK, "sdk", "11.0.100"), "App.csproj",
+            "--package-build", "--mappings", "map.json", "--inputs", PathOf("inputs.json"), "--runfiles", Root]);
+        Directory.CreateDirectory(PathOf(".package-source"));
+        File.Copy(package, PathOf(".package-source/" + PackageName));
+        var graph = JsonNode.Parse(Read("graph.generated.json"))!;
+        Assert.Equal(helper, (string?)graph["CppCliHelpers"]?[native]?["Project"]);
+        var contract = Path.Combine(Path.GetTempPath(), "d04-helper-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.Move(PathOf("graph.generated.json"), contract);
+            File.Delete(PathOf("graph.generated.bzl"));
+            void Reject(Action<JsonNode> change, string reason, string target = "Build", IDictionary<string, string?>? environment = null, string operation = "action")
+            {
+                var altered = graph.DeepClone();
+                change(altered);
+                File.WriteAllText(contract, altered.ToJsonString());
+                string[] request = [GraphRunner, operation, Root, contract, PathOf("report.json")];
+                if (operation != "inspect")
+                    request = [.. request, target];
+                var result = Run(Dotnet, request, env: environment);
+                Assert.NotEqual(0, result.Code);
+                Assert.Contains(reason, result.Stdout + result.Stderr);
+                Assert.False(File.Exists(PathOf("bridge/bin/Bridge.dll")));
+                foreach (var directory in new[] { "obj", "bin", "bridge/obj", "bridge/bin", ".nuget" })
+                    if (Directory.Exists(PathOf(directory)))
+                        Directory.Delete(PathOf(directory), true);
+            }
+            Reject(node => node["CppCliHelpers"]![native]!["Sha256"] = new string('0', 64), "helper digest");
+            Reject(node => node["CppCliHelpers"]![native]!["RuntimeIdentifier"] = "win-arm64", "does not match evaluated project");
+            Reject(node => node["CppCliHelpers"]![native]!["Project"] = "../outside.csproj", "workspace-relative");
+            Reject(node => node.AsObject().Remove("CppCliHelpers"), "Missing C++/CLI helper contract");
+            Reject(node => node["EntryProperties"]!["App.csproj"]!["RestoreSources"] = "https://example.invalid/feed", "graph entry property");
+            Reject(node => node["Properties"]!["RestoreLockedMode"] = "false", "controlled by declared archives");
+            foreach (var target in new[] { "Pack", "Publish", "DesignTimeBuild" })
+                Reject(_ => { }, "whole graph Build action", target);
+            foreach (var operation in new[] { "inspect", "build", "prepare", "partition-restore" })
+                Reject(_ => { }, "whole graph Build action", operation: operation);
+            foreach (var variable in new[] { "RULES_MSBUILD_GRAPH_PREPARED_RESTORE", "RULES_MSBUILD_PARTITION_ASSETS" })
+                Reject(_ => { }, "whole graph Build action", environment: new Dictionary<string, string?> { [variable] = Root });
+            var stable = Read("bridge/packages.Bridge.lock.json");
+            Write("bridge/packages.Bridge.lock.json", stable.Replace("net11.0", "net10.0"));
+            Reject(node => node["DefinitionDigests"]!["bridge/packages.Bridge.lock.json"] =
+                Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf("bridge/packages.Bridge.lock.json")))), "NU1004");
+            Write("bridge/packages.Bridge.lock.json", stable);
+            var authored = Read("bridge/helper.xml");
+            Write("bridge/helper.xml", authored + "\n");
+            Reject(_ => { }, "helper digest");
+            Write("bridge/helper.xml", authored);
+            File.WriteAllText(contract, graph.ToJsonString());
+            ExpectSuccess([GraphRunner, "action", Root, contract, PathOf("report.json"), "Build"]);
+            Assert.True(File.Exists(PathOf("bridge/bin/Bridge.dll")));
+            Assert.True(File.Exists(PathOf(".nuget/fixture.cache/1.0.0/buildTransitive/Fixture.Cache.props")));
+            Assert.Equal(Read("bridge/packages.Bridge.lock.json"), Read("bridge/obj/CppCliSupport/packages.lock.json"));
+            Assert.True(File.Exists(PathOf(helper)));
+        }
+        finally
+        {
+            File.Delete(contract);
+        }
+    }
+
+    [Fact]
     public void NativeProjectWithoutRestoreMetadataPreservesManagedLocks()
     {
         Write("NuGet.Config", EmptySources);

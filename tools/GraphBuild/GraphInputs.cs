@@ -16,6 +16,7 @@ internal sealed class GraphInputs : IDisposable
     private readonly bool readOnlyPackages;
     private readonly Dictionary<string, string> resolvedInputs;
     private readonly HashSet<string> sharedPaths;
+    private readonly Dictionary<string, string> helperOutputs;
     private readonly Dictionary<string, string[]> packagePathAliases;
     private readonly Dictionary<ProjectGraphNode, ProjectContract> projects = [];
     private readonly List<ProjectConfiguration> packaging = [];
@@ -43,6 +44,7 @@ internal sealed class GraphInputs : IDisposable
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Files = new(root, sdkRoot, links);
+        helperOutputs = Files.ResolveInputs((contract.CppCliHelpers ?? []).Values.SelectMany(helper => helper.Outputs));
         GraphTrees.Verify(contract, Files);
         contract = CompileGlobInputs.Expand(contract, Files);
         this.contract = contract;
@@ -194,7 +196,8 @@ internal sealed class GraphInputs : IDisposable
         }
         EvaluationSeconds = timer.Elapsed.TotalSeconds;
         timer.Restart();
-        inputDigests = resolvedInputs.ToDictionary(pair => pair.Key, pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
+        inputDigests = resolvedInputs.Concat(helperOutputs).DistinctBy(pair => pair.Key).ToDictionary(pair => pair.Key,
+            pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
         InputHashSeconds = timer.Elapsed.TotalSeconds;
     }
 
@@ -473,7 +476,7 @@ internal sealed class GraphInputs : IDisposable
         }
         void Require(string path)
         {
-            if (!allowed.Contains(path) && !sharedPaths.Contains(path))
+            if (!allowed.Contains(path) && !sharedPaths.Contains(path) && !helperOutputs.Values.Contains(path, StringComparer.Ordinal))
             {
                 if (RelativePathComponents.IsDirectoryBuildProbe(path))
                 {

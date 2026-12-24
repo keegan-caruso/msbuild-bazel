@@ -89,6 +89,7 @@ internal static class Restore
                 Invoke([entry], "restoreEntry");
             }
         }
+        contract = CppCliRestore.Run(contract, root, sdkRoot, config, source, singleNode);
         var packageFiles = Directory.Exists(packages) ? Directory.GetFiles(packages, "*", SearchOption.AllDirectories)
             .Select(path => RelativePathComponents.LogicalRelative(root, path)) : [];
         return contract with
