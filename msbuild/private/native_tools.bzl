@@ -48,7 +48,7 @@ def windows_tools(ctx):
             return tools
     return None
 
-def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, environment = {}):
+def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, environment = {}, tool = None):
     """Expose an unchanged PE and its runfile request to Bazel run or test.
 
     Args:
@@ -59,12 +59,18 @@ def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, en
         transitive: Additional runfile depset.
         outputs: Default rule outputs if distinct from the launcher.
         environment: Extra test environment.
+        tool: Explicit native helper ("artifact_tools" or "launcher").
 
     Returns:
         Executable and launch environment providers.
     """
     executable = ctx.actions.declare_file(ctx.label.name + ".exe")
-    source = tools.artifact_tools if outputs != None else tools.launcher
+    if tool == "launcher":
+        source = tools.launcher
+    elif tool == "artifact_tools" or outputs != None:
+        source = tools.artifact_tools
+    else:
+        source = tools.launcher
     ctx.actions.run(
         executable = tools.launcher,
         arguments = ["install", source.path, executable.path],

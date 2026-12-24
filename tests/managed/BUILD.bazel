@@ -14,6 +14,7 @@ filegroup(
         "ManagedTests.csproj",
         "packages.lock.json",
         "//tools:RelativePathComponents.cs",
+        "//tools:Runfiles.cs",
         "//tools/BuildLauncher:IsolatedDotnet.cs",
         "//tools/BuildLauncher:Staging.cs",
         "//tools/GraphBuild:sources",

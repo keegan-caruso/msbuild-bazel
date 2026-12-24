@@ -159,7 +159,7 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = []
             "prepared": runfile(ctx, prepared) if prepared else None,
             "inputs": runfile(ctx, manifest) if manifest else None,
         }))
-        return windows_launcher(ctx, tools, request, files, transitive)
+        return windows_launcher(ctx, tools, request, files, transitive, outputs = depset([prepared]) if prepared else None, tool = "launcher")
 
     setup = []
     for name, file in [("prepared", prepared), ("inputs", manifest), ("mappings", mappings)]:

@@ -9,9 +9,9 @@ internal static class Program
     {
         try
         {
-            if (Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST") is { Length: > 0 } request)
+            if (Runfiles.TryResolveLaunchRequest(out var requestPath, out var files, out var context))
             {
-                return Run(SyncLaunch.Configure(request, args));
+                return Run(SyncLaunch.Configure(requestPath, files, context, args));
             }
             return args switch
             {
