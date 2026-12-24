@@ -18,7 +18,7 @@ graph = json.loads(result)
 labels = {row['id']: row['label'] for row in graph['targets']}
 expected = {
     '//tests/analysis:tool_layout': {},
-    '//tests/analysis:graph': {},
+    '//tests/analysis:graph': {'block-network': '1'},
 }
 seen = set()
 for action in graph['actions']:

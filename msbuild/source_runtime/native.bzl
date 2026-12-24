@@ -44,6 +44,7 @@ def _tools(ctx):
             fail("Expected a pinned Ubuntu package: " + url)
         files[url[len(_POOL):]] = package["sha256"]
     download_packages(ctx, files, arch)
+    return ctx.repo_metadata(reproducible = True)
 
 _native_tools = repository_rule(
     implementation = _tools,
