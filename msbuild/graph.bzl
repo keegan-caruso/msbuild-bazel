@@ -182,8 +182,8 @@ def _graph_action(ctx, prepare = False):
     portable_partition = selection and not linux_stable_paths
     automatic = (ctx.attr.automatic_sandbox_inputs and
                  ctx.attr._sandbox_inputs_setting[SandboxInputsSettingInfo].enabled and
-                 selection and (shared or cached) and
-                 tc.runtime_identifier == "osx-arm64" and not ctx.attr.source_root and
+                 portable_partition and (shared or cached) and
+                 tc.runtime_identifier in ["osx-arm64", "linux-arm64", "linux-x64"] and not ctx.attr.source_root and
                  not ctx.attr.debug_source_root and all([file.is_source and not file.is_directory and file.path == file.short_path for file in ctx.files.srcs]))
     matching_sdk = False
     if portable_partition and _RunnerSdkInfo in ctx.attr.runner:

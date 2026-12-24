@@ -582,6 +582,22 @@ def graph_tests(name):
         },
         impl = lambda env, target: _sandbox_inputs_flag(env, target, False),
     )
+    analysis_test(
+        name = name + "_sandbox_inputs_linux_enabled",
+        target = ":auto_sandbox_graph__app",
+        config_settings = {
+            str(Label("//msbuild:sandbox_inputs")): True,
+        },
+        impl = lambda env, target: _sandbox_inputs_flag(env, target, True),
+    )
+    analysis_test(
+        name = name + "_sandbox_inputs_linux_disabled",
+        target = ":auto_sandbox_graph__app",
+        config_settings = {
+            str(Label("//msbuild:sandbox_inputs")): False,
+        },
+        impl = lambda env, target: _sandbox_inputs_flag(env, target, False),
+    )
     msbuild_graph(
         name = "cpu_graph",
         partitions = groups,
