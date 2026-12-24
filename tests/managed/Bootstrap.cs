@@ -70,8 +70,13 @@ public sealed class Bootstrap : ToolFixture
     }
 
     [Fact]
-    public void DefaultRootIsLeftToBazel() =>
-        Assert.Equal(["--max_idle_secs=120", "query", "//..."], Wrap("server", "query", "//..."));
+    public void DefaultRootIsLeftToBazel()
+    {
+        Assert.Equal(["query", "//..."], Wrap("server", "query", "//..."));
+        string bazelrc = File.ReadAllText(Path.Combine(Repository, ".bazelrc"));
+        Assert.Contains("startup --max_idle_secs=120", bazelrc);
+        Assert.Contains("test --test_output=errors", bazelrc);
+    }
 
     [Fact]
     public void ExplicitStartupPathsAreForwardedInBatchMode()

@@ -16,7 +16,10 @@ filegroup(
     ],
 )
 
-exports_files([".editorconfig"])
+exports_files([
+    ".bazelrc",
+    ".editorconfig",
+])
 
 # Declared sources for independent integration consumers; no checkout access.
 filegroup(
