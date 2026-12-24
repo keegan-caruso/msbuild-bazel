@@ -8,14 +8,30 @@ load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 def _adapter(ctx):
     output = ctx.actions.declare_directory(ctx.label.name + ".tool")
     packages = ctx.files.packages
+    feed_files = packages
+    feed_dir = None
+    if packages:
+        dirs = {f.dirname: True for f in packages}
+        if len(dirs) == 1:
+            feed_dir = packages[0].dirname
+        else:
+            # Bzlmod nuget.lock exposes each archive from its own repository.
+            # Link them into one flat feed directory for offline Restore.
+            links = []
+            for f in packages:
+                link = ctx.actions.declare_file(ctx.label.name + ".feed/" + f.basename)
+                ctx.actions.symlink(output = link, target_file = f)
+                links.append(link)
+            feed_files = links
+            feed_dir = links[0].dirname
     bootstrap_project(
         ctx,
         ctx.file.dotnet,
         ctx.file.project,
-        depset(packages, transitive = [ctx.attr.srcs[DefaultInfo].files, ctx.attr.sdk[DefaultInfo].files]),
+        depset(feed_files, transitive = [ctx.attr.srcs[DefaultInfo].files, ctx.attr.sdk[DefaultInfo].files]),
         [output],
         "MSBuildTestBootstrap",
-        packages = packages[0].dirname if packages else None,
+        packages = feed_dir,
     )
     return [DefaultInfo(files = depset([output]))]
 
