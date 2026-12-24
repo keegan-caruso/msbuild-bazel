@@ -4,7 +4,28 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
+
+# buildifier: disable=bzl-visibility
+load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runner")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
+
+def _generated_sdk_impl(ctx):
+    root = ctx.label.name + "/"
+    dotnet = ctx.actions.declare_file(root + "dotnet")
+    ctx.actions.write(dotnet, "#!/bin/sh\n", is_executable = True)
+    files = [dotnet]
+    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.100/mock.targets"]:
+        file = ctx.actions.declare_file(root + relative)
+        ctx.actions.write(file, "")
+        files.append(file)
+    return [DefaultInfo(files = depset(files), executable = dotnet), OutputGroupInfo(dotnet = depset([dotnet]))]
+
+_generated_sdk = rule(implementation = _generated_sdk_impl, executable = True)
+
+def _sdk_runner_exec_alignment(env, target):
+    bootstrap = action(target, "MSBuildRunnerBootstrap")
+    env.expect.that_collection(paths(bootstrap.outputs)).contains("tests/analysis/generated_sdk_runner/ArtifactTools.dll")
+
 
 def _adapter_flags(env, target):
     args = action(target, "MSBuildGraphBootstrap").argv
@@ -297,6 +318,23 @@ def graph_tests(name):
     Args:
         name: Test prefix.
     """
+    _generated_sdk(name = "generated_sdk", tags = ["manual"])
+    native.filegroup(name = "generated_sdk_dotnet", srcs = [":generated_sdk"], output_group = "dotnet", tags = ["manual"])
+    sdk_runner(
+        name = "generated_sdk_runner",
+        dotnet = ":generated_sdk_dotnet",
+        sdk = ":generated_sdk",
+        sdk_version = "11.0.100",
+        project = "App.csproj",
+        sources = ":sdk_files",
+        tags = ["manual"],
+    )
+    analysis_test(
+        name = name + "_sdk_runner_exec_alignment",
+        target = ":generated_sdk_runner",
+        config_settings = {"//command_line_option:compilation_mode": "opt"},
+        impl = _sdk_runner_exec_alignment,
+    )
     msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
     native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])
