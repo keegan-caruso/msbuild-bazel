@@ -1,6 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "graph_resources", "single_node", "single_node_resources", "stable_paths")
+load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources", "stable_paths")
 load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_artifacts", "compose_workspace", "declare_artifacts", "merge_artifacts", "runtime_inputs")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action", "build_launcher")
@@ -294,14 +294,7 @@ def _graph_action(ctx, prepare = False):
         # references have a different physical path in the execroot.
         for destination, artifact in selection.compiler_inputs.items():
             direct.add_all([artifact.path, destination])
-        action_env.update({
-            "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
-            "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
-            "DOTNET_NOLOGO": "1",
-            "DOTNET_CLI_USE_MSBUILD_SERVER": "false",
-            "MSBUILDUSESERVER": "0",
-            "MSBUILDDISABLENODEREUSE": "1",
-        })
+        action_env.update(DOTNET_ISOLATED_ENV)
         if ctx.attr.profile_build:
             action_env["RULES_MSBUILD_GRAPH_PROFILE"] = "1"
         ctx.actions.run(
@@ -363,9 +356,7 @@ def _graph_action(ctx, prepare = False):
     export DOTNET_ROOT="$(dirname "$dotnet")" DOTNET_CLI_HOME="$scratch" HOME="$scratch"
     if test "${RULES_MSBUILD_GRAPH_SINGLE_NODE:-}" = 1; then export TMPDIR="$scratch"; fi
     export PATH="$DOTNET_ROOT:/usr/bin:/bin"
-    export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1
-    export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
-    export MSBUILDDISABLENODEREUSE=1
+    __DOTNET_ISOLATED_ENV__
     native_path() {
         if test "$1" = -; then echo -; return; fi
         case "$rules_msbuild_platform" in
@@ -385,8 +376,6 @@ def _graph_action(ctx, prepare = False):
             export NUGET_PACKAGES="$native_scratch/packages"
             # NuGet constructs machine-wide settings even with an explicit config.
             export PROGRAMFILES="$native_scratch/programfiles"
-            export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false DOTNET_GENERATE_ASPNET_CERTIFICATE=false
-            export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
             ;;
     esac
     if test "$isolated" = 1; then
@@ -410,7 +399,7 @@ def _graph_action(ctx, prepare = False):
     if test -n "$staging"; then
         "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" publish "$(native_path "$contract")" "$(native_path "$staging")" "$(native_path "$output")" "$target" "$retain" "$(native_path "$plan")"
     fi
-    """
+    """.replace("__DOTNET_ISOLATED_ENV__", shell_env_exports(DOTNET_ISOLATED_ENV))
         action = dict(
             resource_set = resources if linux_stable_paths or ctx.attr.partition_contracts or shared or cached else None,
             inputs = action_inputs,

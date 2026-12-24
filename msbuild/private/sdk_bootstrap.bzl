@@ -1,6 +1,7 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components")
@@ -46,8 +47,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         setup = 'repository="$(native_path "$(dirname "$(dirname "$(dirname "$project")")")")"'
         properties = '-p:PathMap="$repository=/_/rules_msbuild%2C$native_scratch=/_/bootstrap"'
     else:
-        setup = """export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
-export DOTNET_MULTILEVEL_LOOKUP=0 NUGET_PACKAGES="$native_scratch/packages"
+        setup = """export DOTNET_MULTILEVEL_LOOKUP=0 NUGET_PACKAGES="$native_scratch/packages"
 cd "$scratch"
 """
         properties = "-p:DebugType=None"
@@ -87,16 +87,13 @@ case "$rules_msbuild_platform" in
         ;;
 esac
 export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")" DOTNET_CLI_HOME="$native_scratch"
-export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
-export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false DOTNET_GENERATE_ASPNET_CERTIFICATE=false
-export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
+%s
 %s
 %s
 "$dotnet" build "$(native_path "$project")" -c Release -o "$(native_path "$output")" --nologo \\
     -p:BaseIntermediateOutputPath="$native_scratch/obj/" -p:UseSharedCompilation=false \\
     -p:RestoreSources="%s" -p:RestoreConfigFile="$native_scratch/NuGet.Config" -p:NuGetAudit=false %s
-""" % (home, setup, "$feed" if packages else "$native_scratch/empty", properties),
+""" % (shell_env_exports(DOTNET_ISOLATED_ENV), home, setup, "$feed" if packages else "$native_scratch/empty", properties),
         mnemonic = mnemonic,
     )
 

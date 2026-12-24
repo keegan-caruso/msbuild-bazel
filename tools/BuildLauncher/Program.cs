@@ -43,20 +43,8 @@ internal static class Program
         var env = start.Environment;
         env["DOTNET_ROOT"] = Path.GetDirectoryName(start.FileName);
         env["DOTNET_CLI_HOME"] = scratch;
-        env["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = env["DOTNET_CLI_TELEMETRY_OPTOUT"] = env["DOTNET_NOLOGO"] = "1";
-        env["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
-        env["MSBUILDUSESERVER"] = "0";
-        env["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = env["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
-        env["DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE"] = "true";
-        if (OperatingSystem.IsWindows())
-        {
-            env["USERPROFILE"] = env["TEMP"] = env["TMP"] = env["SystemTemp"] = scratch;
-            foreach (var name in new[] { "APPDATA", "LOCALAPPDATA", "PROGRAMFILES" })
-            {
-                env[name] = Directory.CreateDirectory(Path.Combine(scratch, name)).FullName;
-            }
-            env["NUGET_PACKAGES"] = Path.Combine(scratch, "packages");
-        }
+        IsolatedDotnet.Apply(env);
+        IsolatedDotnet.ApplyWindowsProfile(env, scratch, OperatingSystem.IsWindows());
         return start;
     }
 
@@ -120,7 +108,6 @@ internal static class Program
         var start = Dotnet(dotnet, scratch.Root);
         var env = start.Environment;
         env["HOME"] = scratch.Root;
-        env["MSBUILDDISABLENODEREUSE"] = "1";
         env["PATH"] = env["DOTNET_ROOT"] + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin");
         if (Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1")
         {

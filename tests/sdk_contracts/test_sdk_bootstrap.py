@@ -17,8 +17,19 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class BootstrapPaths(unittest.TestCase):
-    def bootstrap(self, windows, path_map):
+    @staticmethod
+    def load_defaults():
         namespace = {}
+        tree = ast.parse((ROOT / 'msbuild/private/defaults.bzl').read_text())
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'DOTNET_ISOLATED_ENV' for t in node.targets):
+                exec(compile(ast.Module(body=[node], type_ignores=[]), 'defaults.bzl', 'exec'), namespace)
+            elif isinstance(node, ast.FunctionDef) and node.name == 'shell_env_exports':
+                exec(compile(ast.Module(body=[node], type_ignores=[]), 'defaults.bzl', 'exec'), namespace)
+        return namespace
+
+    def bootstrap(self, windows, path_map):
+        namespace = self.load_defaults()
         tree = ast.parse((ROOT / 'msbuild/private/sdk_bootstrap.bzl').read_text())
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'bootstrap_project')
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'sdk_bootstrap.bzl', 'exec'), namespace)
@@ -72,9 +83,8 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
                 self.assertEqual(data['env']['NUGET_PACKAGES'], scratch + '/packages')
                 for name in ['TEMP', 'TMP', 'SystemTemp']:
                     self.assertEqual(data['env'][name], scratch)
-            self.assertEqual(data['env']['DOTNET_ADD_GLOBAL_TOOLS_TO_PATH'], 'false')
-            self.assertEqual(data['env']['DOTNET_GENERATE_ASPNET_CERTIFICATE'], 'false')
-            self.assertEqual(data['env']['DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE'], 'true')
+            for key, expected in namespace['DOTNET_ISOLATED_ENV'].items():
+                self.assertEqual(data['env'][key], expected)
             if path_map:
                 self.assertIn('-p:PathMap=' + native_prefix + str(folder / 'repository with spaces') +
                               '=/_/rules_msbuild%2C' + scratch + '=/_/bootstrap', arguments)
@@ -91,6 +101,16 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
         for path_map in [False, True]:
             with self.subTest(path_map=path_map):
                 self.bootstrap(True, path_map)
+
+    def test_all_launch_paths_declare_canonical_isolated_env(self):
+        defaults = self.load_defaults()['DOTNET_ISOLATED_ENV']
+        sandbox = (ROOT / 'msbuild/graph-sandbox.sh').read_text()
+        for key, value in defaults.items():
+            self.assertIn(f"'{key}={value}'", sandbox)
+        for rel in ['msbuild/graph.bzl', 'msbuild/private/sdk_bootstrap.bzl', 'msbuild/private/sync_preparation.bzl']:
+            text = (ROOT / rel).read_text()
+            self.assertIn('DOTNET_ISOLATED_ENV', text, rel)
+            self.assertIn('shell_env_exports', text, rel)
 
 
 class RuntimeResponseFiles(unittest.TestCase):
