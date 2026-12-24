@@ -1,6 +1,18 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "SandboxInputsSettingInfo", "graph_resources", "single_node", "single_node_resources", "stable_paths")
+load(
+    "//msbuild/private:defaults.bzl",
+    "DotnetProcessorCountSettingInfo",
+    "EXECUTION_TOOLCHAINS",
+    "NugetXmldocModeSettingInfo",
+    "SINGLE_NODE_ENV",
+    "SandboxInputsSettingInfo",
+    "SingleNodeSettingInfo",
+    "graph_resources",
+    "single_node",
+    "single_node_resources",
+    "stable_paths",
+)
 load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts", "merge_artifacts")
 load("//msbuild/private:graph_execution.bzl", "run_direct_graph", "run_staged_graph")
@@ -308,6 +320,9 @@ _GRAPH_ATTRS = {
     "source_root": attr.string(),
     "automatic_sandbox_inputs": attr.bool(),
     "_sandbox_inputs_setting": attr.label(default = Label("//msbuild:sandbox_inputs"), providers = [SandboxInputsSettingInfo]),
+    "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
+    "_dotnet_processor_count_setting": attr.label(default = Label("//msbuild:dotnet_processor_count"), providers = [DotnetProcessorCountSettingInfo]),
+    "_nuget_xmldoc_mode_setting": attr.label(default = Label("//msbuild:nuget_xmldoc_mode"), providers = [NugetXmldocModeSettingInfo]),
     "sandbox_inputs": attr.bool(doc = "Direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),

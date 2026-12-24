@@ -1,6 +1,6 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "SyncProfileSettingInfo", "graph_resources", "shell_env_exports", "single_node")
 load(":native_tools.bzl", "windows_launcher", "windows_tools")
 load(":paths.bzl", "quote", "runfile")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
@@ -73,6 +73,8 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     prepared = ctx.actions.declare_directory(ctx.label.name + ".sync-prepared")
     flags = _sync_flags(ctx)
     environment = {key: value for key, value in ctx.configuration.default_shell_env.items() if key == "RULES_MSBUILD_SYNC_PROFILE"}
+    if ctx.attr._sync_profile_setting[SyncProfileSettingInfo].enabled:
+        environment["RULES_MSBUILD_SYNC_PROFILE"] = "1"
     if single_node(ctx):
         environment[SINGLE_NODE_ENV] = "1"
     inputs = content + bound_files + [payload, manifest]

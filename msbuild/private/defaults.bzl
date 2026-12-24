@@ -50,19 +50,69 @@ restricted_ipc_capability = rule(implementation = _restricted_ipc)
 
 def single_node(ctx):
     """Use one in-process MSBuild node on restricted executors or by request."""
-    return ctx.toolchains[_RESTRICTED_IPC_TOOLCHAIN] != None or ctx.configuration.default_shell_env.get(SINGLE_NODE_ENV) == "1"
+    return (
+        ctx.toolchains[_RESTRICTED_IPC_TOOLCHAIN] != None or
+        (hasattr(ctx.attr, "_single_node_setting") and ctx.attr._single_node_setting[SingleNodeSettingInfo].enabled) or
+        ctx.configuration.default_shell_env.get(SINGLE_NODE_ENV) == "1"
+    )
 
 def graph_resources(_os_name, _input_size):
     """Reserve one CPU and one GiB per MSBuild node for local scheduling."""
     return {"cpu": 4, "memory": 4096}
 
 SandboxInputsSettingInfo = provider("Whether automatic direct Bazel sandbox reads are enabled.", fields = ["enabled"])
+SingleNodeSettingInfo = provider("Whether MSBuild graph and sync actions are restricted to one node.", fields = ["enabled"])
+DotnetProcessorCountSettingInfo = provider("Optional DOTNET_PROCESSOR_COUNT value for direct sandbox builds.", fields = ["value"])
+NugetXmldocModeSettingInfo = provider("Optional NUGET_XMLDOC_MODE value for scoped locked Restore.", fields = ["value"])
+SyncProfileSettingInfo = provider("Whether MSBuildSyncPrepare records sync profiling.", fields = ["enabled"])
 
 def _sandbox_inputs_setting(ctx):
     return [SandboxInputsSettingInfo(enabled = ctx.build_setting_value)]
 
 sandbox_inputs_setting = rule(
     implementation = _sandbox_inputs_setting,
+    attrs = {"scope": attr.string(default = "universal")},
+    build_setting = config.bool(flag = True),
+)
+
+def _single_node_setting(ctx):
+    return [SingleNodeSettingInfo(enabled = ctx.build_setting_value)]
+
+single_node_setting = rule(
+    implementation = _single_node_setting,
+    attrs = {"scope": attr.string(default = "universal")},
+    build_setting = config.bool(flag = True),
+)
+
+def _dotnet_processor_count_setting(ctx):
+    value = ctx.build_setting_value
+    if value and not value.isdigit():
+        fail("dotnet_processor_count must be empty or a positive integer: " + value)
+    return [DotnetProcessorCountSettingInfo(value = value)]
+
+dotnet_processor_count_setting = rule(
+    implementation = _dotnet_processor_count_setting,
+    attrs = {"scope": attr.string(default = "universal")},
+    build_setting = config.string(flag = True),
+)
+
+def _nuget_xmldoc_mode_setting(ctx):
+    value = ctx.build_setting_value
+    if value not in ["", "skip"]:
+        fail("nuget_xmldoc_mode must be empty or 'skip': " + value)
+    return [NugetXmldocModeSettingInfo(value = value)]
+
+nuget_xmldoc_mode_setting = rule(
+    implementation = _nuget_xmldoc_mode_setting,
+    attrs = {"scope": attr.string(default = "universal")},
+    build_setting = config.string(flag = True),
+)
+
+def _sync_profile_setting(ctx):
+    return [SyncProfileSettingInfo(enabled = ctx.build_setting_value)]
+
+sync_profile_setting = rule(
+    implementation = _sync_profile_setting,
     attrs = {"scope": attr.string(default = "universal")},
     build_setting = config.bool(flag = True),
 )

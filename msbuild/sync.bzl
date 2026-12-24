@@ -1,6 +1,6 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS")
+load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "SyncProfileSettingInfo")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
 load("//msbuild/private:paths.bzl", _TOOLCHAIN = "TOOLCHAIN", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
@@ -172,6 +172,8 @@ _sync = rule(
         "mappings": attr.label(allow_single_file = [".json"]),
         "_sources": attr.label(default = Label("//tools/ProjectSync:sources")),
         "_project": attr.label(default = Label("//tools/ProjectSync:ProjectSync.csproj"), allow_single_file = True),
+        "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
+        "_sync_profile_setting": attr.label(default = Label("//msbuild:sync_profile"), providers = [SyncProfileSettingInfo]),
     } | _shell_launcher_attrs(),
 )
 
