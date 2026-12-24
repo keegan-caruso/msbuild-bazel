@@ -27,6 +27,10 @@ def _archive(ctx):
             fail(("ASP.NET " if ctx.attr.kind == "aspnetcore" else "") + "runtime archive is missing declared layout component: " + path)
     ctx.file("BUILD.bazel", """load(%s, "msbuild_layout", "msbuild_runtime")
 package(default_visibility = ["//visibility:public"])
+filegroup(
+    name = "files",
+    srcs = glob(["runtime/**"], allow_empty = False),
+)
 msbuild_layout(
     name = "layout",
     paths = {p: p[len("runtime/"):] for p in glob(["runtime/**"], allow_empty = False)},
@@ -34,6 +38,8 @@ msbuild_layout(
 msbuild_runtime(
     name = "runtime",
     layout = ":layout",
+    runfiles_entry = %s,
+    runfiles_files = [":files"],
     integrity = %s,
     frameworks = %s,
     entry_point = %s,
@@ -41,7 +47,7 @@ msbuild_runtime(
     version = %s,
     target_compatible_with = %s,
 )
-""" % (json.encode(str(ctx.attr._defs)), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode(dotnet), json.encode(ctx.attr.platform), json.encode(ctx.attr.version), json.encode(SDK_PLATFORMS[ctx.attr.platform])))
+""" % (json.encode(str(ctx.attr._defs)), json.encode("runtime/" + dotnet), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode(dotnet), json.encode(ctx.attr.platform), json.encode(ctx.attr.version), json.encode(SDK_PLATFORMS[ctx.attr.platform])))
     return ctx.repo_metadata(reproducible = True)
 
 _runtime_archive = repository_rule(

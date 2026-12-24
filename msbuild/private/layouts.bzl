@@ -68,6 +68,20 @@ def _runtime(ctx):
         identity = product(ctx, ctx.attr.version)
     directory = ctx.attr.layout[MSBuildLayoutInfo].directory
     files = depset([directory] + ctx.files.data)
+    runfiles_host = None
+    if ctx.file.runfiles_entry or ctx.files.runfiles_files:
+        if not ctx.file.runfiles_entry or not ctx.files.runfiles_files:
+            fail("runfiles_entry and runfiles_files must be provided together")
+        if ctx.file.runfiles_entry.basename != path:
+            fail("runfiles_entry basename must match entry_point: " + path)
+        root = ctx.file.runfiles_entry.dirname + "/"
+        for file in ctx.files.runfiles_files:
+            if file != ctx.file.runfiles_entry and not file.path.startswith(root):
+                fail("runfiles_files must be rooted beside runfiles_entry: " + file.path)
+        runfiles_host = struct(
+            dotnet = ctx.file.runfiles_entry,
+            files = depset([ctx.file.runfiles_entry] + ctx.files.runfiles_files + ctx.files.data),
+        )
     return [DefaultInfo(files = files), identity, MSBuildRuntimeInfo(
         product = identity,
         directory = directory,
@@ -75,6 +89,7 @@ def _runtime(ctx):
         launch_mode = ctx.attr.launch_mode,
         runtime_identifier = identity.runtime_identifier,
         version = identity.runtime_version,
+        runfiles_host = runfiles_host,
         environment = ctx.attr.env,
         files = files,
     )]
@@ -87,6 +102,8 @@ msbuild_runtime = rule(implementation = _runtime, attrs = product_attrs() | {
     "version": attr.string(),
     "env": attr.string_dict(),
     "data": attr.label_list(allow_files = True),
+    "runfiles_entry": attr.label(allow_single_file = True),
+    "runfiles_files": attr.label_list(allow_files = True),
 })
 
 # Native and managed tools both consume a complete declared layout.
