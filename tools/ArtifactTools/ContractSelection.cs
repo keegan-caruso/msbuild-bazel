@@ -1,0 +1,171 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace RulesMSBuild.ArtifactTools;
+
+internal static class ContractSelection
+{
+    internal static void Write(string contractPath, string selectionPath)
+    {
+        var contract = JsonNode.Parse(File.ReadAllText(contractPath)) as JsonObject
+            ?? throw new InvalidDataException("Missing graph contract");
+        var selections = JsonNode.Parse(File.ReadAllText(selectionPath)) as JsonObject
+            ?? throw new InvalidDataException("Missing project selection");
+        foreach (var (output, node) in selections)
+        {
+            var selection = node as JsonObject ?? throw new InvalidDataException("Invalid project selection: " + output);
+            File.WriteAllText(output, Select(contract, selection).ToJsonString());
+        }
+    }
+
+    private static bool NonEmptyArray(JsonObject obj, string key) =>
+        obj[key] is JsonArray array && array.Count > 0;
+
+    private static bool NonEmptyObject(JsonObject obj, string key) =>
+        obj[key] is JsonObject child && child.Count > 0;
+
+    private static IEnumerable<string> ExternalInputs(JsonObject external)
+    {
+        var implementation = external["Implementation"]?.GetValue<string>()
+            ?? throw new InvalidDataException("Missing external implementation path");
+        var reference = external["Reference"]?.GetValue<string>() ?? "";
+        var resolveDependencies = external["ResolveDependencies"]?.GetValue<bool>() ?? false;
+        var referenceOnly = external["ReferenceOnly"]?.GetValue<bool>() ?? false;
+        var inputPath = ".graph-refs/" + implementation;
+        yield return inputPath;
+        if (referenceOnly)
+        {
+            yield return inputPath + ".references.json";
+        }
+        else if (resolveDependencies)
+        {
+            yield return inputPath + ".copies.json";
+            if (reference.Length > 0)
+            {
+                yield return ".graph-refs/" + reference;
+            }
+        }
+    }
+
+    private static JsonObject Select(JsonObject contract, JsonObject selection)
+    {
+        if (contract["Restore"] is not null && contract["Restore"]!.GetValueKind() != JsonValueKind.Null ||
+            NonEmptyObject(contract, "EntryProperties") ||
+            (NonEmptyArray(contract, "PackageDigests") && contract["PartitionReferences"] is not JsonObject) ||
+            NonEmptyObject(contract, "InputTrees") ||
+            NonEmptyObject(contract, "ToolProperties") ||
+            (contract["ExternalProjects"] is not null && contract["ExternalProjects"]!.GetValueKind() != JsonValueKind.Null))
+        {
+            throw new InvalidDataException("Project selection requires a plain SDK graph with fresh Restore");
+        }
+
+        var entries = (selection["Entries"] as JsonArray ?? [])
+            .Select(item => item!.GetValue<string>())
+            .ToArray();
+        var selectedProjects = (selection["Projects"] as JsonArray ?? [])
+            .Select(item => item!.GetValue<string>())
+            .ToArray();
+        var externalProjects = selection["ExternalProjects"] as JsonObject ?? new JsonObject();
+
+        var sourceProjects = contract["Projects"] as JsonObject
+            ?? throw new InvalidDataException("Missing Projects in graph contract");
+        var definitions = contract["DefinitionDigests"] as JsonObject ?? new JsonObject();
+        var definitionKeys = definitions.Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
+        var inputs = (contract["SharedInputs"] as JsonArray ?? [])
+            .Select(item => item!.GetValue<string>())
+            .ToHashSet(StringComparer.Ordinal);
+
+        var projects = new JsonObject();
+        foreach (var path in selectedProjects)
+        {
+            if (sourceProjects[path] is not JsonObject sourceProject ||
+                !path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
+                sourceProject["Configurations"] is not JsonArray configurations ||
+                configurations.Count != 1 ||
+                configurations[0] is not JsonObject sourceConfiguration ||
+                !definitionKeys.Contains(path))
+            {
+                throw new InvalidDataException("Expected one synchronized C# configuration: " + path);
+            }
+
+            if (sourceConfiguration["ReferenceBoundary"]?.GetValue<bool>() != true ||
+                NonEmptyArray(sourceConfiguration, "ImplementationDependencies") ||
+                NonEmptyArray(sourceConfiguration, "OutputFiles") ||
+                NonEmptyArray(sourceConfiguration, "CompileGlobs") ||
+                NonEmptyArray(sourceProject, "CompileGlobs"))
+            {
+                throw new InvalidDataException("Project requires a standard reference boundary: " + path);
+            }
+
+            var project = (JsonObject)sourceProject.DeepClone();
+            var configuration = (JsonObject)sourceConfiguration.DeepClone();
+            if (externalProjects[path] is JsonObject external)
+            {
+                var projInputs = (project["Inputs"] as JsonArray ?? [])
+                    .Select(item => item!.GetValue<string>())
+                    .Where(definitionKeys.Contains)
+                    .Select(value => (JsonNode)JsonValue.Create(value)!)
+                    .ToArray();
+                project["Inputs"] = new JsonArray(projInputs);
+
+                var cfgInputs = (configuration["Inputs"] as JsonArray ?? [])
+                    .Select(item => item!.GetValue<string>())
+                    .Where(definitionKeys.Contains)
+                    .Concat(ExternalInputs(external))
+                    .Select(value => (JsonNode)JsonValue.Create(value)!)
+                    .ToArray();
+                configuration["Inputs"] = new JsonArray(cfgInputs);
+            }
+
+            foreach (var item in project["Inputs"] as JsonArray ?? [])
+            {
+                inputs.Add(item!.GetValue<string>());
+            }
+            foreach (var item in configuration["Inputs"] as JsonArray ?? [])
+            {
+                inputs.Add(item!.GetValue<string>());
+            }
+
+            project["Configurations"] = new JsonArray(configuration);
+            projects[path] = project;
+        }
+
+        if (entries.Length == 0 ||
+            entries.Any(path => !projects.ContainsKey(path) || externalProjects.ContainsKey(path)) ||
+            externalProjects.Any(pair => !projects.ContainsKey(pair.Key)))
+        {
+            throw new InvalidDataException("Project selection requires owned entries and reachable external projects");
+        }
+
+        var result = (JsonObject)contract.DeepClone();
+        result["Entry"] = entries[0];
+        result["Entries"] = new JsonArray(entries.Select(value => (JsonNode)JsonValue.Create(value)!).ToArray());
+        result["Projects"] = projects;
+
+        var filteredDefinitions = new JsonObject();
+        foreach (var (key, value) in definitions)
+        {
+            if (inputs.Contains(key))
+            {
+                filteredDefinitions[key] = value?.DeepClone();
+            }
+        }
+        result["DefinitionDigests"] = filteredDefinitions;
+
+        if (contract["PartitionReferences"] is JsonObject partitionReferences)
+        {
+            var filteredRefs = new JsonObject();
+            foreach (var (key, value) in partitionReferences)
+            {
+                if (projects.ContainsKey(key))
+                {
+                    filteredRefs[key] = value?.DeepClone();
+                }
+            }
+            result["PartitionReferences"] = filteredRefs;
+        }
+
+        result["ExternalProjects"] = externalProjects.DeepClone();
+        return result;
+    }
+}
