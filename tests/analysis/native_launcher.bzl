@@ -46,6 +46,12 @@ def _unix(env, target):
     env.expect.that_str(target[DefaultInfo].files_to_run.executable.path).equals(target[ScriptInfo].file.path)
     env.expect.that_collection([item.mnemonic for item in target[TestingAspectInfo].actions]).not_contains("MSBuildShellLauncher")
 
+def _unused_inputs_uses_shell_executable(env, target):
+    build = action(target, "MSBuildGraph")
+    env.expect.that_str(build.argv[0]).equals("C:/Program Files/Git/bin/bash.exe")
+    env.expect.that_str(build.argv[1]).contains("deep__app.build.sh")
+    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/deep__app.build.sh")
+
 def _layout_uses_native_artifact_tools(env, target):
     layout = action(target, "MSBuildLayout")
     env.expect.that_str(layout.argv[0]).contains("ArtifactTools")
@@ -99,4 +105,13 @@ def native_launcher_tests(name):
         config_settings = {str(Label("//msbuild:native_helpers")): True},
         impl = _layout_uses_native_artifact_tools,
     )
-    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in ["generated", "external", "symlinks", "unix", "missing", "mtp_target_runtime", "layout_native_tools"]])
+    analysis_test(
+        name = name + "_unused_inputs_shell_test",
+        target = ":deep__app",
+        config_settings = {
+            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_toolchain"))],
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        impl = _unused_inputs_uses_shell_executable,
+    )
+    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in ["generated", "external", "symlinks", "unix", "missing", "mtp_target_runtime", "layout_native_tools", "unused_inputs_shell"]])

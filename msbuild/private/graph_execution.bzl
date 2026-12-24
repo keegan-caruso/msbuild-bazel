@@ -2,6 +2,7 @@
 
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports")
 load(":native_tools.bzl", "build_launcher")
+load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 _STAGED_GRAPH_COMMAND = """set -eu
     dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; isolated="$6"; sandbox="$PWD/$7"; mode="$8"; prepared="$9"; profile="${10}"; retain="${11}"
@@ -208,8 +209,18 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
         ctx.actions.run(executable = native_launcher, **action)
     elif unused:
         # Bazel's ctx.actions.run_shell does not accept unused_inputs_list.
+        # Invoke via the configured shell executable so Windows does not try to
+        # execute a .sh script directly through CreateProcess.
         launcher = ctx.actions.declare_file(ctx.label.name + ".build.sh")
-        ctx.actions.write(launcher, "#!/bin/bash\n" + command, is_executable = True)
-        ctx.actions.run(executable = launcher, unused_inputs_list = unused, **action)
+        ctx.actions.write(launcher, "#!/usr/bin/env bash\n" + command, is_executable = True)
+        shell = ctx.toolchains[SHELL_TOOLCHAIN]
+        if shell and shell.path:
+            action["inputs"] = depset([launcher], transitive = [action["inputs"]])
+            action["arguments"] = [launcher.path] + action["arguments"]
+            ctx.actions.run(executable = shell.path, unused_inputs_list = unused, **action)
+        elif tc.is_windows:
+            fail("Windows graph builds with unused_inputs_list require native helpers or a configured shell toolchain (BAZEL_SH)")
+        else:
+            ctx.actions.run(executable = launcher, unused_inputs_list = unused, **action)
     else:
         ctx.actions.run_shell(command = command, **action)
