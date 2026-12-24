@@ -1,6 +1,6 @@
 """Graph action execution dispatch: direct sandbox, BuildLauncher, shell, and Bubblewrap."""
 
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "shell_env_exports")
 load(":native_tools.bzl", "build_launcher")
 load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
@@ -124,7 +124,10 @@ def run_direct_graph(ctx, tc, runner, contract, root, artifacts, selection, matc
 
     # A direct action has no shell environment. Let Bazel key an
     # explicit .NET CPU budget without importing other host settings.
-    processors = ctx.configuration.default_shell_env.get("DOTNET_PROCESSOR_COUNT")
+    processors = (
+        ctx.attr._dotnet_processor_count_setting[DotnetProcessorCountSettingInfo].value or
+        ctx.configuration.default_shell_env.get("DOTNET_PROCESSOR_COUNT")
+    )
     if processors:
         action_env["DOTNET_PROCESSOR_COUNT"] = processors
     direct = ctx.actions.args()
@@ -171,7 +174,11 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
         action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
 
         # NuGet can skip XML documentation before it reaches the package tree.
-        if ctx.configuration.default_shell_env.get("NUGET_XMLDOC_MODE") == "skip":
+        xmldoc_mode = (
+            ctx.attr._nuget_xmldoc_mode_setting[NugetXmldocModeSettingInfo].value or
+            ctx.configuration.default_shell_env.get("NUGET_XMLDOC_MODE")
+        )
+        if xmldoc_mode == "skip":
             action_env["NUGET_XMLDOC_MODE"] = "skip"
     if shared or cached:
         action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"

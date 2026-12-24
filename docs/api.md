@@ -249,7 +249,7 @@ Assign every synchronized project exactly once; Bazel rejects group cycles durin
 
 ### Direct sandbox inputs
 
-Eligible macOS ARM64 partitions with `share_restore = True` or `cache_restore = True` default to reading sources and boundary references directly through Bazel sandbox links (`sandbox_inputs = False` forces staging; `True` requires direct execution). Uses 1 MSBuild node (1 CPU / 1 GiB estimate) and honors `--action_env=DOTNET_PROCESSOR_COUNT=1`. Requires a local symlink sandbox, separate top-level project folders, standard `bin`/`obj`, and no custom targets/remapped inputs/stable paths/RBE/Windows. Verifies input links and post-build digests ([benchmarks](performance.md#direct-reads-in-the-bazel-sandbox)).
+Eligible macOS ARM64 partitions with `share_restore = True` or `cache_restore = True` default to reading sources and boundary references directly through Bazel sandbox links (`sandbox_inputs = False` forces staging; `True` requires direct execution; disable globally with `--@rules_msbuild//msbuild:sandbox_inputs=false`). Uses 1 MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1` (or legacy `--action_env=DOTNET_PROCESSOR_COUNT=1`). Requires a local symlink sandbox, separate top-level project folders, standard `bin`/`obj`, and no custom targets/remapped inputs/stable paths/RBE/Windows. Verifies input links and post-build digests ([benchmarks](performance.md#direct-reads-in-the-bazel-sandbox)).
 
 ### Automatic and planned partitions
 
@@ -260,7 +260,7 @@ Configure defaults in `mappings.json` under `partitioning`: `parallelism` (2, 1�
 
 ### Cache locked package Restore
 
-For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True, linux_stable_paths = False)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--action_env=NUGET_XMLDOC_MODE=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree). See [benchmarks](performance.md#cached-package-restore).
+For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True, linux_stable_paths = False)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` or legacy `--action_env=NUGET_XMLDOC_MODE=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree). See [benchmarks](performance.md#cached-package-restore).
 
 #### Reference inference
 
@@ -386,7 +386,7 @@ msbuild_graph_test(
 
 ## Restricted execution platforms
 
-If an executor blocks local MSBuild worker pipes, declare `@rules_msbuild//msbuild:restricted_ipc` on the execution platform (selects `-m:1` per Restore/qualification/Build while preserving Bazel action parallelism), or pass `--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1`:
+If an executor blocks local MSBuild worker pipes, declare `@rules_msbuild//msbuild:restricted_ipc` on the execution platform (selects `-m:1` per Restore/qualification/Build while preserving Bazel action parallelism), or pass `--@rules_msbuild//msbuild:single_node=true` (or legacy `--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1`):
 
 ```starlark
 platform(name = "restricted", parents = ["@platforms//host"], constraint_values = ["@rules_msbuild//msbuild:restricted_ipc"])
