@@ -704,9 +704,18 @@ public sealed class SyncContracts : SyncFixture
         Assert.DoesNotContain("Library/Code.cs", Strings(Field("project_inputs")[App]));
         Write("Library/Code.cs", "public class Library { public int X => 2; }");
         Sync(flags: ["--check"]);
+        const string uniformSignature = "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", profile_build = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, entry_projects = [], external_projects = [], partitions = \"default\", share_restore = False, cache_restore = None, sandbox_inputs = None, runner = None):";
+        Assert.Contains(uniformSignature, declaration);
+        Assert.Contains("fail(\"cache_restore is not supported for this synchronized graph\")", declaration);
         Sync(Mapping(new { referenceBoundary = false }));
-        Assert.DoesNotContain("external_projects = ", Read(Bzl));
-        Assert.DoesNotContain("automatic_partitions = ", Read(Bzl));
+        var nonPartitionable = Read(Bzl);
+        Assert.Contains(uniformSignature, nonPartitionable);
+        Assert.Contains("fail(\"entry_projects and external_projects are not supported for this synchronized graph\")", nonPartitionable);
+        Assert.Contains("fail(\"share_restore is not supported for this synchronized graph\")", nonPartitionable);
+        Assert.Contains("fail(\"cache_restore is not supported for this synchronized graph\")", nonPartitionable);
+        Assert.Contains("fail(\"sandbox_inputs is not supported for this synchronized graph\")", nonPartitionable);
+        Assert.DoesNotContain("        external_projects = ", nonPartitionable);
+        Assert.DoesNotContain("automatic_partitions = ", nonPartitionable);
     }
 
     [Fact]
