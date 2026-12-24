@@ -137,11 +137,6 @@ internal static class Package
                 }
             }
         }
-        source.Position = 0;
-        if (!Convert.ToHexString(SHA256.HashData(source)).Equals(archiveHash, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException("Package archive changed during validation");
-        }
         if (staged is not null)
         {
             var archive = Path.Combine(request.Output, id + "." + version + ".nupkg");
