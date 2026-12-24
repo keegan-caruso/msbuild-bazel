@@ -16,10 +16,16 @@ filegroup(
     ],
 )
 
-exports_files([
-    ".bazelrc",
-    ".editorconfig",
-])
+exports_files(
+    [
+        ".bazelrc",
+        ".bcr/metadata.json",
+        ".bcr/presubmit.yml",
+        ".editorconfig",
+        "MODULE.bazel",
+    ],
+    visibility = ["//visibility:public"],
+)
 
 # Declared sources for independent integration consumers; no checkout access.
 filegroup(
@@ -79,7 +85,10 @@ filegroup(
         "//tools/ProjectSync:BUILD.bazel",
         "//tools/ProjectSync:sources",
     ],
-    visibility = ["//tests/integration:__pkg__"],
+    visibility = [
+        "//tests/integration:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )
 
 filegroup(

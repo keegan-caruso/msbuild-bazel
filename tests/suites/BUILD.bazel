@@ -2,6 +2,7 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":managed.bzl", "managed_tests")
+load(":repo_checks.bzl", "dotnet_tool_check")
 
 test_adapter(name = "GraphBuild")
 
@@ -86,4 +87,26 @@ sh_binary(
     data = ["@starlark_tools//:buildozer"],
     tags = ["manual"],
     visibility = ["//visibility:public"],
+)
+
+[
+    dotnet_tool_check(
+        name = "dotnet_check_" + tool,
+        srcs = "//tools/%s:sources" % tool,
+        project = "//tools/%s:%s.csproj" % (tool, tool),
+    )
+    for tool in [
+        "ArtifactTools",
+        "GraphBuild",
+        "ProjectSync",
+    ]
+]
+
+test_suite(
+    name = "dotnet_checks",
+    tests = [
+        ":dotnet_check_ArtifactTools",
+        ":dotnet_check_GraphBuild",
+        ":dotnet_check_ProjectSync",
+    ],
 )
