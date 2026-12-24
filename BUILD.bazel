@@ -16,7 +16,10 @@ filegroup(
     ],
 )
 
-exports_files([".editorconfig"])
+exports_files([
+    ".bazelrc",
+    ".editorconfig",
+])
 
 _SOURCE_BUILD_FILES = [
     "tests/runtime/NativeBuild.cs.txt",
