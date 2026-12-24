@@ -172,6 +172,11 @@ def _locked_inputs(env, targets):
         env.expect.that_collection(inputs).not_contains("tests/analysis/fixture.nupkg")
         env.expect.that_collection([path.removeprefix(prefix) for path in inputs if path.startswith(prefix)]).contains_exactly(expected + ["managed-libraries"])
 
+def _auto_stable_locked_inputs(env, target):
+    build = action(target, "MSBuildGraph")
+    env.expect.that_collection(paths(build.inputs)).contains_at_least(["tests/analysis/fixture.nupkg", "msbuild/graph-sandbox.sh"])
+    env.expect.that_bool("RULES_MSBUILD_PARTITION_RESTORE" in build.env).equals(False)
+
 def _stable_locked_inputs(env, targets):
     env.expect.that_collection(targets.restore[TestingAspectInfo].actions).contains_exactly([])
     build = action(targets.app, "MSBuildGraph")
@@ -559,6 +564,17 @@ def graph_tests(name):
     )
     msbuild_graph(name = "locked", linux_stable_paths = False, **locked)
     msbuild_graph(name = "stable_locked", linux_stable_paths = True, automatic_restore = True, **locked)
+    msbuild_graph(name = "auto_stable_locked", **dict(locked, cache_restore = False))
+    native.platform(
+        name = "qualified_linux_exec",
+        constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64", "//msbuild:qualified_linux_bwrap"],
+    )
+    analysis_test(
+        name = name + "_auto_stable_locked_inputs",
+        target = ":auto_stable_locked__app",
+        config_settings = {"//command_line_option:extra_execution_platforms": [str(Label(":qualified_linux_exec"))]},
+        impl = _auto_stable_locked_inputs,
+    )
     analysis_test(name = name + "_stable_locked_inputs", targets = {"app": ":stable_locked__app", "restore": ":stable_locked_restore"}, impl = _stable_locked_inputs)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
     projects = ["App", "Left", "Right", "Leaf", "Spare"]

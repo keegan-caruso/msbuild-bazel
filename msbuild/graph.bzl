@@ -106,7 +106,7 @@ def _graph_action(ctx, prepare = False):
         return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
         fail("Project selection does not support prepared Restore")
-    selection = select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], runner[0], tc)
+    selection = select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], runner[0], tc, linux_stable_paths)
     contract = selection.contract if selection else ctx.file.contract
     design_time = ctx.attr.target == "DesignTimeBuild"
     artifacts = None
