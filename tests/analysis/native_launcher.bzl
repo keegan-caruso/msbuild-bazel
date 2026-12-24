@@ -46,6 +46,11 @@ def _unix(env, target):
     env.expect.that_str(target[DefaultInfo].files_to_run.executable.path).equals(target[ScriptInfo].file.path)
     env.expect.that_collection([item.mnemonic for item in target[TestingAspectInfo].actions]).not_contains("MSBuildShellLauncher")
 
+def _layout_uses_native_artifact_tools(env, target):
+    layout = action(target, "MSBuildLayout")
+    env.expect.that_str(layout.argv[0]).contains("ArtifactTools")
+    env.expect.that_collection(paths(layout.inputs)).not_contains("tests/analysis/dotnet")
+
 def _test_protocol_uses_target_runtime(env, targets):
     runfiles = paths(targets.test[DefaultInfo].default_runfiles.files)
     host = targets.host[MSBuildRuntimeInfo]
@@ -88,4 +93,10 @@ def native_launcher_tests(name):
         config_settings = {"//command_line_option:platforms": str(Label(":" + name + "_unix"))},
         impl = _test_protocol_uses_target_runtime,
     )
-    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in ["generated", "external", "symlinks", "unix", "missing", "mtp_target_runtime"]])
+    analysis_test(
+        name = name + "_layout_native_tools_test",
+        target = ":tool_layout",
+        config_settings = {str(Label("//msbuild:native_helpers")): True},
+        impl = _layout_uses_native_artifact_tools,
+    )
+    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in ["generated", "external", "symlinks", "unix", "missing", "mtp_target_runtime", "layout_native_tools"]])

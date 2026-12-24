@@ -1,7 +1,6 @@
 """Assemble and bind a declared native compiler tree for MSBuild actions."""
 
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
-load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 
 def _native_toolchain_archive(ctx):
     root = ctx.actions.declare_directory(ctx.label.name + ".root")
@@ -28,7 +27,7 @@ msbuild_native_toolchain_archive = rule(
         "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True),
         "archive_sha256": attr.string(mandatory = True),
     },
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )
 
 def _package_name(package):
@@ -87,7 +86,7 @@ _PACKAGE_ATTRS = {
 msbuild_native_toolchain_packages = rule(
     implementation = _native_toolchain_packages,
     attrs = _PACKAGE_ATTRS,
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )
 
 # The source SDK depends on this action. Resolving the managed fallback

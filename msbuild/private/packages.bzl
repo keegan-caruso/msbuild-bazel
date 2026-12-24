@@ -1,7 +1,6 @@
 """Locked NuGet extraction and package closures."""
 
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
-load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 
 _LockedArchiveInfo = provider("Validation request for one locked archive without package dependencies.", fields = ["request", "archive"])
@@ -41,7 +40,7 @@ msbuild_nuget_package = rule(implementation = _package, attrs = {
     "content_hash": attr.string(mandatory = True),
     "archive_sha256": attr.string(mandatory = True),
     "deps": attr.label_list(providers = [MSBuildPackageInfo]),
-}, toolchains = [NATIVE_TOOLS, _TOOLCHAIN])
+}, toolchains = ARTIFACT_TOOLCHAINS)
 
 def _generated_package(ctx):
     if ctx.file.archive.is_source:
@@ -53,7 +52,7 @@ msbuild_generated_nuget_package = rule(implementation = _generated_package, attr
     "version": attr.string(mandatory = True),
     "archive": attr.label(allow_single_file = [".nupkg"], mandatory = True),
     "deps": attr.label_list(providers = [MSBuildPackageInfo]),
-}, toolchains = [NATIVE_TOOLS, _TOOLCHAIN])
+}, toolchains = ARTIFACT_TOOLCHAINS)
 
 def _package_union(infos, allow_multiple_versions = False):
     rows = {}
@@ -125,5 +124,5 @@ nuget_inventory = rule(
     implementation = _nuget_inventory,
     attrs = {"packages": attr.label_list(providers = [MSBuildPackageInfo, _LockedArchiveInfo])},
     # Every nonempty inventory already requires the SDK through its packages.
-    toolchains = [NATIVE_TOOLS, config_common.toolchain_type(_TOOLCHAIN, mandatory = False)],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )

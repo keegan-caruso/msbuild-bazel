@@ -4,6 +4,8 @@ load(":paths.bzl", "TOOLCHAIN", "runfile")
 
 _TYPE = Label("//msbuild:native_tools_type")
 NATIVE_TOOLS = config_common.toolchain_type(_TYPE, mandatory = False)
+OPTIONAL_SDK_TOOLCHAIN = config_common.toolchain_type(TOOLCHAIN, mandatory = False)
+ARTIFACT_TOOLCHAINS = [NATIVE_TOOLS, OPTIONAL_SDK_TOOLCHAIN]
 
 def build_launcher(ctx):
     tools = ctx.toolchains[_TYPE]
@@ -25,6 +27,8 @@ def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **
         executable = tools.artifact_tools
     else:
         sdk = ctx.toolchains[TOOLCHAIN]
+        if sdk == None:
+            fail("No ArtifactTools native helper or MSBuild SDK toolchain is registered for this execution platform")
         executable = sdk.dotnet
         arguments = [sdk.runner.path] + arguments
         inputs = inputs + [sdk.runner]
