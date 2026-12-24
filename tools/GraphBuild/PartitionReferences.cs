@@ -21,24 +21,53 @@ internal static class PartitionReferences
     internal static IEnumerable<string> Unused(GraphContract contract, ContractFiles files, Dictionary<string, string> indirect)
     {
         var external = contract.ExternalProjects!;
-        var configuration = contract.Projects.Single(p => !external.ContainsKey(p.Key)).Value.Configurations!.Single();
+        var owned = contract.Projects.Single(p => !external.ContainsKey(p.Key));
+        var configuration = owned.Value.Configurations!.Single();
         if (!configuration.CompilerReferencesComplete || contract.PartitionReferences is null)
         {
             yield break;
         }
-        var exposed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var covered = new Dictionary<string, string>();
+        var covered = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var binding in external.Values.Where(b => b.ReferenceOnly))
         {
-            using var image = new PEReader(File.OpenRead(files.Resolve(binding.ReferenceInput)));
+            foreach (var (child, identity) in ReadDependencies(files, binding).Versions)
+            {
+                covered[child] = covered.TryGetValue(child, out var existing) && existing != identity ? "" : identity;
+            }
+        }
+        // Inspect only direct and transitively exposed reference assemblies so
+        // unused.txt never depends on metadata of an assembly it marks unused.
+        var exposed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var byAssembly = external.ToLookup(
+            pair => Path.GetFileNameWithoutExtension(pair.Value.Implementation),
+            pair => pair.Key,
+            StringComparer.OrdinalIgnoreCase);
+        var inspect = new Queue<string>(contract.PartitionReferences[owned.Key].Where(external.ContainsKey));
+        foreach (var compilerRef in configuration.CompilerReferences?.Keys ?? Enumerable.Empty<string>())
+        {
+            if (external.ContainsKey(compilerRef))
+            {
+                inspect.Enqueue(compilerRef);
+            }
+        }
+        var inspected = new HashSet<string>(StringComparer.Ordinal);
+        while (inspect.Count > 0)
+        {
+            var path = inspect.Dequeue();
+            if (!inspected.Add(path) || !external[path].ReferenceOnly)
+            {
+                continue;
+            }
+            using var image = new PEReader(File.OpenRead(files.Resolve(external[path].ReferenceInput)));
             var metadata = image.GetMetadataReader();
             foreach (var handle in metadata.AssemblyReferences)
             {
-                exposed.Add(metadata.GetString(metadata.GetAssemblyReference(handle).Name));
-            }
-            foreach (var (child, identity) in ReadDependencies(files, binding).Versions)
-            {
-                covered[child] = identity;
+                var name = metadata.GetString(metadata.GetAssemblyReference(handle).Name);
+                exposed.Add(name);
+                foreach (var child in byAssembly[name])
+                {
+                    inspect.Enqueue(child);
+                }
             }
         }
         foreach (var (path, input) in indirect)
@@ -46,7 +75,8 @@ internal static class PartitionReferences
             var binding = external[path];
             if (configuration.CompilerReferences?.ContainsKey(path) != true &&
                 !exposed.Contains(Path.GetFileNameWithoutExtension(binding.Implementation)) &&
-                covered.TryGetValue(path, out var version) && version == RuntimeIdentity(files.Resolve(binding.ReferenceInput)))
+                covered.TryGetValue(path, out var version) && version.Length > 0 &&
+                version == RuntimeIdentity(files.Resolve(binding.ReferenceInput)))
             {
                 yield return input;
             }
@@ -197,8 +227,10 @@ internal static class PartitionReferences
     {
         var external = contract.ExternalProjects!;
         var seen = direct.ToHashSet(StringComparer.Ordinal);
-        foreach (var path in direct)
+        var queue = new Queue<string>(direct);
+        while (queue.Count > 0)
         {
+            var path = queue.Dequeue();
             var product = external[path];
             if (!product.ReferenceOnly)
             {
@@ -212,9 +244,9 @@ internal static class PartitionReferences
                 {
                     continue;
                 }
-                if (contract.PartitionReferences[child].Length != 0 || external[child].Reference.Length == 0)
+                if (external[child].Reference.Length == 0)
                 {
-                    throw new InvalidDataException("Expected a leaf reference assembly: " + child);
+                    throw new InvalidDataException("Expected a reference assembly: " + child);
                 }
                 var dll = files.Resolve(external[child].InputPath);
                 var identity = AssemblyName.GetAssemblyName(dll);
@@ -228,6 +260,7 @@ internal static class PartitionReferences
                 // reference visible to the C# compiler.
                 project.AddItem("ReferenceDependencyPaths", dll, metadata);
                 project.AddItem("ReferenceCopyLocalPaths", dll, metadata);
+                queue.Enqueue(child);
             }
         }
     }

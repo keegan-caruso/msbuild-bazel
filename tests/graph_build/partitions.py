@@ -206,6 +206,118 @@ def check_restore(base):
     print('PASS partition Restore and external project evaluation', flush=True)
 
 
+def check_deep(base):
+    # Verify three-level transitive pruning (App -> Outer -> Inner -> Leaf):
+    # private API edits at depth 2 or 3 skip App, while FileVersion bumps,
+    # transitive public exposure, or removed calls still invalidate App.
+    root = base / 'deep'
+    fixture(root)
+    for obsolete in ('Left', 'Right'):
+        for child in sorted((root / obsolete).rglob('*'), reverse=True):
+            child.unlink()
+        (root / obsolete).rmdir()
+    for name, deps in [('Leaf', []), ('Inner', ['Leaf']), ('Outer', ['Inner']), ('App', ['Outer'])]:
+        folder = root / name
+        folder.mkdir(exist_ok=True)
+        refs = ''.join(f'<ProjectReference Include="../{dep}/{dep}.csproj" />' for dep in deps)
+        kind = 'Exe' if name == 'App' else 'Library'
+        extra = '<GenerateAssemblyFileVersionAttribute>false</GenerateAssemblyFileVersionAttribute>' if name == 'Leaf' else ''
+        (folder / f'{name}.csproj').write_text(
+            f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+            f'<OutputType>{kind}</OutputType>{extra}</PropertyGroup><ItemGroup>{refs}</ItemGroup></Project>')
+    (root / 'Leaf/Code.cs').write_text(
+        '[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]\n'
+        'public static class Leaf { public static int Value() => 1; }\n'
+        'public class Payload {}\n')
+    (root / 'Inner/Code.cs').write_text(
+        'public static class Inner { public static int Value() => Leaf.Value(); }\n'
+        'public class InnerPayload {}\n')
+    (root / 'Outer/Code.cs').write_text(
+        'public static class Outer { public static int Value() => Inner.Value(); }\n')
+    (root / 'App/Code.cs').write_text('System.Console.WriteLine(Outer.Value());\n')
+    (root / 'mappings.json').write_text(json.dumps({
+        'projectDefaults': {'properties': {'DisableTransitiveProjectReferences': 'true'}},
+        'projects': {
+            'Outer/Outer.csproj': {
+                'referenceBoundary': True,
+                'compilerReferencesComplete': True,
+                'compilerReferences': {'Inner/Inner.csproj': 'Inner/obj/Release/net11.0/ref/Inner.dll'},
+            },
+            'App/App.csproj': {
+                'referenceBoundary': True,
+                'compilerReferencesComplete': True,
+                'compilerReferences': {'Outer/Outer.csproj': 'Outer/obj/Release/net11.0/ref/Outer.dll'},
+            },
+        },
+    }))
+    run(DOTNET, SYNC, root, SDK / 'sdk/11.0.100', 'App/App.csproj', '--mappings', 'mappings.json')
+    groups = {
+        'app': ['App/App.csproj'],
+        'outer': ['Outer/Outer.csproj'],
+        'inner': ['Inner/Inner.csproj'],
+        'leaf': ['Leaf/Leaf.csproj'],
+    }
+    (root / 'BUILD.bazel').write_text(
+        'load(":graph.generated.bzl", "app_graph")\n'
+        'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")\n'
+        'app_graph(name="whole", split_outputs=True)\n'
+        f'app_graph(name="grouped", partitions={json.dumps(groups)}, share_restore=True, linux_stable_paths=False, profile_build=True)\n'
+        'msbuild_graph_layout(name="control", graph=":whole", project="App/App.csproj")\n'
+        'msbuild_graph_layout(name="delivery", graph=":grouped", project="App/App.csproj")\n')
+    startup = bazel_startup('--batch', '--output_base=' + str(base / 'deep-bazel'))
+    output = root / 'bazel-bin'
+
+    def build(name, expected, counts):
+        trace = base / ('deep-' + name + '.json')
+        subprocess.run(startup + ['build', '//:grouped', '//:whole', '//:delivery', '//:control',
+                                  '--output_groups=+diagnostics,+workspace', '--execution_log_json_file=' + str(trace)],
+                       env=bazel_environment(), cwd=root, check=True)
+        for actual_dir, control_dir in [('delivery.layout', 'control.layout'), ('grouped.graph/workspace', 'whole.graph/workspace')]:
+            files = hashes(output / actual_dir)
+            assert files and files == hashes(output / control_dir), (name, actual_dir)
+        assert run(DOTNET, output / 'delivery.layout/App.dll').stdout.strip() == str(expected)
+        actual = {}
+        for record in execution_records(trace):
+            if record['mnemonic'] != 'MSBuildGraph' or record.get('cacheHit'):
+                continue
+            target = record['listedOutputs'][0].split('.graph/')[0].rsplit('/', 1)[-1]
+            if target == 'whole':
+                continue
+            if target == 'grouped__app':
+                inputs = [item['path'] for item in record['inputs']
+                          if any(f'grouped__{p}.graph/' in item['path'] for p in ('outer', 'inner', 'leaf'))]
+                assert any('grouped__outer.graph/references/' in p for p in inputs), inputs
+                assert any('grouped__inner.graph/references/' in p for p in inputs), inputs
+                assert all('/references/' in p or '/ref/' in p for p in inputs), inputs
+            report = json.loads((output / (target + '.graph/report.json')).read_text())
+            actual[target.removeprefix('grouped__')] = report['compilerTasks']
+        assert actual == counts, (name, actual, counts)
+        print('PASS deep', name, actual, flush=True)
+
+    leaf_cs = root / 'Leaf/Code.cs'
+    inner_cs = root / 'Inner/Code.cs'
+    outer_cs = root / 'Outer/Code.cs'
+    build('seed', 1, {'app': 1, 'outer': 1, 'inner': 1, 'leaf': 1})
+    # Private Leaf API edit skips both Outer and App.
+    leaf_cs.write_text(leaf_cs.read_text().replace('class Payload {}', 'class Payload { public int X; }'))
+    build('private-leaf-api', 1, {'leaf': 1, 'inner': 1})
+    # Private Inner API edit skips App.
+    inner_cs.write_text(inner_cs.read_text().replace('class InnerPayload {}', 'class InnerPayload { public int Z; }'))
+    build('private-inner-api', 1, {'inner': 1, 'outer': 1})
+    # Leaf FileVersion bump changes Inner's references manifest, rebuilding Outer and App.
+    leaf_cs.write_text(leaf_cs.read_text().replace('1.0.0.0', '2.3.4.5'))
+    build('leaf-file-version', 1, {'leaf': 1, 'inner': 1, 'outer': 1, 'app': 1})
+    # Expose Inner through Outer and Leaf through Inner; subsequent Leaf API edit rebuilds App.
+    inner_cs.write_text(inner_cs.read_text().replace('{ public', '{ public static Payload GetLeaf() => null; public'))
+    outer_cs.write_text(outer_cs.read_text().replace('{ public', '{ public static InnerPayload GetInner() => null; public'))
+    build('expose-transitive', 1, {'inner': 1, 'outer': 1, 'app': 1})
+    leaf_cs.write_text(leaf_cs.read_text().replace('int X', 'int Y'))
+    build('exposed-leaf-api', 1, {'leaf': 1, 'inner': 1, 'outer': 1, 'app': 1})
+    # Removing Inner's call to Leaf removes Leaf from App's deps.json.
+    inner_cs.write_text('public static class Inner { public static int Value() => 7; }\npublic class InnerPayload { public int Z; }\n')
+    build('removed-leaf', 7, {'inner': 1, 'outer': 1, 'app': 1})
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--shared', action='store_true')
@@ -213,5 +325,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='explicit-partitions-') as temporary:
         check(Path(temporary).resolve(), args.shared or args.reference_inputs, args.reference_inputs)
-        if not (args.shared or args.reference_inputs):
+        if args.reference_inputs:
+            check_deep(Path(temporary).resolve())
+        elif not args.shared:
             check_restore(Path(temporary).resolve())

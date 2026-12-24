@@ -190,6 +190,42 @@ def _project_edges(env, targets):
     env.expect.that_collection(inputs).not_contains("tests/analysis/diamond__branches.graph/files/Spare/Spare.dll")
     env.expect.that_collection(targets.root[TestingAspectInfo].actions).has_size(0)
 
+def _deep_reference_inputs(env, targets):
+    plans = request(targets.contracts, ".selection.json")
+    selection = [plan for output, plan in plans.items() if output.endswith("/deep__app.contract.json")][0]
+    external = selection["ExternalProjects"]
+    env.expect.that_bool(external["Outer.csproj"]["ReferenceOnly"]).equals(True)
+    env.expect.that_bool(external["Inner.csproj"]["ReferenceOnly"]).equals(True)
+    env.expect.that_bool(external["Leaf.csproj"]["ReferenceOnly"]).equals(False)
+
+    prefix = "tests/analysis/deep__"
+    app_inputs = paths(action(targets.app, "MSBuildGraph").inputs)
+    env.expect.that_collection(app_inputs).contains_at_least([
+        prefix + "outer.graph/files/Outer/ref/Outer.dll",
+        prefix + "outer.graph/references/Outer/Outer.dll.json",
+        prefix + "inner.graph/files/Inner/ref/Inner.dll",
+        prefix + "inner.graph/references/Inner/Inner.dll.json",
+        prefix + "leaf.graph/files/Leaf/ref/Leaf.dll",
+    ])
+    for impl in [
+        prefix + "outer.graph/files/Outer/Outer.dll",
+        prefix + "inner.graph/files/Inner/Inner.dll",
+        prefix + "leaf.graph/files/Leaf/Leaf.dll",
+    ]:
+        env.expect.that_collection(app_inputs).not_contains(impl)
+
+    app_plan = request(targets.app, ".publication.json")
+    env.expect.that_collection(app_plan["Indirect"].keys()).contains_exactly(["Inner.csproj", "Leaf.csproj"])
+    outer_plan = request(targets.outer, ".publication.json")
+    env.expect.that_collection(outer_plan["Versions"]["Outer/Outer.dll"].keys()).contains_exactly(["Inner.csproj"])
+    inner_plan = request(targets.inner, ".publication.json")
+    env.expect.that_collection(inner_plan["Versions"]["Inner/Inner.dll"].keys()).contains_exactly(["Leaf.csproj"])
+
+    fallback_plans = request(targets.fallback_contracts, ".selection.json")
+    fallback_external = [plan for output, plan in fallback_plans.items() if output.endswith("/deep_no_ref__app.contract.json")][0]["ExternalProjects"]
+    env.expect.that_bool(fallback_external["Outer.csproj"]["ReferenceOnly"]).equals(False)
+    env.expect.that_bool(fallback_external["Inner.csproj"]["ReferenceOnly"]).equals(False)
+
 def _automatic_partitions(env, targets):
     prefix = "tests/analysis/"
     inputs = paths(action(targets.app, "MSBuildGraph").inputs)
@@ -450,6 +486,42 @@ def graph_tests(name):
         **common
     )
     analysis_test(name = name + "_project_edges", targets = {"app": ":diamond__app", "contracts": ":diamond__contracts", "root": ":diamond__projects/App.csproj"}, impl = _project_edges)
+    deep_projects = ["App", "Outer", "Inner", "Leaf"]
+    deep_common = dict(
+        common,
+        partitions = {"app": ["App.csproj"], "outer": ["Outer.csproj"], "inner": ["Inner.csproj"], "leaf": ["Leaf.csproj"]},
+        project_outputs = {p + ".csproj|net10.0": [p, p + ".dll", "Exe" if p == "App" else "Library"] for p in deep_projects},
+        project_inputs = {p + ".csproj": [] for p in deep_projects},
+        project_references = {
+            "App.csproj": ["Outer.csproj"],
+            "Outer.csproj": ["Inner.csproj"],
+            "Inner.csproj": ["Leaf.csproj"],
+            "Leaf.csproj": [],
+        },
+        reference_inputs = True,
+        resolve_external_dependencies = True,
+    )
+    msbuild_graph(
+        name = "deep",
+        project_artifacts = {p + ".csproj|net10.0": ["" if p == "App" else p + "/ref/" + p + ".dll", ""] for p in deep_projects},
+        **deep_common
+    )
+    msbuild_graph(
+        name = "deep_no_ref",
+        project_artifacts = {p + ".csproj|net10.0": ["" if p in ["App", "Leaf"] else p + "/ref/" + p + ".dll", ""] for p in deep_projects},
+        **deep_common
+    )
+    analysis_test(
+        name = name + "_deep_reference_inputs",
+        targets = {
+            "app": ":deep__app",
+            "outer": ":deep__outer",
+            "inner": ":deep__inner",
+            "contracts": ":deep__contracts",
+            "fallback_contracts": ":deep_no_ref__contracts",
+        },
+        impl = _deep_reference_inputs,
+    )
     planned = dict(boundary, automatic_partitions = groups, split_outputs = False)
     msbuild_graph(name = "automatic", partitions = "auto", **planned)
     msbuild_graph(name = "ordinary", **planned)
