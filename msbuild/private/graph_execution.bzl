@@ -193,4 +193,5 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
     set -- "${params[@]}"
     unset params
 """ + command
+
     ctx.actions.run_shell(command = command, **action)

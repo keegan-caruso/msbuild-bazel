@@ -3,4 +3,7 @@
   <PropertyGroup>
     <UseAppHost>false</UseAppHost>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../IsolatedDotnet.cs" />
+  </ItemGroup>
 </Project>

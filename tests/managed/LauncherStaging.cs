@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 
 public sealed class LauncherStaging : ToolFixture
 {
@@ -79,5 +80,19 @@ public sealed class LauncherStaging : ToolFixture
         Assert.True(Directory.Exists(env["PROGRAMFILES"]));
         Assert.True(Directory.Exists(env["PROGRAMFILES(X86)"]));
         Assert.Equal(Path.Combine(scratch, "packages"), env["NUGET_PACKAGES"]);
+    }
+
+    [Fact]
+    public void IsolatedDotnetMatchesStarlark()
+    {
+        var expected = IsolatedDotnet.Canonical.ToDictionary(pair => pair.Name, pair => pair.Value, StringComparer.Ordinal);
+        Assert.NotEmpty(expected);
+
+        var defaultsText = File.ReadAllText(Path.Combine(Repository, "msbuild/private/defaults.bzl"));
+        var block = Regex.Match(defaultsText, @"DOTNET_ISOLATED_ENV\s*=\s*\{(?<body>[^}]+)\}", RegexOptions.Singleline);
+        Assert.True(block.Success, "Missing DOTNET_ISOLATED_ENV in defaults.bzl");
+        var starlark = Regex.Matches(block.Groups["body"].Value, @"""(?<k>[^""]+)""\s*:\s*""(?<v>[^""]+)""")
+            .ToDictionary(match => match.Groups["k"].Value, match => match.Groups["v"].Value, StringComparer.Ordinal);
+        Assert.Equal(expected, starlark);
     }
 }

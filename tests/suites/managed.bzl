@@ -19,6 +19,7 @@ _CASES = {
 
 _DATA = {
     "Bootstrap": ["//:scripts/env.sh", "//:scripts/bazel-launcher.sh", "//:scripts/bazel.sh"],
+    "LauncherStaging": ["//msbuild/private:defaults.bzl"],
     "CiDispatch": ["//:scripts/ci-linux.sh", "//:scripts/env.sh", "//:scripts/validation.sh"],
     "ShellSetup": ["//:scripts/" + f for f in [
         "setup.sh",

@@ -1,4 +1,5 @@
 exports_files([
+    "IsolatedDotnet.cs",
     "AnalyzerConfigs.cs",
     "ConfiguredProjectKey.cs",
     "BUILD.bazel",
