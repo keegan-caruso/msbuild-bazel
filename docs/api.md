@@ -402,7 +402,3 @@ Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, a
 | Source runtime archive | [`dotnet.source_runtime`](../examples/standalone-runtime-11/MODULE.bazel) |
 
 Replace `platform` with `platforms = [...]` and regenerate `MODULE.bazel.lock`.
-
-### Retired cache, worker, and isolation options
-
-Remove `qualification_cache`, `seed_build_cache`, `reuse_build_cache`, `windows_isolation`, `direct_executable_smoke`, `restoreReuseInputs`, `replayOmissions`, `RULES_MSBUILD_PROJECT_CACHE_*`, `RULES_MSBUILD_GRAPH_COPY_MODE`, and retired worker options/strategies, then rerun `bazel run //:sync`. (`qualification_cache = True` and `seed_build_cache = True` fail; the other options were removed.) Standalone `GraphBuild action` takes `workspace contract report [target]` with no cache directory.

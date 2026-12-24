@@ -57,6 +57,7 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
             receipt = folder / 'receipt.json'
             self.assertNotIn('uname', captured['command'])
             environment = dict(os.environ, RECEIPT=str(receipt), **captured['env'])
+            environment['PROGRAMFILES(X86)'] = '/ambient/programfiles-x86'
             environment.pop('MSYS2_ARG_CONV_EXCL', None)
             subprocess.run(['bash', '-c', prefix + captured['command'], '--', *captured['arguments']],
                            cwd=folder, env=environment, check=True, capture_output=True, text=True, timeout=30)
@@ -80,6 +81,7 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
                 self.assertEqual(data['env']['APPDATA'], scratch + '/appdata')
                 self.assertEqual(data['env']['LOCALAPPDATA'], scratch + '/localappdata')
                 self.assertEqual(data['env']['PROGRAMFILES'], scratch + '/programfiles')
+                self.assertEqual(data['env']['PROGRAMFILES(X86)'], scratch + '/programfiles-x86')
                 self.assertEqual(data['env']['NUGET_PACKAGES'], scratch + '/packages')
                 for name in ['TEMP', 'TMP', 'SystemTemp']:
                     self.assertEqual(data['env'][name], scratch)
@@ -111,6 +113,18 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
             text = (ROOT / rel).read_text()
             self.assertIn('DOTNET_ISOLATED_ENV', text, rel)
             self.assertIn('shell_env_exports', text, rel)
+        self.assertIn('PROGRAMFILES(X86)=', (ROOT / 'msbuild/graph.bzl').read_text())
+
+    def test_retired_sync_cache_options_are_rejected_even_when_false(self):
+        namespace = {'fail': lambda message: (_ for _ in ()).throw(ValueError(message))}
+        tree = ast.parse((ROOT / 'msbuild/sync.bzl').read_text())
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'msbuild_sync')
+        exec(compile(ast.Module(body=[function], type_ignores=[]), 'sync.bzl', 'exec'), namespace)
+        for option in ['qualification_cache', 'seed_build_cache']:
+            for value in [True, False]:
+                with self.subTest(option=option, value=value):
+                    with self.assertRaisesRegex(ValueError, 'retired'):
+                        namespace['msbuild_sync']('sync', ['App/App.csproj'], **{option: value})
 
 
 class RuntimeResponseFiles(unittest.TestCase):

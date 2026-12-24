@@ -189,8 +189,8 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         configuration: Graph configuration, default Release.
         framework: Optional graph target framework; empty builds declared frameworks.
         package_build: Offline Restore/package evaluation. Defaults on with closed package inventories or complete srcs; False disables it.
-        seed_build_cache: Retired; True is rejected. Bazel caches declared actions.
-        qualification_cache: Retired; True is rejected. Bazel caches declared preparation.
+        seed_build_cache: Retired; rejected. Bazel caches declared actions.
+        qualification_cache: Retired; rejected. Bazel caches declared preparation.
         infer_references: Use evaluated SDK project outputs and resolved package assets for reviewed locked C# graphs.
         resolve_references: Defaults on with package_build. Captures supported SDK-selected compiler/copy bindings; unsupported boundaries stay conservative.
         package_inputs: Additional workspace-relative files read by reviewed package tasks.
@@ -204,7 +204,7 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
     """
     if any([label in inputs for label in build_inputs]):
         fail("A producer cannot be both inputs and build_inputs")
-    if qualification_cache == True or seed_build_cache == True:
+    if qualification_cache != None or seed_build_cache != None:
         fail("Project qualification and Build seeding caches were retired; use Bazel action caching")
     if srcs != None and not srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
