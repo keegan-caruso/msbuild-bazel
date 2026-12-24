@@ -255,7 +255,7 @@
   "moduleExtensions": {
     "//msbuild:extensions.bzl%dotnet": {
       "general": {
-        "bzlTransitiveDigest": "zQs9d4VAN5rtXNRJ/qUvFSp99ivyftoH/VCC1KPHPRs=",
+        "bzlTransitiveDigest": "PTivZBYxkgX8rq/d5pFuUSHlVGaaxrpY0EjrEX3TgDs=",
         "usagesDigest": "qNphpMrVZ9xfH1Jvgcz5W/hxBmdMiHWD4IY0yVVKuEU=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools",
@@ -355,6 +355,56 @@
         "moduleExtensionMetadata": {
           "useAllRepos": "NO",
           "reproducible": false
+        }
+      }
+    },
+    "//tests/desktop:deps.bzl%desktop_inputs": {
+      "general": {
+        "bzlTransitiveDigest": "u2tHmFZ2CGqgUGdG86FtHn3ZwYDyLv1LBBUTAC7qcd0=",
+        "usagesDigest": "jS7Vnt2az4XDR4AmkzFzKrW8VqhI0Oe6ds81LrS/sUc=",
+        "recordedInputs": [
+          "REPO_MAPPING:,bazel_tools bazel_tools"
+        ],
+        "generatedRepoSpecs": {
+          "desktop_sdk": {
+            "repoRuleId": "@@//msbuild/private:sdk_repositories.bzl%sdk_archive",
+            "attributes": {
+              "platform": "win-x64",
+              "version": "11.0.100-rc.1.26425.128",
+              "runtime_version": "11.0.0-rc.1.26425.128",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100-rc.1.26425.128/dotnet-sdk-11.0.100-rc.1.26425.128-win-x64.zip"
+              ],
+              "integrity": "sha512-w+7RZIdK3FJMNjRfdLDYZVIPRCeMHkKdrqW1S5TTi7jzhrddrraJoNa/heoH95WciZnrxeHpXywWZQVGiYI8Lw=="
+            }
+          },
+          "strawberry_perl": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
+            "attributes": {
+              "urls": [
+                "https://netcorenativeassets.blob.core.windows.net/resource-packages/external/windows/strawberry-perl/strawberry-perl-5.38.0.1-win64-x64.zip"
+              ],
+              "sha256": "ca6402a466939d5d658cc0d09a20dc59635ae68f6903a92a747a802539e40908"
+            }
+          },
+          "net_framework_48_ref_assemblies": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
+            "attributes": {
+              "urls": [
+                "https://netcorenativeassets.blob.core.windows.net/resource-packages/external/windows/net-framework-48-ref-assemblies/net-framework-48-ref-assemblies-0.0.0.1-win64-x64.zip"
+              ],
+              "sha256": "1f5e9a77d8de4acef59c11145117e53d8e7943682cf95ac933e5ef4fbc311b0c"
+            }
+          },
+          "windows_sdk_d3d_redist": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
+            "attributes": {
+              "urls": [
+                "https://netcorenativeassets.blob.core.windows.net/resource-packages/external/windows/windows-sdk-d3d-redist/windows-sdk-d3d-redist-1.0.0-win64-x64.zip"
+              ],
+              "sha256": "a818a70f9e29d020f5ef6a5cda42a557cc8912ff44a8b781dd07866c1f1130cb"
+            }
+          }
         }
       }
     },

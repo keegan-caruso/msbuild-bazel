@@ -2,10 +2,14 @@ package(default_visibility = ["//tests/suites:__pkg__"])
 
 exports_files(
     [
+        "BUILD.bazel",
         "ManagedTests.csproj",
         "packages.lock.json",
     ],
-    visibility = ["//tests/suites:__pkg__"],
+    visibility = [
+        "//:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )
 
 filegroup(

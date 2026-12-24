@@ -2,3 +2,12 @@ exports_files(
     ["vstest.bzl"],
     visibility = ["//visibility:public"],
 )
+
+filegroup(
+    name = "starlark_sources",
+    srcs = [
+        "BUILD.bazel",
+        "vstest.bzl",
+    ],
+    visibility = ["//:__pkg__"],
+)
