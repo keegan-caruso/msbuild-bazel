@@ -29,6 +29,7 @@ _INPUTS = {
     "sdk_contracts/sdk_bootstrap": [
         "//msbuild:graph-sandbox.sh",
         "//msbuild:graph.bzl",
+        "//msbuild:sync.bzl",
         "//msbuild/private:defaults.bzl",
         "//msbuild/private:sdk_bootstrap.bzl",
         "//msbuild/private:sync_preparation.bzl",

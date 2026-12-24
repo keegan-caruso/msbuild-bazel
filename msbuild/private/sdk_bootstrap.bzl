@@ -79,18 +79,24 @@ case "$rules_msbuild_platform" in windows) export MSYS2_ARG_CONV_EXCL='*' ;; esa
 native_scratch="$(native_path "$scratch")"
 case "$rules_msbuild_platform" in
     windows)
-        mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles"
+        mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles" "$scratch/programfiles-x86"
         export USERPROFILE="$native_scratch" APPDATA="$native_scratch/appdata" LOCALAPPDATA="$native_scratch/localappdata"
         export PROGRAMFILES="$native_scratch/programfiles"
         export TEMP="$native_scratch" TMP="$native_scratch" SystemTemp="$native_scratch"
         export NUGET_PACKAGES="$native_scratch/packages"
         ;;
 esac
+run_dotnet() {
+    case "$rules_msbuild_platform" in
+        windows) env "PROGRAMFILES(X86)=$native_scratch/programfiles-x86" "$dotnet" "$@" ;;
+        *) "$dotnet" "$@" ;;
+    esac
+}
 export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")" DOTNET_CLI_HOME="$native_scratch"
 %s
 %s
 %s
-"$dotnet" build "$(native_path "$project")" -c Release -o "$(native_path "$output")" --nologo \\
+run_dotnet build "$(native_path "$project")" -c Release -o "$(native_path "$output")" --nologo \\
     -p:BaseIntermediateOutputPath="$native_scratch/obj/" -p:UseSharedCompilation=false \\
     -p:RestoreSources="%s" -p:RestoreConfigFile="$native_scratch/NuGet.Config" -p:NuGetAudit=false %s
 """ % (shell_env_exports(DOTNET_ISOLATED_ENV), home, setup, "$feed" if packages else "$native_scratch/empty", properties),

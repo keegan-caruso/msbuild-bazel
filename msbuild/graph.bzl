@@ -368,7 +368,7 @@ def _graph_action(ctx, prepare = False):
         windows)
             export MSYS2_ARG_CONV_EXCL='*'
             native_scratch="$(native_path "$scratch")"
-            mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles"
+            mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles" "$scratch/programfiles-x86"
             export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")"
             export DOTNET_CLI_HOME="$native_scratch" HOME="$native_scratch"
             export USERPROFILE="$native_scratch" APPDATA="$native_scratch/appdata" LOCALAPPDATA="$native_scratch/localappdata"
@@ -378,13 +378,19 @@ def _graph_action(ctx, prepare = False):
             export PROGRAMFILES="$native_scratch/programfiles"
             ;;
     esac
+    run_dotnet() {
+        case "$rules_msbuild_platform" in
+            windows) env "PROGRAMFILES(X86)=$native_scratch/programfiles-x86" "$dotnet" "$@" ;;
+            *) "$dotnet" "$@" ;;
+        esac
+    }
     if test "$isolated" = 1; then
         bash "$sandbox" "$(dirname "$dotnet")" "$runner" "$build_root" "$contract" "$scratch" "$target" "$mode" "$prepared" "$profile"
         if test "$mode" = prepare; then rm -rf "$workspace"; rm -f "$build_root/report.json"; fi
     else
         if test "$profile" = 1; then export RULES_MSBUILD_GRAPH_PROFILE=1; fi
         if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then
-            "$dotnet" exec "$runner/GraphBuild.dll" partition-restore "$workspace" "$contract" "$scratch/report.json" "$output"
+            run_dotnet exec "$runner/GraphBuild.dll" partition-restore "$workspace" "$contract" "$scratch/report.json" "$output"
             exit 0
         elif test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = apply; then
             export RULES_MSBUILD_PARTITION_ASSETS="$prepared"
@@ -392,12 +398,12 @@ def _graph_action(ctx, prepare = False):
         # Ordinary builds publish in-process after MSBuild releases the workspace.
         set --
         if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
-        "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
+        run_dotnet exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
         exit 0
     fi
     # Isolated builds publish only after leaving the inner sandbox.
     if test -n "$staging"; then
-        "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" publish "$(native_path "$contract")" "$(native_path "$staging")" "$(native_path "$output")" "$target" "$retain" "$(native_path "$plan")"
+        run_dotnet exec "$(native_path "$runner/GraphBuild.dll")" publish "$(native_path "$contract")" "$(native_path "$staging")" "$(native_path "$output")" "$target" "$retain" "$(native_path "$plan")"
     fi
     """.replace("__DOTNET_ISOLATED_ENV__", shell_env_exports(DOTNET_ISOLATED_ENV))
         action = dict(
