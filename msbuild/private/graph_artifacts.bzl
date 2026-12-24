@@ -57,7 +57,7 @@ def declare_artifacts(ctx, prefix, selection):
             versions[implementation] = {
                 child: ctx.attr.project_artifacts[child + "|" + framework][0]
                 for child in selection.references[project]
-                if not selection.references[child]
+                if ctx.attr.project_artifacts.get(child + "|" + framework, ["", ""])[0]
             }
         projects[key] = struct(
             dependencies = references.get(implementation),
