@@ -4,7 +4,7 @@ using System.Text;
 
 namespace RulesMSBuild.ArtifactTools;
 
-internal sealed class TestCoverage(TestOptions options, string reports, string destination)
+internal sealed class TestCoverage(TestOptions options, string reports, string destination, HashSet<string>? manifest)
 {
     internal static TestCoverage? Create(TestOptions options, string reports)
     {
@@ -16,7 +16,19 @@ internal sealed class TestCoverage(TestOptions options, string reports, string d
         {
             throw new InvalidDataException("Bazel coverage requires test_coverage = \"coverlet\" and its declared collector package");
         }
-        var coverage = new TestCoverage(options, reports, Path.GetFullPath(destination));
+        HashSet<string>? manifest = null;
+        if (Environment.GetEnvironmentVariable("COVERAGE_MANIFEST") is { Length: > 0 } manifestPath)
+        {
+            if (!File.Exists(manifestPath))
+            {
+                throw new InvalidDataException("Missing Bazel coverage manifest: " + manifestPath);
+            }
+            manifest = File.ReadLines(manifestPath)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0)
+                .ToHashSet(StringComparer.Ordinal);
+        }
+        var coverage = new TestCoverage(options, reports, Path.GetFullPath(destination), manifest);
         // A failed collector must not leave an earlier invocation's report.
         coverage.WriteEmpty();
         return coverage;
@@ -80,7 +92,9 @@ internal sealed class TestCoverage(TestOptions options, string reports, string d
                 }
                 var source = sources[0][3..].Replace('\\', '/');
                 const string prefix = "/_/workspace/";
-                if (source.StartsWith(prefix, StringComparison.Ordinal) && options.CoverageSources?.TryGetValue(source[prefix.Length..], out var mapped) == true)
+                if (source.StartsWith(prefix, StringComparison.Ordinal) &&
+                    options.CoverageSources?.TryGetValue(source[prefix.Length..], out var mapped) == true &&
+                    (manifest is null || manifest.Contains(mapped)))
                 {
                     Program.Safe(mapped);
                     if (!record.Any(value => value.StartsWith("DA:", StringComparison.Ordinal)))
@@ -110,7 +124,9 @@ internal sealed class TestCoverage(TestOptions options, string reports, string d
                 throw new InvalidDataException("Incomplete LCOV record");
             }
         }
-        if (!found && !empty)
+        var hasInstrumentedSources = manifest is null ||
+            options.CoverageSources?.Values.Any(manifest.Contains) == true;
+        if (!found && !empty && hasInstrumentedSources)
         {
             throw new InvalidDataException("Collector emitted no LCOV coverage for declared graph sources");
         }

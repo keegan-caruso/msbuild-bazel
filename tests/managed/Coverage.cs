@@ -20,16 +20,19 @@ public sealed class Coverage(Coverage.Reporter reporter) : ArtifactFixture, ICla
     }
 
     private (string? Output, string Log) Report(string lcov, bool coverage = true, string collector = "coverlet",
-        bool success = true, int testCount = 0)
+        bool success = true, int testCount = 0, string[]? manifest = null, Dictionary<string, string>? sources = null)
     {
         Write("fixture.info", lcov);
+        var manifestPath = manifest is null ? null : PathOf("coverage.manifest");
+        if (manifest is not null)
+            Write("coverage.manifest", string.Join("\n", manifest) + (manifest.Length == 0 ? "" : "\n"));
         var request = new
         {
             entry = "app", assembly = "Reporter", data = Array.Empty<object>(), runtimeHost = RuntimeHost,
             testOptions = new
             {
                 protocol = "mtp", allowEmpty = true, coverage = collector,
-                coverageSources = new Dictionary<string, string> { ["Code.cs"] = "src/Code.cs" }
+                coverageSources = sources ?? new Dictionary<string, string> { ["Code.cs"] = "src/Code.cs" }
             }
         };
         var output = PathOf("coverage.dat");
@@ -40,7 +43,8 @@ public sealed class Coverage(Coverage.Reporter reporter) : ArtifactFixture, ICla
             ["RULES_MSBUILD_RUNFILES"] = Manifest(("app", reporter.App), ("host", SDK)),
             ["LCOV_POLICY_FIXTURE"] = PathOf("fixture.info"),
             ["LCOV_POLICY_TEST_COUNT"] = testCount.ToString(),
-            ["COVERAGE_OUTPUT_FILE"] = coverage ? output : null
+            ["COVERAGE_OUTPUT_FILE"] = coverage ? output : null,
+            ["COVERAGE_MANIFEST"] = manifestPath
         });
         return (File.Exists(output) ? Read("coverage.dat").ReplaceLineEndings("\n") : null, log);
     }
@@ -84,4 +88,19 @@ public sealed class Coverage(Coverage.Reporter reporter) : ArtifactFixture, ICla
 
     [Fact]
     public void OrdinaryTestDoesNotCollectCoverage() => Assert.Null(Report("unparsed fixture", coverage: false).Output);
+
+    [Fact]
+    public void FiltersRecordsUsingCoverageManifest()
+    {
+        var sources = new Dictionary<string, string>
+        {
+            ["Lib/Lib.cs"] = "Lib/Lib.cs",
+            ["App/App.cs"] = "App/App.cs"
+        };
+        const string lcov = "SF:/_/workspace/Lib/Lib.cs\nDA:1,1\nend_of_record\nSF:/_/workspace/App/App.cs\nDA:2,1\nend_of_record\n";
+        Assert.Equal("SF:Lib/Lib.cs\nDA:1,1\nend_of_record\n",
+            Report(lcov, testCount: 1, manifest: ["Lib/Lib.cs"], sources: sources).Output);
+        Assert.Equal("",
+            Report(lcov, testCount: 1, manifest: ["Other/Other.cs"], sources: sources).Output);
+    }
 }
