@@ -9,7 +9,7 @@ Baseline: Bazel **9.3.3**, .NET SDK **11.0.100**, runtime **11.0.0**, and [nativ
 | **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Ubuntu ARM64 guest | No native Linux stable paths; Blazor Server rerun unrecorded post-retirement |
 | **Ubuntu 26.04 ARM64** | Qualified (ordinary + Bubblewrap stable paths, `//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | Stable paths and source builds require Bubblewrap & nested namespaces; cross-host full runtime recovery open |
 | **Ubuntu 26.04 x64** | Qualified (downloaded SDK quickstart; native x64 controls on 9.3.2) | Qualified (`native-v0.1.1`) | RBE & cross-VM recovery (NativeLink) | Historical SDK 10 / runtime 10.0.0 controls (Bazel 9.3.2); not a launch blocker | Whole upstream graphs, component SDK, and .NET 11 source builds unqualified |
-| **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms, managed desktop-from-source) | Qualified (`native-v0.1.1`; requires VC++ redistributable) | Loopback RBE (Buildbarn) | Unqualified (WPF native `.vcxproj` in progress) | Bash fallback apostrophe bug; no filesystem isolation; cross-host recovery/sharding/coverage unqualified |
+| **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms, managed desktop-from-source) | Qualified (`native-v0.1.1`; requires VC++ redistributable) | Loopback RBE (Buildbarn) | Experimental WPF graph only | Bash fallback apostrophe bug; no filesystem isolation; cross-host recovery/sharding/coverage unqualified |
 | **Windows ARM64** (Win 11 Pro) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, quickstart) | Unqualified (fallback) | Unqualified | Unqualified | Same Bash fallback apostrophe bug; desktop & native helpers unqualified |
 
 ## Releases and native AOT tools
@@ -122,7 +122,9 @@ Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [de
 | WindowsBase | 6 | 24 | 32 | 26 |
 | PresentationBuildTasks | 1 | 9 | 14 | 13 |
 
-**WPF C++/CLI (experimental).** On Windows x64, `GraphBuild action` with the [desktop host](api.md#experimental-ccli-dependencies), SDK 11.0.100-rc.1.26425.128 and MSVC 14.52.37025 built and verified the 27-project [PresentationFramework graph](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f), including DirectWriteForwarder and PresentationCore. Both helper restores used desktop MSBuild. The default .NET host still fails the VC task (MSB4018). Native WPF Bazel cache recovery remains unqualified.
+**WPF C++/CLI (experimental).** On Windows x64, the [desktop host](api.md#experimental-ccli-dependencies), SDK 11.0.100-rc.1.26425.128 and MSVC 14.52.37025 built the 27-project [PresentationFramework graph](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f), including DirectWriteForwarder and PresentationCore. The diagnostic workspace used a private MSBuild resolver configuration and separately published net472 PresentationBuildTasks. The default .NET host fails the VC task (MSB4018).
+
+Repeating `bazel build //:graph --disk_cache="$cache" --output_groups=+workspace,+diagnostics --action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1` with a fresh output base on the same host yielded 12 disk hits including `MSBuildGraph`, with no local spawns. All 182 workspace files, 214 directories and the report matched. Independent rebuilds and cross-host recovery remain unverified.
 
 ### Graph editor snapshots
 
