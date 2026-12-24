@@ -11,7 +11,7 @@ public sealed class SyncInputs : SyncFixture
     private const string Declaration = "graph.generated.bzl";
     private static readonly string[] Outputs = [Contract, Declaration];
     private static readonly string[] Resolve = ["--package-build", "--resolve-references"];
-    private const string BoundaryError = "F# graphs require implementation dependency fingerprints";
+    private const string BoundaryError = "F# and C++/CLI graphs require implementation dependency fingerprints";
     private string SelectedSdk => Path.Combine(SDK, "sdk", "11.0.100");
 
     public static bool Windows => OperatingSystem.IsWindows();
@@ -65,6 +65,219 @@ public sealed class SyncInputs : SyncFixture
         Write(App, Project.Replace("</PropertyGroup>", "<PackageOutputPath>../outside/</PackageOutputPath></PropertyGroup>"));
         Assert.Contains("safe relative input path", Sync(success: false));
         Assert.False(Path.Exists(PathOf(Contract)));
+    }
+
+    [Fact]
+    public void RootProjectExcludesPrivateRestoreConfiguration()
+    {
+        Sync(flags: ["--package-build"]);
+        var inputs = Strings(Configuration(Graph())["Inputs"]);
+        Assert.DoesNotContain(".graph.nuget.config", inputs);
+        Assert.DoesNotContain(".package-source/NuGet.Config", inputs);
+        using var scratch = new Scratch();
+        File.Move(PathOf(Contract), scratch.At(Contract));
+        File.Delete(PathOf(Declaration));
+        var result = Run(Dotnet, [GraphRunner, "action", Root, scratch.At(Contract), scratch.At("report.json")]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+    }
+
+    [Theory]
+    [InlineData("VCTargetsPath", "Microsoft.Cpp.Default.props", true)]
+    [InlineData("WindowsSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true)]
+    [InlineData("UniversalCRTSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true)]
+    [InlineData("CustomTargetsFile", "Custom.targets", false)]
+    public void NativeBindingsUseDeclaredLayoutRoots(string property, string import, bool layoutRoot)
+    {
+        using var temp = new Scratch();
+        var marker = "nested/" + import;
+        const string layout = ".graph-tools/0/";
+        var source = temp.At("tool/" + marker);
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllText(source, """
+            <Project>
+              <Import Project="$(MSBuildThisFileDirectory)bin/Bound.props" />
+              <Import Project="$(MSBuildThisFileDirectory)obj/Bound.props" />
+            </Project>
+            """);
+        var directory = Path.GetDirectoryName(source)!;
+        Directory.CreateDirectory(Path.Combine(directory, "bin"));
+        Directory.CreateDirectory(Path.Combine(directory, "obj"));
+        File.WriteAllText(Path.Combine(directory, "bin/Bound.props"), "<Project><PropertyGroup><VcMarker>true</VcMarker></PropertyGroup></Project>");
+        File.WriteAllText(Path.Combine(directory, "obj/Bound.props"), "<Project><PropertyGroup><ObjMarker>true</ObjMarker></PropertyGroup></Project>");
+        var inputs = temp.At("inputs.json");
+        File.WriteAllText(inputs, JsonSerializer.Serialize(new
+        {
+            inputs = Array.Empty<object>(),
+            packages = Array.Empty<object>(),
+            bindings = new[] { new { label = "//:vc", property, runfiles = new[] { "tool" }, entry = marker, closure = true } }
+        }));
+        var project = Project.Replace("</Project>", $$"""
+            <Import Project="$({{property}}){{(layoutRoot ? import : "")}}" />
+            <Target Name="CheckVc" BeforeTargets="Restore;CoreCompile">
+              <Error Condition="'$(VcMarker)' != 'true' or '$(ObjMarker)' != 'true'" Text="Missing declared VC props" />
+            </Target>
+            </Project>
+            """);
+        Write(App, project);
+        var mapping = Mapping(App, new { documents = Documents(App, project, "CheckVc") });
+        string[] flags = ["--inputs", inputs, "--runfiles", temp.Root, "--package-build"];
+        var manifest = File.ReadAllText(inputs);
+        if (layoutRoot)
+        {
+            File.Copy(source, temp.At("tool/nested/Other.props"));
+            File.WriteAllText(inputs, manifest.Replace(import, "Other.props"));
+            Assert.Contains("requires a declared " + import, Sync(mapping, flags, success: false));
+            File.WriteAllText(inputs, manifest);
+        }
+        Sync(mapping, flags);
+        var graph = Graph();
+        Assert.Equal(layout + marker, (string?)graph["ToolProperties"]![property]);
+        Assert.DoesNotContain(temp.Root, Read(Contract));
+        Sync(mapping, [.. flags, "--check"]);
+        File.Move(PathOf(Contract), temp.At(Contract));
+        File.Delete(PathOf(Declaration));
+        foreach (var file in Directory.EnumerateFiles(temp.At("tool"), "*", SearchOption.AllDirectories))
+            Write(layout + Path.GetRelativePath(temp.At("tool"), file), File.ReadAllText(file));
+        Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
+        var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+    }
+
+    [Fact]
+    public void VSInstallDirUsesTheDeclaredX64CompilerVersion()
+    {
+        using var temp = new Scratch();
+        const string property = "VSInstallDir";
+        const string marker = "nested/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt";
+        const string version = "14.52.37025";
+        const string compiler = "nested/VC/Tools/MSVC/" + version + "/";
+        string[] required = ["bin/Hostx64/x64/cl.exe", "bin/Hostx64/x64/link.exe", "bin/Hostx64/x64/c1xx.dll",
+            "include/vcruntime.h", "include/vcclr.h", "lib/x64/msvcrt.lib", "lib/x64/msvcmrt.lib"];
+        void Put(string path, string contents)
+        {
+            var file = temp.At("tool/" + path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, contents);
+        }
+        Put(marker, version + "\r\n");
+        foreach (var path in required)
+        {
+            Put(compiler + path, "declared compiler input");
+            Put(compiler.Replace(version, "14.51.0") + path, "unselected compiler input");
+        }
+        Put("nested/VC/Compiler.props", "<Project><PropertyGroup><VcMarker>true</VcMarker></PropertyGroup></Project>");
+        var inputs = temp.At("inputs.json");
+        var manifest = JsonSerializer.Serialize(new
+        {
+            inputs = Array.Empty<object>(),
+            packages = Array.Empty<object>(),
+            bindings = new[] { new { label = "//:compiler", property, runfiles = new[] { "tool" }, entry = marker, closure = true } }
+        });
+        File.WriteAllText(inputs, manifest);
+        var project = Project.Replace("</Project>", """
+            <Import Project="$(VSInstallDir)VC/Compiler.props" />
+            <Target Name="CheckVc" BeforeTargets="Restore;CoreCompile">
+              <Error Condition="'$(VcMarker)' != 'true'" Text="Missing declared compiler props" />
+            </Target>
+            </Project>
+            """);
+        Write(App, project);
+        var mapping = Mapping(App, new { documents = Documents(App, project, "CheckVc") });
+        string[] flags = ["--inputs", inputs, "--runfiles", temp.Root, "--package-build"];
+        Put("Other.txt", version);
+        File.WriteAllText(inputs, manifest.Replace(marker, "Other.txt"));
+        Assert.Contains("requires a declared VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt", Sync(mapping, flags, success: false));
+        File.WriteAllText(inputs, manifest);
+        foreach (var invalid in new[] { "", "../14.52.37025", "14.52", "14.52.37025/..", "14.52.37025\n15.0.0" })
+        {
+            Put(marker, invalid);
+            Assert.Contains("requires an MSVC version", Sync(mapping, flags, success: false));
+        }
+        Put(marker, version + "\r\n");
+        foreach (var path in required)
+        {
+            File.Delete(temp.At("tool/" + compiler + path));
+            Assert.Contains("VC/Tools/MSVC/" + version + "/" + path, Sync(mapping, flags, success: false));
+            Put(compiler + path, "declared compiler input");
+        }
+        Assert.False(File.Exists(PathOf(Contract)));
+        Sync(mapping, flags);
+        var graph = Graph();
+        Assert.Equal(".graph-tools/0/" + marker, (string?)graph["ToolProperties"]![property]);
+        Assert.DoesNotContain(temp.Root, Read(Contract));
+        Sync(mapping, [.. flags, "--check"]);
+        File.Move(PathOf(Contract), temp.At(Contract));
+        File.Delete(PathOf(Declaration));
+        foreach (var file in Directory.EnumerateFiles(temp.At("tool"), "*", SearchOption.AllDirectories))
+            Write(".graph-tools/0/" + Path.GetRelativePath(temp.At("tool"), file), File.ReadAllText(file));
+        Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
+        var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        File.Delete(PathOf(".graph-tools/0/" + compiler + "bin/Hostx64/x64/cl.exe"));
+        result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("VC/Tools/MSVC/" + version + "/bin/Hostx64/x64/cl.exe", result.Stdout + result.Stderr);
+    }
+
+    [Fact]
+    public void InitReportsMissingCppImportOnReferencedProject()
+    {
+        Write("MODULE.bazel", "module(name = 'sample')");
+        Write(App, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="Bridge.vcxproj" /></ItemGroup></Project>"""));
+        Write("Bridge.vcxproj", """<Project><Import Project="missing/Microsoft.Cpp.Default.props" /></Project>""");
+        var result = Run(Dotnet, [Runner, Root, SelectedSdk, "--init", "--project", App]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("Bridge.vcxproj", result.Stderr);
+        Assert.Contains("Microsoft.Cpp.Default.props", result.Stderr);
+        Assert.False(File.Exists(PathOf("BUILD.bazel")));
+    }
+
+    [Fact]
+    public void CppCliDependencyTracksSourcesAndManagedDependencies()
+    {
+        const string native = "bridge/Bridge.vcxproj";
+        const string targets = """<Project><Target Name="Build" /></Project>""";
+        Write(App, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="bridge/Bridge.vcxproj" /></ItemGroup></Project>"""));
+        Write("base/Base.csproj", Project.Replace("Exe", "Library"));
+        Write(native, """
+            <Project>
+              <PropertyGroup>
+                <CLRSupport>NetCore</CLRSupport>
+                <ConfigurationType>DynamicLibrary</ConfigurationType>
+                <TargetPath>$(MSBuildProjectDirectory)/bin/Bridge.dll</TargetPath>
+                <OutputPath>bin/</OutputPath>
+                <IntermediateOutputPath>obj/</IntermediateOutputPath>
+              </PropertyGroup>
+              <ItemGroup>
+                <ClCompile Include="bridge.cpp" />
+                <CLCompile Include="loader.cxx" />
+                <ClInclude Include="bridge.hxx" />
+                <ProjectReference Include="../base/Base.csproj" ReferenceOutputAssembly="false" OutputItemType="_BaseReference" />
+              </ItemGroup>
+              <Import Project="cpp.targets" />
+            </Project>
+            """);
+        Write("bridge/cpp.targets", targets);
+        Write("bridge/bridge.cpp", "#include \"bridge.hxx\"");
+        Write("bridge/loader.cxx", "");
+        Write("bridge/bridge.hxx", "");
+        var mapping = Mapping(native, new { documents = Documents("bridge/cpp.targets", targets, "Build") });
+        Sync(mapping);
+        var graph = Graph();
+        var bridge = Configuration(graph, native);
+        Assert.Contains("base/Base.csproj", graph["Projects"]!.AsObject().Select(pair => pair.Key));
+        foreach (var input in new[] { "bridge.cpp", "loader.cxx", "bridge.hxx", "cpp.targets" })
+            Assert.Contains("bridge/" + input, Strings(bridge["Inputs"]));
+        Assert.False((bool)bridge["ReferenceBoundary"]!);
+        Assert.False((bool)Configuration(graph)["ReferenceBoundary"]!);
+        Sync(mapping, ["--check"]);
+        var unsafeMapping = Mapping(native, new { documents = Documents("bridge/cpp.targets", targets, "Build"), referenceBoundary = true });
+        Assert.Contains(BoundaryError, Sync(unsafeMapping, success: false));
+        Write(native, Read(native).Replace("NetCore", "false"));
+        Assert.Contains("C++/CLI NetCore", Sync(mapping, success: false));
+        Write(native, Read(native).Replace("<CLRSupport>false", "<CLRSupport>NetCore"));
+        File.Delete(PathOf("bridge/bridge.hxx"));
+        Assert.Contains("bridge/bridge.hxx", Sync(mapping, success: false));
     }
 
     private void FSharpProject()

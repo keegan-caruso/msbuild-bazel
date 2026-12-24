@@ -54,9 +54,13 @@ internal static class GraphGenerator
             properties["TargetFramework"] = framework;
         }
         GraphEntryProperties.Validate(entries, mappings.EntryProperties, (view?.GraphToolProperties ?? []).Keys);
+        if (!packageBuild && mappings.CppCliHelpers.Count != 0)
+        {
+            throw new InvalidDataException("C++/CLI helper mappings require --package-build for locked offline Restore");
+        }
         var solution = GraphSolutions.Validate(root, entries, properties.Keys.Concat(mappings.EntryProperties.Values.SelectMany(values => values.Keys)).Concat((view?.GraphToolProperties ?? []).Keys));
         using var restored = packageBuild ? new GraphEvaluationWorkspace(root, sdk, entries, properties,
-            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings.EntryProperties, singleNode) : null;
+            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings, singleNode) : null;
         if (restored is not null)
         {
             root = restored.Root;
@@ -95,7 +99,7 @@ internal static class GraphGenerator
         foreach (var (name, path) in view?.GraphToolProperties ?? [])
         {
             ValidateToolProperty(name, evaluationProperties);
-            evaluationProperties.Add(name, Path.Combine(root, path));
+            evaluationProperties.Add(name, GraphEntryProperties.ToolValue(name, Path.Combine(root, path)));
         }
         var entry = WorkspaceView.Safe(entries[0]);
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
@@ -135,9 +139,16 @@ internal static class GraphGenerator
                     project.GetPropertyValue("UsingMicrosoftNoTargetsSdk").Equals("true", StringComparison.OrdinalIgnoreCase);
                 var il = Path.GetExtension(path) == ".ilproj" && sdkNames.Contains("Microsoft.NET.Sdk.IL", StringComparer.Ordinal) &&
                     project.GetPropertyValue("Language") == "IL";
+                var cpp = Path.GetExtension(path) == ".vcxproj";
+                if (cpp && (project.GetPropertyValue("CLRSupport") != "NetCore" ||
+                    project.GetPropertyValue("ConfigurationType") != "DynamicLibrary" ||
+                    project.GetPropertyValue("TargetPath").Length == 0 || !project.Targets.ContainsKey("Build")))
+                {
+                    throw new InvalidDataException("Expected a C++/CLI NetCore dynamic library with Build and TargetPath: " + Relative(path));
+                }
                 var managed = il || sdkNames.Any(name => name is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly");
                 var supportedSdks = sdkNames.All(name => name is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly" or "Microsoft.Build.Traversal" or "Microsoft.Build.NoTargets" or "Microsoft.NET.Sdk.IL" or "Microsoft.DotNet.Arcade.Sdk");
-                if (!supportedSdks || (Path.GetExtension(path) == ".ilproj" && !il) || (Path.GetExtension(path) == ".proj" && !traversal && !noTargets) || (!traversal && !noTargets && !managed) ||
+                if (!supportedSdks || (Path.GetExtension(path) == ".ilproj" && !il) || (Path.GetExtension(path) == ".proj" && !traversal && !noTargets) || (!traversal && !noTargets && !managed && !cpp) ||
                     project.GetItems("Reference").Any(reference =>
                     {
                         var value = reference.GetMetadataValue("HintPath");
@@ -215,10 +226,11 @@ internal static class GraphGenerator
                     throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + Relative(path));
                 }
                 var taskInputs = documents.SelectMany(document => GraphMappings.Inputs(document, Relative(document.FullPath), binding)).ToArray();
+                string[] fileItems = cpp ? [.. FileItems, "ClCompile", "ClInclude"] : FileItems;
                 var unsupportedItems = project.AllEvaluatedItems
                     .Where(item => !IsSdk(item.Xml.ContainingProject.FullPath) && !IsRestored(item.Xml.ContainingProject.FullPath))
                     .Select(item => item.ItemType).Distinct(StringComparer.Ordinal)
-                    .Where(type => !FileItems.Contains(type, StringComparer.Ordinal) && !binding.InputItems.ContainsKey(type) &&
+                    .Where(type => !fileItems.Contains(type, cpp ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) && !binding.InputItems.ContainsKey(type) &&
                         !binding.EvaluationItems.Contains(type, StringComparer.Ordinal) && type is not "PackageReference" and not "PackageVersion" and not "GlobalPackageReference" and not "ProjectReference" and not "InternalsVisibleTo" and not "Using" and not "FrameworkReference" and not "Reference" and not "AssemblyAttribute")
                     .Order(StringComparer.Ordinal).ToArray();
                 if (unsupportedItems.Length != 0)
@@ -283,7 +295,7 @@ internal static class GraphGenerator
                     .Select(value => Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(project.FullPath)!))
                     .Where(IsBoundReference).Select(Relative));
                 var generated = new List<string>();
-                foreach (var item in FileItems.Concat(binding.InputItems.Keys).SelectMany(project.GetItems))
+                foreach (var item in fileItems.Concat(binding.InputItems.Keys).SelectMany(project.GetItems))
                 {
                     if (AnalyzerConfigs.IsAmbient(item, root, sdkRoot))
                     {
@@ -540,6 +552,22 @@ internal static class GraphGenerator
         if (restore is not null)
         {
             contractData["Restore"] = JsonSerializer.SerializeToNode(restore);
+        }
+        if (mappings.CppCliHelpers.Count != 0)
+        {
+            if (restore is not null || mappings.Partitioning is not null)
+            {
+                throw new InvalidDataException("C++/CLI helper graphs require a whole graph action without prepared or partitioned Restore");
+            }
+            contractData["CppCliHelpers"] = JsonSerializer.SerializeToNode(mappings.CppCliHelpers.ToDictionary(pair => pair.Key, pair => new
+            {
+                pair.Value.Project,
+                pair.Value.Sha256,
+                pair.Value.TargetFramework,
+                pair.Value.RuntimeIdentifier,
+                AssetsDirectory = restored!.HelperAssetsDirectories[pair.Key],
+                ReferenceCaches = restored.HelperReferenceCaches[pair.Key]
+            }));
         }
         if (inputDirectories.Length != 0)
         {
@@ -966,7 +994,7 @@ internal static class GraphGenerator
             {
                 if (binding.ReferenceBoundary == true)
                 {
-                    throw new InvalidDataException("F# graphs require implementation dependency fingerprints: " + Relative(node.ProjectInstance.FullPath));
+                    throw new InvalidDataException("F# and C++/CLI graphs require implementation dependency fingerprints: " + Relative(node.ProjectInstance.FullPath));
                 }
                 return boundaries[node] = false;
             }
@@ -1134,7 +1162,9 @@ internal static class GraphGenerator
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
             return packageBuild && (relative.StartsWith(".nuget/", StringComparison.Ordinal) ||
-                relative.EndsWith(".nuget.g.props", StringComparison.Ordinal) || relative.EndsWith(".nuget.g.targets", StringComparison.Ordinal));
+                relative.EndsWith(".nuget.g.props", StringComparison.Ordinal) || relative.EndsWith(".nuget.g.targets", StringComparison.Ordinal) ||
+                restored?.HelperAssetsDirectories.Any(pair => CppCliOutputPaths.Outputs(mappings.CppCliHelpers[pair.Key].Project, pair.Value)
+                    .Concat(restored.HelperReferenceCaches[pair.Key]).Contains(relative, StringComparer.Ordinal)) == true);
         }
         bool IsBoundReference(string path) => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
             view?.Labels.ContainsKey(Relative(path)) == true;

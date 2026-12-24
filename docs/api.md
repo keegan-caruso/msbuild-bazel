@@ -164,6 +164,18 @@ use_repo(nuget, "nuget", "iced_assets")
 
 Requirements: unambiguous root config, public HTTPS V3 feeds, no source symlinks; authenticated feeds, custom lock paths, and workloads are unqualified. Traversal, NoTargets, IL, and Arcade SDKs resolve from `global.json` `msbuild-sdks` or inline versions. `.editorconfig`/`.globalconfig` files up to workspace root are tracked automatically. For custom tasks/analyzers, bind complete layouts via `msbuild_graph_layout` → `msbuild_tool` → `msbuild_file_binding` and pass `bindings = [...]` to sync and graph.
 
+### Experimental C++/CLI dependencies
+
+For trusted WPF projects with `RestoreProjectStyle=Unknown`, map each workspace-relative `.vcxproj` in `cppCliHelpers` to its generated `project` under `obj`, `sha256`, `targetFramework` and `runtimeIdentifier`. The updater runs `CppCliHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
+
+Bind complete tool layouts using these entry files. MSBuild receives the directory above each suffix.
+
+| Property | Entry relative to root |
+| --- | --- |
+| `VCTargetsPath` | `Microsoft.Cpp.Default.props` |
+| `VSInstallDir` (MSVC 14, x64) | `VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt` |
+| `WindowsSdkDir`, `UniversalCRTSdkDir` | `DesignTime/CommonConfiguration/Neutral/ucrt.props` |
+
 ## Build and artifacts
 
 | Rule | Use |

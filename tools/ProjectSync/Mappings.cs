@@ -40,6 +40,7 @@ internal sealed class Mappings
     {
         get; init;
     }
+    public Dictionary<string, CppCliHelper> CppCliHelpers { get; set; } = [];
     public ProjectBinding ProjectDefaults { get; set; } = new();
     public Dictionary<string, Dictionary<string, string>> EntryProperties { get; set; } = [];
     public Dictionary<string, ProjectBinding> Projects { get; set; } = [];
@@ -47,12 +48,21 @@ internal sealed class Mappings
     internal static Mappings Read(string? path)
     {
         var mappings = path is null ? new Mappings() : MappingDefaults.Expand(File.ReadAllText(path)).Deserialize<Mappings>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }) ?? throw new InvalidDataException("Empty sync mappings");
+        var helperLocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (native, helper) in mappings.CppCliHelpers)
+        {
+            helper.Validate(native);
+            if (!helperLocks.Add(helper.StagedLockPath()) || !helperLocks.Add(CppCliHelper.LockPath(native)))
+            {
+                throw new InvalidDataException("Conflicting C++/CLI helper mapping: " + native);
+            }
+        }
         foreach (var project in mappings.Projects.Keys)
         {
             WorkspaceView.Safe(project);
-            if (!project.EndsWith(".csproj", StringComparison.Ordinal) && !project.EndsWith(".vbproj", StringComparison.Ordinal) && !project.EndsWith(".fsproj", StringComparison.Ordinal) && !project.EndsWith(".proj", StringComparison.Ordinal) && !project.EndsWith(".ilproj", StringComparison.Ordinal))
+            if (Path.GetExtension(project) is not (".csproj" or ".vbproj" or ".fsproj" or ".proj" or ".ilproj" or ".vcxproj"))
             {
-                throw new InvalidDataException("Expected a workspace-relative .csproj, .vbproj, .fsproj, .proj or .ilproj: " + project);
+                throw new InvalidDataException("Expected a workspace-relative .csproj, .vbproj, .fsproj, .proj, .ilproj or .vcxproj: " + project);
             }
         }
         foreach (var binding in mappings.Projects.Values.Append(mappings.ProjectDefaults).SelectMany(binding => binding.FrameworkOverrides.Values.Prepend(binding)))

@@ -28,7 +28,7 @@ internal static class MappingDefaults
         }
         foreach (var (name, _) in root)
         {
-            if (name is not ("projectDefaults" or "projects" or "entryProperties" or "partitioning"))
+            if (name is not ("projectDefaults" or "projects" or "entryProperties" or "partitioning" or "cppCliHelpers"))
             {
                 throw new InvalidDataException("Graph mappings do not support section: " + name);
             }
@@ -36,6 +36,18 @@ internal static class MappingDefaults
         if (root.TryGetPropertyValue("entryProperties", out var entries) && entries is not JsonObject)
         {
             throw new InvalidDataException("Expected mapping objects");
+        }
+        if (root.TryGetPropertyValue("cppCliHelpers", out var helpers))
+        {
+            if (helpers is not JsonObject bindings)
+            {
+                throw new InvalidDataException("Expected cppCliHelpers object");
+            }
+
+            foreach (var (path, binding) in bindings)
+            {
+                Members(binding as JsonObject ?? throw new InvalidDataException("Expected helper binding: " + path), path);
+            }
         }
         Members(root, "mappings");
         if (root.TryGetPropertyValue("partitioning", out var partitioning))

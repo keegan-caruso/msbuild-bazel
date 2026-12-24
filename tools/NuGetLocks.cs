@@ -5,7 +5,7 @@ namespace RulesMSBuild;
 // Match NuGet's native precedence: existing project-specific lock, then default.
 internal static class NuGetLocks
 {
-    private static string Named(string project) => Path.Combine(Path.GetDirectoryName(project)!,
+    internal static string Named(string project) => Path.Combine(Path.GetDirectoryName(project)!,
         "packages." + Path.GetFileNameWithoutExtension(project).Replace(' ', '_') + ".lock.json");
 
     internal static string ForProject(string project) => File.Exists(Named(project)) ? Named(project) :

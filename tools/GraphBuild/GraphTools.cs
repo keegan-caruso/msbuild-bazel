@@ -35,7 +35,7 @@ internal static class GraphTools
             {
                 throw new InvalidDataException("Missing graph tool entry: " + path);
             }
-            properties.Add(name, entry);
+            properties.Add(name, GraphEntryProperties.ToolValue(name, entry));
             var directory = files.Resolve(string.Join('/', path.Split('/').Take(2)));
             foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
             {

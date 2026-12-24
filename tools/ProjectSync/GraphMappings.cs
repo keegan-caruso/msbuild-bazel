@@ -18,6 +18,8 @@ internal sealed class GraphMappings
         }
     }
 
+    internal Dictionary<string, CppCliHelper> CppCliHelpers => mappings.CppCliHelpers;
+
     internal PartitionOptions? Partitioning => mappings.Partitioning;
 
     internal Dictionary<string, Dictionary<string, string>> EntryProperties => mappings.EntryProperties;
