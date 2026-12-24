@@ -3,10 +3,32 @@
 STABLE_PATHS_TOOLCHAIN = "//msbuild:stable_paths_toolchain_type"
 _RESTRICTED_IPC_TOOLCHAIN = "//msbuild:restricted_ipc_toolchain_type"
 SINGLE_NODE_ENV = "RULES_MSBUILD_GRAPH_SINGLE_NODE"
+DOTNET_ISOLATED_ENV = {
+    "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "false",
+    "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+    "DOTNET_CLI_USE_MSBUILD_SERVER": "false",
+    "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "true",
+    "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false",
+    "DOTNET_NOLOGO": "1",
+    "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+    "MSBUILDDISABLENODEREUSE": "1",
+    "MSBUILDUSESERVER": "0",
+}
 EXECUTION_TOOLCHAINS = [
     config_common.toolchain_type(STABLE_PATHS_TOOLCHAIN, mandatory = False),
     config_common.toolchain_type(_RESTRICTED_IPC_TOOLCHAIN, mandatory = False),
 ]
+
+def shell_env_exports(env):
+    """Render static environment variables as a POSIX shell export line.
+
+    Args:
+        env: Static KEY to VALUE dictionary with shell-safe values.
+
+    Returns:
+        A single POSIX export command string.
+    """
+    return "export " + " ".join(["%s=%s" % (key, value) for key, value in sorted(env.items())])
 
 def _capability(_ctx):
     return [platform_common.ToolchainInfo(qualified_linux_bwrap = True)]

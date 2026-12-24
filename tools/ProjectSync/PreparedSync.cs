@@ -66,10 +66,17 @@ internal sealed class PreparedWorkspace : IDisposable
         Environment.SetEnvironmentVariable("HOME", Path.Combine(scratch, "home"));
         if (OperatingSystem.IsWindows())
         {
-            // NuGet probes machine settings even with an empty package feed.
-            foreach (var variable in new[] { "PROGRAMFILES", "APPDATA", "LOCALAPPDATA", "USERPROFILE" })
+            // NuGet probes machine settings in both Program Files trees even with an empty package feed.
+            foreach (var (variable, folder) in new[]
             {
-                Environment.SetEnvironmentVariable(variable, Directory.CreateDirectory(Path.Combine(scratch, variable)).FullName);
+                ("PROGRAMFILES", "PROGRAMFILES"),
+                ("PROGRAMFILES(X86)", "programfiles-x86"),
+                ("APPDATA", "APPDATA"),
+                ("LOCALAPPDATA", "LOCALAPPDATA"),
+                ("USERPROFILE", "USERPROFILE"),
+            })
+            {
+                Environment.SetEnvironmentVariable(variable, Directory.CreateDirectory(Path.Combine(scratch, folder)).FullName);
             }
         }
         Environment.SetEnvironmentVariable("PATH", dotnetRoot + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin"));

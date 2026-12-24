@@ -17,9 +17,7 @@ internal sealed record SyncLaunch(string Mode, string Dotnet, string Runner, str
         var start = new ProcessStartInfo(files.Resolve(launch.Dotnet));
         var root = Path.GetDirectoryName(start.FileName)!;
         start.Environment["DOTNET_ROOT"] = root;
-        start.Environment["DOTNET_NOLOGO"] = start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
-        start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
-        start.Environment["MSBUILDUSESERVER"] = "0";
+        IsolatedDotnet.Apply(start.Environment);
         if (launch.SingleNode)
         {
             start.Environment["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = "1";

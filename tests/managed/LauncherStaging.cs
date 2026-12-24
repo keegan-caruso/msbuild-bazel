@@ -47,4 +47,38 @@ public sealed class LauncherStaging : ToolFixture
         Assert.Equal(0, Staging.CopyProject(PathOf("project"), PathOf("out"), "app.dll"));
         Assert.Equal("main", Read("out/app.dll"));
     }
+
+    [Fact]
+    public void IsolatedDotnetAppliesCanonicalServerAndWindowsProfileVariables()
+    {
+        var env = new Dictionary<string, string?>
+        {
+            ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "true",
+            ["MSBUILDUSESERVER"] = "1",
+            ["MSBUILDDISABLENODEREUSE"] = "0",
+        };
+        IsolatedDotnet.Apply(env);
+        Assert.Equal("false", env["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"]);
+        Assert.Equal("1", env["DOTNET_CLI_TELEMETRY_OPTOUT"]);
+        Assert.Equal("false", env["DOTNET_CLI_USE_MSBUILD_SERVER"]);
+        Assert.Equal("true", env["DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE"]);
+        Assert.Equal("false", env["DOTNET_GENERATE_ASPNET_CERTIFICATE"]);
+        Assert.Equal("1", env["DOTNET_NOLOGO"]);
+        Assert.Equal("1", env["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"]);
+        Assert.Equal("1", env["MSBUILDDISABLENODEREUSE"]);
+        Assert.Equal("0", env["MSBUILDUSESERVER"]);
+
+        var scratch = PathOf("win-scratch");
+        IsolatedDotnet.ApplyWindowsProfile(env, scratch, isWindows: false);
+        Assert.False(env.ContainsKey("PROGRAMFILES"));
+        Assert.False(env.ContainsKey("PROGRAMFILES(X86)"));
+
+        IsolatedDotnet.ApplyWindowsProfile(env, scratch, isWindows: true);
+        Assert.Equal(scratch, env["USERPROFILE"]);
+        Assert.Equal(Path.Combine(scratch, "PROGRAMFILES"), env["PROGRAMFILES"]);
+        Assert.Equal(Path.Combine(scratch, "programfiles-x86"), env["PROGRAMFILES(X86)"]);
+        Assert.True(Directory.Exists(env["PROGRAMFILES"]));
+        Assert.True(Directory.Exists(env["PROGRAMFILES(X86)"]));
+        Assert.Equal(Path.Combine(scratch, "packages"), env["NUGET_PACKAGES"]);
+    }
 }
