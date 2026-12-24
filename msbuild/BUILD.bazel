@@ -1,4 +1,4 @@
-load("//msbuild/private:defaults.bzl", "restricted_ipc_capability", "stable_paths_capability")
+load("//msbuild/private:defaults.bzl", "restricted_ipc_capability", "sandbox_inputs_setting", "stable_paths_capability")
 load(":native_tools.bzl", "released_toolchains")
 
 package(default_visibility = ["//visibility:public"])
@@ -91,3 +91,8 @@ toolchain(
 )
 
 released_toolchains(name = "native_helpers")
+
+sandbox_inputs_setting(
+    name = "sandbox_inputs",
+    build_setting_default = True,
+)

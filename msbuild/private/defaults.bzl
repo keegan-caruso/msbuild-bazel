@@ -56,6 +56,17 @@ def graph_resources(_os_name, _input_size):
     """Reserve one CPU and one GiB per MSBuild node for local scheduling."""
     return {"cpu": 4, "memory": 4096}
 
+SandboxInputsSettingInfo = provider("Whether automatic direct Bazel sandbox reads are enabled.", fields = ["enabled"])
+
+def _sandbox_inputs_setting(ctx):
+    return [SandboxInputsSettingInfo(enabled = ctx.build_setting_value)]
+
+sandbox_inputs_setting = rule(
+    implementation = _sandbox_inputs_setting,
+    attrs = {"scope": attr.string(default = "universal")},
+    build_setting = config.bool(flag = True),
+)
+
 def single_node_resources(_os_name, _input_size):
     """Reserve resources for one in-process MSBuild node."""
     return {"cpu": 1, "memory": 1024}

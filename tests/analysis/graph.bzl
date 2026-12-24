@@ -154,6 +154,11 @@ def _artifact_consumers(env, targets):
         expected = [dll, pdb, root + "extras/app", root + "files/lib/Lib.dll", root + "copies/app.json"]
         env.expect.that_collection(inputs).contains_exactly(expected)
 
+def _sandbox_inputs_flag(env, target, expected_direct):
+    build = action(target, "MSBuildGraph")
+    is_direct = "sandbox-action" in build.argv
+    env.expect.that_bool(is_direct).equals(expected_direct)
+
 def _processor_budget(env, target):
     inputs = paths(action(target, "MSBuildGraph").inputs)
     env.expect.that_collection(inputs).contains("tests/analysis/cpu_graph__app.contract.json")
@@ -535,6 +540,35 @@ def graph_tests(name):
         runtime_copies = {"app": ["lib/Library.dll", "lib/Library.pdb"]},
     )
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
+    msbuild_toolchain(name = "osx_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", runtime_identifier = "osx-arm64", tags = ["manual"])
+    native.toolchain(name = "osx_toolchain", toolchain = ":osx_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
+    msbuild_graph_runner(name = "osx_runner", tags = ["manual"])
+    msbuild_graph(
+        name = "auto_sandbox_graph",
+        partitions = groups,
+        share_restore = True,
+        automatic_sandbox_inputs = True,
+        linux_stable_paths = False,
+        **dict(boundary, source_root = "", runner = ":osx_runner", split_outputs = False)
+    )
+    analysis_test(
+        name = name + "_sandbox_inputs_flag_enabled",
+        target = ":auto_sandbox_graph__app",
+        config_settings = {
+            "//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))],
+            str(Label("//msbuild:sandbox_inputs")): True,
+        },
+        impl = lambda env, target: _sandbox_inputs_flag(env, target, True),
+    )
+    analysis_test(
+        name = name + "_sandbox_inputs_flag_disabled",
+        target = ":auto_sandbox_graph__app",
+        config_settings = {
+            "//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))],
+            str(Label("//msbuild:sandbox_inputs")): False,
+        },
+        impl = lambda env, target: _sandbox_inputs_flag(env, target, False),
+    )
     msbuild_graph(
         name = "cpu_graph",
         partitions = groups,

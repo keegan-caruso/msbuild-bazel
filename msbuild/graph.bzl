@@ -1,6 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "graph_resources", "single_node", "single_node_resources", "stable_paths")
+load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SINGLE_NODE_ENV", "SandboxInputsSettingInfo", "graph_resources", "single_node", "single_node_resources", "stable_paths")
 load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts", "merge_artifacts")
 load("//msbuild/private:graph_execution.bzl", "run_direct_graph", "run_staged_graph")
@@ -168,7 +168,9 @@ def _graph_action(ctx, prepare = False):
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
     portable_partition = selection and not linux_stable_paths
-    automatic = (ctx.attr.automatic_sandbox_inputs and selection and (shared or cached) and
+    automatic = (ctx.attr.automatic_sandbox_inputs and
+                 ctx.attr._sandbox_inputs_setting[SandboxInputsSettingInfo].enabled and
+                 selection and (shared or cached) and
                  tc.runtime_identifier == "osx-arm64" and not ctx.attr.source_root and
                  not ctx.attr.debug_source_root and all([file.is_source and not file.is_directory and file.path == file.short_path for file in ctx.files.srcs]))
     matching_sdk = False
@@ -305,6 +307,7 @@ _GRAPH_ATTRS = {
     "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
     "source_root": attr.string(),
     "automatic_sandbox_inputs": attr.bool(),
+    "_sandbox_inputs_setting": attr.label(default = Label("//msbuild:sandbox_inputs"), providers = [SandboxInputsSettingInfo]),
     "sandbox_inputs": attr.bool(doc = "Direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),
