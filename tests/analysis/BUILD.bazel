@@ -70,3 +70,9 @@ filegroup(
 )
 
 native_launcher_tests(name = "native_launcher")
+
+filegroup(
+    name = "starlark_sources",
+    srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
+    visibility = ["//:__pkg__"],
+)

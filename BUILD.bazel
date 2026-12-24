@@ -140,6 +140,41 @@ filegroup(
     visibility = ["//tests/integration:__pkg__"],
 )
 
+filegroup(
+    name = "shell_scripts",
+    srcs = glob(["scripts/*.sh"]),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+filegroup(
+    name = "starlark_sources",
+    srcs = glob([
+        "tests/graph_build/**/*.bzl",
+        "tests/runtime/**/*.bzl",
+        "tests/source_sdk/**/*.bzl",
+        "tests/tooling/**/*.bzl",
+    ]) + [
+        "BUILD.bazel",
+        "MODULE.bazel",
+        "//msbuild:integration_sources",
+        "//msbuild/source_native:integration_sources",
+        "//msbuild/source_runtime:integration_sources",
+        "//msbuild/source_sdk:integration_sources",
+        "//tests/analysis:starlark_sources",
+        "//tests/desktop:starlark_sources",
+        "//tests/integration:starlark_sources",
+        "//tests/managed:BUILD.bazel",
+        "//tests/support:starlark_sources",
+        "//tools:BUILD.bazel",
+        "//tools/ArtifactTools:BUILD.bazel",
+        "//tools/BuildLauncher:BUILD.bazel",
+        "//tools/GraphBuild:BUILD.bazel",
+        "//tools/ProjectSync:BUILD.bazel",
+        "//tools/Tooling:BUILD.bazel",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
 # The public rules archive omits these dev-only test inputs.
 exports_files(
     glob(
