@@ -178,6 +178,19 @@ class WinFormsSourceTests(unittest.TestCase):
             for path in source.rglob('*'):
                 path.chmod(0o755 if path.is_dir() else 0o644)
 
+
+    def test_compiler_inventory_cli(self):
+        manifest = self.base / 'manifest.json'
+        manifest.write_text(json.dumps(self.manifest))
+        inventory = self.base / 'compiler.txt'
+        inventory.write_text('\n'.join(
+            '/workspace/assets/ref/' + name + '.dll|' + pair['reference']['sha256']
+            for name, pair in self.manifest['assemblies'].items()))
+        result = subprocess.run([sys.executable, str(probe.__file__), 'verify-references',
+                                 str(manifest), str(inventory)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('Compiler references match', result.stdout)
+
     def test_existing_workspace_is_not_overwritten(self):
         output = self.base / 'workspace'
         output.mkdir()

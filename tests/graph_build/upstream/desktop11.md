@@ -130,3 +130,6 @@ downloaded CoreCLR with app-local products, not a complete WindowsDesktop pack.
 The upstream-product Windows run remains unqualified. Portable inventory, staging
 and managed guard controls run with
 `bash scripts/bazel.sh test //tests/suites:tooling_test_winforms_{inventory,source}`.
+
+For live macOS-produced DLLs and actual reference outputs, use the
+[portable source consumer](winforms-live.md) and its reviewed live recipe.

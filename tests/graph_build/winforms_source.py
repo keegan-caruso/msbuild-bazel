@@ -265,13 +265,16 @@ def run(manifest, source, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['verify', 'prepare', 'run'])
+    parser.add_argument('mode', choices=['verify', 'verify-references', 'prepare', 'run'])
     parser.add_argument('manifest', type=Path)
-    parser.add_argument('source', type=Path, help='Trusted producer output root; manifest paths are relative to it')
+    parser.add_argument('source', type=Path, help='Producer output root, or compiler inventory for verify-references')
     parser.add_argument('directory', type=Path, nargs='?', help='Fresh disposable workspace for prepare/run')
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text())
-    if args.mode == 'verify':
+    if args.mode == 'verify-references':
+        verify_references(args.source.read_text().splitlines(), manifest)
+        print('Compiler references match declared paths and digests')
+    elif args.mode == 'verify':
         print(json.dumps(validate(manifest, args.source), indent=2))
     else:
         if args.directory is None:
