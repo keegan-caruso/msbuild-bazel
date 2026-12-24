@@ -1,3 +1,5 @@
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//:tests/graph_build/bazel_tests.bzl", "graph_tests")
 load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
 load("//tests/suites:test_support.bzl", "test_adapter")
@@ -51,4 +53,51 @@ test_suite(
         ":managed_SourceSdkArchiveTests",
         ":managed_ToolChecks",
     ],
+)
+
+filegroup(
+    name = "suite_starlark_sources",
+    srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
+)
+
+sh_test(
+    name = "starlark_lint",
+    size = "small",
+    srcs = ["check_starlark.sh"],
+    args = [
+        "$(rootpath @starlark_tools//:buildifier)",
+        "$(rootpaths //:starlark_sources)",
+        "$(rootpaths :suite_starlark_sources)",
+    ],
+    data = [
+        ":suite_starlark_sources",
+        "//:starlark_sources",
+        "@starlark_tools//:buildifier",
+    ],
+)
+
+sh_test(
+    name = "shell_syntax",
+    size = "small",
+    srcs = ["check_shell.sh"],
+    args = ["$(rootpaths //:shell_scripts)"],
+    data = ["//:shell_scripts"],
+)
+
+sh_binary(
+    name = "buildifier",
+    srcs = ["run_starlark_tool.sh"],
+    args = ["$(rootpath @starlark_tools//:buildifier)"],
+    data = ["@starlark_tools//:buildifier"],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+sh_binary(
+    name = "buildozer",
+    srcs = ["run_starlark_tool.sh"],
+    args = ["$(rootpath @starlark_tools//:buildozer)"],
+    data = ["@starlark_tools//:buildozer"],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
 )

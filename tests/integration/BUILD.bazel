@@ -4,6 +4,16 @@ load(":integration.bzl", "ARM", "LINUX", "UNIX", "integration")
 load(":steps.bzl", "QUICKSTART")
 
 filegroup(
+    name = "starlark_sources",
+    srcs = ["BUILD.bazel"] + glob([
+        "*.bzl",
+        "fixtures/**/MODULE.bazel",
+        "fixtures/**/*.bzl",
+    ]),
+    visibility = ["//:__pkg__"],
+)
+
+filegroup(
     name = "integration_sources",
     srcs = [
         "Integration.csproj",
