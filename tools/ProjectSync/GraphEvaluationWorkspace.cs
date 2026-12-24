@@ -125,12 +125,12 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
         }
     }
 
-    private static void Copy(string source, string destination, bool top = true)
+    private static void Copy(string source, string destination, bool top = true, bool tool = false)
     {
         foreach (var path in Directory.EnumerateFileSystemEntries(source))
         {
             var name = Path.GetFileName(path);
-            if (top && name is ("graph.generated.json" or "graph.generated.bzl") || name is ".git" or ".tools" or ".cache" or ".nuget" or ".package-source" or ".cli" or "bin" or "obj" || name.StartsWith("bazel-", StringComparison.Ordinal) && Directory.Exists(path))
+            if (!tool && (top && name is ("graph.generated.json" or "graph.generated.bzl") || name is ".git" or ".tools" or ".cache" or ".nuget" or ".package-source" or ".cli" or "bin" or "obj" || name.StartsWith("bazel-", StringComparison.Ordinal) && Directory.Exists(path)))
             {
                 continue;
             }
@@ -142,7 +142,9 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     throw new InvalidDataException("Graph sync directory symlink requires an explicit input: " + path);
                 }
                 Directory.CreateDirectory(target);
-                Copy(path, target, false);
+                // Tool closures are already staged declared inputs. Their bin/obj
+                // directories are inputs, unlike authored project outputs.
+                Copy(path, target, false, tool || top && name == ".graph-tools");
             }
             else
             {

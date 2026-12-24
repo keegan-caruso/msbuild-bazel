@@ -82,17 +82,28 @@ public sealed class SyncInputs : SyncFixture
     }
 
     [Theory]
-    [InlineData("VCTargetsPath", "Microsoft.Cpp.Default.props")]
-    [InlineData("WindowsSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props")]
-    [InlineData("UniversalCRTSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props")]
-    public void NativeBindingsUseDeclaredLayoutRoots(string property, string import)
+    [InlineData("VCTargetsPath", "Microsoft.Cpp.Default.props", true)]
+    [InlineData("WindowsSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true)]
+    [InlineData("UniversalCRTSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true)]
+    [InlineData("CustomTargetsFile", "Custom.targets", false)]
+    public void NativeBindingsUseDeclaredLayoutRoots(string property, string import, bool layoutRoot)
     {
         using var temp = new Scratch();
         var marker = "nested/" + import;
         const string layout = ".graph-tools/0/";
         var source = temp.At("tool/" + marker);
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        File.WriteAllText(source, "<Project><PropertyGroup><VcMarker>true</VcMarker></PropertyGroup></Project>");
+        File.WriteAllText(source, """
+            <Project>
+              <Import Project="$(MSBuildThisFileDirectory)bin/Bound.props" />
+              <Import Project="$(MSBuildThisFileDirectory)obj/Bound.props" />
+            </Project>
+            """);
+        var directory = Path.GetDirectoryName(source)!;
+        Directory.CreateDirectory(Path.Combine(directory, "bin"));
+        Directory.CreateDirectory(Path.Combine(directory, "obj"));
+        File.WriteAllText(Path.Combine(directory, "bin/Bound.props"), "<Project><PropertyGroup><VcMarker>true</VcMarker></PropertyGroup></Project>");
+        File.WriteAllText(Path.Combine(directory, "obj/Bound.props"), "<Project><PropertyGroup><ObjMarker>true</ObjMarker></PropertyGroup></Project>");
         var inputs = temp.At("inputs.json");
         File.WriteAllText(inputs, JsonSerializer.Serialize(new
         {
@@ -101,9 +112,9 @@ public sealed class SyncInputs : SyncFixture
             bindings = new[] { new { label = "//:vc", property, runfiles = new[] { "tool" }, entry = marker, closure = true } }
         }));
         var project = Project.Replace("</Project>", $$"""
-            <Import Project="$({{property}}){{import}}" />
+            <Import Project="$({{property}}){{(layoutRoot ? import : "")}}" />
             <Target Name="CheckVc" BeforeTargets="Restore;CoreCompile">
-              <Error Condition="'$(VcMarker)' != 'true'" Text="Missing declared VC props" />
+              <Error Condition="'$(VcMarker)' != 'true' or '$(ObjMarker)' != 'true'" Text="Missing declared VC props" />
             </Target>
             </Project>
             """);
@@ -111,10 +122,13 @@ public sealed class SyncInputs : SyncFixture
         var mapping = Mapping(App, new { documents = Documents(App, project, "CheckVc") });
         string[] flags = ["--inputs", inputs, "--runfiles", temp.Root, "--package-build"];
         var manifest = File.ReadAllText(inputs);
-        File.Copy(source, temp.At("tool/nested/Other.props"));
-        File.WriteAllText(inputs, manifest.Replace(import, "Other.props"));
-        Assert.Contains("requires a declared " + import, Sync(mapping, flags, success: false));
-        File.WriteAllText(inputs, manifest);
+        if (layoutRoot)
+        {
+            File.Copy(source, temp.At("tool/nested/Other.props"));
+            File.WriteAllText(inputs, manifest.Replace(import, "Other.props"));
+            Assert.Contains("requires a declared " + import, Sync(mapping, flags, success: false));
+            File.WriteAllText(inputs, manifest);
+        }
         Sync(mapping, flags);
         var graph = Graph();
         Assert.Equal(layout + marker, (string?)graph["ToolProperties"]![property]);
@@ -122,7 +136,8 @@ public sealed class SyncInputs : SyncFixture
         Sync(mapping, [.. flags, "--check"]);
         File.Move(PathOf(Contract), temp.At(Contract));
         File.Delete(PathOf(Declaration));
-        Write(layout + marker, File.ReadAllText(source));
+        foreach (var file in Directory.EnumerateFiles(temp.At("tool"), "*", SearchOption.AllDirectories))
+            Write(layout + Path.GetRelativePath(temp.At("tool"), file), File.ReadAllText(file));
         Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
         var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
