@@ -1,8 +1,7 @@
 """Artifact layouts, runtime hosts."""
 
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":inputs.bzl", "msbuild_tool")
-load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":product.bzl", "MSBuildProductInfo", "product", "product_attrs")
 load(":providers.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
 
@@ -48,7 +47,7 @@ def _layout(ctx):
     )
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
 
-msbuild_layout = rule(implementation = _layout, attrs = {"paths": attr.label_keyed_string_dict(allow_files = True)}, toolchains = [NATIVE_TOOLS, _TOOLCHAIN])
+msbuild_layout = rule(implementation = _layout, attrs = {"paths": attr.label_keyed_string_dict(allow_files = True)}, toolchains = ARTIFACT_TOOLCHAINS)
 
 def _runtime(ctx):
     path = ctx.attr.entry_point
