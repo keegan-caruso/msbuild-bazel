@@ -7,10 +7,9 @@ namespace RulesMSBuild.BuildLauncher;
 internal sealed record SyncLaunch(string Mode, string Dotnet, string Runner, string Version, string[] Arguments,
     bool SingleNode, string? Mappings, string? Prepared, string? Inputs)
 {
-    internal static ProcessStartInfo Configure(string request, string[] args)
+    internal static ProcessStartInfo Configure(string requestPath, Runfiles files, string context, string[] args)
     {
-        var files = Runfiles.ForLauncher(out var context);
-        var launch = JsonSerializer.Deserialize(File.ReadAllText(files.Resolve(request)), SyncJson.Default.SyncLaunch)
+        var launch = JsonSerializer.Deserialize(File.ReadAllText(requestPath), SyncJson.Default.SyncLaunch)
             ?? throw new InvalidDataException("Missing synchronization request");
         var workspace = Environment.GetEnvironmentVariable("BUILD_WORKSPACE_DIRECTORY")
             ?? throw new InvalidOperationException("Run with bazel run");
