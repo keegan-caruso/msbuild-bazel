@@ -1,42 +1,63 @@
 # Design
 
-MSBuild builds each selected graph in a fresh Bazel action. MSBuild retains SDK targets, configuration and scheduling within a graph. Shared evaluation avoids a process per project.
-
-A graph builds in one Bazel action by default. With [explicit partitions](api.md#explicit-partitions), each group owns a disjoint set of synchronized projects. The macro derives local entry projects and producer labels from synchronized references. Bazel checks the resulting dependency edges for cycles. Each group uses the same runner and publishes its own configured products. The original graph target forwards those files to consumers, with a separate on-demand action to compose the complete workspace.
-
-For a partitioned graph or an explicit project selection, each project has
-a private Bazel target that depends on its direct references. It passes the
-reachable projects and their direct edges through a transitive `depset`.
-Each consumer flattens the set once to write the selection manifest and
-choose compiler inputs. Shared dependencies appear once. Unrelated projects
-stay out of the selection even when they share a producer partition.
-These targets register no actions. Whole graphs skip them.
+MSBuild builds each selected project graph in a fresh Bazel action. Bazel owns declared inputs, toolchains, action caching, and tests; MSBuild retains SDK targets, evaluation, and intra-graph scheduling without launching a process per project. There is no custom per-project cache, snapshot replay, or host-path SDK repository.
 
 ## Ownership
 
-| Component | Owns |
-| --- | --- |
-| Bazel | Declared inputs/toolchains, producer actions, action caching, tests |
-| ProjectSync | Evaluating projects into committed declarations and contracts |
-| MSBuild | SDK targets, graph scheduling, compilation within each action |
-| ArtifactTools | Package extraction, layout composition, MTP/VSTest protocols |
+| Component | Runtime model | Owns |
+| --- | --- | --- |
+| **Bazel** | Host / remote executor | Declared inputs and toolchains, action graph, AC/CAS caching, test execution |
+| **ProjectSync** | Bootstrapped against declared SDK | Project evaluation, offline Restore/qualification, emitting committed contracts and `app_graph` wrappers, `init`/`update`/`explain`/`profile` |
+| **GraphBuild** | Bootstrapped against declared SDK | Executing fresh MSBuild graphs (`Build`, `Pack`, `Publish`, `DesignTimeBuild`), input/reference/output verification, split publication |
+| **ArtifactTools** | Native AOT helper (managed fallback) | Package validation/extraction, layout and runtime composition, MTP/VSTest protocol launch, coverage mapping, native `.deb` assembly |
+| **BuildLauncher** | Native AOT helper (shell fallback) | Staging ordinary graph inputs, bootstrapping SDK-hosted tools, runfiles metadata checks, process-tree cancellation |
+| **Tooling** | Native AOT helper (managed fallback) | Repository scaffold, Starlark, and pin checks |
 
-SDKs, runtimes, packages, and task tools are artifacts. NuGet resolves only in the explicit update job; committed locks and archive manifests become Bazel inputs for offline Restore. Downloaded and source-built SDKs share a layout contract; compilation and execution toolchains are separate. Downloaded SDK pins (`global.json` or `dotnet.sdk(version = ...)`) resolve release metadata once per SDK/platform, writing immutable archive facts to `MODULE.bazel.lock` (hashes verified on download; download availability does not imply MSBuild compatibility). Separate runtime declarations use the same metadata/lockfile flow; app `runtimeconfig` controls framework compatibility and roll-forward.
+`ArtifactTools` and `BuildLauncher` are published as per-execution-platform Native AOT binaries ([native-v0.1.1](api.md#native-aot-tools)) to avoid .NET and shell overhead in layout and staging actions. `ProjectSync` and `GraphBuild` must load MSBuild dynamically from the declared SDK (`AssemblyLoadContext` / `MSBuildContext.Bind`, optionally sharing SDK engine assemblies via `reuse_sdk_assemblies`).
 
-## Execution and caching
+SDKs, runtimes, NuGet archives, and task tools are declared Bazel artifacts. Compilation (`toolchain_type`) and execution (`runtime_toolchain_type`) toolchains are separate. Downloaded SDKs and runtimes resolve release metadata once per pin/platform into `MODULE.bazel.lock` facts and verify archive digests on download; downloaded and source-built layouts share `MSBuildProductInfo` identity (`runtime_identifier`, `runtime_version`, `sdk_version`, `frameworks`, and `integrity` or `source_revision`).
 
-Sync records project paths, global properties, inputs, and output ownership. Builds consume that contract and restore from declared packages; definition, package, configuration, or explicit source-list changes require sync. Reviewed Compile globs expand Bazel-declared members per request (membership changes invalidate the graph action without changing prepared Restore). Custom task reads need reviewed declarations (evaluation does not trace arbitrary file access).
+## Contracts and synchronization
 
-With complete `msbuild_sync(srcs = ...)`, evaluation, offline Restore and private compiler qualification run in a cacheable Bazel action; a local publisher writes/checks declarations. Without `srcs`, sync evaluates locally each run. Private qualification captures compiler/copy selections, keeps inputs isolated and verifies declared inputs before and after Build. Bazel caches the preparation and graph actions from their declared inputs. No separate per-project store or snapshot handoff is used.
+`ProjectSync` evaluates the project graph once and commits two revision-specific declarations:
 
-A cache miss executes the whole declared graph action. Partition a large graph to let Bazel reuse unchanged groups after an edit.
+- **`graph.generated.json`:** The execution contract consumed by `GraphBuild`. Nodes are keyed by workspace-relative project path + global properties. Records definition digests, declared inputs and reviewed `compileGlobs`, bound tools/trees, output ownership directories/files, target-scoped `PackOutputFiles`/`PublishDirectory` (`ForTarget`), and qualified compiler/copy boundaries.
+- **`graph.generated.bzl`:** The generated `app_graph` macro wiring declared `srcs`, `project_outputs`, `project_artifacts`, `runtime_copies`, and direct project-reference metadata into Bazel rules.
 
-Bazel can reuse a separate prepared Restore action across source edits. Linux stable-path actions bind available prepared packages read-only and verify their identity before use. Each graph execution evaluates fresh project instances.
+NuGet resolution runs only during explicit `msbuild_nuget_update` (or `init`/`update`), writing native project locks and `nuget.lock.json` for offline Restore. With complete `srcs`, `msbuild_sync` runs evaluation, offline Restore, and private compiler qualification (or reviewed `infer_references`) inside a cacheable Bazel action (`MSBuildSyncPrepare`); a local launcher publishes or `--check`s both files. Custom MSBuild targets, task reads, and non-default outputs require reviewed `mappings.json` attestations because evaluation does not trace arbitrary file access.
 
-## Invalidation
+## Partitioning, split outputs, and invalidation
 
-Keys include inputs, configuration, SDK/runner identity, outputs, and dependency roles. Dependencies are conservative unless a reference boundary is qualified. For separate partitions `A → B → C`, a changed C compiler DLL rebuilds B; A reuses compilation if B's compiler DLL is unchanged and A does not directly read C. MSBuild may select an authored reference assembly, SDK reference assembly, or implementation DLL; selected bytes govern compiler invalidation, while task/analyzer/tool reads keep conservative dependency keys.
+A graph builds in one Bazel action by default; a cache miss rebuilds that whole action. With [explicit or automatic partitions](api.md#explicit-partitions), each group owns a disjoint set of synchronized projects:
 
-Opt-in sync qualification runs a private Build to capture compiler and copy selections; fresh graph actions verify those selections against MSBuild's resolved inputs. App/test layouts include implementation dependencies. Hidden task reads and Pack/Publish selection changes require separate contracts.
+- **Zero-action dependency graph:** Each project gets a private metadata target (`__projects/<path>`) depending on its direct references and propagating reachable edges through a transitive `depset`. Bazel detects partition cycles during analysis. One batched `MSBuildGraphContract` action projects per-partition contracts.
+- **Split outputs (`split_outputs = True`):** `GraphPublication` splits owned products into individual `files/` (implementation DLL, SDK reference assembly, PDB), per-directory `extras/` trees, deduplicated `copies/` indexes (recording which copy-local DLLs/PDBs MSBuild actually emitted), `references/` metadata, and `other/`. Downstream layouts consume only the files they need; `--output_groups=+workspace` reconstructs the full tree on demand (`MSBuildGraphWorkspace`).
+- **Compiler vs. runtime invalidation:** Action keys include declared inputs, global properties, SDK/runner identity, outputs, and dependency roles. Across partitions `A → B → C`, a changed `C` compiler DLL rebuilds `B`; `A` reuses compilation when `B`'s SDK-selected compiler reference bytes match and `A` does not directly read `C`. In eligible two-level closures with `DisableTransitiveProjectReferences=true`, producer `references/*.json` and Bazel's `unused_inputs_list` (`unused.txt`) prune private transitive DLLs from compile invalidation while keeping full implementations and symbols for runtime layouts. Task, analyzer, and tool reads remain conservative.
+- **Post-build verification:** Before publishing, `GraphInputs` and `GraphVerification` verify that declared inputs were not modified, expected outputs exist, copy-local files match their declared producers, and MSBuild's resolved `ReferencePathWithRefAssemblies` matches the contract.
 
-See [API](api.md) for configuration and [support](support.md) for qualification/isolation limits.
+## Execution and Restore modes
+
+### Graph execution modes
+
+| Mode | Trigger | How it runs | Trade-offs |
+| --- | --- | --- | --- |
+| **Ordinary staged** | Default portable path (`BuildLauncher` or shell fallback) | Stages inputs into a disposable directory on the output volume, runs `GraphBuild action`, publishes in-process | Portable across macOS, Linux, Windows, remote cache, and RBE; copies/links inputs per action |
+| **Direct Bazel sandbox** | Eligible partitions on macOS ARM64 (`SandboxBuild`, opt-in/out via `sandbox_inputs`) | Runs `GraphBuild sandbox-action` directly with `no-remote-exec`, reading sources and boundary refs via verified sandbox links | Avoids staging copies; remote-cacheable but local-exec only; depends on local symlink sandbox |
+| **Linux stable paths** | Declared `qualified_linux_bwrap` platforms (`graph-sandbox.sh`) | Runs inside Bubblewrap at fixed `/__rules_msbuild_graph`, publishes after leaving the inner sandbox | Eliminates workspace/SDK path variance for cross-host Linux cache reuse; requires Bubblewrap + nested namespaces |
+
+### Restore paths
+
+| Mode | Scope | Mechanism |
+| --- | --- | --- |
+| **In-action fresh Restore** | Default whole-graph and stable-path partitions | Runs offline Restore inside the graph action (per-root, multi-root batch, or static-graph NuGet walk) |
+| **Linux `PreparedRestore`** | `msbuild_graph_restore` with `linux_stable_paths` | Captures Restore outputs + `manifest.json` with SHA-256/modes; Build verifies hashes and bind-mounts `.nuget` read-only |
+| **Package-free `share_restore`** | Plain POSIX partitions without packages | `PartitionRestore` rewrites workspace/SDK paths to portable placeholders in `project.assets.json` and `.nuget.g.{props,targets}` |
+| **Locked-package `cache_restore`** | Plain POSIX C# graphs with locked packages | `PartitionRestore` emits a `managed-libraries` marker and scoped per-project `obj` + `.nuget/<id>/<ver>` trees, symlinking read-only library payloads into Build |
+
+## Source-built SDK and runtime boundaries
+
+`dotnet.source_sdk` (single VMR action or component stages: Runtime → Compiler / optional F# → Assemble) and `dotnet.source_runtime` (standalone CoreCLR 10/11, ASP.NET Core 11, developer packs) build inside declared Ubuntu 26.04 Bubblewrap sandboxes using locked `.deb` native toolchains and pinned bootstrap SDKs kept isolated from consumer toolchains. `MSBuildProductInfo` enforces version, platform, and provenance consistency across composed packs and `runtime_host` handoffs.
+
+`ProjectSync` and `GraphBuild` currently enforce an explicit managed-SDK allowlist (`.NET`, `Web`, `Razor`, `Worker`, `BlazorWebAssembly`, `Traversal`, `NoTargets`, `IL`, `Arcade`). Non-managed native project systems (such as `.vcxproj`) are outside the managed graph contract.
+
+See [API](api.md) for configuration and [Support and limits](support.md) for qualified platforms and boundaries.
