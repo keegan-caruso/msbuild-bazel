@@ -1,10 +1,9 @@
 """Compose a shared framework from declared graph and native outputs."""
 
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
-load("//msbuild/private:artifact_tools.bzl", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":graph_artifacts.bzl", "layout_args", "runtime_inputs")
 load(":layouts.bzl", "add_layout_input")
-load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
 load(":product.bzl", "MSBuildProductInfo")
 load(":providers.bzl", "MSBuildLayoutInfo")
 
@@ -162,5 +161,5 @@ msbuild_runtime_layout = rule(
         "build_info": attr.string(default = "runtime-build.json"),
         "provenance": attr.string(default = "{}", doc = "JSON build facts; graph and producer identities are added by the action."),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )

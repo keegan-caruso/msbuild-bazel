@@ -1,7 +1,6 @@
 """Assemble and bind a declared native compiler tree for MSBuild actions."""
 
-load("//msbuild/private:artifact_tools.bzl", "artifact_action")
-load(":paths.bzl", _TOOLCHAIN = "TOOLCHAIN")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 
 def _native_toolchain_archive(ctx):
     root = ctx.actions.declare_directory(ctx.label.name + ".root")
@@ -28,7 +27,7 @@ msbuild_native_toolchain_archive = rule(
         "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True),
         "archive_sha256": attr.string(mandatory = True),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )
 
 def _native_toolchain(ctx):

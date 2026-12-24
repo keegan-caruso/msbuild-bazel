@@ -1,7 +1,7 @@
 """Downstream consumer rules for MSBuild graph outputs, layouts, binaries, and tests."""
 
 load(":graph_artifacts.bzl", "compose_artifacts", "runtime_inputs")
-load(":artifact_tools.bzl", "artifact_action")
+load(":artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load(":providers.bzl", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
@@ -165,7 +165,7 @@ msbuild_graph_binary = rule(
     implementation = _runtime,
     attrs = _RUNTIME_ATTRS,
     executable = True,
-    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+    toolchains = ARTIFACT_TOOLCHAINS + [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
 )
 
 def graph_test_rule(extra_attrs = {}, **options):
@@ -257,7 +257,7 @@ def _combined_layout(ctx):
 
 msbuild_graph_layout = rule(
     implementation = _layout,
-    toolchains = [_TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
     attrs = {
         "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
         "project": attr.string(mandatory = True),
@@ -271,7 +271,7 @@ msbuild_graph_layouts = rule(
         "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
         "projects": attr.string_dict(mandatory = True, doc = "Configured project|framework keys mapped to layout directories; merge all selections in one action, rejecting conflicting file contents."),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )
 
 def _output(ctx):
@@ -330,5 +330,5 @@ msbuild_graph_output = rule(
         "directory": attr.bool(default = False, doc = "Export a complete owned directory as a Bazel tree artifact."),
         "intermediate": attr.bool(default = False, doc = "Read SDK intermediate files instead of published products."),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )

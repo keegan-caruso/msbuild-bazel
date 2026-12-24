@@ -1,5 +1,6 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "shell_env_exports")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
@@ -287,8 +288,7 @@ exec "$dotnet" "$runner" explain "$workspace" %s "$@"
 _explain = rule(
     implementation = _explain_impl,
     executable = True,
-    toolchains = [
-        _TOOLCHAIN,
+    toolchains = ARTIFACT_TOOLCHAINS + [
         config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False),
         config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False),
     ],
