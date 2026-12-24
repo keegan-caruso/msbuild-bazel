@@ -34,8 +34,18 @@ internal static class GraphEntryProperties
     // file in the contract and derive the root only after staging the layout.
     internal static string ToolValue(string name, string entry)
     {
+        if (name.Equals("DesktopGraphHost", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!entry.Replace('\\', '/').EndsWith("/MSBuild/Current/Bin/amd64/DesktopGraphHost.exe", StringComparison.Ordinal) ||
+                !File.Exists(Path.Combine(Path.GetDirectoryName(entry)!, "MSBuild.exe")) || !File.Exists(entry + ".config"))
+            {
+                throw new InvalidDataException("DesktopGraphHost requires a declared x64 MSBuild layout and host configuration");
+            }
+            return entry;
+        }
         var marker = name.ToUpperInvariant() switch
         {
+            "PBTDIR" => "PresentationBuildTasks.dll",
             "VCTARGETSPATH" => "Microsoft.Cpp.Default.props",
             "VSINSTALLDIR" => "VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt",
             "WINDOWSSDKDIR" or "UNIVERSALCRTSDKDIR" => "DesignTime/CommonConfiguration/Neutral/ucrt.props",
