@@ -1,5 +1,7 @@
 """Select a project's build closure and bind already-built project references."""
 
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+
 ProjectReferencesInfo = provider(
     "Synchronized project dependencies, without build actions or source files.",
     fields = {"project": "Project path", "edges": "Transitive depset of (path, direct references) pairs"},
@@ -71,14 +73,15 @@ def _selection(ctx, entries, reachable, external):
             bindings[project] = {"Framework": framework, "Implementation": directory + "/" + assembly, "Reference": reference, "Symbols": symbols, "ResolveDependencies": resolve, "ReferenceOnly": resolve and indirect}
     return {"Entries": entries, "Projects": sorted(reachable), "ExternalProjects": bindings}
 
-def _write_contracts(ctx, tc, plans):
+def _write_contracts(ctx, plans):
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [tc.runner.path, "select", ctx.file.contract.path, plan.path],
-        inputs = depset([tc.runner, ctx.file.contract, plan], transitive = [tc.runtime, tc.runner_support]),
+    artifact_action(
+        ctx,
+        arguments = ["select", ctx.file.contract.path, plan.path],
+        inputs = [ctx.file.contract, plan],
         outputs = plans.keys(),
+        managed = True,
         mnemonic = "MSBuildGraphContract",
     )
 
@@ -94,7 +97,7 @@ def _contracts(ctx):
         file = ctx.actions.declare_file(name + ".contract.json")
         files[name] = file
         plans[file] = _selection(ctx, entries, reachable, external)
-    _write_contracts(ctx, ctx.toolchains["//msbuild:toolchain_type"], plans)
+    _write_contracts(ctx, plans)
     return [PartitionContractsInfo(files = files, bindings = {name: plans[file]["ExternalProjects"] for name, file in files.items()})]
 
 partition_contracts = rule(
@@ -109,7 +112,7 @@ partition_contracts = rule(
         "reference_inputs": attr.bool(),
         "resolve_external_dependencies": attr.bool(),
     },
-    toolchains = ["//msbuild:toolchain_type"],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )
 
 def select_projects(ctx, graphs, tc):
@@ -166,7 +169,7 @@ def select_projects(ctx, graphs, tc):
         contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
         selection = _selection(ctx, entries, reachable, external)
         bindings = selection["ExternalProjects"]
-        _write_contracts(ctx, tc, {contract: selection})
+        _write_contracts(ctx, {contract: selection})
 
     # In a single-consumer graph, the SDK still reads indirect DLLs for runtime
     # versions and copy-local. Producer manifests key those observations.
