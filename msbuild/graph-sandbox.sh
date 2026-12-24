@@ -12,9 +12,9 @@ contract=$(realpath "$4"); scratch=$(realpath "$5"); target=$6; mode=${7:-action
 mkdir -p "$scratch/.local/share"
 if [[ $mode != action && $mode != prepare ]]; then echo "Invalid graph sandbox mode: $mode" >&2; exit 1; fi
 base=/__rules_msbuild_graph
-args=(--die-with-parent --unshare-user --unshare-pid --unshare-ipc --unshare-uts
+args=(--die-with-parent --unshare-user --unshare-pid --unshare-ipc --unshare-uts --unshare-net
       --new-session --cap-drop ALL --clearenv --proc /proc --dev /dev --tmpfs /tmp)
-for path in /usr /bin /lib /lib64 /etc/ld.so.cache /etc/os-release /etc/passwd /etc/group /etc/ssl/certs /etc/resolv.conf /etc/hosts /etc/nsswitch.conf; do
+for path in /usr /bin /lib /lib64 /etc/ld.so.cache /etc/os-release /etc/passwd /etc/group /etc/ssl/certs /etc/nsswitch.conf; do
     if [[ -e $path ]]; then args+=(--ro-bind "$path" "$path"); fi
 done
 args+=(--ro-bind "$sdk" "$base/sdk" --ro-bind "$runner" "$base/runner"

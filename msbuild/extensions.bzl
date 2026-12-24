@@ -42,6 +42,7 @@ msbuild_runtime(
     target_compatible_with = %s,
 )
 """ % (json.encode(str(ctx.attr._defs)), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode(dotnet), json.encode(ctx.attr.platform), json.encode(ctx.attr.version), json.encode(SDK_PLATFORMS[ctx.attr.platform])))
+    return ctx.repo_metadata(reproducible = True)
 
 _runtime_archive = repository_rule(
     implementation = _archive,
@@ -63,6 +64,7 @@ def _aliases(ctx):
         choices[":" + platform] = "@" + repository + "//:runtime"
     declarations.append("alias(name = \"runtime\", actual = select(%s, no_match_error = \"No downloaded runtime for the selected target platform\"))" % json.encode(choices))
     ctx.file("BUILD.bazel", "\n".join(declarations) + "\n")
+    return ctx.repo_metadata(reproducible = True)
 
 _runtime_aliases = repository_rule(implementation = _aliases, attrs = {"repositories": attr.string_dict()})
 

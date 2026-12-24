@@ -48,6 +48,7 @@ def _native(ctx):
         files["%s/%s_%s_%s.deb" % (_OVERLAY[name], name, version, item["architecture"])] = item["sha256"]
 
     download_packages(ctx, files, "arm64", sdk = True)
+    return ctx.repo_metadata(reproducible = True)
 
 def download_packages(ctx, files, architecture, sdk = False):
     """Fetch a verified Ubuntu package set and expose archive and bwrap.
