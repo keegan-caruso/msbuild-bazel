@@ -163,7 +163,7 @@ def _graph_action(ctx, prepare = False):
         fail("Restore preparation cannot consume another Restore artifact")
     if (prepare or prepared) and not (shared or cached or linux_stable_paths):
         fail("Prepared Restore requires linux_stable_paths for relocation")
-    if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
+    if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or (prepared.sdk != tc.sdk and sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()]))):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.

@@ -110,6 +110,8 @@ filegroup(
         "//tools:BUILD.bazel",
         "//tools/ArtifactTools:BUILD.bazel",
         "//tools/ArtifactTools:sources",
+        "//tools/BuildLauncher:BUILD.bazel",
+        "//tools/BuildLauncher:IsolatedDotnet.cs",
         "//tools/GraphBuild:BUILD.bazel",
         "//tools/GraphBuild:sources",
         "//tools/ProjectSync:BUILD.bazel",

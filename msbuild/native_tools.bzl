@@ -111,7 +111,7 @@ def released_toolchains(name):
         native.toolchain(
             name = "released_" + rid,
             toolchain_type = ":native_tools_type",
-            exec_compatible_with = SDK_PLATFORMS[rid],
+            exec_compatible_with = [Label(value) for value in SDK_PLATFORMS[rid]],
             target_settings = [":use_" + name],
             toolchain = "@msbuild_tools_" + rid.replace("-", "_") + "//:tools_impl",
         )
