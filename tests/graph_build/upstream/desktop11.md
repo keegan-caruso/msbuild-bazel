@@ -103,50 +103,30 @@ the corresponding product under artifacts/bin and include culture directories.
 
 ## Source-product consumer probe
 
-[winforms_source.py](../winforms_source.py) verifies a reviewed asset manifest and prepares a
-standalone Bazel consumer. It selects desktop references through declared
-`inputs` and explicit `HintPath` items. A reviewed target replaces same-name SDK facades before
-compilation and records compiler paths and digests; the app uses the downloaded CoreCLR
-host and app-local Forms products. This is a bounded consumer probe, not a
-WindowsDesktop targeting/runtime pack or a replacement for the upstream build.
-
-The manifest has exactly `schemaVersion: 1`, a full `sourceCommit`,
-`assemblies` keyed by assembly name, and a `resources` list. Each assembly
-has `reference` and `runtime` objects with producer-root-relative `path`
-and lowercase `sha256`. Both filenames must equal `<name>.dll`. Select
-Accessibility, Microsoft.VisualBasic, Microsoft.VisualBasic.Forms, System.Drawing,
-System.Drawing.Common, System.Private.Windows.Core, System.Private.Windows.GdiPlus,
-System.Windows.Forms and System.Windows.Forms.Primitives. Add any further
-dependencies explicitly, including package-origin DLLs copied by the producer;
-`sourceCommit` identifies the producer and does not assert every dependency
-was rebuilt. Where a product has no separate reference assembly, select its
-runtime DLL for both roles and record that limit.
-
-Each satellite has `path`, `sha256` and a destination such as
-`de/System.Windows.Forms.resources.dll`. Include all selected runtime satellites.
-Paths cannot escape the producer root or traverse symlinks. The verifier
-rejects missing products, changed digests and Windows destination collisions.
-
-Run from this rules checkout with existing trusted Windows x64 producer outputs:
+[winforms_inventory.py](../winforms_inventory.py) derives a manifest from the
+pinned .NET 11 Windows CSV. It uses source-owned Release/net11.0 outputs and
+[exact dependency paths](winforms-consumer.json); duplicate paths and contradictory
+source copies fail. Selection JSON has `references` (source name to exact path)
+and `dependencies` (name to `{reference, runtime}` paths). A null reference uses
+the implementation only with explicit fallback permission. Inventory paths
+do not establish binary origin or complete dependency closure. The checked
+selection uses upstream app copies for dependencies; another producer needs
+reviewed paths for its own dependency outputs.
 
 ```sh
-python3 tests/graph_build/winforms_source.py verify manifest.json PRODUCER_ROOT
-python3 tests/graph_build/winforms_source.py prepare manifest.json PRODUCER_ROOT NEW_WORKSPACE
-# On native Windows x64, choose a different fresh workspace:
-python3 tests/graph_build/winforms_source.py run manifest.json PRODUCER_ROOT NEW_WINDOWS_WORKSPACE
+python3 tests/graph_build/winforms_inventory.py products.csv tests/graph_build/upstream/winforms-consumer.json NEW_SELECTION --inventory-root D:/d11/src --allow-implementation-references
+python3 tests/graph_build/winforms_source.py verify NEW_SELECTION/manifest.json PRODUCER_ROOT
+# Native Windows x64, pinned Bazel launcher and Git Bash:
+python3 tests/graph_build/winforms_source.py run NEW_SELECTION/manifest.json PRODUCER_ROOT NEW_WORKSPACE
 ```
 
-`run` requires the pinned native Bazel launcher and Git Bash, as the downloaded
-desktop fixture does. It runs Sync, Build, Sync `--check`, STA handle/button
-events, and a fresh-process missing-Forms-product negative control. It retains
-`selection.json`, `compiler-references.txt`, `loaded.json` and per-command logs. Compiler paths and digests must select every declared source reference. Loaded paths and SHA-256
-must match the app-local selection. Removing Forms must fail in the source
-guard before loading controls, even if an installed desktop runtime exists.
-
-Portable controls run with
-`bash scripts/bazel.sh test //tests/suites:tooling_test_winforms_source`.
-They cover manifest/staging failures and compile the real guard with inert
-control types to exercise missing, changed and wrong-identity products.
-They do not qualify Windows compilation, rendering, reference/runtime pack
-composition, full framework tests, resource edits or cache recovery. The real
-Windows consumer remains unrun at this checkpoint.
+The historical 5,375-path inventory selects nine source products, seven dependency
+copies and 39 satellites; all nine source references use implementation fallback.
+Live files must still pass `verify`.
+[winforms_source.py](../winforms_source.py) stages declared inputs, replaces
+same-name SDK compiler facades, checks compiler and loaded-runtime paths/digests,
+runs STA events, and rejects a removed Forms DLL before loading controls. It uses
+downloaded CoreCLR with app-local products, not a complete WindowsDesktop pack.
+The upstream-product Windows run remains unqualified. Portable inventory, staging
+and managed guard controls run with
+`bash scripts/bazel.sh test //tests/suites:tooling_test_winforms_{inventory,source}`.

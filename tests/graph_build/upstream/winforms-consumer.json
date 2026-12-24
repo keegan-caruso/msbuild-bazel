@@ -1,0 +1,33 @@
+{
+  "references": {},
+  "dependencies": {
+    "Microsoft.Win32.SystemEvents": {
+      "reference": "artifacts/bin/ScratchProjectWithInternals/Release/net11.0/Microsoft.Win32.SystemEvents.dll",
+      "runtime": "artifacts/bin/ScratchProject/Release/net11.0/win-x64/Microsoft.Win32.SystemEvents.dll"
+    },
+    "System.Configuration.ConfigurationManager": {
+      "reference": "artifacts/bin/ScratchProjectWithInternals/Release/net11.0/System.Configuration.ConfigurationManager.dll",
+      "runtime": "artifacts/bin/ScratchProject/Release/net11.0/win-x64/System.Configuration.ConfigurationManager.dll"
+    },
+    "System.Diagnostics.EventLog": {
+      "reference": "artifacts/bin/ScratchProjectWithInternals/Release/net11.0/System.Diagnostics.EventLog.dll",
+      "runtime": "artifacts/bin/ScratchProject/Release/net11.0/win-x64/System.Diagnostics.EventLog.dll"
+    },
+    "System.Formats.Nrbf": {
+      "reference": "artifacts/bin/ScratchProjectWithInternals/Release/net11.0/System.Formats.Nrbf.dll",
+      "runtime": "artifacts/bin/ScratchProject/Release/net11.0/win-x64/System.Formats.Nrbf.dll"
+    },
+    "System.Resources.Extensions": {
+      "reference": "artifacts/bin/ScratchProjectWithInternals/Release/net11.0/System.Resources.Extensions.dll",
+      "runtime": "artifacts/bin/ScratchProject/Release/net11.0/win-x64/System.Resources.Extensions.dll"
+    },
+    "System.Security.Cryptography.ProtectedData": {
+      "reference": "artifacts/bin/ScratchProjectWithInternals/Release/net11.0/System.Security.Cryptography.ProtectedData.dll",
+      "runtime": "artifacts/bin/ScratchProject/Release/net11.0/win-x64/System.Security.Cryptography.ProtectedData.dll"
+    },
+    "System.Windows.Extensions": {
+      "reference": "artifacts/bin/ScratchProjectWithInternals/Release/net11.0/System.Windows.Extensions.dll",
+      "runtime": "artifacts/bin/ScratchProject/Release/net11.0/win-x64/System.Windows.Extensions.dll"
+    }
+  }
+}

@@ -74,6 +74,7 @@ _TESTS = {
         "tests/runtime/native_driver.py",
         "tests/runtime/native_environment.py",
     ],
+    "test_winforms_inventory": ["tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
     "test_winforms_source": ["tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
     "test_system_bwrap": ["tests/runtime/system_bwrap.py"],
 }
