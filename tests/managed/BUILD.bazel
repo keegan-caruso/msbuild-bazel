@@ -4,6 +4,7 @@ exports_files(
     [
         "BUILD.bazel",
         "ManagedTests.csproj",
+        "nuget.lock.json",
         "packages.lock.json",
     ],
     visibility = [
