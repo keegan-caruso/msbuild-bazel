@@ -40,25 +40,90 @@ internal static class SandboxBuild
         }
     }
 
-    private static string RequireSandbox(string root)
+    private static void RequireSandbox(string root)
     {
         // A standalone action can see a symlink forest pointing into the checkout.
-        // Refuse to run there, even if the selected projects look writable.
-        var workspace = new DirectoryInfo(root);
-        var action = workspace.Parent?.Parent;
-        var sandbox = action?.Parent?.Parent;
-        if (OperatingSystem.IsWindows() || workspace.Parent?.Name != "execroot" ||
-            !int.TryParse(action?.Name, out _) || action.Parent?.Name is not ("processwrapper-sandbox" or "darwin-sandbox" or "linux-sandbox") ||
-            sandbox?.Name != "sandbox" || sandbox.Parent is null)
+        // Refuse to run outside a sandboxed execroot, without coupling to
+        // specific Bazel sandbox strategy names or nesting depths.
+        if (OperatingSystem.IsWindows())
         {
-            throw new InvalidDataException("sandbox_inputs requires a local Bazel sandbox under the default output base");
+            throw new InvalidDataException("sandbox_inputs requires a local Bazel sandbox");
         }
-        return Path.Combine(sandbox.Parent.FullName, "execroot", workspace.Name);
+        var workspace = new DirectoryInfo(root);
+        if (workspace.Parent?.Name != "execroot")
+        {
+            throw new InvalidDataException("sandbox_inputs requires a local Bazel sandbox");
+        }
+        for (var ancestor = workspace.Parent.Parent; ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (ancestor.Name == "execroot")
+            {
+                break;
+            }
+            if (ancestor.Name == "sandbox")
+            {
+                return;
+            }
+        }
+        throw new InvalidDataException("sandbox_inputs requires a local Bazel sandbox");
+    }
+
+    private static void RequireRealParents(string root, string relative, string diagnosticPath)
+    {
+        var full = Path.GetFullPath(relative, root);
+        for (var current = Path.GetDirectoryName(full)!; current != root; current = Path.GetDirectoryName(current)!)
+        {
+            if (new FileInfo(current).LinkTarget is not null || new DirectoryInfo(current).LinkTarget is not null)
+            {
+                throw new InvalidDataException("Symlinks are not supported in graph contracts: " + diagnosticPath);
+            }
+        }
+    }
+
+    private static string ResolveSandboxLink(string root, string linkPath, string diagnosticPath, string expectedSuffix, bool sourceInput, ref string? outerRoot)
+    {
+        var link = new FileInfo(linkPath).LinkTarget;
+        if (link is null)
+        {
+            throw new InvalidDataException((sourceInput ? "Expected a regular sandbox source: " : "Expected a regular sandbox reference: ") + diagnosticPath);
+        }
+        if (!Path.IsPathRooted(link))
+        {
+            throw new InvalidDataException("Sandbox input link changed: " + diagnosticPath);
+        }
+        var target = Path.GetFullPath(link);
+        var suffix = "/" + expectedSuffix;
+        if (target != link || !target.EndsWith(suffix, StringComparison.Ordinal) || target.Length <= suffix.Length)
+        {
+            throw new InvalidDataException("Sandbox input link changed: " + diagnosticPath);
+        }
+        var candidateOuter = Path.TrimEndingDirectorySeparator(target[..^suffix.Length]);
+        if (candidateOuter == root ||
+            candidateOuter.StartsWith(root + "/", StringComparison.Ordinal) ||
+            root.StartsWith(candidateOuter + "/", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Sandbox input link changed: " + diagnosticPath);
+        }
+        if (outerRoot is null)
+        {
+            outerRoot = candidateOuter;
+        }
+        else if (!string.Equals(outerRoot, candidateOuter, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Sandbox input link changed: " + diagnosticPath);
+        }
+        // Top-level files in the outer execroot are themselves forest links.
+        if (!File.Exists(target) || (!sourceInput || expectedSuffix.Contains('/')) && new FileInfo(target).LinkTarget is not null)
+        {
+            throw new InvalidDataException((sourceInput ? "Expected a regular sandbox source: " : "Expected a regular sandbox reference: ") + diagnosticPath);
+        }
+        return target;
     }
 
     internal static Dictionary<string, string> Prepare(GraphContract contract, string root, SandboxInputs links, bool restored)
     {
-        var execroot = RequireSandbox(root);
+        var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        RequireSandbox(normalizedRoot);
         var locked = restored && contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null;
         if ((!contract.BatchRestoreEligible && !locked) || contract.ExternalProjects is null || contract.InputDirectories is { Length: > 0 } ||
             contract.TemporaryDirectories is { Length: > 0 } || contract.SharedInputs.Any(path =>
@@ -72,7 +137,7 @@ internal static class SandboxBuild
             contract.ExternalProjects.Values.All(binding => !binding.ResolveDependencies || binding.ReferenceOnly);
         var references = contract.ExternalProjects.Values.SelectMany(project => project.Inputs()).ToHashSet(StringComparer.Ordinal);
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
-        var files = new ContractFiles(root, root, links);
+        var files = new ContractFiles(normalizedRoot, normalizedRoot, links);
         var inputs = contract.SharedInputs.ToHashSet(StringComparer.Ordinal);
         var folders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (project, declaration) in contract.Projects)
@@ -102,6 +167,7 @@ internal static class SandboxBuild
             }
         }
         inputs.ExceptWith(references);
+        string? outerRoot = null;
         foreach (var relative in inputs)
         {
             if (!RelativePathComponents.IsSafeRelative(relative) || relative.StartsWith("bazel-out/", StringComparison.Ordinal) ||
@@ -109,12 +175,8 @@ internal static class SandboxBuild
             {
                 throw new InvalidDataException("Unsafe sandbox input: " + relative);
             }
-            var target = Path.Combine(execroot, relative);
-            // Top-level files in the outer execroot are themselves forest links.
-            if (!File.Exists(target) || relative.Contains('/') && new FileInfo(target).LinkTarget is not null)
-            {
-                throw new InvalidDataException("Expected a regular sandbox source: " + relative);
-            }
+            RequireRealParents(normalizedRoot, relative, relative);
+            var target = ResolveSandboxLink(normalizedRoot, Path.Combine(normalizedRoot, relative), relative, relative, sourceInput: true, ref outerRoot);
             links.Add(relative, target);
         }
         files.ResolveInputs(links.Keys);
@@ -129,13 +191,11 @@ internal static class SandboxBuild
             }
             if (direct)
             {
-                var target = Path.Combine(execroot, path);
-                if (!File.Exists(target) || new FileInfo(target).LinkTarget is not null)
-                {
-                    throw new InvalidDataException("Expected a regular sandbox reference: " + relative);
-                }
+                RequireRealParents(normalizedRoot, path, relative);
+                var linkPath = Path.Combine(normalizedRoot, path);
+                var target = ResolveSandboxLink(normalizedRoot, linkPath, relative, path, sourceInput: false, ref outerRoot);
                 links.Add(relative, target);
-                links.References.Add(relative, Path.Combine(root, path));
+                links.References.Add(relative, linkPath);
             }
             else
             {

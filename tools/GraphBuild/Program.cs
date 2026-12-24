@@ -1,3 +1,5 @@
+using RulesMSBuild.BuildLauncher;
+
 namespace RulesMSBuild.GraphBuild;
 
 internal static class Program
@@ -23,6 +25,7 @@ internal static class Program
             }
             if (args is ["sandbox-action", ..])
             {
+                IsolatedDotnet.ApplyProcess();
                 return SandboxBuild.Run(args[1..]);
             }
             var result = GraphRunner.Run(args, GraphRunOptions.Read());

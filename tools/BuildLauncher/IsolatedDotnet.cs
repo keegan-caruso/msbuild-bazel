@@ -15,11 +15,21 @@ internal static class IsolatedDotnet
         ("MSBUILDUSESERVER", "0"),
     ];
 
+    internal static IReadOnlyList<(string Name, string Value)> Canonical => CanonicalVariables;
+
     internal static void Apply(IDictionary<string, string?> environment)
     {
         foreach (var (name, value) in CanonicalVariables)
         {
             environment[name] = value;
+        }
+    }
+
+    internal static void ApplyProcess()
+    {
+        foreach (var (name, value) in CanonicalVariables)
+        {
+            Environment.SetEnvironmentVariable(name, value);
         }
     }
 

@@ -70,6 +70,37 @@ def check(base):
     (root / 'App').rmdir()
     (root / 'App').symlink_to(outer / 'App', target_is_directory=True)
     rejected('Symlinks are not supported')
+    # Reject symlinks pointing back inside the sandbox or to inconsistent outer roots.
+    (root / 'App').unlink()
+    (root / 'App').mkdir()
+    (root / 'inside/App').mkdir(parents=True)
+    (root / 'inside/App/App.csproj').write_text('<Project />')
+    (root / path).symlink_to(root / 'inside/App/App.csproj')
+    rejected('Sandbox input link changed')
+    (root / path).unlink()
+    (root / path).symlink_to(outer / path)
+    other_outer = base / 'other-execroot/_main'
+    (other_outer / 'App').mkdir(parents=True)
+    (other_outer / 'App/Other.cs').write_text('class Other {}')
+    (root / 'App/Other.cs').symlink_to(other_outer / 'App/Other.cs')
+    contract['Projects'][path]['Configurations'][0]['Inputs'].append('App/Other.cs')
+    rejected('Sandbox input link changed')
+    contract['Projects'][path]['Configurations'][0]['Inputs'].pop()
+    (root / 'App/Other.cs').unlink()
+    # Accept any Bazel sandbox strategy name and nesting depth as long as links
+    # resolve consistently to a single external root outside the sandbox.
+    custom = base / 'sandbox/custom-sandbox/nested/execroot/_main'
+    (custom / 'App').mkdir(parents=True)
+    (custom / path).symlink_to(other_outer / 'App/Other.cs')
+    rejected('Sandbox input link changed', custom)
+    (custom / path).unlink()
+    (other_outer / path).write_text('<Project />')
+    (custom / path).symlink_to(other_outer / path)
+    # Passes RequireSandbox and ResolveSandboxLink, reaching reference checks.
+    contract['ExternalProjects'] = {'Lib/Lib.csproj': dict(Framework='net11.0', Implementation='Lib/Lib.dll',
+                                                           Reference='Lib/ref/Lib.dll', Symbols='')}
+    rejected('Missing sandbox references', custom)
+    contract['ExternalProjects'] = {}
     print('PASS direct sandbox input guards')
 
 
