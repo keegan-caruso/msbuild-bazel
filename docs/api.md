@@ -232,7 +232,7 @@ app_graph(
 Assign every synchronized project exactly once; Bazel rejects group cycles during analysis. Grouping changes need no resync.
 
 - **`share_restore = True`:** Caches portable offline Restore across source edits for plain POSIX package-free graphs (independent groups restore separately; dependent groups share one Restore with per-project `obj` trees). Eligible uniform graphs run owned-only loads (`ownedOnly` in `report.json`).
-- **Transitive reference pruning:** With `DisableTransitiveProjectReferences=true` and eligible two-level closures, producers emit `references/*.json` and consumers report private indirect DLLs via `unused_inputs_list` so body/private API edits only refresh runtime layouts ([benchmarks](performance.md#pruning-private-transitive-references)).
+- **Transitive reference pruning:** With `DisableTransitiveProjectReferences=true` and eligible single-consumer closures, producers emit `references/*.json` and consumers report private indirect DLLs via `unused_inputs_list` so body/private API edits only refresh runtime layouts ([benchmarks](performance.md#pruning-private-transitive-references)).
 - **Static/batch Restore:** Per-group Restore uses NuGet static graph evaluation on plain single-entry closures of ≥32 projects (opt out via `RestoreUseStaticGraphEvaluation = "false"` in `projectDefaults.properties`) or single-walk batch Restore on multi-root POSIX selections. See [measurements](performance.md#restore-and-evaluation-across-partitions) and [SDK partition costs](performance.md#partition-costs-with-a-produced-sdk).
 
 ### Direct sandbox inputs

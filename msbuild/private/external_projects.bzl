@@ -48,10 +48,15 @@ def declare_project_references(name, references):
 
 def _selection(ctx, entries, reachable, external):
     # A single downstream consumer can reconstruct indirect runtime edges
-    # for a two-level fan-out from its producers' assembly reference tables.
-    # Keep SDK probing for mixed ownership or deeper closures.
+    # from its producers' assembly reference tables when every producer with
+    # children and every indirect dependency exposes a reference assembly.
+    artifacts_by_project = {
+        key.split("|")[0]: ctx.attr.project_artifacts[key][0]
+        for key in ctx.attr.project_outputs
+        if key.split("|")[0] in external
+    }
     indirect = ctx.attr.reference_inputs and len(reachable) == len(external) + 1 and all([
-        not reachable[child]
+        bool(artifacts_by_project.get(path)) and bool(artifacts_by_project.get(child))
         for path in external
         for child in reachable[path]
     ])
@@ -166,7 +171,7 @@ def select_projects(ctx, graphs, runner, tc):
         bindings = selection["ExternalProjects"]
         _write_contracts(ctx, runner, tc, {contract: selection})
 
-    # In a two-level graph, the SDK still reads indirect DLLs for runtime
+    # In a single-consumer graph, the SDK still reads indirect DLLs for runtime
     # versions and copy-local. Producer manifests key those observations.
     prune = any([b["ReferenceOnly"] for b in bindings.values()])
     direct = reachable[entries[0]] if prune else []
