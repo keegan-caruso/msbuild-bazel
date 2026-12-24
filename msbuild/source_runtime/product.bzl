@@ -28,7 +28,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
     version = source["version"]
     framework = version.removesuffix(".0")
     packages = "@" + prefix + "_packages//:"
-    msbuild_graph_runner(name = "runner")
+    msbuild_graph_runner(name = "runner", tags = ["manual"])
     msbuild_graph_restore(
         name = "restore",
         runner = ":runner",

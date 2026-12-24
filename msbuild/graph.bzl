@@ -393,6 +393,12 @@ _partitioned_graph = rule(
     toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )
 
+def _manual_attrs(attrs):
+    tags = list(attrs.get("tags", []))
+    if "manual" not in tags:
+        tags.append("manual")
+    return attrs | {"tags": tags}
+
 def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_partitions = None, **kwargs):
     """Build one graph or a set of named partitions sharing one runner.
 
@@ -425,7 +431,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     if kwargs.get("cache_restore"):
         if entries or kwargs.get("external_projects"):
             fail("cache_restore requires whole-graph Build or a partition plan")
-        _msbuild_graph_restore(name = name + "_restore", project_packages = project_packages if targets else {}, **kwargs)
+        _msbuild_graph_restore(name = name + "_restore", project_packages = project_packages if targets else {}, **_manual_attrs(kwargs))
         kwargs["partition_assets"] = ":" + name + "_restore"
     if targets == None:
         if entries:
@@ -440,7 +446,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         for part in targets.values()
     ])
     if kwargs.get("share_restore") and not independent:
-        _msbuild_graph_restore(name = name + "_partition_restore", **kwargs)
+        _msbuild_graph_restore(name = name + "_partition_restore", **_manual_attrs(kwargs))
         kwargs["partition_assets"] = ":" + name + "_partition_restore"
 
     # Project the authoritative contract once. Each Build keys only its own file.
@@ -456,7 +462,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     kwargs["partition_contracts"] = ":" + name + "__contracts"
     for target, selection in targets.items():
         roots = [labels[path] for path in selection["entry_projects"]]
-        attrs = kwargs | selection
+        attrs = _manual_attrs(kwargs | selection)
         if independent:
             _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **attrs)
             attrs["partition_assets"] = ":" + target + "__restore"

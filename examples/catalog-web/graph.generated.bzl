@@ -15,9 +15,9 @@ def app_graph(name = "app", linux_stable_paths = None, target = "Build", profile
     if partitions == "default":
         partitions = None
     if runner == None:
-        msbuild_graph_runner(name = name + "_runner")
+        msbuild_graph_runner(name = name + "_runner", tags = ["manual"])
     else:
-        native.alias(name = name + "_runner", actual = runner)
+        native.alias(name = name + "_runner", actual = runner, tags = ["manual"])
     msbuild_graph(
         name = name,
         linux_stable_paths = linux_stable_paths,
