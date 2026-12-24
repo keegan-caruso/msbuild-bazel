@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal static class TestSharding
 {
     internal static (int Total, int Index)? Configuration()

@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using RulesMSBuild;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal static class Program
 {
     private static T Read<T>(string path, JsonTypeInfo<T> type) => JsonSerializer.Deserialize(File.ReadAllText(path), type)!;
@@ -81,8 +83,12 @@ internal static class Program
                 return TestProtocolLaunch.Run(Read(args[1], ArtifactJson.Default.TestProtocolRequest), args[2..]);
             }
 
-            throw new ArgumentException("Expected layout/extract/native-toolchain/test-protocol/select/explain");
+            throw new ArgumentException("Expected layout/runtime-layout/graph-output/validate-packages/extract/native-toolchain/test-protocol/select/explain");
         }
-        catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 1;
+        }
     }
 }

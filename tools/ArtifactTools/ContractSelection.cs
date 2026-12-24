@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal static class ContractSelection
 {
     internal static void Write(string contractPath, string selectionPath)

@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal static class BuildExplanation
 {
     internal static int Run(string root, string target, string[] args)

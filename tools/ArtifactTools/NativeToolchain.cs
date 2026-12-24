@@ -2,6 +2,8 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal sealed record NativeToolchainRequest(string Archive, string ArchiveSha256, string Output);
 
 internal static class NativeToolchain

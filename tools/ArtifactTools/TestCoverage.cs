@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal sealed class TestCoverage(TestOptions options, string reports, string destination)
 {
     internal static TestCoverage? Create(TestOptions options, string reports)

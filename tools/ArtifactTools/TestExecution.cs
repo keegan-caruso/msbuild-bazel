@@ -5,6 +5,8 @@ using System.Xml;
 using System.Xml.Linq;
 using RulesMSBuild;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal sealed record TestOptions(string Protocol, string? Settings = null, string FilterArgument = "", bool AllowEmpty = false, string? Runner = null, string[]? Adapters = null, bool Diagnostics = false, string[]? OutputDirectories = null, string? SettingsOutput = null, string? WorkingDirectory = null, string Coverage = "", Dictionary<string, string>? CoverageSources = null, string? CoverageCollector = null, int ExpectedExitCode = 0);
 
 internal static class TestExecution
