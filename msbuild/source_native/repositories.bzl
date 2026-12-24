@@ -76,9 +76,9 @@ def download_packages(ctx, files, architecture, sdk = False):
         ))
     for download in downloads:
         download.wait()
-    ctx.file("BUILD.bazel", """load("@rules_msbuild//msbuild/source_native:assembly.bzl", "assemble")
+    ctx.file("BUILD.bazel", """load(%s, "assemble")
 assemble(name = "archive", packages = %s, architecture = %s, sdk = %s)
-""" % (json.encode(packages), json.encode(architecture), sdk))
+""" % (json.encode(str(Label("//msbuild/source_native:assembly.bzl"))), json.encode(packages), json.encode(architecture), sdk))
 
 native_repositories = repository_rule(
     implementation = _native,

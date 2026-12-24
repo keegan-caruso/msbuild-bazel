@@ -79,9 +79,9 @@ def _repository(ctx):
             "OutputDirectories": ["bin/Release/net11.0", "obj/Release/net11.0"],
         }},
     }), executable = False)
-    ctx.file("BUILD.bazel", """load("@rules_msbuild//msbuild/source_runtime:native_product.bzl", "runtime_products")
+    ctx.file("BUILD.bazel", """load(%s, "runtime_products")
 runtime_products(name="source_archive", architecture=%s, revision=%s, version=%s, tools=%s, system_bwrap=%s)
-""" % (json.encode(ctx.attr.architecture), json.encode(ctx.attr.revision), json.encode(ctx.attr.version), json.encode(ctx.attr.tools), ctx.attr.system_bwrap))
+""" % (json.encode(str(Label("//msbuild/source_runtime:native_product.bzl"))), json.encode(ctx.attr.architecture), json.encode(ctx.attr.revision), json.encode(ctx.attr.version), json.encode(ctx.attr.tools), ctx.attr.system_bwrap))
     return ctx.repo_metadata(reproducible = True)
 
 _native_repo = repository_rule(

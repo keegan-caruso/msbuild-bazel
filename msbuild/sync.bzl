@@ -257,5 +257,6 @@ def msbuild_profile(name, target, **kwargs):
 
 def msbuild_update(name, packages, **kwargs):
     """Refresh generated locks and graph in a disposable workspace."""
-    for target, mode in [(name, "update"), ("upgrade", "upgrade")]:
+    upgrade = "upgrade" if name == "update" else name + "_upgrade"
+    for target, mode in [(name, "update"), (upgrade, "upgrade")]:
         _sync(name = target, projects = ["packages" if packages else "graph", mode], command = "update", **kwargs)

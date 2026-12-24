@@ -134,8 +134,8 @@ def runtime_products(name, architecture, revision, version, tools, system_bwrap)
         tools: Compiler repository prefix.
         system_bwrap: Verify and use the system sandbox.
     """
-    cpu = {"arm64": "arm64", "x64": "x86_64"}[architecture]
-    platform = ["@platforms//os:linux", "@platforms//cpu:" + cpu]
+    cpu = {"arm64": "aarch64", "x64": "x86_64"}[architecture]
+    platform = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + cpu)]
     public = ["//visibility:public"]
     native.filegroup(name = name, srcs = ["runtime.tar.gz"], visibility = public)
     native.filegroup(name = "sandbox", srcs = [tools + "bwrap"], visibility = public)

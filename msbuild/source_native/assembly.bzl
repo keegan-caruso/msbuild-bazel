@@ -21,7 +21,7 @@ def assemble(name, packages, architecture = "arm64", sdk = True):
     }
     for tool in ["clang", "clang++", "clang-cpp", "lld", "ld.lld", "llvm-ar", "llvm-nm", "llvm-objcopy", "llvm-objdump", "llvm-ranlib", "llvm-readelf", "llvm-strip", "llvm-config", "llvm-profdata"]:
         aliases["usr/bin/" + tool] = "usr/bin/" + tool + "-18"
-    constraints = ["@platforms//os:linux", "@platforms//cpu:" + {"arm64": "arm64", "x64": "x86_64"}[architecture]]
+    constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + {"arm64": "aarch64", "x64": "x86_64"}[architecture])]
     bootstrap_native_packages(
         name = "root",
         packages = packages,

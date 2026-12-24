@@ -115,6 +115,8 @@ def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappin
         test_options: Test project path to msbuild_graph_test keyword arguments.
         package_lock: Default NuGet inventory.
     """
+    if native.package_name():
+        fail("msbuild_workspace must be called from the workspace root")
     projects = apps.values() + libraries.values() + tests.values()
     if not projects or len(depset(projects).to_list()) != len(projects):
         fail("Expected distinct workspace entry projects")
@@ -136,7 +138,9 @@ def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappin
         msbuild_graph_layout(name = target + "_publish", graph = ":publish_graph", project = project)
     for target, project in libraries.items():
         msbuild_graph_layout(name = target, graph = ":graph", project = project)
+    if "tests" in tests and len(tests) > 1:
+        fail("msbuild_workspace reserves target name 'tests' for the aggregate test_suite when multiple test projects are declared")
     for target, project in tests.items():
         _project_test(target, project, test_options)
-    if tests:
+    if tests and "tests" not in tests:
         native.test_suite(name = "tests", tests = [":" + target for target in tests])

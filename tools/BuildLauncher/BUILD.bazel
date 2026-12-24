@@ -1,9 +1,11 @@
 exports_files(
     [
+        "BUILD.bazel",
         "IsolatedDotnet.cs",
         "Staging.cs",
     ],
     visibility = [
+        "//:__pkg__",
         "//tests/managed:__pkg__",
         "//tools/GraphBuild:__pkg__",
     ],
