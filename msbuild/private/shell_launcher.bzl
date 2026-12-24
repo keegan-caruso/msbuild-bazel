@@ -73,43 +73,34 @@ case "$rules_msbuild_platform" in
 esac
 if [[ -n "${RUNFILES_DIR:-}" && "$RUNFILES_DIR" != /* ]]; then export RUNFILES_DIR="$PWD/$RUNFILES_DIR"; fi
 if [[ -n "${RUNFILES_MANIFEST_FILE:-}" && "$RUNFILES_MANIFEST_FILE" != /* ]]; then export RUNFILES_MANIFEST_FILE="$PWD/$RUNFILES_MANIFEST_FILE"; fi
-_rules_msbuild_library_key=bazel_tools/tools/bash/runfiles/runfiles.bash
-_rules_msbuild_source_manifest_library() {
+# --- begin runfiles.bash initialization v3 (with escaped-manifest support) ---
+_f=bazel_tools/tools/bash/runfiles/runfiles.bash
+_rules_msbuild_source_manifest() {
     [[ -f "$1" ]] || return 1
     local row value
-    while IFS= read -r row || [[ -n "$row" ]]; do
-        if [[ "$row" == "$_rules_msbuild_library_key "* ]]; then
-            value="${row#"$_rules_msbuild_library_key "}"
-        elif [[ "$row" == " $_rules_msbuild_library_key "* ]]; then
-            value="${row#" $_rules_msbuild_library_key "}"
-            value="${value//\\\\s/ }"
-            value="${value//\\\\n/$'\\n'}"
-            value="${value//\\\\b/\\\\}"
-        else
-            continue
-        fi
-        [[ -f "$value" ]] || return 1
-        case "$rules_msbuild_platform" in
-            windows) RUNFILES_MANIFEST_FILE="$(cygpath -au "$1")" ;;
-            *)
-                RUNFILES_MANIFEST_FILE="$1"
-                [[ "$RUNFILES_MANIFEST_FILE" = /* ]] || RUNFILES_MANIFEST_FILE="$PWD/$RUNFILES_MANIFEST_FILE"
-                ;;
-        esac
-        export RUNFILES_MANIFEST_FILE RUNFILES_MANIFEST_ONLY=1
-        source "$value"
-        return
-    done < "$1"
-    return 1
+    row="$(grep -sm1 -E "^ ?$_f " "$1")" || return 1
+    if [[ "$row" == " "* ]]; then
+        value="${row#" $_f "}"
+        value="${value//\\\\s/ }"; value="${value//\\\\n/$'\\n'}"; value="${value//\\\\b/\\\\}"
+    else
+        value="${row#"$_f "}"
+    fi
+    [[ -f "$value" ]] || return 1
+    case "$rules_msbuild_platform" in
+        windows) export RUNFILES_MANIFEST_FILE="$(cygpath -au "$1")" ;;
+        *) export RUNFILES_MANIFEST_FILE="$1"; [[ "$RUNFILES_MANIFEST_FILE" = /* ]] || export RUNFILES_MANIFEST_FILE="$PWD/$RUNFILES_MANIFEST_FILE" ;;
+    esac
+    export RUNFILES_MANIFEST_ONLY=1
+    source "$value"
 }
-source "${RUNFILES_DIR:-/dev/null}/$_rules_msbuild_library_key" 2>/dev/null ||
-_rules_msbuild_source_manifest_library "${RUNFILES_MANIFEST_FILE:-/dev/null}" 2>/dev/null ||
-source "$0.runfiles/$_rules_msbuild_library_key" 2>/dev/null ||
-_rules_msbuild_source_manifest_library "$0.runfiles_manifest" 2>/dev/null ||
-_rules_msbuild_source_manifest_library "$0.exe.runfiles_manifest" 2>/dev/null ||
-{ echo 'msbuild launcher: cannot find the declared runfiles library' >&2; exit 1; }
-unset -f _rules_msbuild_source_manifest_library
-unset _rules_msbuild_library_key
+source "${RUNFILES_DIR:-/dev/null}/$_f" 2>/dev/null ||
+    _rules_msbuild_source_manifest "${RUNFILES_MANIFEST_FILE:-/dev/null}" 2>/dev/null ||
+    source "$0.runfiles/$_f" 2>/dev/null ||
+    _rules_msbuild_source_manifest "$0.runfiles_manifest" 2>/dev/null ||
+    _rules_msbuild_source_manifest "$0.exe.runfiles_manifest" 2>/dev/null ||
+    { echo 'msbuild launcher: cannot find the declared runfiles library' >&2; exit 1; }
+unset -f _rules_msbuild_source_manifest; unset _f
+# --- end runfiles.bash initialization v3 ---
 set -e
 runfiles_export_envvars
 native_path() {
@@ -128,14 +119,13 @@ resolve_runfile() {
     RULES_MSBUILD_RESOLVED_RUNFILE="${RULES_MSBUILD_RESOLVED_RUNFILE%$'\\n'}"
     [[ -n "$RULES_MSBUILD_RESOLVED_RUNFILE" ]] || { echo "msbuild launcher: missing runfile: $1" >&2; return 1; }
     case "$rules_msbuild_platform" in
-        windows) ;;
-        *) [[ "$RULES_MSBUILD_RESOLVED_RUNFILE" = /* ]] || RULES_MSBUILD_RESOLVED_RUNFILE="$PWD/$RULES_MSBUILD_RESOLVED_RUNFILE" ;;
-    esac
-    RULES_MSBUILD_NATIVE_RUNFILE="$RULES_MSBUILD_RESOLVED_RUNFILE"
-    case "$rules_msbuild_platform" in
         windows)
             RULES_MSBUILD_NATIVE_RUNFILE="$(cygpath -am "$RULES_MSBUILD_RESOLVED_RUNFILE")"
             RULES_MSBUILD_RESOLVED_RUNFILE="$(cygpath -au "$RULES_MSBUILD_RESOLVED_RUNFILE")"
+            ;;
+        *)
+            [[ "$RULES_MSBUILD_RESOLVED_RUNFILE" = /* ]] || RULES_MSBUILD_RESOLVED_RUNFILE="$PWD/$RULES_MSBUILD_RESOLVED_RUNFILE"
+            RULES_MSBUILD_NATIVE_RUNFILE="$RULES_MSBUILD_RESOLVED_RUNFILE"
             ;;
     esac
 }
