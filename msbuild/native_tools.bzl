@@ -93,7 +93,11 @@ released_tools = module_extension(implementation = _release_repositories)
 def _enabled_impl(_ctx):
     return []
 
-_enabled = rule(implementation = _enabled_impl, build_setting = config.bool(flag = True))
+_enabled = rule(
+    implementation = _enabled_impl,
+    attrs = {"scope": attr.string(default = "universal")},
+    build_setting = config.bool(flag = True),
+)
 
 def released_toolchains(name):
     """Register lazy execution-platform bindings for published helpers.
