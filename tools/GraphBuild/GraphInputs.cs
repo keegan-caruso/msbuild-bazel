@@ -240,8 +240,10 @@ internal sealed class GraphInputs : IDisposable
         var instance = node.ProjectInstance;
         var assets = instance.GetPropertyValue("ProjectAssetsFile");
         var extensions = instance.GetPropertyValue("MSBuildProjectExtensionsPath");
-        // Traversal projects may not use NuGet at all.
-        if (assets.Length == 0 && extensions.Length == 0)
+        // VC imports set an extensions directory even when only the verified
+        // helper owns NuGet assets. Traversal projects can omit both paths.
+        if (assets.Length == 0 && (extensions.Length == 0 ||
+            instance.GetPropertyValue("RestoreProjectStyle") == "Unknown" && contract.CppCliHelpers?.ContainsKey(Relative(node)) == true))
         {
             return project;
         }

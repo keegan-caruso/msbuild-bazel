@@ -230,7 +230,8 @@ public sealed class NuGetUpdate : ToolFixture
             """));
         const string customDirectory = "bridge/obj/HelperAssets";
         if (customAssets)
-            Write(native, Read(native).Replace("RuntimeIdentifier=win-$(Architecture)",
+            Write(native, Read(native).Replace("<PropertyGroup>", "<PropertyGroup><MSBuildProjectExtensionsPath>obj/</MSBuildProjectExtensionsPath>")
+                .Replace("RuntimeIdentifier=win-$(Architecture)",
                 "RuntimeIdentifier=win-$(Architecture);BaseIntermediateOutputPath=$(MSBuildProjectDirectory)/obj/HelperAssets/;Platform=x64")
                 .Replace("Targets=\"Restore\"", "Targets=\"Restore$(HelperReferenceTargets)\"")
                 .Replace("</PropertyGroup>", """<HelperReferenceTargets Condition="&apos;$(SkipHelperReferences)&apos; != &apos;true&apos;">;ResolveReferences</HelperReferenceTargets></PropertyGroup>"""));
