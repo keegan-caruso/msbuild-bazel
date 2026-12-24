@@ -13,13 +13,9 @@ internal static class Program
             {
                 return Run(SyncLaunch.Configure(request, args));
             }
-            if (args is ["install", var binary, var destination])
-            {
-                File.Copy(binary, destination);
-                return 0;
-            }
             return args switch
             {
+                ["install", var binary, var destination] => Install(binary, destination),
                 ["graph", var manifest] when manifest.StartsWith('@') => Graph(File.ReadAllLines(manifest[1..])),
                 ["graph", .. var graph] => Graph(graph),
                 ["bootstrap", var dotnet, var project, var output, var home, var map, var reuse, var feed] =>
@@ -27,7 +23,7 @@ internal static class Program
                 ["metadata", var tree, var index, var expected, var entry, var output, .. var names] => Staging.Metadata(tree, index, expected, entry, output, names),
                 ["runtime", var manifest] => Staging.Runtime(manifest.StartsWith('@') ? manifest[1..] : manifest),
                 ["copy", var source, var output, var assembly] => Staging.CopyProject(source, output, assembly),
-                _ => throw new ArgumentException("Expected graph, bootstrap, metadata, runtime or copy")
+                _ => throw new ArgumentException("Expected install, graph, bootstrap, metadata, runtime or copy")
             };
         }
         catch (Exception error)
@@ -35,6 +31,12 @@ internal static class Program
             Console.Error.WriteLine(error.Message);
             return 1;
         }
+    }
+
+    private static int Install(string binary, string destination)
+    {
+        File.Copy(binary, destination);
+        return 0;
     }
 
     private static ProcessStartInfo Dotnet(string executable, string scratch)

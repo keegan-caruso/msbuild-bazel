@@ -3,6 +3,8 @@ using System.Formats.Tar;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal sealed record NativeToolchainPackage(string Name, string Archive, string Sha256, string LicensePath);
 internal sealed record NativeToolchainPackagesRequest(NativeToolchainPackage[] Packages, string? Manifest, string Output, Dictionary<string, string>? Symlinks = null, string[]? ExcludePrefixes = null, string? Archive = null);
 

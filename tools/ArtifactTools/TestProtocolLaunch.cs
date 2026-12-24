@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using RulesMSBuild;
-using static Program;
+using static RulesMSBuild.ArtifactTools.Program;
+
+namespace RulesMSBuild.ArtifactTools;
 
 internal static class TestProtocolLaunch
 {

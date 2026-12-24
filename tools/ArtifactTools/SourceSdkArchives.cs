@@ -3,6 +3,8 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
+namespace RulesMSBuild.ArtifactTools;
+
 internal static class SourceSdkArchives
 {
     // ZIP and NuGet cannot represent timestamps before 1980.
