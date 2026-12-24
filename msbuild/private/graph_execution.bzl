@@ -2,6 +2,7 @@
 
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports")
 
+load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 _STAGED_GRAPH_COMMAND = """set -eu
     dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; mode="$8"; prepared="$9"; retain="${11}"
