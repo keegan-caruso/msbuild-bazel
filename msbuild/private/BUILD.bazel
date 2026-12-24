@@ -5,9 +5,11 @@ exports_files(
     ] + glob(
         ["*.bzl"],
         exclude = [
-            "sdk_components.bzl",
+            "defaults.bzl",
             "sdk_bootstrap.bzl",
+            "sdk_components.bzl",
             "sdk_update.bzl",
+            "sync_preparation.bzl",
         ],
     ),
     visibility = ["//msbuild:__pkg__"],
@@ -31,7 +33,11 @@ filegroup(
 )
 
 exports_files(
-    ["sdk_components.bzl"],
+    [
+        "defaults.bzl",
+        "sdk_components.bzl",
+        "sync_preparation.bzl",
+    ],
     visibility = [
         "//msbuild:__pkg__",
         "//tests/suites:__pkg__",

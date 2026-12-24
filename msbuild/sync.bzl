@@ -1,6 +1,6 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS")
+load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "shell_env_exports")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -276,7 +276,7 @@ exec "$dotnet" "$runner" explain "$workspace" %s "$@"
         "%/*" if direct else "",
         _quote(entry_point),
         _quote(_runfile(ctx, tc.runner)),
-        "export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1",
+        shell_env_exports(DOTNET_ISOLATED_ENV),
         _quote(target),
     ))
     return [DefaultInfo(

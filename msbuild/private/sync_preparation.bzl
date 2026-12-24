@@ -1,6 +1,6 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
-load(":defaults.bzl", "SINGLE_NODE_ENV", "graph_resources", "single_node")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node")
 
 load(":paths.bzl", "quote", "runfile")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
@@ -72,7 +72,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         ]))
     prepared = ctx.actions.declare_directory(ctx.label.name + ".sync-prepared")
     flags = _sync_flags(ctx)
-    environment = {}
+    environment = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
     if single_node(ctx):
         environment[SINGLE_NODE_ENV] = "1"
     inputs = content + bound_files + [payload, manifest]
@@ -95,13 +95,6 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     paths.add_all(ctx.files.srcs)
     paths.set_param_file_format("multiline")
     paths.use_param_file("%s", use_always = True)
-    environment.update({
-        "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
-        "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false",
-        "DOTNET_MULTILEVEL_LOOKUP": "0",
-        "DOTNET_NOLOGO": "1",
-        "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
-    })
     ctx.actions.run(
         executable = tc.dotnet,
         env = environment,
@@ -157,10 +150,8 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = []
         if file:
             setup.append("resolve_runfile " + quote(runfile(ctx, file)))
             setup.append(name + '="$RULES_MSBUILD_NATIVE_RUNFILE"')
-    if mode == "sync":
-        setup.append("export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0")
-        if single_node(ctx):
-            setup.append("export %s=1" % SINGLE_NODE_ENV)
+    if mode == "sync" and single_node(ctx):
+        setup.append("export %s=1" % SINGLE_NODE_ENV)
     argv = {
         "publish": 'publish "$prepared" "$workspace"',
         "nuget-update": 'nuget-update "$workspace" "$DOTNET_ROOT"',
@@ -181,10 +172,10 @@ runner="$RULES_MSBUILD_NATIVE_RUNFILE"
 export DOTNET_ROOT="${dotnet%%/*}"
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
 case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")"; workspace="$(native_path "$workspace")" ;; esac
-export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+%s
 %s
 exec "$dotnet" "$runner" %s "$@"
-""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), "\n".join(setup), argv))
+""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), shell_env_exports(DOTNET_ISOLATED_ENV), "\n".join(setup), argv))
     return [DefaultInfo(
         files = depset([prepared]) if prepared else None,
         executable = shell_launcher(ctx, launcher),
