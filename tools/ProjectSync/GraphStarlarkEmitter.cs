@@ -52,7 +52,7 @@ internal static class GraphStarlarkEmitter
             AppGraphSignature +
             "    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
             guards +
-            "    if runner == None:\n        msbuild_graph_runner(name = name + \"_runner\")\n    else:\n        native.alias(name = name + \"_runner\", actual = runner)\n" +
+            "    if runner == None:\n        msbuild_graph_runner(name = name + \"_runner\", tags = [\"manual\"])\n    else:\n        native.alias(name = name + \"_runner\", actual = runner, tags = [\"manual\"])\n" +
             sourceGlobs.Declaration +
             restoreRule +
             "    msbuild_graph(\n" +

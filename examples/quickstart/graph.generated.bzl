@@ -9,9 +9,9 @@ def app_graph(name = "app", target = "Build", debug_binlog = False, *, debug_sou
     if partitions == "default":
         partitions = None
     if runner == None:
-        msbuild_graph_runner(name = name + "_runner")
+        msbuild_graph_runner(name = name + "_runner", tags = ["manual"])
     else:
-        native.alias(name = name + "_runner", actual = runner)
+        native.alias(name = name + "_runner", actual = runner, tags = ["manual"])
     msbuild_graph(
         name = name,
         debug_source_root = debug_source_root,
