@@ -823,7 +823,7 @@ Retain `use_repo` and replace a single `platform` with a `platforms` list. Offic
 
 ### Other SDK inputs
 
-Adapters compile for the SDK's bundled framework and require C# 12, .NET 10, and MSBuild 18+ with stable `Microsoft.Build.ProjectCache` (SDK 8/9 engines unsupported; acquisition alone does not qualify old SDKs/workloads).
+Adapters compile for the SDK's bundled framework and require C# 12, .NET 10, and MSBuild 18+ (SDK 8/9 engines unsupported; acquisition alone does not qualify old SDKs/workloads).
 
 Hash-verified SDK repos are reproducible: `--repo_contents_cache` reuses expanded layouts across workspaces/bases, `--repository_cache` caches archives, and Bazel 9.3 adds `--experimental_remote_repo_contents_cache` (does not enable RBE; see [qualification](support.md#declared-native-preparation)).
 
@@ -940,7 +940,7 @@ For read-only consumers add `--remote_upload_local_results=false` and use server
 
 ### Migrating from project caches and workers
 
-Remove `qualification_cache`, `seed_build_cache`, and `reuse_build_cache` from BUILD files and generated wrappers, even when set to `False`. Remove `restoreReuseInputs` and `replayOmissions` from mappings. Remove `RULES_MSBUILD_PROJECT_CACHE_*` and `RULES_MSBUILD_GRAPH_COPY_MODE` settings from action environments. Remove retired worker options and forced worker strategies, then regenerate declarations with `bazel run //:sync`. Standalone GraphBuild action invocations no longer accept a cache-directory argument: pass workspace, contract, report and optional target.
+Remove `qualification_cache`, `seed_build_cache`, and `reuse_build_cache` from BUILD files and generated wrappers (`qualification_cache = True` and `seed_build_cache = True` are rejected; `reuse_build_cache` has been removed). Remove `restoreReuseInputs` and `replayOmissions` from mappings. Remove `RULES_MSBUILD_PROJECT_CACHE_*` and `RULES_MSBUILD_GRAPH_COPY_MODE` settings from action environments. Remove retired worker options and forced worker strategies, then regenerate declarations with `bazel run //:sync`. Standalone GraphBuild action invocations no longer accept a cache-directory argument: pass workspace, contract, report and optional target.
 
 The previous per-project recovery and qualification-cache measurements are historical, not qualifications of this implementation. See [support and limits](support.md).
 
