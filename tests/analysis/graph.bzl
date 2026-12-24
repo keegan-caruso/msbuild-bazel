@@ -7,6 +7,8 @@ load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo", "MSBuildRu
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 
 # buildifier: disable=bzl-visibility
+
+# buildifier: disable=bzl-visibility
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runner")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
@@ -137,6 +139,10 @@ def _sandbox_inputs_flag(env, target, expected_direct):
     build = action(target, "MSBuildGraph")
     is_direct = "sandbox-action" in build.argv
     env.expect.that_bool(is_direct).equals(expected_direct)
+
+def _xmldoc_mode(env, targets):
+    restore = action(targets.restore, "MSBuildGraphRestore")
+    env.expect.that_str(restore.env.get("NUGET_XMLDOC_MODE", "")).equals("skip")
 
 def _processor_budget(env, target):
     inputs = paths(action(target, "MSBuildGraph").inputs)
@@ -534,6 +540,12 @@ def graph_tests(name):
         config_settings = {"//command_line_option:action_env": ["DOTNET_PROCESSOR_COUNT=1", "UNRELATED_ACTION_SETTING=ignore"]},
         impl = _processor_budget,
     )
+    analysis_test(
+        name = name + "_processor_budget_flag",
+        target = ":cpu_graph__app",
+        config_settings = {str(Label("//msbuild:dotnet_processor_count")): "1"},
+        impl = _processor_budget,
+    )
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
     locked = dict(
         cache_restore = True,
@@ -550,6 +562,12 @@ def graph_tests(name):
     )
     msbuild_graph(name = "locked", **locked)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
+    analysis_test(
+        name = name + "_nuget_xmldoc_mode_flag",
+        targets = {"restore": ":locked_restore"},
+        config_settings = {str(Label("//msbuild:nuget_xmldoc_mode")): "skip"},
+        impl = _xmldoc_mode,
+    )
     projects = ["App", "Left", "Right", "Leaf", "Spare"]
     msbuild_graph(
         name = "diamond",
@@ -687,6 +705,12 @@ def graph_tests(name):
         name = name + "_single_node_override",
         targets = node_targets,
         config_settings = {"//command_line_option:action_env": ["RULES_MSBUILD_GRAPH_SINGLE_NODE=1"]},
+        impl = lambda env, targets: _node_policy(env, targets, True),
+    )
+    analysis_test(
+        name = name + "_single_node_flag",
+        targets = node_targets,
+        config_settings = {str(Label("//msbuild:single_node")): True},
         impl = lambda env, targets: _node_policy(env, targets, True),
     )
     msbuild_graph_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])

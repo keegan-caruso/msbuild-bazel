@@ -1,4 +1,11 @@
-load("//msbuild/private:defaults.bzl", "restricted_ipc_capability", "sandbox_inputs_setting")
+load(
+    "//msbuild/private:defaults.bzl",
+    "dotnet_processor_count_setting",
+    "nuget_xmldoc_mode_setting",
+    "restricted_ipc_capability",
+    "sandbox_inputs_setting",
+    "single_node_setting",
+)
 
 package(default_visibility = ["//visibility:public"])
 
@@ -51,4 +58,19 @@ toolchain(
 sandbox_inputs_setting(
     name = "sandbox_inputs",
     build_setting_default = True,
+)
+
+single_node_setting(
+    name = "single_node",
+    build_setting_default = False,
+)
+
+dotnet_processor_count_setting(
+    name = "dotnet_processor_count",
+    build_setting_default = "",
+)
+
+nuget_xmldoc_mode_setting(
+    name = "nuget_xmldoc_mode",
+    build_setting_default = "",
 )
