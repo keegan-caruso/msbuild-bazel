@@ -559,7 +559,15 @@ internal static class GraphGenerator
             {
                 throw new InvalidDataException("C++/CLI helper graphs require a whole graph action without prepared or partitioned Restore");
             }
-            contractData["CppCliHelpers"] = JsonSerializer.SerializeToNode(mappings.CppCliHelpers);
+            contractData["CppCliHelpers"] = JsonSerializer.SerializeToNode(mappings.CppCliHelpers.ToDictionary(pair => pair.Key, pair => new
+            {
+                pair.Value.Project,
+                pair.Value.Sha256,
+                pair.Value.TargetFramework,
+                pair.Value.RuntimeIdentifier,
+                AssetsDirectory = restored!.HelperAssetsDirectories[pair.Key],
+                ReferenceCaches = restored.HelperReferenceCaches[pair.Key]
+            }));
         }
         if (inputDirectories.Length != 0)
         {
@@ -1155,7 +1163,8 @@ internal static class GraphGenerator
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
             return packageBuild && (relative.StartsWith(".nuget/", StringComparison.Ordinal) ||
                 relative.EndsWith(".nuget.g.props", StringComparison.Ordinal) || relative.EndsWith(".nuget.g.targets", StringComparison.Ordinal) ||
-                mappings.CppCliHelpers.Values.Any(helper => relative.StartsWith(Path.GetDirectoryName(helper.Project)!.Replace('\\', '/') + "/", StringComparison.Ordinal)));
+                restored?.HelperAssetsDirectories.Any(pair => CppCliOutputPaths.Outputs(mappings.CppCliHelpers[pair.Key].Project, pair.Value)
+                    .Concat(restored.HelperReferenceCaches[pair.Key]).Contains(relative, StringComparer.Ordinal)) == true);
         }
         bool IsBoundReference(string path) => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
             view?.Labels.ContainsKey(Relative(path)) == true;

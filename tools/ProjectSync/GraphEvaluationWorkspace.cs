@@ -9,6 +9,8 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
     {
         get;
     }
+    internal Dictionary<string, string> HelperAssetsDirectories { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, string[]> HelperReferenceCaches { get; } = new(StringComparer.Ordinal);
 
     internal GraphEvaluationWorkspace(string source, string sdk, IEnumerable<string> entries,
         Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties, GraphMappings mappings, bool singleNode)
@@ -97,9 +99,45 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     throw new InvalidDataException("Graph sync offline C++/CLI helper Restore failed");
                 }
                 var finalMetadata = NuGetRestoreMetadata.Read(Root);
-                foreach (var helper in mappings.CppCliHelpers.Values)
+                foreach (var (native, helper) in mappings.CppCliHelpers)
                 {
                     helper.Verify(Root, finalMetadata);
+                    var helperMetadata = finalMetadata.Single(item => RelativePathComponents.LogicalRelative(Root, item.ProjectPath) == helper.Project);
+                    var directory = WorkspaceView.Safe(RelativePathComponents.LogicalRelative(Root, Path.GetDirectoryName(helperMetadata.AssetsPath)!));
+                    CppCliOutputPaths.ValidateAssetsDirectory(helper.Project, directory);
+                    if (finalMetadata.Any(item => item != helperMetadata && CppCliOutputPaths.Overlaps(directory,
+                        RelativePathComponents.LogicalRelative(Root, Path.GetDirectoryName(item.AssetsPath)!))) ||
+                        mappings.CppCliHelpers.Any(pair => pair.Key != native &&
+                            CppCliOutputPaths.Overlaps(directory, Path.GetDirectoryName(pair.Value.Project)!.Replace('\\', '/'))))
+                    {
+                        throw new InvalidDataException("Overlapping C++/CLI helper assets directory: " + directory);
+                    }
+                    var outputs = CppCliOutputPaths.Outputs(helper.Project, directory).ToHashSet(StringComparer.Ordinal);
+                    foreach (var output in outputs)
+                    {
+                        if (!File.Exists(Path.Combine(Root, output)))
+                        {
+                            throw new InvalidDataException("Missing C++/CLI helper Restore output: " + output);
+                        }
+                    }
+                    var referenceCaches = NoLinkTree.Files(Path.Combine(Root, directory), "Linked C++/CLI helper Restore output: ")
+                        .Where(path => CppCliOutputPaths.IsReferenceCache(helper.Project, path))
+                        .Select(path => RelativePathComponents.LogicalRelative(Root, path)).Order(StringComparer.Ordinal).ToArray();
+                    CppCliOutputPaths.ValidateReferenceCaches(helper.Project, directory, referenceCaches);
+                    outputs.UnionWith(referenceCaches);
+                    foreach (var outputRoot in new[] { Path.GetDirectoryName(helper.Project)!.Replace('\\', '/'), directory }.Distinct(StringComparer.Ordinal))
+                    {
+                        foreach (var output in NoLinkTree.Entries(Path.Combine(Root, outputRoot), "Linked C++/CLI helper Restore output: "))
+                        {
+                            var relative = RelativePathComponents.LogicalRelative(Root, output);
+                            if (!Directory.Exists(output) && !outputs.Contains(relative))
+                            {
+                                throw new InvalidDataException("Undeclared C++/CLI helper Restore output: " + relative);
+                            }
+                        }
+                    }
+                    HelperAssetsDirectories.Add(native, directory);
+                    HelperReferenceCaches.Add(native, referenceCaches);
                 }
             }
 

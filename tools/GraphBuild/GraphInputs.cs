@@ -44,7 +44,8 @@ internal sealed class GraphInputs : IDisposable
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Files = new(root, sdkRoot, links);
-        helperOutputs = Files.ResolveInputs((contract.CppCliHelpers ?? []).Values.SelectMany(helper => helper.Outputs));
+        helperOutputs = Files.ResolveInputs((contract.CppCliHelpers ?? []).Values.SelectMany(helper => helper.Outputs)
+            .Where(path => File.Exists(Files.Resolve(path))));
         GraphTrees.Verify(contract, Files);
         contract = CompileGlobInputs.Expand(contract, Files);
         this.contract = contract;

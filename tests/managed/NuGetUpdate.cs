@@ -200,14 +200,18 @@ public sealed class NuGetUpdate : ToolFixture
         ExpectSuccess([.. sync, "--check"]);
     }
 
-    [Fact]
-    public async Task GraphBuildRestoresLockedCppCliHelperAndKeepsBuildOffline()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task GraphBuildRestoresLockedCppCliHelperAndKeepsBuildOffline(bool customAssets, bool skipReferenceCaches)
     {
         WriteCppCliFixture();
         const string native = "bridge/Bridge.vcxproj";
         var package = PathOf("distdir/" + PackageName);
         Write("bridge/helper.xml", Read("bridge/helper.xml").Replace("</Project>", """
-            <ItemGroup><PackageReference Include="Fixture.Cache" Version="1.0.0" /></ItemGroup></Project>
+            <ItemGroup><PackageReference Include="Fixture.Cache" Version="1.0.0" />
+            <Reference Include="Microsoft.Build.Framework" HintPath="$(MSBuildToolsPath)/Microsoft.Build.Framework.dll" /></ItemGroup></Project>
             """));
         const string helper = "bridge/obj/CppCliSupport/CppClrSupport_Bridge.csproj";
         Write(native, Read(native).Replace("<Project>", "<Project DefaultTargets=\"Build\">").Replace("<Target Name=\"Build\" />", """
@@ -224,6 +228,12 @@ public sealed class NuGetUpdate : ToolFixture
             <Target Name="GetCopyToOutputDirectoryItems" />
             </Project>
             """));
+        const string customDirectory = "bridge/obj/HelperAssets";
+        if (customAssets)
+            Write(native, Read(native).Replace("RuntimeIdentifier=win-$(Architecture)",
+                "RuntimeIdentifier=win-$(Architecture);BaseIntermediateOutputPath=$(MSBuildProjectDirectory)/obj/HelperAssets/;Platform=x64")
+                .Replace("Targets=\"Restore\"", "Targets=\"Restore$(HelperReferenceTargets)\"")
+                .Replace("</PropertyGroup>", """<HelperReferenceTargets Condition="&apos;$(SkipHelperReferences)&apos; != &apos;true&apos;">;ResolveReferences</HelperReferenceTargets></PropertyGroup>"""));
         Write("App.csproj", Read("App.csproj").Replace("Include=\"bridge/Bridge.vcxproj\"", "Include=\"bridge/Bridge.vcxproj\" ReferenceOutputAssembly=\"false\""));
         var mapping = JsonNode.Parse(Read("map.json"))!;
         mapping["cppCliHelpers"]![native]!["sha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf("bridge/helper.xml"))));
@@ -255,12 +265,26 @@ public sealed class NuGetUpdate : ToolFixture
             packages = new[] { new { id = "Fixture.Cache", version = "1.0.0", runfile = "distdir/" + PackageName, archive = true } },
             packageLock = "//:locked"
         }));
-        ExpectSuccess([Runner, Root, Path.Combine(SDK, "sdk", "11.0.100"), "App.csproj",
-            "--package-build", "--mappings", "map.json", "--inputs", PathOf("inputs.json"), "--runfiles", Root]);
+        string[] sync = [Runner, Root, Path.Combine(SDK, "sdk", "11.0.100"), "App.csproj",
+            "--package-build", "--mappings", "map.json", "--inputs", PathOf("inputs.json"), "--runfiles", Root];
+        ExpectSuccess(sync);
+        ExpectSuccess([.. sync, "--check"]);
         Directory.CreateDirectory(PathOf(".package-source"));
         File.Copy(package, PathOf(".package-source/" + PackageName));
         var graph = JsonNode.Parse(Read("graph.generated.json"))!;
         Assert.Equal(helper, (string?)graph["CppCliHelpers"]?[native]?["Project"]);
+        Assert.Equal(customAssets ? customDirectory : "bridge/obj/CppCliSupport/obj", (string?)graph["CppCliHelpers"]?[native]?["AssetsDirectory"]);
+        var caches = graph["CppCliHelpers"]![native]!["ReferenceCaches"]!.AsArray().Select(path => path!.GetValue<string>()).ToArray();
+        Assert.Equal(customAssets ? 2 : 0, caches.Length);
+        Assert.All(caches, path => Assert.StartsWith(customDirectory + "/x64/Release/net11.0/win-x64/", path));
+        var originalMapping = Read("map.json");
+        mapping["cppCliHelpers"]![native]!["assetsDirectory"] = "bridge/obj/forged";
+        Write("map.json", mapping.ToJsonString());
+        var refusedMapping = Run(Dotnet, sync);
+        Assert.NotEqual(0, refusedMapping.Code);
+        Assert.Contains("assetsDirectory", refusedMapping.Stdout + refusedMapping.Stderr);
+        Assert.Equal(graph.ToJsonString(), JsonNode.Parse(Read("graph.generated.json"))!.ToJsonString());
+        Write("map.json", originalMapping);
         var contract = Path.Combine(Path.GetTempPath(), "d04-helper-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
@@ -285,6 +309,17 @@ public sealed class NuGetUpdate : ToolFixture
             Reject(node => node["CppCliHelpers"]![native]!["Sha256"] = new string('0', 64), "helper digest");
             Reject(node => node["CppCliHelpers"]![native]!["RuntimeIdentifier"] = "win-arm64", "does not match evaluated project");
             Reject(node => node["CppCliHelpers"]![native]!["Project"] = "../outside.csproj", "workspace-relative");
+            Reject(node => node["CppCliHelpers"]![native]!["AssetsDirectory"] = "../outside", "workspace-relative");
+            Reject(node => node["CppCliHelpers"]![native]!["AssetsDirectory"] = "bridge/obj", "dedicated directory");
+            Reject(node => node["CppCliHelpers"]![native]!["AssetsDirectory"] = "other/obj/foreign", "dedicated directory");
+            Reject(node => node["CppCliHelpers"]![native]!["ReferenceCaches"] = new JsonArray("../CppClrSupport_Bridge.assets.cache"), "reference cache paths");
+            Reject(node => node["CppCliHelpers"]![native]!["ReferenceCaches"] = new JsonArray(customDirectory + "/unexpected.cache"), "reference cache paths");
+            Reject(node =>
+            {
+                node["CppCliHelpers"]![native]!["AssetsDirectory"] = "bridge/obj/authored";
+                node["CppCliHelpers"]![native]!["ReferenceCaches"] = new JsonArray();
+                node["SharedInputs"]!.AsArray().Add("bridge/obj/authored/source.cs");
+            }, "Overlapping C++/CLI helper assets");
             Reject(node => node.AsObject().Remove("CppCliHelpers"), "Missing C++/CLI helper contract");
             Reject(node => node["EntryProperties"]!["App.csproj"]!["RestoreSources"] = "https://example.invalid/feed", "graph entry property");
             Reject(node => node["Properties"]!["RestoreLockedMode"] = "false", "controlled by declared archives");
@@ -303,8 +338,25 @@ public sealed class NuGetUpdate : ToolFixture
             Write("bridge/helper.xml", authored + "\n");
             Reject(_ => { }, "helper digest");
             Write("bridge/helper.xml", authored);
+            var originalNative = Read(native);
+            var extra = "obj/CppCliSupport/undeclared.txt";
+            Write(native, originalNative.Replace("</Target>", $"""<WriteLinesToFile File="{extra}" Lines="extra" Overwrite="true" /></Target>"""));
+            Reject(node => node["DefinitionDigests"]![native] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf(native)))),
+                "Undeclared C++/CLI helper Restore output");
+            Write(native, originalNative);
+            if (customAssets)
+                Reject(node =>
+                {
+                    node["CppCliHelpers"]![native]!.AsObject().Remove("AssetsDirectory");
+                    node["CppCliHelpers"]![native]!.AsObject().Remove("ReferenceCaches");
+                }, "project.assets.json");
+            else
+                graph["CppCliHelpers"]![native]!.AsObject().Remove("AssetsDirectory");
+            if (skipReferenceCaches)
+                graph["Properties"]!["SkipHelperReferences"] = "true";
             File.WriteAllText(contract, graph.ToJsonString());
             ExpectSuccess([GraphRunner, "action", Root, contract, PathOf("report.json"), "Build"]);
+            Assert.All(caches, path => Assert.Equal(!skipReferenceCaches, File.Exists(PathOf(path))));
             Assert.True(File.Exists(PathOf("bridge/bin/Bridge.dll")));
             Assert.True(File.Exists(PathOf(".nuget/fixture.cache/1.0.0/buildTransitive/Fixture.Cache.props")));
             Assert.Equal(Read("bridge/packages.Bridge.lock.json"), Read("bridge/obj/CppCliSupport/packages.lock.json"));

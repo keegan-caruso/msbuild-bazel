@@ -1,6 +1,7 @@
 exports_files([
     "AnalyzerConfigs.cs",
     "ConfiguredProjectKey.cs",
+    "CppCliOutputPaths.cs",
     "BUILD.bazel",
     "Directory.Build.props",
     "MSBuildTool.props",
@@ -28,6 +29,7 @@ filegroup(
     srcs = [
         "AnalyzerConfigs.cs",
         "ConfiguredProjectKey.cs",
+        "CppCliOutputPaths.cs",
         "Directory.Build.props",
         "GraphCompilerReferences.cs",
         "GraphEntryProperties.cs",
