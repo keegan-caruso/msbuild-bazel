@@ -255,7 +255,7 @@
   "moduleExtensions": {
     "//msbuild:extensions.bzl%dotnet": {
       "general": {
-        "bzlTransitiveDigest": "/POXLtwZudC8qTlJImBENcWQfscL9+Oeh9Gstw7LETA=",
+        "bzlTransitiveDigest": "zQs9d4VAN5rtXNRJ/qUvFSp99ivyftoH/VCC1KPHPRs=",
         "usagesDigest": "qNphpMrVZ9xfH1Jvgcz5W/hxBmdMiHWD4IY0yVVKuEU=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools",
@@ -317,10 +317,10 @@
               "version": "11.0.100",
               "runtime_version": "11.0.0",
               "platform": "win-arm64",
+              "integrity": "sha512-gEb5QKcMV0KMCacyyeYYk5rxaVsGy6gPxTbi0tIwOc3J7tMUGTqqI6sgCWSAqp4ibZ9f0WbqQ1cYXzC6MeN/eg==",
               "urls": [
                 "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-win-arm64.zip"
-              ],
-              "integrity": "sha512-gEb5QKcMV0KMCacyyeYYk5rxaVsGy6gPxTbi0tIwOc3J7tMUGTqqI6sgCWSAqp4ibZ9f0WbqQ1cYXzC6MeN/eg=="
+              ]
             }
           },
           "test_dotnet_win_x64": {
@@ -329,10 +329,10 @@
               "version": "11.0.100",
               "runtime_version": "11.0.0",
               "platform": "win-x64",
+              "integrity": "sha512-XN2RIshIc/CQA4VI6+ikeG5cUKaxuXksosbauC/XSg1/HWzfWefc0l5JA91E83r11+1z7NO8pNDM6Ui1VyRSww==",
               "urls": [
                 "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-win-x64.zip"
-              ],
-              "integrity": "sha512-XN2RIshIc/CQA4VI6+ikeG5cUKaxuXksosbauC/XSg1/HWzfWefc0l5JA91E83r11+1z7NO8pNDM6Ui1VyRSww=="
+              ]
             }
           },
           "test_dotnet": {

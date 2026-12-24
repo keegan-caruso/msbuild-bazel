@@ -11,3 +11,7 @@ def runfile(ctx, file):
     if file.short_path.startswith("../"):
         return file.short_path[3:]
     return ctx.workspace_name + "/" + file.short_path
+
+def safe_relative_path(path):
+    """Return True when path is a clean workspace-relative POSIX path."""
+    return not path.startswith("/") and "\\" not in path and not any([part in ["", ".", ".."] for part in path.split("/")])

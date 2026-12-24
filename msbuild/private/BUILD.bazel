@@ -6,6 +6,7 @@ exports_files(
         ["*.bzl"],
         exclude = [
             "defaults.bzl",
+            "graph_execution.bzl",
             "sdk_bootstrap.bzl",
             "sdk_components.bzl",
             "sdk_update.bzl",
@@ -35,6 +36,7 @@ filegroup(
 exports_files(
     [
         "defaults.bzl",
+        "graph_execution.bzl",
         "sdk_components.bzl",
         "sync_preparation.bzl",
     ],
