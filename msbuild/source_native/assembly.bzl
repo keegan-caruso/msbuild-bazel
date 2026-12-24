@@ -21,13 +21,14 @@ def assemble(name, packages, architecture = "arm64", sdk = True):
     }
     for tool in ["clang", "clang++", "clang-cpp", "lld", "ld.lld", "llvm-ar", "llvm-nm", "llvm-objcopy", "llvm-objdump", "llvm-ranlib", "llvm-readelf", "llvm-strip", "llvm-config", "llvm-profdata"]:
         aliases["usr/bin/" + tool] = "usr/bin/" + tool + "-18"
+    constraints = ["@platforms//os:linux", "@platforms//cpu:" + {"arm64": "arm64", "x64": "x86_64"}[architecture]]
     bootstrap_native_packages(
         name = "root",
         packages = packages,
         archive = True,
         exclude_prefixes = ["usr/share/locale", "usr/share/man", "usr/share/info", "usr/share/doc"] + (["usr/lib/ssl/cert.pem"] if sdk else []),
         symlinks = aliases,
-        exec_compatible_with = ["@platforms//os:linux", "@platforms//cpu:" + {"arm64": "arm64", "x64": "x86_64"}[architecture]],
+        exec_compatible_with = constraints,
     )
     native.filegroup(name = "bundle", srcs = [":root"], output_group = "archive")
 
@@ -59,6 +60,7 @@ printf '%s\\n' 'passwd: files' 'group: files' 'hosts: files dns' > "$$scratch/et
 """ if architecture == "x64" else "") + """
 cat "$(location :bundle)" > "$(@D)/native.tar"
 tar --format=ustar --mtime=@0 --numeric-owner --owner=0 --group=0 -rf "$(@D)/native.tar" -C "$$scratch" bin lib sbin source proc dev tmp """ + extra + (" lib64" if architecture == "x64" else ""),
+        exec_compatible_with = constraints,
         visibility = ["//visibility:public"],
     )
     native.filegroup(name = name, srcs = [":native.tar"], visibility = ["//visibility:public"])
