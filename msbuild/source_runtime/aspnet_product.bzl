@@ -14,7 +14,7 @@ def aspnet_framework(name, core, inputs, outputs, provenance):
     """
     constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
     core = "@" + core + "//:"
-    msbuild_graph_runner(name = "runner")
+    msbuild_graph_runner(name = "runner", tags = ["manual"])
     msbuild_graph(
         name = "graph",
         runner = ":runner",

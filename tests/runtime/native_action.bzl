@@ -55,7 +55,7 @@ def native_graph_driver(name, sources = []):
         name: Driver layout target name.
         sources: Additional declared driver sources.
     """
-    msbuild_graph_runner(name = name + "_runner")
+    msbuild_graph_runner(name = name + "_runner", tags = ["manual"])
     msbuild_graph(
         name = name + "_build",
         runner = ":" + name + "_runner",

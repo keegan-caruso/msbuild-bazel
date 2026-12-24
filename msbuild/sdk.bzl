@@ -39,9 +39,10 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         sdk_version = sdk_version,
         project = Label("//tools/ArtifactTools:ArtifactTools.csproj"),
         sources = Label("//tools/ArtifactTools:sources"),
+        tags = ["manual"],
         **common
     )
-    native.filegroup(name = name + "_runner", srcs = [":" + name + "_runner_payload"], output_group = "runner", **common)
+    native.filegroup(name = name + "_runner", srcs = [":" + name + "_runner_payload"], output_group = "runner", tags = ["manual"], **common)
     identity = dict(common, frameworks = frameworks, source_revision = source_revision, integrity = integrity)
     msbuild_toolchain(
         runtime_version = runtime_version,
