@@ -74,6 +74,7 @@ _TESTS = {
         "tests/runtime/native_driver.py",
         "tests/runtime/native_environment.py",
     ],
+    "test_winforms_source": ["tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
     "test_system_bwrap": ["tests/runtime/system_bwrap.py"],
 }
 
@@ -85,7 +86,7 @@ def tooling_tests(name = "portable_tooling"):
             src = "tests/tooling/" + stem + ".py",
             data = data,
             tools = [],
-            sdk = stem == "test_graph_editor",
+            sdk = stem in ["test_graph_editor", "test_winforms_source"],
             unittest = True,
         )
 
