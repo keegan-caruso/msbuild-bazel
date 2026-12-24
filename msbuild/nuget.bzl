@@ -18,6 +18,7 @@ def _inventory(ctx):
     rows.append('nuget_inventory(name="packages", packages=%s)' % json.encode([":" + p["name"] for p in packages]))
     rows.append('filegroup(name="archives", srcs=%s)' % json.encode([p["archive"] for p in packages]))
     ctx.file("BUILD.bazel", "\n".join(rows) + "\n")
+    return ctx.repo_metadata(reproducible = True)
 
 _inventory_repo = repository_rule(implementation = _inventory, attrs = {
     "packages": attr.string(mandatory = True),

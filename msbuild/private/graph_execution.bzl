@@ -138,7 +138,7 @@ def run_direct_graph(ctx, tc, runner, contract, root, artifacts, selection, matc
         unused_inputs_list = unused,
         env = action_env,
         resource_set = resources,
-        execution_requirements = {"no-remote-exec": "1"},
+        execution_requirements = {"no-remote-exec": "1", "block-network": "1"},
         mnemonic = "MSBuildGraph",
     )
 
@@ -180,6 +180,7 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
         outputs = outputs,
         arguments = [args],
         env = action_env,
+        execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
     )
     if not tc.is_windows:

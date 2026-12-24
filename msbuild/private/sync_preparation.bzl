@@ -85,6 +85,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         tools = [tc.dotnet],
         outputs = [prepared],
         resource_set = graph_resources if ctx.attr.resolve_references else None,
+        execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildSyncPrepare",
         progress_message = "Qualifying declared MSBuild graph %s" % ctx.label,
     )

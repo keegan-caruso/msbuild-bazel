@@ -80,6 +80,7 @@ def _sdk_toolchains(ctx):
     rows.append("alias(name=\"files\", actual=select(%s))" % json.encode(sdk_files))
     rows.append("alias(name=\"dotnet\", actual=select(%s))" % json.encode(executables))
     ctx.file("BUILD.bazel", "\n".join(rows) + "\n")
+    return ctx.repo_metadata(reproducible = True)
 
 sdk_toolchains = repository_rule(
     implementation = _sdk_toolchains,
