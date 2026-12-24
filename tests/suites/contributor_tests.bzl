@@ -28,9 +28,9 @@ _RECOVERY = ["scripts/shared-cache-guest-relay.py", _GRAPH + "linux_action_recov
 _INPUTS = {
     "sdk_contracts/sdk_bootstrap": [
         "//msbuild:graph-sandbox.sh",
-        "//msbuild:graph.bzl",
         "//msbuild:sync.bzl",
         "//msbuild/private:defaults.bzl",
+        "//msbuild/private:graph_execution.bzl",
         "//msbuild/private:sdk_bootstrap.bzl",
         "//msbuild/private:sync_preparation.bzl",
     ],

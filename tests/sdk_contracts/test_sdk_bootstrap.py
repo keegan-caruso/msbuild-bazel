@@ -109,11 +109,11 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
         sandbox = (ROOT / 'msbuild/graph-sandbox.sh').read_text()
         for key, value in defaults.items():
             self.assertIn(f"'{key}={value}'", sandbox)
-        for rel in ['msbuild/graph.bzl', 'msbuild/private/sdk_bootstrap.bzl', 'msbuild/private/sync_preparation.bzl']:
+        for rel in ['msbuild/private/graph_execution.bzl', 'msbuild/private/sdk_bootstrap.bzl', 'msbuild/private/sync_preparation.bzl']:
             text = (ROOT / rel).read_text()
             self.assertIn('DOTNET_ISOLATED_ENV', text, rel)
             self.assertIn('shell_env_exports', text, rel)
-        self.assertIn('PROGRAMFILES(X86)=', (ROOT / 'msbuild/graph.bzl').read_text())
+        self.assertIn('PROGRAMFILES(X86)=', (ROOT / 'msbuild/private/graph_execution.bzl').read_text())
 
     def test_retired_sync_cache_options_are_rejected_even_when_false(self):
         namespace = {'fail': lambda message: (_ for _ in ()).throw(ValueError(message))}
