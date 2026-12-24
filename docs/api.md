@@ -263,9 +263,12 @@ For native imports, use one file binding per property. Sync and GraphBuild keep 
 | Property | Required entry path relative to the desired root |
 | --- | --- |
 | `VCTargetsPath` | `Microsoft.Cpp.Default.props` |
+| `VSInstallDir` | `VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt` |
 | `WindowsSdkDir`, `UniversalCRTSdkDir` | `DesignTime/CommonConfiguration/Neutral/ucrt.props` |
 
-For example, an entry of `kits/DesignTime/CommonConfiguration/Neutral/ucrt.props` selects the staged `kits/` directory. Include all imported files in the layout. These markers alone cannot supply the compiler, headers or libraries. Other bindings pass the entry file.
+For example, an entry of `kits/DesignTime/CommonConfiguration/Neutral/ucrt.props` selects the staged `kits/` directory. Other bindings pass the entry file.
+
+`VSInstallDir` reads the marker's default MSVC 14 version (`major.minor.build`) and requires `bin/Hostx64/x64/{cl.exe,link.exe,c1xx.dll}`, `include/{vcruntime.h,vcclr.h}` and `lib/x64/{msvcrt.lib,msvcmrt.lib}` under `VC/Tools/MSVC/<version>/`. These checks cover the default x64 C++/CLI layout, including rejection of malformed versions and missing files. They do not inventory every compiler dependency or verify a project-selected version override. Include the complete compiler, header, library and imported-target closure; these marker files alone cannot supply it.
 
 
 ## SDKs

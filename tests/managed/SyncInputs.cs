@@ -144,6 +144,82 @@ public sealed class SyncInputs : SyncFixture
     }
 
     [Fact]
+    public void VSInstallDirUsesTheDeclaredX64CompilerVersion()
+    {
+        using var temp = new Scratch();
+        const string property = "VSInstallDir";
+        const string marker = "nested/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt";
+        const string version = "14.52.37025";
+        const string compiler = "nested/VC/Tools/MSVC/" + version + "/";
+        string[] required = ["bin/Hostx64/x64/cl.exe", "bin/Hostx64/x64/link.exe", "bin/Hostx64/x64/c1xx.dll",
+            "include/vcruntime.h", "include/vcclr.h", "lib/x64/msvcrt.lib", "lib/x64/msvcmrt.lib"];
+        void Put(string path, string contents)
+        {
+            var file = temp.At("tool/" + path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, contents);
+        }
+        Put(marker, version + "\r\n");
+        foreach (var path in required)
+        {
+            Put(compiler + path, "declared compiler input");
+            Put(compiler.Replace(version, "14.51.0") + path, "unselected compiler input");
+        }
+        Put("nested/VC/Compiler.props", "<Project><PropertyGroup><VcMarker>true</VcMarker></PropertyGroup></Project>");
+        var inputs = temp.At("inputs.json");
+        var manifest = JsonSerializer.Serialize(new
+        {
+            inputs = Array.Empty<object>(),
+            packages = Array.Empty<object>(),
+            bindings = new[] { new { label = "//:compiler", property, runfiles = new[] { "tool" }, entry = marker, closure = true } }
+        });
+        File.WriteAllText(inputs, manifest);
+        var project = Project.Replace("</Project>", """
+            <Import Project="$(VSInstallDir)VC/Compiler.props" />
+            <Target Name="CheckVc" BeforeTargets="Restore;CoreCompile">
+              <Error Condition="'$(VcMarker)' != 'true'" Text="Missing declared compiler props" />
+            </Target>
+            </Project>
+            """);
+        Write(App, project);
+        var mapping = Mapping(App, new { documents = Documents(App, project, "CheckVc") });
+        string[] flags = ["--inputs", inputs, "--runfiles", temp.Root, "--package-build"];
+        Put("Other.txt", version);
+        File.WriteAllText(inputs, manifest.Replace(marker, "Other.txt"));
+        Assert.Contains("requires a declared VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt", Sync(mapping, flags, success: false));
+        File.WriteAllText(inputs, manifest);
+        foreach (var invalid in new[] { "", "../14.52.37025", "14.52", "14.52.37025/..", "14.52.37025\n15.0.0" })
+        {
+            Put(marker, invalid);
+            Assert.Contains("requires an MSVC version", Sync(mapping, flags, success: false));
+        }
+        Put(marker, version + "\r\n");
+        foreach (var path in required)
+        {
+            File.Delete(temp.At("tool/" + compiler + path));
+            Assert.Contains("VC/Tools/MSVC/" + version + "/" + path, Sync(mapping, flags, success: false));
+            Put(compiler + path, "declared compiler input");
+        }
+        Assert.False(File.Exists(PathOf(Contract)));
+        Sync(mapping, flags);
+        var graph = Graph();
+        Assert.Equal(".graph-tools/0/" + marker, (string?)graph["ToolProperties"]![property]);
+        Assert.DoesNotContain(temp.Root, Read(Contract));
+        Sync(mapping, [.. flags, "--check"]);
+        File.Move(PathOf(Contract), temp.At(Contract));
+        File.Delete(PathOf(Declaration));
+        foreach (var file in Directory.EnumerateFiles(temp.At("tool"), "*", SearchOption.AllDirectories))
+            Write(".graph-tools/0/" + Path.GetRelativePath(temp.At("tool"), file), File.ReadAllText(file));
+        Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
+        var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        File.Delete(PathOf(".graph-tools/0/" + compiler + "bin/Hostx64/x64/cl.exe"));
+        result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("VC/Tools/MSVC/" + version + "/bin/Hostx64/x64/cl.exe", result.Stdout + result.Stderr);
+    }
+
+    [Fact]
     public void InitReportsMissingCppImportOnReferencedProject()
     {
         Write("MODULE.bazel", "module(name = 'sample')");
