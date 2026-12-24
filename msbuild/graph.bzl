@@ -362,7 +362,7 @@ def _graph_action(ctx, prepare = False):
         windows)
             export MSYS2_ARG_CONV_EXCL='*'
             native_scratch="$(native_path "$scratch")"
-            mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles"
+            mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles" "$scratch/programfiles-x86"
             export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")"
             export DOTNET_CLI_HOME="$native_scratch" HOME="$native_scratch"
             export USERPROFILE="$native_scratch" APPDATA="$native_scratch/appdata" LOCALAPPDATA="$native_scratch/localappdata"
@@ -372,15 +372,21 @@ def _graph_action(ctx, prepare = False):
             export PROGRAMFILES="$native_scratch/programfiles"
             ;;
     esac
+    run_dotnet() {
+        case "$rules_msbuild_platform" in
+            windows) env "PROGRAMFILES(X86)=$native_scratch/programfiles-x86" "$dotnet" "$@" ;;
+            *) "$dotnet" "$@" ;;
+        esac
+    }
     if test "$mode" = prepare && test "${RULES_MSBUILD_PARTITION_RESTORE:-}" != create; then
-        "$dotnet" exec "$runner/GraphBuild.dll" prepare "$workspace" "$contract" "$scratch/report.json" "$output/prepared"
+        run_dotnet exec "$runner/GraphBuild.dll" prepare "$workspace" "$contract" "$scratch/report.json" "$output/prepared"
         rm -rf "$workspace"
         exit 0
     elif test "$prepared" != - && test "${RULES_MSBUILD_PARTITION_RESTORE:-}" != apply; then
         export RULES_MSBUILD_GRAPH_PREPARED_RESTORE="$prepared/prepared"
     fi
     if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then
-        "$dotnet" exec "$runner/GraphBuild.dll" partition-restore "$workspace" "$contract" "$scratch/report.json" "$output"
+        run_dotnet exec "$runner/GraphBuild.dll" partition-restore "$workspace" "$contract" "$scratch/report.json" "$output"
         exit 0
     elif test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = apply; then
         export RULES_MSBUILD_PARTITION_ASSETS="$prepared"
@@ -388,7 +394,7 @@ def _graph_action(ctx, prepare = False):
     # Ordinary builds publish in-process after MSBuild releases the workspace.
     set --
     if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
-    "$dotnet" exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
+    run_dotnet exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
     """.replace("__DOTNET_ISOLATED_ENV__", shell_env_exports(DOTNET_ISOLATED_ENV))
         action = dict(
             resource_set = resources if ctx.attr.partition_contracts or shared or cached else None,
