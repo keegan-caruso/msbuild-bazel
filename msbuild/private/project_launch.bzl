@@ -16,6 +16,14 @@ def _runtime_host(ctx):
         fail("No SDK runtime matches the target platform; declare a compatible SDK platform or runtime_host")
     return host
 
+def _adapter_host(ctx, host):
+    toolchain = ctx.toolchains[_RUNTIME_TOOLCHAIN]
+    if toolchain != None and toolchain.runtime.launch_mode == "dotnet":
+        return toolchain.runtime
+    if host.launch_mode == "dotnet":
+        return host
+    fail("MTP/VSTest requires a target-compatible dotnet runtime toolchain or runtime_host to run the test adapter")
+
 _WRITABLE_OPTIONS = ["test_settings", "test_settings_output", "test_filter_argument", "allow_empty_tests", "test_diagnostics", "test_output_dirs", "test_working_directory", "test_runner", "test_adapters"]
 
 def supports_runfiles(ctx, test):
@@ -336,24 +344,27 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         files = [runtime, host.directory] + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else [])
         transitive = depset(transitive = [host.files] + runner_files)
         return windows_launcher(ctx, windows_tools(ctx), launch_request, files, transitive, depset([runtime]), ctx.attr.env)
+    adapter_host = _adapter_host(ctx, host)
     launcher = ctx.actions.declare_file(ctx.label.name)
     script = """#!/usr/bin/env bash
 set -euo pipefail
 export RULES_MSBUILD_RUNFILES="$runfiles_context"
 resolve_runfile %s
-dotnet="$RULES_MSBUILD_RESOLVED_RUNFILE"
+adapter_root="$RULES_MSBUILD_RESOLVED_RUNFILE"
+adapter_native_root="$RULES_MSBUILD_NATIVE_RUNFILE"
+dotnet="$adapter_root/"%s
 resolve_runfile %s
 runner="$RULES_MSBUILD_NATIVE_RUNFILE"
 resolve_runfile %s
 request="$RULES_MSBUILD_NATIVE_RUNFILE"
-export DOTNET_ROOT="${dotnet%%/*}"
-case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")" ;; esac
+export DOTNET_ROOT="$adapter_native_root" DOTNET_MULTILEVEL_LOOKUP=0
 exec "$dotnet" "$runner" test-protocol "$request" "$@"
-""" % (_quote(_runfile(ctx, tc.dotnet)), _quote(_runfile(ctx, tc.runner)), _quote(_runfile(ctx, launch_request)))
+""" % (_quote(_runfile(ctx, adapter_host.directory)), _quote(adapter_host.entry_point), _quote(_runfile(ctx, tc.runner)), _quote(_runfile(ctx, launch_request)))
     write_shell_script(ctx, launcher, script)
+    host_dirs = [host.directory] + ([adapter_host.directory] if adapter_host.directory != host.directory else [])
     runfiles = shell_runfiles(
         ctx,
-        files = [launcher, tc.dotnet, tc.runner, runtime, launch_request] + [host.directory] + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else []),
-        transitive_files = depset(transitive = [host.files] + [tc.runtime, tc.runner_support] + runner_files),
+        files = [launcher, tc.runner, runtime, launch_request] + host_dirs + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else []),
+        transitive_files = depset(transitive = [host.files, adapter_host.files, tc.runner_support] + runner_files),
     )
     return [RunEnvironmentInfo(environment = ctx.attr.env)] + [DefaultInfo(executable = shell_launcher(ctx, launcher), files = depset([runtime]), runfiles = runfiles)]

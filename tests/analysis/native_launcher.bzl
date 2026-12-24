@@ -4,10 +4,11 @@ load("@rules_shell//shell/toolchains:sh_toolchain.bzl", "sh_toolchain")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_test")
 
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
-load(":helpers.bzl", "action")
+load(":helpers.bzl", "action", "paths")
 
 ScriptInfo = provider("The original script wrapped by the launcher probe.", fields = ["file"])
 
@@ -45,6 +46,13 @@ def _unix(env, target):
     env.expect.that_str(target[DefaultInfo].files_to_run.executable.path).equals(target[ScriptInfo].file.path)
     env.expect.that_collection([item.mnemonic for item in target[TestingAspectInfo].actions]).not_contains("MSBuildShellLauncher")
 
+def _test_protocol_uses_target_runtime(env, targets):
+    runfiles = paths(targets.test[DefaultInfo].default_runfiles.files)
+    host = targets.host[MSBuildRuntimeInfo]
+    env.expect.that_collection(runfiles).contains(host.directory.short_path)
+    env.expect.that_collection(runfiles).not_contains("tests/analysis/dotnet")
+    env.expect.that_collection(runfiles).not_contains("tests/analysis/host/fxr/mock")
+
 def native_launcher_tests(name):
     """Defines native launcher analysis controls.
 
@@ -73,4 +81,11 @@ def native_launcher_tests(name):
     missing = dict(settings)
     missing["//command_line_option:extra_toolchains"] = [str(Label(":" + name + "_missing_toolchain"))]
     analysis_test(name = name + "_missing_test", target = ":" + name + "_generated", config_settings = missing, expect_failure = True, impl = lambda env, subject: env.expect.that_target(subject).failures().contains_predicate(matching.contains("require a shell toolchain")))
-    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in ["generated", "external", "symlinks", "unix", "missing"]])
+    msbuild_graph_test(name = name + "_mtp_target_runtime", graph = ":graph", project = "App.csproj", test_protocol = "mtp", tags = ["manual"])
+    analysis_test(
+        name = name + "_mtp_target_runtime_test",
+        targets = {"test": ":" + name + "_mtp_target_runtime", "host": ":fake_runtime"},
+        config_settings = {"//command_line_option:platforms": str(Label(":" + name + "_unix"))},
+        impl = _test_protocol_uses_target_runtime,
+    )
+    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in ["generated", "external", "symlinks", "unix", "missing", "mtp_target_runtime"]])
