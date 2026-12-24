@@ -1,12 +1,27 @@
 exports_files(
     [
         "BUILD.bazel",
+        "BuildLauncher.csproj",
         "IsolatedDotnet.cs",
         "Staging.cs",
     ],
     visibility = [
         "//:__pkg__",
         "//tests/managed:__pkg__",
+        "//tests/suites:__pkg__",
         "//tools/GraphBuild:__pkg__",
     ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.cs"]) + [
+        "BuildLauncher.csproj",
+        "//:.editorconfig",
+        "//tools:Directory.Build.props",
+        "//tools:MSBuildTool.props",
+        "//tools:RelativePathComponents.cs",
+        "//tools:Runfiles.cs",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
 )

@@ -5,6 +5,7 @@ load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":contributor_tests.bzl", "contributor_tests")
 load(":managed.bzl", "managed_tests")
+load(":repo_checks.bzl", "dotnet_tool_check", "native_tools_bundle", "release_bundle")
 
 test_adapter(name = "GraphBuild")
 
@@ -100,4 +101,54 @@ sh_binary(
     data = ["@starlark_tools//:buildozer"],
     tags = ["manual"],
     visibility = ["//visibility:public"],
+)
+
+[
+    dotnet_tool_check(
+        name = "dotnet_check_" + tool,
+        srcs = "//tools/%s:sources" % tool,
+        project = "//tools/%s:%s.csproj" % (tool, tool),
+    )
+    for tool in [
+        "ArtifactTools",
+        "BuildLauncher",
+        "GraphBuild",
+        "ProjectSync",
+        "Tooling",
+    ]
+]
+
+test_suite(
+    name = "dotnet_checks",
+    tests = [
+        ":dotnet_check_ArtifactTools",
+        ":dotnet_check_BuildLauncher",
+        ":dotnet_check_GraphBuild",
+        ":dotnet_check_ProjectSync",
+        ":dotnet_check_Tooling",
+    ],
+)
+
+native_tools_bundle(
+    name = "native_tools",
+    srcs = [
+        "//tools/ArtifactTools:sources",
+        "//tools/BuildLauncher:sources",
+        "//tools/Tooling:sources",
+    ],
+    projects = [
+        "//tools/ArtifactTools:ArtifactTools.csproj",
+        "//tools/BuildLauncher:BuildLauncher.csproj",
+        "//tools/Tooling:Tooling.csproj",
+    ],
+    tags = ["manual"],
+)
+
+release_bundle(
+    name = "release_bundle",
+    srcs = ["//:integration_rule_sources"],
+    metadata = "//:.bcr/metadata.json",
+    module_file = "//:MODULE.bazel",
+    presubmit = "//:.bcr/presubmit.yml",
+    tags = ["manual"],
 )
