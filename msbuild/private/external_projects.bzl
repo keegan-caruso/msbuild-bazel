@@ -113,7 +113,7 @@ partition_contracts = rule(
     toolchains = ["//msbuild:toolchain_type"],
 )
 
-def select_projects(ctx, graphs, runner, tc):
+def select_projects(ctx, graphs, runner, tc, linux_stable_paths = False):
     """Bind reachable producer products and project the synchronized contract.
 
     Args:
@@ -121,6 +121,7 @@ def select_projects(ctx, graphs, runner, tc):
       graphs: External MSBuildGraphInfo providers.
       runner: GraphBuild tool directory.
       tc: Execution toolchain.
+      linux_stable_paths: Whether Bubblewrap stable paths are active on this exec platform.
 
     Returns:
       The selected Build inputs, outputs and external product bindings.
@@ -132,7 +133,7 @@ def select_projects(ctx, graphs, runner, tc):
         return None
     if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.restore or ctx.attr.retain_intermediates:
         fail("Project selection requires split_outputs on Build with fresh Restore and no intermediate export")
-    stable_partition = ctx.attr.linux_stable_paths and ctx.attr.partition_contracts
+    stable_partition = linux_stable_paths and ctx.attr.partition_contracts
     if ctx.attr.bindings or ctx.attr.input_paths or ctx.attr.packages or (ctx.attr.package_lock and not (ctx.attr.cache_restore or stable_partition)):
         fail("Project selection requires plain synchronized SDK projects")
 
