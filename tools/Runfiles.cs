@@ -7,21 +7,46 @@ internal sealed class Runfiles
     private readonly string? root;
     private readonly Dictionary<string, string> entries = new(StringComparer.Ordinal);
 
-    internal static Runfiles ForLauncher(out string context)
+    internal static Runfiles ForLauncher(out string context, string? processPath = null)
     {
         // Do not propagate the outer launch request to child processes.
         Environment.SetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST", null);
-        var executable = Environment.ProcessPath!;
+        var executable = processPath ?? Environment.ProcessPath!;
         string?[] paths = [
             Environment.GetEnvironmentVariable("RUNFILES_MANIFEST_FILE"),
             executable + ".runfiles_manifest",
             executable + ".runfiles/MANIFEST",
             Environment.GetEnvironmentVariable("RUNFILES_DIR"),
-            Environment.GetEnvironmentVariable("TEST_SRCDIR"),
-            executable + ".runfiles"
+            executable + ".runfiles",
+            Environment.GetEnvironmentVariable("TEST_SRCDIR")
         ];
         context = Path.GetFullPath(paths.FirstOrDefault(Path.Exists) ?? throw new InvalidDataException("Missing Bazel runfiles"));
         return new Runfiles(context);
+    }
+
+    internal static bool TryResolveLaunchRequest(out string requestPath, out Runfiles files, out string context, string? processPath = null)
+    {
+        if (Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST") is { Length: > 0 } request)
+        {
+            files = ForLauncher(out context, processPath);
+            requestPath = files.Resolve(request);
+            return true;
+        }
+        var executable = processPath ?? Environment.ProcessPath;
+        if (!string.IsNullOrEmpty(executable))
+        {
+            var sibling = Path.ChangeExtension(executable, ".launch.json");
+            if (File.Exists(sibling))
+            {
+                files = ForLauncher(out context, executable);
+                requestPath = sibling;
+                return true;
+            }
+        }
+        requestPath = "";
+        files = null!;
+        context = "";
+        return false;
     }
 
     internal Runfiles(string rootOrManifest)
