@@ -41,7 +41,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     Returns:
         DefaultInfo containing prepared declarations and their publisher.
     """
-    if ctx.label.workspace_name:
+    if ctx.label.repo_name:
         fail("Cached sync publishes in the main workspace; declare it in that workspace's root package")
     if not ctx.files.srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
@@ -50,7 +50,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         fail("infer_references requires direct POSIX Sync preparation")
     content = []
     for file in ctx.files.srcs:
-        if not file.is_source or file.owner.workspace_name != ctx.label.workspace_name or file.owner.package:
+        if not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package:
             fail("sync srcs require authored files from the root Bazel package; use inputs for producers")
         path = (file.owner.package + "/" if file.owner.package else "") + file.owner.name
         if path in ["graph.generated.json", "graph.generated.bzl"]:

@@ -158,7 +158,7 @@ def _graph_action(ctx, prepare = False):
         fail("debug_source_root requires an ordinary fresh Build")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
-    if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()])):
+    if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or (prepared.sdk != tc.sdk and sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()]))):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
