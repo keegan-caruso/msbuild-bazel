@@ -157,19 +157,6 @@ internal static class CppCliRestore
             System.IO.Directory.CreateDirectory(directory);
             File.Copy(files.Resolve(CppCliHelperContract.StableLock(native)), files.Resolve(helper.Lock));
         }
-        var process = new ProcessStartInfo(Path.Combine(sdk, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
-        {
-            WorkingDirectory = root,
-            UseShellExecute = false
-        };
-        process.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
-        process.Environment["MSBUILDUSESERVER"] = "0";
-        process.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-        if (OfflineRestore.Run(process, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode, target: "CppCliHelper") != 0)
-        {
-            throw new InvalidOperationException("Offline C++/CLI helper Restore failed");
-        }
-        Verify(contract, files);
         var build = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase)
         {
             ["RestoreLockedMode"] = "true",
@@ -182,6 +169,33 @@ internal static class CppCliRestore
             ["RestoreAdditionalProjectFallbackFolders"] = "",
             ["NuGetAudit"] = "false"
         };
+        if (DesktopGraph.Host(contract) is { } host)
+        {
+            foreach (var (native, properties) in selected)
+            {
+                foreach (var (key, value) in build)
+                {
+                    properties.TryAdd(key, value);
+                }
+                DesktopGraph.Restore(host, files, contract.SdkVersion, native, properties);
+            }
+        }
+        else
+        {
+            var process = new ProcessStartInfo(Path.Combine(sdk, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
+            {
+                WorkingDirectory = root,
+                UseShellExecute = false
+            };
+            process.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
+            process.Environment["MSBUILDUSESERVER"] = "0";
+            process.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            if (OfflineRestore.Run(process, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode, target: "CppCliHelper") != 0)
+            {
+                throw new InvalidOperationException("Offline C++/CLI helper Restore failed");
+            }
+        }
+        Verify(contract, files);
         return contract with
         {
             Properties = build

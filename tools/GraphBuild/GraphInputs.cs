@@ -152,6 +152,9 @@ internal sealed class GraphInputs : IDisposable
             pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? verifiedDigests?.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
     }
 
+    internal IEnumerable<string> SharedFiles => sharedPaths.Concat(helperOutputs.Values);
+    internal IEnumerable<string> ProjectFiles(ProjectGraphNode node) => For(node).Inputs.Select(path => resolvedInputs[path]);
+
     internal bool IsExternal(ProjectGraphNode node) => contract.ExternalProjects?.ContainsKey(Relative(node)) == true;
 
     internal ProjectContract For(ProjectGraphNode node) => projects[node];

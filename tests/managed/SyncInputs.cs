@@ -82,6 +82,7 @@ public sealed class SyncInputs : SyncFixture
     }
 
     [Theory]
+    [InlineData("PbtDir", "PresentationBuildTasks.dll", true)]
     [InlineData("VCTargetsPath", "Microsoft.Cpp.Default.props", true)]
     [InlineData("WindowsSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true)]
     [InlineData("UniversalCRTSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true)]
@@ -141,6 +142,38 @@ public sealed class SyncInputs : SyncFixture
         Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
         var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+    }
+
+    [Fact]
+    public void DesktopGraphHostRequiresConfiguredX64ToolsAndNativeGraph()
+    {
+        using var temp = new Scratch();
+        const string bin = "MSBuild/Current/Bin/amd64/";
+        const string entry = bin + "DesktopGraphHost.exe";
+        Directory.CreateDirectory(temp.At("tool/" + bin));
+        File.WriteAllText(temp.At("tool/" + entry), "must not execute");
+        var inputs = temp.At("inputs.json");
+        File.WriteAllText(inputs, JsonSerializer.Serialize(new
+        {
+            inputs = Array.Empty<object>(),
+            packages = Array.Empty<object>(),
+            bindings = new[] { new { label = "//:host", property = "DesktopGraphHost", runfiles = new[] { "tool" }, entry, closure = true } }
+        }));
+        Write(App, Project);
+        var mapping = Mapping(App, new { });
+        string[] flags = ["--inputs", inputs, "--runfiles", temp.Root, "--package-build"];
+        Assert.Contains("requires a declared x64 MSBuild layout", Sync(mapping, flags, success: false));
+        File.WriteAllText(temp.At("tool/" + bin + "MSBuild.exe"), "");
+        File.WriteAllText(temp.At("tool/" + entry + ".config"), "");
+        Sync(mapping, flags);
+        var graph = Graph();
+        File.Move(PathOf(Contract), temp.At(Contract));
+        foreach (var file in Directory.EnumerateFiles(temp.At("tool/" + bin)))
+            Write(".graph-tools/0/" + bin + Path.GetFileName(file), File.ReadAllText(file));
+        Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
+        var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("single-entry Windows C++/CLI graph", result.Stdout + result.Stderr);
     }
 
     [Fact]
