@@ -20,11 +20,19 @@ LIB = RUNTIME + 'lib/net11.0/'
 NATIVE = RUNTIME + 'native/'
 REF = 'ref/net11.0/'
 SDK = '11.0.100-rc.1.26425.128'
+# All nine dependencies use this pin in WPF eng/Version.Details.props.
+SUPPORT_VERSION = '11.0.0-rc.2.26461.115'
+
+
+def verify_support_packages(lock):
+    present = {item['id'].casefold() for item in lock['packages'] if item['version'] == SUPPORT_VERSION}
+    missing = [name for name in (*SUPPORT, 'Microsoft.Private.Winforms') if name.casefold() not in present]
+    if missing:
+        raise ValueError(f'Expected a full WPF producer lock including {SUPPORT_VERSION} of: ' + ', '.join(missing))
 
 
 def prepare(producer, consumer):
-    lock = json.loads((producer / 'nuget.lock.json').read_text(encoding='utf-8'))
-    versions = {item['id']: item['version'] for item in lock['packages']}
+    verify_support_packages(json.loads((producer / 'nuget.lock.json').read_text(encoding='utf-8')))
     contract = json.loads((ROOT / 'tests/desktop/packs/wpf.json').read_text(encoding='utf-8'))
     fixture = ROOT / 'tests/fixtures/windows-desktop'
     consumer.mkdir(parents=True)
@@ -47,10 +55,10 @@ def prepare(producer, consumer):
     items = project.find('ItemGroup')
     ET.SubElement(items, 'FrameworkReference', Include='Microsoft.NETCore.App')
     for name in SUPPORT:
-        ET.SubElement(items, 'PackageReference', Include=name, Version=versions[name])
+        ET.SubElement(items, 'PackageReference', Include=name, Version=SUPPORT_VERSION)
     # WindowsBase and UIAutomation use Accessibility from WPF's own locked WinForms dependency.
     ET.SubElement(items, 'PackageReference', Include='Microsoft.Private.Winforms',
-                  Version=versions['Microsoft.Private.Winforms'], GeneratePathProperty='true', ExcludeAssets='all')
+                  Version=SUPPORT_VERSION, GeneratePathProperty='true', ExcludeAssets='all')
     ET.SubElement(items, 'Reference', Include='Accessibility', Private='true',
                   HintPath='$(PkgMicrosoft_Private_Winforms)/lib/net11.0/Accessibility.dll')
     for name in REFERENCES:

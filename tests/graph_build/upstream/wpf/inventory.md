@@ -133,6 +133,16 @@ dependency, which can cause a full rebuild.
 python tests/graph_build/wpf_consumer.py "$PRODUCER" "$WORK"
 ```
 
+Both modes require the producer lock and exported package inventory to include
+the [pinned dependencies](https://github.com/dotnet/wpf/blob/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f/eng/Version.Details.props)
+at `11.0.0-rc.2.26461.115`. These are Microsoft.Private.Winforms (Accessibility),
+System.Configuration.ConfigurationManager, System.Diagnostics.EventLog,
+System.Drawing.Common, System.Formats.Nrbf, System.IO.Packaging,
+System.Security.Cryptography.Xml, System.Security.Permissions and
+System.Windows.Extensions. The handcrafted reference graph alone lacks
+System.Formats.Nrbf. The full graph obtains it through PresentationCore and
+PresentationFramework.
+
 Use `--build-only` to stop after compiler, runtime file, BAML and Sync checks.
 The driver copies the [shared library and XAML fixture](../../../fixtures/windows-desktop/WpfApp)
 and adds a solid color swatch. The app uses SDK markup tasks, an explicit

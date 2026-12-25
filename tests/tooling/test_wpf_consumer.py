@@ -21,6 +21,15 @@ class WpfConsumerTests(unittest.TestCase):
             self.manifest[probe.LIB + name + '.dll'] = dict(sha256='b' * 64)
         self.manifest[probe.NATIVE + 'wpfgfx_cor3.dll'] = dict(sha256='c' * 64)
 
+    def test_full_producer_lock_requires_exact_support_versions(self):
+        names = (*probe.SUPPORT, 'Microsoft.Private.Winforms')
+        packages = [dict(id=name.lower(), version=probe.SUPPORT_VERSION) for name in names]
+        probe.verify_support_packages(dict(packages=packages))
+        reduced = [p for p in packages if p['id'] != 'system.formats.nrbf']
+        for extra in [[], [dict(id='System.Formats.Nrbf', version='11.0.0')]]:
+            with self.assertRaisesRegex(ValueError, 'full WPF producer lock.*System.Formats.Nrbf'):
+                probe.verify_support_packages(dict(packages=reduced + extra))
+
     def test_require_compiler_path_and_digest_including_windowsbase(self):
         lines = [f'D:/w/WpfApp/assets/ref/ref/net11.0/{name}.dll|' + 'A' * 64 for name in probe.REFERENCES]
         probe.verify_references(lines, self.manifest)
