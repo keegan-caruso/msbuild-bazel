@@ -44,8 +44,10 @@ def prepare(producer, consumer):
     shutil.copyfile(fixture / 'WpfApp/MainWindow.xaml.cs', app / 'MainWindow.xaml.cs')
     shutil.copyfile(Path(__file__).with_name('WpfConsumer.cs.txt'), app / 'Program.cs')
     xaml = (fixture / 'WpfApp/MainWindow.xaml').read_text(encoding='utf-8')
-    swatch = '<Border x:Name="Swatch" Width="32" Height="32" Background="#FF2060A0" />'
-    (app / 'MainWindow.xaml').write_text(xaml.replace('</StackPanel>', '  ' + swatch + '\n  </StackPanel>'), encoding='utf-8')
+    # RenderTargetBitmap includes a child's offset in its parent. Keep the actual
+    # XAML visual at (0, 0) so its center lands at (16, 16) in the test bitmap.
+    swatch = '<Border x:Name="Swatch" Width="32" Height="32" HorizontalAlignment="Left" Background="#FF2060A0" />'
+    (app / 'MainWindow.xaml').write_text(xaml.replace('<StackPanel>', '<StackPanel>\n    ' + swatch), encoding='utf-8')
     project = ET.parse(fixture / 'WpfApp/WpfApp.csproj')
     properties = project.find('PropertyGroup')
     for key, value in {'EnableWindowsTargeting': 'true', 'UseAppHost': 'false', 'EnableDefaultNoneItems': 'false',
@@ -65,9 +67,6 @@ def prepare(producer, consumer):
         ET.SubElement(items, 'Reference', Include=name, HintPath='assets/ref/' + REF + name + '.dll', Private='true')
     def stage(source, destination):
         ET.SubElement(items, 'None', Include='assets/' + source, Link=destination, CopyToOutputDirectory='PreserveNewest')
-    for name in contract['managed']:
-        if name not in REFERENCES:
-            stage('runtime/' + LIB + name + '.dll', name + '.dll')
     for name in contract['native']:
         stage('runtime/' + NATIVE + name, name)
     for owner in contract['satellites']:
@@ -82,7 +81,14 @@ def prepare(producer, consumer):
     targets = app / 'Directory.Build.targets'
     condition = ' or '.join("'%(ReferenceCopyLocalPaths.Filename)' == '" + name + "'" for name in contract['managed'])
     copies = '<ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="' + condition + '" />'
-    copies += ''.join('<ReferenceCopyLocalPaths Include="assets/runtime/' + LIB + name + '.dll" />' for name in REFERENCES)
+    dependencies = condition.replace('ReferenceCopyLocalPaths.', 'ReferenceDependencyPaths.')
+    copies += f'<ReferenceDependencyPaths Remove="@(ReferenceDependencyPaths)" Condition="{dependencies}" />'
+    for name in contract['managed']:
+        path = '$(MSBuildProjectDirectory)/assets/runtime/' + LIB + name + '.dll'
+        copies += f'<ReferenceCopyLocalPaths Include="{path}" />'
+        if name not in REFERENCES:
+            copies += (f'<ReferencePath Include="{path}" CopyLocal="true" Private="true" '
+                       'ReferenceSourceTarget="ResolveAssemblyReference" IncludeRuntimeDependency="true" />')
     targets.write_text('''<Project>
   <Target Name="RecordSourceReferences" AfterTargets="CoreCompile">
     <GetFileHash Files="@(ReferencePathWithRefAssemblies)" Algorithm="SHA256">
@@ -142,7 +148,27 @@ def verify_build(output):
     if (runtime.get('framework', {}).get('name') != 'Microsoft.NETCore.App' or 'frameworks' in runtime or
             not set(REFERENCES) <= {k.split('/')[0] for k in deps['libraries']}):
         raise ValueError('Expected .NETCore.App and app-local WPF dependencies')
+    verify_host_bindings(deps, [name[len(LIB):-4] for name in manifest
+                                if name.startswith(LIB) and '/' not in name[len(LIB):]])
     return products, manifest
+
+
+def verify_host_bindings(deps, names):
+    expected = {name + '.dll' for name in names}
+    selected = set()
+    target = deps['targets'][deps['runtimeTarget']['name']]
+    for library, item in target.items():
+        for group in ('runtime', 'runtimeTargets'):
+            for path in item.get(group, {}):
+                name = path.rsplit('/', 1)[-1]
+                if name not in expected:
+                    continue
+                if (path != name or name in selected or group != 'runtime' or
+                        deps['libraries'][library]['type'] != 'reference'):
+                    raise ValueError('Expected a single app-local host binding for ' + name)
+                selected.add(name)
+    if expected != selected:
+        raise ValueError('Missing app-local host bindings: ' + str(sorted(expected - selected)))
 
 
 def verify_products(directory, manifest):
@@ -193,7 +219,7 @@ def verify_launch(text, manifest):
             raise ValueError('Unexpected WPF load: ' + name)
         seen.add(key)
     required = {'windowsbase.dll', 'presentationcore.dll', 'presentationframework.dll', 'system.xaml.dll',
-                'wpfgfx_cor3.dll'}
+                'directwriteforwarder.dll', 'wpfgfx_cor3.dll'}
     if not required <= seen:
         raise ValueError('Missing WPF modules: ' + str(required - seen))
     return loaded

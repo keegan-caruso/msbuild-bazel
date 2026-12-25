@@ -19,6 +19,7 @@ class WpfConsumerTests(unittest.TestCase):
         for name in probe.REFERENCES:
             self.manifest[probe.REF + name + '.dll'] = dict(sha256='a' * 64)
             self.manifest[probe.LIB + name + '.dll'] = dict(sha256='b' * 64)
+        self.manifest[probe.LIB + 'DirectWriteForwarder.dll'] = dict(sha256='d' * 64)
         self.manifest[probe.NATIVE + 'wpfgfx_cor3.dll'] = dict(sha256='c' * 64)
 
     def test_full_producer_lock_requires_exact_support_versions(self):
@@ -54,7 +55,7 @@ class WpfConsumerTests(unittest.TestCase):
             changed['controls'][field] = 'wrong'
             with self.assertRaisesRegex(ValueError, 'rendered'):
                 check(changed)
-        for name in ('WindowsBase.dll', 'wpfgfx_cor3.dll'):
+        for name in ('WindowsBase.dll', 'DirectWriteForwarder.dll', 'wpfgfx_cor3.dll'):
             for field in ('path', 'sha256'):
                 changed = copy.deepcopy(record)
                 changed['loaded'][name][field] = 'wrong'
@@ -64,6 +65,25 @@ class WpfConsumerTests(unittest.TestCase):
             del changed['loaded'][name]
             with self.assertRaisesRegex(ValueError, 'Missing WPF'):
                 check(changed)
+
+    def test_unreferenced_implementation_needs_one_app_local_host_binding(self):
+        target = {'selected': {'runtime': {'DirectWriteForwarder.dll': {}}}}
+        deps = dict(runtimeTarget={'name': 'app'}, targets={'app': target},
+                    libraries={'selected': {'type': 'reference'}, 'other': {'type': 'reference'}})
+        names = ['DirectWriteForwarder']
+        probe.verify_host_bindings(deps, names)
+        for group, path in [('runtime', 'DirectWriteForwarder.dll'),
+                            ('runtimeTargets', 'runtimes/win/lib/net11.0/DirectWriteForwarder.dll')]:
+            target['other'] = {group: {path: {}}}
+            with self.assertRaisesRegex(ValueError, 'single app-local'):
+                probe.verify_host_bindings(deps, names)
+        del target['other']
+        deps['libraries']['selected']['type'] = 'package'
+        with self.assertRaisesRegex(ValueError, 'single app-local'):
+            probe.verify_host_bindings(deps, names)
+        target.clear()
+        with self.assertRaisesRegex(ValueError, 'Missing app-local'):
+            probe.verify_host_bindings(deps, names)
 
     def test_validate_staged_runtime_inventory(self):
         items = {}
