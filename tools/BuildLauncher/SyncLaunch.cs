@@ -26,7 +26,11 @@ internal sealed record SyncLaunch(string Mode, string Dotnet, string Runner, str
         {
             "publish" => ["publish", files.Resolve(launch.Prepared!), workspace],
             "nuget-update" => ["nuget-update", workspace, root],
+            "init" => ["init", workspace, Path.Combine(root, "sdk", launch.Version)],
+            "update" => ["update", workspace, Path.Combine(root, "sdk", launch.Version)],
             "sync" => [workspace, Path.Combine(root, "sdk", launch.Version)],
+            "explain" => ["explain", workspace],
+            "profile" => ["profile", workspace],
             _ => throw new InvalidDataException("Unexpected synchronization mode")
         };
         string[] mappings = launch.Mappings == null ? [] : ["--mappings", files.Resolve(launch.Mappings)];

@@ -140,9 +140,12 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = []
         arguments = ctx.attr.projects + ["--output", ctx.attr.output, "--configuration", ctx.attr.configuration, "--sdk-version", tc.sdk_version]
         if ctx.attr.framework:
             arguments.extend(["--framework", ctx.attr.framework])
+    elif ctx.attr.command:
+        mode = ctx.attr.command
+        arguments = ctx.attr.projects
     else:
         mode = "sync"
-        arguments = ["--" + ctx.attr.command] + ctx.attr.projects if ctx.attr.command else ctx.attr.projects + _sync_flags(ctx)
+        arguments = ctx.attr.projects + _sync_flags(ctx)
 
     mappings = None if prepared else ctx.file.mappings
     files = files + [tc.dotnet, payload] + [f for f in [prepared, manifest, mappings] if f]
@@ -174,6 +177,8 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = []
     argv = {
         "publish": 'publish "$prepared" "$workspace"',
         "nuget-update": 'nuget-update "$workspace" "$DOTNET_ROOT"',
+        "init": 'init "$workspace" "$DOTNET_ROOT/sdk/"' + quote(tc.sdk_version),
+        "update": 'update "$workspace" "$DOTNET_ROOT/sdk/"' + quote(tc.sdk_version),
         "sync": '"$workspace" "$DOTNET_ROOT/sdk/"' + quote(tc.sdk_version),
     }[mode]
     argv += "".join([" " + quote(arg) for arg in arguments])

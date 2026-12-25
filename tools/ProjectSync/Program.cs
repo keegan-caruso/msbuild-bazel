@@ -19,24 +19,50 @@ internal static class Program
 
     private static int Execute(string[] args, PreparedWorkspace? preparation)
     {
-        // --init and --update follow "<workspace> <sdk> --init|--update ..." emitted by sync launchers.
-        if (preparation is null && args.Length >= 3 && args[2] is "--init" or "--update")
-        {
-            try
-            {
-                return RunSpecialCommand(args);
-            }
-            catch (Exception error)
-            {
-                Console.Error.WriteLine(error.Message);
-                return 1;
-            }
-        }
-
         var root = CliHost.CreateRoot("Synchronize MSBuild projects into Bazel graph contracts and Starlark declarations.");
 
         if (preparation is null)
         {
+            var init = CliHost.CreateCommand("init", "Initialize a Bazel MSBuild workspace.", passthrough: true);
+            var initWorkspace = new Argument<string>("workspace");
+            var initSdk = new Argument<string>("sdk-directory");
+            init.Add(initWorkspace);
+            init.Add(initSdk);
+            init.SetAction(parseResult =>
+            {
+                using var profile = SyncProfile.Measure("sync-total");
+                using var sdkDirectory = ConfigureSdk(parseResult.GetRequiredValue(initSdk));
+                WorkspaceInit.Run(
+                    WorkspaceView.PhysicalPath(parseResult.GetRequiredValue(initWorkspace)),
+                    sdkDirectory.Path,
+                    parseResult.UnmatchedTokens.ToArray());
+                return 0;
+            });
+            root.Add(init);
+
+            var update = CliHost.CreateCommand("update", "Refresh generated locks and graph declarations.", passthrough: true);
+            var updateWorkspace = new Argument<string>("workspace");
+            var updateSdk = new Argument<string>("sdk-directory");
+            var updateMode = new Argument<string>("mode");
+            var updateAction = new Argument<string>("action");
+            update.Add(updateWorkspace);
+            update.Add(updateSdk);
+            update.Add(updateMode);
+            update.Add(updateAction);
+            update.SetAction(parseResult =>
+            {
+                using var profile = SyncProfile.Measure("sync-total");
+                using var sdkDirectory = ConfigureSdk(parseResult.GetRequiredValue(updateSdk));
+                WorkspaceUpdate.Run(
+                    WorkspaceView.PhysicalPath(parseResult.GetRequiredValue(updateWorkspace)),
+                    sdkDirectory.Path,
+                    parseResult.GetRequiredValue(updateMode) == "packages",
+                    parseResult.GetRequiredValue(updateAction) == "upgrade",
+                    parseResult.UnmatchedTokens.ToArray());
+                return 0;
+            });
+            root.Add(update);
+
             var publish = CliHost.CreateCommand("publish", "Publish cached sync declarations into a workspace.", passthrough: true);
             var preparedDir = new Argument<string>("prepared");
             var workspaceDir = new Argument<string>("workspace");
@@ -185,24 +211,6 @@ internal static class Program
         });
 
         return CliHost.Run(root, args);
-    }
-
-    private static int RunSpecialCommand(string[] args)
-    {
-        using var profile = SyncProfile.Measure("sync-total");
-        using var sdkDirectory = ConfigureSdk(args[1]);
-        var root = WorkspaceView.PhysicalPath(args[0]);
-        if (args[2] == "--update")
-        {
-            if (args.Length < 5)
-            {
-                throw new ArgumentException("Expected update mode and action");
-            }
-            WorkspaceUpdate.Run(root, sdkDirectory.Path, args[3] == "packages", args[4] == "upgrade", args[5..]);
-            return 0;
-        }
-        WorkspaceInit.Run(root, sdkDirectory.Path, args[3..]);
-        return 0;
     }
 
     private static SdkDirectory ConfigureSdk(string sdkArgument)
