@@ -154,18 +154,24 @@ filegroup(
 
 filegroup(
     name = "shell_scripts",
-    srcs = glob(["scripts/*.sh"]),
+    srcs = glob(
+        ["scripts/*.sh"],
+        allow_empty = True,
+    ),
     visibility = ["//tests/suites:__pkg__"],
 )
 
 filegroup(
     name = "starlark_sources",
-    srcs = glob([
-        "tests/graph_build/**/*.bzl",
-        "tests/runtime/**/*.bzl",
-        "tests/source_sdk/**/*.bzl",
-        "tests/tooling/**/*.bzl",
-    ]) + [
+    srcs = glob(
+        [
+            "tests/graph_build/**/*.bzl",
+            "tests/runtime/**/*.bzl",
+            "tests/source_sdk/**/*.bzl",
+            "tests/tooling/**/*.bzl",
+        ],
+        allow_empty = True,
+    ) + [
         "BUILD.bazel",
         "MODULE.bazel",
         "//msbuild:integration_sources",
