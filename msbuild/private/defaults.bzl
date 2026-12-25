@@ -30,6 +30,47 @@ def shell_env_exports(env):
     """
     return "export " + " ".join(["%s=%s" % (key, value) for key, value in sorted(env.items())])
 
+def windows_dotnet_shell_prelude(set_dotnet_root = False):
+    """Return shared Bash helpers for isolated Windows/POSIX dotnet execution.
+
+    Expects `rules_msbuild_platform`, `dotnet`, and `scratch` to be set.
+    Defines `native_path`, `native_scratch`, and `run_dotnet`.
+
+    Args:
+        set_dotnet_root: Also override DOTNET_ROOT, DOTNET_CLI_HOME, and HOME on Windows.
+
+    Returns:
+        A shell script fragment.
+    """
+    dotnet_root_exports = """export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")"
+            export DOTNET_CLI_HOME="$native_scratch" HOME="$native_scratch"
+            """ if set_dotnet_root else ""
+    return """native_path() {
+        if test "$1" = -; then echo -; return; fi
+        case "$rules_msbuild_platform" in
+            windows) cygpath -am "$1" ;;
+            *) printf '%s\\n' "$1" ;;
+        esac
+    }
+    case "$rules_msbuild_platform" in windows) export MSYS2_ARG_CONV_EXCL='*' ;; esac
+    native_scratch="$(native_path "$scratch")"
+    case "$rules_msbuild_platform" in
+        windows)
+            mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles" "$scratch/programfiles-x86"
+            __DOTNET_ROOT_EXPORTS__export USERPROFILE="$native_scratch" APPDATA="$native_scratch/appdata" LOCALAPPDATA="$native_scratch/localappdata"
+            export TEMP="$native_scratch" TMP="$native_scratch" SystemTemp="$native_scratch"
+            export NUGET_PACKAGES="$native_scratch/packages"
+            # NuGet constructs machine-wide settings even with an explicit config.
+            export PROGRAMFILES="$native_scratch/programfiles"
+            ;;
+    esac
+    run_dotnet() {
+        case "$rules_msbuild_platform" in
+            windows) env "PROGRAMFILES(X86)=$native_scratch/programfiles-x86" "$dotnet" "$@" ;;
+            *) "$dotnet" "$@" ;;
+        esac
+    }""".replace("__DOTNET_ROOT_EXPORTS__", dotnet_root_exports)
+
 def _capability(_ctx):
     return [platform_common.ToolchainInfo(qualified_linux_bwrap = True)]
 
@@ -66,56 +107,42 @@ DotnetProcessorCountSettingInfo = provider("Optional DOTNET_PROCESSOR_COUNT valu
 NugetXmldocModeSettingInfo = provider("Optional NUGET_XMLDOC_MODE value for scoped locked Restore.", fields = ["value"])
 SyncProfileSettingInfo = provider("Whether MSBuildSyncPrepare records sync profiling.", fields = ["enabled"])
 
-def _sandbox_inputs_setting(ctx):
-    return [SandboxInputsSettingInfo(enabled = ctx.build_setting_value)]
+def _bool_setting(provider_ctor):
+    def _impl(ctx):
+        return [provider_ctor(enabled = ctx.build_setting_value)]
 
-sandbox_inputs_setting = rule(
-    implementation = _sandbox_inputs_setting,
-    attrs = {"scope": attr.string(default = "universal")},
-    build_setting = config.bool(flag = True),
-)
+    return rule(
+        implementation = _impl,
+        attrs = {"scope": attr.string(default = "universal")},
+        build_setting = config.bool(flag = True),
+    )
 
-def _single_node_setting(ctx):
-    return [SingleNodeSettingInfo(enabled = ctx.build_setting_value)]
+def _string_setting(provider_ctor, validate = None):
+    def _impl(ctx):
+        value = ctx.build_setting_value
+        if validate:
+            validate(value)
+        return [provider_ctor(value = value)]
 
-single_node_setting = rule(
-    implementation = _single_node_setting,
-    attrs = {"scope": attr.string(default = "universal")},
-    build_setting = config.bool(flag = True),
-)
+    return rule(
+        implementation = _impl,
+        attrs = {"scope": attr.string(default = "universal")},
+        build_setting = config.string(flag = True),
+    )
 
-def _dotnet_processor_count_setting(ctx):
-    value = ctx.build_setting_value
+def _validate_processor_count(value):
     if value and not value.isdigit():
         fail("dotnet_processor_count must be empty or a positive integer: " + value)
-    return [DotnetProcessorCountSettingInfo(value = value)]
 
-dotnet_processor_count_setting = rule(
-    implementation = _dotnet_processor_count_setting,
-    attrs = {"scope": attr.string(default = "universal")},
-    build_setting = config.string(flag = True),
-)
-
-def _nuget_xmldoc_mode_setting(ctx):
-    value = ctx.build_setting_value
+def _validate_xmldoc_mode(value):
     if value not in ["", "skip"]:
         fail("nuget_xmldoc_mode must be empty or 'skip': " + value)
-    return [NugetXmldocModeSettingInfo(value = value)]
 
-nuget_xmldoc_mode_setting = rule(
-    implementation = _nuget_xmldoc_mode_setting,
-    attrs = {"scope": attr.string(default = "universal")},
-    build_setting = config.string(flag = True),
-)
-
-def _sync_profile_setting(ctx):
-    return [SyncProfileSettingInfo(enabled = ctx.build_setting_value)]
-
-sync_profile_setting = rule(
-    implementation = _sync_profile_setting,
-    attrs = {"scope": attr.string(default = "universal")},
-    build_setting = config.bool(flag = True),
-)
+sandbox_inputs_setting = _bool_setting(SandboxInputsSettingInfo)
+single_node_setting = _bool_setting(SingleNodeSettingInfo)
+dotnet_processor_count_setting = _string_setting(DotnetProcessorCountSettingInfo, _validate_processor_count)
+nuget_xmldoc_mode_setting = _string_setting(NugetXmldocModeSettingInfo, _validate_xmldoc_mode)
+sync_profile_setting = _bool_setting(SyncProfileSettingInfo)
 
 def single_node_resources(_os_name, _input_size):
     """Reserve resources for one in-process MSBuild node."""

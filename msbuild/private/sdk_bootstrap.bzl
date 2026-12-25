@@ -1,7 +1,7 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components")
@@ -69,29 +69,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/empty"
 printf '%%s\\n' '<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>' > "$scratch/NuGet.Config"
-native_path() {
-    case "$rules_msbuild_platform" in
-        windows) cygpath -am "$1" ;;
-        *) printf '%%s\\n' "$1" ;;
-    esac
-}
-case "$rules_msbuild_platform" in windows) export MSYS2_ARG_CONV_EXCL='*' ;; esac
-native_scratch="$(native_path "$scratch")"
-case "$rules_msbuild_platform" in
-    windows)
-        mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles" "$scratch/programfiles-x86"
-        export USERPROFILE="$native_scratch" APPDATA="$native_scratch/appdata" LOCALAPPDATA="$native_scratch/localappdata"
-        export PROGRAMFILES="$native_scratch/programfiles"
-        export TEMP="$native_scratch" TMP="$native_scratch" SystemTemp="$native_scratch"
-        export NUGET_PACKAGES="$native_scratch/packages"
-        ;;
-esac
-run_dotnet() {
-    case "$rules_msbuild_platform" in
-        windows) env "PROGRAMFILES(X86)=$native_scratch/programfiles-x86" "$dotnet" "$@" ;;
-        *) "$dotnet" "$@" ;;
-    esac
-}
+%s
 export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")" DOTNET_CLI_HOME="$native_scratch"
 %s
 %s
@@ -99,7 +77,7 @@ export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")" DOTNET_CLI_HOME="$nat
 run_dotnet build "$(native_path "$project")" -c Release -o "$(native_path "$output")" --nologo \\
     -p:BaseIntermediateOutputPath="$native_scratch/obj/" -p:UseSharedCompilation=false \\
     -p:RestoreSources="%s" -p:RestoreConfigFile="$native_scratch/NuGet.Config" -p:NuGetAudit=false %s
-""" % (shell_env_exports(DOTNET_ISOLATED_ENV), home, setup, "$feed" if packages else "$native_scratch/empty", properties),
+""" % (windows_dotnet_shell_prelude(), shell_env_exports(DOTNET_ISOLATED_ENV), home, setup, "$feed" if packages else "$native_scratch/empty", properties),
         mnemonic = mnemonic,
     )
 
