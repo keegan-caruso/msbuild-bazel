@@ -366,7 +366,7 @@ public sealed class SyncInputs : SyncFixture
         Write("MODULE.bazel", "module(name = 'sample')");
         Write(App, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="Bridge.vcxproj" /></ItemGroup></Project>"""));
         Write("Bridge.vcxproj", """<Project><Import Project="missing/Microsoft.Cpp.Default.props" /></Project>""");
-        var result = Run(Dotnet, [Runner, Root, SelectedSdk, "--init", "--project", App]);
+        var result = Run(Dotnet, [Runner, "init", Root, SelectedSdk, "--project", App]);
         Assert.NotEqual(0, result.Code);
         Assert.Contains("Bridge.vcxproj", result.Stderr);
         Assert.Contains("Microsoft.Cpp.Default.props", result.Stderr);
