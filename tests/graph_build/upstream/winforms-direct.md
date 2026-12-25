@@ -1,10 +1,21 @@
 # Direct WinForms source layouts
 
 Start with the pinned [WinForms archive, module and mapping](desktop11.md#managed-probes-on-macos-arm64)
-and the three-project [Desktop.slnx](../../desktop/desktop.sh). Name the producer
+and use the following six entries in `Desktop.slnx`. Name the producer
 module `winforms_live`, keep its RC1 SDK and register that toolchain. Set
 `RULES` to this checkout and `PRODUCER` to the extracted source. Use fresh
 absolute paths for `CONSUMER`, `INIT_BASE` and `BASE`. Run from macOS ARM64.
+
+```xml
+<Solution>
+  <Project Path="src/System.Drawing/src/System.Drawing.Facade.csproj" />
+  <Project Path="src/Microsoft.VisualBasic/src/Microsoft.VisualBasic.Facade.csproj" />
+  <Project Path="src/System.Windows.Forms/System.Windows.Forms.csproj" />
+  <Project Path="src/System.Design/src/System.Design.Facade.csproj" />
+  <Project Path="src/System.Drawing.Design/src/System.Drawing.Design.Facade.csproj" />
+  <Project Path="src/System.Windows.Forms.Design.Editors/src/System.Windows.Forms.Design.Editors.Facade3x.csproj" />
+</Solution>
+```
 
 ```sh
 BAZEL="$RULES/scripts/bazel-launcher.sh"
@@ -14,7 +25,7 @@ python3 "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER"
 cd "$CONSUMER"
 "$BAZEL" --output_base="$BASE" run --jobs=2 //:sync
 printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
-"$BAZEL" --output_base="$BASE" build --jobs=2 //:graph
+"$BAZEL" --output_base="$BASE" build --jobs=2 //:graph //:forms_reference_pack //:forms_runtime_pack
 "$BAZEL" --output_base="$BASE" run --jobs=2 //:sync -- --check
 "$BAZEL" --output_base="$BASE" aquery 'mnemonic("WinFormsSelect|WinFormsLayoutVerify|MSBuildLayout|MSBuildGraph", deps(//:graph))'
 python3 "$RULES/tests/graph_build/winforms_layouts.py" verify bazel-bin/expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout
@@ -30,5 +41,51 @@ that both layout actions consume verified members and the consumer graph
 uses both resulting trees. The [snapshot fixture](winforms-layouts.md) is a
 separate control.
 
-These app-local layouts retain the [recipe's implementation references](winforms-live.md).
-They do not establish complete WindowsDesktop pack coverage or Windows execution.
+## WinForms pack scope
+
+The [transport project](https://github.com/dotnet/winforms/blob/b49a70610a82133a395227d80efce1ed2c296131/pkg/Microsoft.Private.Winforms/Microsoft.Private.Winforms.csproj)
+names 13 product projects and five separate analyzer projects. The packs
+cover the 13 products, their nine managed package DLLs and 52 satellites.
+The selector checks the union of all 13 dependency manifests and rejects
+unreviewed managed or native entries. The compiler and app consume the same
+verified files as the pack actions. The targeting tree contains
+`ref/net11.0` and `data/FrameworkList.xml`. The runtime tree contains
+`runtimes/win-x64/lib/net11.0` and `data/RuntimeList.xml`. These are unpacked
+WinForms-only trees. No SDK pack installation, WPF, analyzers or signing
+is covered.
+
+The pack tool reads PE metadata, checks reference/runtime identities and
+requires `ReferenceAssemblyAttribute` on the seven source references selected
+by the recipe. All runtime assemblies must be implementations.
+
+| Compiler selection | Reason |
+| --- | --- |
+| Drawing.Common, Private.Windows.Core, Private.Windows.GdiPlus, Forms, Forms.Design, Forms.Primitives, VisualBasic.Forms | The producer emitted seven reference DLLs under `obj`. |
+| Accessibility and the Microsoft.VisualBasic, System.Drawing, System.Design, System.Drawing.Design and System.Windows.Forms.Design.Editors facades | These six projects emitted no separate reference DLLs. Use their implementations. |
+| Eight [locked libraries](winforms-live-products.json) | None has a `ref/net11.0` DLL. Use the generic `lib/net11.0` implementation for compilation and the Windows asset when available for execution. |
+| System.Diagnostics.EventLog.Messages | Only the managed Windows runtime member exists. Use it for both roles. |
+
+The whole solution includes three non-C#/VB entries. The graph builds
+`Accessibility.ilproj` directly. `BuildAssist.msbuildproj` invokes desktop
+MSBuild to build the net481 AxHosts test utility. The Polyfills `.shproj`
+groups shared items imported by the separate Microsoft.Private.Windows.Core
+project. Neither of the latter entries supplies a pack assembly.
+
+To compare with the [Windows control](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50550157264)
+set `PRODUCTS_CSV` to its `products.csv` and run from the consumer.
+
+```sh
+python3 "$RULES/tests/graph_build/winforms_compare.py" "$PRODUCTS_CSV" bazel-bin
+```
+
+The comparison verifies each pack's exact files, XML entries and hashes.
+It compares runtime bytes against product-owner outputs and the win-x64
+ScratchProject package copies. The CSV omits intermediate reference assemblies.
+The only control paths under `native/` are three SQL client `sni.dll` files
+for WinformsControlsTest, outside the product dependencies.
+
+For the separate Windows execution check use Windows Server x64 with Desktop
+Experience, a desktop session for control creation, Git Bash, pinned Bazelisk,
+Python and the matching win-x64 SDK. Use short writable paths, the Windows
+Forms mapping and app-local assemblies. Verify the loaded paths and hashes
+and remove a required DLL in a disposable copy to check for fallback.

@@ -77,6 +77,7 @@ _TESTS = {
     "test_winforms_layouts": ["tests/graph_build/winforms_layouts.py", "tests/graph_build/winforms_layout_verify.py", "tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
     "test_winforms_live_products": [
         "tests/graph_build/WinFormsConsumer.cs.txt",
+        "tests/graph_build/winforms_compare.py",
         "tests/graph_build/winforms_direct.py",
         "tests/graph_build/winforms_layouts.py",
         "tests/graph_build/winforms_layout_verify.py",

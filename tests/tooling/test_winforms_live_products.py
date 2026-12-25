@@ -8,6 +8,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
+import winforms_compare as comparison
 import winforms_direct as direct
 import winforms_live_products as live
 
@@ -58,6 +59,25 @@ class WinFormsLiveProductsTests(unittest.TestCase):
         self.assertTrue((self.output / 'manifest.json').is_file())
 
     def direct_request(self):
+        for name, owner in live.DESIGN_FACADES.items():
+            directory = self.graph / 'artifacts/bin' / owner / 'Release/net11.0'
+            directory.mkdir(parents=True)
+            (directory / (name + '.dll')).write_bytes(name.encode())
+        self.recipe['sourceReferences'].update(dict.fromkeys(live.DESIGN_FACADES))
+        for folder in self.graph.glob('artifacts/bin/*/Release/net11.0'):
+            dll = next(folder.glob('*.dll'))
+            item = dict(runtime={dll.name: {}})
+            if dll.name == 'System.Windows.Forms.dll':
+                for pair in self.recipe['packages'].values():
+                    item['runtime'][pair['reference']] = {}
+                    if pair['reference'] != pair['runtime']:
+                        item.setdefault('runtimeTargets', {})[pair['runtime']] = dict(assetType='runtime')
+                for members in self.recipe['runtimeOnlyAssemblies'].values():
+                    for path in members:
+                        item['runtimeTargets'][path] = dict(assetType='runtime')
+            dll.with_suffix('.deps.json').write_text(json.dumps(dict(targets={'net11.0': {dll.name: item}})))
+        recipe = self.base / 'recipe.json'
+        recipe.write_text(json.dumps(self.recipe))
         for owner in direct.LOCALIZED:
             for culture in direct.CULTURES:
                 resource = self.graph / 'artifacts/bin' / owner / 'Release/net11.0' / culture / (owner + '.resources.dll')
@@ -65,7 +85,7 @@ class WinFormsLiveProductsTests(unittest.TestCase):
                 resource.write_bytes((owner + culture).encode())
         return dict(workspace=self.graph, archives=list(self.archives.rglob('*.nupkg')), lock=self.lock,
                     root=self.output, manifest=self.base / 'manifest.json', contract=self.base / 'contract.json',
-                    recipe=live.RECIPE)
+                    recipe=recipe)
 
     def test_declared_archives_only_and_exact_inventory(self):
         request = self.direct_request()
@@ -74,12 +94,56 @@ class WinFormsLiveProductsTests(unittest.TestCase):
         unrelated.write_bytes(b'undeclared duplicate')
         direct.select(request)
         contract = json.loads(request['contract'].read_text())
-        self.assertEqual(19, len(contract['references']))
-        self.assertEqual(72, len(contract['runtime']))
+        self.assertEqual(22, len(contract['references']))
+        self.assertEqual(75, len(contract['runtime']))
         manifest = json.loads(request['manifest'].read_text())
         direct.source.verify_output(self.output / 'runtime', manifest)
         for name, pair in manifest['assemblies'].items():
             self.assertEqual(pair['reference']['sha256'], contract['references'][name + '.dll'])
+
+    def test_unreviewed_managed_and_native_dependencies_fail(self):
+        request = self.direct_request()
+        deps = next(self.graph.rglob('System.Windows.Forms.deps.json'))
+        for role, details, error in [('native', {}, 'native dependency'),
+                                     ('runtimeTargets', {'assetType': 'native'}, 'runtime asset type'),
+                                     ('runtime', {}, 'Unmatched runtime dependencies')]:
+            data = json.loads(deps.read_text())
+            data['targets']['net11.0']['added'] = {role: {'extra.dll': details}}
+            deps.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, error):
+                direct.select(request)
+
+    def test_facade_fallback_rejected_when_reference_exists(self):
+        request = self.direct_request()
+        path = self.graph / 'artifacts/obj/System.Design.Facade/Release/net11.0/ref/System.Design.dll'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'reference')
+        with self.assertRaisesRegex(ValueError, 'reference assembly selection'):
+            direct.select(request)
+
+    def test_pack_inventory_requires_exact_metadata_and_bytes(self):
+        root = self.base / 'pack'
+        directory = root / 'ref/net11.0'
+        directory.mkdir(parents=True)
+        member = directory / 'Example.dll'
+        member.write_bytes(b'original')
+        expected = {'Example.dll': direct.source.digest(member)}
+        metadata = root / 'FrameworkList.xml'
+        xml = '<FileList><File Type="Managed" AssemblyName="Example" Path="ref/net11.0/Example.dll" /></FileList>'
+        metadata.write_text(xml)
+        def verify():
+            comparison.verify_pack(root, expected, 'ref/net11.0/', metadata.name)
+        verify()
+        metadata.write_text('<FileList />')
+        with self.assertRaisesRegex(ValueError, 'listed inventory'):
+            verify()
+        metadata.write_text(xml)
+        member.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'pack digest'):
+            verify()
+        (directory / 'extra.dll').write_bytes(b'extra')
+        with self.assertRaisesRegex(ValueError, 'pack inventory'):
+            verify()
 
     def test_missing_satellite_fails_direct_selection(self):
         request = self.direct_request()

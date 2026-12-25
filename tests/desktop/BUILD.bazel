@@ -30,7 +30,10 @@ filegroup(
 
 filegroup(
     name = "starlark_sources",
-    srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
+    srcs = [
+        "BUILD.bazel",
+        "//tests/desktop/packs:BUILD.bazel",
+    ] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
 )
 
