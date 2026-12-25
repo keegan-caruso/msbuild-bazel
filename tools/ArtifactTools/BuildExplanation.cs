@@ -1,5 +1,5 @@
+using System.CommandLine;
 using System.Diagnostics;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,18 +10,52 @@ internal sealed record DiagnosticLaunch(string Command, string Target);
 
 internal static class BuildExplanation
 {
+    private const string Usage = "Usage: bazel run //:explain [-- before.json after.json]";
+
+    private static Argument<string[]> AddLogs(Command command)
+    {
+        var logs = new Argument<string[]>("logs") { Arity = new ArgumentArity(0, 2), DefaultValueFactory = _ => [] };
+        command.Add(logs);
+        return logs;
+    }
+
+    internal static Command CreateCommand()
+    {
+        var command = CliHost.CreateCommand("explain", "Compare workspace inputs recorded by Bazel for a build target.");
+        var workspace = new Argument<string>("workspace");
+        var target = new Argument<string>("target");
+        command.Add(workspace);
+        command.Add(target);
+        var logs = AddLogs(command);
+        command.SetAction(parseResult => Execute(parseResult.GetRequiredValue(workspace), parseResult.GetRequiredValue(target),
+            parseResult.GetValue(logs) ?? []));
+        return command;
+    }
+
     internal static int Run(string root, string target, string[] args)
     {
-        if (args.Length == 2)
+        var command = CliHost.CreateRoot("Explain Bazel target rebuilds.");
+        var logs = AddLogs(command);
+        var parsed = command.Parse(args, CliHost.Parser);
+        if (parsed.Errors.Count > 0)
+        {
+            throw new ArgumentException(Usage);
+        }
+        return Execute(root, target, parsed.GetValue(logs) ?? []);
+    }
+
+    private static int Execute(string root, string target, string[] logs)
+    {
+        if (logs.Length == 2)
         {
             var baseline = new Dictionary<string, Dictionary<string, string>>();
-            Compare(Path.GetFullPath(args[0], root), baseline, false);
-            Compare(Path.GetFullPath(args[1], root), baseline, true);
+            Compare(Path.GetFullPath(logs[0], root), baseline, false);
+            Compare(Path.GetFullPath(logs[1], root), baseline, true);
             return 0;
         }
-        if (args.Length != 0)
+        if (logs.Length != 0)
         {
-            throw new ArgumentException("Usage: bazel run //:explain [-- before.json after.json]");
+            throw new ArgumentException(Usage);
         }
         var cache = Environment.GetEnvironmentVariable("RULES_MSBUILD_EXPLAIN_DIR")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rules_msbuild", "explain");
