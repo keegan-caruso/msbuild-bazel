@@ -84,8 +84,37 @@ ScratchProject package copies. The CSV omits intermediate reference assemblies.
 The only control paths under `native/` are three SQL client `sni.dll` files
 for WinformsControlsTest, outside the product dependencies.
 
-For the separate Windows execution check use Windows Server x64 with Desktop
-Experience, a desktop session for control creation, Git Bash, pinned Bazelisk,
-Python and the matching win-x64 SDK. Use short writable paths, the Windows
-Forms mapping and app-local assemblies. Verify the loaded paths and hashes
-and remove a required DLL in a disposable copy to check for fallback.
+## Run on Windows x64
+
+Use the same six-entry solution, a fresh source archive, short writable paths,
+Git Bash, Python, pinned Bazelisk and a Windows x64 environment that can create
+control handles. Set the producer module's SDK platform to `win-x64`, keep
+`winforms_live` as the module name and select the RC1 SDK. Set `RULES`,
+`PRODUCER` and a fresh `CONSUMER` to absolute Windows paths. Run from Git Bash
+after `bash scripts/setup.sh` in the rules checkout.
+
+```sh
+export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
+export MSYS2_ARG_CONV_EXCL='*'
+export RULES_MSBUILD_BAZELISK="$RULES/.tools/bin/bazelisk.exe"
+export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
+cd "$RULES"
+bash scripts/bazel.sh build //tests/desktop:win_System.Windows.Forms
+cat bazel-bin/tests/desktop/win_System.Windows.Forms.json > "$PRODUCER/mappings.json"
+cd "$PRODUCER"
+"$RULES_MSBUILD_BAZELISK" --output_base="$INIT_BASE" run --jobs=2 @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
+python "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER" --run
+```
+
+The generated app marks System.Drawing and Microsoft.VisualBasic private so
+the SDK records the source facades alongside their assembly versions in
+`Consumer.deps.json`. Both are implementation references. The default load
+context can otherwise choose the copies in CoreCLR.
+
+The command builds both packs and the app, checks the compiler inventory,
+runs Sync `--check` and launches `//:app`. It compares each loaded app-local
+path and SHA-256 with the selection, verifies STA, form and button handles
+and two clicks, then removes System.Windows.Forms.dll from a disposable copy
+and requires the missing-product guard to fail before the success receipt.
+Inspect `selection.json`, `compiler-references.txt`, `loaded.json`,
+`receipts.json` and the per-step logs in the consumer directory.

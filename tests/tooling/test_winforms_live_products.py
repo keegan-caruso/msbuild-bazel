@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 import winforms_compare as comparison
@@ -159,6 +160,12 @@ class WinFormsLiveProductsTests(unittest.TestCase):
             direct.prepare(self.base, workspace)
             self.assertFalse((workspace / 'assets').exists())
             self.assertFalse((workspace / 'producer').exists())
+            project = ET.parse(workspace / 'Consumer.csproj')
+            private = {item.get('Include') for item in project.iter('Reference') if item.findtext('Private') == 'true'}
+            self.assertEqual({'System.Drawing', 'Microsoft.VisualBasic'}, private)
+            copies = {item.get('Link') for item in project.iter('None')}
+            self.assertTrue({'System.Drawing.dll', 'Microsoft.VisualBasic.dll'}.isdisjoint(copies))
+            self.assertIn('System.Windows.Forms.dll', copies)
             declaration = (workspace / 'BUILD.bazel').read_text()
             self.assertIn('workspace="@winforms_live//:forms_workspace"', declaration)
             self.assertIn('archives="@winforms_live//:forms_archives"', declaration)
