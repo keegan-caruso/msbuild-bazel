@@ -41,8 +41,52 @@ An empty `NetFrameworkMinimum` excludes System.Drawing.Common's net462
 target, which would use installed reference assemblies. WPF builds
 WindowsBase and PresentationBuildTasks using verified Perl. It also sets
 `RunNetFrameworkApiCompat=false` so offline restore agrees with the lock.
-PresentationCore and PresentationFramework must stop at DirectWriteForwarder.
+The managed-only control checks that PresentationCore and PresentationFramework
+stop at DirectWriteForwarder when VC inputs are absent.
 The upstream solutions retain their original settings.
+
+## PresentationFramework with C++/CLI
+
+Use Windows x64, the VS 2026 prerequisites above (MSVC 14.52.37025
+and Windows SDK 10.0.26100.0), Git Bash, Bazelisk, SDK 11.0.100 and a
+short, unused work directory. From the rules checkout in PowerShell,
+set `DOTNET_ROOT` to the SDK root and `BAZEL_SH` to Git's bash.exe.
+Adjust the VS installation and Bazelisk paths.
+
+```powershell
+$bazel = (Resolve-Path .tools/bin/bazelisk.exe).Path
+& $bazel build //tests/desktop:win_WindowsBase
+& "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Build.cs -- D:\w C:\VS $bazel bazel-bin/tests/desktop/win_WindowsBase.json
+```
+
+The [driver](wpf/Build.cs) verifies the WPF, RC SDK and Perl archives.
+Before the graph build it publishes net472 PresentationBuildTasks from
+a second extraction, builds the desktop host and resolves NuGet archives.
+These steps need network access. The private host carries its own resolver
+configuration and the RC SDK's Microsoft.Deployment.DotNet.Releases.dll.
+The graph uses these tools through `DesktopGraphHost` and `PbtDir`. The
+[additional mappings](wpf/native.json) pin the VC and WPF imports.
+Inspect the generated `w/BUILD.bazel`, `w/graph.generated.json` and
+`execution.json` under the work directory.
+
+The graph reports hashes for DirectWriteForwarder, PresentationCore and
+PresentationFramework from their own `artifacts/bin/<project>/x64/Release`
+directories. Keep the temporary assemblies under
+`src/Microsoft.DotNet.Wpf/cycle-breakers` out of runtime layouts. Their
+DLL names overlap the real products. Resolve the following projects
+relative to `src/Microsoft.DotNet.Wpf/src`.
+
+| Bootstrap input | Runtime producer | In this build |
+| --- | --- | --- |
+| PresentationFramework cycle projects used by ReachFramework and reference projects | `PresentationFramework/PresentationFramework.csproj` | Yes |
+| ReachFramework API cycle projects | `ReachFramework/ReachFramework.csproj` | Yes |
+| PresentationUI-PresentationFramework-impl-cycle | `PresentationUI/PresentationUI.csproj` | No, requires System.Printing |
+| System.Printing API cycle and `System.Printing/ref/System.Printing-ref.csproj` | `System.Printing/System.Printing.vcxproj` | No |
+
+The private WinForms package supplies compile references including
+Accessibility and System.Private.Windows.Core. Use the source-built
+WinForms runtime for app qualification. The SDK IJW host is a native
+runtime dependency. The net472 markup tasks are build tools.
 
 ## Managed probes on macOS ARM64
 

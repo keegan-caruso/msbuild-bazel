@@ -1,0 +1,687 @@
+{
+  "cppCliHelpers": {
+    "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/DirectWriteForwarder.vcxproj": {
+      "project": "artifacts/obj/DirectWriteForwarder/x64/Release/net11.0/CppCliSupport/CppClrSupport_DirectWriteForwarder.csproj",
+      "sha256": "7c1a319cf6ca5c0e45d3945101e2c0671adde4a2d5a6d22c89193cbaa8be5c2d",
+      "targetFramework": "net11.0",
+      "runtimeIdentifier": "win-x64"
+    }
+  },
+  "projects": {
+    "src/Microsoft.DotNet.Wpf/src/PresentationCore/PresentationCore.csproj": {
+      "inputItems": {
+        "Resource": [
+          "GenerateSource",
+          "XlfSource"
+        ]
+      }
+    },
+    "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/DirectWriteForwarder.vcxproj": {
+      "evaluationItems": [
+        "AdditionalPackageReference",
+        "AppHostDebuggerPages",
+        "AutoImportDirectory",
+        "AvailableItemName",
+        "CoreClangTidy",
+        "CoreCppClean",
+        "CustomBuildStep",
+        "DebuggerPages",
+        "DesktopDebuggerPages",
+        "GeneralDirsToMake",
+        "Link",
+        "PostBuildEvent",
+        "PreBuildEvent",
+        "PreLinkEvent",
+        "ProjectCapability",
+        "ProjectConfiguration",
+        "ProjectTools",
+        "PropertyPageSchema"
+      ]
+    }
+  },
+  "projectDefaults": {
+    "properties": {
+      "Platform": "x64",
+      "WindowsTargetPlatformVersion": "10.0.26100.0",
+      "InstallBuildTools": "false",
+      "TaskFactoryToUse": "RoslynCodeTaskFactory",
+      "PreferredToolArchitecture": "x64"
+    },
+    "documents": {
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.BuildSteps.Targets": {
+        "sha256": "47aeccd305dfd08c3a8b3c760a1b6563aeadfa73781f6b766589d95fab50042b",
+        "targets": [
+          "GenerateTargetFrameworkMonikerAttribute",
+          "Build",
+          "Rebuild",
+          "_PrepareForBuild",
+          "_PrepareForRebuild",
+          "_PrepareForClean",
+          "AfterBuild",
+          "BeforeBuildGenerateSources",
+          "AfterBuildGenerateSources",
+          "BeforeBuildCompile",
+          "AfterBuildCompile",
+          "LibLinkOnly",
+          "GetClCompile",
+          "GetResourceCompile",
+          "GetMidl",
+          "GetImpLib",
+          "GetLib",
+          "GetLink",
+          "GetCustomBuild",
+          "GetXsd",
+          "GetXdcMake",
+          "GetBscMake"
+        ],
+        "tasks": [],
+        "inputs": []
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Cpp.Analysis.targets": {
+        "sha256": "20301cd1e6b47401fd25a33c970fd55541b8ba7e1c642e346c793049dffc8952",
+        "targets": [
+          "NoAnalysisToolEnabledWarning",
+          "RunSelectedFileClangTidy",
+          "MicrosoftAnalysisIncompatiableWithClangCl",
+          "SelectAnalysisManifest",
+          "AddSarifLogFileMetadata",
+          "WriteAnalysisResultManifest",
+          "AddExperimentalSarifLogFileMetadata"
+        ],
+        "tasks": [],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Cpp.ClangTidy.targets": {
+        "sha256": "b6b02051b36f4ed94cb7afe65beff215016c127ad5cb39716e397c74b495b33a",
+        "targets": [
+          "BeforeClangTidy",
+          "AfterClangTidy",
+          "GetCompileCommands",
+          "ClangTidy"
+        ],
+        "tasks": [
+          "ClangTidy",
+          "CLCommandLine"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Cpp.Current.targets": {
+        "sha256": "0bcabe4c558ed9c02bd11922e474356477252318646e6ad06d599d871520313d",
+        "targets": [
+          "AddExternalIncludDirectoriesToPaths",
+          "SetBuildDefaultEnvironmentVariables",
+          "SetUserMacroEnvironmentVariables"
+        ],
+        "tasks": [
+          "SetEnv"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Cpp.DesignTime.targets": {
+        "sha256": "0516a95f4437a44dd7395f5e15a1ab8a6526db59e14c55961d8960fc28bab949",
+        "targets": [
+          "InitGetClCommandLines",
+          "FixupReferences",
+          "GetClCommandLines",
+          "GetClCommandLineForReference",
+          "GetProjectDirectories",
+          "GetGeneratedFiles",
+          "GetProjectReferencesInfo",
+          "GetAssemblyReferences",
+          "GetWinMDReferences",
+          "GetComReferences",
+          "GetSDKReferences",
+          "GetProjectReferences",
+          "GetForeignReferences",
+          "GetResolvedReferences",
+          "GetTargetPathWithTargetPlatformMoniker",
+          "_PrintPropertyPages",
+          "_PrintIntellisenseInfo",
+          "_ValidatePathInfo",
+          "_PerfIntellisenseInfo",
+          "_PrintResolvedProjectReferences",
+          "SetTelemetryEnvironmentVariables"
+        ],
+        "tasks": [
+          "CLCommandLine"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Cpp.PackageRestore.targets": {
+        "sha256": "2c4290b18ac2ca6f8f63780c9a812eb642f9e69abb79c416cd36459e763942d9",
+        "targets": [
+          "_EmitNuGetAssetsLogMessages"
+        ],
+        "tasks": [
+          "EmitNuGetAssetsLogMessages"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Cpp.targets": {
+        "sha256": "71a78f5111852a5486f89b3050b6d1d46edc270f7834e38745505b1ba8421005",
+        "targets": [
+          "_WarnIfVCToolsDiscoveryInstallDirEnvVarUndefined",
+          "InstallBuildTools"
+        ],
+        "tasks": [
+          "Microsoft.Build.CPPTasks.VCMessage"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Cpp.WindowsSDK.targets": {
+        "sha256": "3ac8986c340dd1ce6c546bc845ddb1004a133554890ab6917ad6be8a19f7b18e",
+        "targets": [
+          "_CheckWindowsSDKInstalled"
+        ],
+        "tasks": [],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll",
+          ".graph-tools/1/DesignTime/CommonConfiguration/Neutral/ucrt.props"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.CppBuild.targets": {
+        "sha256": "992f80fd17c2060ecbd72b025f3f95ea190a5b65c30c49a170e399ad68cd6902",
+        "targets": [
+          "_BuildGenerateSourcesAction",
+          "_BuildCompileAction",
+          "_BuildLinkAction",
+          "_SelectedFiles",
+          "SelectClCompile",
+          "SelectMidl",
+          "SelectXsd",
+          "SelectResourceCompile",
+          "SelectCustomBuild",
+          "SelectResGen",
+          "_PrepareForReferenceResolution",
+          "InitializeBuildStatus",
+          "TlogCleanup",
+          "FinalizeBuildStatus",
+          "PrepareForBuild",
+          "_Xsd",
+          "_Midl",
+          "BeforeMidl",
+          "AfterMidl",
+          "MakeDirsForMidl",
+          "ComputeMIDLGeneratedCompileInputs",
+          "MakeDirsForFxc",
+          "_ResourceCompile",
+          "MakeDirsForResourceCompile",
+          "BeforeResourceCompile",
+          "AfterResourceCompile",
+          "ComputeRCOutputs",
+          "ComputeRCGeneratedLinkInputs",
+          "ComputeRCGeneratedLibInputs",
+          "ComputeRCGeneratedImpLibInputs",
+          "ComputeLegacyManifestEmbedding",
+          "ComputeManifestInputsTargets",
+          "_Manifest",
+          "BeforeManifest",
+          "AfterManifest",
+          "ComputeManifestGeneratedLinkerInputs",
+          "_ClCompile",
+          "ComputeCLInputPDBName",
+          "MakeDirsForCl",
+          "BeforeClCompile",
+          "AfterClCompile",
+          "ComputeReferenceCLInput",
+          "WarnCompileDuplicatedFilename",
+          "GetTargetPath",
+          "GetNativeTargetPath",
+          "ComputeCustomBuildOutput",
+          "ComputeCLOutputs",
+          "ComputeCLGeneratedLinkInputs",
+          "ComputeCLGeneratedLibInputs",
+          "ComputeCLGeneratedImpLibInputs",
+          "ComputeLinkInputsFromProject",
+          "ComputeLibInputsFromProject",
+          "ComputeImpLibInputsFromProject",
+          "_Link",
+          "DoLinkOutputFilesMatch",
+          "MakeDirsForLink",
+          "BeforeLink",
+          "AfterLink",
+          "_RemoveNameMetadataFromProjectReferenceItems",
+          "ComputeResolveLinkObj",
+          "ComputeReferenceLinkInputs",
+          "ComputeReferenceLibInputs",
+          "_Lib",
+          "DoLibOutputFilesMatch",
+          "MakeDirsForLib",
+          "BeforeLib",
+          "AfterLib",
+          "ComputeLibAdditionalOptions",
+          "_ImpLib",
+          "BeforeImpLib",
+          "AfterImpLib",
+          "ComputeCLCompileGeneratedXDCFiles",
+          "_XdcMake",
+          "MakeDirsForXdcMake",
+          "ComputeCLCompileGeneratedSbrFiles",
+          "_BscMake",
+          "MakeDirsForBscMake",
+          "ComputeIntermediateSatelliteAssemblies",
+          "GetReferencedVCProjectsInfo",
+          "DisableProjectReferenceRecursionForClInputs",
+          "GetProjectInfoForReference",
+          "ResolvedLinkObjs",
+          "GetResolvedLinkObjs",
+          "ResolvedLinkLib",
+          "GetResolvedLinkLibs",
+          "AddLibrariesToProjectsInfoForReference",
+          "AddDeployRecipeFileToProjectsInfoForReference",
+          "GetPublicIncludeDirectories",
+          "AddPublicIncludeDirectoriesToProjectsInfoForReference",
+          "AddPublicBMIsToProjectsInfoForReference",
+          "ResolvedXDCMake",
+          "GetResolvedXDCMake",
+          "GetResolvedWinMD",
+          "ComputeCrtSDKReference",
+          "_ALink",
+          "_Appverifier",
+          "_Deploy",
+          "Midl",
+          "ClCompile",
+          "ResourceCompile",
+          "Link",
+          "Lib",
+          "ImpLib",
+          "AfterBuildGenerateSourcesEvent",
+          "ClCompile",
+          "ResourceCompile",
+          "AfterBuildCompileEvent",
+          "Lib",
+          "Link",
+          "ALink",
+          "Manifest",
+          "XdcMake",
+          "BscMake",
+          "CustomBuildProj",
+          "FxCop",
+          "Appverifier",
+          "AllProjectOutputGroups",
+          "BuiltProjectOutputGroup",
+          "DebugSymbolsProjectOutputGroup",
+          "DocumentationProjectOutputGroup",
+          "SourceFilesProjectOutputGroup",
+          "ContentFilesProjectOutputGroup",
+          "WinMDArtifactsProjectOutputGroup",
+          "CopyWinMDArtifactsOutputGroup",
+          "PrimaryWinMDOutputGroup",
+          "GeneratedFilesOutputGroup",
+          "GetCRTInformation",
+          "AllProjectOutputGroupsDependencies",
+          "BuiltProjectOutputGroupDependencies",
+          "DebugSymbolsProjectOutputGroupDependencies",
+          "DocumentationProjectOutputGroupDependencies",
+          "CopyLocalNativeReference",
+          "CreateRecipeFile"
+        ],
+        "tasks": [
+          "VCMessage",
+          "CheckVCToolsetVersion",
+          "GenerateDesktopDeployRecipe",
+          "GetOutputFileNameItems",
+          "CleanupStaleTlogItems"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.CppClean.targets": {
+        "sha256": "ac66f4cfe006395e13d3313f7d67b33c865d049d95901b00e6c6e3aafaf24ae8",
+        "targets": [
+          "CppClean",
+          "BeforeCppClean",
+          "AfterCppClean",
+          "CoreCppClean",
+          "PGInstrumentedClean"
+        ],
+        "tasks": [
+          "CppClean"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.CppCommon.targets": {
+        "sha256": "7dadbd0316214fd716f78d5ae35a10d8d137218d90e040381db3edcfdc37ce68",
+        "targets": [
+          "PreBuildEvent",
+          "PreLinkEvent",
+          "PostBuildEvent",
+          "CustomBuild",
+          "CustomBuildStep",
+          "ComputeStdModulesCompileInputs",
+          "SetCppLanguageStandardCapabilities",
+          "FixupCLCompileOptions",
+          "SetModuleDependencies",
+          "ClCompile",
+          "CompileXamlGeneratedFiles",
+          "ComputeLinkSwitches",
+          "Link",
+          "LinkEmbedManifest",
+          "CreateWinMD",
+          "CreateFullDebugSymbols",
+          "Lib",
+          "ImpLib",
+          "FxExport",
+          "FxCompile",
+          "Midl",
+          "ResourceCompile",
+          "BeforeResGen",
+          "ResGen",
+          "_ResGen",
+          "CreateManifestResourceNames",
+          "GenerateSatelliteAssemblies",
+          "Manifest",
+          "MakeDirsForManifest",
+          "ManifestResourceCompile",
+          "RegisterOutput",
+          "XdcMake",
+          "BscMake",
+          "Xsd",
+          "ComputeMetaGenInputs",
+          "GetNativeManifest",
+          "AddAsanBinariesToCopy",
+          "_CreateCopyFileItems",
+          "CopyFileToFolders",
+          "SetBuildAsXTransitiveProperties",
+          "UpdateProjectReferenceBuildTargets"
+        ],
+        "tasks": [
+          "VCMessage",
+          "LIB",
+          "MIDL",
+          "RC",
+          "Mt",
+          "XSD",
+          "XDCMake",
+          "BscMake",
+          "CustomBuild",
+          "CL",
+          "Link",
+          "FXC",
+          "MultiToolTask",
+          "GetOutOfDateItems",
+          "ParallelCustomBuild",
+          "GetOutputFileName",
+          "SetModuleDependencies",
+          "CustomBuildStepMessage",
+          "GetLibraryModuleSources"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.MetaGen.targets": {
+        "sha256": "58e1548cc28633c1dca8846a40d948e0f8983bf7e96c15d8f8b4d1d0a7acd19e",
+        "targets": [
+          "ComputeMetaGenInputs",
+          "MetaGenInputsOutputs",
+          "MetaGen",
+          "ManagedIncrementalBuildPreProcessDependencyGraph",
+          "ManagedIncrementalBuildPostProcessDependencyGraph"
+        ],
+        "tasks": [
+          "METAGEN",
+          "MIBPreProcessDependencyGraph",
+          "MIBPostProcessDependencyGraph"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/DirectWriteForwarder.vcxproj": {
+        "sha256": "6adfcd34867c04a61d6eed677a9b8fac80bd24199fe9976ddb1ff99602f588e0",
+        "targets": [
+          "AddWindowsBaseDefine",
+          "Pack",
+          "InitializeSourceControlInformationFromSourceControlManager"
+        ],
+        "tasks": [],
+        "inputs": [
+          "src/Microsoft.DotNet.Wpf/src/WindowsBase/WindowsBase.csproj",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/CharAttribute.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/Common.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/DWriteFontFeature.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/DWriteFontFeatureTag.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/DWriteGlyphOffset.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/DWriteInterfaces.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/DWriteMatrix.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/DWriteTypeConverter.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/DWriteTypeConverter.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/Factory.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/Factory.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FactoryType.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/Font.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/Font.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontCollection.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontCollection.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFace.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFace.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFaceType.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFamily.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFamily.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFile.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFile.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFileEnumerator.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFileEnumerator.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFileLoader.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFileLoader.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFileStream.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFileStream.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontFileType.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontList.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontList.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontMetrics.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontSimulation.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontStretch.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontStyle.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/FontWeight.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/GlyphMetrics.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/GlyphOffset.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/IClassification.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/IFontSource.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/InformationalStringID.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/ItemProps.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/ItemProps.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/ItemSpan.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/ItemSpan.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/ItemizerHelper.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/LocalizedErrorMsgs.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/LocalizedErrorMsgs.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/LocalizedStrings.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/LocalizedStrings.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/NativePointerWrapper.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/NativePointerWrapper.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/OpenTypeTableTag.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/TextAnalyzer.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/TextAnalyzer.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/TextItemizer.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DWriteWrapper/TextItemizer.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/DirectWriteForwarder.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ControlTableInit.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/GlobalInit.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/automap.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/automap.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/intsafe_private_copy.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/makeglst.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/makeglst.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/modcmap.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/modcmap.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/modglyf.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/modglyf.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/modsbit.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/modsbit.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/modtable.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/modtable.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/mtxcalc.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/mtxcalc.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttf_safe_checks.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttfacc.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttfacc.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttfcntrl.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttfcntrl.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttfdcnfg.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttfdelta.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttfdelta.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttferror.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttff.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttftabl1.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttftabl1.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttftable.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttftable.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttmem.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/ttmem.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/typedefs.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/util.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/TtfDelta/util.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/fsassert.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/sfntoff.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/truetype.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/truetype.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/util2.cpp",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/TrueTypeSubsetter/util2.h",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/precomp.cxx",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/CPP/precomp.hxx",
+          "src/Microsoft.DotNet.Wpf/src/Shared/cpp/Utils.cxx",
+          "src/Microsoft.DotNet.Wpf/src/Shared/cpp/dwriteloader.cpp",
+          "src/Microsoft.DotNet.Wpf/src/Shared/inc/BuildInfo.hxx",
+          "src/Microsoft.DotNet.Wpf/src/Shared/inc/MiscMacros.hxx",
+          "src/Microsoft.DotNet.Wpf/src/Shared/inc/Utils.hxx",
+          "src/Microsoft.DotNet.Wpf/src/Shared/inc/WPFEventTrace.h",
+          "src/Microsoft.DotNet.Wpf/src/Shared/inc/WPFSDL.h",
+          "src/Microsoft.DotNet.Wpf/src/Shared/inc/ddbanned.h",
+          "src/Microsoft.DotNet.Wpf/src/Shared/inc/dwriteloader.h",
+          "src/Microsoft.DotNet.Wpf/src/Shared/inc/osversionhelper.h"
+        ]
+      },
+      "eng/WpfArcadeSdk/tools/Wpf.Cpp.targets": {
+        "sha256": "9676473babaa625724b78252e57a6329efb9e3a7a436b11e748a760ff1e352ac",
+        "targets": [
+          "CreateLinkReproFolder",
+          "CreateNativeVersionFile",
+          "CreateNativeResourceFileWithVersionInformation",
+          "GenerateTargetFrameworkMonikerAttribute2",
+          "CppCliHelper",
+          "CppHelper",
+          "EnsureLinkReproFolder",
+          "UseOldStyleDebugInformationFormat"
+        ],
+        "tasks": [],
+        "inputs": [
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/DirectWriteForwarder.vcxproj",
+          "src/Microsoft.DotNet.Wpf/src/DirectWriteForwarder/packages.DirectWriteForwarder.lock.json"
+        ]
+      },
+      "eng/WpfArcadeSdk/tools/ResourceLinking.targets": {
+        "sha256": "c0604c04bb2d4372c69a758582e230c939096bfa29d2c08a9254c8cfd4a479e3",
+        "targets": [
+          "IncorporateAdditionalLinkerInputs"
+        ],
+        "tasks": [],
+        "inputs": []
+      },
+      ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Cpp.Default.props": {
+        "sha256": "a2676be54dd09fc6b05903be07e28a3ae83c182de3d9ae91214db1ce029dd4ef",
+        "targets": [],
+        "tasks": [
+          "CLCommandLine",
+          "CallVcpkg"
+        ],
+        "inputs": [
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.dll",
+          ".graph-tools/0/MSBuild/Microsoft/VC/v180/Microsoft.Build.CPPTasks.Common.Base.dll"
+        ]
+      },
+      "eng/WpfArcadeSdk/tools/Pbt.targets": {
+        "sha256": "34056b7ac0de2e6692688108b22b201f5c8abbc674220b093df2da4b46c89a53",
+        "targets": [
+          "EnsurePbtPath",
+          "PreventResourcesSourceGenerationForPbtGeneratedResource"
+        ],
+        "tasks": [],
+        "inputs": [
+          "src/Microsoft.DotNet.Wpf/src/PresentationBuildTasks/PresentationBuildTasks.csproj"
+        ]
+      },
+      "src/Microsoft.DotNet.Wpf/src/PresentationBuildTasks/Microsoft.WinFX.targets": {
+        "sha256": "f2016740472b8cb891f4e8f8c33b2ea3b54f5fc024d29ea8829bf96b082f5e8a",
+        "targets": [
+          "DesignTimeMarkupCompilation",
+          "PrepareResourcesForSatelliteAssemblies",
+          "_AfterCompileWinFXInternal",
+          "AfterCompileWinFX",
+          "AfterMarkupCompilePass1",
+          "AfterMarkupCompilePass2",
+          "MarkupCompilePass1",
+          "MarkupCompilePass2",
+          "_CompileTemporaryAssembly",
+          "MarkupCompilePass2ForMainAssembly",
+          "GenerateTemporaryTargetAssembly",
+          "CleanupTemporaryTargetAssembly",
+          "RemoveDuplicateAnalyzers",
+          "AddIntermediateAssemblyToReferenceList",
+          "SatelliteOnlyMarkupCompilePass2",
+          "HostInBrowserValidation",
+          "SplashScreenValidation",
+          "ResignApplicationManifest",
+          "SignDeploymentManifest",
+          "FileClassification",
+          "MainResourcesGeneration",
+          "SatelliteResourceGeneration",
+          "GenerateResourceWithCultureItem",
+          "SatelliteDllsProjectOutputGroup",
+          "CheckUid",
+          "UpdateUid",
+          "RemoveUid",
+          "MergeLocalizationDirectives",
+          "AssignWinFXEmbeddedResource"
+        ],
+        "tasks": [
+          "Microsoft.Build.Tasks.Windows.MarkupCompilePass1",
+          "Microsoft.Build.Tasks.Windows.UidManager",
+          "Microsoft.Build.Tasks.Windows.ResourcesGenerator",
+          "Microsoft.Build.Tasks.Windows.FileClassifier",
+          "Microsoft.Build.Tasks.Windows.MarkupCompilePass2",
+          "Microsoft.Build.Tasks.Windows.GenerateTemporaryTargetAssembly",
+          "Microsoft.Build.Tasks.Windows.MergeLocalizationDirectives"
+        ],
+        "inputs": [
+          "src/Microsoft.DotNet.Wpf/src/PresentationBuildTasks/PresentationBuildTasks.csproj"
+        ]
+      },
+      "src/Microsoft.DotNet.Wpf/src/PresentationCore/PresentationCore.csproj": {
+        "sha256": "d09b462b0e09a0232e48637255111a948d6cc2c3c58e442aa0b814690cfa6064",
+        "targets": [],
+        "tasks": [],
+        "inputs": [
+          "src/Microsoft.DotNet.Wpf/src/PresentationCore/System/Windows/Media/Resources/ColorProfiles/sRGB.icm"
+        ]
+      }
+    }
+  }
+}
