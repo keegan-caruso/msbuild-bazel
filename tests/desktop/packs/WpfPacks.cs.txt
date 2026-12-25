@@ -1,0 +1,124 @@
+using System.Reflection;
+using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Xml.Linq;
+
+// Both inputs are graph workspaces. Never search for an assembly by filename:
+// a cycle breaker may use exactly the same identity as the shipping assembly.
+var contract = JsonSerializer.Deserialize<Contract>(File.ReadAllText(args[4]), JsonSerializerOptions.Web)!;
+var excluded = contract.ExcludedCycles.Keys.ToHashSet(StringComparer.Ordinal);
+foreach (var workspace in args.Take(2).Distinct())
+{
+    foreach (var owner in contract.ExcludedCycles.Values)
+    {
+        string folder = Path.Combine(workspace, "artifacts/bin", owner);
+        if (Directory.Exists(folder))
+            foreach (string dll in Directory.EnumerateFiles(folder, owner.Split('-')[0] + ".dll", SearchOption.AllDirectories))
+                excluded.Add(Hash(dll));
+    }
+}
+
+static string Hash(string path)
+{
+    using var stream = File.OpenRead(path);
+    return Convert.ToHexStringLower(SHA256.HashData(stream));
+}
+
+static XElement ListRoot() => new("FileList",
+    new XAttribute("TargetFrameworkIdentifier", ".NETCoreApp"),
+    new XAttribute("TargetFrameworkVersion", "11.0"),
+    new XAttribute("FrameworkName", "Microsoft.WindowsDesktop.App.WPF"));
+
+var references = ListRoot();
+var runtime = ListRoot();
+var entries = new SortedDictionary<string, object>(StringComparer.Ordinal);
+var identities = new Dictionary<string, AssemblyName>(StringComparer.Ordinal);
+const string rid = "runtimes/win-x64/";
+
+void Add(string owner, string member, string[] paths, bool reference = false, string? culture = null)
+{
+    string prefix = reference ? "ref/net11.0/" : rid;
+    string relative = prefix + member;
+    string Source(string path) => Path.Combine(args[reference ? 0 : 1], "artifacts/bin", path);
+    string file = Source(paths[0]);
+    string hash = Hash(file);
+    if (excluded.Contains(hash))
+        throw new InvalidDataException($"Cycle breaker selected for {relative}");
+    if (paths.Skip(1).Any(path => Hash(Source(path)) != hash))
+        throw new InvalidDataException($"Conflicting copies of {relative}");
+
+    using var stream = File.OpenRead(file);
+    using var pe = new PEReader(stream);
+    bool native = member.StartsWith("native/", StringComparison.Ordinal);
+    if (native)
+    {
+        if (pe.HasMetadata || pe.PEHeaders.CoffHeader.Machine != Machine.Amd64 || !pe.PEHeaders.IsDll)
+            throw new InvalidDataException($"Expected a Windows x64 native DLL: {relative}");
+        runtime.Add(new XElement("File", new XAttribute("Type", "Native"), new XAttribute("Path", relative)));
+    }
+    else
+    {
+        var identity = AssemblyName.GetAssemblyName(file);
+        if (Path.GetFileName(member) != identity.Name + ".dll" || (identity.CultureName ?? "") != (culture ?? ""))
+            throw new InvalidDataException($"Unexpected assembly identity: {relative}");
+        // The handcrafted Printing project omits AttributesForReferenceAssemblies.cs.
+        // Its pure IL output is distinct from the shipping C++/CLI DLL.
+        bool mixed = !reference && culture is null && owner is "System.Printing" or "DirectWriteForwarder";
+        var flags = pe.PEHeaders.CorHeader!.Flags;
+        if (PackMetadata.IsReference(pe) != (reference && owner != "System.Printing") ||
+            (reference && !flags.HasFlag(CorFlags.ILOnly)) ||
+            flags.HasFlag(CorFlags.NativeEntryPoint) != mixed ||
+            (mixed && (flags.HasFlag(CorFlags.ILOnly) || pe.PEHeaders.CoffHeader.Machine != Machine.Amd64)))
+            throw new InvalidDataException($"Unexpected WPF assembly role: {relative}");
+        if (!reference && culture is null)
+            identities.Add(owner, identity);
+        if (reference)
+        {
+            // The owner paths above already enforce the distinct Fluent names.
+            // ShippingProjects.props selects MicrosoftShared for PresentationUI but not PresentationUI-ref.
+            var implementation = identities[owner];
+            string token = Convert.ToHexStringLower(identity.GetPublicKeyToken() ?? []);
+            string runtimeToken = Convert.ToHexStringLower(implementation.GetPublicKeyToken() ?? []);
+            bool validTokens = owner == "PresentationUI"
+                ? token == "b77a5c561934e089" && runtimeToken == "31bf3856ad364e35"
+                : token == runtimeToken;
+            if (identity.Version != implementation.Version || !validTokens)
+                throw new InvalidDataException($"WPF reference/runtime mismatch: {owner}");
+        }
+        (reference ? references : runtime).Add(PackMetadata.Entry(file, identity, relative));
+    }
+
+    string destination = Path.Combine(args[reference ? 2 : 3], relative);
+    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+    File.Copy(file, destination);
+    entries.Add(relative, new { paths, sha256 = hash });
+}
+
+foreach (string owner in contract.Managed)
+{
+    string path = owner + "/x64/Release/net11.0/";
+    Add(owner, $"lib/net11.0/{owner}.dll", [path + owner + ".dll"]);
+    if (contract.Satellites.Contains(owner))
+        foreach (string culture in contract.Cultures)
+        {
+            string name = $"{culture}/{owner}.resources.dll";
+            Add(owner, "lib/net11.0/" + name, [path + name], culture: culture);
+        }
+}
+foreach (var (name, paths) in contract.Native)
+    Add(name, "native/" + name, paths);
+foreach (string owner in contract.References)
+{
+    string name = (owner == "PresentationFramework.Fluent" ? "Fluent" : owner) + ".dll";
+    Add(owner, name, [$"{owner}-ref/Release/net11.0/{name}"], reference: true);
+}
+
+Directory.CreateDirectory(Path.Combine(args[2], "data"));
+Directory.CreateDirectory(Path.Combine(args[3], "data"));
+references.Save(Path.Combine(args[2], "data/FrameworkList.xml"));
+runtime.Save(Path.Combine(args[3], "data/RuntimeList.xml"));
+File.WriteAllText(args[5], JsonSerializer.Serialize(entries));
+
+record Contract(string[] Managed, string[] Satellites, string[] Cultures, string[] References,
+    Dictionary<string, string[]> Native, Dictionary<string, string> ExcludedCycles);

@@ -1,0 +1,52 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Xml.Linq;
+
+internal static class PackMetadata
+{
+    // Inspect metadata without loading Windows assemblies on the build host.
+    internal static bool IsReference(string file)
+    {
+        using var stream = File.OpenRead(file);
+        using var pe = new PEReader(stream);
+        if (!pe.HasMetadata)
+            throw new InvalidDataException($"Expected a managed desktop assembly: {file}");
+        return IsReference(pe);
+    }
+
+    internal static bool IsReference(PEReader pe)
+    {
+        var reader = pe.GetMetadataReader();
+        foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
+        {
+            var constructor = reader.GetCustomAttribute(handle).Constructor;
+            if (constructor.Kind != HandleKind.MemberReference)
+                continue;
+            var parent = reader.GetMemberReference((MemberReferenceHandle)constructor).Parent;
+            if (parent.Kind != HandleKind.TypeReference)
+                continue;
+            var type = reader.GetTypeReference((TypeReferenceHandle)parent);
+            if (reader.GetString(type.Name) == "ReferenceAssemblyAttribute" &&
+                reader.GetString(type.Namespace) == "System.Runtime.CompilerServices")
+                return true;
+        }
+        return false;
+    }
+
+    internal static XElement Entry(string path, AssemblyName name, string relative)
+    {
+        bool satellite = name.CultureName is { Length: > 0 };
+        var entry = new XElement("File",
+            new XAttribute("Type", satellite ? "Resources" : "Managed"),
+            new XAttribute("Path", relative),
+            new XAttribute("AssemblyName", name.Name!),
+            new XAttribute("PublicKeyToken", Convert.ToHexStringLower(name.GetPublicKeyToken() ?? [])),
+            new XAttribute("AssemblyVersion", name.Version!),
+            new XAttribute("FileVersion", FileVersionInfo.GetVersionInfo(path).FileVersion ?? ""));
+        if (satellite)
+            entry.Add(new XAttribute("Culture", name.CultureName!));
+        return entry;
+    }
+}

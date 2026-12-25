@@ -1,5 +1,9 @@
 """WPF inventory controls use owner paths, including the independent reference projects."""
+import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -82,3 +86,97 @@ class WpfInventoryTests(unittest.TestCase):
         runtime.write_bytes(b'wrong')
         with self.assertRaisesRegex(ValueError, 'differs from workspace'):
             wpf.compare(items, {}, self.root / 'runtime', 'runtime', hashes)
+
+
+PACKS = Path(__file__).resolve().parents[1] / 'desktop/packs'
+
+
+class WpfPackTests(unittest.TestCase):
+    def test_control_counts_and_roles(self):
+        contract = json.loads((PACKS / 'wpf.json').read_text())
+        self.assertEqual([29, 23, 13, 13, 6, 8], [len(contract[k]) for k in
+                         ['managed', 'references', 'satellites', 'cultures', 'native', 'excludedCycles']])
+        self.assertEqual(2, len(contract['native']['Ijwhost.dll']))
+        self.assertTrue(set(contract['references']) <= set(contract['managed']))
+        self.assertTrue(set(contract['satellites']) <= set(contract['managed']))
+
+    def test_managed_pack_and_rejections(self):
+        sdk = os.environ.get('RULES_MSBUILD_DOTNET_ROOT')
+        if not sdk:
+            self.skipTest('Set RULES_MSBUILD_DOTNET_ROOT for the PE fixture')
+        dotnet = Path(sdk) / ('dotnet.exe' if os.name == 'nt' else 'dotnet')
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        tool = root / 'tool'
+        tool.mkdir()
+        for source in ('WpfPacks.csproj', 'PackMetadata.cs.txt', 'WpfPacks.cs.txt', 'Directory.Build.props'):
+            shutil.copyfile(PACKS / source, tool / source)
+        (root / 'NuGet.Config').write_text('<configuration><packageSources><clear /></packageSources></configuration>')
+        app = root / 'app'
+        app.mkdir()
+        (app / 'Probe.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                                         '<TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>')
+        (app / 'Program.cs').write_text('public class Probe { public int Value => 1; }')
+        (app / 'Caption.de.resx').write_text('<root><data name="Text"><value>Test</value></data></root>')
+        for project in (app, tool):
+            result = subprocess.run([dotnet, 'build', '-c', 'Release', '-v:q'], cwd=project,
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+        files = {'Probe.dll': 'Probe-ref/Release/net11.0/Probe.dll',
+                 'lib/net11.0/Probe.dll': 'Probe/x64/Release/net11.0/Probe.dll',
+                 'lib/net11.0/de/Probe.resources.dll': 'Probe/x64/Release/net11.0/de/Probe.resources.dll'}
+        selected = {}
+        for target, owner in files.items():
+            dest = root / 'artifacts/bin' / owner
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            ref = target == 'Probe.dll'
+            src = app / ('obj/Release/net11.0/ref/Probe.dll' if ref else target.replace('lib/', 'bin/Release/'))
+            shutil.copyfile(src, dest)
+            role = 'reference' if ref else 'satellite' if '/de/' in target else 'managed'
+            selected[target] = dict(paths=[owner], group=role, sha256=wpf.digest(dest))
+        contract = wpf.pack_contract(selected, {'f' * 64: 'Probe-cycle'})
+        contract['cultures'] = ['de']
+
+        def compose(name, expected=None):
+            work = root / name
+            work.mkdir()
+            (work / 'contract.json').write_text(json.dumps(contract))
+            result = subprocess.run([dotnet, tool / 'bin/Release/net11.0/WpfPacks.dll', root, root,
+                                     'ref', 'runtime', 'contract.json', 'receipt.json'], cwd=work,
+                                    capture_output=True, text=True, timeout=60)
+            if expected:
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(expected, result.stdout + result.stderr)
+            else:
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return work / 'ref', work / 'runtime', work / 'receipt.json'
+
+        outputs = compose('positive')
+        self.assertEqual(3, wpf.verify_packs(selected, {}, root, *outputs)['verified'])
+        extra = outputs[1] / 'unexpected.txt'
+        extra.write_text('extra')
+        with self.assertRaisesRegex(ValueError, 'inventory'):
+            wpf.verify_packs(selected, {}, root, *outputs)
+        extra.unlink()
+        outputs[2].write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'receipt'):
+            wpf.verify_packs(selected, {}, root, *outputs)
+        runtime_xml = outputs[1] / 'data/RuntimeList.xml'
+        runtime_xml.write_text(runtime_xml.read_text(encoding='utf-8').replace('Culture="de"', 'Culture="fr"'),
+                               encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'file role'):
+            wpf.verify_packs(selected, {}, root, *outputs)
+        impl = root / 'artifacts/bin' / files['lib/net11.0/Probe.dll']
+        contract['native']['wrong.dll'] = [files['lib/net11.0/Probe.dll'], files['Probe.dll']]
+        compose('conflicting-native', 'Conflicting copies')
+        contract['native']['wrong.dll'] = [files['lib/net11.0/Probe.dll']]
+        compose('wrong-native', 'Expected a Windows x64 native DLL')
+        contract['native'].clear()
+        shutil.copyfile(impl, root / 'artifacts/bin' / files['Probe.dll'])
+        compose('implementation', 'Unexpected WPF assembly role')
+        cycle = root / 'artifacts/bin/Probe-cycle'
+        cycle.mkdir()
+        shutil.copyfile(impl, cycle / 'Probe.dll')
+        compose('cycle', 'Cycle breaker')

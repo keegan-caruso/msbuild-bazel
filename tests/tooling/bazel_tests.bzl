@@ -94,10 +94,20 @@ _TESTS = {
         "tests/graph_build/winforms_source.py",
         "tests/graph_build/WinFormsConsumer.cs.txt",
         "//tests/desktop/packs:Directory.Build.props",
+        "//tests/desktop/packs:PackMetadata.cs.txt",
         "//tests/desktop/packs:WinFormsPacks.cs.txt",
         "//tests/desktop/packs:WinFormsPacks.csproj",
     ],
-    "test_wpf_inventory": ["tests/graph_build/wpf_inventory.py", "tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
+    "test_wpf_inventory": [
+        "tests/graph_build/wpf_inventory.py",
+        "tests/graph_build/winforms_inventory.py",
+        "tests/graph_build/winforms_source.py",
+        "//tests/desktop/packs:Directory.Build.props",
+        "//tests/desktop/packs:PackMetadata.cs.txt",
+        "//tests/desktop/packs:WpfPacks.cs.txt",
+        "//tests/desktop/packs:WpfPacks.csproj",
+        "//tests/desktop/packs:wpf.json",
+    ],
     "test_system_bwrap": ["tests/runtime/system_bwrap.py"],
 }
 
@@ -109,7 +119,7 @@ def tooling_tests(name = "portable_tooling"):
             src = "tests/tooling/" + stem + ".py",
             data = data,
             tools = [],
-            sdk = stem in ["test_graph_editor", "test_winforms_source"],
+            sdk = stem in ["test_graph_editor", "test_winforms_source", "test_wpf_inventory"],
             unittest = True,
         )
 
