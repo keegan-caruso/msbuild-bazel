@@ -33,6 +33,7 @@ filegroup(
     srcs = [
         "BUILD.bazel",
         "//tests/desktop/packs:BUILD.bazel",
+        "//tests/desktop/packs:defs.bzl",
     ] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
 )

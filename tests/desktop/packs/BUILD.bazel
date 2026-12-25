@@ -1,6 +1,11 @@
 exports_files([
     "BUILD.bazel",
     "Directory.Build.props",
+    "PackMetadata.cs.txt",
     "WinFormsPacks.cs.txt",
     "WinFormsPacks.csproj",
+    "WpfPacks.cs.txt",
+    "WpfPacks.csproj",
+    "defs.bzl",
+    "wpf.json",
 ])
