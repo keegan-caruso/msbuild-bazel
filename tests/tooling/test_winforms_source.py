@@ -72,6 +72,32 @@ class WinFormsSourceTests(unittest.TestCase):
         shutil.rmtree(root)
         probe.verify_loaded(loaded, self.manifest)
 
+    def test_disposable_copy_runs_before_only_forms_dll_is_removed(self):
+        workspace = self.base / 'workspace'
+        probe.prepare(self.manifest, self.source, workspace)
+        staged = workspace / 'assets/runtime'
+        (staged / 'Consumer.dll').write_bytes(b'app')
+        output = self.base / 'disposable'
+        loaded = dict(dotnet=str(self.base / 'dotnet'), directory=str(self.base / 'deleted'))
+        calls = []
+        def command(name, arguments, cwd, env, success=True):
+            calls.append(name)
+            self.assertEqual([loaded['dotnet'], output / 'Consumer.dll'], arguments)
+            self.assertEqual(output, cwd)
+            self.assertEqual('0', env['DOTNET_MULTILEVEL_LOOKUP'])
+            if success:
+                probe.verify_output(output, self.manifest)
+                receipt = dict(sourceCommit=self.manifest['sourceCommit'], directory=str(output),
+                               controls=dict(apartment='STA', form=True, button=True, clicks=2),
+                               assemblies={key: dict(path=str(output / (key + '.dll')), sha256=pair['runtime']['sha256'])
+                                           for key, pair in self.manifest['assemblies'].items()})
+                return 'SOURCE-RECEIPT:' + json.dumps(receipt) + '\nWINFORMS-SOURCE:STA:2'
+            self.assertEqual({'System.Windows.Forms.dll'}, {f.name for f in staged.iterdir()} - {f.name for f in output.iterdir()})
+            return 'Missing source runtime product: System.Windows.Forms'
+        probe.verify_copy(command, staged, output, loaded, self.manifest, {})
+        self.assertEqual(['copied-app', 'missing-product'], calls)
+        probe.verify_output(staged, self.manifest)
+
     def test_project_selects_source_references_without_implicit_desktop_framework(self):
         output = self.base / 'workspace'
         probe.prepare(self.manifest, self.source, output)

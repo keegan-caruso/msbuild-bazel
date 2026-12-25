@@ -264,6 +264,24 @@ def check_launch(text, manifest):
     return loaded
 
 
+def verify_copy(command, staged, output, loaded, manifest, env):
+    # The launcher removes its temporary run directory on exit. Use the
+    # durable graph products to reproduce the exact manifest-checked bytes.
+    copy_runtime(staged, output)
+    verify_output(output, manifest)
+    dotnet_env = dict(env)
+    dotnet_env['DOTNET_ROOT'] = str(Path(loaded['dotnet']).parent)
+    dotnet_env['DOTNET_MULTILEVEL_LOOKUP'] = '0'
+    launch = [loaded['dotnet'], output / 'Consumer.dll']
+    copied = check_launch(command('copied-app', launch, cwd=output, env=dotnet_env), manifest)
+    if Path(copied['directory']) != output:
+        raise RuntimeError('Expected the disposable app to load its own copies')
+    (output / 'System.Windows.Forms.dll').unlink()
+    text = command('missing-product', launch, cwd=output, success=False, env=dotnet_env)
+    if 'Missing source runtime product: System.Windows.Forms' not in text or 'SOURCE-RECEIPT:' in text:
+        raise RuntimeError('Missing-product process failed without the expected source guard')
+
+
 def require_windows():
     if os.name != 'nt' or platform.machine().lower() not in ['amd64', 'x86_64']:
         raise ValueError('run requires native Windows x64; prepare and portable tests work on other hosts')
@@ -318,21 +336,8 @@ def run_prepared(directory, manifest=None):
         text = command('consumer', startup + ['run', '//:app'] + flags)
         loaded = check_launch(text, manifest)
         (directory / 'loaded.json').write_text(json.dumps(loaded, indent=2) + '\n', encoding='utf-8')
-        # The launcher removes its temporary run directory on exit. Use the
-        # durable graph products to reproduce the exact manifest-checked bytes.
-        copy_runtime(inventories[0].parent, output)
-        verify_output(output, manifest)
-        dotnet_env = dict(bazel_environment())
-        dotnet_env['DOTNET_ROOT'] = str(Path(loaded['dotnet']).parent)
-        dotnet_env['DOTNET_MULTILEVEL_LOOKUP'] = '0'
-        launch = [loaded['dotnet'], output / 'Consumer.dll']
-        copied = check_launch(command('copied-app', launch, cwd=output, env=dotnet_env), manifest)
-        if Path(copied['directory']) != output:
-            raise RuntimeError('Expected the disposable app to load its own copies')
-        (output / 'System.Windows.Forms.dll').unlink()
-        text = command('missing-product', launch, cwd=output, success=False, env=dotnet_env)
-        if 'Missing source runtime product: System.Windows.Forms' not in text or 'SOURCE-RECEIPT:' in text:
-            raise RuntimeError('Missing-product process failed without the expected source guard')
+        output = directory.parent / (directory.name + '-missing-product')
+        verify_copy(command, inventories[0].parent, output, loaded, manifest, bazel_environment())
     finally:
         try:
             command('shutdown', startup + ['shutdown'])
