@@ -13,7 +13,7 @@ _CASES = {
     "SourceSdkArchiveTests": ["ArtifactTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
-    "NuGetUpdate": ["ProjectSync"],
+    "NuGetUpdate": ["ProjectSync", "GraphBuild"],
     "Observations": [],
     "Partitions": ["ProjectSync"],
     "SyncContracts": ["ProjectSync", "GraphBuild"],
