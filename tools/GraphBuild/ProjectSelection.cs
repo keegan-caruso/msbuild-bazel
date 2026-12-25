@@ -39,8 +39,7 @@ internal sealed record ProjectSelection(string[] Entries, string[] Projects, Dic
             }
             var configuration = configurations[0];
             if (!configuration.ReferenceBoundary || configuration.ImplementationDependencies?.Length > 0 ||
-                configuration.OutputFiles?.Length > 0 || configuration.CompileGlobs?.Length > 0 ||
-                project.CompileGlobs?.Length > 0)
+                configuration.OutputFiles?.Length > 0)
             {
                 throw new InvalidDataException("Project requires a standard reference boundary: " + path);
             }
@@ -48,11 +47,13 @@ internal sealed record ProjectSelection(string[] Entries, string[] Projects, Dic
             {
                 project = project with
                 {
-                    Inputs = project.Inputs.Where(definitions.ContainsKey).ToArray()
+                    Inputs = project.Inputs.Where(definitions.ContainsKey).ToArray(),
+                    CompileGlobs = null
                 };
                 configuration = configuration with
                 {
-                    Inputs = configuration.Inputs.Where(definitions.ContainsKey).Concat(external.Inputs()).ToArray()
+                    Inputs = configuration.Inputs.Where(definitions.ContainsKey).Concat(external.Inputs()).ToArray(),
+                    CompileGlobs = null
                 };
             }
             inputs.UnionWith(project.Inputs);

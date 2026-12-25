@@ -265,7 +265,7 @@ internal static class GraphStarlarkEmitter
             mappings.EntryProperties.Count == 0 && qualified.Declarations.Count > 1 &&
             graph.ProjectNodes.Count == runtimeOutputs.Count && graph.ProjectNodes.Count == qualified.Declarations.Count &&
             graph.ProjectNodes.All(node => node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
-                qualified.CompileGlobs[node].Length == 0 && qualified.CanUseReferenceBoundary(node) &&
+                qualified.CanUseReferenceBoundary(node) &&
                 qualified.ImplementationDependencies[node].Length == 0);
         if (partitionable)
         {
@@ -294,6 +294,11 @@ internal static class GraphStarlarkEmitter
             {
                 var path = evaluated.Relative(node.ProjectInstance.FullPath);
                 var files = evaluated.Inputs[ConfiguredProjectKey.Create(node.ProjectInstance)];
+                var globs = qualified.CompileGlobs[node];
+                if (globs.Length > 0)
+                {
+                    files = files.Where(file => !globs.Any(pattern => GraphSourcePattern.Matches(pattern, file))).ToArray();
+                }
                 // Shared lock files remain inputs even outside the selected closure.
                 projectInputs.Add(path, qualified.CachedPackages ? files.Except(qualified.Shared, StringComparer.Ordinal).ToArray() : files);
                 projectReferences.Add(path, node.ProjectReferences.Select(child => evaluated.Relative(child.ProjectInstance.FullPath))
@@ -349,6 +354,7 @@ internal static class GraphStarlarkEmitter
             // private. The action checks the execution toolchain and source paths.
             if ((qualified.PartitionPackages || contractData["BatchRestoreEligible"] is not null) &&
                 qualified.SandboxLayout && qualified.InputDirectories.Length == 0 && qualified.TemporaryDirectories.Length == 0 &&
+                qualified.CompileGlobs.Values.All(globs => globs.Length == 0) &&
                 qualified.Shared.All(path => path == "global.json" || qualified.PartitionPackages && NuGetLocks.IsLockFile(path)))
             {
                 // Inference checks the project XML and the complete managed library
@@ -356,7 +362,21 @@ internal static class GraphStarlarkEmitter
                 automaticBuild = inferReferences && referenceInputs;
                 selectionArguments += "        automatic_sandbox_inputs = sandbox_inputs == None,\n";
             }
+            var sharedSrcs = qualified.Shared
+                .Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            var projectCompileGlobs = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (var node in graph.ProjectNodes)
+            {
+                if (qualified.CompileGlobs[node].Length > 0)
+                {
+                    projectCompileGlobs.Add(evaluated.Relative(node.ProjectInstance.FullPath), qualified.CompileGlobs[node]);
+                }
+            }
             selectionArguments += (resolveDependencies ? "        resolve_external_dependencies = True,\n" : "") +
+                "        contract_json = " + StarlarkLiteral.Serialize(contractData.ToJsonString()) + " if " + selected + " else \"\",\n" +
+                "        shared_srcs = " + StarlarkLiteral.Serialize(sharedSrcs) + " if " + selected + " else None,\n" +
+                (projectCompileGlobs.Count == 0 ? "" : "        project_compile_globs = " + StarlarkLiteral.Serialize(projectCompileGlobs) + " if " + selected + " else {},\n") +
                 "        project_inputs = " + StarlarkLiteral.Serialize(projectInputs) + " if " + selected + " else {},\n" +
                 "        project_references = " + StarlarkLiteral.Serialize(projectReferences) + " if " + selected + " else {},\n" +
                 "        project_definitions = " + StarlarkLiteral.Serialize(evaluated.Definitions.Keys.Order(StringComparer.Ordinal).ToArray()) + " if " + selected + " else [],\n";

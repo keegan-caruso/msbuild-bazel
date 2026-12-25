@@ -365,6 +365,15 @@ def _runtime_layout(env, target):
     env.expect.that_str(data["native"]["dotnet"]["path"]).equals("dotnet")
     env.expect.that_str(data["shared"]).equals("shared/Microsoft.NETCore.App/10.0.0")
 
+def _starlark_contracts(env, targets):
+    env.expect.that_collection([a.mnemonic for a in targets.contracts[TestingAspectInfo].actions]).not_contains("MSBuildGraphContract")
+    env.expect.that_collection([a.mnemonic for a in targets.contracts[TestingAspectInfo].actions]).contains("FileWrite")
+    app_inputs = paths(action(targets.app, "MSBuildGraph").inputs)
+    env.expect.that_collection(app_inputs).contains("tests/analysis/starlark_part__app.contract.json")
+    env.expect.that_collection(app_inputs).not_contains("tests/analysis/Library.cs")
+    lib_inputs = paths(action(targets.lib, "MSBuildGraph").inputs)
+    env.expect.that_collection(lib_inputs).not_contains("tests/analysis/Source.cs")
+
 def _coverage(env, target):
     env.expect.that_collection(paths(target[InstrumentedFilesInfo].instrumented_files)).contains("tests/analysis/Source.cs")
     data = request(target, ".launch.json")
@@ -760,6 +769,33 @@ def graph_tests(name):
     msbuild_graph_output(name = "grouped_ref", project = "Library.csproj", graph = ":grouped", artifact = "reference", tags = ["manual"])
     msbuild_graph_binary(name = "grouped_app", project = "App.csproj", graph = ":grouped", tags = ["manual"])
     analysis_test(name = name + "_partitions", targets = {"graph": ":grouped", "app": ":grouped__app", "lib": ":grouped__lib", "reference": ":grouped_ref", "launch": ":grouped_app"}, impl = _partitions)
+    starlark_contract = json.encode({
+        "Version": 2,
+        "Entry": "App.csproj",
+        "Entries": ["App.csproj"],
+        "SdkVersion": "11.0.100",
+        "Properties": {"Configuration": "Release"},
+        "SharedInputs": [],
+        "DefinitionDigests": {"App.csproj": "0" * 64, "Library.csproj": "1" * 64},
+        "Projects": {
+            "App.csproj": {"Inputs": [], "OutputDirectories": [], "Configurations": [{"Properties": {"Configuration": "Release"}, "Inputs": ["App.csproj", "Source.cs"], "OutputDirectories": ["app"], "ReferenceBoundary": True}]},
+            "Library.csproj": {"Inputs": [], "OutputDirectories": [], "Configurations": [{"Properties": {"Configuration": "Release"}, "Inputs": ["Library.csproj", "Library.cs"], "OutputDirectories": ["lib"], "ReferenceBoundary": True}]},
+        },
+        "PartitionReferences": {"App.csproj": ["Library.csproj"], "Library.csproj": []},
+    })
+    msbuild_graph(
+        name = "starlark_part",
+        partitions = groups,
+        contract_json = starlark_contract,
+        shared_srcs = [],
+        managed_sdk = True,
+        **dict(boundary, source_root = "", split_outputs = False)
+    )
+    analysis_test(
+        name = name + "_starlark_contracts",
+        targets = {"contracts": ":starlark_part__contracts", "app": ":starlark_part__app", "lib": ":starlark_part__lib"},
+        impl = _starlark_contracts,
+    )
     msbuild_graph(
         name = "nested_partitions",
         partitions = groups,
