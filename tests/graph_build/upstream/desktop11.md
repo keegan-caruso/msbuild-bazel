@@ -112,6 +112,52 @@ It checks the loaded task path, generated fields and event hookup, and
 the BAML bytes in `Probe.g.resources`. This exercises markup compilation
 without running a window or measuring Bazel invalidation.
 
+## WPF runtime graph
+
+Use the [PresentationFramework prerequisites](#presentationframework-with-ccli)
+and a fresh work directory. Install the x64 VC145.CRT and Windows SDK
+D3D redistributables. Run from the rules checkout with the same SDK,
+Bazelisk and WindowsBase mapping. Set `$products` to the pinned
+[control CSV](wpf/inventory.md).
+
+```powershell
+& "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Build.cs -- D:\r C:\VS $bazel bazel-bin/tests/desktop/win_WindowsBase.json --runtime
+$graph = Get-Item D:\r\o\execroot\_main\bazel-out\*\bin\graph.graph
+python tests/graph_build/wpf_inventory.py $products D:\r\w --workspace "$graph\workspace"
+```
+
+[Runtime preparation](wpf/Runtime.cs) adds a NoTargets entry for
+34 shipping projects. The graph includes both C++/CLI libraries,
+WpfGfx, PenImc and the three redistributable projects. The new
+Directory.Build.targets under src/Microsoft.DotNet.Wpf imports the
+original targets. It selects helper-only restore for native libraries,
+spells the TabLib project directory as archived and resolves the
+missing bilinearspan project to its package reference before static
+graph evaluation. Upstream normally substitutes the package at target
+time. The driver leaves existing project files unchanged.
+
+Arcade requires a source-control initialization target for native
+version resources. The two C++/CLI projects supply their own. For the
+native projects the driver imports a target that sets SourceRevisionId
+to the commit of the verified archive. There is no Git metadata in
+the archive. The input list includes PenIMC.manifest and both WPF tracing
+binaries for the resource compiler and the 14 linked images used by
+PresentationUI Documents.resx.
+
+WpfGfx normally runs four generators even during restore. Its generated
+Directory.Build.targets imports an override only during native restore
+(`_BazelCppRestore=true`). The fresh Build runs the original targets for
+processed includes, WPP traces and compiled shaders. This preserves the
+empty output directory check between restore and compilation.
+
+The Windows SDK binding supplies FXC, TraceWPP, MIDL and D3DCompiler.
+The VS layout supplies the compiler, libraries and VC runtime. The
+driver compares both redistributable DLLs with those inputs and
+PresentationNative with the DncEng transport package. Use the
+[inventory comparison](wpf/inventory.md) to check the managed,
+native and localized outputs. The workspace also contains bootstrap
+and reference assemblies. Select runtime products by their owning project.
+
 ## Managed probes on macOS ARM64
 
 From the rules checkout run `bash scripts/bazel.sh build //tests/desktop:mappings`.

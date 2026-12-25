@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 import winforms_compare as comparison
 import desktop_suites as suites
 import winforms_direct as direct
-import winforms_edits as edits
+import desktop_edits as edits
+from winforms_edits import check_behavior
 import winforms_live_products as live
 import winforms_suites as forms
 
@@ -39,13 +40,13 @@ class WinFormsEditTests(unittest.TestCase):
 
     def test_edit_behavior_checks_title_message_clicks_and_framework_change(self):
         receipt = 'EDIT-RECEIPT:title-v1|desktop-v1:2|Button, Text: Source Forms'
-        edits.check_behavior('recovery', receipt)
+        check_behavior('recovery', receipt)
         for phase, before, after in [('resource', 'title-v1', 'title-v2'), ('shared', 'desktop-v1', 'desktop-v2'),
                                      ('framework', 'Text', 'Label')]:
-            edits.check_behavior(phase, receipt.replace(before, after))
+            check_behavior(phase, receipt.replace(before, after))
             for wrong in [receipt, receipt.replace(before, after).replace(':2', ':0')]:
                 with self.assertRaisesRegex(ValueError, 'behavior'):
-                    edits.check_behavior(phase, wrong)
+                    check_behavior(phase, wrong)
 
     def test_require_graph_scope_and_output_hashes(self):
         app = dict(mnemonic='MSBuildGraph', targetLabel='//:graph')

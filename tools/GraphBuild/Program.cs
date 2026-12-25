@@ -8,6 +8,7 @@ internal static class Program
     {
         try
         {
+            Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
             if (args is ["stage-packages", var prepared, var packages])
             {
                 PreparedRestore.StagePackages(prepared, packages);

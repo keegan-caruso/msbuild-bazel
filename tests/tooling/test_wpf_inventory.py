@@ -168,7 +168,8 @@ class WpfPackTests(unittest.TestCase):
                                     capture_output=True, text=True, timeout=120)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
-        files = {'Probe.dll': 'Probe-ref/Release/net11.0/Probe.dll',
+        control_reference = 'Probe-ref/Release/net11.0/Probe.dll'
+        files = {'Probe.dll': 'Probe-ref/x64/Release/net11.0/Probe.dll',
                  'lib/net11.0/Probe.dll': 'Probe/x64/Release/net11.0/Probe.dll',
                  'lib/net11.0/de/Probe.resources.dll': 'Probe/x64/Release/net11.0/de/Probe.resources.dll'}
         selected = {}
@@ -179,7 +180,7 @@ class WpfPackTests(unittest.TestCase):
             src = app / ('obj/Release/net11.0/ref/Probe.dll' if ref else target.replace('lib/', 'bin/Release/'))
             shutil.copyfile(src, dest)
             role = 'reference' if ref else 'satellite' if '/de/' in target else 'managed'
-            selected[target] = dict(paths=[owner], group=role, sha256=wpf.digest(dest))
+            selected[target] = dict(paths=[control_reference if ref else owner], group=role, sha256=wpf.digest(dest))
         contract = wpf.pack_contract(selected, {'f' * 64: 'Probe-cycle'})
         contract['cultures'] = ['de']
 
@@ -199,6 +200,14 @@ class WpfPackTests(unittest.TestCase):
 
         outputs = compose('positive')
         self.assertEqual(3, wpf.verify_packs(selected, {}, root, *outputs)['verified'])
+        receipt = json.loads(outputs[2].read_text())
+        self.assertEqual([files['Probe.dll']], receipt['ref/net11.0/Probe.dll']['paths'])
+        reference = root / 'artifacts/bin' / files['Probe.dll']
+        other = root / 'artifacts/bin' / control_reference
+        other.parent.mkdir(parents=True)
+        reference.rename(other)
+        compose('wrong-platform', 'Probe.dll')
+        other.rename(reference)
         extra = outputs[1] / 'unexpected.txt'
         extra.write_text('extra')
         with self.assertRaisesRegex(ValueError, 'inventory'):

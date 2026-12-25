@@ -137,6 +137,14 @@ def pack_contract(selected, forbidden):
                 cultures=sorted(CULTURES), native=native, excludedCycles=forbidden)
 
 
+def graph_owners(item):
+    # The full graph builds the handcrafted references with Platform=x64.
+    # The upstream control built the same owners for AnyCPU.
+    if item['group'] == 'reference':
+        return [path.replace('-ref/Release/', '-ref/x64/Release/') for path in item['paths']]
+    return sorted(item['paths'])
+
+
 def verify_packs(selected, forbidden, workspace, refs, runtime, manifest):
     """Check every pack member, file list and manifest against the graph and D02 owners."""
     receipt = {}
@@ -163,7 +171,7 @@ def verify_packs(selected, forbidden, workspace, refs, runtime, manifest):
             sha = digest(product)
             if product.is_symlink() or not product.resolve().is_relative_to(root.resolve()) or sha in forbidden:
                 raise ValueError('Invalid WPF pack member: ' + path)
-            owners = sorted(item['paths'])
+            owners = graph_owners(item)
             if any(digest(workspace / 'artifacts/bin' / owner) != sha for owner in owners):
                 raise ValueError('WPF pack differs from workspace: ' + path)
             receipt[path] = dict(paths=owners, sha256=sha)

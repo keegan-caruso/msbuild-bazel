@@ -3,6 +3,7 @@ exports_files([
     "ConfiguredProjectKey.cs",
     "CppCliOutputPaths.cs",
     "BUILD.bazel",
+    "DesktopGraphHost/Program.cs",
     "Directory.Build.props",
     "MSBuildTool.props",
     "MSBuildAdapter.props",

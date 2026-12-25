@@ -184,6 +184,7 @@ internal static class CppCliRestore
                 WorkingDirectory = root,
                 UseShellExecute = false
             };
+            process.Environment[CppHelperBinding.RestorePhase] = "true";
             process.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
             process.Environment["MSBUILDUSESERVER"] = "0";
             process.Environment["MSBUILDDISABLENODEREUSE"] = "1";

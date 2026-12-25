@@ -7,7 +7,9 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
+import desktop_edits as edits
 import wpf_consumer as probe
+import wpf_edits
 
 
 class WpfConsumerTests(unittest.TestCase):
@@ -19,6 +21,7 @@ class WpfConsumerTests(unittest.TestCase):
         for name in probe.REFERENCES:
             self.manifest[probe.REF + name + '.dll'] = dict(sha256='a' * 64)
             self.manifest[probe.LIB + name + '.dll'] = dict(sha256='b' * 64)
+        self.manifest[probe.LIB + 'DirectWriteForwarder.dll'] = dict(sha256='d' * 64)
         self.manifest[probe.NATIVE + 'wpfgfx_cor3.dll'] = dict(sha256='c' * 64)
 
     def test_full_producer_lock_requires_exact_support_versions(self):
@@ -54,7 +57,7 @@ class WpfConsumerTests(unittest.TestCase):
             changed['controls'][field] = 'wrong'
             with self.assertRaisesRegex(ValueError, 'rendered'):
                 check(changed)
-        for name in ('WindowsBase.dll', 'wpfgfx_cor3.dll'):
+        for name in ('WindowsBase.dll', 'DirectWriteForwarder.dll', 'wpfgfx_cor3.dll'):
             for field in ('path', 'sha256'):
                 changed = copy.deepcopy(record)
                 changed['loaded'][name][field] = 'wrong'
@@ -64,6 +67,25 @@ class WpfConsumerTests(unittest.TestCase):
             del changed['loaded'][name]
             with self.assertRaisesRegex(ValueError, 'Missing WPF'):
                 check(changed)
+
+    def test_unreferenced_implementation_needs_one_app_local_host_binding(self):
+        target = {'selected': {'runtime': {'DirectWriteForwarder.dll': {}}}}
+        deps = dict(runtimeTarget={'name': 'app'}, targets={'app': target},
+                    libraries={'selected': {'type': 'reference'}, 'other': {'type': 'reference'}})
+        names = ['DirectWriteForwarder']
+        probe.verify_host_bindings(deps, names)
+        for group, path in [('runtime', 'DirectWriteForwarder.dll'),
+                            ('runtimeTargets', 'runtimes/win/lib/net11.0/DirectWriteForwarder.dll')]:
+            target['other'] = {group: {path: {}}}
+            with self.assertRaisesRegex(ValueError, 'single app-local'):
+                probe.verify_host_bindings(deps, names)
+        del target['other']
+        deps['libraries']['selected']['type'] = 'package'
+        with self.assertRaisesRegex(ValueError, 'single app-local'):
+            probe.verify_host_bindings(deps, names)
+        target.clear()
+        with self.assertRaisesRegex(ValueError, 'Missing app-local'):
+            probe.verify_host_bindings(deps, names)
 
     def test_validate_staged_runtime_inventory(self):
         items = {}
@@ -82,3 +104,52 @@ class WpfConsumerTests(unittest.TestCase):
         del items[probe.LIB + 'de/0.dll']
         with self.assertRaisesRegex(ValueError, 'Incomplete'):
             probe.verify_products(self.root, items)
+
+    def test_edit_behavior_and_reverts(self):
+        loaded = {Path(name).name: dict(path=str(self.root / Path(name).name), sha256=data['sha256'])
+                  for name, data in self.manifest.items() if name.startswith(probe.RUNTIME)}
+        baseline = dict(apartment='STA', mode='SoftwareOnly', label='compiled-xaml-v1',
+                        text='desktop-v1:2', pixel='A06020FF', peer='Button')
+
+        def launch(phase, controls):
+            line = json.dumps(dict(directory=str(self.root), loaded=loaded, controls=controls))
+            return wpf_edits.inspect_launch(phase, 'WPF-RECEIPT:' + line, self.manifest)
+
+        for phase, change in [('xaml', dict(pixel='802040FF')), ('shared', dict(text='desktop-v2:2')),
+                              ('framework', dict(peer='EditedButton'))]:
+            edited = dict(baseline, **change)
+            self.assertEqual(edited, launch(phase, edited))
+            self.assertEqual(baseline, launch(phase + '-revert', baseline))
+            with self.assertRaisesRegex(ValueError, 'rendered'):
+                launch(phase, baseline)
+            with self.assertRaisesRegex(ValueError, 'rendered'):
+                launch('recovery', edited)
+
+    def test_xaml_requires_fresh_baml_app_and_only_app_graph(self):
+        app = dict(mnemonic='MSBuildGraph', targetLabel='//:graph')
+        framework = dict(app, targetLabel='@@wpf_graph+//:graph')
+        base = dict(app='app', baml='baml', logic='logic', wpf='wpf')
+        both = edits.summarize([framework, app])
+        edits.check_phase('framework', both, dict(base, wpf='new'), base)
+        changed = dict(base, baml='new', app='new')
+        edits.check_phase('xaml', edits.summarize([app]), changed, base)
+        for bad in [dict(base, app='new'), dict(base, baml='new'), dict(changed, wpf='wrong')]:
+            with self.assertRaises(ValueError):
+                edits.check_phase('xaml', edits.summarize([app]), bad, base)
+        with self.assertRaisesRegex(ValueError, 'consumer graph'):
+            edits.check_phase('xaml', both, changed, base)
+
+    def test_edits_require_passing_controls_and_cold_graph_records(self):
+        receipts = [dict(name=name, exitCode=0) for name in ('sync', 'build', 'sync-check', 'app', 'copied-app')]
+        receipt = self.root / 'receipts.json'
+        receipt.write_text(json.dumps(receipts))
+        with self.assertRaisesRegex(ValueError, 'missing-product'):
+            wpf_edits.check_seed(self.root)
+        receipt.write_text(json.dumps(receipts + [dict(name='missing-product', exitCode=1)]))
+        for name, label in [('sync', '@@wpf_graph+//:graph'), ('build', '//:graph')]:
+            action = dict(mnemonic='MSBuildGraph', targetLabel=label)
+            (self.root / (name + '.execution.json')).write_text(json.dumps(action))
+        wpf_edits.check_seed(self.root)
+        (self.root / 'build.execution.json').write_text(json.dumps(dict(action, cacheHit=True)))
+        with self.assertRaisesRegex(ValueError, 'uncached'):
+            wpf_edits.check_seed(self.root)

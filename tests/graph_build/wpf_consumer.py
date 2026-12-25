@@ -44,8 +44,10 @@ def prepare(producer, consumer):
     shutil.copyfile(fixture / 'WpfApp/MainWindow.xaml.cs', app / 'MainWindow.xaml.cs')
     shutil.copyfile(Path(__file__).with_name('WpfConsumer.cs.txt'), app / 'Program.cs')
     xaml = (fixture / 'WpfApp/MainWindow.xaml').read_text(encoding='utf-8')
-    swatch = '<Border x:Name="Swatch" Width="32" Height="32" Background="#FF2060A0" />'
-    (app / 'MainWindow.xaml').write_text(xaml.replace('</StackPanel>', '  ' + swatch + '\n  </StackPanel>'), encoding='utf-8')
+    # RenderTargetBitmap includes a child's offset in its parent. Keep the actual
+    # XAML visual at (0, 0) so its center lands at (16, 16) in the test bitmap.
+    swatch = '<Border x:Name="Swatch" Width="32" Height="32" HorizontalAlignment="Left" Background="#FF2060A0" />'
+    (app / 'MainWindow.xaml').write_text(xaml.replace('<StackPanel>', '<StackPanel>\n    ' + swatch), encoding='utf-8')
     project = ET.parse(fixture / 'WpfApp/WpfApp.csproj')
     properties = project.find('PropertyGroup')
     for key, value in {'EnableWindowsTargeting': 'true', 'UseAppHost': 'false', 'EnableDefaultNoneItems': 'false',
@@ -65,9 +67,6 @@ def prepare(producer, consumer):
         ET.SubElement(items, 'Reference', Include=name, HintPath='assets/ref/' + REF + name + '.dll', Private='true')
     def stage(source, destination):
         ET.SubElement(items, 'None', Include='assets/' + source, Link=destination, CopyToOutputDirectory='PreserveNewest')
-    for name in contract['managed']:
-        if name not in REFERENCES:
-            stage('runtime/' + LIB + name + '.dll', name + '.dll')
     for name in contract['native']:
         stage('runtime/' + NATIVE + name, name)
     for owner in contract['satellites']:
@@ -82,7 +81,14 @@ def prepare(producer, consumer):
     targets = app / 'Directory.Build.targets'
     condition = ' or '.join("'%(ReferenceCopyLocalPaths.Filename)' == '" + name + "'" for name in contract['managed'])
     copies = '<ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="' + condition + '" />'
-    copies += ''.join('<ReferenceCopyLocalPaths Include="assets/runtime/' + LIB + name + '.dll" />' for name in REFERENCES)
+    dependencies = condition.replace('ReferenceCopyLocalPaths.', 'ReferenceDependencyPaths.')
+    copies += f'<ReferenceDependencyPaths Remove="@(ReferenceDependencyPaths)" Condition="{dependencies}" />'
+    for name in contract['managed']:
+        path = '$(MSBuildProjectDirectory)/assets/runtime/' + LIB + name + '.dll'
+        copies += f'<ReferenceCopyLocalPaths Include="{path}" />'
+        if name not in REFERENCES:
+            copies += (f'<ReferencePath Include="{path}" CopyLocal="true" Private="true" '
+                       'ReferenceSourceTarget="ResolveAssemblyReference" IncludeRuntimeDependency="true" />')
     targets.write_text('''<Project>
   <Target Name="RecordSourceReferences" AfterTargets="CoreCompile">
     <GetFileHash Files="@(ReferencePathWithRefAssemblies)" Algorithm="SHA256">
@@ -142,7 +148,27 @@ def verify_build(output):
     if (runtime.get('framework', {}).get('name') != 'Microsoft.NETCore.App' or 'frameworks' in runtime or
             not set(REFERENCES) <= {k.split('/')[0] for k in deps['libraries']}):
         raise ValueError('Expected .NETCore.App and app-local WPF dependencies')
+    verify_host_bindings(deps, [name[len(LIB):-4] for name in manifest
+                                if name.startswith(LIB) and '/' not in name[len(LIB):]])
     return products, manifest
+
+
+def verify_host_bindings(deps, names):
+    expected = {name + '.dll' for name in names}
+    selected = set()
+    target = deps['targets'][deps['runtimeTarget']['name']]
+    for library, item in target.items():
+        for group in ('runtime', 'runtimeTargets'):
+            for path in item.get(group, {}):
+                name = path.rsplit('/', 1)[-1]
+                if name not in expected:
+                    continue
+                if (path != name or name in selected or group != 'runtime' or
+                        deps['libraries'][library]['type'] != 'reference'):
+                    raise ValueError('Expected a single app-local host binding for ' + name)
+                selected.add(name)
+    if expected != selected:
+        raise ValueError('Missing app-local host bindings: ' + str(sorted(expected - selected)))
 
 
 def verify_products(directory, manifest):
@@ -176,11 +202,13 @@ def verify_references(lines, manifest):
         raise ValueError('Missing or extra WPF compiler references')
 
 
-def verify_launch(text, manifest):
+def verify_launch(text, manifest, *, expected_controls=None):
     line, = [line for line in text.splitlines() if line.startswith('WPF-RECEIPT:')]
     loaded = json.loads(line.removeprefix('WPF-RECEIPT:'))
-    if loaded['controls'] != dict(apartment='STA', mode='SoftwareOnly', label='compiled-xaml-v1',
-                                  text='desktop-v1:2', pixel='A06020FF'):
+    if expected_controls is None:
+        expected_controls = dict(apartment='STA', mode='SoftwareOnly', label='compiled-xaml-v1',
+                                 text='desktop-v1:2', pixel='A06020FF')
+    if loaded['controls'] != expected_controls:
         raise ValueError('Expected STA, XAML events and a rendered swatch')
     root = Path(loaded['directory'])
     expected = {name[len(prefix):].casefold(): item['sha256'] for prefix in [LIB, NATIVE]
@@ -193,7 +221,7 @@ def verify_launch(text, manifest):
             raise ValueError('Unexpected WPF load: ' + name)
         seen.add(key)
     required = {'windowsbase.dll', 'presentationcore.dll', 'presentationframework.dll', 'system.xaml.dll',
-                'wpfgfx_cor3.dll'}
+                'directwriteforwarder.dll', 'wpfgfx_cor3.dll'}
     if not required <= seen:
         raise ValueError('Missing WPF modules: ' + str(required - seen))
     return loaded
@@ -214,13 +242,22 @@ def verify_copy(command, products, directory, loaded, manifest):
         raise RuntimeError('Missing DLL did not trigger the guard')
 
 
-def run(consumer, producer_work, *, build_only=False):
+BUILD_ARGS = ['//:graph', '@wpf_graph//:wpf_manifest', '--output_groups=+diagnostics,+intermediates']
+
+
+def build_flags(work, producer_work):
+    return ['--jobs=2', '--remote_cache=', '--disk_cache=' + str(work / 'cache'),
+            '--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1', '--distdir=' + str(producer_work)]
+
+
+def run(consumer, producer_work, *, build_only=False, trace=False):
     startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(consumer.parent / 'o'))
-    flags = ['--jobs=2', '--remote_cache=', '--disk_cache=' + str(consumer.parent / 'cache'),
-             '--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1', '--distdir=' + str(producer_work)]
+    flags = build_flags(consumer.parent, producer_work)
     receipts = []
 
     def command(name, args, *, cwd=consumer, env=None, success=True):
+        if trace and name in ['sync', 'build']:
+            args = args + ['--execution_log_json_file=' + str(consumer / (name + '.execution.json'))]
         start = time.monotonic()
         result = subprocess.run(args, cwd=cwd, env=env or bazel_environment(), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3000)
@@ -234,8 +271,7 @@ def run(consumer, producer_work, *, build_only=False):
     try:
         command('sync', startup + ['run', '//:sync'] + flags)
         declare_app(consumer)
-        command('build', startup + ['build', '//:graph', '@wpf_graph//:wpf_manifest',
-                                    '--output_groups=+diagnostics,+intermediates'] + flags)
+        command('build', startup + ['build'] + BUILD_ARGS + flags)
         output = Path(command('bin', startup + ['info', 'bazel-bin']).strip().splitlines()[-1])
         products, manifest = verify_build(output)
         shutil.copyfile(products / 'source.references.txt', consumer / 'compiler-references.txt')
@@ -255,6 +291,7 @@ if __name__ == '__main__':
     parser.add_argument('producer', type=Path, help='Prepared WPF source module with public pack and package labels')
     parser.add_argument('work', type=Path, help='Fresh short path separate from the producer')
     parser.add_argument('--build-only', action='store_true', help='Stop after BAML, pack, compiler and Sync checks')
+    parser.add_argument('--trace', action='store_true', help='Record execution logs for the edit benchmark')
     args = parser.parse_args()
     if not args.build_only:
         require_windows()
@@ -263,6 +300,6 @@ if __name__ == '__main__':
         parser.error('Keep the consumer outside the producer workspace')
     work.mkdir()
     prepare(producer, work / 'app')
-    run(work / 'app', producer.parent, build_only=args.build_only)
+    run(work / 'app', producer.parent, build_only=args.build_only, trace=args.trace)
     print('PASS WPF consumer build and Sync' if args.build_only else
           'PASS WPF consumer, rendered XAML, events and missing-product control')

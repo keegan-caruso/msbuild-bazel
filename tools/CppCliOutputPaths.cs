@@ -6,6 +6,10 @@ namespace RulesMSBuild;
 // selects a target. Never pass a caller-supplied target name to MSBuild.
 internal static class CppHelperBinding
 {
+    // Restore-only signal for reviewed native imports. Never inherit this
+    // from the invoking shell during project evaluation or compilation.
+    internal const string RestorePhase = "_BazelCppRestore";
+
     internal static string Target(string owner, string project)
     {
         var name = Path.GetFileNameWithoutExtension(owner);
