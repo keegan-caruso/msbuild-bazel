@@ -171,3 +171,30 @@ trigger the missing-DLL guard.
 Inspect `app/receipts.json`, `app/compiler-references.txt`, `app/selection.json`,
 `app/loaded.json` and the per-command logs under `WORK`. The fixture does
 not exercise WindowsFormsIntegration or PresentationUI.
+
+## Measure WPF edits
+
+Use a disposable source archive and keep the complete producer workspace,
+its `rc` SDK, `inputs.json`, declared tools and the ProjectSync build from
+the same checkout. Keep `DOTNET_ROOT` set to the 11.0.100 SDK used to run
+the producer driver. Run the standalone consumer once with execution
+logging enabled and use the same short work path for the edit run.
+
+```sh
+python tests/graph_build/wpf_consumer.py "$PRODUCER" "$WORK" --trace
+python tests/graph_build/wpf_edits.py "$PRODUCER" "$WORK"
+```
+
+The edit run requires both successful launches and the missing-DLL
+failure. It adds an observation of the button automation peer's class,
+then changes the XAML swatch color, the shared click message and the
+source peer's class name independently. It restores each file before
+continuing. The XAML edit must change both MainWindow BAML and the
+consumer assembly. The benchmark checks consumer Sync and launches the
+app in every phase. It repeats producer Sync before the edits, during
+the framework edit and after recovery.
+
+Inspect `app/receipts.json` and `app/*.execution.json` for the initial run,
+then `measurements.json` and the per-phase execution logs for the edited
+app. Recovery checks both graphs against a fresh output base on the same
+host and local disk cache.
