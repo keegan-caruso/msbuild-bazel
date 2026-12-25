@@ -111,7 +111,7 @@ foreach (var (name, paths) in contract.Native)
 foreach (string owner in contract.References)
 {
     string name = (owner == "PresentationFramework.Fluent" ? "Fluent" : owner) + ".dll";
-    Add(owner, name, [$"{owner}-ref/Release/net11.0/{name}"], reference: true);
+    Add(owner, name, [$"{owner}-ref/x64/Release/net11.0/{name}"], reference: true);
 }
 
 Directory.CreateDirectory(Path.Combine(args[2], "data"));

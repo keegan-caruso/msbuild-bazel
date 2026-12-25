@@ -39,27 +39,33 @@ python3 tests/graph_build/wpf_inventory.py "$PRODUCTS_CSV" "$WPF_SOURCE" \
   --check-contract tests/desktop/packs/wpf.json > control.json
 ```
 
-The following addition to the producer's BUILD file requires an existing
-`graph` target whose workspace contains **all** those products. The
-PresentationFramework-only graph lacks several owners.
+The [runtime driver](../desktop11.md#wpf-runtime-graph) declares
+`wpf_pack_targets(name="wpf", graph=":graph")` in the producer module.
+Continue from the same PowerShell session with the same output base,
+VS location, Bazelisk and pinned CSV. This separate build keeps the
+source workspace available for comparison.
 
-```starlark
-load("@rules_msbuild//tests/desktop/packs:defs.bzl", "wpf_pack_targets")
-
-wpf_pack_targets(name = "wpf", graph = ":graph")
+```powershell
+$env:USE_BAZEL_VERSION = (Get-Content .bazelversion -Raw).Trim()
+$env:BAZEL_VC = 'C:\VS\VC'
+Push-Location D:\r\w
+try {
+    & $bazel --ignore_all_rc_files --batch --output_user_root=D:\r\b --output_base=D:\r\o build //:wpf_packs //:graph --distdir=D:\r --jobs=2 --output_groups=+workspace,+diagnostics,+intermediates --action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1 --symlink_prefix=/
+    if ($LASTEXITCODE) { throw 'WPF pack build failed' }
+} finally { Pop-Location }
+$bin = (Get-Item D:\r\o\execroot\_main\bazel-out\*\bin\graph.graph).Parent.FullName
+python tests/graph_build/wpf_inventory.py $products D:\r\w --check-contract tests/desktop/packs/wpf.json --packs $bin
 ```
 
-Include `//:wpf_packs` alongside `//:graph` in the producer build, retaining
-the workspace output group. The public labels `//:wpf_reference_pack` and
+The full graph supplies handcrafted references at
+`<owner>-ref/x64/Release/net11.0`. The control and the standalone reference
+graph omit the `x64` directory. The pack tool selects only the full graph
+paths. The PresentationFramework-only graph lacks several owners.
+
+The public labels `//:wpf_reference_pack` and
 `//:wpf_runtime_pack` each expose one directory for graph inputs.
 `//:wpf_manifest` supplies the relative pack path, graph owners and SHA-256
-for every DLL. Set `BIN` to the producer's Bazel binary output directory
-and run from the rules checkout.
-
-```sh
-python3 tests/graph_build/wpf_inventory.py "$PRODUCTS_CSV" "$WPF_SOURCE" \
-  --check-contract tests/desktop/packs/wpf.json --packs "$BIN" > packs.json
-```
+for every DLL.
 
 The verifier compares both trees with the control inventory, XML file
 lists, owner receipt and graph bytes, including both IJW host copies.
@@ -116,12 +122,8 @@ python3 "$RULES/tests/graph_build/wpf_inventory.py" "$PRODUCTS_CSV" "$WPF_SOURCE
 
 The [consumer driver](../../wpf_consumer.py) needs the full source graph in a
 separate `wpf_graph` module with its `nuget.lock.json`, `packages` inventory,
-registered RC1 SDK and `wpf_pack_targets` above. Also expose the locked packages
-in that module's root BUILD file.
-
-```starlark
-alias(name = "wpf_packages", actual = ":packages", visibility = ["//visibility:public"])
-```
+registered RC1 SDK and `wpf_pack_targets` above. The runtime driver
+exposes the package inventory as `@wpf_graph//:wpf_packages`.
 
 Run from the rules checkout on native Windows x64 with Python 3, the producer's
 VS and Git Bash settings, and `RULES_MSBUILD_BAZELISK` pointing to pinned

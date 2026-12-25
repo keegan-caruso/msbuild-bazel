@@ -253,6 +253,8 @@ File.WriteAllText(Combine(root, "MODULE.bazel"), $"""
     """);
 using (var build = File.CreateText(Combine(root, "BUILD.bazel")))
 {
+    if (full)
+        build.WriteLine("""load("@rules_msbuild//tests/desktop/packs:defs.bzl","wpf_pack_targets")""");
     build.WriteLine("""
         load("@rules_msbuild//msbuild:defs.bzl","msbuild_tool","msbuild_file_binding","msbuild_layout","msbuild_nuget_package")
         load("@rules_msbuild//msbuild:nuget.bzl","nuget_inventory")
@@ -271,6 +273,11 @@ using (var build = File.CreateText(Combine(root, "BUILD.bazel")))
     foreach (var (name, property, _) in tools)
         build.WriteLine($"""msbuild_file_binding(name="{name}",tool=":{Layout(name)}_tool",property_name="{property}")""");
     build.WriteLine("""app_graph(name="graph",partitions=None,retain_intermediates=True)""");
+    if (full)
+        build.WriteLine("""
+            wpf_pack_targets(name="wpf",graph=":graph")
+            alias(name="wpf_packages",actual=":packages",visibility=["//visibility:public"])
+            """);
 }
 Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", File.ReadAllText(".bazelversion").Trim());
 Environment.SetEnvironmentVariable("BAZEL_VC", Combine(vs, "VC"));
