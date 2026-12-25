@@ -77,7 +77,6 @@ filegroup(
         "global.json",
         "//msbuild:integration_sources",
         "//tools:BUILD.bazel",
-        "//tools:IsolatedDotnet.cs",
         "//tools/ArtifactTools:BUILD.bazel",
         "//tools/ArtifactTools:sources",
         "//tools/GraphBuild:BUILD.bazel",

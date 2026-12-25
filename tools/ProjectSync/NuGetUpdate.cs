@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-
 namespace RulesMSBuild.ProjectSync;
 
 // NuGet resolves in an owned workspace. Builds consume only the resulting locks.

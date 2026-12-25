@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using RulesMSBuild;
+using RulesMSBuild.ArtifactTools;
 
 public sealed class LauncherStaging : ToolFixture
 {
