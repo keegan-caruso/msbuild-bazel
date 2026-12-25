@@ -166,7 +166,14 @@ Requirements: unambiguous root config, public HTTPS V3 feeds, no source symlinks
 
 ### Experimental C++/CLI dependencies
 
-For trusted WPF projects with `RestoreProjectStyle=Unknown`, map each workspace-relative `.vcxproj` in `cppCliHelpers` to its generated `project` under `obj`, `sha256`, `targetFramework` and `runtimeIdentifier`. The updater runs `CppCliHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
+For trusted WPF graphs with a managed entry, map each workspace-relative `.vcxproj` in `cppCliHelpers` to its generated `project` under `obj`, `sha256`, `targetFramework` and `runtimeIdentifier`. The helper path below `IntermediateOutputPath` selects the Restore target. Replace `NAME` with the project name.
+
+| Generated project | Evaluated owner |
+| --- | --- |
+| `CppCliSupport/CppClrSupport_NAME.csproj` | NetCore dynamic library with `RestoreProjectStyle=Unknown` and `ManagedCxx` true or unset |
+| `CppSupport/CppSupport_NAME.csproj` | External x64 static or dynamic library with `CLRSupport=false`, `ManagedCxx=false` and empty `RestoreProjectStyle` |
+
+The updater runs `CppCliHelper` or `CppHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
 
 Bind complete tool layouts using these entry files. MSBuild receives the directory above each suffix.
 
@@ -175,7 +182,9 @@ Bind complete tool layouts using these entry files. MSBuild receives the directo
 | `VCTargetsPath` | `Microsoft.Cpp.Default.props` |
 | `PbtDir` (net472 publish) | `PresentationBuildTasks.dll` |
 | `VSInstallDir` (MSVC 14, x64) | `VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt` |
-| `WindowsSdkDir`, `UniversalCRTSdkDir` | `DesignTime/CommonConfiguration/Neutral/ucrt.props` |
+| `WindowsSdkDir`, `Windows10SdkPath`, `UniversalCRTSdkDir` | `DesignTime/CommonConfiguration/Neutral/ucrt.props` |
+
+For WPF targets that use `fxc.exe` or `tracewpp.exe`, bind `Windows10SdkPath` explicitly. It can reuse the `WindowsSdkDir` tool with a separate binding label. Each property stages its own copy of the layout.
 
 For a single-entry Windows x64 graph without temporary directories, bind `DesktopGraphHost` to `MSBuild/Current/Bin/amd64/DesktopGraphHost.exe` to run the helper and Build under desktop MSBuild. Run [build.ps1](../tools/DesktopGraphHost/build.ps1) on a private layout with Roslyn, SDK resolvers, Common props and targets, and the Framework XAML, ServiceModel and Workflow targets under `MSBuild/Framework`. Bind `IjwHostSourcePath` to `ijwhost.dll` with its import library alongside. Omit `vctip.exe` from the staged compiler layout to prevent file locks during cleanup.
 

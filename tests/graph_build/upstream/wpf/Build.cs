@@ -1,0 +1,267 @@
+#:property PublishAot=false
+#:property UseAppHost=false
+// Run from the rules checkout with SDK 11.0.100. See ../desktop11.md.
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using static System.IO.Path;
+
+const string version = "11.0.100-rc.1.26425.128", runtime = "11.0.0-rc.1.26425.128";
+const string integrity = "w+7RZIdK3FJMNjRfdLDYZVIPRCeMHkKdrqW1S5TTi7jzhrddrraJoNa/heoH95WciZnrxeHpXywWZQVGiYI8Lw==";
+const string src = "src/Microsoft.DotNet.Wpf/src/";
+const string entry = src + "PresentationFramework/PresentationFramework.csproj";
+const string vc = "MSBuild/Microsoft/VC/v180";
+const string bin = "MSBuild/Current/Bin";
+const string native = src + "DirectWriteForwarder/DirectWriteForwarder.vcxproj";
+var repo = Directory.GetCurrentDirectory();
+if (args.Length != 4)
+    throw new ArgumentException("Expected NEW_DIR VS_ROOT BAZELISK WIN_WINDOWSBASE_JSON");
+var work = GetFullPath(args[0]);
+var vs = GetFullPath(args[1]);
+var bazel = GetFullPath(args[2]);
+var root = Combine(work, "w");
+var feed = Combine(work, "feed");
+var rc = Combine(work, "rc");
+var sdk = Combine(rc, "sdk", version);
+var sync = Combine(repo, "tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll");
+var dotnet = Combine(Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new ArgumentException("Set DOTNET_ROOT to the 11.0.100 SDK root"), "dotnet.exe");
+if (Directory.Exists(work))
+    throw new IOException("Use a fresh directory");
+Directory.CreateDirectory(work);
+void Run(string cwd, string file, params string[] arguments)
+{
+    Console.WriteLine($"> {GetFileName(file)} {string.Join(' ', arguments)}");
+    var start = new ProcessStartInfo(file) { WorkingDirectory = cwd };
+    foreach (var arg in arguments) start.ArgumentList.Add(arg);
+    using var child = Process.Start(start)!;
+    child.WaitForExit();
+    if (child.ExitCode != 0) throw new Exception($"{file} exited {child.ExitCode}");
+}
+void Copy(string from, string to, bool replace = false)
+{
+    Directory.CreateDirectory(GetDirectoryName(to)!);
+    File.Copy(from, to, replace);
+}
+void Tree(string from, string to, params string[] dirs)
+{
+    foreach (var dir in dirs)
+    {
+        foreach (var file in Directory.EnumerateFiles(Combine(from, dir), "*", SearchOption.AllDirectories))
+        {
+            if (GetFileName(file).Equals("vctip.exe", StringComparison.OrdinalIgnoreCase)) continue;
+            Copy(file, Combine(to, GetRelativePath(from, file)));
+        }
+    }
+}
+void Fetch(string file, string url, string expected)
+{
+    Run(work, "curl.exe", "-fsSL", "--retry", "3", url, "-o", file);
+    using var stream = File.OpenRead(Combine(work, file));
+    var digest = expected.Length == 64 ? Convert.ToHexStringLower(SHA256.HashData(stream)) : Convert.ToBase64String(SHA512.HashData(stream));
+    if (digest != expected) throw new InvalidDataException("Archive mismatch: " + file);
+}
+void Extract(string file, string destination, params string[] options)
+{
+    Directory.CreateDirectory(destination);
+    Run(work, "tar.exe", ["-xf", file, "-C", destination, .. options]);
+}
+void Isolate(string prefix)
+{
+    foreach (var name in new[] { "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "NUGET_PLUGINS_CACHE_PATH", "DOTNET_CLI_HOME" })
+        Environment.SetEnvironmentVariable(name, Combine(work, prefix, name));
+}
+JsonNode Read(string path) => JsonNode.Parse(File.ReadAllText(path))!;
+var mapping = Read("tests/graph_build/upstream/wpf/native.json");
+var defaults = mapping["projectDefaults"]!;
+var managed = Read(args[3])["projectDefaults"]!;
+var docs = defaults["documents"]!.AsObject();
+foreach (var pair in managed["documents"]!.AsObject()) docs.Add(pair.Key, pair.Value!.DeepClone());
+foreach (var key in new[] { "RunRefApiCompat", "RunNetFrameworkApiCompat" })
+    defaults["properties"]![key] = managed["properties"]![key]!.DeepClone();
+defaults["evaluationItems"] = managed["evaluationItems"]!.DeepClone();
+foreach (var item in managed["evaluationItems"]!.AsArray())
+    mapping["projects"]![native]!["evaluationItems"]!.AsArray().Add(item!.DeepClone());
+
+Environment.SetEnvironmentVariable("MSBuildEnableWorkloadResolver", "false");
+Environment.SetEnvironmentVariable("MSBUILDDISABLENODEREUSE", "1");
+Environment.SetEnvironmentVariable("DOTNET_CLI_USE_MSBUILD_SERVER", "false");
+Environment.SetEnvironmentVariable("DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE", "true");
+Isolate("tools");
+Run(repo, dotnet, "build", "tools/ProjectSync", "-c", "Release");
+Fetch("source.tar.gz", "https://codeload.github.com/dotnet/wpf/tar.gz/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f",
+    "e4bcf934c9ae30d7c268c3bed947519a80bf967712d483f26d85020d19a26781");
+Extract("source.tar.gz", root, "--strip-components", "1");
+Fetch($"dotnet-sdk-{version}-win-x64.zip", $"https://builds.dotnet.microsoft.com/dotnet/Sdk/{version}/dotnet-sdk-{version}-win-x64.zip", integrity);
+Extract($"dotnet-sdk-{version}-win-x64.zip", rc);
+Fetch("perl.zip", "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_5380_5361/strawberry-perl-5.38.0.1-64bit-portable.zip",
+    "ca6402a466939d5d658cc0d09a20dc59635ae68f6903a92a747a802539e40908");
+Extract("perl.zip", Combine(work, "perl"));
+Tree(Combine(work, "perl"), Combine(feed, "perl"), "perl/bin", "perl/lib");
+Environment.SetEnvironmentVariable("DOTNET_ROOT", rc);
+Environment.SetEnvironmentVariable("PATH", rc + ";" + Environment.GetEnvironmentVariable("PATH"));
+var perl = Combine(feed, "perl/perl/bin/perl.exe");
+var pbt = Combine(work, "p");
+Extract("source.tar.gz", pbt, "--strip-components", "1");
+Isolate("tasks");
+foreach (var target in new[] { "Restore", "Publish" })
+    Run(pbt, Combine(rc, "dotnet.exe"), "msbuild", src + "PresentationBuildTasks/PresentationBuildTasks.csproj",
+        "-t:" + target, "-p:Configuration=Release", "-p:TargetFrameworks=net472", "-p:TargetFramework=net472",
+        "-p:Platform=AnyCPU", "-p:RunRefApiCompat=false", "-p:RunNetFrameworkApiCompat=false",
+        "-p:CopyTransitiveReferences=true", "-p:BuildWithNetFrameworkHostedCompiler=false",
+        "-p:RestorePackagesWithLockFile=true", "-p:NuGetAudit=false", "-p:UseSharedCompilation=false",
+        "-p:PerlCommand=" + perl, "-p:PublishDir=" + Combine(feed, "pbt") + "\\");
+
+// The native project's generated helper has its own lock. Its Source Link
+// references are visible to Sync but do not belong to the helper's restore.
+Isolate("locks");
+var extra = Directory.CreateDirectory(Combine(work, "extra")).FullName;
+foreach (var file in new[] { "NuGet.config", "global.json" }) Copy(Combine(root, file), Combine(extra, file));
+File.WriteAllText(Combine(extra, "SourceLink.csproj"), """
+    <Project Sdk="Microsoft.NET.Sdk">
+      <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+      <ItemGroup>
+        <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0-beta.23409.2" PrivateAssets="all" />
+        <PackageReference Include="Microsoft.SourceLink.AzureRepos.Git" Version="8.0.0-beta.23409.2" PrivateAssets="all" />
+      </ItemGroup>
+    </Project>
+    """);
+Run(extra, dotnet, sync, "nuget-update", extra, rc, "SourceLink.csproj", "--sdk-version", version, "--distdir", feed);
+var lockMapping = managed.DeepClone();
+lockMapping["properties"]!["PerlCommand"] = perl;
+lockMapping["properties"]!["Platform"] = "x64";
+var locks = Combine(root, "locks.json");
+File.WriteAllText(locks, new JsonObject { ["projectDefaults"] = lockMapping, ["cppCliHelpers"] = mapping["cppCliHelpers"]!.DeepClone() }.ToJsonString());
+Environment.SetEnvironmentVariable("VCTargetsPath", GetFullPath(Combine(vs, vc)) + "\\");
+Run(root, dotnet, sync, "nuget-update", root, rc, entry, "--sdk-version", version, "--mappings", locks, "--distdir", feed);
+Environment.SetEnvironmentVariable("VCTargetsPath", null);
+
+Tree(vs, Combine(feed, "vc"), vc);
+const string compiler = "VC/Tools/MSVC/14.52.37025/";
+Tree(vs, Combine(feed, "vs"), "VC/Auxiliary/Build", compiler + "bin/Hostx64/x64", compiler + "include",
+    compiler + "lib/x64", compiler + "atlmfc/include", compiler + "atlmfc/lib/x64", compiler + "crt/src");
+var kits = Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Windows Kits/10");
+const string kit = "10.0.26100.0";
+Tree(kits, Combine(feed, "windows"), "DesignTime", "Include/" + kit, "Lib/" + kit, "bin/" + kit + "/x64", "UnionMetadata/" + kit, "References/" + kit);
+Tree(kits, Combine(feed, "crt"), "DesignTime", "Include/" + kit + "/ucrt", "Lib/" + kit + "/ucrt/x64");
+Copy(Combine(sdk, "Microsoft.Build.Tasks.Core.dll"), Combine(feed, "factory/Microsoft.Build.Tasks.Core.dll"));
+Tree(Combine(rc, "packs/Microsoft.NETCore.App.Host.win-x64", runtime, "runtimes/win-x64/native"), Combine(feed, "ijw"), ".");
+
+// Preserve VS-relative resolver paths, including dependencies outside Bin.
+var host = Combine(feed, "host");
+const string ide = "Common7/IDE/";
+const string nuget = ide + "CommonExtensions/Microsoft/NuGet";
+Tree(vs, host, bin, nuget, ide + "PublicAssemblies", ide + "PrivateAssemblies");
+foreach (var dir in new[] { "Microsoft.Common.targets", "Imports" })
+    if (Directory.Exists(Combine(vs, "MSBuild/Current", dir))) Tree(vs, host, "MSBuild/Current/" + dir);
+const string common = "MSBuild/Current/Microsoft.Common.props";
+Copy(Combine(vs, common), Combine(host, common));
+foreach (var name in new[] { "Microsoft.Xaml.targets", "Microsoft.ServiceModel.targets", "Microsoft.WorkflowBuildExtensions.targets" })
+    Copy(Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Microsoft.NET/Framework/v4.0.30319", name),
+        Combine(host, "MSBuild/Framework", name));
+var amd64 = Combine(host, bin, "amd64");
+void Dependency(string directory, string href)
+{
+    var dest = GetFullPath(Combine(directory, href));
+    var relative = GetRelativePath(host, dest);
+    if (IsPathRooted(relative) || relative.StartsWith("..") || File.Exists(dest)) return;
+    var source = Combine(vs, relative);
+    if (File.Exists(source)) Copy(source, dest);
+}
+foreach (var manifest in Directory.GetFiles(Combine(host, bin, "SdkResolvers"), "*.xml", SearchOption.AllDirectories))
+    foreach (var path in XDocument.Load(manifest).Descendants().Where(x => x.Name.LocalName == "Path"))
+    {
+        var file = GetFullPath(Combine(GetDirectoryName(manifest)!, path.Value));
+        var dir = GetRelativePath(host, GetDirectoryName(file)!);
+        if (!IsPathRooted(dir) && !dir.StartsWith("..") && !File.Exists(file) && File.Exists(Combine(vs, GetRelativePath(host, file))))
+            Tree(vs, host, dir);
+    }
+var config = XDocument.Load(Combine(amd64, "MSBuild.exe.config"));
+foreach (var code in config.Descendants().Where(x => x.Name.LocalName == "codeBase"))
+    Dependency(amd64, code.Attribute("href")!.Value);
+Copy(Combine(vs, nuget, "System.Memory.dll"), Combine(amd64, "System.Memory.dll"), true);
+const string releases = "Microsoft.Deployment.DotNet.Releases";
+Copy(Combine(sdk, "Sdks/Microsoft.NET.Sdk/tools/net472", releases + ".dll"), Combine(amd64, releases + ".dll"), true);
+Run(host, "powershell.exe", "-NoProfile", "-File", Combine(repo, "tools/DesktopGraphHost/build.ps1"), "-Layout", host);
+var hostConfig = Combine(amd64, "DesktopGraphHost.exe.config");
+var binding = config.Descendants().First(x => x.Name.LocalName == "assemblyBinding");
+XNamespace ns = binding.Name.Namespace;
+binding.AddFirst(new XElement(ns + "dependentAssembly",
+    new XElement(ns + "assemblyIdentity", new XAttribute("name", releases), new XAttribute("publicKeyToken", "31bf3856ad364e35"), new XAttribute("culture", "neutral")),
+    new XElement(ns + "bindingRedirect", new XAttribute("oldVersion", "0.0.0.0-2.0.0.0"), new XAttribute("newVersion", "2.0.0.0")),
+    new XElement(ns + "codeBase", new XAttribute("version", "2.0.0.0"), new XAttribute("href", releases + ".dll"))));
+config.Save(hostConfig);
+
+(string Name, string Property, string Entry)[] tools = [
+    ("vc", "VCTargetsPath", vc + "/Microsoft.Cpp.Default.props"),
+    ("windows", "WindowsSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props"),
+    ("crt", "UniversalCRTSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props"),
+    ("vs", "VSInstallDir", "VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt"),
+    ("perl", "PerlCommand", "perl/bin/perl.exe"),
+    ("factory", "TaskFactoryAssemblyToUse", "Microsoft.Build.Tasks.Core.dll"),
+    ("host", "DesktopGraphHost", bin + "/amd64/DesktopGraphHost.exe"),
+    ("pbt", "PbtDir", "PresentationBuildTasks.dll"),
+    ("ijw", "IjwHostSourcePath", "ijwhost.dll")
+];
+var packages = new[] { root, extra }.SelectMany(path => Read(Combine(path, "nuget.lock.json"))["packages"]!.AsArray())
+    .Select(item => new {
+        Id = (string)item!["id"]!, Version = (string)item["version"]!, Hash = (string)item["sha256"]!,
+        Content = (string)item["archiveSha512"]!, Runfile = $"{item["id"]}.{item["version"]}.nupkg".ToLowerInvariant()
+    }).DistinctBy(p => p.Runfile).ToArray();
+var inputs = Combine(work, "inputs.json");
+File.WriteAllText(inputs, JsonSerializer.Serialize(new {
+    Inputs = Array.Empty<string>(), PackageLock = "//:packages",
+    Packages = packages.Select(p => new { p.Id, p.Version, p.Runfile, Archive = true }),
+    Bindings = tools.Select(t => new { Label = "//:" + t.Name, t.Property, Runfiles = new[] { t.Name }, t.Entry, Closure = true })
+}));
+Isolate("sync");
+File.WriteAllText(Combine(root, "map.json"), mapping.ToJsonString());
+Run(root, dotnet, sync, root, sdk, entry, "--package-build", "--inputs", inputs, "--runfiles", feed, "--mappings", "map.json");
+var projects = Read(Combine(root, "graph.generated.json"))["Projects"]!.AsObject();
+if (projects.Count != 27 || !projects.ContainsKey(native)) throw new Exception("Unexpected project graph");
+
+// Move the very same closures that Sync checked into the workspace.
+Directory.Move(feed, Combine(root, "inputs"));
+File.WriteAllText(Combine(root, "MODULE.bazel"), $"""
+    module(name="wpf_graph")
+    bazel_dep(name="rules_msbuild",version="0.0.0")
+    local_path_override(module_name="rules_msbuild",path="{repo.Replace('\\','/')}")
+    dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")
+    dotnet.sdk(name="dotnet",version="{version}",platforms=["win-x64"])
+    use_repo(dotnet,"dotnet")
+    register_toolchains("@dotnet//:all")
+    """);
+using (var build = File.CreateText(Combine(root, "BUILD.bazel")))
+{
+    build.WriteLine("""
+        load("@rules_msbuild//msbuild:defs.bzl","msbuild_tool","msbuild_file_binding","msbuild_layout","msbuild_nuget_package")
+        load("@rules_msbuild//msbuild:nuget.bzl","nuget_inventory")
+        load(":graph.generated.bzl","app_graph")
+        """);
+    foreach (var (i, p) in packages.Index())
+        build.WriteLine($"""msbuild_nuget_package(name="pkg{i}",package_id="{p.Id}",version="{p.Version}",archive="inputs/{p.Runfile}",archive_sha256="{p.Hash}",content_hash="{p.Content}")""");
+    build.WriteLine($"""nuget_inventory(name="packages",packages={JsonSerializer.Serialize(packages.Select((_, i) => ":pkg" + i))})""");
+    foreach (var (name, property, marker) in tools)
+    {
+        var prefix = $"inputs/{name}/";
+        build.WriteLine($$"""msbuild_layout(name="{{name}}_files",paths={p:p[{{prefix.Length}}:] for p in glob(["{{prefix}}**"])})""");
+        build.WriteLine($"""msbuild_tool(name="{name}_tool",layout=":{name}_files",entry_point="{marker}")""");
+        build.WriteLine($"""msbuild_file_binding(name="{name}",tool=":{name}_tool",property_name="{property}")""");
+    }
+    build.WriteLine("""app_graph(name="graph",partitions=None,retain_intermediates=True)""");
+}
+Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", File.ReadAllText(".bazelversion").Trim());
+Environment.SetEnvironmentVariable("BAZEL_VC", Combine(vs, "VC"));
+var output = Combine(work, "o");
+Run(root, bazel, "--ignore_all_rc_files", "--batch", "--output_user_root=" + Combine(work, "b"), "--output_base=" + output,
+    "build", "//:graph", "--distdir=" + work, "--jobs=2", "--output_groups=+workspace,+diagnostics,+intermediates", "--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1",
+    "--execution_log_json_file=" + Combine(work, "execution.json"), "--noshow_progress", "--symlink_prefix=/");
+var result = Directory.GetDirectories(Combine(output, "execroot/_main/bazel-out"), "*")
+    .Select(path => Combine(path, "bin/graph.graph")).Single(path => File.Exists(Combine(path, "report.json")));
+foreach (var name in new[] { "DirectWriteForwarder", "PresentationCore", "PresentationFramework" })
+{
+    var file = Directory.GetFiles(Combine(result, "workspace/artifacts/bin", name, "x64/Release"), name + ".dll", SearchOption.AllDirectories).Single();
+    Console.WriteLine($"{file} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))}");
+}
+Console.WriteLine($"Verified {projects.Count} projects, {packages.Length} packages, {tools.Length} tool layouts");

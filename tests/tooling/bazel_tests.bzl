@@ -94,6 +94,7 @@ _TESTS = {
         "//tests/desktop/packs:WinFormsPacks.cs.txt",
         "//tests/desktop/packs:WinFormsPacks.csproj",
     ],
+    "test_wpf_inventory": ["tests/graph_build/wpf_inventory.py", "tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
     "test_system_bwrap": ["tests/runtime/system_bwrap.py"],
 }
 

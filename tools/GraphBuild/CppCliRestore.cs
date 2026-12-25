@@ -60,13 +60,13 @@ internal static class CppCliRestore
         {
             files.Resolve(native);
             files.Resolve(helper.Project);
+            CppHelperBinding.Target(native, helper.Project);
             files.Resolve(helper.RestoreDirectory);
             CppCliOutputPaths.ValidateAssetsDirectory(helper.Project, helper.RestoreDirectory);
             CppCliOutputPaths.ValidateReferenceCaches(helper.Project, helper.RestoreDirectory, helper.ReferenceCaches ?? []);
             var stable = CppCliHelperContract.StableLock(native);
             if (!contract.Projects.ContainsKey(native) || Path.GetExtension(native) != ".vcxproj" ||
                 !helper.Project.Split('/').Contains("obj") ||
-                Path.GetFileName(helper.Project) != $"CppClrSupport_{Path.GetFileNameWithoutExtension(native)}.csproj" ||
                 helper.Sha256 is not { Length: 64 } || !helper.Sha256.All(char.IsAsciiHexDigit) ||
                 string.IsNullOrEmpty(helper.TargetFramework) || string.IsNullOrEmpty(helper.RuntimeIdentifier) ||
                 !locks.Add(helper.Lock) || !locks.Add(stable) ||
@@ -102,21 +102,16 @@ internal static class CppCliRestore
             var native = RelativePathComponents.LogicalRelative(root, project.FullPath);
             if (!helpers.TryGetValue(native, out var helper))
             {
-                if (Path.GetExtension(native) == ".vcxproj" && project.Targets.ContainsKey("CppCliHelper"))
+                if (Path.GetExtension(native) == ".vcxproj" && (project.Targets.ContainsKey("CppCliHelper") || project.Targets.ContainsKey("CppHelper")))
                 {
                     throw new InvalidDataException("Missing C++/CLI helper contract: " + native);
                 }
                 continue;
             }
-            var intermediate = project.GetPropertyValue("IntermediateOutputPath");
-            var expected = Path.Combine(Path.GetFullPath(intermediate, Path.GetDirectoryName(project.FullPath)!), "CppCliSupport", Path.GetFileName(helper.Project));
-            if (selected.ContainsKey(native) || project.GetPropertyValue("RestoreProjectStyle") != "Unknown" ||
-                project.GetPropertyValue("CLRSupport") != "NetCore" || project.GetPropertyValue("ConfigurationType") != "DynamicLibrary" ||
-                !project.Targets.ContainsKey("CppCliHelper") || intermediate.Length == 0 ||
-                helper.TargetFramework != project.GetPropertyValue("TargetFramework") ||
-                helper.RuntimeIdentifier != "win-" + project.GetPropertyValue("Architecture") || files.Resolve(helper.Project) != expected)
+            CppHelperBinding.ValidateNode(root, project, helper.Project, helper.TargetFramework, helper.RuntimeIdentifier);
+            if (selected.ContainsKey(native))
             {
-                throw new InvalidDataException("C++/CLI helper does not match evaluated project: " + native);
+                throw new InvalidDataException("Ambiguous C++/CLI helper owner: " + native);
             }
             var properties = project.GlobalProperties.ToDictionary(StringComparer.OrdinalIgnoreCase);
             properties["RestoreLockedMode"] = "true";
@@ -170,6 +165,7 @@ internal static class CppCliRestore
             ["RestoreAdditionalProjectFallbackFolders"] = "",
             ["NuGetAudit"] = "false"
         };
+        string HelperTarget(string entry) => CppHelperBinding.Target(entry, helpers[entry].Project);
         if (DesktopGraph.Host(contract) is { } host)
         {
             foreach (var (native, properties) in selected)
@@ -178,7 +174,7 @@ internal static class CppCliRestore
                 {
                     properties[key] = value;
                 }
-                DesktopGraph.Restore(host, files, contract.SdkVersion, native, properties);
+                DesktopGraph.Restore(host, files, contract.SdkVersion, native, properties, HelperTarget(native));
             }
         }
         else
@@ -191,7 +187,7 @@ internal static class CppCliRestore
             process.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
             process.Environment["MSBUILDUSESERVER"] = "0";
             process.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-            if (OfflineRestore.Run(process, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode, target: "CppCliHelper") != 0)
+            if (OfflineRestore.Run(process, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode, helperTarget: HelperTarget) != 0)
             {
                 throw new InvalidOperationException("Offline C++/CLI helper Restore failed");
             }
