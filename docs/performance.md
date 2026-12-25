@@ -34,6 +34,23 @@ fresh output base restored baseline behavior and all three DLL hashes.
 Recovery used the same host, checkout and disk cache. Cross-host and remote
 cache recovery remain unverified for this fixture.
 
+## WinForms upstream test runs
+
+One [Windows x64 comparison](../tests/graph_build/upstream/winforms-suites.md#noninteractive-windows-results)
+at `6a5889d7` used Bazel 9.3.3, two jobs and SDK 11.0.100-rc.1.26425.128.
+After Init the six-entry pack build took 505.309 s (26 internal actions,
+14 local). The separate upstream solution filter built the test projects
+and their dependencies in 86.97 s using an already populated package cache.
+The builds cover different outputs.
+
+| Suite | Upstream products (s) | Graph products (s) | Result on each side |
+| --- | ---: | ---: | --- |
+| Primitives | 5.568 | 5.613 | 1,320 passed, 22 skipped, 3 failed |
+| Private.Windows.Core | 2.934 | 2.956 | 872 passed |
+
+Times cover process startup and execution with the load probe. Each suite
+ran upstream first. These are single observations in noninteractive Session 0.
+
 ## Source-built SDK and runtime packs
 
 All runs below used Ubuntu 26.04 ARM64 guests (4 CPUs, 11–12 GiB RAM), Bazel 9.3.3, SDK 11.0.100, and VMR `297acf93`. These are single observations on different host/cache states, not paired speedups.
