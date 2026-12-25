@@ -111,3 +111,51 @@ mkdir selected-refs
 cp bazel-bin/graph.graph/workspace/artifacts/bin/*-ref/Release/net11.0/*.dll selected-refs/
 python3 "$RULES/tests/graph_build/wpf_inventory.py" "$PRODUCTS_CSV" "$WPF_SOURCE" --references selected-refs
 ```
+
+## Build and run a WPF consumer
+
+The [consumer driver](../../wpf_consumer.py) needs the full source graph in a
+separate `wpf_graph` module with its `nuget.lock.json`, `packages` inventory,
+registered RC1 SDK and `wpf_pack_targets` above. Also expose the locked packages
+in that module's root BUILD file.
+
+```starlark
+alias(name = "wpf_packages", actual = ":packages", visibility = ["//visibility:public"])
+```
+
+Run from the rules checkout on native Windows x64 with Python 3, the producer's
+VS and Git Bash settings, and `RULES_MSBUILD_BAZELISK` pointing to pinned
+Bazelisk. Set `PRODUCER` to the prepared module and `WORK` to a fresh short
+absolute path outside it. The command imports the producer as a Bazel
+dependency, which can cause a full rebuild.
+
+```sh
+python tests/graph_build/wpf_consumer.py "$PRODUCER" "$WORK"
+```
+
+Both modes require the producer lock and exported package inventory to include
+the [pinned dependencies](https://github.com/dotnet/wpf/blob/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f/eng/Version.Details.props)
+at `11.0.0-rc.2.26461.115`. These are Microsoft.Private.Winforms (Accessibility),
+System.Configuration.ConfigurationManager, System.Diagnostics.EventLog,
+System.Drawing.Common, System.Formats.Nrbf, System.IO.Packaging,
+System.Security.Cryptography.Xml, System.Security.Permissions and
+System.Windows.Extensions. The handcrafted reference graph alone lacks
+System.Formats.Nrbf. The full graph obtains it through PresentationCore and
+PresentationFramework.
+
+Use `--build-only` to stop after compiler, runtime file, BAML and Sync checks.
+The driver copies the [shared library and XAML fixture](../../../fixtures/windows-desktop/WpfApp)
+and adds a solid color swatch. The app uses SDK markup tasks, an explicit
+Microsoft.NETCore.App reference, seven WPF reference DLLs and the producer's
+locked supporting libraries. It disables implicit framework references and
+targeting-pack downloads. The SDK records copies of runtime implementations
+in the app dependencies. The driver checks the staged runtime against the
+producer manifest before running the app.
+
+The Windows gate requires STA, two bound button events and a matching
+software-rendered pixel. It inspects the paths and hashes of loaded modules,
+including wpfgfx, and repeats the launch from a working copy. Removing
+PresentationFramework.dll from that copy must trigger the missing-DLL guard.
+Inspect `app/receipts.json`, `app/compiler-references.txt`, `app/selection.json`,
+`app/loaded.json` and the per-command logs under `WORK`. The fixture does
+not exercise WindowsFormsIntegration or PresentationUI.
