@@ -96,6 +96,7 @@ def execute(args, targets, product, key, result, control):
             raise ValueError('Loaded products differ from control')
         expected = control.get('counts')
     if not passed(result['counts'], code, expected):
+        result['status'] = 'failed'
         raise ValueError('Failed, incomplete or changed test counts')
     result['status'] = 'passed'
 
