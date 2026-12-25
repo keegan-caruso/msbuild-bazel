@@ -189,14 +189,8 @@ internal static class PreparedSync
         }
     }
 
-    internal static void Publish(string[] args)
-    {
-        if (args.Length is < 2 or > 3 || args.Length == 3 && args[2] != "--check")
-        {
-            throw new ArgumentException("Prepared sync accepts only --check; change configuration in the Bazel target");
-        }
-        GraphGenerator.Publish(args[1], args.Length == 3,
-            File.ReadAllText(Path.Combine(args[0], "graph.generated.json")),
-            File.ReadAllText(Path.Combine(args[0], "graph.generated.bzl")));
-    }
+    internal static void Publish(string prepared, string workspace, bool check) =>
+        GraphGenerator.Publish(workspace, check,
+            File.ReadAllText(Path.Combine(prepared, "graph.generated.json")),
+            File.ReadAllText(Path.Combine(prepared, "graph.generated.bzl")));
 }

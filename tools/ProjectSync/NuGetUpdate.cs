@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -7,81 +8,115 @@ namespace RulesMSBuild.ProjectSync;
 // NuGet resolves in an owned workspace. Builds consume only the resulting locks.
 internal static class NuGetUpdate
 {
-    internal static async Task Run(string[] args, Action<string, string, NuGetArchive[], Dictionary<string, string>>? prepare = null)
+    private sealed record Options(
+        string Workspace,
+        string SdkRoot,
+        string[] Projects,
+        string Output,
+        string Configuration,
+        string? SdkVersion,
+        string? MappingPath,
+        string? HttpCache,
+        string? Distdir,
+        bool PersistentHttpCache,
+        string Framework,
+        bool Check);
+
+    internal static Command CreateCommand()
     {
-        if (args.Length < 3)
+        var command = CliHost.CreateCommand("nuget-update", "Resolve NuGet packages and write native lock files and nuget.lock.json.");
+        var (bind, _) = Configure(command);
+        command.SetAction(parseResult =>
         {
-            throw new ArgumentException("nuget-update <workspace> <sdk-root> <project>... [--output nuget.lock.json] [--configuration Release] [--check]");
+            Execute(bind(parseResult), prepare: null).GetAwaiter().GetResult();
+            return 0;
+        });
+        return command;
+    }
+
+    private static (Func<ParseResult, Options> Bind, Command Command) Configure(Command command)
+    {
+        var workspaceArg = new Argument<string>("workspace");
+        var sdkArg = new Argument<string>("sdk-root");
+        var projectsArg = new Argument<string[]>("projects") { Arity = ArgumentArity.OneOrMore };
+        projectsArg.Validators.Add(result =>
+        {
+            foreach (var token in result.Tokens)
+            {
+                if (token.Value.StartsWith("--", StringComparison.Ordinal))
+                {
+                    result.AddError("Unknown NuGet update option: " + token.Value);
+                }
+            }
+        });
+        var outputOpt = new Option<string>("--output") { DefaultValueFactory = _ => "nuget.lock.json" };
+        var configurationOpt = new Option<string>("--configuration") { DefaultValueFactory = _ => "Release" };
+        var sdkVersionOpt = new Option<string?>("--sdk-version");
+        var mappingsOpt = new Option<string?>("--mappings");
+        var frameworkOpt = new Option<string>("--framework") { DefaultValueFactory = _ => "" };
+        var httpCacheOpt = new Option<string?>("--http-cache");
+        var distdirOpt = new Option<string?>("--distdir");
+        var noHttpCacheOpt = new Option<bool>("--no-http-cache");
+        var checkOpt = new Option<bool>("--check");
+
+        command.Add(workspaceArg);
+        command.Add(sdkArg);
+        command.Add(projectsArg);
+        command.Add(outputOpt);
+        command.Add(configurationOpt);
+        command.Add(sdkVersionOpt);
+        command.Add(mappingsOpt);
+        command.Add(frameworkOpt);
+        command.Add(httpCacheOpt);
+        command.Add(distdirOpt);
+        command.Add(noHttpCacheOpt);
+        command.Add(checkOpt);
+
+        Options Bind(ParseResult parseResult) => new(
+            parseResult.GetRequiredValue(workspaceArg),
+            parseResult.GetRequiredValue(sdkArg),
+            parseResult.GetRequiredValue(projectsArg).Select(WorkspaceView.Safe).ToArray(),
+            WorkspaceView.Safe(parseResult.GetRequiredValue(outputOpt)),
+            parseResult.GetRequiredValue(configurationOpt),
+            parseResult.GetValue(sdkVersionOpt) is { } sdkVer ? WorkspaceView.Safe(sdkVer) : null,
+            parseResult.GetValue(mappingsOpt),
+            parseResult.GetValue(httpCacheOpt) is { } cache ? Path.GetFullPath(cache) : null,
+            parseResult.GetValue(distdirOpt) is { } dist ? Path.GetFullPath(dist) : null,
+            !parseResult.GetValue(noHttpCacheOpt),
+            parseResult.GetValue(frameworkOpt) ?? "",
+            parseResult.GetValue(checkOpt));
+
+        return (Bind, command);
+    }
+
+    internal static Task Run(string[] args, Action<string, string, NuGetArchive[], Dictionary<string, string>>? prepare = null)
+    {
+        var root = CliHost.CreateRoot("Resolve NuGet packages.");
+        var (bind, _) = Configure(root);
+        var parseResult = root.Parse(args, CliHost.Parser);
+        if (parseResult.Errors.Count > 0)
+        {
+            throw new ArgumentException(string.Join(Environment.NewLine, parseResult.Errors.Select(error => error.Message)));
         }
-        var source = WorkspaceView.PhysicalPath(args[0]);
+        return Execute(bind(parseResult), prepare);
+    }
+
+    private static async Task Execute(Options options, Action<string, string, NuGetArchive[], Dictionary<string, string>>? prepare)
+    {
+        var source = WorkspaceView.PhysicalPath(options.Workspace);
         // Init passes its selected SDK view. Keep MSBuild imports under the same root
         // that the graph callback uses to distinguish SDK files from workspace inputs.
-        var sdk = prepare is null ? WorkspaceView.PhysicalPath(args[1]) : args[1];
-        var projects = new List<string>();
-        var output = "nuget.lock.json";
-        var configuration = "Release";
-        string? sdkVersion = null;
-        string? mappingPath = null;
-        string? httpCache = null;
-        string? distdir = null;
-        var persistentHttpCache = true;
-        var framework = "";
-        var check = false;
-        for (var i = 2; i < args.Length; i++)
-        {
-            if (args[i] == "--no-http-cache")
-            {
-                persistentHttpCache = false;
-            }
-            else if (args[i] == "--check")
-            {
-                check = true;
-            }
-            else if (args[i] is "--output" or "--configuration" or "--sdk-version" or "--mappings" or "--framework" or "--http-cache" or "--distdir")
-            {
-                var option = args[i];
-                if (++i == args.Length)
-                {
-                    throw new ArgumentException(option + " requires a value");
-                }
-                if (option == "--output")
-                {
-                    output = WorkspaceView.Safe(args[i]);
-                }
-                else if (option == "--sdk-version")
-                {
-                    sdkVersion = WorkspaceView.Safe(args[i]);
-                }
-                else if (option == "--mappings")
-                {
-                    mappingPath = args[i];
-                }
-                else if (option == "--distdir")
-                {
-                    distdir = Path.GetFullPath(args[i]);
-                }
-                else if (option == "--http-cache")
-                {
-                    httpCache = Path.GetFullPath(args[i]);
-                }
-                else if (option == "--framework")
-                {
-                    framework = args[i];
-                }
-                else
-                {
-                    configuration = args[i];
-                }
-            }
-            else if (args[i].StartsWith("--", StringComparison.Ordinal))
-            {
-                throw new ArgumentException("Unknown NuGet update option: " + args[i]);
-            }
-            else
-            {
-                projects.Add(WorkspaceView.Safe(args[i]));
-            }
-        }
+        var sdk = prepare is null ? WorkspaceView.PhysicalPath(options.SdkRoot) : options.SdkRoot;
+        var projects = options.Projects.ToList();
+        var output = options.Output;
+        var configuration = options.Configuration;
+        var sdkVersion = options.SdkVersion;
+        var mappingPath = options.MappingPath;
+        var httpCache = options.HttpCache;
+        var distdir = options.Distdir;
+        var persistentHttpCache = options.PersistentHttpCache;
+        var framework = options.Framework;
+        var check = options.Check;
         if (projects.Count == 0 || configuration.Length == 0 || new[] { configuration, framework }.Any(value => value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '_' and not '-')))
         {
             throw new ArgumentException("NuGet update requires entry projects and a simple configuration name");

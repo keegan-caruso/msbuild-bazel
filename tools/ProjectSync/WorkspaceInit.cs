@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Text.Json;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
@@ -93,36 +94,60 @@ internal static class WorkspaceInit
     private static Description Describe(string root, string sdk, string[] args)
     {
         var selection = args;
-        string? mappingPath = null;
-        var indexOfMappings = Array.IndexOf(args, "--mappings");
-        if (indexOfMappings >= 0)
+        var initCommand = CliHost.CreateRoot("Initialize a Bazel MSBuild workspace.");
+        var mappingsOption = new Option<string[]>("--mappings") { DefaultValueFactory = _ => [] };
+        var workspaceOption = new Option<bool>("--workspace");
+        var solutionOption = new Option<string?>("--solution");
+        var projectOption = new Option<string?>("--project");
+        var testOption = new Option<string[]>("--test") { DefaultValueFactory = _ => [] };
+        initCommand.Add(mappingsOption);
+        initCommand.Add(workspaceOption);
+        initCommand.Add(solutionOption);
+        initCommand.Add(projectOption);
+        initCommand.Add(testOption);
+
+        var parsed = initCommand.Parse(args, CliHost.Parser);
+        if (parsed.Errors.Count > 0)
         {
-            if (indexOfMappings + 1 == args.Length || args.Count(arg => arg == "--mappings") != 1)
-            {
-                throw new ArgumentException("Specify --mappings once with a workspace-relative JSON file");
-            }
-            mappingPath = WorkspaceView.Safe(args[indexOfMappings + 1]);
+            throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
+        }
+
+        var mappingValues = parsed.GetValue(mappingsOption) ?? [];
+        if (mappingValues.Length > 1)
+        {
+            throw new ArgumentException("Specify --mappings once with a workspace-relative JSON file");
+        }
+        string? mappingPath = null;
+        if (mappingValues.Length == 1)
+        {
+            mappingPath = WorkspaceView.Safe(mappingValues[0]);
             if (!mappingPath.EndsWith(".json", StringComparison.Ordinal) || mappingPath.Contains(':') || mappingPath.StartsWith('@'))
             {
                 throw new ArgumentException("Expected a workspace-relative .json mapping file");
             }
-            args = [.. args[..indexOfMappings], .. args[(indexOfMappings + 2)..]];
         }
+
+        var workspaceFlag = parsed.GetValue(workspaceOption);
+        var solutionValue = parsed.GetValue(solutionOption);
+        var projectValue = parsed.GetValue(projectOption);
+        var testValues = parsed.GetValue(testOption) ?? [];
+        var modeCount = (workspaceFlag ? 1 : 0) + (solutionValue is not null ? 1 : 0) + (projectValue is not null ? 1 : 0);
+        if (modeCount > 1 || (testValues.Length > 0 && projectValue is null))
+        {
+            throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
+        }
+        var workspace = workspaceFlag || solutionValue is not null;
+
         var mappings = new GraphMappings(mappingPath is null ? null : Path.Combine(root, mappingPath));
-        var workspace = args is ["--workspace"] or ["--solution", _];
-        var solution = args is ["--solution", var file] ? WorkspaceView.Safe(file) : null;
-        if (workspace)
-        {
-            args = [];
-        }
+        var solution = solutionValue is null ? null : WorkspaceView.Safe(solutionValue);
         var entries = new List<string>();
-        for (var index = 0; index < args.Length; index += 2)
+        if (projectValue is not null)
         {
-            if (args[index] != (index == 0 ? "--project" : "--test") || index + 1 == args.Length)
+            entries.Add(WorkspaceView.Safe(projectValue));
+            foreach (var test in testValues)
             {
-                throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
+                entries.Add(WorkspaceView.Safe(test));
             }
-            entries.Add(WorkspaceView.Safe(args[index + 1]));
         }
         var global = File.Exists(Path.Combine(root, "global.json"));
         if (global)
