@@ -6,18 +6,6 @@ using RulesMSBuild.BuildLauncher;
 
 namespace RulesMSBuild.GraphBuild;
 
-internal sealed record CppCliHelperContract(string Project, string Sha256, string TargetFramework, string RuntimeIdentifier,
-    string? AssetsDirectory = null, string[]? ReferenceCaches = null)
-{
-    internal string Lock => Path.Combine(Path.GetDirectoryName(Project)!, "packages.lock.json").Replace('\\', '/');
-    internal string Directory => Path.GetDirectoryName(Project)!.Replace('\\', '/');
-    internal string RestoreDirectory => AssetsDirectory ?? Directory + "/obj";
-    internal static string StableLock(string native) => NuGetLocks.Named(native).Replace('\\', '/');
-
-    internal string[] RequiredOutputs => CppCliOutputPaths.Outputs(Project, RestoreDirectory);
-    internal string[] Outputs => [.. RequiredOutputs, .. ReferenceCaches ?? []];
-}
-
 // The native project generates this SDK project and invokes Restore again from
 // Build. Both invocations must use the same reviewed helper and locked feed.
 internal static class CppCliRestore

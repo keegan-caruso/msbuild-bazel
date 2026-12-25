@@ -24,6 +24,7 @@ def main():
             '<Nullable>enable</Nullable></PropertyGroup><ItemGroup>' +
             ''.join(f'<Compile Include="{p}" />' for p in sources) + '</ItemGroup></Project>')
         (probe / 'Program.cs').write_text('''using System.Text.Json;
+using RulesMSBuild;
 using RulesMSBuild.GraphBuild;
 var root = args[0];
 var sdk = args[2];
