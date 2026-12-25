@@ -2,6 +2,7 @@
 #:property UseAppHost=false
 // Run from the rules checkout with SDK 11.0.100. See ../desktop11.md.
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -11,13 +12,14 @@ using static System.IO.Path;
 const string version = "11.0.100-rc.1.26425.128", runtime = "11.0.0-rc.1.26425.128";
 const string integrity = "w+7RZIdK3FJMNjRfdLDYZVIPRCeMHkKdrqW1S5TTi7jzhrddrraJoNa/heoH95WciZnrxeHpXywWZQVGiYI8Lw==";
 const string src = "src/Microsoft.DotNet.Wpf/src/";
-const string entry = src + "PresentationFramework/PresentationFramework.csproj";
+var full = args.Length == 5 && args[4] == "--runtime";
+var entry = full ? "driver/Runtime.proj" : src + "PresentationFramework/PresentationFramework.csproj";
 const string vc = "MSBuild/Microsoft/VC/v180";
 const string bin = "MSBuild/Current/Bin";
 const string native = src + "DirectWriteForwarder/DirectWriteForwarder.vcxproj";
 var repo = Directory.GetCurrentDirectory();
-if (args.Length != 4)
-    throw new ArgumentException("Expected NEW_DIR VS_ROOT BAZELISK WIN_WINDOWSBASE_JSON");
+if (!full && args.Length != 4)
+    throw new ArgumentException("Expected NEW_DIR VS_ROOT BAZELISK WIN_WINDOWSBASE_JSON [--runtime]");
 var work = GetFullPath(args[0]);
 var vs = GetFullPath(args[1]);
 var bazel = GetFullPath(args[2]);
@@ -93,6 +95,13 @@ Run(repo, dotnet, "build", "tools/ProjectSync", "-c", "Release");
 Fetch("source.tar.gz", "https://codeload.github.com/dotnet/wpf/tar.gz/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f",
     "e4bcf934c9ae30d7c268c3bed947519a80bf967712d483f26d85020d19a26781");
 Extract("source.tar.gz", root, "--strip-components", "1");
+if (full)
+{
+    var path = Combine(work, "runtime.json");
+    File.WriteAllText(path, mapping.ToJsonString());
+    Run(repo, dotnet, "run", "--file", "tests/graph_build/upstream/wpf/Runtime.cs", "--", root, path);
+    mapping = Read(path);
+}
 Fetch($"dotnet-sdk-{version}-win-x64.zip", $"https://builds.dotnet.microsoft.com/dotnet/Sdk/{version}/dotnet-sdk-{version}-win-x64.zip", integrity);
 Extract($"dotnet-sdk-{version}-win-x64.zip", rc);
 Fetch("perl.zip", "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_5380_5361/strawberry-perl-5.38.0.1-64bit-portable.zip",
@@ -144,6 +153,13 @@ Tree(vs, Combine(feed, "vs"), "VC/Auxiliary/Build", compiler + "bin/Hostx64/x64"
 var kits = Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Windows Kits/10");
 const string kit = "10.0.26100.0";
 Tree(kits, Combine(feed, "windows"), "DesignTime", "Include/" + kit, "Lib/" + kit, "bin/" + kit + "/x64", "UnionMetadata/" + kit, "References/" + kit);
+const string redist = "VC/Redist/MSVC/14.52.37025/x64/Microsoft.VC145.CRT/vcruntime140.dll";
+const string d3d = "Redist/D3D/x64/D3DCompiler_47.dll";
+if (full)
+{
+    Copy(Combine(vs, redist), Combine(feed, "vs", redist));
+    Copy(Combine(kits, d3d), Combine(feed, "windows", d3d));
+}
 Tree(kits, Combine(feed, "crt"), "DesignTime", "Include/" + kit + "/ucrt", "Lib/" + kit + "/ucrt/x64");
 Copy(Combine(sdk, "Microsoft.Build.Tasks.Core.dll"), Combine(feed, "factory/Microsoft.Build.Tasks.Core.dll"));
 Tree(Combine(rc, "packs/Microsoft.NETCore.App.Host.win-x64", runtime, "runtimes/win-x64/native"), Combine(feed, "ijw"), ".");
@@ -204,6 +220,8 @@ config.Save(hostConfig);
     ("pbt", "PbtDir", "PresentationBuildTasks.dll"),
     ("ijw", "IjwHostSourcePath", "ijwhost.dll")
 ];
+if (full) tools = [.. tools, ("windows10", "Windows10SdkPath", tools.Single(t => t.Name == "windows").Entry)];
+string Layout(string name) => name == "windows10" ? "windows" : name;
 var packages = new[] { root, extra }.SelectMany(path => Read(Combine(path, "nuget.lock.json"))["packages"]!.AsArray())
     .Select(item => new {
         Id = (string)item!["id"]!, Version = (string)item["version"]!, Hash = (string)item["sha256"]!,
@@ -213,13 +231,14 @@ var inputs = Combine(work, "inputs.json");
 File.WriteAllText(inputs, JsonSerializer.Serialize(new {
     Inputs = Array.Empty<string>(), PackageLock = "//:packages",
     Packages = packages.Select(p => new { p.Id, p.Version, p.Runfile, Archive = true }),
-    Bindings = tools.Select(t => new { Label = "//:" + t.Name, t.Property, Runfiles = new[] { t.Name }, t.Entry, Closure = true })
+    Bindings = tools.Select(t => new { Label = "//:" + t.Name, t.Property, Runfiles = new[] { Layout(t.Name) }, t.Entry, Closure = true })
 }));
 Isolate("sync");
 File.WriteAllText(Combine(root, "map.json"), mapping.ToJsonString());
 Run(root, dotnet, sync, root, sdk, entry, "--package-build", "--inputs", inputs, "--runfiles", feed, "--mappings", "map.json");
 var projects = Read(Combine(root, "graph.generated.json"))["Projects"]!.AsObject();
-if (projects.Count != 27 || !projects.ContainsKey(native)) throw new Exception("Unexpected project graph");
+if (projects.Count != (full ? 91 : 27) || !projects.ContainsKey(native))
+    throw new Exception($"Unexpected graph with {projects.Count} projects");
 
 // Move the very same closures that Sync checked into the workspace.
 Directory.Move(feed, Combine(root, "inputs"));
@@ -242,13 +261,15 @@ using (var build = File.CreateText(Combine(root, "BUILD.bazel")))
     foreach (var (i, p) in packages.Index())
         build.WriteLine($"""msbuild_nuget_package(name="pkg{i}",package_id="{p.Id}",version="{p.Version}",archive="inputs/{p.Runfile}",archive_sha256="{p.Hash}",content_hash="{p.Content}")""");
     build.WriteLine($"""nuget_inventory(name="packages",packages={JsonSerializer.Serialize(packages.Select((_, i) => ":pkg" + i))})""");
-    foreach (var (name, property, marker) in tools)
+    foreach (var (name, _, marker) in tools)
     {
+        if (name != Layout(name)) continue;
         var prefix = $"inputs/{name}/";
         build.WriteLine($$"""msbuild_layout(name="{{name}}_files",paths={p:p[{{prefix.Length}}:] for p in glob(["{{prefix}}**"])})""");
         build.WriteLine($"""msbuild_tool(name="{name}_tool",layout=":{name}_files",entry_point="{marker}")""");
-        build.WriteLine($"""msbuild_file_binding(name="{name}",tool=":{name}_tool",property_name="{property}")""");
     }
+    foreach (var (name, property, _) in tools)
+        build.WriteLine($"""msbuild_file_binding(name="{name}",tool=":{Layout(name)}_tool",property_name="{property}")""");
     build.WriteLine("""app_graph(name="graph",partitions=None,retain_intermediates=True)""");
 }
 Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", File.ReadAllText(".bazelversion").Trim());
@@ -259,9 +280,34 @@ Run(root, bazel, "--ignore_all_rc_files", "--batch", "--output_user_root=" + Com
     "--execution_log_json_file=" + Combine(work, "execution.json"), "--noshow_progress", "--symlink_prefix=/");
 var result = Directory.GetDirectories(Combine(output, "execroot/_main/bazel-out"), "*")
     .Select(path => Combine(path, "bin/graph.graph")).Single(path => File.Exists(Combine(path, "report.json")));
-foreach (var name in new[] { "DirectWriteForwarder", "PresentationCore", "PresentationFramework" })
+string[] products = ["DirectWriteForwarder", "PresentationCore", "PresentationFramework"];
+if (full) products = [.. products, "System.Printing", "wpfgfx", "PenImc", "PresentationNative", "D3DCompiler", "VCRuntime"];
+foreach (var name in products)
 {
-    var file = Directory.GetFiles(Combine(result, "workspace/artifacts/bin", name, "x64/Release"), name + ".dll", SearchOption.AllDirectories).Single();
-    Console.WriteLine($"{file} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))}");
+    var dll = name switch
+    {
+        "wpfgfx" or "PenImc" or "PresentationNative" => name + "_cor3",
+        "D3DCompiler" => "D3DCompiler_47_cor3",
+        "VCRuntime" => "vcruntime140_cor3",
+        _ => name
+    };
+    var file = Directory.GetFiles(Combine(result, "workspace/artifacts/bin", name, "x64/Release"), dll + ".dll", SearchOption.AllDirectories).Single();
+    var hash = SHA256.HashData(File.ReadAllBytes(file));
+    Console.WriteLine($"{file} {Convert.ToHexString(hash)}");
+    if (name is "VCRuntime" or "D3DCompiler")
+    {
+        var input = name == "VCRuntime" ? Combine(root, "inputs/vs", redist) : Combine(root, "inputs/windows", d3d);
+        if (!hash.SequenceEqual(SHA256.HashData(File.ReadAllBytes(input))))
+            throw new InvalidDataException("Redist differs from declared input: " + name);
+    }
+    if (name == "PresentationNative")
+    {
+        const string transport = "runtime.win-x64.microsoft.dotnet.wpf.dnceng.11.0.0-preview.2.26270.1.nupkg";
+        using var archive = ZipFile.OpenRead(Combine(root, "inputs", transport));
+        var files = archive.Entries.Where(e => e.FullName.StartsWith("runtimes/win-x64/native/")).ToArray();
+        using var copy = files.Single(e => e.Name.Equals(dll + ".dll", StringComparison.OrdinalIgnoreCase)).Open();
+        if (!hash.SequenceEqual(SHA256.HashData(copy)) || !files.Any(e => e.Name.Equals("bilinearspan.lib", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("WPF transport mismatch");
+    }
 }
-Console.WriteLine($"Verified {projects.Count} projects, {packages.Length} packages, {tools.Length} tool layouts");
+Console.WriteLine($"Verified {projects.Count} projects, {packages.Length} packages, {tools.Length} tool bindings");
