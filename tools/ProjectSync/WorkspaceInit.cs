@@ -35,8 +35,15 @@ internal static class WorkspaceInit
             else
             {
                 using var view = WorkspaceView.Create(root, null, null);
-                GraphGenerator.Run(view.Root, sdk, description.Entries, false, root, view: view,
-                    mappings: description.Mappings, publicationRoot: stage.FullName);
+                GraphGenerator.Run(new SyncOptions(
+                    Root: view.Root,
+                    Sdk: sdk,
+                    Entries: description.Entries,
+                    Check: false,
+                    OutputRoot: root,
+                    View: view,
+                    Mappings: description.Mappings,
+                    PublicationRoot: stage.FullName));
                 foreach (var name in outputs)
                 {
                     File.Copy(Path.Combine(stage.FullName, name), Path.Combine(root, name), overwrite: false);
@@ -382,8 +389,17 @@ internal static class WorkspaceInit
                     return new SyncPackage(package.id, package.version, path, Archive: true);
                 }).ToArray();
                 using var view = WorkspaceView.CreateBound(workspace, new SyncInputs([], archives, "@nuget//:packages"), new Runfiles(packageRoot));
-                GraphGenerator.Run(view.Root, sdk, entries, false, workspace, view: view,
-                    packageBuild: true, mappings: description.Mappings, resolveReferences: true, publicationRoot: stage);
+                GraphGenerator.Run(new SyncOptions(
+                    Root: view.Root,
+                    Sdk: sdk,
+                    Entries: entries,
+                    Check: false,
+                    OutputRoot: workspace,
+                    View: view,
+                    PackageBuild: true,
+                    Mappings: description.Mappings,
+                    ResolveReferences: true,
+                    PublicationRoot: stage));
                 foreach (var name in outputs)
                 {
                     products.Add(Path.Combine(root, name), File.ReadAllText(Path.Combine(stage, name)));
