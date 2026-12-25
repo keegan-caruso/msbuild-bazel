@@ -14,11 +14,6 @@ internal static class Program
                 PreparedRestore.StagePackages(prepared, packages);
                 return 0;
             }
-            if (args is ["select", var originalContract, var selection])
-            {
-                ProjectSelection.Write(originalContract, selection);
-                return 0;
-            }
             if (args is ["publish", var contract, var staging, var output, var target, var retain, ..] && args.Length <= 7)
             {
                 GraphPublication.Publish(contract, staging, output, target, retain == "1", args.ElementAtOrDefault(6));
