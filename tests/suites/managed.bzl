@@ -10,7 +10,7 @@ _CASES = {
     "Artifacts": ["ArtifactTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
-    "NuGetUpdate": ["ProjectSync"],
+    "NuGetUpdate": ["ProjectSync", "GraphBuild"],
     "Observations": [],
     "Partitions": ["ProjectSync"],
     "SyncContracts": ["ProjectSync", "GraphBuild"],
