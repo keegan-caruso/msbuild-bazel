@@ -37,6 +37,7 @@ internal static class Program
                 throw new InvalidDataException("Unexpected WPF product: " + name);
             products.Add(name, hash);
         }
+        Console.WriteLine("WPF-STEP:verified");
         var controls = Render();
         // Inspect what the host loaded naturally, including native graphics code.
         var loaded = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -73,10 +74,15 @@ internal static class Program
         var application = new Application();
         var window = new MainWindow();
         window.Show();
+        Console.WriteLine("WPF-STEP:shown");
         window.UpdateLayout();
         window.Counter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         window.Counter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var image = new RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
+        Vector offset = VisualTreeHelper.GetOffset(window.Swatch);
+        if (offset != default)
+            throw new InvalidOperationException("Expected the XAML swatch at the origin");
+        Console.WriteLine("WPF-STEP:render");
         image.Render(window.Swatch);
         byte[] pixel = new byte[4];
         image.CopyPixels(new Int32Rect(16, 16, 1, 1), pixel, 4, 0);
@@ -86,8 +92,10 @@ internal static class Program
             label = (string)window.Counter.Content, text = window.Result.Text,
             pixel = Convert.ToHexString(pixel)
         };
+        Console.WriteLine("WPF-STEP:pixel=" + result.pixel);
         window.Close();
         application.Shutdown();
+        Console.WriteLine("WPF-STEP:closed");
         return result;
     }
 }
