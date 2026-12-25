@@ -13,8 +13,10 @@ its disposable copy and the missing-DLL control passed.
 
 The edit fixture added one observation of the button automation peer,
 then used that app as its baseline. Times are command wall seconds. Launch
-includes `bazel run //:app`. Sync is the consumer's `//:sync -- --check`.
-Spawns and disk hits count build execution records only.
+includes `bazel run //:app` (recorded before `bazel info bazel-bin` passed
+`--action_env`, so each Launch also re-analyzed the graph). Sync is the
+consumer's `//:sync -- --check`. Spawns and disk hits count build execution
+records only.
 
 | Phase | Build | Launch | Sync | Spawns / hits | Graphs executed |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -73,20 +75,24 @@ cache recovery remain unverified for this fixture.
 ## WPF upstream test runs
 
 One [Windows x64 comparison](../tests/graph_build/upstream/wpf/suites.md#noninteractive-windows-results)
-ran each suite upstream first in noninteractive Session 0. Seconds include
-process startup, the managed load probe and test execution. They exclude
-the build, directory copies and post-run verification.
+at `d35333eb` (PR #462) used Bazel 9.3.3, SDK `11.0.100-rc.1.26425.128` and
+the runtime pack from producer `401be2b3`. Each suite ran upstream first in
+noninteractive Session 0. Seconds include process startup, the managed load
+probe and test execution, excluding the build, directory copies and post-run
+verification. These are single observations; strict qualification failed on
+the two matching `PresentationCore` ContextColor tests.
 
-| Suite | Upstream products (s) | Graph products (s) | Exit code on each side |
-| --- | ---: | ---: | ---: |
-| System.Xaml | 3.268 | 2.519 | 0 |
-| WindowsBase | 6.112 | 6.210 | 0 |
-| PresentationCore | 3.249 | 3.081 | 2 |
+| Suite | Upstream products (s) | Graph products (s) | Result on each side | Exit code on each side |
+| --- | ---: | ---: | --- | ---: |
+| System.Xaml | 3.268 | 2.519 | 2,394 passed | 0 |
+| WindowsBase | 6.112 | 6.210 | 21,014 passed, 2 skipped | 0 |
+| PresentationCore | 3.249 | 3.081 | 947 passed, 2 failed, 29 skipped | 2 |
 
 ## WinForms upstream test runs
 
 One [Windows x64 comparison](../tests/graph_build/upstream/winforms-suites.md#noninteractive-windows-results)
-at `6a5889d7` used Bazel 9.3.3, two jobs and SDK 11.0.100-rc.1.26425.128.
+from PR #455 (`6e772ad4`, measured on pre-integration commit `6a5889d7`) used
+Bazel 9.3.3, two jobs and SDK 11.0.100-rc.1.26425.128.
 After Init the six-entry pack build took 505.309 s (26 internal actions,
 14 local). The separate upstream solution filter built the test projects
 and their dependencies in 86.97 s using an already populated package cache.

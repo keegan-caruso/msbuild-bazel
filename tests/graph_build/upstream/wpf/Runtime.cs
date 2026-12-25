@@ -7,8 +7,11 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using static System.IO.Path;
 
-if (args.Length != 2) throw new ArgumentException("Expected fresh source root and base mappings");
-var map = JsonNode.Parse(File.ReadAllText(args[1]))!;
+if (args.Length is < 2 or > 3) throw new ArgumentException("Expected fresh source root, base mappings and optional WPF commit");
+const string defaultCommit = "ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f";
+var commit = args.Length == 3 ? args[2] : defaultCommit;
+var mappingPath = GetFullPath(args[1]);
+var map = JsonNode.Parse(File.ReadAllText(mappingPath))!;
 Directory.SetCurrentDirectory(args[0]);
 const string baseDir = "src/Microsoft.DotNet.Wpf/";
 const string src = baseDir + "src/";
@@ -60,11 +63,11 @@ using (var writer = new StreamWriter(File.Open(baseDir + "Directory.Build.target
 // no .git directory, so supply its verified revision directly.
 const string version = baseDir + "NativeVersion.targets";
 using (var writer = new StreamWriter(File.Open(version, FileMode.CreateNew)))
-    writer.Write("""
+    writer.Write($$"""
         <Project>
           <Target Name="InitializeSourceControlInformationFromSourceControlManager">
             <PropertyGroup>
-              <SourceRevisionId>ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f</SourceRevisionId>
+              <SourceRevisionId>{{commit}}</SourceRevisionId>
             </PropertyGroup>
           </Target>
         </Project>
@@ -101,33 +104,69 @@ defaults["inputItems"] = new JsonObject { ["Page"] = new JsonArray("Generator", 
 foreach (var name in new[] { "Midl", "Shader", "ResourceCompile" })
     defaults["inputItems"]![name] = new JsonArray();
 
-// Add seven reviewed target documents from the verified archive and bind localization inputs below.
-void Document(string path, params string[] targets)
+// Pin audited SHA-256 digests for upstream WPF target and localized project
+// documents so archive changes cannot bypass ProjectSync document review.
+var pinnedDigests = new Dictionary<string, string>(StringComparer.Ordinal)
 {
+    [tools + "GenerateModuleDefinitionFile.targets"] = "8c587cac29329d2b807faa3ae1fb2bfed4684b0f5fc8e32a99f671efe3774b88",
+    [gfx + "Graphics.props"] = "5934a686dd6d551853916b7aa00fa1bd59be1a56455237c62b9148af346ae2f0",
+    [gfx + "core/av/av.targets"] = "aaa2c44e39246a98d526f30fab052f9119153a6a98be4c9b5966e5168e343e9c",
+    [gfx + "core/hw/ShaderAssemblies.targets"] = "8d94ad888e28656b1257c259052b84d246b53379c8acd06f4da54b24ccb0b2cd",
+    [Project("PresentationNative")] = "94ad22db600478f13e77a673862257809d25baa3ba7bcee167f011e89d1922f5",
+    [Project("System.Printing")] = "53c47da6b53a44ed100554c596fee09bc22fcecc94a541f04f5eba1e1b0a76fe",
+    [Project("PresentationUI")] = "7ec8eee6b71fda194634732c07129fd31177021d1faf195044d6ed3e0fc91ead",
+    [Project("System.Xaml")] = "1b99f0e8e50d95062adde4ce3756aa682b65a1e5c6c6ee687bcd01e75eaf26b8",
+    [Project("PresentationCore")] = "d09b462b0e09a0232e48637255111a948d6cc2c3c58e442aa0b814690cfa6064",
+    [Project("PresentationFramework")] = "74605d610b721e7d57e28d5cccff618f11f08a66f069bdecaf7293c537ab5842",
+    [Project("ReachFramework")] = "aba70b713a8afe4e47041edbd3a69e7631da856a358471d7e40015bb51eb4735",
+    [Project("UIAutomationClient")] = "af7fb1155e63bb6fcf5e4eed3524c90bbab367c35bb78e8f45fec56b39c76985",
+    [Project("UIAutomationClientSideProviders")] = "b43ebf9150124f58185ae717a826bcfa1b6a99403a990f2cdc89faaaafba3b32",
+    [Project("UIAutomationProvider")] = "85a9fe3b7a35ebbfc651c4f8b40039452db529287e6045ec00ee6ee1950ab946",
+    [Project("UIAutomationTypes")] = "79f71d619ec4b655e8ebdd043ee99b85fae140de12a0405d6ba3b109e7d4689b",
+    [Project("WindowsBase")] = "0862d8153257555c3aecbd6e7c4aa4085dbb355c55772c309e06a3f1f1bc74e2",
+    [Project("System.Windows.Input.Manipulations")] = "1bc53298b56990bdcba572498fab81a0a6491d89afd0cca8a438ae1eec1ced13",
+    [Project("System.Windows.Controls.Ribbon")] = "489cb41f4a0d948ba59ab5a7ad24a6235fd6c4b68040230ecdc22e5a23a91c3f",
+    [Project("WindowsFormsIntegration")] = "ea959fbe107eee25fe22043f844759c569b69cdf569853e03abe6b5a766177e2",
+};
+void Document(string path, bool generated, params string[] targets)
+{
+    var actual = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+    if (!generated)
+    {
+        if (!pinnedDigests.TryGetValue(path, out var expected))
+            throw new InvalidDataException("Missing pinned SHA-256 for reviewed WPF document: " + path);
+        if (actual != expected)
+            throw new InvalidDataException($"Reviewed WPF document digest mismatch for {path}: expected {expected}, got {actual}");
+    }
     documents.Add(path, JsonSerializer.SerializeToNode(new {
-        sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))), targets,
+        sha256 = actual, targets,
         tasks = Array.Empty<string>(), inputs = Array.Empty<string>()
     }));
 }
-Document(tools + "GenerateModuleDefinitionFile.targets", "GenerateModuleDefinitionFile", "IncludeModuleDefinitionInputFileInCompilationListInVSBuild",
+Document(tools + "GenerateModuleDefinitionFile.targets", false, "GenerateModuleDefinitionFile", "IncludeModuleDefinitionInputFileInCompilationListInVSBuild",
     "GenerateModuleDefinitionFileInVSBuild", "CleanTemporaryModuleFile");
-Document(restoreOnly, generators);
-Document(version, "InitializeSourceControlInformationFromSourceControlManager");
-Document(gfx + "Graphics.props", "CopyGeneratedIncludeFilesToIntermediateFolder", "D3DXUsageWarning");
+Document(restoreOnly, true, generators);
+Document(version, true, "InitializeSourceControlInformationFromSourceControlManager");
+Document(gfx + "Graphics.props", false, "CopyGeneratedIncludeFilesToIntermediateFolder", "D3DXUsageWarning");
 documents[gfx + "Graphics.props"]!["inputs"] = new JsonArray(
     gfx + "include/processed/wgx_av_types.cs", gfx + "include/processed/wgx_core_types.cs");
-Document(gfx + "core/av/av.targets", "TraceWpp");
-Document(gfx + "core/hw/ShaderAssemblies.targets", "GenerateShaderAssemblies", "CopyResourceFile");
-Document(Project("PresentationNative"), "DiscoverPresentationNativeSourcePath");
-Document(Project("System.Printing"), "AddDefineReferences", "CopySystemPrintingReferenceAssemblyToReferenceAssemblyDir", "Pack",
+Document(gfx + "core/av/av.targets", false, "TraceWpp");
+Document(gfx + "core/hw/ShaderAssemblies.targets", false, "GenerateShaderAssemblies", "CopyResourceFile");
+Document(Project("PresentationNative"), false, "DiscoverPresentationNativeSourcePath");
+Document(Project("System.Printing"), false, "AddDefineReferences", "CopySystemPrintingReferenceAssemblyToReferenceAssemblyDir", "Pack",
     "InitializeSourceControlInformationFromSourceControlManager", "CreateManifestResourceNames");
-Document(Project("PresentationUI"), "AfterBuild");
+Document(Project("PresentationUI"), false, "AfterBuild");
 documents[Project("PresentationUI")]!["inputs"]!.AsArray().Add(src + "PresentationUI/ThemeGenerator.pl");
 
 // Documents.resx references these images as external ResXFileRef entries.
+int images = 0;
 foreach (var file in Directory.GetFiles(src + "PresentationUI/Resources").Order(StringComparer.Ordinal))
-    if (GetExtension(file) is ".png" or ".ico")
+    if (GetExtension(file).ToLowerInvariant() is ".png" or ".ico")
+    {
         documents[Project("PresentationUI")]!["inputs"]!.AsArray().Add(file.Replace('\\', '/'));
+        images++;
+    }
+if (images != 14) throw new InvalidDataException($"Expected 14 PresentationUI images, found {images}");
 
 string[] native = ["VCRuntime", "D3DCompiler", "PresentationNative", "PenImc", "TabLib", "OSVersionHelper",
     "wpfgfx", "api", "av", "common", "Compiler", "Collector", "PixelShader", "util", "Platform", "resources", "DllUtil",
@@ -167,7 +206,7 @@ foreach (var name in shipping)
     var project = Project(name);
     var dir = Combine(GetDirectoryName(project)!, "Resources/xlf");
     if (!Directory.Exists(dir)) continue;
-    if (!documents.ContainsKey(project)) Document(project);
+    if (!documents.ContainsKey(project)) Document(project, false);
     foreach (var file in Directory.GetFiles(dir, "*.xlf").Order(StringComparer.Ordinal))
     {
         documents[project]!["inputs"]!.AsArray().Add(file.Replace('\\', '/'));
@@ -176,4 +215,4 @@ foreach (var name in shipping)
 }
 if (translations != 182) throw new InvalidDataException("Expected 14 localization inputs per culture");
 Console.WriteLine($"Selected {shipping.Length} owners, {helpers.Count} VC helpers, {translations} localization inputs");
-File.WriteAllText(args[1], map.ToJsonString());
+File.WriteAllText(mappingPath, map.ToJsonString());

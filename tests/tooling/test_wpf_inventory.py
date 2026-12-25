@@ -127,9 +127,20 @@ class WpfPackTests(unittest.TestCase):
                 file.write_bytes(b'graph' if file.is_relative_to(graph) or file.is_relative_to(layout) else b'control')
             contract = dict(native={}, satellites=[], excludedCycles={})
             manifest = {key: dict(paths=[owner], sha256=wpf.digest(graph / owner))}
+            runtime_xml = root / 'wpf_packs.runtime/data/RuntimeList.xml'
+            runtime_xml.parent.mkdir(parents=True, exist_ok=True)
+            runtime_xml.write_text(
+                f'<FileList><File Type="Managed" AssemblyName="{product}" Path="{key}" /></FileList>',
+                encoding='utf-8')
             task = suites.suite(root, root, product, contract, manifest)
             desktop.stage(task, root / 'copy', True)
             self.assertEqual((root / 'copy' / name).read_bytes(), b'graph')
+            runtime_xml.write_text('<FileList />', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'file list'):
+                suites.suite(root, root, product, contract, manifest)
+            runtime_xml.write_text(
+                f'<FileList><File Type="Managed" AssemblyName="{product}" Path="{key}" /></FileList>',
+                encoding='utf-8')
             contract['excludedCycles'] = {manifest[key]['sha256']: 'cycle'}
             with self.assertRaisesRegex(ValueError, 'owner'):
                 suites.suite(root, root, product, contract, manifest)
@@ -143,6 +154,44 @@ class WpfPackTests(unittest.TestCase):
             (root / owner).write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'Wrong upstream product'):
                 desktop.stage(task, root / 'bad-control', False)
+
+    def test_compare_rejects_symlinked_ancestor_directory(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            actual = root / 'actual'
+            actual.mkdir()
+            (actual / 'Fluent.dll').write_bytes(b'ref')
+            layout = root / 'layout'
+            layout.mkdir()
+            (layout / 'sub').symlink_to(actual, target_is_directory=True)
+            items = {'sub/Fluent.dll': dict(paths=['Fluent-ref/Release/net11.0/Fluent.dll'],
+                                            group='reference', sha256=wpf.digest(actual / 'Fluent.dll'))}
+            with self.assertRaisesRegex(ValueError, 'regular DLL'):
+                wpf.compare(items, {}, layout, 'references')
+
+    def test_wpf_driver_scripts_compile_without_warnings(self):
+        sdk = os.environ.get('RULES_MSBUILD_DOTNET_ROOT')
+        if not sdk:
+            self.skipTest('Set RULES_MSBUILD_DOTNET_ROOT to compile-check WPF C# drivers')
+        dotnet = Path(sdk) / ('dotnet.exe' if os.name == 'nt' else 'dotnet')
+        drivers = Path(__file__).resolve().parents[1] / 'graph_build/upstream/wpf'
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'NuGet.Config').write_text('<configuration><packageSources><clear /></packageSources></configuration>', encoding='utf-8')
+            for name in ('Build.cs', 'Runtime.cs', 'Verify.cs'):
+                proj_dir = root / name[:-3]
+                proj_dir.mkdir()
+                (proj_dir / 'Check.csproj').write_text(
+                    '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                    '<TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType>'
+                    '<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+                    '<Features>FileBasedProgram</Features><UseSharedCompilation>false</UseSharedCompilation>'
+                    '<TreatWarningsAsErrors>true</TreatWarningsAsErrors><EnableDefaultCompileItems>false</EnableDefaultCompileItems>'
+                    '<NuGetAudit>false</NuGetAudit></PropertyGroup>'
+                    f'<ItemGroup><Compile Include="{drivers / name}" /></ItemGroup></Project>', encoding='utf-8')
+                result = subprocess.run([str(dotnet), 'build', str(proj_dir / 'Check.csproj'), '-v:q'],
+                                        cwd=root, capture_output=True, text=True, timeout=120)
+                self.assertEqual(0, result.returncode, name + ':\n' + result.stdout + result.stderr)
 
     def test_managed_pack_and_rejections(self):
         sdk = os.environ.get('RULES_MSBUILD_DOTNET_ROOT')

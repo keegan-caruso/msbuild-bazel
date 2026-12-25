@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -56,6 +57,15 @@ def prepare(producer, workspace, rules=source.ROOT):
 
 
 def declare_packs(producer, workspace, rules=source.ROOT, *, combined=False):
+    producer, workspace, rules = Path(producer).resolve(), Path(workspace), Path(rules).resolve()
+    if (producer / '.git').exists():
+        raise ValueError('Refusing to modify a Git checkout producer: ' + str(producer))
+    build = producer / 'BUILD.bazel'
+    existing_build = build.read_text(encoding='utf-8')
+    has_workspace = bool(re.search(r'\bname\s*=\s*"forms_workspace"', existing_build))
+    has_archives = bool(re.search(r'\bname\s*=\s*"forms_archives"', existing_build))
+    if has_workspace != has_archives:
+        raise ValueError('Producer BUILD.bazel has only one of forms_workspace / forms_archives: ' + str(build))
     recipe = json.loads(live.RECIPE.read_text(encoding='utf-8'))
     recipe['sourceReferences'].update(dict.fromkeys(live.DESIGN_FACADES))
     names, references, runtime = inventory(recipe)
@@ -103,8 +113,7 @@ def declare_packs(producer, workspace, rules=source.ROOT, *, combined=False):
     exports = ('\nexports_files(["nuget.lock.json"])\n'
                'filegroup(name="forms_workspace",srcs=[":graph"],output_group="workspace",visibility=["//visibility:public"])\n'
                'filegroup(name="forms_archives",srcs=["@nuget//:archives"],visibility=["//visibility:public"])\n')
-    build = producer / 'BUILD.bazel'
-    if exports not in build.read_text(encoding='utf-8'):
+    if not has_workspace:
         with build.open('a', encoding='utf-8') as output:
             output.write(exports)
     return names, runtime

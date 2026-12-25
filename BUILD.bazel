@@ -212,6 +212,7 @@ exports_files(
             "tests/graph_build/upstream/*.py",
             "tests/graph_build/upstream/RuntimeRawGraph.*.txt",
             "tests/graph_build/upstream/*.json",
+            "tests/graph_build/upstream/wpf/*.cs",
             "tests/runtime/*.py",
             "tests/tooling/test_*.py",
             "scripts/source_runtime/*.py",

@@ -47,6 +47,8 @@ def check_phase(phase, actions, hashes, baseline):
         raise ValueError('Expected one consumer graph disk hit: ' + str(graphs))
     if phase in ['framework-revert', 'recovery'] and graphs != {'app': 'hit', 'framework': 'hit'}:
         raise ValueError('Expected two graph disk hits: ' + str(graphs))
+    if phase in ['resource-revert', 'xaml-revert', 'shared-revert', 'framework-revert', 'recovery'] and actions['hits'] != actions['spawns']:
+        raise ValueError('Expected all build actions to hit cache during ' + phase + ': ' + str(actions))
     if phase in ['resource', 'xaml', 'shared', 'framework']:
         framework = 'wpf' if 'wpf' in baseline else 'forms'
         key = {'resource': 'app', 'xaml': 'baml', 'shared': 'logic', 'framework': framework}[phase]
@@ -63,13 +65,14 @@ def check_phase(phase, actions, hashes, baseline):
 def run_matrix(*, work, app, base, targets, flags, edits, inspect_build, inspect_launch, producer_check, setup=None):
     report = {}
 
-    def command(name, *args, cwd=app, batch=False):
+    def command(name, *args, cwd=app, batch=False, split_stderr=False):
         startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(work / 's' if batch else base))
         started = time.monotonic()
         result = subprocess.run(startup + (['--batch'] if batch else []) + list(args), cwd=cwd, env=bazel_environment(),
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3000)
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE if split_stderr else subprocess.STDOUT, timeout=3000)
         elapsed = round(time.monotonic() - started, 3)
-        (work / (name + '.log')).write_bytes(result.stdout)
+        (work / (name + '.log')).write_bytes(result.stdout + (result.stderr or b''))
         if result.returncode:
             raise RuntimeError('See ' + name + '.log')
         return result.stdout.decode(errors='replace'), elapsed
@@ -78,7 +81,7 @@ def run_matrix(*, work, app, base, targets, flags, edits, inspect_build, inspect
         trace = work / (name + '.execution.json')
         _, seconds = command(name, 'build', *targets, *flags, '--execution_log_json_file=' + str(trace))
         stats = summarize(rows(trace))
-        output = Path(command(name + '-bin', 'info', 'bazel-bin')[0].strip().splitlines()[-1])
+        output = Path(command(name + '-bin', 'info', 'bazel-bin', *flags, split_stderr=True)[0].strip().splitlines()[-1])
         manifest, hashes = inspect_build(output)
         launch, run_seconds = command(name + '-app', 'run', '//:app', *flags)
         behavior = inspect_launch(name, launch, manifest)
@@ -101,9 +104,13 @@ def run_matrix(*, work, app, base, targets, flags, edits, inspect_build, inspect
                     producer_check(command)
             phase(name + '-revert')
         command('shutdown', 'shutdown')
-        base = work / 'fresh'
-        if base.exists():
+        fresh = work / 'fresh'
+        if fresh.exists():
             raise ValueError('Recovery requires a fresh output base')
+        base = fresh
         phase('recovery')
     finally:
-        command('final-shutdown', 'shutdown')
+        try:
+            command('final-shutdown', 'shutdown')
+        except RuntimeError:
+            pass

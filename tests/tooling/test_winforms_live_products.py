@@ -191,6 +191,9 @@ class WinFormsLiveProductsTests(unittest.TestCase):
         def verify():
             comparison.verify_pack(root, expected, 'ref/net11.0/', metadata.name)
         verify()
+        metadata.write_text('<FileList><Other Path="ref/net11.0/Example.dll" /></FileList>')
+        with self.assertRaisesRegex(ValueError, 'listed inventory'):
+            verify()
         metadata.write_text('<FileList />')
         with self.assertRaisesRegex(ValueError, 'listed inventory'):
             verify()
@@ -202,17 +205,115 @@ class WinFormsLiveProductsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pack inventory'):
             verify()
 
-    def test_suite_selects_only_test_local_products(self):
+    def test_suite_selects_only_test_local_products_and_satellites(self):
         args = SimpleNamespace(bin=self.base, upstream=self.graph)
+        sat_dir = self.graph / (forms.PRIMITIVES + '.Tests') / 'Release/net11.0-windows7.0/de'
+        sat_dir.mkdir(parents=True)
+        (sat_dir / 'System.Windows.Forms.resources.dll').write_bytes(b'sat')
         targets = {name + '.dll': name for name in forms.SUITES[forms.PRIMITIVES]}
         targets['de/System.Windows.Forms.resources.dll'] = 'satellite'
+        targets['fr/System.Windows.Forms.resources.dll'] = 'unused-satellite'
         with patch.object(forms, 'verified_runtime', return_value=targets):
             primitives, core = forms.suites(args)
-        self.assertEqual(set(primitives.replacements), set(primitives.owners))
+        self.assertEqual(set(primitives.replacements), set(primitives.owners) | {'de/System.Windows.Forms.resources.dll'})
         self.assertEqual(len(primitives.owners), 6)
         self.assertEqual(set(core.replacements), {'System.Private.Windows.Core.dll'})
         self.assertEqual(primitives.baseline['succeeded'], 1323)
         self.assertIsNone(core.baseline)
+
+    def test_desktop_suites_run_rejects_empty_baseline_drift_and_skips_after_broken_control(self):
+        out = self.base / 'suite-out'
+        args = SimpleNamespace(upstream=self.graph, bin=self.base, dotnet=self.base / 'dotnet',
+                               hook=self.base / 'hook.dll', output=out)
+        with self.assertRaisesRegex(ValueError, 'at least one'):
+            suites.run(args, [])
+
+        src = self.base / 'suite-src'
+        src.mkdir()
+        (src / 'Demo.Tests.dll').write_bytes(b'tests')
+        owner = self.base / 'Demo.dll'
+        owner.write_bytes(b'upstream')
+        (src / 'Demo.dll').write_bytes(b'upstream')
+        graph_dll = self.base / 'graph-Demo.dll'
+        graph_dll.write_bytes(b'graph')
+        task = suites.Suite(
+            product='Demo', source=src, managed=['Demo'],
+            owners={'Demo.dll': owner},
+            replacements={'Demo.dll': (graph_dll, comparison.digest(graph_dll))},
+            baseline=dict(total=10, succeeded=10, failed=0, skipped=0, unrun=0))
+
+        # Control passes with wrong counts vs baseline: graph must NOT be marked passed.
+        def fake_subprocess(cmd, *, cwd, env, stdout, stderr, timeout):
+            Path(env['DESKTOP_PROBE']).write_text(str(cwd / 'Demo.dll') + '\n', encoding='utf-8')
+            stdout.write(b'Test run summary: Passed! - D:/x/Demo.Tests.dll (net11.0|x64)\n'
+                         b'  total: 9\n  failed: 0\n  succeeded: 9\n  skipped: 0\n')
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(suites.subprocess, 'run', side_effect=fake_subprocess):
+            with self.assertRaises(SystemExit):
+                suites.run(args, [task])
+        results = json.loads((out / 'results.json').read_text(encoding='utf-8'))
+        self.assertEqual('failed', results['Demo.Tests.control']['status'])
+        self.assertEqual('failed', results['Demo.Tests.graph']['status'])
+
+        # Control fails before producing receipts: graph should be skipped cleanly.
+        out2 = self.base / 'suite-out-2'
+        args2 = SimpleNamespace(upstream=self.graph, bin=self.base, dotnet=self.base / 'dotnet',
+                                hook=self.base / 'hook.dll', output=out2)
+        owner.write_bytes(b'mismatch')
+        with self.assertRaises(SystemExit):
+            suites.run(args2, [task])
+        results2 = json.loads((out2 / 'results.json').read_text(encoding='utf-8'))
+        self.assertEqual('unrun', results2['Demo.Tests.control']['status'])
+        self.assertEqual('skipped', results2['Demo.Tests.graph']['status'])
+
+    def test_compare_and_verified_runtime(self):
+        request = self.direct_request()
+        direct.select(request)
+        out = self.base / 'packs-bin'
+        out.mkdir()
+        (out / 'expected-layouts.json').write_bytes(request['contract'].read_bytes())
+        contract = json.loads(request['contract'].read_text(encoding='utf-8'))
+        for folder, prefix, xml_name, items in [
+            ('forms_packs.ref', 'ref/net11.0/', 'data/FrameworkList.xml', contract['references']),
+            ('forms_packs.runtime', 'runtimes/win-x64/lib/net11.0/', 'data/RuntimeList.xml',
+             {k: v for k, v in contract['runtime'].items() if k != 'source.assets.json'}),
+        ]:
+            pack = out / folder
+            entries = []
+            for rel in items:
+                src_file = self.output / ('ref' if 'ref' in folder else 'runtime') / rel
+                dst = pack / (prefix + rel)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(src_file.read_bytes())
+                culture, _, filename = rel.rpartition('/')
+                attrs = f'Type="{"Resources" if culture else "Managed"}" AssemblyName="{filename[:-4]}" Path="{prefix}{rel}"'
+                if culture:
+                    attrs += f' Culture="{culture}"'
+                entries.append(f'<File {attrs} />')
+            xml = pack / xml_name
+            xml.parent.mkdir(parents=True, exist_ok=True)
+            xml.write_text('<FileList>' + ''.join(entries) + '</FileList>', encoding='utf-8')
+        targets = comparison.verified_runtime(out)
+        self.assertEqual(74, len(targets))
+        owners = {**comparison.control.OWNERS, **live.DESIGN_FACADES, 'System.Windows.Forms.Design': 'System.Windows.Forms.Design'}
+        rows = {}
+        for rel, sha in targets.items():
+            name = Path(rel).stem.removesuffix('.resources')
+            kind = 'satellites' if '/' in rel else 'source' if name in owners else 'packages'
+            folder = owners.get(name, 'ScratchProject') + '/Release/net11.0/'
+            cpath = 'artifacts/bin/' + folder + ('win-x64/' if kind == 'packages' else '') + rel
+            rows[cpath.casefold()] = dict(path=cpath, sha256=sha)
+        report = comparison.compare(rows, out)
+        self.assertEqual(set(report['groups']), {'source', 'packages', 'satellites'})
+        self.assertEqual(13, len(report['groups']['source']))
+        self.assertEqual(9, len(report['groups']['packages']))
+        self.assertEqual(52, len(report['groups']['satellites']))
+        # Native product under a WinForms owner (case-insensitively) must fail.
+        rows['artifacts/bin/system.windows.forms/release/net11.0/native/bad.dll'] = dict(
+            path='artifacts/bin/system.windows.forms/release/net11.0/native/bad.dll', sha256='0' * 64)
+        with self.assertRaisesRegex(ValueError, 'Unexpected native'):
+            comparison.compare(rows, out)
 
     def test_suite_rejects_incomplete_or_changed_results(self):
         fixture = """Test run summary: Passed! - D:/out/Forms.Tests.dll (net11.0|x64)
@@ -274,6 +375,11 @@ class WinFormsLiveProductsTests(unittest.TestCase):
             self.assertIn('archives="@winforms_live//:forms_archives"', declaration)
             self.assertIn('inputs={":forms_references":"assets/ref",":forms_runtime":"assets/runtime"}', declaration)
         self.assertEqual(1, build.read_text().count('output_group="workspace"'))
+        # Refuse to mutate a Git checkout producer.
+        (self.base / '.git').mkdir()
+        with self.assertRaisesRegex(ValueError, 'Git checkout'):
+            direct.declare_packs(self.base, self.base / 'app-git')
+        (self.base / '.git').rmdir()
 
     def test_missing_true_reference_does_not_use_runtime_as_fallback(self):
         (self.graph / self.recipe['sourceReferences']['System.Windows.Forms']).unlink()

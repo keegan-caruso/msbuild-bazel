@@ -98,6 +98,9 @@ def execute(args, task, key, result, control):
         if set(result['loaded']) != set(control.get('loaded', {})):
             raise ValueError('Loaded products differ from control')
         expected = control.get('counts')
+        if task.baseline is not None and result['counts'] != task.baseline:
+            result['status'] = 'failed'
+            raise ValueError('Test counts differ from baseline')
     if not passed(result['counts'], code, expected):
         result['status'] = 'failed'
         raise ValueError('Failed, incomplete or changed test counts')
@@ -105,6 +108,9 @@ def execute(args, task, key, result, control):
 
 
 def run(args, suites):
+    suites = list(suites)
+    if not suites:
+        raise ValueError('Expected at least one desktop test suite')
     args.output.mkdir()
     results = {}
     for task in suites:
@@ -114,10 +120,13 @@ def run(args, suites):
             key = suite + '.' + mode
             control = results.get(suite + '.control')
             result = results[key] = dict(status='unrun')
-            try:
-                execute(args, task, key, result, control)
-            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-                result['error'] = str(error)
+            if mode == 'graph' and any(field not in control for field in ('testSha256', 'counts', 'loaded')):
+                result.update(status='skipped', error='Skipped because control did not complete')
+            else:
+                try:
+                    execute(args, task, key, result, control)
+                except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                    result['error'] = str(error)
             print(key, result['status'], result.get('counts'), result.get('error', ''), flush=True)
             (args.output / 'results.json').write_text(json.dumps(results, indent=2) + '\n', encoding='utf-8')
     if any(item['status'] != 'passed' for item in results.values()):

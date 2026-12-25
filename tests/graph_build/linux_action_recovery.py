@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def rows(path):
-    data, result, decoder = path.read_text(), [], json.JSONDecoder()
+    data, result, decoder = path.read_text(encoding='utf-8'), [], json.JSONDecoder()
     while data.strip():
         data = data.lstrip()
         item, size = decoder.raw_decode(data)

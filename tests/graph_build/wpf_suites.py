@@ -1,6 +1,7 @@
 """Compare WPF .NET 11 x64 unit tests with upstream products and the graph's runtime pack."""
 import json
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 from desktop_suites import Suite, arguments, run
 from winforms_source import digest
@@ -31,7 +32,31 @@ def members(product, contract):
             yield file, paths
 
 
+def verify_runtime_list(pack_root, manifest):
+    xml = pack_root / 'data/RuntimeList.xml'
+    if not xml.is_file():
+        raise ValueError('Missing WPF runtime list: ' + str(xml))
+    expected = {key for key in manifest if key.startswith('runtimes/win-x64/')}
+    entries = list(ET.parse(xml).getroot())
+    if sorted(entry.get('Path', '') for entry in entries) != sorted(expected):
+        raise ValueError('Unexpected WPF file list: ' + str(xml))
+    for entry in entries:
+        path = entry.attrib['Path']
+        relative = path.removeprefix('runtimes/win-x64/')
+        if relative.startswith('native/'):
+            kind, culture = 'Native', None
+        else:
+            member = relative.removeprefix('lib/net11.0/')
+            culture, _, _ = member.rpartition('/')
+            kind = 'Resources' if culture else 'Managed'
+            culture = culture or None
+        if (entry.tag != 'File' or entry.get('Type') != kind or entry.get('Culture') != culture or
+                (kind != 'Native' and entry.get('AssemblyName') != Path(path).stem)):
+            raise ValueError('Unexpected WPF file role: ' + path)
+
+
 def suite(upstream, output, product, contract, manifest):
+    verify_runtime_list(output / 'wpf_packs.runtime', manifest)
     tfm = 'net11.0' if product == 'System.Xaml' else 'net11.0-windows'
     source = upstream / (product + '.Tests') / 'x64/Release' / tfm
     graph = output / 'graph.graph/workspace/artifacts/bin'
