@@ -7,13 +7,12 @@ MSBuild builds each selected project graph in a fresh Bazel action. Bazel owns d
 | Component | Runtime model | Owns |
 | --- | --- | --- |
 | **Bazel** | Host / remote executor | Declared inputs and toolchains, action graph, AC/CAS caching, test execution |
-| **ProjectSync** | Bootstrapped against declared SDK | Project evaluation, offline Restore/qualification, emitting committed contracts and `app_graph` wrappers, `init`/`update`/`explain`/`profile` |
+| **ProjectSync** | Bootstrapped against declared SDK | Project evaluation, offline Restore/qualification, emitting committed contracts and `app_graph` wrappers, `init`/`update` |
 | **GraphBuild** | Bootstrapped against declared SDK | Executing fresh MSBuild graphs (`Build`, `Pack`, `Publish`, `DesignTimeBuild`), input/reference/output verification, split publication |
-| **ArtifactTools** | Native AOT helper (managed fallback) | Package validation/extraction, layout and runtime composition, MTP/VSTest protocol launch, coverage mapping, native `.deb` assembly |
-| **BuildLauncher** | Native AOT helper (shell fallback) | Staging ordinary graph inputs, bootstrapping SDK-hosted tools, runfiles metadata checks, process-tree cancellation |
+| **ArtifactTools** | Native AOT helper (managed/shell fallback) | Package validation/extraction, layout and runtime composition, MTP/VSTest protocol launch, coverage mapping, native `.deb` assembly, graph staging/bootstrapping, contract projection, `explain`/`profile` |
 | **Tooling** | Native AOT helper (managed fallback) | Repository scaffold, Starlark, and pin checks |
 
-`ArtifactTools` and `BuildLauncher` are published as per-execution-platform Native AOT binaries ([native-v0.1.1](api.md#native-aot-tools)) to avoid .NET and shell overhead in layout and staging actions. `ProjectSync` and `GraphBuild` must load MSBuild dynamically from the declared SDK (`AssemblyLoadContext` / `MSBuildContext.Bind`, optionally sharing SDK engine assemblies via `reuse_sdk_assemblies`).
+`ArtifactTools` and `Tooling` are published as per-execution-platform Native AOT binaries ([native-v0.1.1](api.md#native-aot-tools) still carries a split `BuildLauncher` binary until the next native release) to avoid .NET and shell overhead in layout and staging actions. `ProjectSync` and `GraphBuild` must load MSBuild dynamically from the declared SDK (`AssemblyLoadContext` / `MSBuildContext.Bind`, optionally sharing SDK engine assemblies via `reuse_sdk_assemblies`).
 
 SDKs, runtimes, NuGet archives, and task tools are declared Bazel artifacts. Compilation (`toolchain_type`) and execution (`runtime_toolchain_type`) toolchains are separate. Downloaded SDKs and runtimes resolve release metadata once per pin/platform into `MODULE.bazel.lock` facts and verify archive digests on download; downloaded and source-built layouts share `MSBuildProductInfo` identity (`runtime_identifier`, `runtime_version`, `sdk_version`, `frameworks`, and `integrity` or `source_revision`).
 
@@ -41,7 +40,7 @@ A graph builds in one Bazel action by default; a cache miss rebuilds that whole 
 
 | Mode | Trigger | How it runs | Trade-offs |
 | --- | --- | --- | --- |
-| **Ordinary staged** | Default portable path (`BuildLauncher` or shell fallback) | Stages inputs into a disposable directory on the output volume, runs `GraphBuild action`, publishes in-process | Portable across macOS, Linux, Windows, remote cache, and RBE; copies/links inputs per action |
+| **Ordinary staged** | Default portable path (`ArtifactTools` or shell fallback) | Stages inputs into a disposable directory on the output volume, runs `GraphBuild action`, publishes in-process | Portable across macOS, Linux, Windows, remote cache, and RBE; copies/links inputs per action |
 | **Direct Bazel sandbox** | Eligible partitions on macOS ARM64 (`SandboxBuild`, opt-in/out via `sandbox_inputs`) | Runs `GraphBuild sandbox-action` directly with `no-remote-exec`, reading sources and boundary refs via verified sandbox links | Avoids staging copies; remote-cacheable but local-exec only; depends on local symlink sandbox |
 | **Linux stable paths** | Declared `qualified_linux_bwrap` platforms (`graph-sandbox.sh`) | Runs inside Bubblewrap at fixed `/__rules_msbuild_graph`, publishes after leaving the inner sandbox | Eliminates workspace/SDK path variance for cross-host Linux cache reuse; requires Bubblewrap + nested namespaces |
 

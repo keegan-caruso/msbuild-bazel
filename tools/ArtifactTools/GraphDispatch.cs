@@ -2,7 +2,7 @@ using System.CommandLine;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace RulesMSBuild.BuildLauncher;
+namespace RulesMSBuild.ArtifactTools;
 
 internal static class GraphDispatch
 {

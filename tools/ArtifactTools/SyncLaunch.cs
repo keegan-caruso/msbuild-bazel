@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace RulesMSBuild.BuildLauncher;
+namespace RulesMSBuild.ArtifactTools;
 
 internal sealed record SyncLaunch(string Mode, string Dotnet, string Runner, string Version, string[] Arguments,
     bool SingleNode, string? Mappings, string? Prepared, string? Inputs)

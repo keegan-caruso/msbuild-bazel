@@ -47,29 +47,28 @@ def products(workspace):
 def register_native(client, tools):
     rid = {'aarch64': 'linux-arm64', 'x86_64': 'linux-x64'}[platform.machine()]
     hashes = {}
-    for name in ('ArtifactTools', 'BuildLauncher'):
-        target = client / name
-        shutil.copy2(tools / name, target)
-        hashes[name] = hashlib.sha256(target.read_bytes()).hexdigest()
+    target = client / 'ArtifactTools'
+    shutil.copy2(tools / 'ArtifactTools', target)
+    hashes['ArtifactTools'] = hashlib.sha256(target.read_bytes()).hexdigest()
     build = client / 'BUILD.bazel'
     build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' +
                      build.read_text() +
                      f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", '
-                     'artifact_tools="ArtifactTools", build_launcher="BuildLauncher")\n')
+                     'artifact_tools="ArtifactTools")\n')
     with (client / 'MODULE.bazel').open('a') as module:
         module.write('\nregister_toolchains("//:tools")\n')
     return hashes
 
 
-def validate(log, strategy, cold, native):
+def validate(log, strategy, cold, native, *, launcher='ArtifactTools'):
     rows = list(execution_records(log))
     graph, = [r for r in rows if r['mnemonic'] == 'MSBuildGraph']
     if not any(r['mnemonic'] == 'TestRunner' for r in rows):
         raise ValueError(f'{log}: missing test')
-    helpers = {'MSBuildGraph': 'BuildLauncher'}
+    helpers = {'MSBuildGraph': launcher}
     if cold:
-        helpers.update(MSBuildLayout='ArtifactTools', MSBuildGraphBootstrap='BuildLauncher',
-                       MSBuildGraphRuntime='BuildLauncher', DotnetSdkRuntime='BuildLauncher')
+        helpers.update(MSBuildLayout='ArtifactTools', MSBuildGraphBootstrap=launcher,
+                       MSBuildGraphRuntime=launcher, DotnetSdkRuntime=launcher)
     if native:
         if any(r['mnemonic'] == 'MSBuildRunnerBootstrap' for r in rows):
             raise ValueError(f'{log}: unexpected managed ArtifactTools bootstrap')
@@ -160,7 +159,7 @@ def main():
                 command.append('--spawn_strategy=local' if WINDOWS else '--spawn_strategy=sandboxed')
             with prefix.with_suffix('.log').open('w') as output:
                 subprocess.run(command, cwd=client, stdout=output, stderr=subprocess.STDOUT, check=True, timeout=600)
-            graph = validate(log, strategy, phase == 'cold', native)
+            graph = validate(log, strategy, phase == 'cold', native, launcher='BuildLauncher' if WINDOWS else 'ArtifactTools')
             if native and (client / 'bazel-bin/layout.layout/sdk.json').read_bytes() != (client / 'global.json').read_bytes():
                 raise ValueError(f'{prefix}: incorrect layout')
             if strategy == 'remote':

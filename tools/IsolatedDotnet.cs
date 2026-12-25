@@ -1,4 +1,4 @@
-namespace RulesMSBuild.BuildLauncher;
+namespace RulesMSBuild;
 
 internal static class IsolatedDotnet
 {

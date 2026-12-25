@@ -14,10 +14,12 @@ from fixture_host import ROOT, WINDOWS, bazel_environment, bazel_startup, sdk_de
 
 def verify_publish(tools, rid):
     suffix = '.exe' if WINDOWS else ''
-    names = ['Tooling' + suffix, 'ArtifactTools' + suffix, 'BuildLauncher' + suffix]
+    names = ['Tooling' + suffix, 'ArtifactTools' + suffix]
+    if (tools / ('BuildLauncher' + suffix)).exists():
+        names.append('BuildLauncher' + suffix)
     sums = (tools / 'SHA256SUMS').read_text().splitlines()
     if {p.name for p in tools.iterdir()} != {*names, 'SHA256SUMS'}:
-        raise ValueError('Expected three standalone executables and SHA256SUMS')
+        raise ValueError('Expected standalone executables and SHA256SUMS')
     for name in names:
         data = (tools / name).read_bytes()
         # GNU coreutils writes '*' for binary mode on Windows.
@@ -105,10 +107,9 @@ def compare(directory, tools, rid, archive=None, released=False):
                              'register_toolchains("@native//:tools")\n')
         elif not released:
             suffix = '.exe' if WINDOWS else ''
-            for name in ('ArtifactTools', 'BuildLauncher'):
-                shutil.copy2(tools / (name + suffix), workspace)
+            shutil.copy2(tools / ('ArtifactTools' + suffix), workspace)
             build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' + build.read_text() +
-                             f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", artifact_tools="ArtifactTools{suffix}", build_launcher="BuildLauncher{suffix}")\n')
+                             f'\nmsbuild_native_tools(name="tools", runtime_identifier="{rid}", artifact_tools="ArtifactTools{suffix}")\n')
             module.write_text(module.read_text() + '\nregister_toolchains("//:tools")\n')
         if WINDOWS:
             # Force a fresh server without Bash or a host SDK in its search path.
@@ -140,11 +141,12 @@ def compare(directory, tools, rid, archive=None, released=False):
         else:
             expected.append('MSBuildRunfilesMetadata')
             assert 'DotnetSdkRuntime' not in actions, actions
+        launcher_stem = 'BuildLauncher' if (tools / ('BuildLauncher' + ('.exe' if WINDOWS else ''))).exists() else 'ArtifactTools'
         for name in expected:
-            assert actions.get(name) == {'BuildLauncher'}, actions
+            assert actions.get(name) == {launcher_stem}, actions
         assert actions.get('MSBuildLayout') == {'ArtifactTools'}, actions
         if WINDOWS:
-            assert actions.get('MSBuildNativeLauncher') == {'BuildLauncher'}, actions
+            assert actions.get('MSBuildNativeLauncher') == {launcher_stem}, actions
             assert actions.get('MSBuildSyncPrepare') == {'dotnet'}, actions
             assert 'MSBuildShellLauncher' not in actions, actions
         assert 'MSBuildRunnerBootstrap' not in actions, actions
