@@ -1,5 +1,6 @@
 exports_files([
     "AnalyzerConfigs.cs",
+    "CliHost.cs",
     "ConfiguredProjectKey.cs",
     "CppCliOutputPaths.cs",
     "BUILD.bazel",
@@ -29,6 +30,7 @@ filegroup(
     name = "msbuild_adapter_sources",
     srcs = [
         "AnalyzerConfigs.cs",
+        "CliHost.cs",
         "ConfiguredProjectKey.cs",
         "CppCliOutputPaths.cs",
         "Directory.Build.props",

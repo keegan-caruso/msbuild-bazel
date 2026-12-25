@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -10,27 +11,75 @@ internal sealed record DiagnosticLaunch(string Command, string Target);
 
 internal static class BuildExplanation
 {
+    internal static Command CreateCommand(bool profile)
+    {
+        var command = CliHost.CreateCommand(
+            profile ? "profile" : "explain",
+            profile ? "Summarize recorded Bazel actions and timings for a build target." : "Compare workspace inputs recorded by Bazel for a build target.");
+        var workspace = new Argument<string>("workspace");
+        var target = new Argument<string>("target");
+        command.Add(workspace);
+        command.Add(target);
+        if (profile)
+        {
+            var log = new Argument<string?>("execution-log") { DefaultValueFactory = _ => null };
+            command.Add(log);
+            command.SetAction(parseResult => Execute(parseResult.GetRequiredValue(workspace), parseResult.GetRequiredValue(target),
+                parseResult.GetValue(log) is { } path ? [path] : [], profile: true));
+        }
+        else
+        {
+            var logs = new Argument<string[]>("logs") { Arity = new ArgumentArity(0, 2), DefaultValueFactory = _ => [] };
+            command.Add(logs);
+            command.SetAction(parseResult => Execute(parseResult.GetRequiredValue(workspace), parseResult.GetRequiredValue(target),
+                parseResult.GetValue(logs) ?? [], profile: false));
+        }
+        return command;
+    }
+
     internal static int Run(string root, string target, string[] args, bool profile)
     {
-        if (profile && args.Length != 0)
+        var command = CliHost.CreateRoot(profile ? "Profile Bazel target actions." : "Explain Bazel target rebuilds.");
+        if (profile)
         {
-            if (args.Length != 1)
+            var log = new Argument<string?>("execution-log") { DefaultValueFactory = _ => null };
+            command.Add(log);
+            var parsed = command.Parse(args, CliHost.Parser);
+            if (parsed.Errors.Count > 0)
             {
                 throw new ArgumentException("Usage: bazel run //:profile [-- execution.json]");
             }
-            Profile(Path.GetFullPath(args[0], root));
-            return 0;
+            return Execute(root, target, parsed.GetValue(log) is { } path ? [path] : [], profile: true);
         }
-        if (args.Length == 2)
-        {
-            var baseline = new Dictionary<string, Dictionary<string, string>>();
-            Compare(Path.GetFullPath(args[0], root), baseline, false);
-            Compare(Path.GetFullPath(args[1], root), baseline, true);
-            return 0;
-        }
-        if (args.Length != 0)
+        var logs = new Argument<string[]>("logs") { Arity = new ArgumentArity(0, 2), DefaultValueFactory = _ => [] };
+        command.Add(logs);
+        var explainParsed = command.Parse(args, CliHost.Parser);
+        if (explainParsed.Errors.Count > 0)
         {
             throw new ArgumentException("Usage: bazel run //:explain [-- before.json after.json]");
+        }
+        return Execute(root, target, explainParsed.GetValue(logs) ?? [], profile: false);
+    }
+
+    private static int Execute(string root, string target, string[] logs, bool profile)
+    {
+        if (profile && logs.Length == 1)
+        {
+            Profile(Path.GetFullPath(logs[0], root));
+            return 0;
+        }
+        if (!profile && logs.Length == 2)
+        {
+            var baseline = new Dictionary<string, Dictionary<string, string>>();
+            Compare(Path.GetFullPath(logs[0], root), baseline, false);
+            Compare(Path.GetFullPath(logs[1], root), baseline, true);
+            return 0;
+        }
+        if (logs.Length != 0)
+        {
+            throw new ArgumentException(profile
+                ? "Usage: bazel run //:profile [-- execution.json]"
+                : "Usage: bazel run //:explain [-- before.json after.json]");
         }
         var cache = Environment.GetEnvironmentVariable("RULES_MSBUILD_EXPLAIN_DIR")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rules_msbuild", "explain");

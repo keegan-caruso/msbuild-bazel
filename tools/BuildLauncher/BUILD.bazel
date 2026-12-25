@@ -21,6 +21,7 @@ filegroup(
     srcs = glob(["*.cs"]) + [
         "BuildLauncher.csproj",
         "//:.editorconfig",
+        "//tools:CliHost.cs",
         "//tools:Directory.Build.props",
         "//tools:MSBuildTool.props",
         "//tools:RelativePathComponents.cs",

@@ -2,5 +2,10 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <UseAppHost Condition="'$(PublishAot)' != 'true'">false</UseAppHost>
+    <PlatformTarget Condition="'$(PublishAot)' == 'true'">AnyCPU</PlatformTarget>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../CliHost.cs" />
+    <Reference Include="System.CommandLine" HintPath="$(MSBuildBinPath)/System.CommandLine.dll" Private="true" />
+  </ItemGroup>
 </Project>

@@ -14,6 +14,7 @@ filegroup(
     srcs = glob(["*.cs"]) + [
         "Tooling.csproj",
         "//:.editorconfig",
+        "//tools:CliHost.cs",
         "//tools:Directory.Build.props",
     ],
     visibility = ["//tests/suites:__pkg__"],
