@@ -32,7 +32,7 @@ def main():
                   'nodeValidation', 'outputOwnershipValidation', 'outputOwnershipIndex']
         assert all(result['operations'][phase]['calls'] == 1 for phase in phases), result
         assert sum(result['operations'][phase]['seconds'] for phase in phases) <= result['evaluationSeconds'] + .01, result
-        assert result['operations']['projectLoad']['calls'] == result['operations']['projectInstance']['calls'] == 3, result
+        assert result['operations']['projectLoad']['calls'] == 3 and 'projectInstance' not in result['operations'], result
         assert result['operations']['fileHash']['bytes'] > 0
         assert sum(result[key] for key in ['restoreSeconds', 'evaluationSeconds', 'inputHashSeconds', 'executionSeconds', 'verificationSeconds']) <= result['totalSeconds'] + .01
         assert expected == {str(p.relative_to(root)): p.read_bytes() for p in root.glob('P*/bin/Release/net11.0/*.dll')}
