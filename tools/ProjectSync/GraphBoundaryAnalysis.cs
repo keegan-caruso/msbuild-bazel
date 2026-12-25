@@ -391,7 +391,7 @@ internal static class GraphBoundaryAnalysis
                 current.ProjectInstance.GetItems("PackageReference").Count == 0 &&
                 (!GraphProjectKind.HasAssembly(current.ProjectInstance) || HasStandardSymbols(current)) &&
                 current.ProjectInstance.GetItems("EmbeddedResource").Count == 0 &&
-                GraphEvaluation.FileItems.SelectMany(current.ProjectInstance.GetItems).All(item =>
+                MSBuildPolicy.TrackedFileItemKinds.SelectMany(current.ProjectInstance.GetItems).All(item =>
                     item.GetMetadataValue("CopyToOutputDirectory") is "" or "Never" &&
                     item.GetMetadataValue("CopyToPublishDirectory") is "" or "Never"));
     }

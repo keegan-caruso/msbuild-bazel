@@ -66,7 +66,7 @@ internal sealed class GraphInputs : IDisposable
             Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
             collection = new ProjectCollection();
             properties = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase);
-            if (properties.ContainsKey("PathMap") || properties.ContainsKey("UseSharedCompilation") || properties.ContainsKey("NetCoreSdkRoot") || properties.ContainsKey("NETCoreSdkBundledVersionsProps") || properties.ContainsKey("DOTNET_HOST_PATH"))
+            if (properties.Keys.Any(MSBuildPolicy.IsOwnedBuildProperty))
             {
                 throw new InvalidDataException("SDK host paths, PathMap and UseSharedCompilation are controlled by the graph runner");
             }
@@ -78,7 +78,7 @@ internal sealed class GraphInputs : IDisposable
             properties["PathMap"] = links is null || contract.PackageDigests is { Length: > 0 } ? Files.Root + "=" + sourceDestination + "," + Files.Sdk + "=/_/sdk" :
                 Files.Sdk + "=/_/sdk," + Files.Root + "=" + sourceDestination;
             properties["UseSharedCompilation"] = "false";
-            properties["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props");
+            properties["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk);
             evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
         }
         {
@@ -397,7 +397,7 @@ internal sealed class GraphInputs : IDisposable
                 Require(path);
             }
         }
-        foreach (var kind in new[] { "Compile", "EmbeddedResource", "Content", "None", "AdditionalFiles", "Analyzer", "EditorConfigFiles", "GlobalAnalyzerConfigFiles", "RazorGenerate" })
+        foreach (var kind in MSBuildPolicy.TrackedFileItemKinds)
         {
             foreach (var item in node.ProjectInstance.GetItems(kind))
             {

@@ -10,7 +10,6 @@ filegroup(
     srcs = glob(["*.cs"]) + [
         "GraphBuild.csproj",
         "//tools:msbuild_adapter_sources",
-        "//tools:IsolatedDotnet.cs",
     ],
     visibility = ["//visibility:public"],
 )

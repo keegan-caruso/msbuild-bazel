@@ -18,7 +18,7 @@ internal static class CompileGlobs
         }
         string Relative(string path) => Path.GetRelativePath(evaluationRoot, Path.GetFullPath(path.Replace('\\', '/'), Path.GetDirectoryName(project.FullPath)!)).Replace('\\', '/');
         var compiler = project.GetItems("Compile").Select(item => Relative(item.EvaluatedInclude)).ToHashSet(StringComparer.Ordinal);
-        var other = new[] { "EmbeddedResource", "Content", "None", "AdditionalFiles", "Analyzer", "EditorConfigFiles", "GlobalAnalyzerConfigFiles", "RazorGenerate" }
+        var other = MSBuildPolicy.NonCompileItemKinds
             .Concat(binding.InputItems.Keys).SelectMany(project.GetItems).Select(item => Relative(item.EvaluatedInclude))
             .Concat(fixedInputs).Concat(reserved).Concat(outputs).Concat(boundPaths).ToArray();
         foreach (var pattern in patterns)

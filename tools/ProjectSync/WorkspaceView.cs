@@ -207,7 +207,7 @@ internal sealed class WorkspaceView : IDisposable
             }
             var config = Path.Combine(temporary, configName);
             File.Delete(config);
-            File.WriteAllText(config, "<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
+            File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", packageRoot);
             Environment.SetEnvironmentVariable("NUGET_HTTP_CACHE_PATH", Path.Combine(temporary, ".http"));
             return view;
