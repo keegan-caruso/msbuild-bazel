@@ -255,7 +255,7 @@
   "moduleExtensions": {
     "//msbuild:extensions.bzl%dotnet": {
       "general": {
-        "bzlTransitiveDigest": "Eho561kRMby0OdjClIO3EAEjbPb8wAhicTIz1Cjq/GA=",
+        "bzlTransitiveDigest": "BC83uB62PfmzKPwQTJo2Cl5cyRzzQ9V8/K1UmCflKsg=",
         "usagesDigest": "qNphpMrVZ9xfH1Jvgcz5W/hxBmdMiHWD4IY0yVVKuEU=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools",

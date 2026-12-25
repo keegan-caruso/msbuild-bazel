@@ -34,9 +34,45 @@ internal static class Program
     {
         try
         {
-            if (Runfiles.TryResolveLaunchRequest(out var requestPath, out var files, out _))
+            if (Runfiles.TryResolveLaunchRequest(out var requestPath, out var files, out var context))
             {
+                using var doc = JsonDocument.Parse(File.ReadAllText(requestPath));
+                if (doc.RootElement.TryGetProperty("mode", out _))
+                {
+                    return GraphDispatch.Run(SyncLaunch.Configure(requestPath, files, context, args));
+                }
+                if (doc.RootElement.TryGetProperty("command", out _))
+                {
+                    var diagnostic = Read(requestPath, ArtifactJson.Default.DiagnosticLaunch);
+                    var workspace = Environment.GetEnvironmentVariable("BUILD_WORKSPACE_DIRECTORY")
+                        ?? throw new InvalidOperationException("Run with bazel run");
+                    return BuildExplanation.Run(workspace, diagnostic.Target, args);
+                }
                 return TestProtocolLaunch.Run(Read(requestPath, ArtifactJson.Default.TestProtocolRequest), args, files);
+            }
+            if (args is ["graph", var graphManifest] && graphManifest.StartsWith('@'))
+            {
+                return GraphDispatch.Graph(File.ReadAllLines(graphManifest[1..]));
+            }
+            if (args is ["graph", .. var graphArgs])
+            {
+                return GraphDispatch.Graph(graphArgs);
+            }
+            if (args is ["bootstrap", var dotnet, var project, var output, var home, var map, var reuse, var feed])
+            {
+                return GraphDispatch.Bootstrap(dotnet, Path.GetFullPath(project), Path.GetFullPath(output), home == "1", map == "1", reuse == "1", feed);
+            }
+            if (args is ["metadata", var tree, var index, var expected, var entry, var metadataOutput, .. var names])
+            {
+                return Staging.Metadata(tree, index, expected, entry, metadataOutput, names);
+            }
+            if (args is ["runtime", var runtimeManifest])
+            {
+                return Staging.Runtime(runtimeManifest.StartsWith('@') ? runtimeManifest[1..] : runtimeManifest);
+            }
+            if (args is ["copy", var source, var copyOutput, var assembly])
+            {
+                return Staging.CopyProject(source, copyOutput, assembly);
             }
             if (args is ["explain", var explainRoot, var explainTarget, .. var explainArgs])
             {
@@ -57,9 +93,9 @@ internal static class Program
                 ArtifactLayouts.Compose(Read(layout, ArtifactJson.Default.LayoutRequest), manifest[1..]);
                 return 0;
             }
-            if (args is ["runtime-layout", var runtimeLayout, var runtimeManifest] && runtimeManifest.StartsWith('@'))
+            if (args is ["runtime-layout", var runtimeLayout, var runtimeManifestArg] && runtimeManifestArg.StartsWith('@'))
             {
-                RuntimeLayouts.Compose(Read(runtimeLayout, ArtifactJson.Default.RuntimeLayoutRequest), runtimeManifest[1..]);
+                RuntimeLayouts.Compose(Read(runtimeLayout, ArtifactJson.Default.RuntimeLayoutRequest), runtimeManifestArg[1..]);
                 return 0;
             }
             if (args is ["validate-packages", var packages, var receipt])
@@ -82,7 +118,7 @@ internal static class Program
                 return TestProtocolLaunch.Run(Read(args[1], ArtifactJson.Default.TestProtocolRequest), args[2..]);
             }
 
-            throw new ArgumentException("Expected layout/runtime-layout/graph-output/validate-packages/extract/native-toolchain/test-protocol/select/explain");
+            throw new ArgumentException("Expected layout/runtime-layout/graph-output/validate-packages/extract/native-toolchain/test-protocol/select/graph/bootstrap/metadata/runtime/copy/explain");
         }
         catch (Exception error)
         {

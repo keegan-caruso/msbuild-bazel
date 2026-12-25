@@ -1,7 +1,7 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
-load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS")
 load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")

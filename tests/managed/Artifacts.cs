@@ -657,5 +657,31 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
+    public void UnifiedArtifactToolsHandlesExplainCopy()
+    {
+        Write("before.json", """
+            {"mnemonic":"MSBuildGraph","targetLabel":"//:app","runner":"sandbox","cacheHit":false,"listedOutputs":["bazel-out/bin/app"],"inputs":[{"path":"App/Program.cs","digest":{"hash":"aaa"}}]}
+            """);
+        Write("after.json", """
+            {"mnemonic":"MSBuildGraph","targetLabel":"//:app","runner":"sandbox","cacheHit":false,"listedOutputs":["bazel-out/bin/app"],"inputs":[{"path":"App/Program.cs","digest":{"hash":"bbb"}}]}
+            """);
+        var (explainCode, explainOut, explainErr) = Run(Dotnet, [ArtifactRunner, "explain", Root, "//:app", PathOf("before.json"), PathOf("after.json")]);
+        Assert.True(explainCode == 0, explainOut + explainErr);
+        Assert.Contains("MSBuildGraph", explainOut);
+        Assert.Contains("App/Program.cs", explainOut);
+
+        var (profileCode, profileOut, profileErr) = Run(Dotnet, [ArtifactRunner, "profile", Root, "//:app", PathOf("after.json")]);
+        Assert.True(profileCode == 0, profileOut + profileErr);
+        Assert.Contains("MSBuildGraph", profileOut);
+
+
+        Write("src/App.dll", "payload");
+        var (copyCode, copyOut, copyErr) = Run(Dotnet, [ArtifactRunner, "copy", PathOf("src"), PathOf("copied"), "App.dll"]);
+        Assert.True(copyCode == 0, copyOut + copyErr);
+        Assert.Equal("payload", Read("copied/App.dll"));
+
+    }
+
+    [Fact]
     public void OldCompilationDispatchIsRemoved() => Assert.Contains("Expected layout", Reject("build", new { }));
 }

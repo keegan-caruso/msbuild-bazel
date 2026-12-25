@@ -6,6 +6,8 @@ using System.Text.Json;
 
 namespace RulesMSBuild.ArtifactTools;
 
+internal sealed record DiagnosticLaunch(string Command, string Target);
+
 internal static class BuildExplanation
 {
     internal static int Run(string root, string target, string[] args)
