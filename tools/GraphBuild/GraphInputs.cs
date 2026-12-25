@@ -40,7 +40,7 @@ internal sealed class GraphInputs : IDisposable
     internal ProjectCollection Collection => collection;
     internal bool OwnedOnly => contract.OwnedOnly;
 
-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null)
+    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, IReadOnlyDictionary<string, string>? verifiedDigests = null)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Files = new(root, sdkRoot, links);
@@ -64,9 +64,9 @@ internal sealed class GraphInputs : IDisposable
                     throw new InvalidDataException("Declared graph input is missing: " + path);
                 }
             }
-            if (contract.Version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13) || contract.Projects.Count == 0)
+            if (contract.Version is < 1 or > 13 || contract.Projects.Count == 0)
             {
-                throw new InvalidDataException("Expected graph contract version 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 or 13 with explicit project inputs and outputs");
+                throw new InvalidDataException("Expected graph contract version 1..13 with explicit project inputs and outputs");
             }
             sdk = Path.Combine(sdkRoot, "sdk", contract.SdkVersion);
             if (!Directory.Exists(sdk))
@@ -109,34 +109,12 @@ internal sealed class GraphInputs : IDisposable
                         EvaluationContext = evaluationContext
                     };
                     ProjectInstance instance;
-                    IEnumerable<string> imported;
-                    if (contract.ExternalProjects is not null)
+                    using (GraphProfile.Measure(external ? "externalProjectLoad" : contract.ExternalProjects is not null ? "partitionProjectLoad" : "projectLoad"))
                     {
-                        // Fresh C# selections need only the build instance.
-                        using var load = GraphProfile.Measure(external ? "externalProjectLoad" : "partitionProjectLoad");
                         instance = ProjectInstance.FromFile(path, options);
                         AnalyzerConfigs.Bound(instance, Files.Root, Files.Sdk);
-                        imported = instance.ImportPaths;
                     }
-                    else
-                    {
-                        Project project;
-                        using (GraphProfile.Measure("projectLoad"))
-                        {
-                            project = Project.FromFile(path, options);
-                        }
-                        using (GraphProfile.Measure("projectInstance"))
-                        {
-                            var evaluationId = project.LastEvaluationId;
-                            instance = project.CreateProjectInstance();
-                            AnalyzerConfigs.Bound(project, instance, Files.Root, Files.Sdk);
-                            if (project.LastEvaluationId != evaluationId || instance.EvaluationId != evaluationId)
-                            {
-                                throw new InvalidDataException("Retained project unexpectedly reevaluated: " + path);
-                            }
-                        }
-                        imported = project.Imports.Select(import => import.ImportedProject.FullPath);
-                    }
+                    var imported = instance.ImportPaths;
                     if (OwnedOnly)
                     {
                         PartitionReferences.Bind(instance, contract, Files);
@@ -198,7 +176,7 @@ internal sealed class GraphInputs : IDisposable
         EvaluationSeconds = timer.Elapsed.TotalSeconds;
         timer.Restart();
         inputDigests = resolvedInputs.Concat(helperOutputs).DistinctBy(pair => pair.Key).ToDictionary(pair => pair.Key,
-            pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
+            pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? verifiedDigests?.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
         InputHashSeconds = timer.Elapsed.TotalSeconds;
     }
 
@@ -216,9 +194,9 @@ internal sealed class GraphInputs : IDisposable
         {
             return project;
         }
-        if (contract.Version is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13) || project.OutputDirectories.Length != 0 || project.OutputFiles?.Length > 0 || project.ReferenceBoundary || project.DependencyCopies?.Count > 0 || project.ImplementationDependencies?.Length > 0 || project.CompilerReference is not null || project.CompilerReferences?.Count > 0 || project.CompilerReferencesComplete)
+        if (contract.Version is < 2 or > 13 || project.OutputDirectories.Length != 0 || project.OutputFiles?.Length > 0 || project.ReferenceBoundary || project.DependencyCopies?.Count > 0 || project.ImplementationDependencies?.Length > 0 || project.CompilerReference is not null || project.CompilerReferences?.Count > 0 || project.CompilerReferencesComplete)
         {
-            throw new InvalidDataException("Configured projects require version 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 or 13 and configuration-owned outputs: " + Relative(node));
+            throw new InvalidDataException("Configured projects require version 2..13 and configuration-owned outputs: " + Relative(node));
         }
         var matches = project.Configurations.Where(configuration => configuration.Properties.Count != 0 &&
             configuration.Properties.All(property =>
@@ -374,10 +352,13 @@ internal sealed class GraphInputs : IDisposable
         {
             ReadOnlyPackageTree.RequireReadOnly(Path.Combine(Files.Root, ".nuget"));
         }
-        var mutable = inputDigests.Where(pair => !readOnlyPackages || !ReadOnlyPackageTree.Contains(pair.Key)).ToArray();
-        var currentPaths = Files.ResolveInputs(mutable.Select(pair => pair.Key));
-        foreach (var (relative, digest) in mutable)
+        var currentPaths = Files.ResolveInputs(inputDigests.Keys);
+        foreach (var (relative, digest) in inputDigests)
         {
+            if ((readOnlyPackages && ReadOnlyPackageTree.Contains(relative)) || Files.IsReadOnlyLink(relative))
+            {
+                continue;
+            }
             if (ContractFiles.InputDigest(currentPaths[relative]) != digest)
             {
                 throw new InvalidDataException("Build modified a declared input: " + relative);

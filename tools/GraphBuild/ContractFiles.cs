@@ -24,6 +24,15 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
         path.StartsWith(Path.Combine(Root, ".graph-refs") + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
         links is SandboxInputs sandbox && sandbox.References.ContainsValue(path);
 
+    internal bool IsReadOnlyLink(string relative)
+    {
+        if (OperatingSystem.IsWindows() || links is null || !links.TryGetValue(relative, out var target))
+        {
+            return false;
+        }
+        return (File.GetUnixFileMode(target) & (UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0;
+    }
+
     internal string Resolve(string relative)
     {
         if (links is SandboxInputs sandbox && sandbox.References.ContainsKey(relative))
@@ -97,7 +106,9 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
-    internal static string InputDigest(string path) => Hash([Digest(path), OperatingSystem.IsWindows() ? "" :
+    internal static string InputDigest(string path) => InputDigest(path, Digest(path));
+
+    internal static string InputDigest(string path, string contentDigest) => Hash([contentDigest, OperatingSystem.IsWindows() ? "" :
         ((int)(File.GetUnixFileMode(path) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute))).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
 
     internal static string Hash(IEnumerable<string> records)

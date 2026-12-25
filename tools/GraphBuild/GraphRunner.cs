@@ -51,6 +51,7 @@ internal static class GraphRunner
         var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences, options.PartitionAssets is not null);
         var sandboxInputCount = links?.Count - sandboxReferences?.References.Count;
         var contractFiles = new ContractFiles(root, sdkRoot, links);
+        var verifiedDigests = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (path, digest) in contract.DefinitionDigests ?? [])
         {
             var source = contractFiles.ResolveInput(path);
@@ -58,15 +59,16 @@ internal static class GraphRunner
             {
                 throw new InvalidDataException("Graph definition changed; rerun sync: " + path + ". Run your sync target (bazel run //:sync).");
             }
+            verifiedDigests[path] = ContractFiles.InputDigest(source, digest);
         }
         Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(sdkRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
         Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
         Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
         // Resolve package SDKs and key preparation against the same owned package root.
         Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(root, ".nuget"));
-        if (contract.EntryProperties?.Count > 0 && contract.Version is not (6 or 7 or 8 or 9 or 10 or 11 or 12 or 13))
+        if (contract.EntryProperties?.Count > 0 && contract.Version is < 6 or > 13)
         {
-            throw new InvalidDataException("Entry properties require graph contract version 6, 7, 8, 9, 10, 11, 12 or 13");
+            throw new InvalidDataException("Entry properties require graph contract version 6..13");
         }
         RulesMSBuild.GraphEntryProperties.Validate(contract.Entries ?? [contract.Entry], contract.EntryProperties ?? [], (contract.ToolProperties ?? []).Keys);
         var target = args[0] is "build" or "action" && args.Length > 4 ? args[4] : "Build";
@@ -125,7 +127,7 @@ internal static class GraphRunner
         {
             contract = DesignTimeBuild.Configure(contract);
         }
-        using var inputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, debugSourceRoot: options.DebugSourceRoot, links: links);
+        using var inputs = new GraphInputs(contract, root, sdkRoot, restored: args[0] == "action", prepared: prepared, debugSourceRoot: options.DebugSourceRoot, links: links, verifiedDigests: verifiedDigests);
         if (designTime)
         {
             return DesignTimeBuild.Run(inputs, root, report);
