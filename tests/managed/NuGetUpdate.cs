@@ -109,7 +109,14 @@ public sealed class NuGetUpdate : ToolFixture
                     .Replace("NetCore", "false").Replace("DynamicLibrary", "StaticLibrary")
                     .Replace("Bridge.dll", "Gfx.lib").Replace("CppCliSupport", "CppSupport").Replace("CppClrSupport_Bridge", "CppSupport_Gfx")
                     .Replace("CppCliHelper", "CppHelper").Replace("<PropertyGroup>", "<PropertyGroup><ManagedCxx>false</ManagedCxx>")
-                    .Replace("</Project>", """<Target Name="CppCliHelper"><Error Text="Wrong helper" /></Target></Project>""");
+                    .Replace("<Project DefaultTargets", """<Project InitialTargets="Generate" DefaultTargets""")
+                    .Replace("</Project>", """
+                        <Target Name="Generate" Condition="'$(_BazelCppRestore)' != 'true'">
+                          <WriteLinesToFile File="obj/header.h" Lines="generated" Overwrite="true" />
+                        </Target>
+                        <Target Name="CppCliHelper"><Error Text="Wrong helper" /></Target>
+                        </Project>
+                        """);
             Write(owner, project);
             var document = new JsonObject
             {
@@ -118,7 +125,10 @@ public sealed class NuGetUpdate : ToolFixture
                 ["targets"] = new JsonArray("Build", "GetNativeManifest", "GetTargetPath", "GetCopyToOutputDirectoryItems", "CppCliHelper")
             };
             if (!cli)
+            {
                 document["targets"]!.AsArray().Add("CppHelper");
+                document["targets"]!.AsArray().Add("Generate");
+            }
             mapping["projects"]![owner] = new JsonObject { ["documents"] = new JsonObject { [owner] = document } };
         }
         Write("map.json", mapping.ToJsonString());
@@ -162,7 +172,9 @@ public sealed class NuGetUpdate : ToolFixture
         {
             File.Move(PathOf("graph.generated.json"), contract, true);
             File.Delete(PathOf("graph.generated.bzl"));
-            ExpectSuccess([GraphRunner, "action", Root, contract, PathOf("report.json"), "Build"]);
+            ExpectSuccess([GraphRunner, "action", Root, contract, PathOf("report.json"), "Build"],
+                new Dictionary<string, string?> { ["_BazelCppRestore"] = "true" });
+            Assert.Equal("generated", Read("gfx/obj/header.h").Trim());
             Assert.Equal(stable, Read("gfx/obj/CppSupport/packages.lock.json"));
             Assert.Equal(Read("bridge/packages.Bridge.lock.json"), Read("bridge/obj/CppCliSupport/packages.lock.json"));
             Assert.True(File.Exists(PathOf("bridge/bin/Bridge.dll")));

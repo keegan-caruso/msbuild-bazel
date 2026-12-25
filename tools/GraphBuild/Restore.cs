@@ -61,6 +61,10 @@ internal static class Restore
                 WorkingDirectory = root,
                 UseShellExecute = false,
             };
+            if (contract.CppCliHelpers is { Count: > 0 })
+            {
+                process.Environment[CppHelperBinding.RestorePhase] = "true";
+            }
             if (OfflineRestore.Run(process, config, source, roots, RestoreProperties, singleNode, option) != 0)
             {
                 throw new InvalidOperationException("Offline graph Restore failed");

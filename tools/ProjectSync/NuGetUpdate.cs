@@ -140,7 +140,8 @@ internal static class NuGetUpdate
             var lockOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var project in projects.Distinct())
             {
-                await Restore(sdk, workspace, packageRoot, project, GraphEntryProperties.For(project, properties, mappings.EntryProperties), scratch, engine, httpCache);
+                await Restore(sdk, workspace, packageRoot, project, GraphEntryProperties.For(project, properties, mappings.EntryProperties),
+                    scratch, engine, httpCache, cppRestore: mappings.CppCliHelpers.Count != 0);
                 var metadata = NuGetRestoreMetadata.Read(workspace);
                 CaptureLocks(workspace, metadata, locks, lockOwners);
                 NuGetConfigs.Capture(workspace, metadata, source, Path.Combine(scratch, "home"), originals);
@@ -311,13 +312,18 @@ internal static class NuGetUpdate
         return environment;
     }
 
-    private static async Task Restore(string sdk, string workspace, string packages, string project, Dictionary<string, string> properties, string scratch, string engine, string httpCache, CppCliHelper? helper = null, bool locked = false)
+    private static async Task Restore(string sdk, string workspace, string packages, string project, Dictionary<string, string> properties,
+        string scratch, string engine, string httpCache, CppCliHelper? helper = null, bool locked = false, bool cppRestore = false)
     {
         if (!File.Exists(Path.Combine(workspace, project)))
         {
             throw new InvalidDataException("Missing entry project: " + project);
         }
         var start = new ProcessStartInfo(Path.Combine(sdk, "dotnet")) { WorkingDirectory = workspace, UseShellExecute = false };
+        if (cppRestore || helper is not null)
+        {
+            start.Environment[CppHelperBinding.RestorePhase] = "true";
+        }
         string[] command = helper is not null
             ? ["msbuild", project, "-t:" + CppHelperBinding.Target(project, helper.Project), GraphEntryProperties.Argument("RestorePackagesPath", packages), "-p:RestoreForce=true"]
             : ["restore", project, "--packages", packages, "--force-evaluate"];

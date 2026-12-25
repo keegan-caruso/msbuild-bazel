@@ -148,6 +148,83 @@ public sealed class SyncInputs : SyncFixture
     }
 
     [Fact]
+    public void DesktopHostExposesRestoreOnlyToStandaloneNativeHelper()
+    {
+        // Exercise the same host source with the portable SDK's MSBuild tasks.
+        Write("host/Host.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+              <ItemGroup>
+                <Reference Include="Microsoft.Build" HintPath="$(MSBuildBinPath)/Microsoft.Build.dll" />
+                <Reference Include="Microsoft.Build.Framework" HintPath="$(MSBuildBinPath)/Microsoft.Build.Framework.dll" />
+                <Reference Include="Microsoft.Build.Tasks.Core" HintPath="$(MSBuildBinPath)/Microsoft.Build.Tasks.Core.dll" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.Copy(Path.Combine(Repository, "tools/DesktopGraphHost/Program.cs"), PathOf("host/Program.cs"));
+        var compiled = Run(Dotnet, ["build", "host/Host.csproj", "-c", "Release"], Root);
+        Assert.True(compiled.Code == 0, compiled.Stdout + compiled.Stderr);
+        const string owner = "Native.vcxproj";
+        Write(owner, """
+            <Project InitialTargets="Generate;Other">
+              <Target Name="Generate" Condition="'$(_BazelCppRestore)' != 'true'">
+                <WriteLinesToFile File="generated" Lines="generator" Overwrite="true" />
+              </Target>
+              <Target Name="Other"><WriteLinesToFile File="other" Lines="$(VCTargetsPath)" Overwrite="true" /></Target>
+              <Target Name="CppHelper"><WriteLinesToFile File="helper" Lines="$(RestoreLockedMode)" Overwrite="true" /></Target>
+              <Target Name="CppCliHelper" />
+              <Target Name="Build" />
+            </Project>
+            """);
+        void Invoke(string target)
+        {
+            string request = target == "Build" ? "Graph" : "Helper";
+            Write("request.xml", $$"""
+                <{{request}} Sdk="{{SDK}}" Target="{{target}}">
+                  <Node Entry="true" Id="0" References="false" Path="{{PathOf(owner)}}" Target="">
+                    <Property Name="VCTargetsPath">tools</Property>
+                    <Property Name="RestoreLockedMode">true</Property>
+                    <Property Name="IsGraphBuild">true</Property>
+                  </Node>
+                </{{request}}>
+                """);
+            var result = Run(Dotnet, ["host/bin/Release/net11.0/Host.dll", "request.xml", "result.xml"], Root,
+                new Dictionary<string, string?>
+                {
+                    ["MSBUILD_EXE_PATH"] = Path.Combine(SelectedSdk, "MSBuild.dll"),
+                    ["_BazelCppRestore"] = target == "CppHelper" ? null : "true"
+                });
+            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        }
+
+        Invoke("CppHelper");
+        Assert.Equal("true", Read("helper").Trim());
+        Assert.Equal("tools", Read("other").Trim());
+        Assert.False(File.Exists(PathOf("generated")));
+        foreach (var target in new[] { "Build", "CppCliHelper" })
+        {
+            Invoke(target);
+            Assert.Equal("generator", Read("generated").Trim());
+            File.Delete(PathOf("generated"));
+        }
+    }
+
+    [Fact]
+    public void GraphRejectsStaleGeneratedFile()
+    {
+        using var scratch = new Scratch();
+        Sync(flags: ["--package-build"]);
+        File.Move(PathOf(Contract), scratch.At(Contract));
+        File.Delete(PathOf(Declaration));
+        const string stale = "obj/Release/net11.0/wgx_core_types.cs";
+        Write(stale, "stale");
+        var result = Run(Dotnet, [GraphRunner, "action", Root, scratch.At(Contract), scratch.At("report.json")]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("requires empty declared output directories", result.Stdout + result.Stderr);
+        Assert.Equal("stale", Read(stale));
+    }
+
+    [Fact]
     public void DesktopGraphHostRequiresConfiguredX64ToolsAndNativeGraph()
     {
         using var temp = new Scratch();

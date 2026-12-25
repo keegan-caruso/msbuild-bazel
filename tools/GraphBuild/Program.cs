@@ -7,6 +7,7 @@ internal static class Program
     {
         try
         {
+            Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
             if (args is ["publish", var contract, var staging, var output, var target, var retain, ..] && args.Length <= 7)
             {
                 GraphPublication.Publish(contract, staging, output, target, retain == "1", args.ElementAtOrDefault(6));

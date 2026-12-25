@@ -6,6 +6,7 @@ internal static class Program
     {
         try
         {
+            Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
             if (args.Length != 0 && args[0] == "publish")
             {
                 PreparedSync.Publish(args[1..]);
