@@ -20,7 +20,7 @@ cp "$pack/LICENSE.TXT" "$out/licenses/runtime.txt"
 cp "$pack/THIRD-PARTY-NOTICES.TXT" "$out/licenses/runtime-notices.txt"
 printf '%s\n' "$rid" > "$out/RID"
 COPYFILE_DISABLE=1 tar -czf "$out/$archive" -C "$out" RID licenses -C "$out/bin" \
-    "Tooling$suffix" "ArtifactTools$suffix" "BuildLauncher$suffix" SHA256SUMS
+    "Tooling$suffix" "ArtifactTools$suffix" SHA256SUMS
 (
     cd "$out"
     if command -v sha256sum >/dev/null; then

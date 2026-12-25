@@ -111,7 +111,6 @@ sh_binary(
     )
     for tool in [
         "ArtifactTools",
-        "BuildLauncher",
         "GraphBuild",
         "ProjectSync",
         "Tooling",
@@ -122,7 +121,6 @@ test_suite(
     name = "dotnet_checks",
     tests = [
         ":dotnet_check_ArtifactTools",
-        ":dotnet_check_BuildLauncher",
         ":dotnet_check_GraphBuild",
         ":dotnet_check_ProjectSync",
         ":dotnet_check_Tooling",
@@ -133,12 +131,10 @@ native_tools_bundle(
     name = "native_tools",
     srcs = [
         "//tools/ArtifactTools:sources",
-        "//tools/BuildLauncher:sources",
         "//tools/Tooling:sources",
     ],
     projects = [
         "//tools/ArtifactTools:ArtifactTools.csproj",
-        "//tools/BuildLauncher:BuildLauncher.csproj",
         "//tools/Tooling:Tooling.csproj",
     ],
     tags = ["manual"],

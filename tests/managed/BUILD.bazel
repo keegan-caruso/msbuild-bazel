@@ -18,10 +18,10 @@ filegroup(
     srcs = glob(["*.cs"]) + [
         "ManagedTests.csproj",
         "packages.lock.json",
+        "//tools:IsolatedDotnet.cs",
         "//tools:RelativePathComponents.cs",
         "//tools:Runfiles.cs",
-        "//tools/BuildLauncher:IsolatedDotnet.cs",
-        "//tools/BuildLauncher:Staging.cs",
+        "//tools/ArtifactTools:Staging.cs",
         "//tools/GraphBuild:sources",
         "//tools/ProjectSync:sources",
     ],

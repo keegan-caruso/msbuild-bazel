@@ -1,4 +1,4 @@
-namespace RulesMSBuild.BuildLauncher;
+namespace RulesMSBuild.ArtifactTools;
 
 internal sealed class Scratch : IDisposable
 {

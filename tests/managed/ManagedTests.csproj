@@ -10,7 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />
-    <Compile Include="../../tools/BuildLauncher/IsolatedDotnet.cs;../../tools/BuildLauncher/Staging.cs;../../tools/RelativePathComponents.cs;../../tools/Runfiles.cs" />
+    <Compile Include="../../tools/IsolatedDotnet.cs;../../tools/ArtifactTools/Staging.cs;../../tools/RelativePathComponents.cs;../../tools/Runfiles.cs" />
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.0" />
     <Compile Include="../../tools/ProjectSync/FileObservation.cs;../../tools/OutputOwnershipIndex.cs;../../tools/GraphBuild/OutputOwnership.cs;../../tools/NoLinkTree.cs;../../tools/ConfiguredProjectKey.cs" />
     <Reference Include="Microsoft.Build" HintPath="$(MSBuildBinPath)/Microsoft.Build.dll" />

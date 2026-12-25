@@ -3,6 +3,7 @@ package(default_visibility = ["//visibility:public"])
 exports_files([
     "ArtifactTools.csproj",
     "BUILD.bazel",
+    "Staging.cs",
 ])
 
 filegroup(
@@ -12,13 +13,10 @@ filegroup(
         "//:.editorconfig",
         "//tools:CliHost.cs",
         "//tools:Directory.Build.props",
+        "//tools:IsolatedDotnet.cs",
         "//tools:MSBuildPolicy.cs",
         "//tools:MSBuildTool.props",
         "//tools:RelativePathComponents.cs",
         "//tools:Runfiles.cs",
-        "//tools/BuildLauncher:GraphDispatch.cs",
-        "//tools/BuildLauncher:IsolatedDotnet.cs",
-        "//tools/BuildLauncher:Staging.cs",
-        "//tools/BuildLauncher:SyncLaunch.cs",
     ],
 )

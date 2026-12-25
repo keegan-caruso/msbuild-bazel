@@ -6,10 +6,6 @@
     <PlatformTarget Condition="'$(PublishAot)' == 'true'">AnyCPU</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../BuildLauncher/GraphDispatch.cs" />
-    <Compile Include="../BuildLauncher/IsolatedDotnet.cs" />
-    <Compile Include="../BuildLauncher/Staging.cs" />
-    <Compile Include="../BuildLauncher/SyncLaunch.cs" />
     <Compile Include="../RelativePathComponents.cs" />
     <Compile Include="../Runfiles.cs" />
     <Reference Include="NuGet.Versioning" HintPath="$(RulesMSBuildEngineRoot)/NuGet.Versioning.dll" Private="true" />

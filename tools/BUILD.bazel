@@ -18,6 +18,7 @@ exports_files([
     "GraphSourcePattern.cs",
     "GraphEntryProperties.cs",
     "GraphSolutions.cs",
+    "IsolatedDotnet.cs",
     "NoLinkTree.cs",
     "OfflineRestore.cs",
     "OutputOwnershipIndex.cs",
@@ -42,6 +43,7 @@ filegroup(
         "GraphProjectKind.cs",
         "GraphSolutions.cs",
         "GraphSourcePattern.cs",
+        "IsolatedDotnet.cs",
         "LibraryAssets.cs",
         "MSBuildAdapter.props",
         "MSBuildPolicy.cs",
@@ -54,7 +56,6 @@ filegroup(
         "RelativePathComponents.cs",
         "SdkDirectory.cs",
         "ShortDirectory.cs",
-        "//tools/BuildLauncher:IsolatedDotnet.cs",
     ],
     visibility = ["//visibility:public"],
 )
