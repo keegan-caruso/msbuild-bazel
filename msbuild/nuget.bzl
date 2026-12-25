@@ -73,7 +73,8 @@ def nuget_repositories(ctx, inventory_name, lockfile, names, extract = {}):
         if repo in names:
             fail("Duplicate NuGet repository: " + repo)
         names[repo] = True
-        http_file(name = repo, urls = p["urls"], sha256 = p["sha256"], canonical_id = p["sha256"], downloaded_file_path = filename)
+        sri = "sha512-" + p["archiveSha512"]
+        http_file(name = repo, urls = p["urls"], integrity = sri, canonical_id = sri, downloaded_file_path = filename)
         packages.append(dict(p, name = target, archive = "@" + repo + "//file:" + filename))
         identities[identity] = p
     for name, identity in extract.items():
@@ -86,11 +87,12 @@ def nuget_repositories(ctx, inventory_name, lockfile, names, extract = {}):
 
         # A raw ZIP view for Bazel consumers. Share the HTTP file's
         # repository cache key without forcing extraction for Restore.
+        extract_sri = "sha512-" + package["archiveSha512"]
         http_archive(
             name = name,
             urls = package["urls"],
-            sha256 = package["sha256"],
-            canonical_id = package["sha256"],
+            integrity = extract_sri,
+            canonical_id = extract_sri,
             type = "zip",
             add_prefix = "package",
             build_file_content = """files = glob(["package/**"], allow_empty = False)

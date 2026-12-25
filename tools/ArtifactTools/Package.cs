@@ -13,23 +13,31 @@ internal static class Package
 
     public static void Validate(PackageRequest[] requests, string output)
     {
-        var receipts = new List<Receipt>();
-        foreach (var request in requests)
+        var receipts = new Receipt[requests.Length];
+        try
         {
-            if (request.Generated)
+            Parallel.For(0, requests.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 8) }, i =>
             {
-                throw new InvalidDataException("Expected a locked package archive");
-            }
-            try
-            {
-                receipts.Add(Process(request, extract: false));
-            }
-            catch (Exception error) when (error is InvalidDataException or FormatException or InvalidOperationException or System.Xml.XmlException)
-            {
-                throw new InvalidDataException($"Invalid locked package {request.Id}/{request.Version}: {error.Message}", error);
-            }
+                var request = requests[i];
+                if (request.Generated)
+                {
+                    throw new InvalidDataException("Expected a locked package archive");
+                }
+                try
+                {
+                    receipts[i] = Process(request, extract: false);
+                }
+                catch (Exception error) when (error is InvalidDataException or FormatException or InvalidOperationException or System.Xml.XmlException)
+                {
+                    throw new InvalidDataException($"Invalid locked package {request.Id}/{request.Version}: {error.Message}", error);
+                }
+            });
         }
-        File.WriteAllText(output, JsonSerializer.Serialize(receipts, ArtifactJson.Default.Receipts));
+        catch (AggregateException error)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error.Flatten().InnerExceptions[0]).Throw();
+        }
+        File.WriteAllText(output, JsonSerializer.Serialize(receipts.ToList(), ArtifactJson.Default.Receipts));
     }
 
     public static void Extract(PackageRequest request)
@@ -114,12 +122,11 @@ internal static class Package
                 throw new InvalidDataException("Duplicate package entry");
             }
 
-            using var input = entry.Open();
             if (!extract)
             {
-                input.CopyTo(Stream.Null);
                 continue;
             }
+            using var input = entry.Open();
             var path = Path.Combine(request.Output, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using var output = File.Create(path);
