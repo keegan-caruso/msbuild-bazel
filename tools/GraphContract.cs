@@ -1,0 +1,152 @@
+using System.Text.Json.Serialization;
+
+namespace RulesMSBuild;
+
+internal sealed record GraphContract(
+    [property: JsonPropertyOrder(1)] int Version,
+    [property: JsonPropertyOrder(2)] string Entry,
+    [property: JsonPropertyOrder(4)] string SdkVersion,
+    [property: JsonPropertyOrder(5)] Dictionary<string, string> Properties,
+    [property: JsonPropertyOrder(7)] string[] SharedInputs,
+    [property: JsonPropertyOrder(10)] Dictionary<string, ProjectContract> Projects,
+    [property: JsonPropertyOrder(9), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? DefinitionDigests = null,
+    [property: JsonPropertyOrder(3), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Entries = null,
+    [property: JsonPropertyOrder(8), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? PackageDigests = null,
+    [property: JsonPropertyOrder(6), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? ToolProperties = null,
+    [property: JsonPropertyOrder(11), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RestoreContract? Restore = null,
+    [property: JsonPropertyOrder(13), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? InputDirectories = null,
+    [property: JsonPropertyOrder(14), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? TemporaryDirectories = null,
+    [property: JsonPropertyOrder(15), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, Dictionary<string, string>>? EntryProperties = null,
+    [property: JsonPropertyOrder(16), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, InputTreeContract>? InputTrees = null,
+    [property: JsonPropertyOrder(20), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, ExternalProject>? ExternalProjects = null,
+    [property: JsonPropertyOrder(17), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool StaticGraphRestoreEligible = false,
+    [property: JsonPropertyOrder(19), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string[]>? PartitionReferences = null,
+    [property: JsonPropertyOrder(18), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool BatchRestoreEligible = false,
+    [property: JsonPropertyOrder(12), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, CppCliHelperContract>? CppCliHelpers = null,
+    [property: JsonPropertyOrder(0), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GeneratedBy = null)
+{
+    [JsonIgnore]
+    internal bool OwnedOnly
+    {
+        get; init;
+    }
+
+    // Select before validating ownership, computing fingerprints or staging
+    // outputs. A Build action must never promise the products of a later Pack.
+    internal GraphContract ForTarget(string target)
+    {
+        if (target is not ("Pack" or "Publish"))
+        {
+            return this;
+        }
+        return this with
+        {
+            Projects = Projects.ToDictionary(pair => pair.Key, pair => pair.Value with
+            {
+                Configurations = pair.Value.Configurations?.Select(configuration => configuration.ForTarget(target)).ToArray()
+            }, StringComparer.Ordinal)
+        };
+    }
+}
+
+internal sealed record InputTreeContract(string[] Files, string[] Directories);
+
+internal sealed record RestoreContract(
+    string[] Inputs,
+    string[] Outputs,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? BuildInputs = null,
+    [property: JsonIgnore] bool Inferred = false);
+
+internal sealed record CppCliHelperContract(
+    string Project,
+    string Sha256,
+    string TargetFramework,
+    string RuntimeIdentifier,
+    string? AssetsDirectory = null,
+    string[]? ReferenceCaches = null)
+{
+    internal string Lock => Path.Combine(Path.GetDirectoryName(Project)!, "packages.lock.json").Replace('\\', '/');
+    internal string Directory => Path.GetDirectoryName(Project)!.Replace('\\', '/');
+    internal string RestoreDirectory => AssetsDirectory ?? Directory + "/obj";
+    internal static string StableLock(string native) => NuGetLocks.Named(native).Replace('\\', '/');
+
+    internal string[] RequiredOutputs => CppCliOutputPaths.Outputs(Project, RestoreDirectory);
+    internal string[] Outputs => [.. RequiredOutputs, .. ReferenceCaches ?? []];
+}
+
+internal sealed record ExternalProject(
+    string Framework,
+    string Implementation,
+    string Reference,
+    string Symbols,
+    bool ResolveDependencies = false,
+    bool ReferenceOnly = false)
+{
+    internal string InputPath => ".graph-refs/" + Implementation;
+    internal string ReferenceInput => ResolveDependencies && !ReferenceOnly && Reference.Length > 0 ? ".graph-refs/" + Reference : InputPath;
+    internal string DependenciesPath => InputPath + ".references.json";
+    internal string IndexPath => InputPath + ".copies.json";
+
+    internal IEnumerable<string> Inputs()
+    {
+        yield return InputPath;
+        if (ReferenceOnly)
+        {
+            yield return DependenciesPath;
+        }
+        else if (ResolveDependencies)
+        {
+            yield return IndexPath;
+            if (Reference.Length > 0)
+            {
+                yield return ReferenceInput;
+            }
+        }
+    }
+}
+
+// Inputs include task reads that evaluation cannot discover. Outputs are owned
+// directories or required files relative to the workspace; dependency copies are handled separately.
+internal sealed record ProjectContract(
+    [property: JsonPropertyOrder(0)] string[] Inputs,
+    [property: JsonPropertyOrder(1)] string[] OutputDirectories,
+    [property: JsonPropertyOrder(3), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ReferenceBoundary = false,
+    [property: JsonPropertyOrder(4), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? DependencyCopies = null,
+    [property: JsonPropertyOrder(2), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectConfiguration[]? Configurations = null,
+    [property: JsonPropertyOrder(5), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? OutputFiles = null,
+    [property: JsonPropertyOrder(6), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ImplementationDependencies = null,
+    [property: JsonPropertyOrder(7), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CompilerReference = null,
+    [property: JsonPropertyOrder(8), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? CompilerReferences = null,
+    [property: JsonPropertyOrder(9), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CompilerReferencesComplete = false,
+    [property: JsonPropertyOrder(10), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? CompileGlobs = null);
+
+// Selectors match global properties, including an empty value for an absent
+// property (for example the outer node of a multi-targeted project).
+internal sealed record ProjectConfiguration(
+    [property: JsonPropertyOrder(0)] Dictionary<string, string> Properties,
+    [property: JsonPropertyOrder(1)] string[] Inputs,
+    [property: JsonPropertyOrder(12)] string[] OutputDirectories,
+    [property: JsonPropertyOrder(6)] bool ReferenceBoundary = false,
+    [property: JsonPropertyOrder(11), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? DependencyCopies = null,
+    [property: JsonPropertyOrder(3), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? OutputFiles = null,
+    [property: JsonPropertyOrder(7), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ImplementationDependencies = null,
+    [property: JsonPropertyOrder(8)] string? CompilerReference = null,
+    [property: JsonPropertyOrder(9), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? CompilerReferences = null,
+    [property: JsonPropertyOrder(10), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CompilerReferencesComplete = false,
+    [property: JsonPropertyOrder(2), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? CompileGlobs = null,
+    [property: JsonPropertyOrder(4), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? PackOutputFiles = null,
+    [property: JsonPropertyOrder(5), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublishDirectory = null)
+{
+    internal ProjectConfiguration ForTarget(string target) => target switch
+    {
+        "Pack" when PackOutputFiles is { Length: > 0 } => this with
+        {
+            OutputFiles = (OutputFiles ?? []).Concat(PackOutputFiles).Distinct(StringComparer.Ordinal).ToArray()
+        },
+        "Publish" when PublishDirectory is not null => this with
+        {
+            OutputDirectories = [.. OutputDirectories, PublishDirectory]
+        },
+        _ => this
+    };
+}

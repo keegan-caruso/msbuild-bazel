@@ -6,7 +6,7 @@ using System.Text.Json;
 var assembly = Assembly.LoadFrom(args[0]);
 const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 var fileType = assembly.GetType("RulesMSBuild.GraphBuild.ContractFiles", true)!;
-var contractType = assembly.GetType("RulesMSBuild.GraphBuild.GraphContract", true)!;
+var contractType = assembly.GetType("RulesMSBuild.GraphContract", true)!;
 var restoreType = assembly.GetType("RulesMSBuild.GraphBuild.PreparedRestore", true)!;
 var contract = JsonSerializer.Deserialize(File.ReadAllText(args[2]), contractType)!;
 var files = Activator.CreateInstance(fileType, [args[1], args[3], null])!;

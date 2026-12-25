@@ -171,7 +171,7 @@ internal static class GraphRunner
                 }
                 else
                 {
-                    ExternalProject.Stage(inputs, external);
+                    ExternalProjects.Stage(inputs, external);
                 }
             }
             var timer = System.Diagnostics.Stopwatch.StartNew();

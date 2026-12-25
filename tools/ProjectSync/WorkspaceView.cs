@@ -3,7 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed record SyncInputTree(string[] Files, string[] Directories);
 internal sealed record SyncInput(string Path, string Label, string Runfile, bool Directory = false, bool BuildOnly = false);
 internal sealed record SyncPackage(string Id, string Version, string Runfile, bool Archive = false);
 internal sealed record SyncBinding(string Label, string Property, string[] Runfiles, string Entry, bool Closure = false);
@@ -317,8 +316,8 @@ internal sealed class WorkspaceView : IDisposable
     internal bool IsPackage(string path) => path.StartsWith(Path.Combine(Root, ".nuget", "packages") + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     internal bool IsEvaluationOnly(string relative) => evaluationOnly.Contains(relative);
     internal IEnumerable<string> ProducerRoots => producerRoots.Values;
-    internal Dictionary<string, SyncInputTree> InputTrees => treeRoots.Order(StringComparer.Ordinal).ToDictionary(root => root,
-        root => new SyncInputTree(Labels.Keys.Where(path => path.StartsWith(root + "/", StringComparison.Ordinal) && File.Exists(Path.Combine(Root, path))).Order(StringComparer.Ordinal).ToArray(),
+    internal Dictionary<string, InputTreeContract> InputTrees => treeRoots.Order(StringComparer.Ordinal).ToDictionary(root => root,
+        root => new InputTreeContract(Labels.Keys.Where(path => path.StartsWith(root + "/", StringComparison.Ordinal) && File.Exists(Path.Combine(Root, path))).Order(StringComparer.Ordinal).ToArray(),
             Labels.Keys.Where(path => path.StartsWith(root + "/", StringComparison.Ordinal) && Directory.Exists(Path.Combine(Root, path))).Order(StringComparer.Ordinal).ToArray()), StringComparer.Ordinal);
     internal Dictionary<string, string> Bindings(IEnumerable<string> paths) => paths
         .SelectMany(path => Labels.TryGetValue(path, out var label) ? new[] { label } : producerRoots.Where(pair => pair.Value == path || path.StartsWith(pair.Value + "/", StringComparison.Ordinal)).Select(pair => pair.Key))
