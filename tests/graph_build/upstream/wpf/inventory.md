@@ -150,14 +150,24 @@ The driver copies the [shared library and XAML fixture](../../../fixtures/window
 and adds a solid color swatch. The app uses SDK markup tasks, an explicit
 Microsoft.NETCore.App reference, seven WPF reference DLLs and the producer's
 locked supporting libraries. It disables implicit framework references and
-targeting-pack downloads. The SDK records copies of runtime implementations
-in the app dependencies. The driver checks the staged runtime against the
-producer manifest before running the app.
+targeting-pack downloads. After compilation it removes transitive WPF
+copies from the SDK reference lists and registers all 29 implementation
+DLLs in the app's runtime dependencies. DirectWriteForwarder and the
+other 21 runtime-only dependencies need host bindings even though the
+compiler does not reference them. Staging files alone left the host
+unable to load DirectWriteForwarder on Windows.
+
+The driver requires one app-local entry in `WpfApp.deps.json` for each
+managed product. It rejects duplicate and package-based alternatives
+and checks all 204 staged DLL hashes against the producer manifest.
 
 The Windows gate requires STA, two bound button events and a matching
-software-rendered pixel. It inspects the paths and hashes of loaded modules,
-including wpfgfx, and repeats the launch from a working copy. Removing
-PresentationFramework.dll from that copy must trigger the missing-DLL guard.
+software-rendered pixel. The first child in the stack is a left-aligned
+32 × 32 XAML swatch. The app checks that its offset is zero, renders it
+into a bitmap and samples the center. It inspects the paths and hashes
+of loaded modules, including DirectWriteForwarder and wpfgfx. The driver repeats the launch from a
+working copy. Removing PresentationFramework.dll from that copy must
+trigger the missing-DLL guard.
 Inspect `app/receipts.json`, `app/compiler-references.txt`, `app/selection.json`,
 `app/loaded.json` and the per-command logs under `WORK`. The fixture does
 not exercise WindowsFormsIntegration or PresentationUI.
