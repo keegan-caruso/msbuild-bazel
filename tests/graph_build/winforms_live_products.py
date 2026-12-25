@@ -65,7 +65,10 @@ def materialize(graph, lock, archives, output, recipe):
             raise ValueError('Expected one locked package: ' + name + '/' + members['version'])
         item = matches[0]
         filename = name.lower() + '.' + item['version'].lower() + '.nupkg'
-        candidates = list(Path(archives).glob('*/file/' + filename))
+        if isinstance(archives, list):
+            candidates = [path for path in archives if path.name == filename]
+        else:
+            candidates = list(Path(archives).glob('*/file/' + filename))
         if len(candidates) != 1:
             raise ValueError('Expected one producer archive: ' + filename)
         archive = candidates[0]
