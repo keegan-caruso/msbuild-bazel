@@ -312,6 +312,7 @@ _GRAPH_ATTRS = {
     "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "restore": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "contract": attr.label(allow_single_file = [".json"], mandatory = True),
+    "contract_json": attr.string(),
     "runner": attr.label(default = Label("//tools/GraphBuild:runner"), cfg = "exec"),
     "managed_sdk": attr.bool(),
     "srcs": attr.label_list(allow_files = True, mandatory = True),
@@ -449,6 +450,9 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     entries = kwargs.get("entry_projects", [])
     labels = declare_project_references(name, references) if targets or entries else {}
     project_packages = kwargs.pop("project_packages", {})
+    shared_srcs = kwargs.pop("shared_srcs", None)
+    project_compile_globs = kwargs.pop("project_compile_globs", {})
+    contract_json = kwargs.pop("contract_json", "")
     if kwargs.get("cache_restore"):
         if entries or kwargs.get("external_projects"):
             fail("cache_restore requires whole-graph Build or a partition plan")
@@ -457,6 +461,8 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     if targets == None:
         if entries:
             kwargs["project_roots"] = [labels[path] for path in entries if path in labels]
+            if contract_json:
+                kwargs["contract_json"] = contract_json
         _msbuild_graph(name = name, **kwargs)
         return
 
@@ -476,14 +482,34 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         owners = {name + "__" + group: projects for group, projects in partitions.items()},
         entries = {target: part["entry_projects"] for target, part in targets.items()},
         project_roots = [labels[path] for part in targets.values() for path in part["entry_projects"]],
+        contract_json = contract_json,
         tags = ["manual"],
         visibility = ["//visibility:private"],
         **{key: kwargs[key] for key in ["contract", "project_outputs", "project_artifacts", "reference_inputs", "resolve_external_dependencies", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
     )
     kwargs["partition_contracts"] = ":" + name + "__contracts"
+    definitions_set = {path: True for path in kwargs.get("project_definitions", [])}
+    project_inputs_map = kwargs.get("project_inputs", {})
+    glob_excludes = ["**/bin/**/*.cs", "**/obj/**/*.cs", "**/bazel-*/**/*.cs", "**/.*/**/*.cs", "**/.*"]
     for target, selection in targets.items():
+        owned_projects = selection.pop("_owned_projects")
+        external_paths = selection.pop("_external_paths")
         roots = [labels[path] for path in selection["entry_projects"]]
         attrs = _manual_attrs(kwargs | selection)
+        if shared_srcs != None and not kwargs.get("source_root") and not kwargs.get("input_paths"):
+            scoped = {path: True for path in shared_srcs}
+            for project in owned_projects:
+                globs = project_compile_globs.get(project, [])
+                for path in project_inputs_map.get(project, []):
+                    scoped[path] = True
+                if globs:
+                    for matched in native.glob(globs, exclude = glob_excludes, allow_empty = True):
+                        scoped[matched] = True
+            for project in external_paths:
+                for path in project_inputs_map.get(project, []):
+                    if path in definitions_set:
+                        scoped[path] = True
+            attrs["srcs"] = sorted(scoped)
         if independent:
             _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **attrs)
             attrs["partition_assets"] = ":" + target + "__restore"
@@ -497,8 +523,15 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     )
 
 def msbuild_graph_restore(name, linux_stable_paths = None, **kwargs):
-    """Prepare Restore; generated optional Restore falls back on portable platforms."""
+    """Prepare Restore; generated optional Restore falls back on portable platforms.
+
+    Args:
+      name: Restore target name.
+      linux_stable_paths: Override the toolchain's stable path selection.
+      **kwargs: Graph configuration and inputs supplied by ProjectSync.
+    """
 
     # Handwritten Restore and Build calls may share a synchronized attribute dict.
-    kwargs.pop("project_references", None)
+    for key in ["project_references", "shared_srcs", "project_compile_globs", "contract_json"]:
+        kwargs.pop(key, None)
     _msbuild_graph_restore(name = name, linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False, automatic_stable_paths = linux_stable_paths == None, **kwargs)

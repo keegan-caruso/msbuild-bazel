@@ -73,7 +73,71 @@ def _selection(ctx, entries, reachable, external):
             bindings[project] = {"Framework": framework, "Implementation": directory + "/" + assembly, "Reference": reference, "Symbols": symbols, "ResolveDependencies": resolve, "ReferenceOnly": resolve and indirect}
     return {"Entries": entries, "Projects": sorted(reachable), "ExternalProjects": bindings}
 
+def _external_inputs(binding):
+    input_path = ".graph-refs/" + binding["Implementation"]
+    inputs = [input_path]
+    if binding.get("ReferenceOnly"):
+        inputs.append(input_path + ".references.json")
+    elif binding.get("ResolveDependencies"):
+        inputs.append(input_path + ".copies.json")
+        if binding.get("Reference"):
+            inputs.append(".graph-refs/" + binding["Reference"])
+    return inputs
+
+def _select_contract(contract, selection):
+    if (contract.get("Restore") != None or contract.get("EntryProperties") or
+        (contract.get("PackageDigests") and contract.get("PartitionReferences") == None) or
+        contract.get("InputTrees") or contract.get("ToolProperties") or
+        contract.get("ExternalProjects") != None):
+        fail("Project selection requires a plain SDK graph with fresh Restore")
+    definitions = contract.get("DefinitionDigests") or {}
+    kept_inputs = {path: True for path in contract.get("SharedInputs") or []}
+    external_map = selection["ExternalProjects"]
+    projects = {}
+    for path in selection["Projects"]:
+        project = contract["Projects"].get(path)
+        if not project or not path.lower().endswith(".csproj") or len(project.get("Configurations") or []) != 1 or path not in definitions:
+            fail("Expected one synchronized C# configuration: " + path)
+        config = project["Configurations"][0]
+        if not config.get("ReferenceBoundary") or config.get("ImplementationDependencies") or config.get("OutputFiles"):
+            fail("Project requires a standard reference boundary: " + path)
+        if path in external_map:
+            proj_inputs = [p for p in project.get("Inputs") or [] if p in definitions]
+            cfg_inputs = [p for p in config.get("Inputs") or [] if p in definitions] + _external_inputs(external_map[path])
+            new_config = dict(config, Inputs = cfg_inputs)
+            new_config.pop("CompileGlobs", None)
+            new_project = dict(project, Inputs = proj_inputs, Configurations = [new_config])
+            new_project.pop("CompileGlobs", None)
+        else:
+            proj_inputs = project.get("Inputs") or []
+            cfg_inputs = config.get("Inputs") or []
+            new_project = dict(project, Configurations = [config])
+        for p in proj_inputs:
+            kept_inputs[p] = True
+        for p in cfg_inputs:
+            kept_inputs[p] = True
+        projects[path] = new_project
+    entries = selection["Entries"]
+    if not entries or any([p not in projects or p in external_map for p in entries]) or any([p not in projects for p in external_map]):
+        fail("Project selection requires owned entries and reachable external projects")
+    projected = dict(
+        contract,
+        Entry = entries[0],
+        Entries = entries,
+        Projects = projects,
+        DefinitionDigests = {k: v for k, v in definitions.items() if k in kept_inputs},
+        ExternalProjects = external_map,
+    )
+    if contract.get("PartitionReferences") != None:
+        projected["PartitionReferences"] = {k: v for k, v in contract["PartitionReferences"].items() if k in projects}
+    return projected
+
 def _write_contracts(ctx, plans):
+    if ctx.attr.contract_json:
+        contract = json.decode(ctx.attr.contract_json)
+        for file, selection in plans.items():
+            ctx.actions.write(file, json.encode(_select_contract(contract, selection)))
+        return
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
     artifact_action(
@@ -105,6 +169,7 @@ partition_contracts = rule(
     implementation = _contracts,
     attrs = {
         "contract": attr.label(allow_single_file = [".json"], mandatory = True),
+        "contract_json": attr.string(),
         "entries": attr.string_list_dict(),
         "owners": attr.string_list_dict(),
         "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
