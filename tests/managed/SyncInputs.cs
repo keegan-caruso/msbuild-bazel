@@ -85,13 +85,14 @@ public sealed class SyncInputs : SyncFixture
     [InlineData("PbtDir", "PresentationBuildTasks.dll", true)]
     [InlineData("VCTargetsPath", "Microsoft.Cpp.Default.props", true)]
     [InlineData("WindowsSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true)]
+    [InlineData("Windows10SdkPath", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true, "WindowsSdkDir")]
     [InlineData("UniversalCRTSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props", true)]
     [InlineData("CustomTargetsFile", "Custom.targets", false)]
-    public void NativeBindingsUseDeclaredLayoutRoots(string property, string import, bool layoutRoot)
+    public void NativeBindingsUseDeclaredLayoutRoots(string property, string import, bool layoutRoot, string? alias = null)
     {
         using var temp = new Scratch();
         var marker = "nested/" + import;
-        const string layout = ".graph-tools/0/";
+        var properties = alias is null ? new[] { property } : new[] { property, alias };
         var source = temp.At("tool/" + marker);
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
         File.WriteAllText(source, """
@@ -110,7 +111,7 @@ public sealed class SyncInputs : SyncFixture
         {
             inputs = Array.Empty<object>(),
             packages = Array.Empty<object>(),
-            bindings = new[] { new { label = "//:vc", property, runfiles = new[] { "tool" }, entry = marker, closure = true } }
+            bindings = properties.Select(name => new { label = "//:" + name, property = name, runfiles = new[] { "tool" }, entry = marker, closure = true })
         }));
         var project = Project.Replace("</Project>", $$"""
             <Import Project="$({{property}}){{(layoutRoot ? import : "")}}" />
@@ -127,18 +128,20 @@ public sealed class SyncInputs : SyncFixture
         {
             File.Copy(source, temp.At("tool/nested/Other.props"));
             File.WriteAllText(inputs, manifest.Replace(import, "Other.props"));
-            Assert.Contains("requires a declared " + import, Sync(mapping, flags, success: false));
+            Assert.Contains(property + " requires a declared " + import, Sync(mapping, flags, success: false));
             File.WriteAllText(inputs, manifest);
         }
         Sync(mapping, flags);
         var graph = Graph();
-        Assert.Equal(layout + marker, (string?)graph["ToolProperties"]![property]);
+        foreach (var (index, name) in properties.Index())
+            Assert.Equal($".graph-tools/{index}/" + marker, (string?)graph["ToolProperties"]![name]);
         Assert.DoesNotContain(temp.Root, Read(Contract));
         Sync(mapping, [.. flags, "--check"]);
         File.Move(PathOf(Contract), temp.At(Contract));
         File.Delete(PathOf(Declaration));
-        foreach (var file in Directory.EnumerateFiles(temp.At("tool"), "*", SearchOption.AllDirectories))
-            Write(layout + Path.GetRelativePath(temp.At("tool"), file), File.ReadAllText(file));
+        foreach (var (index, _) in properties.Index())
+            foreach (var file in Directory.EnumerateFiles(temp.At("tool"), "*", SearchOption.AllDirectories))
+                Write($".graph-tools/{index}/" + Path.GetRelativePath(temp.At("tool"), file), File.ReadAllText(file));
         Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
         var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);

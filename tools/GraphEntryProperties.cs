@@ -57,7 +57,7 @@ internal static class GraphEntryProperties
             "PBTDIR" => "PresentationBuildTasks.dll",
             "VCTARGETSPATH" => "Microsoft.Cpp.Default.props",
             "VSINSTALLDIR" => "VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt",
-            "WINDOWSSDKDIR" or "UNIVERSALCRTSDKDIR" => "DesignTime/CommonConfiguration/Neutral/ucrt.props",
+            "WINDOWSSDKDIR" or "WINDOWS10SDKPATH" or "UNIVERSALCRTSDKDIR" => "DesignTime/CommonConfiguration/Neutral/ucrt.props",
             _ => null,
         };
         if (marker is null)
