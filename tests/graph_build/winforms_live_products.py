@@ -16,14 +16,50 @@ from winforms_source import prepare, relative, validate
 RECIPE = Path(__file__).parent / 'upstream/winforms-live-products.json'
 
 
-def materialize(graph, lock, archives, output, recipe):
+DESIGN_FACADES = {
+    'System.Design': 'System.Design.Facade',
+    'System.Drawing.Design': 'System.Drawing.Design.Facade',
+    'System.Windows.Forms.Design.Editors': 'System.Windows.Forms.Design.Editors.Facade3x',
+}
+
+
+def verify_closure(graph, owners, recipe):
+    # Use only the runtime projects in Microsoft.Private.Winforms, not test or build helper outputs.
+    expected = {name + '.dll' for name in owners}
+    expected.update(member[role] for member in recipe['packages'].values() for role in ('reference', 'runtime'))
+    expected.update(path for paths in recipe['runtimeOnlyAssemblies'].values() for path in paths)
+    actual = set()
+    for name, owner in owners.items():
+        reference = 'artifacts/obj/' + owner + '/Release/net11.0/ref/' + name + '.dll'
+        if recipe['sourceReferences'][name] != (reference if (graph / reference).is_file() else None):
+            raise ValueError('Unexpected reference assembly selection: ' + name)
+        deps = graph / 'artifacts/bin' / owner / 'Release/net11.0' / (name + '.deps.json')
+        for target in json.loads(deps.read_text(encoding='utf-8-sig'))['targets'].values():
+            for item in target.values():
+                if item.get('native'):
+                    raise ValueError('Unexpected native dependency in ' + name)
+                actual.update(item.get('runtime', {}))
+                for path, details in item.get('runtimeTargets', {}).items():
+                    if details.get('assetType') != 'runtime':
+                        raise ValueError('Unexpected runtime asset type: ' + path)
+                    actual.add(path)
+    if actual != expected:
+        raise ValueError('Unmatched runtime dependencies: missing=' + str(sorted(expected - actual)) +
+                         ' extra=' + str(sorted(actual - expected)))
+
+
+def materialize(graph, lock, archives, output, recipe, *, include_design_facades=False):
     owners = dict(OWNERS, **{'System.Windows.Forms.Design': 'System.Windows.Forms.Design'})
+    if include_design_facades:
+        owners.update(DESIGN_FACADES)
     if recipe['sourceCommit'] != SOURCE_COMMIT or set(recipe['sourceReferences']) != set(owners):
-        raise ValueError('Expected the pinned ten-product source selection')
+        raise ValueError('Expected the pinned source selection')
     if set(recipe['packages']) & set(owners):
         raise ValueError('Package selection cannot replace source products')
     if not set(recipe['runtimeOnlyAssemblies']).issubset(recipe['packages']):
         raise ValueError('Runtime-only assemblies require a selected package')
+    if include_design_facades:
+        verify_closure(Path(graph), owners, recipe)
     packages = json.loads(Path(lock).read_text())['packages']
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
@@ -76,6 +112,8 @@ def materialize(graph, lock, archives, output, recipe):
             raise ValueError('Producer archive digest mismatch: ' + filename)
         common = dict(package=name, version=item['version'], archiveSha256=item['sha256'])
         with zipfile.ZipFile(archive) as package:
+            if include_design_facades and 'ref/net11.0/' + name + '.dll' in package.namelist():
+                raise ValueError('Unreviewed package reference assembly: ' + name)
             pair = {}
             for role in ['reference', 'runtime']:
                 member = str(relative(members[role]))
