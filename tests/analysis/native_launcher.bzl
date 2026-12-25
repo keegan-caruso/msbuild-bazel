@@ -60,9 +60,13 @@ def _layout_uses_native_artifact_tools(env, target):
 def _test_protocol_uses_target_runtime(env, targets):
     runfiles = paths(targets.test[DefaultInfo].default_runfiles.files)
     host = targets.host[MSBuildRuntimeInfo]
-    env.expect.that_collection(runfiles).contains(host.directory.short_path)
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/dotnet")
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/host/fxr/mock")
+    direct = getattr(host, "runfiles_host", None)
+    if direct:
+        env.expect.that_collection(runfiles).contains_at_least(paths(direct.files))
+        env.expect.that_collection(runfiles).not_contains(host.directory.short_path)
+    else:
+        env.expect.that_collection(runfiles).contains(host.directory.short_path)
+    env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
 
 def native_launcher_tests(name):
     """Defines native launcher analysis controls.

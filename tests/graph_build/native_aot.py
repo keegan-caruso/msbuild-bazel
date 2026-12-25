@@ -134,9 +134,12 @@ def compare(directory, tools, rid, archive=None, released=False):
         actions = {}
         for action in execution_records(directory / 'native.json'):
             actions.setdefault(action['mnemonic'], set()).add(Path(action['commandArgs'][0]).stem)
-        expected = ['MSBuildGraph', 'MSBuildGraphBootstrap', 'MSBuildSyncBootstrap', 'MSBuildGraphRuntime', 'DotnetSdkRuntime']
-        if not WINDOWS:
+        expected = ['MSBuildGraph', 'MSBuildGraphBootstrap', 'MSBuildSyncBootstrap', 'MSBuildGraphRuntime']
+        if WINDOWS:
+            expected.append('DotnetSdkRuntime')
+        else:
             expected.append('MSBuildRunfilesMetadata')
+            assert 'DotnetSdkRuntime' not in actions, actions
         for name in expected:
             assert actions.get(name) == {'BuildLauncher'}, actions
         assert actions.get('MSBuildLayout') == {'ArtifactTools'}, actions

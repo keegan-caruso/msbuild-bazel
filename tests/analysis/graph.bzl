@@ -317,11 +317,14 @@ def _executable_launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     app = targets.app[DefaultInfo]
     runtime = action(targets.app, "MSBuildGraphRuntime").outputs.to_list()
+    direct = getattr(host, "runfiles_host", None)
+    expected_host = direct.files.to_list() if direct else host.files.to_list()
 
     # Exact membership rejects helper runtime/support files and launch requests.
-    env.expect.that_collection(app.default_runfiles.files.to_list()).contains_exactly(runtime + host.files.to_list() + [app.files_to_run.executable])
+    env.expect.that_collection(app.default_runfiles.files.to_list()).contains_exactly(runtime + expected_host + [app.files_to_run.executable])
     env.expect.that_collection(paths(app.default_runfiles.files)).not_contains("tests/analysis/Runner.dll")
-    env.expect.that_collection(paths(app.default_runfiles.files)).not_contains("tests/analysis/dotnet")
+    if not direct:
+        env.expect.that_collection(paths(app.default_runfiles.files)).not_contains("tests/analysis/dotnet")
 
 def _combined_layout(env, target):
     layout = action(target, "MSBuildGraphLayout")
@@ -373,6 +376,12 @@ def _starlark_contracts(env, targets):
     env.expect.that_collection(app_inputs).not_contains("tests/analysis/Library.cs")
     lib_inputs = paths(action(targets.lib, "MSBuildGraph").inputs)
     env.expect.that_collection(lib_inputs).not_contains("tests/analysis/Source.cs")
+
+    # Split MTP test bypasses MSBuildGraphRuntime and uses runtimeLayout + entryFile.
+    env.expect.that_collection([a.mnemonic for a in targets.mtp[TestingAspectInfo].actions]).not_contains("MSBuildGraphRuntime")
+    launch = request(targets.mtp, ".launch.json")
+    env.expect.that_bool(len(launch.get("runtimeLayout", [])) > 0).equals(True)
+    env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet")
 
 def _coverage(env, target):
     env.expect.that_collection(paths(target[InstrumentedFilesInfo].instrumented_files)).contains("tests/analysis/Source.cs")
@@ -791,9 +800,10 @@ def graph_tests(name):
         managed_sdk = True,
         **dict(boundary, source_root = "", split_outputs = False)
     )
+    msbuild_graph_test(name = "split_mtp", graph = ":selected", project = "App.csproj", test_protocol = "mtp", tags = ["manual"])
     analysis_test(
-        name = name + "_starlark_contracts",
-        targets = {"contracts": ":starlark_part__contracts", "app": ":starlark_part__app", "lib": ":starlark_part__lib"},
+        name = name + "_starlark_contracts_and_split_mtp",
+        targets = {"contracts": ":starlark_part__contracts", "app": ":starlark_part__app", "lib": ":starlark_part__lib", "mtp": ":split_mtp"},
         impl = _starlark_contracts,
     )
     msbuild_graph(
