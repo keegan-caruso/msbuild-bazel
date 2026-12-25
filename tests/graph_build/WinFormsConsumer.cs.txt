@@ -65,19 +65,20 @@ internal static class Program
             assemblies.Add(name, new { path = file, sha256 = hash });
         }
 
-        ExerciseControls();
+        var controls = ExerciseControls();
         Console.WriteLine("SOURCE-RECEIPT:" + JsonSerializer.Serialize(new
         {
             directory = Path.GetFullPath(root),
             dotnet = Environment.ProcessPath,
             sourceCommit = manifest.RootElement.GetProperty("sourceCommit").GetString(),
-            assemblies
+            assemblies,
+            controls
         }));
         Console.WriteLine("WINFORMS-SOURCE:STA:2");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ExerciseControls()
+    private static object ExerciseControls()
     {
         if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
         {
@@ -92,10 +93,13 @@ internal static class Program
         Application.DoEvents();
         button.PerformClick();
         button.PerformClick();
-        if (!form.IsHandleCreated || clicks != 2)
+        if (!form.IsHandleCreated || !button.IsHandleCreated || clicks != 2)
         {
             throw new InvalidOperationException("Source controls did not create a handle and dispatch events");
         }
+        var result = new { apartment = Thread.CurrentThread.GetApartmentState().ToString(),
+            form = form.IsHandleCreated, button = button.IsHandleCreated, clicks };
         form.Close();
+        return result;
     }
 }

@@ -114,7 +114,7 @@ def _packs(ctx):
         ctx,
         sdk.dotnet,
         ctx.file._project,
-        depset([ctx.file._project, ctx.file._source], transitive = [sdk.managed]),
+        depset([ctx.file._project, ctx.file._props, ctx.file._source], transitive = [sdk.managed]),
         [tool],
         "WinFormsPackBootstrap",
     )
@@ -139,6 +139,7 @@ winforms_packs = rule(
         "references": attr.label(mandatory = True, allow_single_file = True),
         "runtime": attr.label(mandatory = True, allow_single_file = True),
         "_project": attr.label(default = Label("//tests/desktop/packs:WinFormsPacks.csproj"), allow_single_file = True),
+        "_props": attr.label(default = Label("//tests/desktop/packs:Directory.Build.props"), allow_single_file = True),
         "_source": attr.label(default = Label("//tests/desktop/packs:WinFormsPacks.cs.txt"), allow_single_file = True),
     },
     toolchains = [_SDK],
