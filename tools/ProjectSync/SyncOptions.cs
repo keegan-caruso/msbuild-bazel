@@ -1,0 +1,23 @@
+namespace RulesMSBuild.ProjectSync;
+
+internal sealed record SyncOptions(
+    string Root,
+    string Sdk,
+    string[] Entries,
+    bool Check,
+    string OutputRoot,
+    string Configuration = "Release",
+    string Framework = "",
+    WorkspaceView? View = null,
+    bool PackageBuild = false,
+    string[]? PackageInputs = null,
+    GraphMappings? Mappings = null,
+    bool ResolveReferences = false,
+    string? PublicationRoot = null,
+    bool SingleNode = false,
+    bool PartitionReport = false,
+    IReadOnlySet<string>? DeclaredSources = null,
+    bool InferReferences = false)
+{
+    internal GraphMappings ResolvedMappings => Mappings ?? new GraphMappings(null);
+}

@@ -17,13 +17,10 @@ internal static class GraphStarlarkEmitter
         EvaluatedGraph evaluated,
         AnalyzedGraph qualified,
         GraphContract contract,
-        string outputRoot,
-        WorkspaceView? view,
-        GraphMappings mappings,
-        bool partitionReport,
-        IReadOnlySet<string>? declaredSources,
-        bool inferReferences)
+        SyncOptions options)
     {
+        var outputRoot = options.OutputRoot;
+        var view = options.View;
         var graph = evaluated.Graph;
         var sources = evaluated.Inputs.Values.SelectMany(files => files)
             .Concat(qualified.Shared)
@@ -31,7 +28,7 @@ internal static class GraphStarlarkEmitter
             .Distinct().Order(StringComparer.Ordinal).ToArray();
         var sourceGlobs = SourceGlobs.Create(outputRoot,
             sources.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray(),
-            evaluated.CompilerSources.Keys, qualified.DynamicPatterns, declaredSources);
+            evaluated.CompilerSources.Keys, qualified.DynamicPatterns, options.DeclaredSources);
 
         var runtimeOutputs = CollectRuntimeOutputs(evaluated);
         var artifacts = CollectArtifacts(evaluated);
@@ -44,7 +41,7 @@ internal static class GraphStarlarkEmitter
         var restoreRule = BuildRestoreRule(qualified.Restore, view, managedSdk);
 
         var (selectionArguments, finalContract, partitionGraph, plan, partitionable, automaticBuild) = BuildSelection(
-            evaluated, qualified, contract, sources, runtimeOutputs, artifacts, view, mappings, partitionReport, inferReferences);
+            evaluated, qualified, contract, sources, runtimeOutputs, artifacts, options);
         var guards = BuildMacroGuards(qualified.CachedPackages, partitionable, automaticBuild && plan?.Groups is not null);
 
         var text = Header +
@@ -239,11 +236,12 @@ internal static class GraphStarlarkEmitter
         string[] sources,
         Dictionary<string, string[]> runtimeOutputs,
         SortedDictionary<string, string[]> artifacts,
-        WorkspaceView? view,
-        GraphMappings mappings,
-        bool partitionReport,
-        bool inferReferences)
+        SyncOptions options)
     {
+        var view = options.View;
+        var mappings = options.ResolvedMappings;
+        var partitionReport = options.PartitionReport;
+        var inferReferences = options.InferReferences;
         var graph = evaluated.Graph;
         PartitionGraph? partitionGraph = null;
         var automaticBuild = false;

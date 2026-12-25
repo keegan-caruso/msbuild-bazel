@@ -103,20 +103,21 @@ internal static class GraphEvaluation
 {
     internal static EvaluatedGraph Evaluate(
         ProjectCollection collection,
-        string root,
-        string sdk,
+        SyncOptions options,
         string sdkRoot,
-        string[] entries,
         bool solution,
         Dictionary<string, string> properties,
-        WorkspaceView? view,
-        bool packageBuild,
-        GraphMappings mappings,
-        GraphEvaluationWorkspace? restored,
-        bool resolveReferences,
-        IReadOnlySet<string>? declaredSources,
-        bool inferReferences)
+        GraphEvaluationWorkspace? restored)
     {
+        var root = options.Root;
+        var sdk = options.Sdk;
+        var entries = options.Entries;
+        var view = options.View;
+        var packageBuild = options.PackageBuild;
+        var mappings = options.ResolvedMappings;
+        var resolveReferences = options.ResolveReferences;
+        var declaredSources = options.DeclaredSources;
+        var inferReferences = options.InferReferences;
         var inputs = new ConcurrentDictionary<string, string[]>();
         var fixedInputs = new ConcurrentDictionary<string, string[]>();
         var deferred = new ConcurrentDictionary<string, List<string>>();

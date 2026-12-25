@@ -163,24 +163,24 @@ internal static class Program
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");
             }
-            GraphGenerator.Run(
-                view.Root,
-                sdkDirectory.Path,
-                projects,
-                parseResult.GetValue(checkOpt),
-                rootPath,
-                configuration,
-                framework,
-                view,
-                parseResult.GetValue(packageBuildOpt),
-                packageInputs,
-                new GraphMappings(mappings),
-                parseResult.GetValue(resolveReferencesOpt),
-                preparation?.Output,
-                singleNode: singleNode,
-                partitionReport: parseResult.GetValue(partitionReportOpt),
-                declaredSources: preparation?.Sources,
-                inferReferences: parseResult.GetValue(inferReferencesOpt));
+            GraphGenerator.Run(new SyncOptions(
+                Root: view.Root,
+                Sdk: sdkDirectory.Path,
+                Entries: projects,
+                Check: parseResult.GetValue(checkOpt),
+                OutputRoot: rootPath,
+                Configuration: configuration,
+                Framework: framework,
+                View: view,
+                PackageBuild: parseResult.GetValue(packageBuildOpt),
+                PackageInputs: packageInputs,
+                Mappings: new GraphMappings(mappings),
+                ResolveReferences: parseResult.GetValue(resolveReferencesOpt),
+                PublicationRoot: preparation?.Output,
+                SingleNode: singleNode,
+                PartitionReport: parseResult.GetValue(partitionReportOpt),
+                DeclaredSources: preparation?.Sources,
+                InferReferences: parseResult.GetValue(inferReferencesOpt)));
             return 0;
         });
 
