@@ -25,7 +25,7 @@ python3 "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER"
 cd "$CONSUMER"
 "$BAZEL" --output_base="$BASE" run --jobs=2 //:sync
 printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
-"$BAZEL" --output_base="$BASE" build --jobs=2 //:graph //:forms_reference_pack //:forms_runtime_pack
+"$BAZEL" --output_base="$BASE" build --jobs=2 //:graph //:manifest.json //:expected-layouts.json //:forms_reference_pack //:forms_runtime_pack
 "$BAZEL" --output_base="$BASE" run --jobs=2 //:sync -- --check
 "$BAZEL" --output_base="$BASE" aquery 'mnemonic("WinFormsSelect|WinFormsLayoutVerify|MSBuildLayout|MSBuildGraph", deps(//:graph))'
 python3 "$RULES/tests/graph_build/winforms_layouts.py" verify bazel-bin/expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout

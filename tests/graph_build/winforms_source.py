@@ -321,7 +321,7 @@ def run_prepared(directory, manifest=None):
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")\n'
             'app_graph(name="graph",profile_build=True)\n'
             'msbuild_graph_binary(name="app",graph=":graph",project="Consumer.csproj")\n', encoding='utf-8')
-        packs = ['//:forms_reference_pack', '//:forms_runtime_pack'] if direct else []
+        packs = ['//:manifest.json', '//:forms_reference_pack', '//:forms_runtime_pack'] if direct else []
         command('build', startup + ['build', '//:graph', '--output_groups=+diagnostics'] + flags + packs)
         output_root = Path(command('bin', startup + ['info', 'bazel-bin']).strip().splitlines()[-1])
         if direct:
