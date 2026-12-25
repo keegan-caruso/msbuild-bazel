@@ -119,6 +119,8 @@ Native Windows Server 2025 x64 passed `tests/graph_build/windows_desktop.py` (WP
 
 Upstream .NET 11 Release x64 controls on `win25-vs2026` (MSBuild 18.13, SDK `11.0.100-rc.1.26425.128`) passed WinForms (5,375 hashed outputs) and WPF (1,784 outputs), plus 24,731 unit tests across `System.Windows.Forms.Primitives`, `System.Xaml`, and `WindowsBase` (24 skips, 0 failures; DrtXaml excluded due to upstream NU1015/NU1201).
 
+The [WPF control inventory](../tests/graph_build/upstream/wpf/inventory.md) identifies 29 managed DLLs, 169 satellites, 23 references and six native DLLs (two builds, two package copies and two redistributables). Live pack comparison remains open.
+
 Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [desktop11.md](../tests/graph_build/upstream/desktop11.md#windows-bazel-graphs)) passed Init, Build, zero-spawn repeat, Sync `--check`, and matched all 24,731 control unit tests when swapping each Bazel-built DLL into the control suite:
 
 | Bazel graph | Projects | NuGet archives | DLL paths | Identical SHA-256 (resource DLLs) |
