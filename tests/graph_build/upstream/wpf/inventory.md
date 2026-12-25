@@ -218,7 +218,7 @@ This mode adds the WinForms targeting and runtime packs to the WPF app.
 The WinForms graph supplies Accessibility and overlapping dependencies.
 System.Security.Permissions brings in System.Windows.Extensions transitively,
 so the project excludes that package's assets. The driver rejects duplicate
-or package-based host bindings for any of the 29 direct references. With
+or package-based host bindings for all 51 managed products. With
 `--build-only` it stops after checking the app, both inventories and Sync.
 
 On Windows the same STA thread opens the form while the XAML window is
