@@ -11,8 +11,7 @@ internal sealed class GraphMappings
     internal GraphMappings(string? path)
     {
         mappings = Mappings.Read(path);
-        var owned = new[] { "NetCoreSdkRoot", "NETCoreSdkBundledVersionsProps", "DOTNET_HOST_PATH", "PathMap", "UseSharedCompilation", "RestoreSources", "RestoreConfigFile", "RestorePackagesPath", "RestoreFallbackFolders", "RestoreAdditionalProjectSources", "RestoreAdditionalProjectFallbackFolders" };
-        if (mappings.ProjectDefaults.Properties.Keys.Any(key => owned.Contains(key, StringComparer.OrdinalIgnoreCase)))
+        if (mappings.ProjectDefaults.Properties.Keys.Any(MSBuildPolicy.IsOwnedMappingProperty))
         {
             throw new InvalidDataException("Graph paths and Restore sources are controlled by declared inputs");
         }

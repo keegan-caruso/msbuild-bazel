@@ -101,12 +101,6 @@ internal sealed class EvaluatedGraph(
 
 internal static class GraphEvaluation
 {
-    internal static readonly string[] FileItems =
-    [
-        "Compile", "EmbeddedResource", "Content", "None", "AdditionalFiles",
-        "Analyzer", "EditorConfigFiles", "GlobalAnalyzerConfigFiles", "RazorGenerate"
-    ];
-
     internal static EvaluatedGraph Evaluate(
         ProjectCollection collection,
         string root,
@@ -150,7 +144,7 @@ internal static class GraphEvaluation
             ["ImportProjectExtensionTargets"] = packageBuild ? "true" : "false",
             ["UseSharedCompilation"] = "false",
             // Import selected SDK facts before it initializes NetCoreSdkRoot itself.
-            ["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props"),
+            ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk),
             ["PathMap"] = root + "=/_/workspace," + sdkRoot + "=/_/sdk"
         };
         foreach (var (name, path) in view?.GraphToolProperties ?? [])
@@ -446,7 +440,7 @@ internal static class GraphEvaluation
         ConcurrentDictionary<string, byte> compilerSources)
     {
         var taskInputs = documents.SelectMany(document => GraphMappings.Inputs(document, relative(document.FullPath), binding)).ToArray();
-        string[] fileItems = cpp ? [.. FileItems, "ClCompile", "ClInclude"] : FileItems;
+        string[] fileItems = cpp ? [.. MSBuildPolicy.TrackedFileItemKinds, "ClCompile", "ClInclude"] : MSBuildPolicy.TrackedFileItemKinds;
         var unsupportedItems = project.AllEvaluatedItems
             .Where(item => !isSdk(item.Xml.ContainingProject.FullPath) && !isRestored(item.Xml.ContainingProject.FullPath))
             .Select(item => item.ItemType).Distinct(StringComparer.Ordinal)

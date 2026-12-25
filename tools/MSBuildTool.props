@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)CliHost.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MSBuildPolicy.cs" />
     <Reference Include="System.CommandLine" HintPath="$(RulesMSBuildEngineRoot)/System.CommandLine.dll" Private="true" />
   </ItemGroup>
   <Target Name="ValidateMSBuildToolInputs" BeforeTargets="PrepareForBuild">

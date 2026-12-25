@@ -125,7 +125,7 @@ internal static class GraphDispatch
         }
         var feed = packages == "-" ? Directory.CreateDirectory(Path.Combine(scratch, "empty")).FullName : Path.GetFullPath(packages);
         var config = Path.Combine(scratch, "NuGet.Config");
-        File.WriteAllText(config, "<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
+        File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
         var args = start.ArgumentList;
         foreach (var arg in new[] { "build", project, "-c", "Release", "-o", output, "--nologo",
             $"-p:BaseIntermediateOutputPath={scratch}/obj/", "-p:UseSharedCompilation=false",

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using RulesMSBuild.BuildLauncher;
 
 namespace RulesMSBuild.ProjectSync;
 
@@ -39,7 +40,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     SyncFiles.Copy(Path.Combine(source, path), target);
                 }
             }
-            properties = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "Microsoft.NETCoreSdk.BundledVersions.props") };
+            properties = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk) };
             var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
             foreach (var (name, path) in toolProperties ?? [])
             {
@@ -54,7 +55,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 SyncFiles.Copy(archive, destination);
             }
             var config = Path.Combine(feed, "NuGet.Config");
-            File.WriteAllText(config, "<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
+            File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
             // Package SDK resolution happens before generated NuGet imports.
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(Root, ".nuget"));
             using var packageSdks = RulesMSBuild.PackageSdks.Prepare(Root);
@@ -66,11 +67,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             }
             start.Environment["DOTNET_ROOT"] = sdkRoot;
             start.Environment["DOTNET_CLI_HOME"] = Path.Combine(Root, ".cli");
-            start.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
-            start.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
-            start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-            start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
-            start.Environment["MSBUILDUSESERVER"] = "0";
+            IsolatedDotnet.Apply(start.Environment);
             using (SyncProfile.Measure("offline-restore"))
             {
                 if (OfflineRestore.Run(start, config, feed, roots, RestoreProperties, singleNode) != 0)

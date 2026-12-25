@@ -6,8 +6,7 @@ internal static class Restore
 {
     internal static GraphContract Run(GraphContract contract, string root, string sdkRoot, bool singleNode)
     {
-        var owned = new[] { "NetCoreSdkRoot", "NETCoreSdkBundledVersionsProps", "DOTNET_HOST_PATH", "RestoreSources", "RestoreConfigFile", "RestorePackagesPath", "RestoreFallbackFolders", "RestoreAdditionalProjectSources", "RestoreAdditionalProjectFallbackFolders" };
-        if (contract.Properties.Keys.Any(key => owned.Contains(key, StringComparer.OrdinalIgnoreCase)))
+        if (contract.Properties.Keys.Any(MSBuildPolicy.IsOwnedRestoreProperty))
         {
             throw new InvalidDataException("Graph Restore source, package and fallback paths are controlled by declared archives");
         }
@@ -21,7 +20,7 @@ internal static class Restore
         }
         using var packageSdks = RulesMSBuild.PackageSdks.Prepare(root);
         var config = Path.Combine(source, "NuGet.Config");
-        File.WriteAllText(config, "<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
+        File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
         // Static graph Restore has extra startup cost. Use it only when sync
         // verified a standard SDK graph and this one walk covers a large closure.
         var staticGraph = contract.StaticGraphRestoreEligible && contract.ExternalProjects is { Count: > 0 } &&
@@ -45,7 +44,7 @@ internal static class Restore
         {
             var selected = GraphEntryProperties.For(entry, contract.Properties, contract.EntryProperties ?? []);
             selected.Remove("TargetFramework");
-            selected["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdkRoot, "sdk", contract.SdkVersion, "Microsoft.NETCoreSdk.BundledVersions.props");
+            selected["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdkRoot, contract.SdkVersion);
             if (File.Exists(NuGetLocks.ForProject(Path.Combine(root, entry))) ||
                 GraphSolutions.IsSolution(entry) && contract.SharedInputs.Any(NuGetLocks.IsLockFile))
             {

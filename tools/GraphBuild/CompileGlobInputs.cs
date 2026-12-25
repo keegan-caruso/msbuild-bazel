@@ -92,7 +92,7 @@ internal static class CompileGlobInputs
             var actual = instance.GetItems("Compile").Select(item => Relative(item.EvaluatedInclude))
                 .Where(path => GraphSourcePattern.Matches(pattern, path)).ToHashSet(StringComparer.Ordinal);
             var expected = contract.Inputs.Where(path => GraphSourcePattern.Matches(pattern, path)).ToHashSet(StringComparer.Ordinal);
-            var other = new[] { "EmbeddedResource", "Content", "None", "AdditionalFiles", "Analyzer", "EditorConfigFiles", "GlobalAnalyzerConfigFiles", "RazorGenerate" }
+            var other = MSBuildPolicy.NonCompileItemKinds
                 .SelectMany(instance.GetItems).Select(item => Relative(item.EvaluatedInclude));
             if (!actual.SetEquals(expected) || other.Any(path => GraphSourcePattern.Matches(pattern, path)))
             {
