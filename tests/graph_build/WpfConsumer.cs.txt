@@ -28,7 +28,11 @@ internal static class Program
             if (!entry.Name.StartsWith(runtime, StringComparison.Ordinal))
                 continue;
             string member = entry.Name[runtime.Length..];
-            string name = member.StartsWith("native/") ? member["native/".Length..] : member["lib/net11.0/".Length..];
+            string name = member.StartsWith("native/", StringComparison.Ordinal)
+                ? member["native/".Length..]
+                : member.StartsWith("lib/net11.0/", StringComparison.Ordinal)
+                    ? member["lib/net11.0/".Length..]
+                    : throw new InvalidDataException("Unexpected WPF pack entry: " + entry.Name);
             string path = Path.Combine(root, name);
             if (!File.Exists(path))
                 throw new InvalidDataException("Missing WPF product: " + name);
@@ -43,11 +47,17 @@ internal static class Program
         var loaded = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         void Check(string path)
         {
-            string name = Path.GetFileName(path);
+            string full = Path.GetFullPath(path);
+            string name = Path.GetFileName(full);
             if (!products.TryGetValue(name, out string? expected))
-                return;
-            string digest = Hash(path);
-            if (!string.Equals(Path.GetFullPath(path), Path.Combine(root, name), StringComparison.OrdinalIgnoreCase)
+            {
+                string relative = Path.GetRelativePath(root, full).Replace('\\', '/');
+                if (!products.TryGetValue(relative, out expected))
+                    return;
+                name = relative;
+            }
+            string digest = Hash(full);
+            if (!string.Equals(full, Path.GetFullPath(Path.Combine(root, name)), StringComparison.OrdinalIgnoreCase)
                 || digest != expected)
                 throw new InvalidDataException("Unexpected loaded WPF product: " + path);
             loaded[name] = new { path, sha256 = digest };
