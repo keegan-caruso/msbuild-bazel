@@ -120,7 +120,7 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
-    public void LegacyRunCommandIsRejected() => Assert.Contains("Expected layout/", Reject("run", new { }));
+    public void LegacyRunCommandIsRejected() => Assert.Contains("Unrecognized command or argument 'run'", Reject("run", new { }));
 
     [Fact]
     public void ProtocolUsesDeclaredHostAndStagesInputs()
@@ -821,5 +821,16 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
-    public void OldCompilationDispatchIsRemoved() => Assert.Contains("Expected layout", Reject("build", new { }));
+    public void OldCompilationDispatchIsRemoved() => Assert.Contains("Unrecognized command or argument 'build'", Reject("build", new { }));
+
+    [Fact]
+    public void HelpOptionDescribesUnifiedCommands()
+    {
+        var (code, stdout, stderr) = Run(Dotnet, [ArtifactRunner, "--help"]);
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Contains("validate-packages", stdout);
+        Assert.Contains("test-protocol", stdout);
+        Assert.Contains("graph", stdout);
+        Assert.Contains("explain", stdout);
+    }
 }

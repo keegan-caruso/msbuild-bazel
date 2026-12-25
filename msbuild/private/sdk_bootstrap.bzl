@@ -11,6 +11,7 @@ _RUNNER_FILES = [
     "ArtifactTools.deps.json",
     "ArtifactTools.runtimeconfig.json",
     "NuGet.Versioning.dll",
+    "System.CommandLine.dll",
 ]
 
 def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, launcher = None):

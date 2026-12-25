@@ -6,12 +6,16 @@
     <LangVersion>latest</LangVersion>
     <TargetFramework>$(RulesMSBuildToolTargetFramework)</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)CliHost.cs" />
+    <Reference Include="System.CommandLine" HintPath="$(RulesMSBuildEngineRoot)/System.CommandLine.dll" Private="true" />
+  </ItemGroup>
   <Target Name="ValidateMSBuildToolInputs" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(BundledNETCoreAppTargetFrameworkVersion)' == ''"
            Text="The selected SDK must report BundledNETCoreAppTargetFrameworkVersion for adapter compilation." />
     <Error Condition="'$(TargetFramework)' != '$(RulesMSBuildToolTargetFramework)'"
            Text="TargetFramework must match the explicit RulesMSBuildToolTargetFramework input." />
-    <Error Condition="!Exists('$(RulesMSBuildEngineRoot)/Microsoft.Build.dll') or !Exists('$(RulesMSBuildEngineRoot)/Microsoft.Build.Framework.dll') or !Exists('$(RulesMSBuildEngineRoot)/Microsoft.Build.Utilities.Core.dll')"
-           Text="RulesMSBuildEngineRoot=$(RulesMSBuildEngineRoot) must contain the selected MSBuild engine assemblies." />
+    <Error Condition="!Exists('$(RulesMSBuildEngineRoot)/Microsoft.Build.dll') or !Exists('$(RulesMSBuildEngineRoot)/Microsoft.Build.Framework.dll') or !Exists('$(RulesMSBuildEngineRoot)/Microsoft.Build.Utilities.Core.dll') or !Exists('$(RulesMSBuildEngineRoot)/System.CommandLine.dll')"
+           Text="RulesMSBuildEngineRoot=$(RulesMSBuildEngineRoot) must contain the selected MSBuild engine assemblies and System.CommandLine.dll." />
   </Target>
 </Project>

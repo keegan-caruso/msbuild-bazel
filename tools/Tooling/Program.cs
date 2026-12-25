@@ -1,25 +1,38 @@
+using System.CommandLine;
+
 namespace RulesMSBuild.Tooling;
 
 internal static class Program
 {
     public static int Main(string[] args)
     {
-        try
+        var repository = new Argument<string>("repository")
         {
-            Run(args);
+            Description = "Repository root directory."
+        };
+        var command = new Argument<string>("command")
+        {
+            Description = "Tooling command (check or setup-starlark)."
+        };
+        var toolchainOnly = new Option<bool>("--toolchain-only")
+        {
+            Description = "Verify toolchain pins and versions without running buildifier."
+        };
+        var root = CliHost.CreateRoot("Validate repository toolchain pins, SDK/Bazel versions, and Starlark files.");
+        root.Add(repository);
+        root.Add(command);
+        root.Add(toolchainOnly);
+        root.SetAction(parseResult =>
+        {
+            Run(parseResult.GetRequiredValue(repository), parseResult.GetRequiredValue(command), parseResult.GetValue(toolchainOnly));
             return 0;
-        }
-        catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
+        });
+        return CliHost.Run(root, args);
     }
-    private static void Run(string[] args)
-    {
-        if (args.Length < 2)
-        {
-            throw new ArgumentException("tooling <repository> <check|setup-starlark>");
-        }
 
-        var root = Host.Real(args[0]);
-        var command = args[1];
+    private static void Run(string repository, string command, bool toolchainOnly)
+    {
+        var root = Host.Real(repository);
         var pins = Json.Read(Path.Combine(root, "scripts/toolchains.json"));
         var version = Json.Read(Path.Combine(root, "global.json"))["sdk"]!.String("version");
         if (pins["dotnet"]!.String("version") != version)
@@ -52,6 +65,10 @@ internal static class Program
 
         if (command == "setup-starlark")
         {
+            if (toolchainOnly)
+            {
+                throw new ArgumentException("--toolchain-only is only valid with check");
+            }
             StarlarkTools.Setup(root);
             return;
         }
@@ -75,7 +92,7 @@ internal static class Program
             throw new InvalidDataException("Bazel version differs: " + actual);
         }
 
-        if (args.Skip(2).Contains("--toolchain-only"))
+        if (toolchainOnly)
         {
             Console.WriteLine("Toolchain checks passed");
             return;

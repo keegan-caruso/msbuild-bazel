@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -5,6 +6,97 @@ namespace RulesMSBuild.BuildLauncher;
 
 internal static class GraphDispatch
 {
+    internal static void AddCommands(RootCommand root)
+    {
+        var install = CliHost.CreateCommand("install", "Copy a native launcher binary to an output path.");
+        var binary = new Argument<string>("binary");
+        var installDest = new Argument<string>("destination");
+        install.Add(binary);
+        install.Add(installDest);
+        install.SetAction(parseResult => Install(parseResult.GetRequiredValue(binary), parseResult.GetRequiredValue(installDest)));
+        root.Add(install);
+
+        var graph = CliHost.CreateCommand("graph", "Stage inputs and execute a graph action.", passthrough: true);
+        graph.SetAction(parseResult =>
+        {
+            var graphArgs = parseResult.UnmatchedTokens.ToArray();
+            if (graphArgs is [var manifest] && manifest.StartsWith('@'))
+            {
+                return Graph(File.ReadAllLines(manifest[1..]));
+            }
+            return Graph(graphArgs);
+        });
+        root.Add(graph);
+
+        var bootstrap = CliHost.CreateCommand("bootstrap", "Build a managed tool project against a local feed.");
+        var dotnet = new Argument<string>("dotnet");
+        var project = new Argument<string>("project");
+        var bootstrapOutput = new Argument<string>("output");
+        var home = new Argument<string>("home");
+        var map = new Argument<string>("map");
+        var reuse = new Argument<string>("reuse");
+        var feed = new Argument<string>("feed");
+        bootstrap.Add(dotnet);
+        bootstrap.Add(project);
+        bootstrap.Add(bootstrapOutput);
+        bootstrap.Add(home);
+        bootstrap.Add(map);
+        bootstrap.Add(reuse);
+        bootstrap.Add(feed);
+        bootstrap.SetAction(parseResult => Bootstrap(
+            parseResult.GetRequiredValue(dotnet),
+            Path.GetFullPath(parseResult.GetRequiredValue(project)),
+            Path.GetFullPath(parseResult.GetRequiredValue(bootstrapOutput)),
+            parseResult.GetRequiredValue(home) == "1",
+            parseResult.GetRequiredValue(map) == "1",
+            parseResult.GetRequiredValue(reuse) == "1",
+            parseResult.GetRequiredValue(feed)));
+        root.Add(bootstrap);
+
+        var metadata = CliHost.CreateCommand("metadata", "Validate and copy read-only runfiles metadata.", passthrough: true);
+        var tree = new Argument<string>("tree");
+        var index = new Argument<string>("index");
+        var expected = new Argument<string>("expected");
+        var entry = new Argument<string>("entry");
+        var metadataOutput = new Argument<string>("output");
+        metadata.Add(tree);
+        metadata.Add(index);
+        metadata.Add(expected);
+        metadata.Add(entry);
+        metadata.Add(metadataOutput);
+        metadata.SetAction(parseResult => Staging.Metadata(
+            parseResult.GetRequiredValue(tree),
+            parseResult.GetRequiredValue(index),
+            parseResult.GetRequiredValue(expected),
+            parseResult.GetRequiredValue(entry),
+            parseResult.GetRequiredValue(metadataOutput),
+            parseResult.UnmatchedTokens.ToArray()));
+        root.Add(metadata);
+
+        var runtime = CliHost.CreateCommand("runtime", "Copy SDK runtime files listed in a manifest.");
+        var runtimeManifest = new Argument<string>("manifest");
+        runtime.Add(runtimeManifest);
+        runtime.SetAction(parseResult =>
+        {
+            var path = parseResult.GetRequiredValue(runtimeManifest);
+            return Staging.Runtime(path.StartsWith('@') ? path[1..] : path);
+        });
+        root.Add(runtime);
+
+        var copy = CliHost.CreateCommand("copy", "Copy a project output directory after checking its entry assembly.");
+        var source = new Argument<string>("source");
+        var copyOutput = new Argument<string>("output");
+        var assembly = new Argument<string>("assembly");
+        copy.Add(source);
+        copy.Add(copyOutput);
+        copy.Add(assembly);
+        copy.SetAction(parseResult => Staging.CopyProject(
+            parseResult.GetRequiredValue(source),
+            parseResult.GetRequiredValue(copyOutput),
+            parseResult.GetRequiredValue(assembly)));
+        root.Add(copy);
+    }
+
     internal static int Install(string binary, string destination)
     {
         File.Copy(binary, destination);
