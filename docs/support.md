@@ -141,7 +141,7 @@ In the earlier diagnostic workspace, repeating `bazel build //:graph --disk_cach
 
 Sync accepts Ribbon’s `Microsoft.Net.Sdk` spelling when MSBuild resolves it. Only the base SDK name ignores case during project validation. Use `Microsoft.NET.Sdk` on case-sensitive filesystems and for automatic Restore inference. On macOS ARM64, `bash scripts/test-managed.sh -method SyncContracts.ResolvedBaseSdkAllowsRibbonCasing` passed Sync and `--check` on a minimal project.
 
-**WPF native Restore (experimental).** On macOS ARM64, `bash scripts/test-managed.sh -method NuGetUpdate.MixedCppHelpersRestoreOnlyTheirDeclaredProject` passed update, offline Sync and Build with synthetic C++/CLI and native projects. It rejected mismatched owners, helper paths and Restore styles. `bash scripts/test-managed.sh -method SyncInputs.NativeBindingsUseDeclaredLayoutRoots` verified separate `WindowsSdkDir` and `Windows10SdkPath` bindings to the same layout through Sync and Build. Windows native execution remains unverified.
+**WPF native Restore (experimental).** On macOS ARM64, `bash scripts/test-managed.sh -method NuGetUpdate.MixedCppHelpersRestoreOnlyTheirDeclaredProject` passed update, offline Sync and Build with synthetic C++/CLI and native projects. Native owners accepted empty and `Unknown` Restore styles. Duplicate restores, crossed helper paths and `PackageReference` owners failed. `bash scripts/test-managed.sh -method SyncInputs.NativeBindingsUseDeclaredLayoutRoots` verified separate `WindowsSdkDir` and `Windows10SdkPath` bindings to the same layout through Sync and Build. Windows native execution remains unverified.
 
 ### Graph editor snapshots
 

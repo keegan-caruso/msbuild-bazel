@@ -171,7 +171,9 @@ For trusted WPF graphs with a managed entry, map each workspace-relative `.vcxpr
 | Generated project | Evaluated owner |
 | --- | --- |
 | `CppCliSupport/CppClrSupport_NAME.csproj` | NetCore dynamic library with `RestoreProjectStyle=Unknown` and `ManagedCxx` true or unset |
-| `CppSupport/CppSupport_NAME.csproj` | External x64 static or dynamic library with `CLRSupport=false`, `ManagedCxx=false` and empty `RestoreProjectStyle` |
+| `CppSupport/CppSupport_NAME.csproj` | External x64 static or dynamic library with `CLRSupport=false`, `ManagedCxx=false` and `RestoreProjectStyle` empty or `Unknown` |
+
+Use `RestoreProjectStyle=Unknown` on native owners when NuGet would otherwise restore the owner directly. A project restored both directly and through a helper is ambiguous and fails validation.
 
 The updater runs `CppCliHelper` or `CppHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
 
