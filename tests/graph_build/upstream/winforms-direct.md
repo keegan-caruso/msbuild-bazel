@@ -25,7 +25,7 @@ python3 "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER"
 cd "$CONSUMER"
 "$BAZEL" --output_base="$BASE" run --jobs=2 //:sync
 printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
-"$BAZEL" --output_base="$BASE" build --jobs=2 //:graph //:forms_reference_pack //:forms_runtime_pack
+"$BAZEL" --output_base="$BASE" build --jobs=2 //:graph //:manifest.json //:expected-layouts.json //:forms_reference_pack //:forms_runtime_pack
 "$BAZEL" --output_base="$BASE" run --jobs=2 //:sync -- --check
 "$BAZEL" --output_base="$BASE" aquery 'mnemonic("WinFormsSelect|WinFormsLayoutVerify|MSBuildLayout|MSBuildGraph", deps(//:graph))'
 python3 "$RULES/tests/graph_build/winforms_layouts.py" verify bazel-bin/expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout
@@ -84,8 +84,61 @@ ScratchProject package copies. The CSV omits intermediate reference assemblies.
 The only control paths under `native/` are three SQL client `sni.dll` files
 for WinformsControlsTest, outside the product dependencies.
 
-For the separate Windows execution check use Windows Server x64 with Desktop
-Experience, a desktop session for control creation, Git Bash, pinned Bazelisk,
-Python and the matching win-x64 SDK. Use short writable paths, the Windows
-Forms mapping and app-local assemblies. Verify the loaded paths and hashes
-and remove a required DLL in a disposable copy to check for fallback.
+## Run on Windows x64
+
+Use the same six-entry solution, a fresh source archive, short writable paths,
+Git Bash, Python, pinned Bazelisk and a Windows x64 environment that can create
+control handles. Set the producer module's SDK platform to `win-x64`, keep
+`winforms_live` as the module name and select the RC1 SDK. Set `RULES`,
+`PRODUCER` and fresh `INIT_BASE` and `CONSUMER` directories to absolute Windows paths. Run from Git Bash
+after `bash scripts/setup.sh` in the rules checkout.
+
+```sh
+export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
+export MSYS2_ARG_CONV_EXCL='*'
+export RULES_MSBUILD_BAZELISK="$RULES/.tools/bin/bazelisk.exe"
+export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
+cd "$RULES"
+bash scripts/bazel.sh build //tests/desktop:win_System.Windows.Forms
+cat bazel-bin/tests/desktop/win_System.Windows.Forms.json > "$PRODUCER/mappings.json"
+cd "$PRODUCER"
+"$RULES_MSBUILD_BAZELISK" --output_base="$INIT_BASE" run --jobs=2 @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
+python "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER" --run
+```
+
+The generated app marks System.Drawing and Microsoft.VisualBasic private so
+the SDK records the source facades alongside their assembly versions in
+`Consumer.deps.json`. Both are implementation references. The default load
+context can otherwise choose the copies in CoreCLR.
+
+The command builds both packs and the app, checks the compiler inventory,
+runs Sync `--check` and launches `//:app`. It compares each loaded app-local
+path and SHA-256 with the selection, verifies STA, form and button handles
+and two clicks, then repeats the launch from a disposable graph-output copy.
+It removes System.Windows.Forms.dll from that copy
+and requires the missing-product guard to fail before the success receipt.
+Inspect `selection.json`, `compiler-references.txt`, `loaded.json`,
+`receipts.json` and the per-step logs in the consumer directory.
+
+## Measure independent edits on Windows x64
+
+Use the Windows setup above through Init with a disposable producer archive.
+Choose a fresh short absolute path for `WORK`, separate from the producer,
+then run the following command.
+
+```sh
+python "$RULES/tests/graph_build/winforms_edits.py" "$PRODUCER" "$WORK"
+```
+
+The script runs the direct consumer and both copy controls first. It then
+creates a second consumer with a form title from `Resources.resx` and the
+shared C# project from the downloaded-SDK desktop fixture. The script
+temporarily changes the title, the shared click message and the upstream
+`Button.ToString()` label, restoring each file before the next edit. It
+launches the app and checks Sync after each build. The framework edit also
+runs producer Sync in a separate output base.
+
+Inspect `app/receipts.json` for the initial run, `measurements.json` for the
+second consumer and `*.execution.json` for Bazel execution records. Recovery
+uses a new output base and the same local disk cache. The command leaves
+both workspaces and the cache in place for inspection.

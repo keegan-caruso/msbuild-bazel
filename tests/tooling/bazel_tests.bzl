@@ -76,6 +76,9 @@ _TESTS = {
     ],
     "test_winforms_layouts": ["tests/graph_build/winforms_layouts.py", "tests/graph_build/winforms_layout_verify.py", "tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
     "test_winforms_live_products": [
+        "tests/graph_build/fixture_host.py",
+        "tests/graph_build/linux_action_recovery.py",
+        "tests/graph_build/winforms_edits.py",
         "tests/graph_build/WinFormsConsumer.cs.txt",
         "tests/graph_build/winforms_compare.py",
         "tests/graph_build/winforms_direct.py",
@@ -88,7 +91,13 @@ _TESTS = {
         "tests/graph_build/upstream/winforms-live-products.json",
     ],
     "test_winforms_inventory": ["tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
-    "test_winforms_source": ["tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
+    "test_winforms_source": [
+        "tests/graph_build/winforms_source.py",
+        "tests/graph_build/WinFormsConsumer.cs.txt",
+        "//tests/desktop/packs:Directory.Build.props",
+        "//tests/desktop/packs:WinFormsPacks.cs.txt",
+        "//tests/desktop/packs:WinFormsPacks.csproj",
+    ],
     "test_wpf_inventory": ["tests/graph_build/wpf_inventory.py", "tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
     "test_system_bwrap": ["tests/runtime/system_bwrap.py"],
 }

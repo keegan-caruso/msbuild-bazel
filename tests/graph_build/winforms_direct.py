@@ -55,7 +55,7 @@ def prepare(producer, workspace, rules=source.ROOT):
     python_rules, python_version = _python_pins(rules)
     workspace.mkdir(parents=True, exist_ok=False)
     source.write_project(workspace, rules, 'assets', names, ['runtime/' + path for path in runtime],
-                         source._sdk_version(producer))
+                         source._sdk_version(producer), copy_facades=True)
     # Share the producer's registered SDK and NuGet repositories across both graphs.
     (workspace / 'MODULE.bazel').write_text(
         'module(name="winforms_consumer")\n'
@@ -102,8 +102,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('producer_or_request', type=Path)
     parser.add_argument('consumer', type=Path, nargs='?')
+    parser.add_argument('--run', action='store_true', help='Run and verify the app on native Windows x64')
     args = parser.parse_args()
+    if args.run:
+        if not args.consumer:
+            parser.error('--run requires a consumer directory')
+        source.require_windows()
     if args.consumer:
         prepare(args.producer_or_request, args.consumer)
+        if args.run:
+            source.run_prepared(args.consumer)
     else:
         select(json.loads(args.producer_or_request.read_text(encoding='utf-8')))
