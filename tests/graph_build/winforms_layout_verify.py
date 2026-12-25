@@ -10,7 +10,7 @@ def marker(role, source_commit, expected):
 
 
 def verify(request):
-    contract = json.loads(Path(request['manifest']).read_text())
+    contract = json.loads(Path(request['manifest']).read_text(encoding='utf-8'))
     expected = contract[request['role']]
     entries = request['entries']
     names = [item['path'] for item in entries]
@@ -35,7 +35,7 @@ def verify(request):
 def main():
     if len(sys.argv) != 3:
         raise SystemExit('Expected request.json output.json')
-    Path(sys.argv[2]).write_bytes(verify(json.loads(Path(sys.argv[1]).read_text())).encode('utf-8'))
+    Path(sys.argv[2]).write_bytes(verify(json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))).encode('utf-8'))
 
 
 if __name__ == '__main__':

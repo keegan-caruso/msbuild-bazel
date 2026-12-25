@@ -97,7 +97,19 @@ def validate(manifest, root):
     return records
 
 
-def prepare(manifest, source, directory, rules=ROOT):
+def _sdk_version(rules):
+    global_json = Path(rules) / 'global.json'
+    if global_json.is_file():
+        data = json.loads(global_json.read_text(encoding='utf-8'))
+        version = data.get('sdk', {}).get('version')
+        if isinstance(version, str) and version:
+            return version
+    return '11.0.100'
+
+
+def prepare(manifest, source, directory, rules=ROOT, *, asset_prefix='source'):
+    if asset_prefix not in ('source', 'assets'):
+        raise ValueError('Unexpected asset prefix: ' + str(asset_prefix))
     records = validate(manifest, source)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
@@ -110,29 +122,34 @@ def prepare(manifest, source, directory, rules=ROOT):
         if digest(target) != record['sha256']:
             raise ValueError('Source changed while staging: ' + record['source'])
     receipt = dict(sourceCommit=manifest['sourceCommit'], assets=records)
-    (directory / 'selection.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    (directory / 'selection.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
     runtime = [dict(name=name, sha256=pair['runtime']['sha256'], source=pair['runtime']['path'])
                for name, pair in sorted(manifest['assemblies'].items())]
+    resources = [dict(destination=item['destination'], sha256=item['sha256'], source=item['path'])
+                 for item in sorted(manifest['resources'], key=lambda item: item['destination'])]
     runtime_receipt = assets / 'runtime/source.assets.json'
-    runtime_receipt.write_text(json.dumps(dict(sourceCommit=manifest['sourceCommit'], assemblies=runtime), indent=2) + '\n')
+    runtime_receipt.write_text(
+        json.dumps(dict(sourceCommit=manifest['sourceCommit'], assemblies=runtime, resources=resources), indent=2) + '\n',
+        encoding='utf-8')
     program = rules / 'tests/graph_build/WinFormsConsumer.cs.txt'
     shutil.copyfile(program, directory / 'Program.cs')
     references = ''.join(
-        '<Reference Include="' + escape(name, {'"': '&quot;'}) + '"><HintPath>source/ref/' + name +
+        '<Reference Include="' + escape(name, {'"': '&quot;'}) + '"><HintPath>' + asset_prefix + '/ref/' + name +
         '.dll</HintPath><Private>false</Private></Reference>'
         for name in sorted(manifest['assemblies']))
     content = ''.join(
-        '<None Include="source/' + record['destination'] + '" Link="' + record['destination'][len('runtime/'):] +
+        '<None Include="' + asset_prefix + '/' + record['destination'] + '" Link="' + record['destination'][len('runtime/'):] +
         '" CopyToOutputDirectory="PreserveNewest" />'
         for record in records if record['kind'] != 'reference')
-    content += '<None Include="source/runtime/source.assets.json" Link="source.assets.json" CopyToOutputDirectory="PreserveNewest" />'
+    content += '<None Include="' + asset_prefix + '/runtime/source.assets.json" Link="source.assets.json" CopyToOutputDirectory="PreserveNewest" />'
     (directory / 'Consumer.csproj').write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0-windows</TargetFramework>'
         '<OutputType>Exe</OutputType><UseAppHost>false</UseAppHost><ImplicitUsings>enable</ImplicitUsings>'
-        '<Nullable>enable</Nullable></PropertyGroup><ItemGroup>' + references + content + '</ItemGroup></Project>\n')
+        '<Nullable>enable</Nullable><EnableDefaultNoneItems>false</EnableDefaultNoneItems></PropertyGroup><ItemGroup>'
+        + references + content + '</ItemGroup></Project>\n', encoding='utf-8')
     targets = directory / 'Directory.Build.targets'
     condition = ' or '.join("'%(ReferencePathWithRefAssemblies.Filename)' == '" + name + "'" for name in sorted(manifest['assemblies']))
-    selected = ''.join('<ReferencePathWithRefAssemblies Include="$(MSBuildProjectDirectory)/assets/ref/' + name + '.dll" />'
+    selected = ''.join('<ReferencePathWithRefAssemblies Include="$(MSBuildProjectDirectory)/' + asset_prefix + '/ref/' + name + '.dll" />'
                        for name in sorted(manifest['assemblies']))
     targets.write_text(
         '<Project><Target Name="SelectSourceReferences" BeforeTargets="CoreCompile"><ItemGroup>'
@@ -143,26 +160,28 @@ def prepare(manifest, source, directory, rules=ROOT):
         '<Output TaskParameter="Items" ItemName="_SourceReferenceDigest" /></GetFileHash>'
         '<WriteLinesToFile File="$(TargetDir)source.references.txt" '
         'Lines="@(_SourceReferenceDigest-&gt;\'%(FullPath)|%(FileHash)\')" Overwrite="true" />'
-        '</Target></Project>\n')
+        '</Target></Project>\n', encoding='utf-8')
     mapping = {'projectDefaults': {'outputFiles': ['$(TargetDir)source.references.txt'],
                'documents': {'Directory.Build.targets': {'sha256': digest(targets),
                              'targets': ['SelectSourceReferences', 'RecordSourceReferences']}}}}
-    (directory / 'mappings.json').write_text(json.dumps(mapping, indent=2) + '\n')
+    (directory / 'mappings.json').write_text(json.dumps(mapping, indent=2) + '\n', encoding='utf-8')
     # No UseWindowsForms/desktop FrameworkReference: all desktop references are explicit source products.
-    (directory / 'global.json').write_text('{"sdk":{"version":"11.0.100","rollForward":"disable"}}\n')
-    (directory / 'NuGet.Config').write_text('<configuration><packageSources><clear /></packageSources></configuration>\n')
+    (directory / 'global.json').write_text(
+        json.dumps(dict(sdk=dict(version=_sdk_version(rules), rollForward='disable'))) + '\n', encoding='utf-8')
+    (directory / 'NuGet.Config').write_text('<configuration><packageSources><clear /></packageSources></configuration>\n', encoding='utf-8')
     (directory / 'MODULE.bazel').write_text(
         'module(name="winforms_source_consumer")\n'
         'bazel_dep(name="rules_msbuild",version="0.0.0")\n'
         'local_path_override(module_name="rules_msbuild",path=' + json.dumps(str(rules)) + ')\n'
         'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
         'dotnet.sdk(name="dotnet",global_json="//:global.json",platforms=["win-x64"])\n'
-        'use_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n')
+        'use_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n', encoding='utf-8')
     paths = [record['destination'] for record in records] + ['runtime/source.assets.json']
-    inputs = {'assets/' + path: 'source/' + path for path in paths}
+    inputs = {'assets/' + path: asset_prefix + '/' + path for path in paths}
     (directory / 'BUILD.bazel').write_text(
         'load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")\n'
-        'msbuild_sync(name="sync",projects=["Consumer.csproj"],mappings="mappings.json",inputs=' + json.dumps(inputs) + ')\n')
+        'msbuild_sync(name="sync",projects=["Consumer.csproj"],mappings="mappings.json",inputs=' + json.dumps(inputs) + ')\n',
+        encoding='utf-8')
     return receipt
 
 
@@ -186,7 +205,8 @@ def copy_runtime(source, destination):
         path.chmod(0o755 if path.is_dir() else 0o644)
 
 
-def verify_references(lines, manifest):
+def verify_references(lines, manifest, *, asset_prefix=None):
+    prefixes = (asset_prefix,) if asset_prefix is not None else ('source', 'assets')
     references = {}
     for line in lines:
         if not line.strip():
@@ -198,7 +218,7 @@ def verify_references(lines, manifest):
         references.setdefault(path.rsplit('/', 1)[-1].casefold(), []).append((path, sha256.lower()))
     for name, pair in manifest['assemblies'].items():
         candidates = references.get((name + '.dll').casefold(), [])
-        suffixes = tuple('/' + folder + '/ref/' + name + '.dll' for folder in ['source', 'assets'])
+        suffixes = tuple('/' + folder + '/ref/' + name + '.dll' for folder in prefixes)
         if (len(candidates) != 1 or not candidates[0][0].endswith(suffixes) or
                 candidates[0][1] != pair['reference']['sha256']):
             raise ValueError('Compiler did not select the declared source reference: ' + name + ': ' + str(candidates))
@@ -213,30 +233,30 @@ def run(manifest, source, directory):
     base = directory.parent / (directory.name + '-bazel')
     startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(base))
     receipts = []
-    def command(name, arguments, cwd=directory, success=True):
-        result = subprocess.run([str(x) for x in arguments], cwd=cwd, env=bazel_environment(),
+    def command(name, arguments, cwd=directory, success=True, env=None):
+        result = subprocess.run([str(x) for x in arguments], cwd=cwd, env=bazel_environment() if env is None else env,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 timeout=1200)
         (directory / (name + '.log')).write_bytes(result.stdout)
         receipts.append(dict(name=name, exitCode=result.returncode))
-        (directory / 'receipts.json').write_text(json.dumps(receipts, indent=2) + '\n')
+        (directory / 'receipts.json').write_text(json.dumps(receipts, indent=2) + '\n', encoding='utf-8')
         if (result.returncode == 0) != success:
             raise RuntimeError(name + ' returned unexpected exit status; see log')
         return result.stdout.decode(errors='replace')
     try:
         command('sync', startup + ['run', '//:sync'])
         build = directory / 'BUILD.bazel'
-        build.write_text(build.read_text() +
+        build.write_text(build.read_text(encoding='utf-8') +
             'load(":graph.generated.bzl","app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")\n'
             'app_graph(name="graph",profile_build=True)\n'
-            'msbuild_graph_binary(name="app",graph=":graph",project="Consumer.csproj")\n')
+            'msbuild_graph_binary(name="app",graph=":graph",project="Consumer.csproj")\n', encoding='utf-8')
         command('build', startup + ['build', '//:graph', '--output_groups=+diagnostics',
                                    '--remote_cache=', '--disk_cache='])
         inventories = list((directory / 'bazel-bin/graph.graph/workspace').rglob('source.references.txt'))
         if len(inventories) != 1:
             raise RuntimeError('Expected one compiler reference inventory')
-        verify_references(inventories[0].read_text().splitlines(), manifest)
+        verify_references(inventories[0].read_text(encoding='utf-8').splitlines(), manifest, asset_prefix='source')
         shutil.copyfile(inventories[0], directory / 'compiler-references.txt')
         command('sync-check', startup + ['run', '//:sync', '--', '--check'])
         text = command('consumer', startup + ['run', '//:app'])
@@ -247,7 +267,7 @@ def run(manifest, source, directory):
         if len(lines) != 1:
             raise RuntimeError('Expected one loaded-source receipt')
         loaded = json.loads(lines[0])
-        (directory / 'loaded.json').write_text(json.dumps(loaded, indent=2) + '\n')
+        (directory / 'loaded.json').write_text(json.dumps(loaded, indent=2) + '\n', encoding='utf-8')
         for name, pair in manifest['assemblies'].items():
             item = loaded['assemblies'][name]
             if item['sha256'] != pair['runtime']['sha256'] or Path(item['path']).parent != Path(loaded['directory']):
@@ -256,11 +276,17 @@ def run(manifest, source, directory):
         copy_runtime(loaded['directory'], output)
         verify_output(output, manifest)
         (output / 'System.Windows.Forms.dll').unlink()
-        text = command('missing-product', [loaded['dotnet'], output / 'Consumer.dll'], cwd=output, success=False)
+        dotnet_env = dict(bazel_environment())
+        dotnet_env['DOTNET_ROOT'] = str(Path(loaded['dotnet']).parent)
+        dotnet_env['DOTNET_MULTILEVEL_LOOKUP'] = '0'
+        text = command('missing-product', [loaded['dotnet'], output / 'Consumer.dll'], cwd=output, success=False, env=dotnet_env)
         if 'Missing source runtime product: System.Windows.Forms' not in text:
             raise RuntimeError('Missing-product process failed without the expected source guard')
     finally:
-        command('shutdown', startup + ['shutdown'])
+        try:
+            command('shutdown', startup + ['shutdown'])
+        except RuntimeError:
+            pass
 
 
 def main():
@@ -269,10 +295,11 @@ def main():
     parser.add_argument('manifest', type=Path)
     parser.add_argument('source', type=Path, help='Producer output root, or compiler inventory for verify-references')
     parser.add_argument('directory', type=Path, nargs='?', help='Fresh disposable workspace for prepare/run')
+    parser.add_argument('--asset-prefix', choices=['source', 'assets'], default=None)
     args = parser.parse_args()
-    manifest = json.loads(args.manifest.read_text())
+    manifest = json.loads(args.manifest.read_text(encoding='utf-8'))
     if args.mode == 'verify-references':
-        verify_references(args.source.read_text().splitlines(), manifest)
+        verify_references(args.source.read_text(encoding='utf-8').splitlines(), manifest, asset_prefix=args.asset_prefix)
         print('Compiler references match declared paths and digests')
     elif args.mode == 'verify':
         print(json.dumps(validate(manifest, args.source), indent=2))

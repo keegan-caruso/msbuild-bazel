@@ -31,6 +31,24 @@ internal static class Program
             }
         }
 
+        if (manifest.RootElement.TryGetProperty("resources", out var resources))
+        {
+            foreach (var item in resources.EnumerateArray())
+            {
+                string destination = item.GetProperty("destination").GetString()!;
+                string file = Path.Combine(root, destination.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(file))
+                {
+                    throw new InvalidDataException("Missing source runtime resource: " + destination);
+                }
+                string hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
+                if (hash != item.GetProperty("sha256").GetString())
+                {
+                    throw new InvalidDataException("Source runtime resource mismatch: " + destination);
+                }
+            }
+        }
+
         var assemblies = new Dictionary<string, object>();
         foreach (var item in expected)
         {
