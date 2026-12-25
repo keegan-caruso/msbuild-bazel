@@ -35,6 +35,7 @@ _DATA = {
         "bazel-launcher.sh",
     ]],
     "CodeStyle": ["//:.editorconfig", "//:global.json", "//tools:Directory.Build.props"],
+    "SyncInputs": ["//tools:DesktopGraphHost/Program.cs"],
     "Partitions": [":partition_profile"],
     "ToolChecks": ["//:global.json", "//:.bazelversion", "//:scripts/toolchains.json", "//:scripts/toolchain-pins.sh", "//:scripts/starlark-tools.json"],
 }
