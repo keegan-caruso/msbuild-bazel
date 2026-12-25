@@ -93,11 +93,7 @@ def _restore_outputs(ctx):
         projects[project] = depset([obj] + [packages[path] for path in paths])
     return struct(root = root, marker = marker, projects = projects, outputs = outputs)
 
-def _graph_action(ctx, prepare = False):
-    tc = ctx.toolchains["//msbuild:toolchain_type"]
-    runner = ctx.attr.runner[DefaultInfo].files.to_list()
-    if len(runner) != 1:
-        fail("runner must provide one graph runner payload")
+def _resolve_restore_plan(ctx, tc, runner, prepare):
     if ctx.attr.debug_source_root and prepare:
         fail("debug_source_root requires an ordinary fresh Build")
 
@@ -113,37 +109,12 @@ def _graph_action(ctx, prepare = False):
     if shared and (tc.is_windows or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
     if prepare and (per_partition or (tc.is_windows and ctx.attr.optional_restore)):
-        return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
+        return struct(skip_prepare = True)
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
         fail("Project selection does not support prepared Restore")
     selection = select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], tc)
     contract = selection.contract if selection else ctx.file.contract
-    design_time = ctx.attr.target == "DesignTimeBuild"
-    artifacts = None
-    diagnostics = []
-    intermediates = None
     scope = _restore_outputs(ctx) if prepare and (cached and ctx.attr.project_packages or shared and not selection) else None
-    if scope:
-        output = None
-        root = scope.root
-        outputs = scope.outputs
-    elif prepare:
-        output = ctx.actions.declare_directory(ctx.label.name + ".restore")
-        root = output.path
-        outputs = [output]
-    else:
-        prefix = ctx.label.name + ".graph/"
-        output = ctx.actions.declare_directory(prefix + "workspace")
-        root = output.dirname
-        diagnostics.append(ctx.actions.declare_file(prefix + "report.json"))
-        if ctx.attr.debug_binlog and not design_time:
-            diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
-        if ctx.attr.retain_intermediates and not design_time:
-            intermediates = ctx.actions.declare_directory(prefix + "intermediates")
-        if ctx.attr.split_outputs:
-            artifacts = declare_artifacts(ctx, prefix, selection)
-            compose_workspace(ctx, output, artifacts)
-        outputs = (artifacts.outputs if artifacts else [output]) + diagnostics + ([intermediates] if intermediates else [])
     restore = ctx.attr.partition_assets if shared or cached else ctx.attr.restore
     prepared = restore[MSBuildGraphRestoreInfo] if restore else None
     if shared and not prepare and (not selection or not prepared):
@@ -170,8 +141,62 @@ def _graph_action(ctx, prepare = False):
         fail("debug_source_root requires an ordinary fresh Build")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
-    if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner[0] or (prepared.sdk != tc.sdk and sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()]))):
+    if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner or (prepared.sdk != tc.sdk and sorted([file.path for file in prepared.sdk.to_list()]) != sorted([file.path for file in tc.sdk.to_list()]))):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
+    return struct(
+        skip_prepare = False,
+        shared = shared,
+        cached = cached,
+        selection = selection,
+        contract = contract,
+        scope = scope,
+        prepared = prepared,
+        restore_inputs = restore_inputs,
+        restore_root = restore_root,
+    )
+
+def _graph_action(ctx, prepare = False):
+    tc = ctx.toolchains["//msbuild:toolchain_type"]
+    runner = ctx.attr.runner[DefaultInfo].files.to_list()
+    if len(runner) != 1:
+        fail("runner must provide one graph runner payload")
+    plan = _resolve_restore_plan(ctx, tc, runner[0], prepare)
+    if plan.skip_prepare:
+        return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
+    shared = plan.shared
+    cached = plan.cached
+    selection = plan.selection
+    contract = plan.contract
+    scope = plan.scope
+    prepared = plan.prepared
+    restore_inputs = plan.restore_inputs
+    restore_root = plan.restore_root
+
+    design_time = ctx.attr.target == "DesignTimeBuild"
+    artifacts = None
+    diagnostics = []
+    intermediates = None
+    if scope:
+        output = None
+        root = scope.root
+        outputs = scope.outputs
+    elif prepare:
+        output = ctx.actions.declare_directory(ctx.label.name + ".restore")
+        root = output.path
+        outputs = [output]
+    else:
+        prefix = ctx.label.name + ".graph/"
+        output = ctx.actions.declare_directory(prefix + "workspace")
+        root = output.dirname
+        diagnostics.append(ctx.actions.declare_file(prefix + "report.json"))
+        if ctx.attr.debug_binlog and not design_time:
+            diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
+        if ctx.attr.retain_intermediates and not design_time:
+            intermediates = ctx.actions.declare_directory(prefix + "intermediates")
+        if ctx.attr.split_outputs:
+            artifacts = declare_artifacts(ctx, prefix, selection)
+            compose_workspace(ctx, output, artifacts)
+        outputs = (artifacts.outputs if artifacts else [output]) + diagnostics + ([intermediates] if intermediates else [])
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
     automatic = (ctx.attr.automatic_sandbox_inputs and
