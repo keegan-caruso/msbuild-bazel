@@ -323,8 +323,12 @@ internal static class GraphEvaluation
         {
             throw new InvalidDataException("Expected a C++/CLI NetCore dynamic library or a mapped native library with Build and TargetPath: " + relative(path));
         }
-        var managed = il || sdkNames.Any(name => name is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly");
-        var supportedSdks = sdkNames.All(name => name is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly" or "Microsoft.Build.Traversal" or "Microsoft.Build.NoTargets" or "Microsoft.NET.Sdk.IL" or "Microsoft.DotNet.Arcade.Sdk");
+        static bool IsManagedSdk(string name) =>
+            name.Equals("Microsoft.NET.Sdk", StringComparison.OrdinalIgnoreCase) ||
+            name is "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly";
+        var managed = il || sdkNames.Any(IsManagedSdk);
+        var supportedSdks = sdkNames.All(name => IsManagedSdk(name) ||
+            name is "Microsoft.Build.Traversal" or "Microsoft.Build.NoTargets" or "Microsoft.NET.Sdk.IL" or "Microsoft.DotNet.Arcade.Sdk");
         if (!supportedSdks || (Path.GetExtension(path) == ".ilproj" && !il) || (Path.GetExtension(path) == ".proj" && !traversal && !noTargets) || (!traversal && !noTargets && !managed && !cpp) ||
             project.GetItems("Reference").Any(reference =>
             {

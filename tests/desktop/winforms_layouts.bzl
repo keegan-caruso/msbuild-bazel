@@ -1,12 +1,9 @@
 """Checked reference/runtime trees for the WinForms source fixture."""
 
 load("//msbuild:defs.bzl", "msbuild_layout")
+load("//tests/desktop/packs:defs.bzl", _winforms_packs = "winforms_packs")
 
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
+winforms_packs = _winforms_packs
 
 def _verify(ctx):
     request = ctx.actions.declare_file(ctx.label.name + ".request.json")
@@ -103,45 +100,4 @@ winforms_products = rule(
         "selector": attr.label(mandatory = True, executable = True, cfg = "exec"),
         "workspace": attr.label(mandatory = True, allow_single_file = True),
     },
-)
-
-_SDK = Label("//msbuild:toolchain_type")
-
-def _packs(ctx):
-    sdk = ctx.toolchains[_SDK]
-    tool = ctx.actions.declare_directory(ctx.label.name + ".tool")
-    bootstrap_project(
-        ctx,
-        sdk.dotnet,
-        ctx.file._project,
-        depset([ctx.file._project, ctx.file._props, ctx.file._source], transitive = [sdk.managed]),
-        [tool],
-        "WinFormsPackBootstrap",
-        launcher = build_launcher(ctx),
-    )
-    refs = ctx.actions.declare_directory(ctx.label.name + ".ref")
-    runtime = ctx.actions.declare_directory(ctx.label.name + ".runtime")
-    ctx.actions.run(
-        executable = sdk.dotnet,
-        arguments = [tool.path + "/WinFormsPacks.dll", ctx.file.references.path, ctx.file.runtime.path, refs.path, runtime.path] + ctx.attr.reference_assemblies,
-        inputs = depset([tool, ctx.file.references, ctx.file.runtime], transitive = [sdk.runtime]),
-        outputs = [refs, runtime],
-        mnemonic = "WinFormsPacks",
-    )
-    return [
-        DefaultInfo(files = depset([refs, runtime])),
-        OutputGroupInfo(references = depset([refs]), runtime = depset([runtime])),
-    ]
-
-winforms_packs = rule(
-    implementation = _packs,
-    attrs = {
-        "reference_assemblies": attr.string_list(mandatory = True),
-        "references": attr.label(mandatory = True, allow_single_file = True),
-        "runtime": attr.label(mandatory = True, allow_single_file = True),
-        "_project": attr.label(default = Label("//tests/desktop/packs:WinFormsPacks.csproj"), allow_single_file = True),
-        "_props": attr.label(default = Label("//tests/desktop/packs:Directory.Build.props"), allow_single_file = True),
-        "_source": attr.label(default = Label("//tests/desktop/packs:WinFormsPacks.cs.txt"), allow_single_file = True),
-    },
-    toolchains = [_SDK, NATIVE_TOOLS],
 )

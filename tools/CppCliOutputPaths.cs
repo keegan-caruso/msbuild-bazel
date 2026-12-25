@@ -30,7 +30,7 @@ internal static class CppHelperBinding
         var matches = native
             ? node.GetPropertyValue("CLRSupport") == "false" && node.GetPropertyValue("ManagedCxx") == "false" &&
               node.GetPropertyValue("ConfigurationType") is "StaticLibrary" or "DynamicLibrary" &&
-              node.GetPropertyValue("RestoreProjectStyle") == "" && node.GetPropertyValue("Architecture") == "x64" &&
+              node.GetPropertyValue("RestoreProjectStyle") is "" or "Unknown" && node.GetPropertyValue("Architecture") == "x64" &&
               !node.GetPropertyValue("RepoLocation").Equals("Internal", StringComparison.OrdinalIgnoreCase)
             : node.GetPropertyValue("CLRSupport") == "NetCore" && node.GetPropertyValue("ConfigurationType") == "DynamicLibrary" &&
               node.GetPropertyValue("ManagedCxx") is "" or "true" && node.GetPropertyValue("RestoreProjectStyle") == "Unknown";

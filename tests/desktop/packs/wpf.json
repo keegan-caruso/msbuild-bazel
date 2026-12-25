@@ -1,0 +1,119 @@
+{
+  "cultures": [
+    "cs",
+    "de",
+    "es",
+    "fr",
+    "it",
+    "ja",
+    "ko",
+    "pl",
+    "pt-BR",
+    "ru",
+    "tr",
+    "zh-Hans",
+    "zh-Hant"
+  ],
+  "excludedCycles": {
+    "85cf378a988fc5e5316425b513ea491628e15cd8c3d0a1040b42cdc47c345aa4": "PresentationUI-PresentationFramework-impl-cycle",
+    "94f299bfd5838795b8888115a86d49d9c6a74e0f3137a54a07dfb86d4910f71b": "PresentationFramework-ReachFramework-impl-cycle",
+    "9888c1cc6cbad94c44e615338928eaa4a87f6ef93efcce8493cff4a5d2e40862": "PresentationFramework-System.Printing-impl-cycle",
+    "9a954c8f56fcbafe7d05e084b20bd80efab169ab009d1f5d7b5de26bfea1be72": "ReachFramework-System.Printing-api-cycle",
+    "ae912ef2a18f36204b4ed95e8bd42e4f4065aabd420de59193dd7ebc55165250": "ReachFramework-PresentationFramework-api-cycle",
+    "c24e11bb6eb460532cdbd844312c1d05b7b3c520fdd8643f2d60131a31976a1f": "PresentationFramework-System.Printing-api-cycle",
+    "c2c588c4e51408747121f2db45e57cc61830d8ba4f3cbc749c52e024222b0f9f": "PresentationFramework-PresentationUI-api-cycle",
+    "d447b95c1c63ad79725616ea07ec56c23efb6bdfe5a4cbe18a463c1592acf6f1": "System.Printing-PresentationFramework-api-cycle"
+  },
+  "managed": [
+    "DirectWriteForwarder",
+    "PresentationCore",
+    "PresentationFramework",
+    "PresentationFramework-SystemCore",
+    "PresentationFramework-SystemData",
+    "PresentationFramework-SystemDrawing",
+    "PresentationFramework-SystemXml",
+    "PresentationFramework-SystemXmlLinq",
+    "PresentationFramework.Aero",
+    "PresentationFramework.Aero2",
+    "PresentationFramework.AeroLite",
+    "PresentationFramework.Classic",
+    "PresentationFramework.Fluent",
+    "PresentationFramework.Luna",
+    "PresentationFramework.Royale",
+    "PresentationUI",
+    "ReachFramework",
+    "System.Printing",
+    "System.Windows.Controls.Ribbon",
+    "System.Windows.Input.Manipulations",
+    "System.Windows.Presentation",
+    "System.Windows.Primitives",
+    "System.Xaml",
+    "UIAutomationClient",
+    "UIAutomationClientSideProviders",
+    "UIAutomationProvider",
+    "UIAutomationTypes",
+    "WindowsBase",
+    "WindowsFormsIntegration"
+  ],
+  "native": {
+    "D3DCompiler_47_cor3.dll": [
+      "D3DCompiler/x64/Release/D3DCompiler_47_cor3.dll"
+    ],
+    "Ijwhost.dll": [
+      "DirectWriteForwarder/x64/Release/net11.0/Ijwhost.dll",
+      "System.Printing/x64/Release/net11.0/Ijwhost.dll"
+    ],
+    "PenImc_cor3.dll": [
+      "PenImc/x64/Release/PenImc_cor3.dll"
+    ],
+    "PresentationNative_cor3.dll": [
+      "PresentationNative/x64/Release/PresentationNative_cor3.dll"
+    ],
+    "vcruntime140_cor3.dll": [
+      "VCRuntime/x64/Release/vcruntime140_cor3.dll"
+    ],
+    "wpfgfx_cor3.dll": [
+      "wpfgfx/x64/Release/wpfgfx_cor3.dll"
+    ]
+  },
+  "references": [
+    "PresentationCore",
+    "PresentationFramework",
+    "PresentationFramework.Aero",
+    "PresentationFramework.Aero2",
+    "PresentationFramework.AeroLite",
+    "PresentationFramework.Classic",
+    "PresentationFramework.Fluent",
+    "PresentationFramework.Luna",
+    "PresentationFramework.Royale",
+    "PresentationUI",
+    "ReachFramework",
+    "System.Printing",
+    "System.Windows.Controls.Ribbon",
+    "System.Windows.Input.Manipulations",
+    "System.Windows.Presentation",
+    "System.Windows.Primitives",
+    "System.Xaml",
+    "UIAutomationClient",
+    "UIAutomationClientSideProviders",
+    "UIAutomationProvider",
+    "UIAutomationTypes",
+    "WindowsBase",
+    "WindowsFormsIntegration"
+  ],
+  "satellites": [
+    "PresentationCore",
+    "PresentationFramework",
+    "PresentationUI",
+    "ReachFramework",
+    "System.Windows.Controls.Ribbon",
+    "System.Windows.Input.Manipulations",
+    "System.Xaml",
+    "UIAutomationClient",
+    "UIAutomationClientSideProviders",
+    "UIAutomationProvider",
+    "UIAutomationTypes",
+    "WindowsBase",
+    "WindowsFormsIntegration"
+  ]
+}

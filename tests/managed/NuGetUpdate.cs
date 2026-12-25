@@ -73,8 +73,10 @@ public sealed class NuGetUpdate : ToolFixture
             """);
     }
 
-    [Fact]
-    public void MixedCppHelpersRestoreOnlyTheirDeclaredProject()
+    [Theory]
+    [InlineData("Unknown")]
+    [InlineData("")]
+    public void MixedCppHelpersRestoreOnlyTheirDeclaredProject(string nativeStyle)
     {
         WriteCppCliFixture();
         const string bridge = "bridge/Bridge.vcxproj", gfx = "gfx/Gfx.vcxproj";
@@ -103,7 +105,8 @@ public sealed class NuGetUpdate : ToolFixture
                 <Target Name="GetCopyToOutputDirectoryItems" />
                 """);
             if (!cli)
-                project = project.Replace("<RestoreProjectStyle>Unknown</RestoreProjectStyle>", "").Replace("NetCore", "false").Replace("DynamicLibrary", "StaticLibrary")
+                project = project.Replace("Unknown", nativeStyle)
+                    .Replace("NetCore", "false").Replace("DynamicLibrary", "StaticLibrary")
                     .Replace("Bridge.dll", "Gfx.lib").Replace("CppCliSupport", "CppSupport").Replace("CppClrSupport_Bridge", "CppSupport_Gfx")
                     .Replace("CppCliHelper", "CppHelper").Replace("<PropertyGroup>", "<PropertyGroup><ManagedCxx>false</ManagedCxx>")
                     .Replace("</Project>", """<Target Name="CppCliHelper"><Error Text="Wrong helper" /></Target></Project>""");
@@ -135,11 +138,21 @@ public sealed class NuGetUpdate : ToolFixture
         helpers[gfx]!["project"] = helper;
         Write("map.json", mapping.ToJsonString());
         var original = Read(gfx);
-        Write(gfx, original.Replace("<ManagedCxx>false", "<RestoreProjectStyle>Unknown</RestoreProjectStyle><ManagedCxx>false"));
-        var wrongStyle = Run(Dotnet, update);
-        Assert.NotEqual(0, wrongStyle.Code);
-        Assert.Contains("does not match evaluated project", wrongStyle.Stdout + wrongStyle.Stderr);
-        Assert.Equal(stable, Read("gfx/packages.Gfx.lock.json"));
+        // Reject both an ordinary restore and a conflicting style seen only by ProjectGraph.
+        foreach (var graphOnly in new[] { false, true })
+        {
+            var condition = graphOnly ? """ Condition="'$(IsGraphBuild)' == 'true'" """ : "";
+            Write(gfx, original.Replace("</PropertyGroup>", $$"""
+                <RestoreOutputPath>$(MSBuildProjectDirectory)/obj</RestoreOutputPath>
+                <RestoreProjectStyle{{condition}}>PackageReference</RestoreProjectStyle>
+                </PropertyGroup>
+                """));
+            var wrongStyle = Run(Dotnet, update);
+            Assert.NotEqual(0, wrongStyle.Code);
+            Assert.Contains(graphOnly ? "does not match evaluated project" : "Ambiguous C++/CLI helper owner",
+                wrongStyle.Stdout + wrongStyle.Stderr);
+            Assert.Equal(stable, Read("gfx/packages.Gfx.lock.json"));
+        }
         Write(gfx, original);
         string[] sync = [Runner, Root, Path.Combine(SDK, "sdk", "11.0.100"), "App.csproj", "--package-build", "--mappings", "map.json"];
         ExpectSuccess(sync);

@@ -1,32 +1,5 @@
-using System.Diagnostics;
 using System.Reflection;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
 using System.Xml.Linq;
-
-// Inspect metadata without loading Windows assemblies on the build host.
-static bool IsReference(string file)
-{
-    using var stream = File.OpenRead(file);
-    using var pe = new PEReader(stream);
-    if (!pe.HasMetadata)
-        throw new InvalidDataException($"Expected a managed WinForms assembly: {file}");
-    var reader = pe.GetMetadataReader();
-    foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
-    {
-        var constructor = reader.GetCustomAttribute(handle).Constructor;
-        if (constructor.Kind != HandleKind.MemberReference)
-            continue;
-        var parent = reader.GetMemberReference((MemberReferenceHandle)constructor).Parent;
-        if (parent.Kind != HandleKind.TypeReference)
-            continue;
-        var type = reader.GetTypeReference((TypeReferenceHandle)parent);
-        if (reader.GetString(type.Name) == "ReferenceAssemblyAttribute" &&
-            reader.GetString(type.Namespace) == "System.Runtime.CompilerServices")
-            return true;
-    }
-    return false;
-}
 
 static HashSet<string> Compose(string tree, string output, bool targeting, HashSet<string> expectedRefs)
 {
@@ -45,19 +18,10 @@ static HashSet<string> Compose(string tree, string output, bool targeting, HashS
             throw new InvalidDataException($"Unexpected WinForms assembly identity: {relative}");
         if (!satellite)
             identities.Add(name.FullName);
-        bool reference = IsReference(path);
+        bool reference = PackMetadata.IsReference(path);
         if (reference != (targeting && expectedRefs.Remove(name.Name!)))
             throw new InvalidDataException($"Unexpected reference assembly role: {relative}");
-        var entry = new XElement("File",
-            new XAttribute("Type", satellite ? "Resources" : "Managed"),
-            new XAttribute("Path", prefix + relative),
-            new XAttribute("AssemblyName", name.Name!),
-            new XAttribute("PublicKeyToken", Convert.ToHexStringLower(name.GetPublicKeyToken() ?? [])),
-            new XAttribute("AssemblyVersion", name.Version!),
-            new XAttribute("FileVersion", FileVersionInfo.GetVersionInfo(path).FileVersion ?? ""));
-        if (satellite)
-            entry.Add(new XAttribute("Culture", name.CultureName!));
-        list.Add(entry);
+        list.Add(PackMetadata.Entry(path, name, prefix + relative));
         string target = Path.Combine(output, prefix + relative);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.Copy(path, target);
