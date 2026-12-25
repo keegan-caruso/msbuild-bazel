@@ -83,8 +83,13 @@ internal static class Program
         using var manager = new BuildManager();
         if (request.Name == "Helper")
         {
+            var target = (string)request.Attribute("Target") ?? "CppCliHelper";
+            if (target != "CppCliHelper" && target != "CppHelper")
+            {
+                throw new InvalidDataException("Unknown desktop helper target");
+            }
             var restore = manager.Build(parameters, new BuildRequestData((string)root.Attribute("Path"), globals, null,
-                new[] { "CppCliHelper" }, null));
+                new[] { target }, null));
             if (restore.OverallResult != BuildResultCode.Success)
             {
                 Console.Error.WriteLine(restore.Exception);

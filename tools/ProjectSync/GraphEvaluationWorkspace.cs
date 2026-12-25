@@ -94,7 +94,8 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     selected[native]["NETCoreSdkBundledVersionsProps"] = properties["NETCoreSdkBundledVersionsProps"];
                 }
                 start.ArgumentList.Clear();
-                if (OfflineRestore.Run(start, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode, target: "CppCliHelper") != 0)
+                if (OfflineRestore.Run(start, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode,
+                    helperTarget: entry => CppHelperBinding.Target(entry, mappings.CppCliHelpers[entry].Project)) != 0)
                 {
                     throw new InvalidDataException("Graph sync offline C++/CLI helper Restore failed");
                 }

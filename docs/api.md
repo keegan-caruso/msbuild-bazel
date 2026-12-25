@@ -166,7 +166,14 @@ Requirements: unambiguous root config, public HTTPS V3 feeds, no source symlinks
 
 ### Experimental C++/CLI dependencies
 
-For trusted WPF projects with `RestoreProjectStyle=Unknown`, map each workspace-relative `.vcxproj` in `cppCliHelpers` to its generated `project` under `obj`, `sha256`, `targetFramework` and `runtimeIdentifier`. The updater runs `CppCliHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
+For trusted WPF graphs with a managed entry, map each workspace-relative `.vcxproj` in `cppCliHelpers` to its generated `project` under `obj`, `sha256`, `targetFramework` and `runtimeIdentifier`. The helper path below `IntermediateOutputPath` selects the Restore target. Replace `NAME` with the project name.
+
+| Generated project | Evaluated owner |
+| --- | --- |
+| `CppCliSupport/CppClrSupport_NAME.csproj` | NetCore dynamic library with `RestoreProjectStyle=Unknown` and `ManagedCxx` true or unset |
+| `CppSupport/CppSupport_NAME.csproj` | External x64 static or dynamic library with `CLRSupport=false`, `ManagedCxx=false` and empty `RestoreProjectStyle` |
+
+The updater runs `CppCliHelper` or `CppHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
 
 Bind complete tool layouts using these entry files. MSBuild receives the directory above each suffix.
 

@@ -1,4 +1,48 @@
+using Microsoft.Build.Execution;
+
 namespace RulesMSBuild;
+
+// WPF imports both targets. Only the owner's exact generated project shape
+// selects a target. Never pass a caller-supplied target name to MSBuild.
+internal static class CppHelperBinding
+{
+    internal static string Target(string owner, string project)
+    {
+        var name = Path.GetFileNameWithoutExtension(owner);
+        if (project.EndsWith($"/CppCliSupport/CppClrSupport_{name}.csproj", StringComparison.Ordinal))
+        {
+            return "CppCliHelper";
+        }
+        if (project.EndsWith($"/CppSupport/CppSupport_{name}.csproj", StringComparison.Ordinal))
+        {
+            return "CppHelper";
+        }
+        throw new InvalidDataException("Invalid C++/CLI helper binding: " + owner);
+    }
+
+    internal static void ValidateNode(string root, ProjectInstance node, string project, string framework, string rid)
+    {
+        var target = Target(node.FullPath, project);
+        var native = target == "CppHelper";
+        var intermediate = node.GetPropertyValue("IntermediateOutputPath");
+        var directory = Path.GetFullPath(intermediate, Path.GetDirectoryName(node.FullPath)!);
+        var expected = Path.Combine(directory, native ? "CppSupport" : "CppCliSupport", Path.GetFileName(project));
+        var matches = native
+            ? node.GetPropertyValue("CLRSupport") == "false" && node.GetPropertyValue("ManagedCxx") == "false" &&
+              node.GetPropertyValue("ConfigurationType") is "StaticLibrary" or "DynamicLibrary" &&
+              node.GetPropertyValue("RestoreProjectStyle") == "" && node.GetPropertyValue("Architecture") == "x64" &&
+              !node.GetPropertyValue("RepoLocation").Equals("Internal", StringComparison.OrdinalIgnoreCase)
+            : node.GetPropertyValue("CLRSupport") == "NetCore" && node.GetPropertyValue("ConfigurationType") == "DynamicLibrary" &&
+              node.GetPropertyValue("ManagedCxx") is "" or "true" && node.GetPropertyValue("RestoreProjectStyle") == "Unknown";
+        if (!matches || !node.Targets.ContainsKey(target) || intermediate.Length == 0 ||
+            framework != node.GetPropertyValue("TargetFramework") ||
+            rid != "win-" + node.GetPropertyValue("Architecture") ||
+            project != RelativePathComponents.LogicalRelative(root, expected))
+        {
+            throw new InvalidDataException("C++/CLI helper does not match evaluated project: " + node.FullPath);
+        }
+    }
+}
 
 // Helper Restore may use a sibling directory selected by Directory.Build.props.
 // Keep it below the helper's obj root and reject broad parent ownership.
