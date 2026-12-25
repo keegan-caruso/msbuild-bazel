@@ -177,6 +177,12 @@ def _processor_budget(env, target):
     env.expect.that_str(settings.get("DOTNET_PROCESSOR_COUNT", "")).equals("1")
     env.expect.that_bool("UNRELATED_ACTION_SETTING" in settings).equals(False)
 
+def _unified_cache_restore_package_free(env, targets):
+    restore = action(targets.restore, "MSBuildGraphRestore")
+    env.expect.that_str(restore.env.get("RULES_MSBUILD_PARTITION_RESTORE", "")).equals("create")
+    build = action(targets.app, "MSBuildGraph")
+    env.expect.that_str(build.env.get("RULES_MSBUILD_PARTITION_RESTORE", "")).equals("apply")
+
 def _locked_inputs(env, targets):
     prefix = "tests/analysis/locked_restore.restore/"
     restore = action(targets.restore, "MSBuildGraphRestore")
@@ -667,6 +673,18 @@ def graph_tests(name):
         target = ":cpu_graph__app",
         config_settings = {str(Label("//msbuild:dotnet_processor_count")): "1"},
         impl = _processor_budget,
+    )
+    msbuild_graph(
+        name = "unified_restore_graph",
+        partitions = groups,
+        cache_restore = True,
+        linux_stable_paths = False,
+        **dict(boundary, source_root = "", split_outputs = False)
+    )
+    analysis_test(
+        name = name + "_unified_cache_restore_package_free",
+        targets = {"restore": ":unified_restore_graph_partition_restore", "app": ":unified_restore_graph__app"},
+        impl = _unified_cache_restore_package_free,
     )
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
     locked = dict(

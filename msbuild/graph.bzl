@@ -112,7 +112,7 @@ def _graph_action(ctx, prepare = False):
                    ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
                    ctx.attr.share_restore or ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
-    shared = ctx.attr.share_restore
+    shared = ctx.attr.share_restore and not per_partition
     if shared and (tc.is_windows or linux_stable_paths or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
     if prepare and (per_partition or (not linux_stable_paths and ctx.attr.optional_restore)):
@@ -453,6 +453,9 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     shared_srcs = kwargs.pop("shared_srcs", None)
     project_compile_globs = kwargs.pop("project_compile_globs", {})
     contract_json = kwargs.pop("contract_json", "")
+    if kwargs.get("cache_restore") and not kwargs.get("package_lock") and not kwargs.get("share_restore") and targets != None:
+        kwargs["share_restore"] = True
+        kwargs["cache_restore"] = False
     if kwargs.get("cache_restore"):
         if entries or kwargs.get("external_projects"):
             fail("cache_restore requires whole-graph Build or a partition plan")
