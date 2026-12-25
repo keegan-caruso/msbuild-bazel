@@ -253,6 +253,17 @@ def verify_loaded(loaded, manifest):
             raise ValueError('Consumer loaded an unexpected product: ' + name)
 
 
+def check_launch(text, manifest):
+    if 'WINFORMS-SOURCE:STA:2' not in text:
+        raise RuntimeError('Consumer omitted the STA success receipt')
+    lines = [line[len('SOURCE-RECEIPT:'):] for line in text.splitlines() if line.startswith('SOURCE-RECEIPT:')]
+    if len(lines) != 1:
+        raise RuntimeError('Expected one loaded-source receipt')
+    loaded = json.loads(lines[0])
+    verify_loaded(loaded, manifest)
+    return loaded
+
+
 def require_windows():
     if os.name != 'nt' or platform.machine().lower() not in ['amd64', 'x86_64']:
         raise ValueError('run requires native Windows x64; prepare and portable tests work on other hosts')
@@ -305,25 +316,21 @@ def run_prepared(directory, manifest=None):
         shutil.copyfile(inventories[0], directory / 'compiler-references.txt')
         command('sync-check', startup + ['run', '//:sync'] + flags + ['--', '--check'])
         text = command('consumer', startup + ['run', '//:app'] + flags)
-        if 'WINFORMS-SOURCE:STA:2' not in text:
-            raise RuntimeError('Consumer omitted the STA success receipt')
-        # Use the exact SDK-selected muxer reported by the consumer for a disposable output copy.
-        lines = [line[len('SOURCE-RECEIPT:'):] for line in text.splitlines() if line.startswith('SOURCE-RECEIPT:')]
-        if len(lines) != 1:
-            raise RuntimeError('Expected one loaded-source receipt')
-        loaded = json.loads(lines[0])
+        loaded = check_launch(text, manifest)
         (directory / 'loaded.json').write_text(json.dumps(loaded, indent=2) + '\n', encoding='utf-8')
-        verify_loaded(loaded, manifest)
-        output = directory.parent / (directory.name + '-missing-product')
         # The launcher removes its temporary run directory on exit. Use the
         # durable graph products to reproduce the exact manifest-checked bytes.
         copy_runtime(inventories[0].parent, output)
         verify_output(output, manifest)
-        (output / 'System.Windows.Forms.dll').unlink()
         dotnet_env = dict(bazel_environment())
         dotnet_env['DOTNET_ROOT'] = str(Path(loaded['dotnet']).parent)
         dotnet_env['DOTNET_MULTILEVEL_LOOKUP'] = '0'
-        text = command('missing-product', [loaded['dotnet'], output / 'Consumer.dll'], cwd=output, success=False, env=dotnet_env)
+        launch = [loaded['dotnet'], output / 'Consumer.dll']
+        copied = check_launch(command('copied-app', launch, cwd=output, env=dotnet_env), manifest)
+        if Path(copied['directory']) != output:
+            raise RuntimeError('Expected the disposable app to load its own copies')
+        (output / 'System.Windows.Forms.dll').unlink()
+        text = command('missing-product', launch, cwd=output, success=False, env=dotnet_env)
         if 'Missing source runtime product: System.Windows.Forms' not in text or 'SOURCE-RECEIPT:' in text:
             raise RuntimeError('Missing-product process failed without the expected source guard')
     finally:

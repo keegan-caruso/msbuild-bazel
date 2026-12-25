@@ -90,7 +90,7 @@ Use the same six-entry solution, a fresh source archive, short writable paths,
 Git Bash, Python, pinned Bazelisk and a Windows x64 environment that can create
 control handles. Set the producer module's SDK platform to `win-x64`, keep
 `winforms_live` as the module name and select the RC1 SDK. Set `RULES`,
-`PRODUCER` and a fresh `CONSUMER` to absolute Windows paths. Run from Git Bash
+`PRODUCER` and fresh `INIT_BASE` and `CONSUMER` directories to absolute Windows paths. Run from Git Bash
 after `bash scripts/setup.sh` in the rules checkout.
 
 ```sh
@@ -114,7 +114,8 @@ context can otherwise choose the copies in CoreCLR.
 The command builds both packs and the app, checks the compiler inventory,
 runs Sync `--check` and launches `//:app`. It compares each loaded app-local
 path and SHA-256 with the selection, verifies STA, form and button handles
-and two clicks, then removes System.Windows.Forms.dll from a disposable copy
+and two clicks, then repeats the launch from a disposable graph-output copy.
+It removes System.Windows.Forms.dll from that copy
 and requires the missing-product guard to fail before the success receipt.
 Inspect `selection.json`, `compiler-references.txt`, `loaded.json`,
 `receipts.json` and the per-step logs in the consumer directory.
