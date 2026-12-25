@@ -24,6 +24,7 @@ _RECIPES = [
 
 _TESTS = {
     "test_case_names": ["tests/runtime/case_names.py"],
+    "test_desktop_harness": ["tests/graph_build/desktop_harness.py", "tests/graph_build/fixture_host.py"],
     "test_fixture_cleanup": ["tests/graph_build/fixture_host.py"],
     "test_graph_editor": ["examples/graph-editor/export.py"],
     "test_jit_handoff": [_UPSTREAM + "runtime_jit_public_consumer.py"],

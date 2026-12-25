@@ -1,0 +1,94 @@
+"""Portable unit tests for the shared desktop fixture harness."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tests/graph_build'))
+
+import desktop_harness as harness
+import fixture_host
+
+
+class DesktopHarnessTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='desktop-harness-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+
+    def test_digest_and_relative_validation(self):
+        sample = self.root / 'sample.bin'
+        sample.write_bytes(b'hello-desktop')
+        self.assertEqual(harness.digest(sample), hashlib.sha256(b'hello-desktop').hexdigest())
+        self.assertEqual(str(harness.relative('ref/Foo.dll')), 'ref/Foo.dll')
+        for bad in ['', '/abs', 'a\\b', 'C:/x', '../up', 'a/./b', 'a//b']:
+            with self.assertRaises(ValueError, msg=bad):
+                harness.relative(bad)
+
+    def test_copy_runtime_makes_readonly_tree_writable(self):
+        src = self.root / 'ro'
+        src.mkdir()
+        payload = src / 'Foo.dll'
+        payload.write_bytes(b'payload')
+        payload.chmod(0o444)
+        dst = self.root / 'rw'
+        harness.copy_runtime(src, dst)
+        copied = dst / 'Foo.dll'
+        self.assertEqual(copied.read_bytes(), b'payload')
+        copied.unlink()
+        self.assertFalse(copied.exists())
+
+    def test_sdk_version_and_python_pins_read_repo_files(self):
+        fake = self.root / 'rules'
+        fake.mkdir()
+        (fake / 'global.json').write_text(json.dumps({'sdk': {'version': '11.0.999'}}), encoding='utf-8')
+        (fake / 'MODULE.bazel').write_text(
+            'bazel_dep(name = "rules_python", version = "2.1.0")\n'
+            'python.toolchain(python_version = "3.15")\n',
+            encoding='utf-8',
+        )
+        self.assertEqual(harness.sdk_version(fake), '11.0.999')
+        self.assertEqual(harness.python_pins(fake), ('2.1.0', '3.15'))
+
+    def test_bazel_workspace_logs_receipts_traces_and_never_masks_failure(self):
+        workspace = self.root / 'app'
+        workspace.mkdir()
+        seen = []
+
+        def fake_run(cmd, **kwargs):
+            seen.append((cmd, kwargs))
+            if 'info' in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=b'/tmp/out/bin\n', stderr=b'WARNING\n')
+            if 'shutdown' in cmd:
+                return subprocess.CompletedProcess(cmd, 1, stdout=b'shutdown err', stderr=b'')
+            if any('fail-step' in arg for arg in cmd):
+                return subprocess.CompletedProcess(cmd, 2, stdout=b'boom', stderr=b'')
+            return subprocess.CompletedProcess(cmd, 0, stdout=b'ok', stderr=b'')
+
+        with patch.object(fixture_host, 'bazel_startup', side_effect=lambda *a: ['bazel', *a]), \
+                patch.object(fixture_host, 'bazel_environment', return_value={'ENV': '1'}), \
+                patch.object(harness.subprocess, 'run', side_effect=fake_run):
+            with self.assertRaisesRegex(RuntimeError, 'fail-step'):
+                with harness.BazelWorkspace(workspace, self.root / 'base', flags=['--jobs=2'], trace=True) as ws:
+                    ws.bazel('sync', 'run', '//:sync')
+                    ws.bazel('sync-check', 'run', '//:sync', extra=['--', '--check'])
+                    self.assertEqual(ws.bazel_bin(), Path('/tmp/out/bin'))
+                    ws.bazel('fail-step', 'build', '//:fail-step')
+
+        self.assertTrue(any('--execution_log_json_file=' + str(workspace.resolve() / 'sync.execution.json') in cmd for cmd, _ in seen))
+        check_cmd = [cmd for cmd, _ in seen if '--check' in cmd][0]
+        self.assertLess(check_cmd.index('--jobs=2'), check_cmd.index('--'))
+        shutdown_cmd = [cmd for cmd, _ in seen if 'shutdown' in cmd][-1]
+        self.assertNotIn('--jobs=2', shutdown_cmd)
+        receipts = json.loads((workspace / 'receipts.json').read_text(encoding='utf-8'))
+        self.assertEqual([item['name'] for item in receipts], ['sync', 'sync-check', 'bin', 'fail-step', 'shutdown'])
+        self.assertEqual(receipts[-1]['exitCode'], 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
