@@ -43,6 +43,15 @@ internal static class GraphEntryProperties
             }
             return entry;
         }
+        if (name.Equals("IjwHostSourcePath", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Path.GetFileName(entry).Equals("ijwhost.dll", StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(entry) || !File.Exists(Path.Combine(Path.GetDirectoryName(entry)!, "ijwhost.lib")))
+            {
+                throw new InvalidDataException("IjwHostSourcePath requires a declared ijwhost.dll with ijwhost.lib alongside");
+            }
+            return entry;
+        }
         var marker = name.ToUpperInvariant() switch
         {
             "PBTDIR" => "PresentationBuildTasks.dll",
