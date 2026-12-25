@@ -2,6 +2,42 @@
 
 Current measurements use Bazel **9.3.3** and .NET SDK **11.0.100** with Bazel-only action caching (no project cache or platform workers). Full pre-retirement benchmark logs are preserved at pinned revisions [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/performance.md) and [`a7c86358`](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
 
+## WPF source edits on Windows x64
+
+A noninteractive Windows Server 2025 x64 run of the [WPF edit fixture](../tests/graph_build/upstream/wpf/inventory.md#measure-wpf-edits)
+used Bazel 9.3.3, two jobs, SDK 11.0.100-rc.1.26425.128 and a new disk cache.
+After preparing the producer, the standalone consumer's first Sync built
+the 91-project source graph and packs in 1,181.136 s (16 spawns). The app
+built in 22.207 s (one spawn). Neither command had a disk hit. The app,
+its disposable copy and the missing-DLL control passed.
+
+The edit fixture added one observation of the button automation peer,
+then used that app as its baseline. Times are command wall seconds. Launch
+includes `bazel run //:app`. Sync is the consumer's `//:sync -- --check`.
+Spawns and disk hits count build execution records only.
+
+| Phase | Build | Launch | Sync | Spawns / hits | Graphs executed |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Baseline | 58.932 | 10.466 | 18.433 | 1 / 0 | App |
+| Warm | 1.736 | 7.437 | 17.365 | 0 / 0 | None |
+| XAML | 19.627 | 9.301 | 15.825 | 1 / 0 | App |
+| Revert XAML | 7.248 | 9.544 | 16.542 | 1 / 1 | None |
+| Shared C# | 19.687 | 9.419 | 17.247 | 1 / 0 | App |
+| Revert shared C# | 6.901 | 9.310 | 17.116 | 1 / 1 | None |
+| Framework | 993.559 | 9.486 | 15.993 | 3 / 0 | Framework and app |
+| Revert framework | 14.004 | 9.638 | 18.494 | 3 / 3 | None |
+| Fresh output base | 62.892 | 15.697 | 18.580 | 15 / 15 | None |
+
+The XAML edit changed BAML, the app DLL and the rendered pixel from
+`A06020FF` to `802040FF`. The shared C# edit changed the library and
+the message after two clicks to `desktop-v2:2`. The framework edit
+changed PresentationFramework and the peer class name to `EditedButton`.
+Every revert and recovery restored all four baseline hashes and behavior.
+Producer Sync checks passed before the edit series (336.228 s), during
+the framework edit (314.048 s) and after recovery (282.692 s). Recovery
+used the same host, checkout and disk cache. This run did not exercise
+remote or cross-host reuse.
+
 ## WinForms source edits on Windows x64
 
 One noninteractive Windows x64 run of [the edit fixture](../tests/graph_build/upstream/winforms-direct.md#measure-independent-edits-on-windows-x64)
