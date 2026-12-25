@@ -59,7 +59,11 @@ class WinFormsSourceTests(unittest.TestCase):
         for item in references:
             self.assertEqual('source/ref/' + item.attrib['Include'] + '.dll', item.findtext('HintPath'))
             self.assertEqual('false', item.findtext('Private'))
-        build = (output / 'BUILD.bazel').read_text()
+        self.assertEqual('false', project.findtext('.//EnableDefaultNoneItems'))
+        targets = (output / 'Directory.Build.targets').read_text(encoding='utf-8')
+        self.assertIn('/source/ref/', targets)
+        self.assertNotIn('/assets/ref/', targets)
+        build = (output / 'BUILD.bazel').read_text(encoding='utf-8')
         self.assertIn('"assets/ref/System.Windows.Forms.dll": "source/ref/System.Windows.Forms.dll"', build)
         self.assertIn('"assets/runtime/de/System.Windows.Forms.resources.dll"', build)
 
@@ -151,7 +155,10 @@ class WinFormsSourceTests(unittest.TestCase):
     def test_compiler_inventory_requires_each_source_reference(self):
         lines = ['C:/execroot/workspace/assets/ref/' + name + '.dll|' + self.manifest['assemblies'][name]['reference']['sha256'] for name in sorted(probe.REQUIRED)]
         probe.verify_references(lines, self.manifest)
+        probe.verify_references(lines, self.manifest, asset_prefix='assets')
         probe.verify_references([path.replace('/', chr(92)) for path in lines], self.manifest)
+        with self.assertRaisesRegex(ValueError, 'Compiler did not select'):
+            probe.verify_references(lines, self.manifest, asset_prefix='source')
         for bad in [[], lines + [lines[0]], [line.rsplit('|', 1)[0] + '|' + '0' * 64 for line in lines], [path.replace('/assets/ref/', '/sdk/ref/') for path in lines]]:
             with self.subTest(lines=bad):
                 with self.assertRaisesRegex(ValueError, 'Compiler did not select'):
@@ -254,7 +261,7 @@ internal static class Application
             raise AssertionError(result.stdout + result.stderr)
         cls.output = cls.root / 'bin/Release/net11.0'
 
-    def invoke(self, data=None, matching_digest=False):
+    def invoke(self, data=None, matching_digest=False, resources=None):
         product = self.output / 'System.Windows.Forms.dll'
         product.unlink(missing_ok=True)
         expected = '0' * 64
@@ -262,9 +269,12 @@ internal static class Application
             product.write_bytes(data)
             if matching_digest:
                 expected = hashlib.sha256(data).hexdigest()
-        (self.output / 'source.assets.json').write_text(json.dumps(dict(
+        payload = dict(
             sourceCommit='b49a70610a82133a395227d80efce1ed2c296131',
-            assemblies=[dict(name='System.Windows.Forms', sha256=expected)])))
+            assemblies=[dict(name='System.Windows.Forms', sha256=expected)])
+        if resources is not None:
+            payload['resources'] = resources
+        (self.output / 'source.assets.json').write_text(json.dumps(payload), encoding='utf-8')
         return subprocess.run([str(self.dotnet), str(self.output / 'Consumer.dll')],
                               cwd=self.output, capture_output=True, text=True, timeout=30)
 
@@ -283,6 +293,27 @@ internal static class Application
         result = self.invoke((self.output / 'Consumer.dll').read_bytes(), matching_digest=True)
         self.assertNotEqual(0, result.returncode)
         self.assertIn('Source runtime product mismatch: System.Windows.Forms', result.stderr)
+
+    def test_real_guard_rejects_missing_or_tampered_satellite_resource(self):
+        satellite = self.output / 'de/System.Windows.Forms.resources.dll'
+        satellite.unlink(missing_ok=True)
+        (self.output / 'source.assets.json').write_text(json.dumps(dict(
+            sourceCommit='b49a70610a82133a395227d80efce1ed2c296131',
+            assemblies=[],
+            resources=[dict(destination='de/System.Windows.Forms.resources.dll', sha256='0' * 64)])), encoding='utf-8')
+        result = subprocess.run([str(self.dotnet), str(self.output / 'Consumer.dll')],
+                                cwd=self.output, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('Missing source runtime resource: de/System.Windows.Forms.resources.dll', result.stderr)
+        satellite.parent.mkdir(exist_ok=True)
+        satellite.write_bytes(b'tampered')
+        try:
+            result = subprocess.run([str(self.dotnet), str(self.output / 'Consumer.dll')],
+                                    cwd=self.output, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn('Source runtime resource mismatch: de/System.Windows.Forms.resources.dll', result.stderr)
+        finally:
+            satellite.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

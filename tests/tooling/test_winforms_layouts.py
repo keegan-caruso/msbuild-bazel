@@ -127,9 +127,21 @@ class WinFormsLayoutsTests(unittest.TestCase):
 
     def test_marker_is_part_of_the_exact_contract(self):
         refs, runtime = self.output('references'), self.output('runtime')
-        (refs / '.verified.json').write_text('{}')
+        (refs / '.verified.json').write_text('{}', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'digest mismatch'):
             layouts.verify(self.contract, refs, runtime)
+
+    def test_pins_are_read_from_rules_checkout_when_present(self):
+        (self.rules / 'global.json').write_text('{"sdk":{"version":"11.0.200"}}\n', encoding='utf-8')
+        (self.rules / 'MODULE.bazel').write_text(
+            'bazel_dep(name = "rules_python", version = "1.8.0", dev_dependency = True)\n'
+            'python.toolchain(python_version = "3.15")\n', encoding='utf-8')
+        ws = self.base / 'pinned-workspace'
+        layouts.prepare(self.manifest, self.products, ws, rules=self.rules, portable_macos=True)
+        self.assertEqual('11.0.200', json.loads((ws / 'global.json').read_text(encoding='utf-8'))['sdk']['version'])
+        module = (ws / 'MODULE.bazel').read_text(encoding='utf-8')
+        self.assertIn('version="1.8.0"', module)
+        self.assertIn('python_version="3.15"', module)
 
 
 if __name__ == '__main__':
