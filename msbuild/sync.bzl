@@ -1,11 +1,11 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
-load("//msbuild/private:defaults.bzl", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "SyncProfileSettingInfo")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
-load("//msbuild/private:paths.bzl", _TOOLCHAIN = "TOOLCHAIN", _runfile = "runfile")
+load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "SyncProfileSettingInfo", "shell_env_exports")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "unified_native_tools", "windows_launcher", "windows_tools")
+load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs", _shell_runfiles = "shell_runfiles", _write_shell_script = "write_shell_script")
 load("//msbuild/private:sync_preparation.bzl", "prepare_sync", "sync_launcher")
 
 def _source_globs_impl(ctx):
@@ -172,7 +172,7 @@ _sync = rule(
         "srcs": attr.label_list(allow_files = True),
         "output": attr.string(default = "nuget.lock.json"),
         "nuget_update": attr.bool(),
-        "command": attr.string(values = ["", "init", "explain", "profile", "update"]),
+        "command": attr.string(values = ["", "init", "update"]),
         "configuration": attr.string(default = "Release"),
         "framework": attr.string(),
         "package_build": attr.bool(),
@@ -261,17 +261,113 @@ def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configurati
         fail("msbuild_nuget_update requires entry projects")
     _sync(name = name, projects = projects, output = output, configuration = configuration, framework = framework, mappings = mappings, nuget_update = True, **kwargs)
 
+def _diagnostic_impl(ctx):
+    command = ctx.attr.command
+    target = ctx.attr.target
+    win_tools = windows_tools(ctx)
+    if unified_native_tools(ctx):
+        tools = ctx.toolchains[Label("//msbuild:native_tools_type")]
+        if win_tools:
+            request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
+            ctx.actions.write(request, json.encode({"command": command, "target": target}))
+            return windows_launcher(ctx, win_tools, request, [], depset(), tool = "artifact_tools")
+        launcher = ctx.actions.declare_file(ctx.label.name)
+        _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
+set -euo pipefail
+resolve_runfile %s
+tool="$RULES_MSBUILD_RESOLVED_RUNFILE"
+workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
+case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
+exec "$tool" %s "$workspace" %s "$@"
+""" % (_quote(_runfile(ctx, tools.artifact_tools)), _quote(command), _quote(target)))
+        return [DefaultInfo(
+            executable = _shell_launcher(ctx, launcher),
+            runfiles = _shell_runfiles(ctx, files = [launcher, tools.artifact_tools]),
+        )]
+
+    tc = ctx.toolchains[_TOOLCHAIN]
+    if tc == None:
+        fail("msbuild_%s requires unified native tools or a registered MSBuild SDK toolchain" % command)
+    if win_tools:
+        request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
+        ctx.actions.write(request, json.encode({
+            "mode": "sync",
+            "dotnet": _runfile(ctx, tc.dotnet),
+            "runner": _runfile(ctx, tc.runner),
+            "version": tc.sdk_version,
+            "arguments": ["--" + command, target],
+            "singleNode": False,
+            "mappings": None,
+            "prepared": None,
+            "inputs": None,
+        }))
+        return windows_launcher(ctx, win_tools, request, [tc.dotnet, tc.runner], depset(transitive = [tc.runtime, tc.runner_support]), tool = "launcher")
+
+    runtime_tc = ctx.toolchains[_RUNTIME_TOOLCHAIN]
+    if runtime_tc != None and runtime_tc.runtime.launch_mode == "dotnet":
+        host = runtime_tc.runtime
+        direct = getattr(host, "runfiles_host", None)
+        host_input = direct.dotnet if direct else host.directory
+        host_files = direct.files if direct else host.files
+        entry_point = host.entry_point
+    else:
+        direct = struct(dotnet = tc.dotnet, files = tc.runtime)
+        host_input = tc.dotnet
+        host_files = tc.runtime
+        entry_point = tc.dotnet.basename
+    launcher = ctx.actions.declare_file(ctx.label.name)
+    _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
+set -euo pipefail
+resolve_runfile %s
+host_root="${RULES_MSBUILD_RESOLVED_RUNFILE%s}"
+native_host_root="${RULES_MSBUILD_NATIVE_RUNFILE%s}"
+dotnet="$host_root/"%s
+resolve_runfile %s
+runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+export DOTNET_ROOT="$native_host_root"
+workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
+case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
+%s
+exec "$dotnet" "$runner" %s "$workspace" %s "$@"
+""" % (
+        _quote(_runfile(ctx, host_input)),
+        "%/*" if direct else "",
+        "%/*" if direct else "",
+        _quote(entry_point),
+        _quote(_runfile(ctx, tc.runner)),
+        shell_env_exports(DOTNET_ISOLATED_ENV),
+        _quote(command),
+        _quote(target),
+    ))
+    return [DefaultInfo(
+        executable = _shell_launcher(ctx, launcher),
+        runfiles = _shell_runfiles(ctx, files = [launcher, host_input, tc.runner], transitive_files = depset(transitive = [host_files, tc.runner_support])),
+    )]
+
+_diagnostic = rule(
+    implementation = _diagnostic_impl,
+    executable = True,
+    toolchains = ARTIFACT_TOOLCHAINS + [
+        config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False),
+        config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False),
+    ],
+    attrs = {
+        "command": attr.string(mandatory = True, values = ["explain", "profile"]),
+        "target": attr.string(mandatory = True),
+    } | _shell_launcher_attrs(),
+)
+
 def msbuild_explain(name, target, **kwargs):
     """Compare workspace inputs recorded by Bazel for a local build target."""
     if not target.startswith("//"):
         fail("Use a workspace target such as //:app")
-    _sync(name = name, projects = [target], command = "explain", **kwargs)
+    _diagnostic(name = name, command = "explain", target = target, **kwargs)
 
 def msbuild_profile(name, target, **kwargs):
     """Summarize recorded actions and timings for a local build target."""
     if not target.startswith("//"):
         fail("Use a workspace target such as //:app")
-    _sync(name = name, projects = [target], command = "profile", **kwargs)
+    _diagnostic(name = name, command = "profile", target = target, **kwargs)
 
 def msbuild_update(name, packages, **kwargs):
     """Refresh generated locks and graph in a disposable workspace."""

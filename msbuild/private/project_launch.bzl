@@ -1,6 +1,6 @@
 """Create launchers for explicit executable and test projects."""
 
-load(":native_tools.bzl", "windows_launcher", "windows_tools")
+load(":native_tools.bzl", "unified_native_tools", "windows_launcher", "windows_tools")
 load(":paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
@@ -323,7 +323,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         runner_files.append(tc.sdk)
     host = _runtime_host(ctx)
     use_windows_native = windows_tools(ctx)
-    direct = getattr(host, "runfiles_host", None) if not use_windows_native else None
+    direct = getattr(host, "runfiles_host", None) if (not use_windows_native or unified_native_tools(ctx)) else None
     host_input = direct.dotnet if direct else host.directory
     host_files = direct.files if direct else host.files
     layout_entries = None

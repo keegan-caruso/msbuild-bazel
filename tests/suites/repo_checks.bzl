@@ -64,6 +64,7 @@ case "$rid" in
     win-x64|win-arm64) suffix=.exe ;;
     *) suffix= ;;
 esac
+published=()
 for project in "$@"; do
     tool="$(basename "$project" .csproj)"
     "$dotnet" publish "$PWD/$project" -c Release -r "$rid" \\
@@ -71,14 +72,15 @@ for project in "$@"; do
         -p:PublishAot=true -p:DebugType=None -p:UseSharedCompilation=false \\
         -p:NuGetAudit=false ${restore_args[@]+"${restore_args[@]}"}
     cp "$scratch/$tool/$tool$suffix" "$output/"
+    published+=("$tool$suffix")
 done
 printf '%s\\n' "$rid" > "$output/RID"
 (
     cd "$output"
     if command -v sha256sum >/dev/null; then
-        sha256sum Tooling"$suffix" ArtifactTools"$suffix" BuildLauncher"$suffix" > SHA256SUMS
+        sha256sum "${published[@]}" > SHA256SUMS
     else
-        shasum -a 256 Tooling"$suffix" ArtifactTools"$suffix" BuildLauncher"$suffix" > SHA256SUMS
+        shasum -a 256 "${published[@]}" > SHA256SUMS
     fi
 )
 """,

@@ -3,7 +3,12 @@
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
 def _tools(ctx):
-    return [platform_common.ToolchainInfo(rid = ctx.attr.rid, artifact_tools = ctx.file.artifact_tools, launcher = ctx.file.build_launcher)]
+    return [platform_common.ToolchainInfo(
+        rid = ctx.attr.rid,
+        artifact_tools = ctx.file.artifact_tools,
+        launcher = ctx.file.build_launcher,
+        unified = ctx.attr.unified,
+    )]
 
 _tools_impl = rule(
     implementation = _tools,
@@ -11,19 +16,33 @@ _tools_impl = rule(
         "rid": attr.string(mandatory = True),
         "artifact_tools": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
         "build_launcher": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
+        "unified": attr.bool(default = False),
     },
 )
 
-def msbuild_native_tools(name, runtime_identifier, artifact_tools, build_launcher):
+def msbuild_native_tools(name, runtime_identifier, artifact_tools, build_launcher = None, unified = None):
     """Declare a toolchain for register_toolchains in MODULE.bazel.
 
     Args:
         name: Toolchain target name.
         runtime_identifier: Execution OS and CPU, e.g. osx-arm64.
         artifact_tools: Executable ArtifactTools file.
-        build_launcher: Executable BuildLauncher file.
+        build_launcher: Optional executable BuildLauncher file. Omit to use a unified ArtifactTools binary.
+        unified: Whether ArtifactTools provides unified launcher, diagnostic, and contract selection commands.
     """
-    _tools_impl(name = name + "_impl", rid = runtime_identifier, artifact_tools = artifact_tools, build_launcher = build_launcher)
+    if build_launcher == None:
+        build_launcher = artifact_tools
+        if unified == None:
+            unified = True
+    elif unified == None:
+        unified = build_launcher == artifact_tools
+    _tools_impl(
+        name = name + "_impl",
+        rid = runtime_identifier,
+        artifact_tools = artifact_tools,
+        build_launcher = build_launcher,
+        unified = unified,
+    )
     native.toolchain(
         name = name,
         toolchain = ":" + name + "_impl",
@@ -44,9 +63,10 @@ def _native_tools_archive(ctx):
     if ctx.read("RID").strip() != rid:
         fail("Native tools archive does not match " + rid)
     suffix = ".exe" if rid.startswith("win-") else ""
-    for tool in ["Tooling", "ArtifactTools", "BuildLauncher"]:
+    for tool in ["Tooling", "ArtifactTools"]:
         if not ctx.path(tool + suffix).exists:
             fail("Native tools archive is missing " + tool + suffix)
+    launcher_line = '    build_launcher = "BuildLauncher%s",\n    unified = False,\n' % suffix if ctx.path("BuildLauncher" + suffix).exists else ""
     ctx.file("BUILD.bazel", """load(%s, "msbuild_native_tools")
 package(default_visibility = ["//visibility:public"])
 exports_files(["Tooling%s", "SHA256SUMS"])
@@ -54,9 +74,8 @@ msbuild_native_tools(
     name = "tools",
     runtime_identifier = %s,
     artifact_tools = "ArtifactTools%s",
-    build_launcher = "BuildLauncher%s",
-)
-""" % (json.encode(str(ctx.attr._rules)), suffix, json.encode(rid), suffix, suffix))
+%s)
+""" % (json.encode(str(ctx.attr._rules)), suffix, json.encode(rid), suffix, launcher_line))
     return ctx.repo_metadata(reproducible = True)
 
 native_tools_archive = repository_rule(

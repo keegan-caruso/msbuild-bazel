@@ -1,7 +1,7 @@
 """Downstream consumer rules for MSBuild graph outputs, layouts, binaries, and tests."""
 
 load(":graph_artifacts.bzl", "compose_artifacts", "runtime_inputs")
-load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "artifact_action", "build_launcher", "windows_tools")
+load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "artifact_action", "build_launcher", "unified_native_tools", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load(":providers.bzl", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
@@ -149,7 +149,7 @@ def _runtime(ctx, test = False):
             fail("native_runfiles requires an executable test")
         files = _native_runtime(ctx, graph, directory, assembly, data)
         return _create_executable_launcher(ctx, assembly, None, data, test, app_files = files)
-    if test and ctx.attr.test_protocol in ["mtp", "vstest"] and graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files and not windows_tools(ctx):
+    if test and ctx.attr.test_protocol in ["mtp", "vstest"] and graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files and (not windows_tools(ctx) or unified_native_tools(ctx)):
         return _create_test_protocol_launcher(
             ctx,
             ctx.toolchains[_TOOLCHAIN],
