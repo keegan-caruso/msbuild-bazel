@@ -1,0 +1,62 @@
+{
+  "packages": {
+    "Microsoft.Win32.SystemEvents": {
+      "reference": "lib/net11.0/Microsoft.Win32.SystemEvents.dll",
+      "runtime": "runtimes/win/lib/net11.0/Microsoft.Win32.SystemEvents.dll",
+      "version": "11.0.0-rtm.26480.113"
+    },
+    "System.CodeDom": {
+      "reference": "lib/net11.0/System.CodeDom.dll",
+      "runtime": "lib/net11.0/System.CodeDom.dll",
+      "version": "11.0.0-rtm.26480.113"
+    },
+    "System.Configuration.ConfigurationManager": {
+      "reference": "lib/net11.0/System.Configuration.ConfigurationManager.dll",
+      "runtime": "lib/net11.0/System.Configuration.ConfigurationManager.dll",
+      "version": "11.0.0-rtm.26480.113"
+    },
+    "System.Diagnostics.EventLog": {
+      "reference": "lib/net11.0/System.Diagnostics.EventLog.dll",
+      "runtime": "runtimes/win/lib/net11.0/System.Diagnostics.EventLog.dll",
+      "version": "11.0.0-rtm.26480.113"
+    },
+    "System.Formats.Nrbf": {
+      "reference": "lib/net11.0/System.Formats.Nrbf.dll",
+      "runtime": "lib/net11.0/System.Formats.Nrbf.dll",
+      "version": "11.0.0-rtm.26480.113"
+    },
+    "System.Resources.Extensions": {
+      "reference": "lib/net11.0/System.Resources.Extensions.dll",
+      "runtime": "lib/net11.0/System.Resources.Extensions.dll",
+      "version": "11.0.0-rtm.26480.113"
+    },
+    "System.Security.Cryptography.ProtectedData": {
+      "reference": "lib/net11.0/System.Security.Cryptography.ProtectedData.dll",
+      "runtime": "lib/net11.0/System.Security.Cryptography.ProtectedData.dll",
+      "version": "11.0.0-rtm.26480.113"
+    },
+    "System.Windows.Extensions": {
+      "reference": "lib/net11.0/System.Windows.Extensions.dll",
+      "runtime": "runtimes/win/lib/net11.0/System.Windows.Extensions.dll",
+      "version": "11.0.0-rtm.26480.113"
+    }
+  },
+  "runtimeOnlyAssemblies": {
+    "System.Diagnostics.EventLog": [
+      "runtimes/win/lib/net11.0/System.Diagnostics.EventLog.Messages.dll"
+    ]
+  },
+  "sourceCommit": "b49a70610a82133a395227d80efce1ed2c296131",
+  "sourceReferences": {
+    "Accessibility": null,
+    "Microsoft.VisualBasic": null,
+    "Microsoft.VisualBasic.Forms": "artifacts/obj/Microsoft.VisualBasic.Forms/Release/net11.0/ref/Microsoft.VisualBasic.Forms.dll",
+    "System.Drawing": null,
+    "System.Drawing.Common": "artifacts/obj/System.Drawing.Common/Release/net11.0/ref/System.Drawing.Common.dll",
+    "System.Private.Windows.Core": "artifacts/obj/System.Private.Windows.Core/Release/net11.0/ref/System.Private.Windows.Core.dll",
+    "System.Private.Windows.GdiPlus": "artifacts/obj/System.Private.Windows.GdiPlus/Release/net11.0/ref/System.Private.Windows.GdiPlus.dll",
+    "System.Windows.Forms": "artifacts/obj/System.Windows.Forms/Release/net11.0/ref/System.Windows.Forms.dll",
+    "System.Windows.Forms.Design": "artifacts/obj/System.Windows.Forms.Design/Release/net11.0/ref/System.Windows.Forms.Design.dll",
+    "System.Windows.Forms.Primitives": "artifacts/obj/System.Windows.Forms.Primitives/Release/net11.0/ref/System.Windows.Forms.Primitives.dll"
+  }
+}

@@ -100,3 +100,36 @@ UseSharedCompilation=false and the same mapping properties to both commands.
 For Build also pass `"-p:PathMap=$PWD=/_/workspace%2C$DOTNET_ROOT=/_/sdk"`
 using physical paths. Compare each DLL under bazel-bin/app.layout with
 the corresponding product under artifacts/bin and include culture directories.
+
+## Source-product consumer probe
+
+[winforms_inventory.py](../winforms_inventory.py) derives a manifest from the
+pinned .NET 11 Windows CSV. It uses source-owned Release/net11.0 outputs and
+[exact dependency paths](winforms-consumer.json); duplicate paths and contradictory
+source copies fail. Selection JSON has `references` (source name to exact path)
+and `dependencies` (name to `{reference, runtime}` paths). A null reference uses
+the implementation only with explicit fallback permission. Inventory paths
+do not establish binary origin or complete dependency closure. The checked
+selection uses upstream app copies for dependencies; another producer needs
+reviewed paths for its own dependency outputs.
+
+```sh
+python3 tests/graph_build/winforms_inventory.py products.csv tests/graph_build/upstream/winforms-consumer.json NEW_SELECTION --inventory-root D:/d11/src --allow-implementation-references
+python3 tests/graph_build/winforms_source.py verify NEW_SELECTION/manifest.json PRODUCER_ROOT
+# Native Windows x64, pinned Bazel launcher and Git Bash:
+python3 tests/graph_build/winforms_source.py run NEW_SELECTION/manifest.json PRODUCER_ROOT NEW_WORKSPACE
+```
+
+The historical 5,375-path inventory selects nine source products, seven dependency
+copies and 39 satellites; all nine source references use implementation fallback.
+Live files must still pass `verify`.
+[winforms_source.py](../winforms_source.py) stages declared inputs, replaces
+same-name SDK compiler facades, checks compiler and loaded-runtime paths/digests,
+runs STA events, and rejects a removed Forms DLL before loading controls. It uses
+downloaded CoreCLR with app-local products, not a complete WindowsDesktop pack.
+The upstream-product Windows run remains unqualified. Portable inventory, staging
+and managed guard controls run with
+`bash scripts/bazel.sh test //tests/suites:tooling_test_winforms_{inventory,source}`.
+
+For live macOS-produced DLLs and actual reference outputs, use the
+[portable source consumer](winforms-live.md) and its reviewed live recipe.

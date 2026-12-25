@@ -1,0 +1,124 @@
+"""Materialize the reviewed live-source recipe; byte validation only.
+
+Inputs are a completed source graph workspace, its NuGet lock and the producer's
+Bazel external repository directory. Reviewed runtime-only managed assemblies
+use their implementation as a compiler reference; no Windows execution occurs.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import zipfile
+
+from winforms_inventory import OWNERS, SOURCE_COMMIT
+from winforms_source import prepare, relative, validate
+
+RECIPE = Path(__file__).parent / 'upstream/winforms-live-products.json'
+
+
+def materialize(graph, lock, archives, output, recipe):
+    owners = dict(OWNERS, **{'System.Windows.Forms.Design': 'System.Windows.Forms.Design'})
+    if recipe['sourceCommit'] != SOURCE_COMMIT or set(recipe['sourceReferences']) != set(owners):
+        raise ValueError('Expected the pinned ten-product source selection')
+    if set(recipe['packages']) & set(owners):
+        raise ValueError('Package selection cannot replace source products')
+    if not set(recipe['runtimeOnlyAssemblies']).issubset(recipe['packages']):
+        raise ValueError('Runtime-only assemblies require a selected package')
+    packages = json.loads(Path(lock).read_text())['packages']
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=False)
+    manifest = dict(schemaVersion=1, sourceCommit=SOURCE_COMMIT, assemblies={}, resources=[])
+    origins, runtime_only, destinations = [], [], set()
+
+    def write(payload, destination, **origin):
+        destination = str(relative(destination))
+        if destination.casefold() in destinations:
+            raise ValueError('Duplicate product destination: ' + destination)
+        destinations.add(destination.casefold())
+        file = output / destination
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(payload)
+        record = dict(path=destination, sha256=hashlib.sha256(payload).hexdigest())
+        origins.append(dict(record, **origin))
+        return record
+
+    for name, owner in sorted(owners.items()):
+        folder = 'artifacts/bin/' + owner + '/Release/net11.0'
+        path = folder + '/' + name + '.dll'
+        runtime = write((Path(graph) / path).read_bytes(), 'source/' + path, origin='source-runtime', original=path)
+        reference_path = recipe['sourceReferences'][name]
+        if reference_path is None:
+            reference = dict(runtime)
+        else:
+            reference_path = str(relative(reference_path))
+            reference = write((Path(graph) / reference_path).read_bytes(), 'source/' + reference_path,
+                              origin='source-reference', original=reference_path)
+        manifest['assemblies'][name] = dict(reference=reference, runtime=runtime)
+        for file in sorted((Path(graph) / folder).glob('*/' + name + '.resources.dll')):
+            path = file.relative_to(graph).as_posix()
+            item = write(file.read_bytes(), 'source/' + path, origin='source-satellite', original=path)
+            manifest['resources'].append(dict(item, destination=file.parent.name + '/' + file.name))
+
+    for name, members in sorted(recipe['packages'].items()):
+        matches = [item for item in packages if item['id'] == name and item['version'] == members['version']]
+        if len(matches) != 1:
+            raise ValueError('Expected one locked package: ' + name + '/' + members['version'])
+        item = matches[0]
+        filename = name.lower() + '.' + item['version'].lower() + '.nupkg'
+        candidates = list(Path(archives).glob('*/file/' + filename))
+        if len(candidates) != 1:
+            raise ValueError('Expected one producer archive: ' + filename)
+        archive = candidates[0]
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != item['sha256']:
+            raise ValueError('Producer archive digest mismatch: ' + filename)
+        common = dict(package=name, version=item['version'], archiveSha256=item['sha256'])
+        with zipfile.ZipFile(archive) as package:
+            pair = {}
+            for role in ['reference', 'runtime']:
+                member = str(relative(members[role]))
+                if Path(member).name != name + '.dll':
+                    raise ValueError('Package member must match assembly: ' + member)
+                pair[role] = write(package.read(member), 'packages/' + name + '/' + item['version'] + '/' + role + '/' + name + '.dll',
+                                   origin='locked-package-' + role, member=member, **common)
+            manifest['assemblies'][name] = pair
+            for member in recipe['runtimeOnlyAssemblies'].get(name, []):
+                member = str(relative(member))
+                record = write(package.read(member), 'packages/' + name + '/' + item['version'] + '/runtime/' + Path(member).name,
+                               origin='locked-package-runtime-only', member=member, **common)
+                assembly = Path(member).stem
+                if assembly in manifest['assemblies']:
+                    raise ValueError('Duplicate runtime-only assembly: ' + assembly)
+                manifest['assemblies'][assembly] = dict(reference=dict(record), runtime=record)
+                runtime_only.append(assembly)
+    validate(manifest, output)
+    (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    provenance = dict(origins=origins, sourceReferenceFallback=sorted(name for name, path in recipe['sourceReferences'].items() if path is None),
+                      runtimeOnlyReferenceFallback=runtime_only)
+    (output / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
+    return manifest, provenance
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('graph', type=Path, help='Producer bazel-bin/graph.graph/workspace')
+    parser.add_argument('lock', type=Path, help='Producer nuget.lock.json')
+    parser.add_argument('archives', type=Path, help='Producer Bazel output_base/external')
+    parser.add_argument('output', type=Path, help='Fresh directory')
+    parser.add_argument('--recipe', type=Path, default=RECIPE)
+    parser.add_argument('--consumer', type=Path, help='Prepare a fresh consumer workspace')
+    parser.add_argument('--portable-macos', action='store_true', help='Compile-only macOS ARM64 SDK selection')
+    args = parser.parse_args()
+    if args.portable_macos and not args.consumer:
+        parser.error('--portable-macos requires --consumer')
+    manifest, provenance = materialize(args.graph, args.lock, args.archives, args.output, json.loads(args.recipe.read_text()))
+    if args.consumer:
+        prepare(manifest, args.output, args.consumer)
+        if args.portable_macos:
+            module = args.consumer / 'MODULE.bazel'
+            module.write_text(module.read_text().replace('win-x64', 'osx-arm64'))
+    print('Verified', len(manifest['assemblies']), 'assemblies and', len(manifest['resources']), 'satellites;',
+          len(provenance['runtimeOnlyReferenceFallback']), 'runtime-only implementation references')
+
+
+if __name__ == '__main__':
+    main()
