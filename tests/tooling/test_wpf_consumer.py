@@ -7,7 +7,9 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
+import desktop_edits as edits
 import wpf_consumer as probe
+import wpf_edits
 
 
 class WpfConsumerTests(unittest.TestCase):
@@ -102,3 +104,52 @@ class WpfConsumerTests(unittest.TestCase):
         del items[probe.LIB + 'de/0.dll']
         with self.assertRaisesRegex(ValueError, 'Incomplete'):
             probe.verify_products(self.root, items)
+
+    def test_edit_behavior_and_reverts(self):
+        loaded = {Path(name).name: dict(path=str(self.root / Path(name).name), sha256=data['sha256'])
+                  for name, data in self.manifest.items() if name.startswith(probe.RUNTIME)}
+        baseline = dict(apartment='STA', mode='SoftwareOnly', label='compiled-xaml-v1',
+                        text='desktop-v1:2', pixel='A06020FF', peer='Button')
+
+        def launch(phase, controls):
+            line = json.dumps(dict(directory=str(self.root), loaded=loaded, controls=controls))
+            return wpf_edits.inspect_launch(phase, 'WPF-RECEIPT:' + line, self.manifest)
+
+        for phase, change in [('xaml', dict(pixel='802040FF')), ('shared', dict(text='desktop-v2:2')),
+                              ('framework', dict(peer='EditedButton'))]:
+            edited = dict(baseline, **change)
+            self.assertEqual(edited, launch(phase, edited))
+            self.assertEqual(baseline, launch(phase + '-revert', baseline))
+            with self.assertRaisesRegex(ValueError, 'rendered'):
+                launch(phase, baseline)
+            with self.assertRaisesRegex(ValueError, 'rendered'):
+                launch('recovery', edited)
+
+    def test_xaml_requires_fresh_baml_app_and_only_app_graph(self):
+        app = dict(mnemonic='MSBuildGraph', targetLabel='//:graph')
+        framework = dict(app, targetLabel='@@wpf_graph+//:graph')
+        base = dict(app='app', baml='baml', logic='logic', wpf='wpf')
+        both = edits.summarize([framework, app])
+        edits.check_phase('framework', both, dict(base, wpf='new'), base)
+        changed = dict(base, baml='new', app='new')
+        edits.check_phase('xaml', edits.summarize([app]), changed, base)
+        for bad in [dict(base, app='new'), dict(base, baml='new'), dict(changed, wpf='wrong')]:
+            with self.assertRaises(ValueError):
+                edits.check_phase('xaml', edits.summarize([app]), bad, base)
+        with self.assertRaisesRegex(ValueError, 'consumer graph'):
+            edits.check_phase('xaml', both, changed, base)
+
+    def test_edits_require_passing_controls_and_cold_graph_records(self):
+        receipts = [dict(name=name, exitCode=0) for name in ('sync', 'build', 'sync-check', 'app', 'copied-app')]
+        receipt = self.root / 'receipts.json'
+        receipt.write_text(json.dumps(receipts))
+        with self.assertRaisesRegex(ValueError, 'missing-product'):
+            wpf_edits.check_seed(self.root)
+        receipt.write_text(json.dumps(receipts + [dict(name='missing-product', exitCode=1)]))
+        for name, label in [('sync', '@@wpf_graph+//:graph'), ('build', '//:graph')]:
+            action = dict(mnemonic='MSBuildGraph', targetLabel=label)
+            (self.root / (name + '.execution.json')).write_text(json.dumps(action))
+        wpf_edits.check_seed(self.root)
+        (self.root / 'build.execution.json').write_text(json.dumps(dict(action, cacheHit=True)))
+        with self.assertRaisesRegex(ValueError, 'uncached'):
+            wpf_edits.check_seed(self.root)
