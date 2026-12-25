@@ -5,8 +5,11 @@ load(":paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
 
-def _host_request(ctx, host):
-    return {"directory": _runfile(ctx, host.directory), "entryPoint": host.entry_point, "launchMode": host.launch_mode, "runtimeIdentifier": host.runtime_identifier, "version": host.version, "environment": host.environment}
+def _host_request(ctx, host, direct = None):
+    request = {"directory": "" if direct else _runfile(ctx, host.directory), "entryPoint": host.entry_point, "launchMode": host.launch_mode, "runtimeIdentifier": host.runtime_identifier, "version": host.version, "environment": host.environment}
+    if direct:
+        request["entryFile"] = _runfile(ctx, direct.dotnet)
+    return request
 
 def _runtime_host(ctx):
     host = ctx.attr.runtime_host[MSBuildRuntimeInfo] if ctx.attr.runtime_host else None
@@ -94,9 +97,9 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     owned_environment = ["CORE_ROOT", "DOTNET_ROOT", "DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP"] + ["DOTNET_ROOT_" + architecture for architecture in ["X64", "X86", "ARM", "ARM64"]]
     host_environment = " ".join([_quote(name + "=" + value) for name, value in host.environment.items() if name not in owned_environment])
 
-    # Resolve the executable itself. A runfiles directory need not have its
-    # own manifest entry. Native app layouts already require a POSIX target.
-    direct = getattr(host, "runfiles_host", None) if app_files else None
+    # Resolve the executable itself directly from the declared SDK when available
+    # to avoid copying host/shared via DotnetSdkRuntime.
+    direct = getattr(host, "runfiles_host", None)
     host_input = direct.dotnet if direct else host.directory
     host_files = direct.files if direct else host.files
     if app_files:
@@ -285,23 +288,24 @@ exit "$status"
     if app_files:
         runfiles = shell_runfiles(ctx, files = [launcher, host_input] + app_files.values(), transitive_files = host_files)
     else:
-        runfiles = shell_runfiles(ctx, files = [launcher, runtime, host.directory] + [row.file for row in runtime_data.to_list()], transitive_files = host.files)
+        runfiles = shell_runfiles(ctx, files = [launcher, runtime, host_input] + [row.file for row in runtime_data.to_list()], transitive_files = host_files)
     return ([RunEnvironmentInfo(environment = ctx.attr.env)] if test else []) + [DefaultInfo(
         executable = shell_launcher(ctx, launcher),
         files = depset(app_files.values() if app_files else [runtime]),
         runfiles = runfiles,
     )]
 
-def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage_sources = {}):
+def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage_sources = {}, split_inputs = None):
     """Return the managed MTP/VSTest adapter and test environment.
 
     Args:
         ctx: Project rule context.
         tc: MSBuild toolchain.
         name: Assembly name.
-        runtime: Compiled runtime output.
+        runtime: Compiled runtime output tree, or None when split_inputs is supplied.
         runtime_data: Transitive data files.
         coverage_sources: Declared workspace source paths mapped to Bazel paths.
+        split_inputs: Optional split (file, destination, copy_index) tuples to bypass MSBuildGraphRuntime.
 
     Returns:
         The executable DefaultInfo and RunEnvironmentInfo providers.
@@ -318,10 +322,32 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         runner = _runfile(ctx, tc.dotnet).rsplit("/", 1)[0] + "/sdk/" + tc.sdk_version + "/vstest.console.dll"
         runner_files.append(tc.sdk)
     host = _runtime_host(ctx)
+    use_windows_native = windows_tools(ctx)
+    direct = getattr(host, "runfiles_host", None) if not use_windows_native else None
+    host_input = direct.dotnet if direct else host.directory
+    host_files = direct.files if direct else host.files
+    layout_entries = None
+    runtime_files = []
+    if split_inputs != None:
+        layout_entries = []
+        seen = {}
+        for file, destination, index in split_inputs:
+            entry = {"source": _runfile(ctx, file), "path": destination, "directory": file.is_directory}
+            if index:
+                entry["copies"] = _runfile(ctx, index)
+                if index not in seen:
+                    seen[index] = True
+                    runtime_files.append(index)
+            if file not in seen:
+                seen[file] = True
+                runtime_files.append(file)
+            layout_entries.append(entry)
+    else:
+        runtime_files = [runtime]
     launch_request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
-    ctx.actions.write(launch_request, json.encode({
-        "runtimeHost": _host_request(ctx, host),
-        "entry": _runfile(ctx, runtime),
+    request_data = {
+        "runtimeHost": _host_request(ctx, host, direct = direct),
+        "entry": "" if split_inputs != None else _runfile(ctx, runtime),
         "assembly": name,
         "testOptions": {
             "protocol": ctx.attr.test_protocol,
@@ -339,19 +365,25 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
             "adapters": [_runfile(ctx, tool[MSBuildTestToolInfo].directory) + "/" + tool[MSBuildTestToolInfo].path for tool in ctx.attr.test_adapters],
         },
         "data": [{"source": _runfile(ctx, row.file), "path": row.destination} for row in runtime_data.to_list()],
-    }))
-    if windows_tools(ctx):
-        files = [runtime, host.directory] + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else [])
-        transitive = depset(transitive = [host.files] + runner_files)
-        return windows_launcher(ctx, windows_tools(ctx), launch_request, files, transitive, depset([runtime]), ctx.attr.env)
+    }
+    if layout_entries != None:
+        request_data["runtimeLayout"] = layout_entries
+    ctx.actions.write(launch_request, json.encode(request_data))
+    if use_windows_native:
+        files = runtime_files + [host_input] + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else [])
+        transitive = depset(transitive = [host_files] + runner_files)
+        return windows_launcher(ctx, use_windows_native, launch_request, files, transitive, depset(runtime_files), ctx.attr.env)
     adapter_host = _adapter_host(ctx, host)
+    adapter_direct = getattr(adapter_host, "runfiles_host", None)
+    adapter_input = adapter_direct.dotnet if adapter_direct else adapter_host.directory
+    adapter_files = adapter_direct.files if adapter_direct else adapter_host.files
     launcher = ctx.actions.declare_file(ctx.label.name)
     script = """#!/usr/bin/env bash
 set -euo pipefail
 export RULES_MSBUILD_RUNFILES="$runfiles_context"
 resolve_runfile %s
-adapter_root="$RULES_MSBUILD_RESOLVED_RUNFILE"
-adapter_native_root="$RULES_MSBUILD_NATIVE_RUNFILE"
+adapter_root="${RULES_MSBUILD_RESOLVED_RUNFILE%s}"
+adapter_native_root="${RULES_MSBUILD_NATIVE_RUNFILE%s}"
 dotnet="$adapter_root/"%s
 resolve_runfile %s
 runner="$RULES_MSBUILD_NATIVE_RUNFILE"
@@ -359,12 +391,19 @@ resolve_runfile %s
 request="$RULES_MSBUILD_NATIVE_RUNFILE"
 export DOTNET_ROOT="$adapter_native_root" DOTNET_MULTILEVEL_LOOKUP=0
 exec "$dotnet" "$runner" test-protocol "$request" "$@"
-""" % (_quote(_runfile(ctx, adapter_host.directory)), _quote(adapter_host.entry_point), _quote(_runfile(ctx, tc.runner)), _quote(_runfile(ctx, launch_request)))
+""" % (
+        _quote(_runfile(ctx, adapter_input)),
+        "%/*" if adapter_direct else "",
+        "%/*" if adapter_direct else "",
+        _quote(adapter_host.entry_point),
+        _quote(_runfile(ctx, tc.runner)),
+        _quote(_runfile(ctx, launch_request)),
+    )
     write_shell_script(ctx, launcher, script)
-    host_dirs = [host.directory] + ([adapter_host.directory] if adapter_host.directory != host.directory else [])
+    host_inputs = [host_input] + ([adapter_input] if adapter_input != host_input else [])
     runfiles = shell_runfiles(
         ctx,
-        files = [launcher, tc.runner, runtime, launch_request] + host_dirs + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else []),
-        transitive_files = depset(transitive = [host.files, adapter_host.files, tc.runner_support] + runner_files),
+        files = [launcher, tc.runner, launch_request] + runtime_files + host_inputs + [row.file for row in runtime_data.to_list()] + ([ctx.file.test_settings] if ctx.file.test_settings else []),
+        transitive_files = depset(transitive = [host_files, adapter_files, tc.runner_support] + runner_files),
     )
-    return [RunEnvironmentInfo(environment = ctx.attr.env)] + [DefaultInfo(executable = shell_launcher(ctx, launcher), files = depset([runtime]), runfiles = runfiles)]
+    return [RunEnvironmentInfo(environment = ctx.attr.env)] + [DefaultInfo(executable = shell_launcher(ctx, launcher), files = depset(runtime_files), runfiles = runfiles)]
