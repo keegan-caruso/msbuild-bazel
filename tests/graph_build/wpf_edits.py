@@ -37,8 +37,13 @@ def check_producer(producer, work, phase):
     # Build.cs moved its input directories into the producer after initial Sync.
     parent = producer.parent
     rc = parent / 'rc'
-    dotnet = Path(os.environ['DOTNET_ROOT']) / 'dotnet.exe'
-    sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
+    dotnet_root = os.environ.get('DOTNET_ROOT', '').strip()
+    if not dotnet_root:
+        raise ValueError('Set DOTNET_ROOT to the 11.0.100 SDK root')
+    dotnet = Path(dotnet_root) / 'dotnet.exe'
+    sync = parent / 'sync-bin/ProjectSync.dll'
+    if not sync.is_file():
+        sync = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
     env = dict(os.environ, DOTNET_ROOT=str(rc), PATH=str(rc) + os.pathsep + os.environ['PATH'],
                MSBuildEnableWorkloadResolver='false', MSBUILDDISABLENODEREUSE='1', DOTNET_CLI_USE_MSBUILD_SERVER='false')
     env.pop('VCTargetsPath', None)

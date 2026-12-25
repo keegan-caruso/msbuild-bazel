@@ -189,21 +189,22 @@ def verify_build(output):
 
 
 def verify_host_bindings(deps, names):
-    expected = {name + '.dll' for name in names}
+    expected = {(name + '.dll').casefold(): name + '.dll' for name in names}
     selected = set()
     target = deps['targets'][deps['runtimeTarget']['name']]
     for library, item in target.items():
         for group in ('runtime', 'runtimeTargets'):
             for path in item.get(group, {}):
                 name = path.rsplit('/', 1)[-1]
-                if name not in expected:
+                key = name.casefold()
+                if key not in expected:
                     continue
-                if (path != name or name in selected or group != 'runtime' or
+                if (path != expected[key] or key in selected or group != 'runtime' or
                         deps['libraries'][library]['type'] != 'reference'):
-                    raise ValueError('Expected a single app-local host binding for ' + name)
-                selected.add(name)
-    if expected != selected:
-        raise ValueError('Missing app-local host bindings: ' + str(sorted(expected - selected)))
+                    raise ValueError('Expected a single app-local host binding for ' + expected[key])
+                selected.add(key)
+    if set(expected) != selected:
+        raise ValueError('Missing app-local host bindings: ' + str(sorted(expected[k] for k in set(expected) - selected)))
 
 
 def verify_products(directory, manifest):
@@ -222,18 +223,26 @@ def verify_products(directory, manifest):
 
 
 def verify_references(lines, manifest):
+    refs = {name[len(REF):].casefold(): (name[len(REF):], item['sha256'])
+            for name, item in manifest.items() if name.startswith(REF)}
     selected = {}
     for line in lines:
-        path, separator, sha = line.rpartition('|')
+        if not line.strip():
+            continue
+        path, separator, sha = line.strip().rpartition('|')
+        if not separator:
+            raise ValueError('Unexpected WPF compiler reference: ' + line)
         path = path.replace(chr(92), '/')
         name = path.rsplit('/', 1)[-1]
-        if REF + name not in manifest:
+        key = name.casefold()
+        if key not in refs:
             continue
-        if (not separator or name in selected or not path.endswith('/WpfApp/assets/ref/' + REF + name) or
-                sha.lower() != manifest[REF + name]['sha256']):
+        expected_name, expected_sha = refs[key]
+        if (key in selected or not path.casefold().endswith(('/WpfApp/assets/ref/' + REF + expected_name).casefold()) or
+                sha.lower() != expected_sha):
             raise ValueError('Unexpected WPF compiler reference: ' + path)
-        selected[name] = sha
-    if set(selected) != {name + '.dll' for name in REFERENCES}:
+        selected[key] = sha
+    if set(selected) != {(name + '.dll').casefold() for name in REFERENCES}:
         raise ValueError('Missing or extra WPF compiler references')
 
 
@@ -307,13 +316,14 @@ def run(consumer, producer_work, *, build_only=False, trace=False, combined=Fals
     flags = build_flags(consumer.parent, producer_work, disk_cache)
     receipts = []
 
-    def command(name, args, *, cwd=consumer, env=None, success=True):
+    def command(name, args, *, cwd=consumer, env=None, success=True, split_stderr=False):
         if trace and name in ['sync', 'build']:
             args = args + ['--execution_log_json_file=' + str(consumer / (name + '.execution.json'))]
         start = time.monotonic()
-        result = subprocess.run(args, cwd=cwd, env=env or bazel_environment(), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3000)
-        (consumer / (name + '.log')).write_bytes(result.stdout)
+        result = subprocess.run(args, cwd=cwd, env=bazel_environment() if env is None else env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE if split_stderr else subprocess.STDOUT, timeout=3000)
+        (consumer / (name + '.log')).write_bytes(result.stdout + (result.stderr or b''))
         receipts.append(dict(name=name, exitCode=result.returncode, seconds=round(time.monotonic() - start, 3)))
         (consumer / 'receipts.json').write_text(json.dumps(receipts, indent=2), encoding='utf-8')
         if (result.returncode == 0) != success:
@@ -325,7 +335,7 @@ def run(consumer, producer_work, *, build_only=False, trace=False, combined=Fals
         declare_app(consumer)
         extra = ['//:manifest.json'] if combined else []
         command('build', startup + ['build'] + BUILD_ARGS + extra + flags)
-        output = Path(command('bin', startup + ['info', 'bazel-bin']).strip().splitlines()[-1])
+        output = Path(command('bin', startup + ['info', 'bazel-bin'] + flags, split_stderr=True).strip().splitlines()[-1])
         products, manifest = verify_build(output)
         forms = None
         if combined:
@@ -345,7 +355,10 @@ def run(consumer, producer_work, *, build_only=False, trace=False, combined=Fals
         (consumer / 'loaded.json').write_text(json.dumps(loaded, indent=2), encoding='utf-8')
         verify_copy(command, products, consumer.parent / 'copy', loaded, manifest, forms)
     finally:
-        command('shutdown', startup + ['shutdown'])
+        try:
+            command('shutdown', startup + ['shutdown'])
+        except RuntimeError:
+            pass
 
 
 if __name__ == '__main__':

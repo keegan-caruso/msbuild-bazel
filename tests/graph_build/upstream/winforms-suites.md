@@ -58,8 +58,9 @@ All other suites and .NET Framework targets are outside this comparison.
 
 ## Noninteractive Windows results
 
-On Windows Server 2025 x64, Session 0, [the measured revision](https://github.com/keegan-caruso/msbuild-bazel/commit/6a5889d71f97f6fd219aae32443b16bfb37d3848)
-used MSBuild 18.13.2 and SDK `11.0.100-rc.1.26425.128`. The filtered
+On Windows Server 2025 x64, Session 0, [PR #455](https://github.com/keegan-caruso/msbuild-bazel/commit/6e772ad45d97152768e4be8742eb54d1e42a9ef9)
+(measured on pre-integration commit `6a5889d7`) used MSBuild 18.13.2 and SDK
+`11.0.100-rc.1.26425.128`. The filtered
 control build succeeded with 12 warnings, including NU1903 for the upstream
 test dependency System.Text.Json 10.0.10. No test cases were filtered.
 The two test DLL hashes matched across each pair.

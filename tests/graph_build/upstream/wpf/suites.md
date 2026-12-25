@@ -7,13 +7,14 @@ prerequisites, [native tools](../../../desktop/deps.bzl) and a writable x64
 Microsoft.NETCore.App 11.0.0-rc.2.26461.115 for the tests.
 
 Separately [verify the WPF packs](inventory.md#compose-wpf-packs) and keep the
-graph workspace. Set `BIN` to that producer's Bazel binary output directory,
-`HOST` to the writable SDK's dotnet.exe and `OUTPUT` to a fresh short path.
-Use a fresh `HOOK` directory outside either checkout to build the probe
-without the rules repository's global.json. Run from Git Bash with absolute
-paths, the writable SDK first on PATH and the private NuGet and CLI directories
-from the control setup. Leave NetCoreSdkRoot unset so the SDK imports its
-bundled runtime versions.
+graph workspace. Set `UPSTREAM` to the fresh WPF control checkout, `RULES` to
+the rules repository checkout, `BIN` to that producer's Bazel binary output
+directory, `HOST` to the writable SDK's `dotnet.exe` and `OUTPUT` to a fresh
+short path. Use a fresh `HOOK` directory outside either checkout to build the
+probe without the rules repository's `global.json`. Run from Git Bash with
+absolute paths, the writable SDK first on `PATH` and the private NuGet and CLI
+directories from the control setup. Leave `NetCoreSdkRoot` unset so the SDK
+imports its bundled runtime versions.
 
 For VS 2026 Build Tools, use a disposable copy of the installation at
 `PRIVATE_VS` (`robocopy /E /XJ`). Set `DRIVER` to the producer's work directory.
@@ -75,9 +76,9 @@ PresentationCore uses its fresh upstream control.
 
 ## Noninteractive Windows results
 
-On Windows Server 2025 x64 in Session 0, runner `d8834130` used the runtime
-pack from the `401be2b3` producer with its native graph inputs. The pack
-manifest SHA-256 was `4dbc9f75e89def0982024a397729281df43812744c25a43c473dbfa8660b36eb`.
+On Windows Server 2025 x64 in Session 0, runner [`d35333eb`](https://github.com/keegan-caruso/msbuild-bazel/commit/d35333eb31ab1facb53b7a1285278eb94e0d2392)
+(PR #462) used the runtime pack from the `401be2b3` producer with its native
+graph inputs. The pack manifest SHA-256 was `4dbc9f75e89def0982024a397729281df43812744c25a43c473dbfa8660b36eb`.
 The upstream build succeeded with the private Build Tools configuration
 after retries in the same checkout. Both copies produced these counts.
 

@@ -83,6 +83,20 @@ def control(products, source):
     return select(rows, ET.fromstring(shipping))
 
 
+def _regular_inside(path, root):
+    resolved_root = root.resolve()
+    current = path
+    while True:
+        if current.is_symlink():
+            return False
+        if current == root:
+            break
+        if current.parent == current:
+            return False
+        current = current.parent
+    return path.resolve().is_relative_to(resolved_root)
+
+
 def compare(selected, forbidden, root, role, workspace_hashes=None):
     workspace = role == 'workspace'
     if workspace:
@@ -97,10 +111,13 @@ def compare(selected, forbidden, root, role, workspace_hashes=None):
     if workspace:
         paths = [root / name for name in expected if (root / name).is_file()]
     else:
+        for entry in root.rglob('*'):
+            if entry.is_symlink():
+                raise ValueError('Expected a regular DLL: ' + entry.relative_to(root).as_posix())
         paths = (p for p in root.rglob('*') if p.suffix.lower() == '.dll' and p.is_file())
     for path in paths:
         name = path.relative_to(root).as_posix()
-        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+        if not _regular_inside(path, root):
             raise ValueError('Expected a regular DLL: ' + name)
         actual[name] = digest(path)
         if actual[name] in forbidden:
@@ -168,8 +185,10 @@ def verify_packs(selected, forbidden, workspace, refs, runtime, manifest):
                     (kind != 'Native' and entry.get('AssemblyName') != Path(path).stem)):
                 raise ValueError('Unexpected WPF file role: ' + path)
             product = root / path
+            if not _regular_inside(product, root):
+                raise ValueError('Invalid WPF pack member: ' + path)
             sha = digest(product)
-            if product.is_symlink() or not product.resolve().is_relative_to(root.resolve()) or sha in forbidden:
+            if sha in forbidden:
                 raise ValueError('Invalid WPF pack member: ' + path)
             owners = graph_owners(item)
             if any(digest(workspace / 'artifacts/bin' / owner) != sha for owner in owners):

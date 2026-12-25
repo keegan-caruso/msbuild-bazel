@@ -163,6 +163,11 @@ public sealed class NuGetUpdate : ToolFixture
                 wrongStyle.Stdout + wrongStyle.Stderr);
             Assert.Equal(stable, Read("gfx/packages.Gfx.lock.json"));
         }
+        Write(gfx, original.Replace("<IntermediateOutputPath>obj/</IntermediateOutputPath>", "<IntermediateOutputPath></IntermediateOutputPath>"));
+        var missingIntermediate = Run(Dotnet, update);
+        Assert.NotEqual(0, missingIntermediate.Code);
+        Assert.Contains("does not match evaluated project", missingIntermediate.Stdout + missingIntermediate.Stderr);
+        Assert.Equal(stable, Read("gfx/packages.Gfx.lock.json"));
         Write(gfx, original);
         string[] sync = [Runner, Root, Path.Combine(SDK, "sdk", "11.0.100"), "App.csproj", "--package-build", "--mappings", "map.json"];
         ExpectSuccess(sync);

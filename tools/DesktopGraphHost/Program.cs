@@ -39,9 +39,10 @@ internal static class Program
 
     private static int Build(XElement request, string output)
     {
-        // Only a standalone native helper request is a restore. A Build
-        // request also invokes CppHelper and must run its initial targets.
-        var nativeRestore = request.Name == "Helper" && (string)request.Attribute("Target") == "CppHelper";
+        // Standalone helper requests are Restore invocations (matching ProjectSync
+        // and portable GraphBuild). Graph Build requests clear the marker so
+        // native initial targets always execute during compilation.
+        var nativeRestore = request.Name == "Helper";
         Environment.SetEnvironmentVariable("_BazelCppRestore", nativeRestore ? "true" : null);
         var expected = request.Elements("Node").ToArray();
         var root = expected.Single(n => (bool)n.Attribute("Entry"));

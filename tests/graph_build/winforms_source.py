@@ -156,6 +156,9 @@ def stage_assets(manifest, records, assets):
 
 # CoreCLR also provides these facades. The source implementations must appear in
 # the app dependency file for the default load context to prefer the staged DLLs.
+# copy_facades=True relies on sourceReferences mapping both facades to None
+# (implementation fallback) so Private=true copies the implementation DLL;
+# verify_output enforces that the staged bytes match the runtime implementation.
 CORE_FACADES = frozenset(['Microsoft.VisualBasic', 'System.Drawing'])
 
 
@@ -313,14 +316,15 @@ def run_prepared(directory, manifest=None, *, disk_cache=None):
     startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(base))
     flags = ['--jobs=2', '--remote_cache=', '--disk_cache=' + str(disk_cache or '')]
     receipts = []
-    def command(name, arguments, cwd=directory, success=True, env=None):
+    def command(name, arguments, cwd=directory, success=True, env=None, split_stderr=False):
         started = time.monotonic()
         if disk_cache and name in ['sync', 'build']:
             arguments = arguments + ['--execution_log_json_file=' + str(directory / (name + '.execution.json'))]
         result = subprocess.run([str(x) for x in arguments], cwd=cwd, env=bazel_environment() if env is None else env,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE if split_stderr else subprocess.STDOUT,
                                 timeout=1200)
-        (directory / (name + '.log')).write_bytes(result.stdout)
+        (directory / (name + '.log')).write_bytes(result.stdout + (result.stderr or b''))
         receipts.append(dict(name=name, exitCode=result.returncode, seconds=round(time.monotonic() - started, 3)))
         (directory / 'receipts.json').write_text(json.dumps(receipts, indent=2) + '\n', encoding='utf-8')
         if (result.returncode == 0) != success:
@@ -331,7 +335,7 @@ def run_prepared(directory, manifest=None, *, disk_cache=None):
         declare_app(directory)
         packs = ['//:manifest.json', '//:forms_reference_pack', '//:forms_runtime_pack'] if direct else []
         command('build', startup + ['build', '//:graph', '--output_groups=+diagnostics'] + flags + packs)
-        output_root = Path(command('bin', startup + ['info', 'bazel-bin']).strip().splitlines()[-1])
+        output_root = Path(command('bin', startup + ['info', 'bazel-bin'] + flags, split_stderr=True).strip().splitlines()[-1])
         if direct:
             manifest = json.loads((output_root / 'manifest.json').read_text(encoding='utf-8'))
             shutil.copyfile(output_root / 'manifest.json', directory / 'selection.json')

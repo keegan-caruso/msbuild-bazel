@@ -47,11 +47,12 @@ The upstream solutions retain their original settings.
 
 ## PresentationFramework with C++/CLI
 
-Use Windows x64, the VS 2026 prerequisites above (MSVC 14.52.37025
-and Windows SDK 10.0.26100.0), Git Bash, Bazelisk, SDK 11.0.100 and a
-short, unused work directory. From the rules checkout in PowerShell,
-set `DOTNET_ROOT` to the SDK root and `BAZEL_SH` to Git's bash.exe.
-Adjust the VS installation and Bazelisk paths.
+Use Windows x64, the VS 2026 prerequisites above (MSVC 14.52.37025,
+Windows SDK 10.0.26100.0 under `%ProgramFiles(x86)%\Windows Kits\10`, and
+.NET Framework 4.x targets under `%WINDIR%\Microsoft.NET\Framework\v4.0.30319`),
+Git Bash, Bazelisk, SDK 11.0.100 and a short, unused work directory. From
+the rules checkout in PowerShell, set `DOTNET_ROOT` to the SDK root and
+`BAZEL_SH` to Git's bash.exe. Adjust the VS installation and Bazelisk paths.
 
 ```powershell
 $bazel = (Resolve-Path .tools/bin/bazelisk.exe).Path
@@ -97,13 +98,15 @@ directory. The graph retains intermediate files for this check.
 & "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Verify.cs -- D:\w
 ```
 
-The verifier checks the three generated string accessors and the
-WindowsBase XML table. For each generated file, it looks for the filename
-and SHA-256 separately in the assembly's Windows PDB. Only the portable
-PDB check associates a checksum with a specific document record.
-It exercises XML lookups and System.Xaml namespace declarations, checks
-embedded strings against the declared RESX files and compares the fonts,
-color profile and cursor resources byte for byte.
+The verifier supports both the 27-project and 91-project (`--runtime`)
+graphs and checks the three generated string accessors and the
+WindowsBase XML table. For each generated file, it reassembles logical
+MSF 7.00 streams from the Windows PDB and looks for the filename and
+SHA-256 separately. Only the portable PDB check associates a checksum
+with a specific document record. It exercises XML lookups and System.Xaml
+namespace declarations, checks embedded strings against the declared RESX
+files and compares the fonts, color profile and cursor resources byte for
+byte.
 
 The 27 projects have no XAML pages. A separate probe passes two versions
 of [MainWindow.xaml](../../fixtures/windows-desktop/WpfApp/MainWindow.xaml)
@@ -152,8 +155,8 @@ empty output directory check between restore and compilation.
 
 The Windows SDK binding supplies FXC, TraceWPP, MIDL and D3DCompiler.
 The VS layout supplies the compiler, libraries and VC runtime. The
-driver compares both redistributable DLLs with those inputs and
-PresentationNative with the DncEng transport package. Use the
+driver compares both redistributable DLLs and `Ijwhost.dll` with their
+declared inputs and PresentationNative with the DncEng transport package. Use the
 [inventory comparison](wpf/inventory.md) to check the managed,
 native and localized outputs. The workspace also contains bootstrap
 and reference assemblies. Select runtime products by their owning project.

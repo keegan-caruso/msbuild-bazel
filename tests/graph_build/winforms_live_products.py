@@ -60,7 +60,7 @@ def materialize(graph, lock, archives, output, recipe, *, include_design_facades
         raise ValueError('Runtime-only assemblies require a selected package')
     if include_design_facades:
         verify_closure(Path(graph), owners, recipe)
-    packages = json.loads(Path(lock).read_text())['packages']
+    packages = json.loads(Path(lock).read_text(encoding='utf-8'))['packages']
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
     manifest = dict(schemaVersion=1, sourceCommit=SOURCE_COMMIT, assemblies={}, resources=[])
@@ -96,7 +96,7 @@ def materialize(graph, lock, archives, output, recipe, *, include_design_facades
             manifest['resources'].append(dict(item, destination=file.parent.name + '/' + file.name))
 
     for name, members in sorted(recipe['packages'].items()):
-        matches = [item for item in packages if item['id'] == name and item['version'] == members['version']]
+        matches = [item for item in packages if item['id'].casefold() == name.casefold() and item['version'] == members['version']]
         if len(matches) != 1:
             raise ValueError('Expected one locked package: ' + name + '/' + members['version'])
         item = matches[0]
@@ -112,7 +112,9 @@ def materialize(graph, lock, archives, output, recipe, *, include_design_facades
             raise ValueError('Producer archive digest mismatch: ' + filename)
         common = dict(package=name, version=item['version'], archiveSha256=item['sha256'])
         with zipfile.ZipFile(archive) as package:
-            if include_design_facades and 'ref/net11.0/' + name + '.dll' in package.namelist():
+            if include_design_facades and any(
+                    member.casefold().startswith('ref/') and member.casefold().endswith('/' + (name + '.dll').casefold())
+                    for member in package.namelist()):
                 raise ValueError('Unreviewed package reference assembly: ' + name)
             pair = {}
             for role in ['reference', 'runtime']:
@@ -132,10 +134,10 @@ def materialize(graph, lock, archives, output, recipe, *, include_design_facades
                 manifest['assemblies'][assembly] = dict(reference=dict(record), runtime=record)
                 runtime_only.append(assembly)
     validate(manifest, output)
-    (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     provenance = dict(origins=origins, sourceReferenceFallback=sorted(name for name, path in recipe['sourceReferences'].items() if path is None),
                       runtimeOnlyReferenceFallback=runtime_only)
-    (output / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
+    (output / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n', encoding='utf-8')
     return manifest, provenance
 
 
@@ -151,12 +153,13 @@ def main():
     args = parser.parse_args()
     if args.portable_macos and not args.consumer:
         parser.error('--portable-macos requires --consumer')
-    manifest, provenance = materialize(args.graph, args.lock, args.archives, args.output, json.loads(args.recipe.read_text()))
+    manifest, provenance = materialize(args.graph, args.lock, args.archives, args.output,
+                                       json.loads(args.recipe.read_text(encoding='utf-8')))
     if args.consumer:
         prepare(manifest, args.output, args.consumer)
         if args.portable_macos:
             module = args.consumer / 'MODULE.bazel'
-            module.write_text(module.read_text().replace('win-x64', 'osx-arm64'))
+            module.write_text(module.read_text(encoding='utf-8').replace('win-x64', 'osx-arm64'), encoding='utf-8')
     print('Verified', len(manifest['assemblies']), 'assemblies and', len(manifest['resources']), 'satellites;',
           len(provenance['runtimeOnlyReferenceFallback']), 'runtime-only implementation references')
 

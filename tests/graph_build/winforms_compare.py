@@ -15,8 +15,8 @@ def verify_pack(root, targets, prefix, metadata):
     expected = {prefix + key: value for key, value in targets.items()}
     if files != set(expected) | {metadata}:
         raise ValueError('Incorrect pack inventory: ' + str(root))
-    entries = ET.parse(root / metadata).findall('File')
-    if sorted(entry.attrib['Path'] for entry in entries) != sorted(expected):
+    entries = list(ET.parse(root / metadata).getroot())
+    if any(entry.tag != 'File' for entry in entries) or sorted(entry.get('Path', '') for entry in entries) != sorted(expected):
         raise ValueError('Incorrect listed inventory: ' + metadata)
     for entry in entries:
         path = entry.attrib['Path']
@@ -47,7 +47,8 @@ def verified_runtime(output):
 def compare(rows, output):
     runtime = verified_runtime(output)
     owners = {**control.OWNERS, **live.DESIGN_FACADES, 'System.Windows.Forms.Design': 'System.Windows.Forms.Design'}
-    result = dict(source=[], packages=[], satellites=[], native=[])
+    owner_dirs = {folder.casefold() for folder in owners.values()}
+    result = dict(source=[], packages=[], satellites=[])
     for path in runtime:
         name = Path(path).stem.removesuffix('.resources')
         kind = 'satellites' if '/' in path else 'source' if name in owners else 'packages'
@@ -59,7 +60,7 @@ def compare(rows, output):
                                  identical=rows[control_path.casefold()]['sha256'] == runtime[path]))
     native_paths = [item['path'] for key, item in rows.items() if '/native/' in key]
     for path in native_paths:
-        if Path(path).parts[2] in owners.values():
+        if Path(path).parts[2].casefold() in owner_dirs:
             raise ValueError('Unexpected native WinForms control product: ' + path)
     return dict(controlPaths=len(rows), controlNativePaths=native_paths, groups=result)
 
