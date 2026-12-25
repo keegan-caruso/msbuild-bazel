@@ -5,7 +5,7 @@ namespace RulesMSBuild.ProjectSync;
 
 internal sealed class AnalyzedGraph(
     string[] shared,
-    GraphRestoreDeclaration? restore,
+    RestoreContract? restore,
     Dictionary<ProjectGraphNode, string[]> compileGlobs,
     string[] dynamicPatterns,
     Dictionary<ProjectGraphNode, string[]> implementationDependencies,
@@ -13,21 +13,21 @@ internal sealed class AnalyzedGraph(
     bool cachedPackages,
     bool partitionPackages,
     Dictionary<ProjectGraphNode, ResolvedGraphInputs>? resolved,
-    SortedDictionary<string, object> declarations,
+    Dictionary<string, ProjectContract> declarations,
     List<KeyValuePair<string, string>> dependencyCopies,
     bool sandboxLayout,
     string[] inputDirectories,
     string[] temporaryDirectories)
 {
     internal string[] Shared => shared;
-    internal GraphRestoreDeclaration? Restore => restore;
+    internal RestoreContract? Restore => restore;
     internal Dictionary<ProjectGraphNode, string[]> CompileGlobs => compileGlobs;
     internal string[] DynamicPatterns => dynamicPatterns;
     internal Dictionary<ProjectGraphNode, string[]> ImplementationDependencies => implementationDependencies;
     internal bool CachedPackages => cachedPackages;
     internal bool PartitionPackages => partitionPackages;
     internal Dictionary<ProjectGraphNode, ResolvedGraphInputs>? Resolved => resolved;
-    internal SortedDictionary<string, object> Declarations => declarations;
+    internal Dictionary<string, ProjectContract> Declarations => declarations;
     internal List<KeyValuePair<string, string>> DependencyCopies => dependencyCopies;
     internal bool SandboxLayout => sandboxLayout;
     internal string[] InputDirectories => inputDirectories;
@@ -148,11 +148,12 @@ internal static class GraphBoundaryAnalysis
         var copySources = partitionPackages ? qualification!.CopySources() : null;
         var packaging = new PackagingOutputs(graph, evaluated.Relative);
 
-        var declarations = new SortedDictionary<string, object>(StringComparer.Ordinal);
+        var declarations = new Dictionary<string, ProjectContract>(StringComparer.Ordinal);
         var sandboxFolders = new HashSet<string>(StringComparer.Ordinal);
         var sandboxLayout = true;
         var dependencyCopies = new List<KeyValuePair<string, string>>();
-        foreach (var group in graph.ProjectNodes.GroupBy(node => evaluated.Relative(node.ProjectInstance.FullPath)))
+        foreach (var group in graph.ProjectNodes.GroupBy(node => evaluated.Relative(node.ProjectInstance.FullPath))
+            .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             // Including the union makes an absent global property explicit. This
             // prevents an outer-node selector from also matching an inner node.
@@ -162,44 +163,41 @@ internal static class GraphBoundaryAnalysis
             var configurations = group.OrderBy(node => ConfiguredProjectKey.Create(node.ProjectInstance), StringComparer.Ordinal).Select(node =>
             {
                 var useBoundary = CanUseReferenceBoundary(evaluated, mappings, implementationReferenceNodes, boundaries, node);
-                return new
-                {
-                    Properties = selectorKeys.ToDictionary(key => key, key => node.ProjectInstance.GlobalProperties.TryGetValue(key, out var value) ? value : ""),
-                    Inputs = evaluated.Inputs[ConfiguredProjectKey.Create(node.ProjectInstance)].Where(path => !compileGlobs[node].Any(pattern => GraphSourcePattern.Matches(pattern, path))).ToArray(),
-                    CompileGlobs = compileGlobs[node],
-                    OutputFiles = evaluated.Outputs[ConfiguredProjectKey.Create(node.ProjectInstance)],
-                    PackOutputFiles = packaging.PackFiles(node, evaluated.Outputs[ConfiguredProjectKey.Create(node.ProjectInstance)]),
-                    PublishDirectory = packaging.PublishDirectory(node),
-                    ReferenceBoundary = useBoundary,
-                    ImplementationDependencies = implementationDependencies[node],
-                    CompilerReference = CompilerReference(evaluated, mappings, node),
-                    CompilerReferences = CompilerReferences(evaluated, mappings, implementationReferenceNodes, boundaries, resolved, node),
-                    CompilerReferencesComplete = resolved?.ContainsKey(node) == true || mappings.ForProject(group.Key, node.ProjectInstance.GetPropertyValue("TargetFramework")).CompilerReferencesComplete,
-                    DependencyCopies = useBoundary ? DependencyCopies(evaluated, mappings, resolved, copySources, node) : new Dictionary<string, string>(),
-                    OutputDirectories = !GraphProjectKind.HasAssembly(node.ProjectInstance) ? [] :
-                        new[] { "OutputPath", "IntermediateOutputPath" }.Select(property =>
+                var outputs = evaluated.Outputs[ConfiguredProjectKey.Create(node.ProjectInstance)];
+                var packFiles = packaging.PackFiles(node, outputs);
+                var globs = compileGlobs[node];
+                var outputDirectories = !GraphProjectKind.HasAssembly(node.ProjectInstance) ? [] :
+                    new[] { "OutputPath", "IntermediateOutputPath" }.Select(property =>
+                    {
+                        var value = node.ProjectInstance.GetPropertyValue(property);
+                        if (value.Length == 0)
                         {
-                            var value = node.ProjectInstance.GetPropertyValue(property);
-                            if (value.Length == 0)
-                            {
-                                throw new InvalidDataException("Missing graph output property: " + property);
-                            }
-                            return evaluated.Relative(Path.TrimEndingDirectorySeparator(Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!)));
-                        }).Distinct().ToArray()
-                };
+                            throw new InvalidDataException("Missing graph output property: " + property);
+                        }
+                        return evaluated.Relative(Path.TrimEndingDirectorySeparator(Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!)));
+                    }).Distinct().ToArray();
+                return new ProjectConfiguration(
+                    Properties: selectorKeys.ToDictionary(key => key, key => node.ProjectInstance.GlobalProperties.TryGetValue(key, out var value) ? value : ""),
+                    Inputs: evaluated.Inputs[ConfiguredProjectKey.Create(node.ProjectInstance)].Where(path => !globs.Any(pattern => GraphSourcePattern.Matches(pattern, path))).ToArray(),
+                    OutputDirectories: outputDirectories,
+                    ReferenceBoundary: useBoundary,
+                    DependencyCopies: useBoundary ? DependencyCopies(evaluated, mappings, resolved, copySources, node) : new Dictionary<string, string>(),
+                    OutputFiles: outputs,
+                    ImplementationDependencies: implementationDependencies[node],
+                    CompilerReference: CompilerReference(evaluated, mappings, node),
+                    CompilerReferences: CompilerReferences(evaluated, mappings, implementationReferenceNodes, boundaries, resolved, node),
+                    CompilerReferencesComplete: resolved?.ContainsKey(node) == true || mappings.ForProject(group.Key, node.ProjectInstance.GetPropertyValue("TargetFramework")).CompilerReferencesComplete,
+                    CompileGlobs: globs.Length == 0 ? null : globs,
+                    PackOutputFiles: packFiles.Length == 0 ? null : packFiles,
+                    PublishDirectory: packaging.PublishDirectory(node));
             }).ToArray();
             sandboxLayout = sandboxLayout && configurations.Length == 1 &&
                 GraphProjectKind.HasSandboxLayout(group.Key, configurations[0].OutputDirectories, sandboxFolders);
             foreach (var configured in configurations)
             {
-                dependencyCopies.AddRange(configured.DependencyCopies);
+                dependencyCopies.AddRange(configured.DependencyCopies!);
             }
-            declarations.Add(group.Key, new
-            {
-                Inputs = Array.Empty<string>(),
-                OutputDirectories = Array.Empty<string>(),
-                Configurations = configurations
-            });
+            declarations.Add(group.Key, new ProjectContract([], [], Configurations: configurations));
         }
 
         var inputDirectories = graph.ProjectNodes.SelectMany(node => mappings.ForProject(evaluated.Relative(node.ProjectInstance.FullPath),

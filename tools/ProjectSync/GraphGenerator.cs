@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Build.Evaluation;
 
 namespace RulesMSBuild.ProjectSync;
@@ -70,11 +69,11 @@ internal static class GraphGenerator
         var qualified = GraphBoundaryAnalysis.Analyze(
             evaluated, collection, outputRoot, view, packageInputs, mappings, resolveReferences,
             singleNode, declaredSources, inferReferences);
-        var contractData = BuildContract(evaluated, qualified, view, mappings);
+        var initialContract = BuildContract(evaluated, qualified, view, mappings);
         var emission = GraphStarlarkEmitter.Emit(
-            evaluated, qualified, contractData, outputRoot, view, mappings, partitionReport,
+            evaluated, qualified, initialContract, outputRoot, view, mappings, partitionReport,
             declaredSources, inferReferences);
-        var contract = contractData.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
+        var contract = JsonSerializer.Serialize(emission.Contract, IndentedJson) + "\n";
         Publish(publicationRoot ?? outputRoot, check, contract, emission.Text);
         if (partitionReport)
         {
@@ -82,112 +81,105 @@ internal static class GraphGenerator
         }
     }
 
-    private static JsonNode BuildContract(
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true, NewLine = "\n" };
+
+    private static GraphContract BuildContract(
         EvaluatedGraph evaluated,
         AnalyzedGraph qualified,
         WorkspaceView? view,
         GraphMappings mappings)
     {
-        var graph = evaluated.Graph;
-        var contractData = JsonSerializer.SerializeToNode(new
-        {
-            GeneratedBy = "ProjectSync",
-            Version = graph.ProjectNodes.Any(node => mappings.ForProject(evaluated.Relative(node.ProjectInstance.FullPath),
-                node.ProjectInstance.GetPropertyValue("TargetFramework")).ReferenceBoundary == true || qualified.ImplementationDependencies[node].Length != 0) ? 3 : 2,
-            Entry = evaluated.Entry,
-            Entries = evaluated.Entries,
-            SdkVersion = Path.GetFileName(evaluated.Sdk),
-            Properties = evaluated.Properties,
-            ToolProperties = view?.GraphToolProperties ?? [],
-            SharedInputs = qualified.Shared,
-            PackageDigests = view?.GraphPackageDigests() ?? [],
-            DefinitionDigests = evaluated.Definitions.Keys.Order(StringComparer.Ordinal).ToDictionary(path => path,
-                path => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(evaluated.Root, path))))),
-            Projects = qualified.Declarations
-        })!;
-        if (qualified.Restore is not null)
-        {
-            contractData["Restore"] = JsonSerializer.SerializeToNode(qualified.Restore);
-        }
+        Dictionary<string, CppCliHelperContract>? cppCliHelpers = null;
         if (mappings.CppCliHelpers.Count != 0)
         {
             if (qualified.Restore is not null || mappings.Partitioning is not null)
             {
                 throw new InvalidDataException("C++/CLI helper graphs require a whole graph action without prepared or partitioned Restore");
             }
-            contractData["CppCliHelpers"] = JsonSerializer.SerializeToNode(mappings.CppCliHelpers.ToDictionary(pair => pair.Key, pair => new
-            {
-                pair.Value.Project,
-                pair.Value.Sha256,
-                pair.Value.TargetFramework,
-                pair.Value.RuntimeIdentifier,
-                AssetsDirectory = evaluated.Restored!.HelperAssetsDirectories[pair.Key],
-                ReferenceCaches = evaluated.Restored.HelperReferenceCaches[pair.Key]
-            }));
+            cppCliHelpers = mappings.CppCliHelpers.ToDictionary(
+                pair => pair.Key,
+                pair => new CppCliHelperContract(
+                    pair.Value.Project,
+                    pair.Value.Sha256,
+                    pair.Value.TargetFramework,
+                    pair.Value.RuntimeIdentifier,
+                    evaluated.Restored!.HelperAssetsDirectories[pair.Key],
+                    evaluated.Restored.HelperReferenceCaches[pair.Key]),
+                StringComparer.Ordinal);
         }
-        if (qualified.InputDirectories.Length != 0)
+
+        return new GraphContract(
+            Version: ComputeContractVersion(evaluated, qualified, view, mappings),
+            Entry: evaluated.Entry,
+            SdkVersion: Path.GetFileName(evaluated.Sdk),
+            Properties: evaluated.Properties,
+            SharedInputs: qualified.Shared,
+            Projects: qualified.Declarations,
+            DefinitionDigests: evaluated.Definitions.Keys.Order(StringComparer.Ordinal).ToDictionary(
+                path => path,
+                path => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(evaluated.Root, path))))),
+            Entries: evaluated.Entries,
+            PackageDigests: view?.GraphPackageDigests() ?? [],
+            ToolProperties: view?.GraphToolProperties ?? [],
+            Restore: qualified.Restore,
+            InputDirectories: qualified.InputDirectories.Length == 0 ? null : qualified.InputDirectories,
+            TemporaryDirectories: qualified.TemporaryDirectories.Length == 0 ? null : qualified.TemporaryDirectories,
+            EntryProperties: mappings.EntryProperties.Count == 0 ? null : mappings.EntryProperties,
+            InputTrees: view?.InputTrees is { Count: > 0 } trees ? trees : null,
+            CppCliHelpers: cppCliHelpers,
+            GeneratedBy: "ProjectSync");
+    }
+
+    private static int ComputeContractVersion(
+        EvaluatedGraph evaluated,
+        AnalyzedGraph qualified,
+        WorkspaceView? view,
+        GraphMappings mappings)
+    {
+        var bindings = evaluated.Graph.ProjectNodes.Select(node =>
+            mappings.ForProject(evaluated.Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework"))).ToArray();
+        if (view?.HasBuildInputs == true)
         {
-            contractData["Version"] = 4;
-            contractData["InputDirectories"] = JsonSerializer.SerializeToNode(qualified.InputDirectories);
-        }
-        if (qualified.TemporaryDirectories.Length != 0)
-        {
-            contractData["Version"] = 5;
-            contractData["TemporaryDirectories"] = JsonSerializer.SerializeToNode(qualified.TemporaryDirectories);
-        }
-        if (mappings.EntryProperties.Count != 0)
-        {
-            contractData["Version"] = 6;
-            contractData["EntryProperties"] = JsonSerializer.SerializeToNode(mappings.EntryProperties);
-        }
-        if (graph.ProjectNodes.Any(node => mappings.ForProject(evaluated.Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework")).CompilerReference is not null))
-        {
-            contractData["Version"] = 7;
-        }
-        if (graph.ProjectNodes.Any(node => mappings.ForProject(evaluated.Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework")).CompilerReferences.Count != 0))
-        {
-            contractData["Version"] = 8;
-        }
-        if (qualified.Resolved?.Count > 0 || graph.ProjectNodes.Any(node => mappings.ForProject(evaluated.Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework")).CompilerReferencesComplete))
-        {
-            contractData["Version"] = 10;
-        }
-        if (qualified.DynamicPatterns.Length != 0)
-        {
-            contractData["Version"] = 11;
+            return 13;
         }
         if (view?.InputTrees.Count > 0)
         {
-            contractData["Version"] = 12;
-            contractData["InputTrees"] = JsonSerializer.SerializeToNode(view.InputTrees);
+            return 12;
         }
-        if (view?.HasBuildInputs == true)
+        if (qualified.DynamicPatterns.Length != 0)
         {
-            contractData["Version"] = 13;
+            return 11;
         }
-        foreach (var project in contractData["Projects"]!.AsObject().Select(pair => pair.Value!))
+        if (qualified.Resolved?.Count > 0 || bindings.Any(binding => binding.CompilerReferencesComplete))
         {
-            foreach (var declaration in project["Configurations"]!.AsArray().Select(value => value!.AsObject()))
-            {
-                if (declaration["PackOutputFiles"]!.AsArray().Count == 0)
-                {
-                    declaration.Remove("PackOutputFiles");
-                }
-                if (declaration["PublishDirectory"] is null)
-                {
-                    declaration.Remove("PublishDirectory");
-                }
-                if (declaration["CompileGlobs"]!.AsArray().Count == 0)
-                {
-                    declaration.Remove("CompileGlobs");
-                }
-                if (!declaration["CompilerReferencesComplete"]!.GetValue<bool>())
-                {
-                    declaration.Remove("CompilerReferencesComplete");
-                }
-            }
+            return 10;
         }
-        return contractData;
+        if (bindings.Any(binding => binding.CompilerReferences.Count != 0))
+        {
+            return 8;
+        }
+        if (bindings.Any(binding => binding.CompilerReference is not null))
+        {
+            return 7;
+        }
+        if (mappings.EntryProperties.Count != 0)
+        {
+            return 6;
+        }
+        if (qualified.TemporaryDirectories.Length != 0)
+        {
+            return 5;
+        }
+        if (qualified.InputDirectories.Length != 0)
+        {
+            return 4;
+        }
+        if (bindings.Any(binding => binding.ReferenceBoundary == true) ||
+            evaluated.Graph.ProjectNodes.Any(node => qualified.ImplementationDependencies[node].Length != 0))
+        {
+            return 3;
+        }
+        return 2;
     }
 
     private static string DescribeChange(JsonElement before, JsonElement after, string path = "")

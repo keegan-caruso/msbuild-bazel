@@ -159,7 +159,7 @@ internal static class GraphRunner
                 }
                 else
                 {
-                    ExternalProject.Stage(inputs, external);
+                    ExternalProjects.Stage(inputs, external);
                 }
             }
             var buildEvaluation = desktopHost is null && (contract.ExternalProjects is not null) ? new BuildEvaluationCounter() : null;

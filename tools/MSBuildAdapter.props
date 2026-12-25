@@ -19,6 +19,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)OfflineRestore.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphSolutions.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphCompilerReferences.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)GraphContract.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphProjectKind.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GraphSourcePattern.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)OutputOwnershipIndex.cs" />

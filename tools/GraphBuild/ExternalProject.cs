@@ -2,31 +2,8 @@ using System.Text.Json;
 
 namespace RulesMSBuild.GraphBuild;
 
-internal sealed record ExternalProject(string Framework, string Implementation, string Reference, string Symbols, bool ResolveDependencies = false, bool ReferenceOnly = false)
+internal static class ExternalProjects
 {
-    internal string InputPath => ".graph-refs/" + Implementation;
-
-    internal string ReferenceInput => ResolveDependencies && !ReferenceOnly && Reference.Length > 0 ? ".graph-refs/" + Reference : InputPath;
-    internal string DependenciesPath => InputPath + ".references.json";
-    internal string IndexPath => InputPath + ".copies.json";
-
-    internal IEnumerable<string> Inputs()
-    {
-        yield return InputPath;
-        if (ReferenceOnly)
-        {
-            yield return DependenciesPath;
-        }
-        else if (ResolveDependencies)
-        {
-            yield return IndexPath;
-            if (Reference.Length > 0)
-            {
-                yield return ReferenceInput;
-            }
-        }
-    }
-
     internal static void Stage(GraphInputs inputs, Dictionary<string, ExternalProject> external)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);

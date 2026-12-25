@@ -1,14 +1,10 @@
-using System.Text.Json.Serialization;
 using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed record GraphRestoreDeclaration(string[] Inputs, string[] Outputs,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? BuildInputs = null, [property: JsonIgnore] bool Inferred = false);
-
 internal static class GraphRestoreGenerator
 {
-    internal static GraphRestoreDeclaration? Create(ProjectGraph graph, GraphMappings mappings, IEnumerable<string> definitions,
+    internal static RestoreContract? Create(ProjectGraph graph, GraphMappings mappings, IEnumerable<string> definitions,
         IEnumerable<string> shared, Func<string, string> relative, string[] buildInputs, bool hasBuildInputs, bool closed = false, IEnumerable<string>? conservativeInputs = null, bool standardDocuments = false)
     {
         var nodes = graph.ProjectNodes.Select(node => (node, binding: mappings.ForProject(relative(node.ProjectInstance.FullPath),
