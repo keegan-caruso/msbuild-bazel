@@ -88,6 +88,7 @@ _TESTS = {
     ],
     "test_winforms_inventory": ["tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
     "test_winforms_source": ["tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
+    "test_wpf_inventory": ["tests/graph_build/wpf_inventory.py", "tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
     "test_system_bwrap": ["tests/runtime/system_bwrap.py"],
 }
 
