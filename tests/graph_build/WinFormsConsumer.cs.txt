@@ -1,0 +1,83 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Windows.Forms;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        // Keep all WinForms type references behind NoInlining so this guard runs
+        // before the JIT resolves a missing Forms assembly.
+        string root = AppContext.BaseDirectory;
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "source.assets.json")));
+        var expected = manifest.RootElement.GetProperty("assemblies").EnumerateArray().ToArray();
+        foreach (var item in expected)
+        {
+            string name = item.GetProperty("name").GetString()!;
+            string file = Path.Combine(root, name + ".dll");
+            if (!File.Exists(file))
+            {
+                throw new InvalidDataException("Missing source runtime product: " + name);
+            }
+            string hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
+            if (hash != item.GetProperty("sha256").GetString() ||
+                AssemblyName.GetAssemblyName(file).Name != name)
+            {
+                throw new InvalidDataException("Source runtime product mismatch: " + name);
+            }
+        }
+
+        var assemblies = new Dictionary<string, object>();
+        foreach (var item in expected)
+        {
+            string name = item.GetProperty("name").GetString()!;
+            var loaded = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(Path.Combine(root, name + ".dll")));
+            string file = Path.GetFullPath(loaded.Location);
+            string required = Path.GetFullPath(Path.Combine(root, name + ".dll"));
+            string hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
+            if (!string.Equals(file, required, StringComparison.OrdinalIgnoreCase) ||
+                hash != item.GetProperty("sha256").GetString())
+            {
+                throw new InvalidDataException("Unexpected loaded source product: " + name + " from " + file);
+            }
+            assemblies.Add(name, new { path = file, sha256 = hash });
+        }
+
+        ExerciseControls();
+        Console.WriteLine("SOURCE-RECEIPT:" + JsonSerializer.Serialize(new
+        {
+            directory = Path.GetFullPath(root),
+            dotnet = Environment.ProcessPath,
+            sourceCommit = manifest.RootElement.GetProperty("sourceCommit").GetString(),
+            assemblies
+        }));
+        Console.WriteLine("WINFORMS-SOURCE:STA:2");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ExerciseControls()
+    {
+        if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+        {
+            throw new InvalidOperationException("STA required");
+        }
+        using var form = new Form();
+        using var button = new Button { Text = "Source Forms" };
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+        form.Controls.Add(button);
+        form.Show();
+        Application.DoEvents();
+        button.PerformClick();
+        button.PerformClick();
+        if (!form.IsHandleCreated || clicks != 2)
+        {
+            throw new InvalidOperationException("Source controls did not create a handle and dispatch events");
+        }
+        form.Close();
+    }
+}

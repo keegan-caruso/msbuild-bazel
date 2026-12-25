@@ -100,3 +100,5 @@ _TOOLS = {"@%s//file" % tool.replace("-", "_"): tool + "/" + version for tool, (
         ),
     ]
 ]
+
+exports_files(["winforms_layouts.bzl"])
