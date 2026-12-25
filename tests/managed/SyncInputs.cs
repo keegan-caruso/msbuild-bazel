@@ -192,21 +192,20 @@ public sealed class SyncInputs : SyncFixture
                 new Dictionary<string, string?>
                 {
                     ["MSBUILD_EXE_PATH"] = Path.Combine(SelectedSdk, "MSBuild.dll"),
-                    ["_BazelCppRestore"] = target == "CppHelper" ? null : "true"
+                    ["_BazelCppRestore"] = target == "Build" ? "true" : null
                 });
             Assert.True(result.Code == 0, result.Stdout + result.Stderr);
         }
 
-        Invoke("CppHelper");
-        Assert.Equal("true", Read("helper").Trim());
-        Assert.Equal("tools", Read("other").Trim());
-        Assert.False(File.Exists(PathOf("generated")));
-        foreach (var target in new[] { "Build", "CppCliHelper" })
+        foreach (var target in new[] { "CppHelper", "CppCliHelper" })
         {
             Invoke(target);
-            Assert.Equal("generator", Read("generated").Trim());
-            File.Delete(PathOf("generated"));
+            Assert.Equal("tools", Read("other").Trim());
+            Assert.False(File.Exists(PathOf("generated")));
         }
+        Assert.Equal("true", Read("helper").Trim());
+        Invoke("Build");
+        Assert.Equal("generator", Read("generated").Trim());
     }
 
     [Fact]
