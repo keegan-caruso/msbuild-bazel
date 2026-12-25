@@ -3,8 +3,8 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from desktop_harness import digest
 from desktop_suites import Suite, arguments, run
-from winforms_source import digest
 
 # Exact managed owner sets copied into the three test directories in run 50565416811.
 COMMON = ['DirectWriteForwarder', 'PresentationCore', 'System.Windows.Primitives', 'System.Xaml', 'WindowsBase']

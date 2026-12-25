@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from desktop_harness import digest
 from winforms_inventory import inventory
-from winforms_source import digest
 
 PRODUCTS_SHA256 = 'aedaebc19cd59a0cf653c625ae39d4905c68b57f342de4907f4f74ba9e7d1c74'
 SHIPPING_SHA256 = '9ebcb14052de714483d24a857f3945c3c5d75bef2805f1b87ac3ee931d654ed8'

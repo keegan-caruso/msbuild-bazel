@@ -11,7 +11,8 @@ import ntpath
 from pathlib import Path, PurePosixPath
 import re
 
-from winforms_source import REQUIRED, digest, relative
+from desktop_harness import digest, relative
+from winforms_source import REQUIRED
 
 SOURCE_COMMIT = 'b49a70610a82133a395227d80efce1ed2c296131'
 OWNERS = {name: name for name in REQUIRED}

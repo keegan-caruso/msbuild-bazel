@@ -9,7 +9,7 @@ import time
 from desktop_edits import edit, run_matrix, summarize
 from fixture_host import ROOT
 from linux_action_recovery import rows
-from winforms_source import digest, require_windows
+from desktop_harness import digest, require_windows
 import wpf_consumer as consumer
 
 PEER = 'src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Automation/Peers/ButtonAutomationPeer.cs'

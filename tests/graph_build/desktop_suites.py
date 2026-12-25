@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import time
 
-from winforms_source import digest, require_windows
+from desktop_harness import digest, require_windows
 
 
 @dataclass

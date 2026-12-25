@@ -6,9 +6,9 @@ import re
 import shutil
 import tempfile
 
+from desktop_harness import python_pins as _python_pins
 import winforms_live_products as live
 import winforms_source as source
-from winforms_layouts import _python_pins
 
 CULTURES = 'cs de es fr it ja ko pl pt-BR ru tr zh-Hans zh-Hant'.split()
 LOCALIZED = ['Microsoft.VisualBasic.Forms', 'System.Windows.Forms',
@@ -87,7 +87,7 @@ def declare_packs(producer, workspace, rules=source.ROOT, *, combined=False):
             'bazel_dep(name="rules_python",version=' + json.dumps(python_rules) + ')\n'
             'python=use_extension("@rules_python//python/extensions:python.bzl","python")\n'
             'python.toolchain(python_version=' + json.dumps(python_version) + ')\n')
-    scripts = ['winforms_direct.py', 'winforms_live_products.py', 'winforms_source.py',
+    scripts = ['desktop_harness.py', 'winforms_direct.py', 'winforms_live_products.py', 'winforms_source.py',
                'winforms_inventory.py', 'winforms_layouts.py', 'winforms_layout_verify.py']
     for script in scripts:
         shutil.copyfile(Path(__file__).with_name(script), workspace / script)

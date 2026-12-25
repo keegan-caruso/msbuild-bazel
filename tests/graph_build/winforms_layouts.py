@@ -6,23 +6,12 @@ depends directly on two msbuild_layout targets; it does not copy their outputs.
 import argparse
 import hashlib
 import json
-import re
 import shutil
 from pathlib import Path
 
+from desktop_harness import python_pins as _python_pins
 import winforms_source as source
 from winforms_layout_verify import marker
-
-
-def _python_pins(rules):
-    module = Path(rules) / 'MODULE.bazel'
-    if module.is_file():
-        text = module.read_text(encoding='utf-8')
-        rules_match = re.search(r'bazel_dep\(\s*name\s*=\s*"rules_python"\s*,\s*version\s*=\s*"([^"]+)"', text)
-        version_match = re.search(r'python\.toolchain\(\s*python_version\s*=\s*"([^"]+)"', text)
-        if rules_match and version_match:
-            return rules_match.group(1), version_match.group(1)
-    return '1.7.0', '3.14'
 
 
 def prepare(manifest, products, workspace, *, rules=source.ROOT, portable_macos=False):
