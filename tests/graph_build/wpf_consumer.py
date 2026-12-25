@@ -8,6 +8,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from fixture_host import ROOT, bazel_environment, bazel_startup
+import winforms_source
 from winforms_source import copy_runtime, digest, require_windows
 
 REFERENCES = ('WindowsBase', 'PresentationCore', 'PresentationFramework', 'System.Xaml',
@@ -31,11 +32,27 @@ def verify_support_packages(lock):
         raise ValueError(f'Expected a full WPF producer lock including {SUPPORT_VERSION} of: ' + ', '.join(missing))
 
 
-def prepare(producer, consumer):
+def prepare(producer, consumer, *, forms=None):
     verify_support_packages(json.loads((producer / 'nuget.lock.json').read_text(encoding='utf-8')))
     contract = json.loads((ROOT / 'tests/desktop/packs/wpf.json').read_text(encoding='utf-8'))
     fixture = ROOT / 'tests/fixtures/windows-desktop'
     consumer.mkdir(parents=True)
+    (consumer / 'MODULE.bazel').write_text(
+        'module(name="wpf_consumer")\n'
+        'bazel_dep(name="rules_msbuild",version="0.0.0")\n'
+        'local_path_override(module_name="rules_msbuild",path=' + json.dumps(ROOT.as_posix()) + ')\n'
+        'bazel_dep(name="wpf_graph",version="0.0.0")\n'
+        'local_path_override(module_name="wpf_graph",path=' + json.dumps(producer.as_posix()) + ')\n', encoding='utf-8')
+    inputs = {'@wpf_graph//:wpf_reference_pack': 'WpfApp/assets/ref',
+              '@wpf_graph//:wpf_runtime_pack': 'WpfApp/assets/runtime',
+              '@wpf_graph//:wpf_manifest': 'WpfApp/assets/wpf.selection.json'}
+    names, runtime = [], []
+    if forms:
+        import winforms_direct
+        names, runtime = winforms_direct.declare_packs(forms, consumer, combined=True)
+        inputs.update({':forms_reference_pack': 'WpfApp/assets/formsRef',
+                       ':forms_runtime_pack': 'WpfApp/assets/formsRuntime',
+                       ':selected/runtime/source.assets.json': 'WpfApp/assets/source.assets.json'})
     app = consumer / 'WpfApp'
     app.mkdir()
     (consumer / 'Logic').mkdir()
@@ -57,12 +74,24 @@ def prepare(producer, consumer):
     items = project.find('ItemGroup')
     ET.SubElement(items, 'FrameworkReference', Include='Microsoft.NETCore.App')
     for name in SUPPORT:
+        if name in names:
+            continue
         ET.SubElement(items, 'PackageReference', Include=name, Version=SUPPORT_VERSION)
-    # WindowsBase and UIAutomation use Accessibility from WPF's own locked WinForms dependency.
-    ET.SubElement(items, 'PackageReference', Include='Microsoft.Private.Winforms',
-                  Version=SUPPORT_VERSION, GeneratePathProperty='true', ExcludeAssets='all')
-    ET.SubElement(items, 'Reference', Include='Accessibility', Private='true',
-                  HintPath='$(PkgMicrosoft_Private_Winforms)/lib/net11.0/Accessibility.dll')
+    if forms:
+        # Permissions pulls Windows.Extensions transitively. Suppress its RID-specific
+        # package assets so the WinForms runtime pack owns the only host binding.
+        ET.SubElement(items, 'PackageReference', Include='System.Windows.Extensions',
+                      Version=SUPPORT_VERSION, ExcludeAssets='all')
+        ET.SubElement(properties, 'DefineConstants').text = '$(DefineConstants);COMBINED'
+        shutil.copyfile(Path(__file__).with_name('WinFormsConsumer.cs.txt'), app / 'Forms.cs')
+        for name in names:
+            ET.SubElement(items, 'Reference', Include=name, HintPath='assets/formsRef/' + REF + name + '.dll', Private='true')
+    else:
+        # WindowsBase and UIAutomation use Accessibility from WPF's own locked WinForms dependency.
+        ET.SubElement(items, 'PackageReference', Include='Microsoft.Private.Winforms',
+                      Version=SUPPORT_VERSION, GeneratePathProperty='true', ExcludeAssets='all')
+        ET.SubElement(items, 'Reference', Include='Accessibility', Private='true',
+                      HintPath='$(PkgMicrosoft_Private_Winforms)/lib/net11.0/Accessibility.dll')
     for name in REFERENCES:
         ET.SubElement(items, 'Reference', Include=name, HintPath='assets/ref/' + REF + name + '.dll', Private='true')
     def stage(source, destination):
@@ -73,13 +102,18 @@ def prepare(producer, consumer):
         for culture in contract['cultures']:
             member = f'{culture}/{owner}.resources.dll'
             stage('runtime/' + LIB + member, member)
+    if forms:
+        stage('source.assets.json', 'source.assets.json')
+        for member in runtime:
+            if '/' in member:
+                stage('formsRuntime/' + LIB + member, member)
     stage('wpf.selection.json', 'wpf.selection.json')
     project.write(app / 'WpfApp.csproj', encoding='utf-8')
 
     # Let the SDK record runtime DLLs (including the WindowsBase facade collision)
     # in .deps.json while keeping the compiler's inputs on the reference tree.
     targets = app / 'Directory.Build.targets'
-    condition = ' or '.join("'%(ReferenceCopyLocalPaths.Filename)' == '" + name + "'" for name in contract['managed'])
+    condition = ' or '.join("'%(ReferenceCopyLocalPaths.Filename)' == '" + name + "'" for name in [*contract['managed'], *names])
     copies = '<ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="' + condition + '" />'
     dependencies = condition.replace('ReferenceCopyLocalPaths.', 'ReferenceDependencyPaths.')
     copies += f'<ReferenceDependencyPaths Remove="@(ReferenceDependencyPaths)" Condition="{dependencies}" />'
@@ -89,7 +123,16 @@ def prepare(producer, consumer):
         if name not in REFERENCES:
             copies += (f'<ReferencePath Include="{path}" CopyLocal="true" Private="true" '
                        'ReferenceSourceTarget="ResolveAssemblyReference" IncludeRuntimeDependency="true" />')
-    targets.write_text('''<Project>
+    copies += ''.join('<ReferenceCopyLocalPaths Include="assets/formsRuntime/' + LIB + name + '.dll" />' for name in names)
+    select = ''
+    if forms:
+        remove = ' or '.join("'%(ReferencePathWithRefAssemblies.Filename)' == '" + name + "'" for name in names)
+        add = ''.join('<ReferencePathWithRefAssemblies Include="$(MSBuildProjectDirectory)/assets/formsRef/' +
+                      REF + name + '.dll" />' for name in names)
+        select = ('<Target Name="SelectSourceReferences" BeforeTargets="CoreCompile"><ItemGroup>'
+                  '<ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="' +
+                  remove + '" />' + add + '</ItemGroup></Target>')
+    targets.write_text('<Project>' + select + '''
   <Target Name="RecordSourceReferences" AfterTargets="CoreCompile">
     <GetFileHash Files="@(ReferencePathWithRefAssemblies)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="_WpfDigest" />
@@ -100,26 +143,18 @@ def prepare(producer, consumer):
 </Project>
 ''', encoding='utf-8')
     mappings = json.loads((fixture / 'mapping.json').read_text(encoding='utf-8'))
+    checks = ['RecordSourceReferences'] + (['SelectSourceReferences'] if forms else [])
     mappings['projects']['WpfApp/WpfApp.csproj'].update(
         outputFiles=['$(TargetDir)source.references.txt'],
-        documents={'WpfApp/Directory.Build.targets': dict(sha256=digest(targets), targets=['RecordSourceReferences'])})
+        documents={'WpfApp/Directory.Build.targets': dict(sha256=digest(targets), targets=checks)})
     (consumer / 'mappings.json').write_text(json.dumps(mappings, indent=2) + '\n', encoding='utf-8')
     (consumer / 'NuGet.Config').write_text('<configuration><packageSources><clear /></packageSources></configuration>\n')
     (consumer / 'global.json').write_text(json.dumps(dict(sdk=dict(version=SDK, rollForward='disable'))) + '\n')
-    (consumer / 'MODULE.bazel').write_text(
-        'module(name="wpf_consumer")\n'
-        'bazel_dep(name="rules_msbuild",version="0.0.0")\n'
-        'local_path_override(module_name="rules_msbuild",path=' + json.dumps(ROOT.as_posix()) + ')\n'
-        'bazel_dep(name="wpf_graph",version="0.0.0")\n'
-        'local_path_override(module_name="wpf_graph",path=' + json.dumps(producer.as_posix()) + ')\n', encoding='utf-8')
-    (consumer / 'BUILD.bazel').write_text('''load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
-msbuild_sync(name="sync",projects=["WpfApp/WpfApp.csproj"],mappings="mappings.json",
-    package_lock="@wpf_graph//:wpf_packages",package_build=True,inputs={
-        "@wpf_graph//:wpf_reference_pack":"WpfApp/assets/ref",
-        "@wpf_graph//:wpf_runtime_pack":"WpfApp/assets/runtime",
-        "@wpf_graph//:wpf_manifest":"WpfApp/assets/wpf.selection.json",
-    })
-''', encoding='utf-8')
+    with (consumer / 'BUILD.bazel').open('a', encoding='utf-8') as output:
+        if not forms:
+            output.write('load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")\n')
+        output.write('msbuild_sync(name="sync",projects=["WpfApp/WpfApp.csproj"],mappings="mappings.json",'
+                     'package_lock="@wpf_graph//:wpf_packages",package_build=True,inputs=' + json.dumps(inputs) + ')\n')
 
 
 def declare_app(consumer):
@@ -227,32 +262,49 @@ def verify_launch(text, manifest, *, expected_controls=None):
     return loaded
 
 
-def verify_copy(command, products, directory, loaded, manifest):
-    copy_runtime(products, directory)
-    verify_products(directory, manifest)
+def check_app(text, manifest, forms=None):
+    loaded = verify_launch(text, manifest)
+    if forms:
+        receipt = winforms_source.check_launch(text, forms)
+        if any(Path(receipt[key]) != Path(loaded[key]) for key in ('directory', 'dotnet')):
+            raise ValueError('Expected both frameworks in the same app directory and host')
+        loaded['forms'] = receipt
+    return loaded
+
+
+def verify_copy(command, products, directory, loaded, manifest, forms=None):
     dotnet = Path(loaded['dotnet'])
     env = bazel_environment(DOTNET_ROOT=str(dotnet.parent), DOTNET_MULTILEVEL_LOOKUP='0')
-    launch = [dotnet, directory / 'WpfApp.dll']
-    text = command('copied-app', launch, cwd=directory, env=env)
-    if Path(verify_launch(text, manifest)['directory']) != directory:
-        raise RuntimeError('Expected the copy to load from its own directory')
-    (directory / 'PresentationFramework.dll').unlink()
-    text = command('missing-product', launch, cwd=directory, env=env, success=False)
-    if 'Missing WPF product: PresentationFramework.dll' not in text or 'WPF-RECEIPT:' in text:
-        raise RuntimeError('Missing DLL did not trigger the guard')
+    controls = [('', 'PresentationFramework.dll', 'Missing WPF product: PresentationFramework.dll')]
+    if forms:
+        controls.append(('-forms', 'System.Windows.Forms.dll', 'Missing source runtime product: System.Windows.Forms'))
+    for suffix, filename, error in controls:
+        copy = directory.with_name(directory.name + suffix)
+        copy_runtime(products, copy)
+        verify_products(copy, manifest)
+        if forms:
+            winforms_source.verify_output(copy, forms)
+        launch = [dotnet, copy / 'WpfApp.dll']
+        text = command('copied-app' + suffix, launch, cwd=copy, env=env)
+        if Path(check_app(text, manifest, forms)['directory']) != copy:
+            raise RuntimeError('Expected the copy to load from its own directory')
+        (copy / filename).unlink()
+        text = command('missing-product' + suffix, launch, cwd=copy, env=env, success=False)
+        if error not in text or 'WPF-RECEIPT:' in text or 'SOURCE-RECEIPT:' in text:
+            raise RuntimeError('Missing DLL did not trigger the guard: ' + filename)
 
 
 BUILD_ARGS = ['//:graph', '@wpf_graph//:wpf_manifest', '--output_groups=+diagnostics,+intermediates']
 
 
-def build_flags(work, producer_work):
-    return ['--jobs=2', '--remote_cache=', '--disk_cache=' + str(work / 'cache'),
+def build_flags(work, producer_work, disk_cache=None):
+    return ['--jobs=2', '--remote_cache=', '--disk_cache=' + str(disk_cache or work / 'cache'),
             '--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1', '--distdir=' + str(producer_work)]
 
 
-def run(consumer, producer_work, *, build_only=False, trace=False):
+def run(consumer, producer_work, *, build_only=False, trace=False, combined=False, disk_cache=None):
     startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(consumer.parent / 'o'))
-    flags = build_flags(consumer.parent, producer_work)
+    flags = build_flags(consumer.parent, producer_work, disk_cache)
     receipts = []
 
     def command(name, args, *, cwd=consumer, env=None, success=True):
@@ -271,17 +323,27 @@ def run(consumer, producer_work, *, build_only=False, trace=False):
     try:
         command('sync', startup + ['run', '//:sync'] + flags)
         declare_app(consumer)
-        command('build', startup + ['build'] + BUILD_ARGS + flags)
+        extra = ['//:manifest.json'] if combined else []
+        command('build', startup + ['build'] + BUILD_ARGS + extra + flags)
         output = Path(command('bin', startup + ['info', 'bazel-bin']).strip().splitlines()[-1])
         products, manifest = verify_build(output)
+        forms = None
+        if combined:
+            forms = json.loads((output / 'manifest.json').read_text(encoding='utf-8'))
+            deps = json.loads((products / 'WpfApp.deps.json').read_text(encoding='utf-8'))
+            verify_host_bindings(deps, [*REFERENCES, *forms['assemblies']])
+            winforms_source.verify_output(products, forms)
+            lines = (products / 'source.references.txt').read_text(encoding='utf-8').splitlines()
+            winforms_source.verify_references(lines, forms, asset_prefix='WpfApp/assets/formsRef', reference_dir=REF.rstrip('/'))
+            shutil.copyfile(output / 'manifest.json', consumer / 'forms-selection.json')
         shutil.copyfile(products / 'source.references.txt', consumer / 'compiler-references.txt')
         shutil.copyfile(products / 'wpf.selection.json', consumer / 'selection.json')
         command('sync-check', startup + ['run', '//:sync'] + flags + ['--', '--check'])
         if build_only:
             return
-        loaded = verify_launch(command('app', startup + ['run', '//:app'] + flags), manifest)
+        loaded = check_app(command('app', startup + ['run', '//:app'] + flags), manifest, forms)
         (consumer / 'loaded.json').write_text(json.dumps(loaded, indent=2), encoding='utf-8')
-        verify_copy(command, products, consumer.parent / 'copy', loaded, manifest)
+        verify_copy(command, products, consumer.parent / 'copy', loaded, manifest, forms)
     finally:
         command('shutdown', startup + ['shutdown'])
 
@@ -290,16 +352,20 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('producer', type=Path, help='Prepared WPF source module with public pack and package labels')
     parser.add_argument('work', type=Path, help='Fresh short path separate from the producer')
+    parser.add_argument('--disk-cache', type=Path, help='Reuse a local WPF consumer cache')
+    parser.add_argument('--forms', type=Path, help='Also exercise a six-entry winforms_live source module')
     parser.add_argument('--build-only', action='store_true', help='Stop after BAML, pack, compiler and Sync checks')
     parser.add_argument('--trace', action='store_true', help='Record execution logs for the edit benchmark')
     args = parser.parse_args()
     if not args.build_only:
         require_windows()
     producer, work = args.producer.resolve(), args.work.resolve()
-    if producer in work.parents:
+    if producer in work.parents or (args.forms and args.forms.resolve() in work.parents):
         parser.error('Keep the consumer outside the producer workspace')
     work.mkdir()
-    prepare(producer, work / 'app')
-    run(work / 'app', producer.parent, build_only=args.build_only, trace=args.trace)
-    print('PASS WPF consumer build and Sync' if args.build_only else
-          'PASS WPF consumer, rendered XAML, events and missing-product control')
+    prepare(producer, work / 'app', forms=args.forms.resolve() if args.forms else None)
+    run(work / 'app', producer.parent, build_only=args.build_only, trace=args.trace, combined=bool(args.forms),
+        disk_cache=args.disk_cache.resolve() if args.disk_cache else None)
+    label = 'WPF + WinForms' if args.forms else 'WPF'
+    print(f'PASS {label} consumer build and Sync' if args.build_only else
+          f'PASS {label} consumer, rendered XAML, events and missing-product checks')

@@ -222,7 +222,7 @@ def copy_runtime(source, destination):
         path.chmod(0o755 if path.is_dir() else 0o644)
 
 
-def verify_references(lines, manifest, *, asset_prefix=None):
+def verify_references(lines, manifest, *, asset_prefix=None, reference_dir='ref'):
     prefixes = (asset_prefix,) if asset_prefix is not None else ('source', 'assets')
     references = {}
     for line in lines:
@@ -235,7 +235,7 @@ def verify_references(lines, manifest, *, asset_prefix=None):
         references.setdefault(path.rsplit('/', 1)[-1].casefold(), []).append((path, sha256.lower()))
     for name, pair in manifest['assemblies'].items():
         candidates = references.get((name + '.dll').casefold(), [])
-        suffixes = tuple('/' + folder + '/ref/' + name + '.dll' for folder in prefixes)
+        suffixes = tuple('/' + folder + '/' + reference_dir + '/' + name + '.dll' for folder in prefixes)
         if (len(candidates) != 1 or not candidates[0][0].endswith(suffixes) or
                 candidates[0][1] != pair['reference']['sha256']):
             raise ValueError('Compiler did not select the declared source reference: ' + name + ': ' + str(candidates))
