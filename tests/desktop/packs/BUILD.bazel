@@ -1,0 +1,5 @@
+exports_files([
+    "BUILD.bazel",
+    "WinFormsPacks.cs.txt",
+    "WinFormsPacks.csproj",
+])
