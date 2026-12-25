@@ -41,15 +41,16 @@ internal static class GraphBoundaryAnalysis
     internal static AnalyzedGraph Analyze(
         EvaluatedGraph evaluated,
         ProjectCollection collection,
-        string outputRoot,
-        WorkspaceView? view,
-        string[]? packageInputs,
-        GraphMappings mappings,
-        bool resolveReferences,
-        bool singleNode,
-        IReadOnlySet<string>? declaredSources,
-        bool inferReferences)
+        SyncOptions options)
     {
+        var outputRoot = options.OutputRoot;
+        var view = options.View;
+        var packageInputs = options.PackageInputs;
+        var mappings = options.ResolvedMappings;
+        var resolveReferences = options.ResolveReferences;
+        var singleNode = options.SingleNode;
+        var declaredSources = options.DeclaredSources;
+        var inferReferences = options.InferReferences;
         var graph = evaluated.Graph;
         var root = evaluated.Root;
         var nativeLocks = graph.ProjectNodes.Select(node => NuGetLocks.ForProject(node.ProjectInstance.FullPath))

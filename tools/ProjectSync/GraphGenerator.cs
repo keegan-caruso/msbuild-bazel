@@ -17,65 +17,48 @@ internal static class GraphGenerator
         }
     }
 
-    internal static void Run(
-        string root,
-        string sdk,
-        string[] entries,
-        bool check,
-        string outputRoot,
-        string configuration = "Release",
-        string framework = "",
-        WorkspaceView? view = null,
-        bool packageBuild = false,
-        string[]? packageInputs = null,
-        GraphMappings? mappings = null,
-        bool resolveReferences = false,
-        string? publicationRoot = null,
-        bool singleNode = false,
-        bool partitionReport = false,
-        IReadOnlySet<string>? declaredSources = null,
-        bool inferReferences = false)
+    internal static void Run(SyncOptions options)
     {
-        if (resolveReferences && !packageBuild)
+        if (options.ResolveReferences && !options.PackageBuild)
         {
             throw new InvalidDataException("Resolving compiler references requires --package-build for private offline Restore and qualification Build");
         }
-        mappings ??= new GraphMappings(null);
-        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        sdk = Path.TrimEndingDirectorySeparator(sdk);
+        var mappings = options.ResolvedMappings;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Root));
+        var sdk = Path.TrimEndingDirectorySeparator(options.Sdk);
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
-        var properties = new Dictionary<string, string>(mappings.Properties, StringComparer.OrdinalIgnoreCase) { ["Configuration"] = configuration };
-        if (framework.Length != 0)
+        var properties = new Dictionary<string, string>(mappings.Properties, StringComparer.OrdinalIgnoreCase) { ["Configuration"] = options.Configuration };
+        if (options.Framework.Length != 0)
         {
-            properties["TargetFramework"] = framework;
+            properties["TargetFramework"] = options.Framework;
         }
-        GraphEntryProperties.Validate(entries, mappings.EntryProperties, (view?.GraphToolProperties ?? []).Keys);
-        if (!packageBuild && mappings.CppCliHelpers.Count != 0)
+        GraphEntryProperties.Validate(options.Entries, mappings.EntryProperties, (options.View?.GraphToolProperties ?? []).Keys);
+        if (!options.PackageBuild && mappings.CppCliHelpers.Count != 0)
         {
             throw new InvalidDataException("C++/CLI helper mappings require --package-build for locked offline Restore");
         }
-        var solution = GraphSolutions.Validate(root, entries, properties.Keys.Concat(mappings.EntryProperties.Values.SelectMany(values => values.Keys)).Concat((view?.GraphToolProperties ?? []).Keys));
-        using var restored = packageBuild ? new GraphEvaluationWorkspace(root, sdk, entries, properties,
-            view ?? throw new InvalidDataException("Package build sync requires declared package inputs"), view?.GraphToolProperties, mappings, singleNode) : null;
+        var solution = GraphSolutions.Validate(root, options.Entries, properties.Keys.Concat(mappings.EntryProperties.Values.SelectMany(values => values.Keys)).Concat((options.View?.GraphToolProperties ?? []).Keys));
+        using var restored = options.PackageBuild ? new GraphEvaluationWorkspace(root, sdk, options.Entries, properties,
+            options.View ?? throw new InvalidDataException("Package build sync requires declared package inputs"), options.View?.GraphToolProperties, mappings, options.SingleNode) : null;
         if (restored is not null)
         {
             root = restored.Root;
         }
+        var resolved = options with
+        {
+            Root = root,
+            Sdk = sdk,
+            Mappings = mappings
+        };
 
         using var collection = new ProjectCollection();
-        var evaluated = GraphEvaluation.Evaluate(
-            collection, root, sdk, sdkRoot, entries, solution, properties, view, packageBuild,
-            mappings, restored, resolveReferences, declaredSources, inferReferences);
-        var qualified = GraphBoundaryAnalysis.Analyze(
-            evaluated, collection, outputRoot, view, packageInputs, mappings, resolveReferences,
-            singleNode, declaredSources, inferReferences);
-        var initialContract = BuildContract(evaluated, qualified, view, mappings);
-        var emission = GraphStarlarkEmitter.Emit(
-            evaluated, qualified, initialContract, outputRoot, view, mappings, partitionReport,
-            declaredSources, inferReferences);
+        var evaluated = GraphEvaluation.Evaluate(collection, resolved, sdkRoot, solution, properties, restored);
+        var qualified = GraphBoundaryAnalysis.Analyze(evaluated, collection, resolved);
+        var initialContract = BuildContract(evaluated, qualified, resolved);
+        var emission = GraphStarlarkEmitter.Emit(evaluated, qualified, initialContract, resolved);
         var contract = JsonSerializer.Serialize(emission.Contract, IndentedJson) + "\n";
-        Publish(publicationRoot ?? outputRoot, check, contract, emission.Text);
-        if (partitionReport)
+        Publish(options.PublicationRoot ?? options.OutputRoot, options.Check, contract, emission.Text);
+        if (options.PartitionReport)
         {
             PartitionGraph.Report(emission.PartitionGraph, emission.Plan);
         }
@@ -86,9 +69,10 @@ internal static class GraphGenerator
     private static GraphContract BuildContract(
         EvaluatedGraph evaluated,
         AnalyzedGraph qualified,
-        WorkspaceView? view,
-        GraphMappings mappings)
+        SyncOptions options)
     {
+        var view = options.View;
+        var mappings = options.ResolvedMappings;
         Dictionary<string, CppCliHelperContract>? cppCliHelpers = null;
         if (mappings.CppCliHelpers.Count != 0)
         {
