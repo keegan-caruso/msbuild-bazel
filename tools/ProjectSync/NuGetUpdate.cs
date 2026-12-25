@@ -206,7 +206,7 @@ internal static class NuGetUpdate
                     {
                         helper.StageLock(workspace, native);
                     }
-                    await Restore(sdk, workspace, packageRoot, native, helperProperties[native], scratch, engine, httpCache, helper: true, locked: check);
+                    await Restore(sdk, workspace, packageRoot, native, helperProperties[native], scratch, engine, httpCache, helper, locked: check);
                     helperLocks.Add(helper.Project, stable);
                 }
                 finalMetadata = NuGetRestoreMetadata.Read(workspace);
@@ -311,15 +311,15 @@ internal static class NuGetUpdate
         return environment;
     }
 
-    private static async Task Restore(string sdk, string workspace, string packages, string project, Dictionary<string, string> properties, string scratch, string engine, string httpCache, bool helper = false, bool locked = false)
+    private static async Task Restore(string sdk, string workspace, string packages, string project, Dictionary<string, string> properties, string scratch, string engine, string httpCache, CppCliHelper? helper = null, bool locked = false)
     {
         if (!File.Exists(Path.Combine(workspace, project)))
         {
             throw new InvalidDataException("Missing entry project: " + project);
         }
         var start = new ProcessStartInfo(Path.Combine(sdk, "dotnet")) { WorkingDirectory = workspace, UseShellExecute = false };
-        string[] command = helper
-            ? ["msbuild", project, "-t:CppCliHelper", GraphEntryProperties.Argument("RestorePackagesPath", packages), "-p:RestoreForce=true"]
+        string[] command = helper is not null
+            ? ["msbuild", project, "-t:" + CppHelperBinding.Target(project, helper.Project), GraphEntryProperties.Argument("RestorePackagesPath", packages), "-p:RestoreForce=true"]
             : ["restore", project, "--packages", packages, "--force-evaluate"];
         foreach (var argument in command.Concat([
             "-p:RestorePackagesWithLockFile=true", locked ? "-p:RestoreLockedMode=true" : "-p:RestoreLockedMode=false", "-p:NuGetAudit=false",

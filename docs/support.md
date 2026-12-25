@@ -135,6 +135,8 @@ Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [de
 
 In the earlier diagnostic workspace, repeating `bazel build //:graph --disk_cache="$cache" --output_groups=+workspace,+diagnostics --action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1` with a fresh output base on the same host yielded 12 disk hits including `MSBuildGraph`, with no local spawns. All 182 workspace files, 214 directories and the report matched. Full output reproducibility and cross-host recovery remain unverified.
 
+**WPF native Restore (experimental).** On macOS ARM64, `bash scripts/test-managed.sh -method NuGetUpdate.MixedCppHelpersRestoreOnlyTheirDeclaredProject` passed update, offline Sync and Build with synthetic C++/CLI and native projects. It rejected mismatched owners, helper paths and Restore styles. Windows native execution remains unverified.
+
 ### Graph editor snapshots
 
 On macOS ARM64, `DesignTimeBuild` (`tests/graph_build/design_time.py --bazel`) exports compiler inputs without compiling DLLs. Interactive Zed 1.28.1 + `csharp-ls` 0.29.0 verified hover, cross-project Go to Definition, preprocessor-symbol switching, and unsaved edits; the exporter now emits `graph.slnx` verified by MSBuild and `csharp-ls` canary loads. Manual refresh only (no writeback, analyzers, designers, or Windows launcher qualification). See [examples/graph-editor/README.md](../examples/graph-editor/README.md).
