@@ -10,6 +10,11 @@ internal sealed record RestoredInputs(GraphContract Contract, string SdkDigest, 
 
 internal static class PreparedRestore
 {
+    private static string ResolveSdkDigest(GraphContract contract, string sdk) =>
+        Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_TRUSTED_SDK") == "1"
+            ? "bazel-sdk:" + contract.SdkVersion
+            : ContractFiles.TreeDigest(sdk, parallelism: 4);
+
     internal static void Create(GraphContract contract, string root, string sdk, string destination, bool singleNode)
     {
         var files = new ContractFiles(root, sdk);
@@ -31,7 +36,7 @@ internal static class PreparedRestore
             Directory.CreateDirectory(files.Resolve(directory));
         }
         GraphTrees.Verify(contract, files);
-        var sdkDigest = ContractFiles.TreeDigest(sdk);
+        var sdkDigest = ResolveSdkDigest(contract, sdk);
         var key = Key(contract, files, sdkDigest);
         if (contract.Restore!.Outputs.Any(path => File.Exists(files.Resolve(path))) ||
             (Directory.Exists(Path.Combine(root, ".nuget")) && Directory.EnumerateFileSystemEntries(Path.Combine(root, ".nuget")).Any()))
@@ -39,7 +44,9 @@ internal static class PreparedRestore
             throw new InvalidDataException("Restore preparation requires absent outputs and an empty package directory");
         }
         var original = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-            .Select(path => RelativePathComponents.LogicalRelative(root, path)).ToDictionary(path => path, path => ContractFiles.InputDigest(files.Resolve(path)), StringComparer.Ordinal);
+            .Select(path => RelativePathComponents.LogicalRelative(root, path))
+            .AsParallel().WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 4))
+            .ToDictionary(path => path, path => ContractFiles.InputDigest(files.Resolve(path)), StringComparer.Ordinal);
         Restore.Run(contract, root, sdk, singleNode);
         var generated = contract.Restore!.Outputs.Append(".package-source/NuGet.Config").Concat(Directory.Exists(Path.Combine(root, ".nuget"))
             ? Directory.EnumerateFiles(Path.Combine(root, ".nuget"), "*", SearchOption.AllDirectories).Select(path => RelativePathComponents.LogicalRelative(root, path)) : [])
@@ -147,7 +154,7 @@ internal static class PreparedRestore
         string sdkDigest;
         using (GraphProfile.Measure("preparedSdk"))
         {
-            sdkDigest = ContractFiles.TreeDigest(sdk, parallelism: 4);
+            sdkDigest = ResolveSdkDigest(contract, sdk);
         }
         string key;
         using (GraphProfile.Measure("preparedKey"))
