@@ -14,4 +14,17 @@ def runfile(ctx, file):
 
 def safe_relative_path(path):
     """Return True when path is a clean workspace-relative POSIX path."""
-    return not path.startswith("/") and "\\" not in path and not any([part in ["", ".", ".."] for part in path.split("/")])
+    return (
+        bool(path) and
+        not path.startswith("/") and
+        "\\" not in path and
+        "\n" not in path and
+        "\r" not in path and
+        not any([part in ["", ".", ".."] for part in path.split("/")])
+    )
+
+def require_safe_relative_path(path, message):
+    """Validate a clean workspace-relative POSIX path and return it."""
+    if not safe_relative_path(path):
+        fail(message + ": " + path)
+    return path

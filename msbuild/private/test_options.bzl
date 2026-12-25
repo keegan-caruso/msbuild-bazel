@@ -1,5 +1,6 @@
 """Shared test protocol attributes and analysis checks."""
 
+load(":paths.bzl", "safe_relative_path")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 
 TEST_OPTIONS_ATTRS = {
@@ -41,7 +42,7 @@ def validate_test(ctx):
         fail("Declare either test_settings or test_settings_output")
     for attribute in ["test_settings_output", "test_working_directory"]:
         path = getattr(ctx.attr, attribute)
-        if path and (path.startswith("/") or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")])):
+        if path and not safe_relative_path(path):
             fail(attribute + " must be a safe relative path")
     if ctx.attr.shard_count > 1 and ctx.attr.test_protocol == "executable":
         fail("Executable tests do not yet support sharding")

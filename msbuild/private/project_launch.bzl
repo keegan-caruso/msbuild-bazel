@@ -1,7 +1,7 @@
 """Create launchers for explicit executable and test projects."""
 
 
-load(":paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
+load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
 
@@ -73,7 +73,7 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     if test and (ctx.attr.test_settings or ctx.attr.test_settings_output):
         fail("Executable test filtering/settings is not supported")
     for path in [row.destination for row in runtime_data.to_list()] + (ctx.attr.test_output_dirs if test else []):
-        if not path or path.startswith("/") or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]) or any([char in path for char in ["\n", "\r"]]):
+        if not safe_relative_path(path):
             fail("Runtime destinations must be safe relative paths: " + path)
     launcher = ctx.actions.declare_file(ctx.label.name)
     setup = ["resolve_runfile " + _quote(_runfile(ctx, row.file)) + "; copy_input \"$RULES_MSBUILD_RESOLVED_RUNFILE\" \"$temporary/\"" + _quote(row.destination) for row in runtime_data.to_list()]
