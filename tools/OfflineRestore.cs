@@ -8,10 +8,10 @@ internal static class OfflineRestore
     // Keep each root's Restore target, order and properties. A single MSBuild
     // invocation can reuse shared dependency evaluations and target results.
     internal static int Run(ProcessStartInfo start, string config, string feed, string[] roots,
-        Func<string, Dictionary<string, string>> properties, bool singleNode, string? option = null, string target = "Restore")
+        Func<string, Dictionary<string, string>> properties, bool singleNode, string? option = null, Func<string, string>? helperTarget = null)
     {
         var root = start.WorkingDirectory;
-        var scratch = roots.Length > 1 || target != "Restore" ? Directory.CreateTempSubdirectory("graph-restore-") : null;
+        var scratch = roots.Length > 1 || helperTarget is not null ? Directory.CreateTempSubdirectory("graph-restore-") : null;
         try
         {
             var project = Path.Combine(root, roots[0]);
@@ -20,7 +20,7 @@ internal static class OfflineRestore
                 project = Path.Combine(scratch.FullName, "restore.proj");
                 var requests = roots.Select(entry => new XElement("MSBuild",
                     new XAttribute("Projects", Microsoft.Build.Evaluation.ProjectCollection.Escape(Path.Combine(root, entry))),
-                    new XAttribute("Targets", target),
+                    new XAttribute("Targets", helperTarget?.Invoke(entry) ?? "Restore"),
                     new XAttribute("BuildInParallel", "false"),
                     new XAttribute("Properties", string.Join(';', properties(entry)
                         .Select(property => GraphEntryProperties.Assignment(property.Key, property.Value))))));

@@ -2,7 +2,7 @@ using Microsoft.Build.Execution;
 
 namespace RulesMSBuild.ProjectSync;
 
-// WPF restores a generated SDK project inside CppCliHelper. Only its reviewed
+// WPF restores a generated SDK project for each VC owner. Only its reviewed
 // project may supply the package closure for the corresponding native node.
 internal sealed record CppCliHelper(string Project, string Sha256, string TargetFramework, string RuntimeIdentifier)
 {
@@ -28,29 +28,16 @@ internal sealed record CppCliHelper(string Project, string Sha256, string Target
     {
         if (Path.GetExtension(WorkspaceView.Safe(native)) != ".vcxproj" ||
             string.IsNullOrEmpty(Project) || !WorkspaceView.Safe(Project).Split('/').Contains("obj") ||
-            Path.GetFileName(Project) != $"CppClrSupport_{Path.GetFileNameWithoutExtension(native)}.csproj" ||
             Sha256 is not { Length: 64 } || !Sha256.All(char.IsAsciiHexDigit) ||
             string.IsNullOrEmpty(TargetFramework) || string.IsNullOrEmpty(RuntimeIdentifier))
         {
             throw new InvalidDataException("Invalid C++/CLI helper binding: " + native);
         }
+        CppHelperBinding.Target(native, Project);
     }
 
-    internal void ValidateNode(string root, ProjectInstance node)
-    {
-        var intermediate = node.GetPropertyValue("IntermediateOutputPath");
-        var directory = Path.GetFullPath(intermediate, Path.GetDirectoryName(node.FullPath)!);
-        var expected = Path.Combine(directory, "CppCliSupport", Path.GetFileName(Project));
-        if (node.GetPropertyValue("RestoreProjectStyle") != "Unknown" ||
-            node.GetPropertyValue("CLRSupport") != "NetCore" || node.GetPropertyValue("ConfigurationType") != "DynamicLibrary" ||
-            !node.Targets.ContainsKey("CppCliHelper") || intermediate.Length == 0 ||
-            TargetFramework != node.GetPropertyValue("TargetFramework") ||
-            RuntimeIdentifier != "win-" + node.GetPropertyValue("Architecture") ||
-            Project != RelativePathComponents.LogicalRelative(root, expected))
-        {
-            throw new InvalidDataException("C++/CLI helper does not match evaluated project: " + node.FullPath);
-        }
-    }
+    internal void ValidateNode(string root, ProjectInstance node) =>
+        CppHelperBinding.ValidateNode(root, node, Project, TargetFramework, RuntimeIdentifier);
 
     internal void Verify(string root, NuGetRestoreMetadata[] metadata)
     {

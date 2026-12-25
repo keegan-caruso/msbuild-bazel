@@ -74,6 +74,94 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public void MixedCppHelpersRestoreOnlyTheirDeclaredProject()
+    {
+        WriteCppCliFixture();
+        const string bridge = "bridge/Bridge.vcxproj", gfx = "gfx/Gfx.vcxproj";
+        const string helper = "gfx/obj/CppSupport/CppSupport_Gfx.csproj";
+        Write("App.csproj", Read("App.csproj").Replace("<ProjectReference Include=\"bridge/Bridge.vcxproj\" />",
+            """<ProjectReference Include="bridge/Bridge.vcxproj;gfx/Gfx.vcxproj" ReferenceOutputAssembly="false" />"""));
+        var mapping = JsonNode.Parse(Read("map.json"))!;
+        var helpers = mapping["cppCliHelpers"]!;
+        helpers[gfx] = helpers[bridge]!.DeepClone();
+        helpers[gfx]!["project"] = helper;
+        Write("gfx/helper.xml", Read("bridge/helper.xml"));
+        mapping["projects"] = new JsonObject();
+        var template = Read(bridge).Replace("<Project>", """<Project DefaultTargets="Build">""");
+        foreach (var owner in new[] { bridge, gfx })
+        {
+            var cli = owner == bridge;
+            var target = cli ? "CppCliHelper" : "CppHelper";
+            var project = template.Replace("<Target Name=\"Build\" />", $$"""
+                <Target Name="Build" DependsOnTargets="{{target}}">
+                  <Error Condition="'$(RestoreLockedMode)' != 'true'" />
+                  <MakeDir Directories="bin" />
+                  <WriteLinesToFile File="$(TargetPath)" Lines="synthetic" Overwrite="true" />
+                </Target>
+                <Target Name="GetNativeManifest" />
+                <Target Name="GetTargetPath" />
+                <Target Name="GetCopyToOutputDirectoryItems" />
+                """);
+            if (!cli)
+                project = project.Replace("<RestoreProjectStyle>Unknown</RestoreProjectStyle>", "").Replace("NetCore", "false").Replace("DynamicLibrary", "StaticLibrary")
+                    .Replace("Bridge.dll", "Gfx.lib").Replace("CppCliSupport", "CppSupport").Replace("CppClrSupport_Bridge", "CppSupport_Gfx")
+                    .Replace("CppCliHelper", "CppHelper").Replace("<PropertyGroup>", "<PropertyGroup><ManagedCxx>false</ManagedCxx>")
+                    .Replace("</Project>", """<Target Name="CppCliHelper"><Error Text="Wrong helper" /></Target></Project>""");
+            Write(owner, project);
+            var document = new JsonObject
+            {
+                ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf(owner)))),
+                ["inputs"] = new JsonArray(cli ? "bridge/helper.xml" : "gfx/helper.xml"),
+                ["targets"] = new JsonArray("Build", "GetNativeManifest", "GetTargetPath", "GetCopyToOutputDirectoryItems", "CppCliHelper")
+            };
+            if (!cli)
+                document["targets"]!.AsArray().Add("CppHelper");
+            mapping["projects"]![owner] = new JsonObject { ["documents"] = new JsonObject { [owner] = document } };
+        }
+        Write("map.json", mapping.ToJsonString());
+        string[] update = [.. Update(Root, "App.csproj"), "--mappings", "map.json"];
+        ExpectSuccess(update);
+        ExpectSuccess([.. update, "--check"]);
+        var stable = Read("gfx/packages.Gfx.lock.json");
+        foreach (var invalid in new[] { "gfx/obj/CppSupport/CppSupport_Bridge.csproj", "gfx/obj/CppCliSupport/CppClrSupport_Gfx.csproj" })
+        {
+            helpers[gfx]!["project"] = invalid;
+            Write("map.json", mapping.ToJsonString());
+            var refused = Run(Dotnet, update);
+            Assert.NotEqual(0, refused.Code);
+            Assert.Contains(invalid.Contains("Bridge") ? "Invalid C++/CLI helper binding" : "does not match evaluated project", refused.Stdout + refused.Stderr);
+            Assert.Equal(stable, Read("gfx/packages.Gfx.lock.json"));
+        }
+        helpers[gfx]!["project"] = helper;
+        Write("map.json", mapping.ToJsonString());
+        var original = Read(gfx);
+        Write(gfx, original.Replace("<ManagedCxx>false", "<RestoreProjectStyle>Unknown</RestoreProjectStyle><ManagedCxx>false"));
+        var wrongStyle = Run(Dotnet, update);
+        Assert.NotEqual(0, wrongStyle.Code);
+        Assert.Contains("does not match evaluated project", wrongStyle.Stdout + wrongStyle.Stderr);
+        Assert.Equal(stable, Read("gfx/packages.Gfx.lock.json"));
+        Write(gfx, original);
+        string[] sync = [Runner, Root, Path.Combine(SDK, "sdk", "11.0.100"), "App.csproj", "--package-build", "--mappings", "map.json"];
+        ExpectSuccess(sync);
+        ExpectSuccess([.. sync, "--check"]);
+        var contract = Path.GetTempFileName();
+        try
+        {
+            File.Move(PathOf("graph.generated.json"), contract, true);
+            File.Delete(PathOf("graph.generated.bzl"));
+            ExpectSuccess([GraphRunner, "action", Root, contract, PathOf("report.json"), "Build"]);
+            Assert.Equal(stable, Read("gfx/obj/CppSupport/packages.lock.json"));
+            Assert.Equal(Read("bridge/packages.Bridge.lock.json"), Read("bridge/obj/CppCliSupport/packages.lock.json"));
+            Assert.True(File.Exists(PathOf("bridge/bin/Bridge.dll")));
+            Assert.True(File.Exists(PathOf("gfx/bin/Gfx.lib")));
+        }
+        finally
+        {
+            File.Delete(contract);
+        }
+    }
+
+    [Fact]
     public void CppCliHelpersCannotShareTheStagedLock()
     {
         WriteCppCliFixture();

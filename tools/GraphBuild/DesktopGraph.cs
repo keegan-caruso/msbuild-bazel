@@ -56,9 +56,9 @@ internal static class DesktopGraph
 
     // NuGet's dependency spec and cache depend on the restore host. Run both
     // helper invocations under the same engine so the byte checks stay strict.
-    internal static void Restore(string host, ContractFiles files, string sdkVersion, string native, Dictionary<string, string> properties)
+    internal static void Restore(string host, ContractFiles files, string sdkVersion, string native, Dictionary<string, string> properties, string target)
     {
-        var request = new XElement("Helper", new XAttribute("Sdk", files.Sdk),
+        var request = new XElement("Helper", new XAttribute("Sdk", files.Sdk), new XAttribute("Target", target),
             new XElement("Node", new XAttribute("Entry", true), new XAttribute("Path", files.Resolve(native)),
                 properties.Select(p => new XElement("Property", new XAttribute("Name", p.Key), p.Value))));
         Run(host, files, sdkVersion, request, properties, ResolvePlatformVersion(properties, []));

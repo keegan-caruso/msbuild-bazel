@@ -226,7 +226,7 @@ internal static class GraphEvaluation
                 {
                     Volatile.Write(ref plainReferences, false);
                 }
-                var (traversal, cpp) = ValidateSupportedProject(project, path, Relative, IsSdk, IsRestored, IsBoundReference);
+                var (traversal, cpp) = ValidateSupportedProject(project, path, mappings, Relative, IsSdk, IsRestored, IsBoundReference);
                 ValidatePackageReferences(project, path, packageBuild, packageIdentities, Relative);
                 var documents = project.Imports.Select(import => import.ImportedProject).Append(project.Xml)
                     .Where(document => !IsSdk(document.FullPath) && !IsRestored(document.FullPath))
@@ -239,6 +239,10 @@ internal static class GraphEvaluation
                     definitions, evaluationProducers, customRestoreDocuments, compilerSources);
 
                 var instance = project.CreateProjectInstance();
+                if (cpp && mappings.CppCliHelpers.TryGetValue(Relative(path), out var helper))
+                {
+                    helper.ValidateNode(root, instance);
+                }
                 AnalyzerConfigs.Bound(project, instance, root, sdkRoot);
                 outputs[ConfiguredProjectKey.Create(instance)] = GraphProjectKind.IsTraversal(instance) ? [] : binding.OutputFiles
                     .SelectMany(value => project.ExpandString(value).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -296,6 +300,7 @@ internal static class GraphEvaluation
     private static (bool Traversal, bool Cpp) ValidateSupportedProject(
         Project project,
         string path,
+        GraphMappings mappings,
         Func<string, string> relative,
         Func<string, bool> isSdk,
         Func<string, bool> isRestored,
@@ -312,11 +317,11 @@ internal static class GraphEvaluation
         var il = Path.GetExtension(path) == ".ilproj" && sdkNames.Contains("Microsoft.NET.Sdk.IL", StringComparer.Ordinal) &&
             project.GetPropertyValue("Language") == "IL";
         var cpp = Path.GetExtension(path) == ".vcxproj";
-        if (cpp && (project.GetPropertyValue("CLRSupport") != "NetCore" ||
-            project.GetPropertyValue("ConfigurationType") != "DynamicLibrary" ||
+        var cli = cpp && project.GetPropertyValue("CLRSupport") == "NetCore" && project.GetPropertyValue("ConfigurationType") == "DynamicLibrary";
+        if (cpp && ((!cli && !mappings.CppCliHelpers.ContainsKey(relative(path))) ||
             project.GetPropertyValue("TargetPath").Length == 0 || !project.Targets.ContainsKey("Build")))
         {
-            throw new InvalidDataException("Expected a C++/CLI NetCore dynamic library with Build and TargetPath: " + relative(path));
+            throw new InvalidDataException("Expected a C++/CLI NetCore dynamic library or a mapped native library with Build and TargetPath: " + relative(path));
         }
         var managed = il || sdkNames.Any(name => name is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly");
         var supportedSdks = sdkNames.All(name => name is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" or "Microsoft.NET.Sdk.Razor" or "Microsoft.NET.Sdk.Worker" or "Microsoft.NET.Sdk.BlazorWebAssembly" or "Microsoft.Build.Traversal" or "Microsoft.Build.NoTargets" or "Microsoft.NET.Sdk.IL" or "Microsoft.DotNet.Arcade.Sdk");
