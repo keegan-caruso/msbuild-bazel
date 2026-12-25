@@ -9,6 +9,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 import winforms_compare as comparison
+import winforms_suites as suites
 import winforms_direct as direct
 import winforms_live_products as live
 
@@ -144,6 +145,41 @@ class WinFormsLiveProductsTests(unittest.TestCase):
         (directory / 'extra.dll').write_bytes(b'extra')
         with self.assertRaisesRegex(ValueError, 'pack inventory'):
             verify()
+
+    def test_suite_rejects_incomplete_or_changed_results(self):
+        fixture = """Test run summary: Passed! - D:/out/Forms.Tests.dll (net11.0|x64)
+  total: 15
+  failed: 0
+  succeeded: 12
+  skipped: 3
+"""
+        result = suites.summary(fixture, 'Forms.Tests')
+        self.assertEqual(result, dict(total=15, failed=0, succeeded=12, skipped=3, unrun=0))
+        self.assertEqual(suites.summary(fixture.replace('15', '16'), 'Forms.Tests')['unrun'], 1)
+        for bad in [fixture + fixture, fixture.replace('x64', 'x86'), fixture.replace('15', '14'),
+                    fixture.replace('Forms.Tests', 'Wrong.Tests'), fixture.replace('skipped:', 'missing:')]:
+            with self.assertRaises(ValueError):
+                suites.summary(bad, 'Forms.Tests')
+        for change in [dict(failed=1), dict(unrun=1), dict(succeeded=0), dict(skipped=2)]:
+            self.assertFalse(suites.passed(dict(result, **change), 0, result))
+        self.assertFalse(suites.passed(result, 1, result))
+
+    def test_suite_requires_loaded_pack_product(self):
+        dll = 'Forms.dll'
+        pack = self.base / dll
+        pack.write_bytes(b'graph')
+        work = self.base / 'tests'
+        work.mkdir()
+        local = work / dll
+        local.write_bytes(pack.read_bytes())
+        expected = {dll: pack}
+        self.assertEqual(suites.loaded(dll, work, expected, [str(local)])[dll]['sha256'], comparison.digest(pack))
+        for paths in [[], [str(pack)], [str(local), str(pack)]]:
+            with self.assertRaises(ValueError):
+                suites.loaded(dll, work, expected, paths)
+        local.write_bytes(b'control')
+        with self.assertRaises(ValueError):
+            suites.loaded(dll, work, expected, [str(local)])
 
     def test_missing_satellite_fails_direct_selection(self):
         request = self.direct_request()

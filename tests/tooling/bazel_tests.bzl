@@ -84,6 +84,7 @@ _TESTS = {
         "tests/graph_build/winforms_live_products.py",
         "tests/graph_build/winforms_inventory.py",
         "tests/graph_build/winforms_source.py",
+        "tests/graph_build/winforms_suites.py",
         "tests/graph_build/upstream/winforms-live-products.json",
     ],
     "test_winforms_inventory": ["tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],

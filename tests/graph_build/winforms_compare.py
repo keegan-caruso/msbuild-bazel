@@ -29,7 +29,7 @@ def verify_pack(root, targets, prefix, metadata):
             raise ValueError('Incorrect pack digest: ' + path)
 
 
-def compare(rows, output):
+def verified_runtime(output):
     contract = json.loads((output / 'expected-layouts.json').read_text(encoding='utf-8'))
     recipe = json.loads(live.RECIPE.read_text(encoding='utf-8'))
     recipe['sourceReferences'].update(dict.fromkeys(live.DESIGN_FACADES))
@@ -38,8 +38,14 @@ def compare(rows, output):
             or set(contract['runtime']) != set(runtime) | {'source.assets.json'}):
         raise ValueError('Unexpected WinForms source inventory')
     verify_pack(output / 'forms_packs.ref', contract['references'], 'ref/net11.0/', 'data/FrameworkList.xml')
-    verify_pack(output / 'forms_packs.runtime', {path: contract['runtime'][path] for path in runtime},
+    targets = {path: contract['runtime'][path] for path in runtime}
+    verify_pack(output / 'forms_packs.runtime', targets,
                 'runtimes/win-x64/lib/net11.0/', 'data/RuntimeList.xml')
+    return targets
+
+
+def compare(rows, output):
+    runtime = verified_runtime(output)
     owners = {**control.OWNERS, **live.DESIGN_FACADES, 'System.Windows.Forms.Design': 'System.Windows.Forms.Design'}
     result = dict(source=[], packages=[], satellites=[], native=[])
     for path in runtime:
@@ -50,7 +56,7 @@ def compare(rows, output):
         if control_path.casefold() not in rows:
             raise ValueError('Missing control product: ' + control_path)
         result[kind].append(dict(path=path, control=control_path,
-                                 identical=rows[control_path.casefold()]['sha256'] == contract['runtime'][path]))
+                                 identical=rows[control_path.casefold()]['sha256'] == runtime[path]))
     native_paths = [item['path'] for key, item in rows.items() if '/native/' in key]
     for path in native_paths:
         if Path(path).parts[2] in owners.values():
