@@ -167,7 +167,7 @@ internal static class GraphRunner
             Dictionary<ProjectGraphNode, string[]>? desktop = null;
             if (desktopHost is not null)
             {
-                desktop = DesktopGraph.Build(desktopHost, inputs, contract.SdkVersion);
+                desktop = DesktopGraph.Build(desktopHost, inputs, contract.SdkVersion, options.DebugBinlog ? Path.ChangeExtension(report, ".binlog") : null);
             }
             else
             {
