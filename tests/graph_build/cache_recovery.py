@@ -96,7 +96,7 @@ def measure(root, out, lane, server, controls, stable, baseline):
             if platform.system() == 'Darwin':
                 row['maxRssBytes'] = int(re.search(r'(\d+)\s+maximum resident set size', log.read_text()).group(1))
             if case == 'seed':
-                runner = next((base / 'execroot/_main/bazel-out').glob('*/bin/*.runner/GraphBuild.dll'))
+                runner = next((base / 'execroot/_main/bazel-out').glob('*/bin/**/*.runner/GraphBuild.dll'))
                 row['runnerBytes'] = runner.stat().st_size
                 row['runnerTreeBytes'] = sum(f.stat().st_size for f in runner.parent.rglob('*') if f.is_file())
             for key in ('compilerTasks', 'runnerAllocatedBytes'):

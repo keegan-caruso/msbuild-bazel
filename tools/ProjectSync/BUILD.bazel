@@ -1,3 +1,5 @@
+load("//msbuild:sync.bzl", "msbuild_sync_runner")
+
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
@@ -13,4 +15,15 @@ filegroup(
         "//tools:Runfiles.cs",
         "//tools:msbuild_adapter_sources",
     ],
+)
+
+msbuild_sync_runner(
+    name = "runner",
+    tags = ["manual"],
+)
+
+msbuild_sync_runner(
+    name = "nuget_runner",
+    allow_reuse_sdk_assemblies = False,
+    tags = ["manual"],
 )

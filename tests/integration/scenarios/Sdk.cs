@@ -145,8 +145,8 @@ internal sealed partial class Scenario
                 Check(Json($"{dir}/{name}.runtimeconfig.json")["runtimeOptions"]!["tfm"]!.ToString() == tfm, name);
                 Check(Json($"{dir}/{name}.deps.json")["libraries"]!.AsObject().Any(x => x.Key.StartsWith("Microsoft.Build/")), name);
             }
-            Adapter("ProjectSync", "bazel-bin/sync.project-sync");
-            Adapter("GraphBuild", Directory.GetDirectories("bazel-out").Select(p => p + "/bin/graph_runner.runner").First(Directory.Exists));
+            Adapter("ProjectSync", Path.GetDirectoryName(Directory.EnumerateFiles("bazel-out", "ProjectSync.runtimeconfig.json", SearchOption.AllDirectories).First())!);
+            Adapter("GraphBuild", Path.GetDirectoryName(Directory.EnumerateFiles("bazel-out", "GraphBuild.runtimeconfig.json", SearchOption.AllDirectories).First())!);
             Check(Json("graph.generated.json")["SdkVersion"]!.ToString() == version, version);
             var seed = SdkProducts(version + "-seed");
             string Reference() => Hash($"bazel-bin/graph.graph/workspace/Library/obj/Release/{tfm}/ref/Library.dll");

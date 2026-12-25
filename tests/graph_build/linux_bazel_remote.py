@@ -66,7 +66,7 @@ def main():
             assert report['evaluatedProjects'] == 3, report
             if phase == 'recover':
                 continue
-            payload = next((output / 'execroot/_main/bazel-out').glob('*-exec*/bin/graph_runner.runner/GraphBuild.dll'))
+            payload = next((output / 'execroot/_main/bazel-out').glob('*-exec*/bin/**/*.runner/GraphBuild.dll'))
             digests.append(hashlib.sha256(payload.read_bytes()).hexdigest())
             print(version, value, json.dumps(report), flush=True)
         assert len(set(digests)) == 1, 'Runner identity must not depend on bootstrap output paths'
