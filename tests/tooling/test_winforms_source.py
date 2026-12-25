@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 import sys
@@ -48,6 +49,55 @@ class WinFormsSourceTests(unittest.TestCase):
         self.assertEqual(self.manifest['sourceCommit'], runtime['sourceCommit'])
         self.assertEqual(sorted(probe.REQUIRED), [item['name'] for item in runtime['assemblies']])
 
+    def test_loaded_inventory_requires_matching_paths_digests_and_controls(self):
+        output = self.base / 'workspace'
+        probe.prepare(self.manifest, self.source, output)
+        root = output / 'assets/runtime'
+        loaded = dict(sourceCommit=self.manifest['sourceCommit'], directory=str(root),
+                      controls=dict(apartment='STA', form=True, button=True, clicks=2),
+                      assemblies={name: dict(path=str(root / (name + '.dll')), sha256=pair['runtime']['sha256'])
+                                  for name, pair in self.manifest['assemblies'].items()})
+        probe.verify_loaded(loaded, self.manifest)
+        for change in [dict(apartment='MTA'), dict(form=False), dict(button=False), dict(clicks=1)]:
+            with self.assertRaisesRegex(ValueError, 'STA'):
+                probe.verify_loaded(dict(loaded, controls=dict(loaded['controls'], **change)), self.manifest)
+        with self.assertRaisesRegex(ValueError, 'inventory'):
+            probe.verify_loaded(dict(loaded, assemblies={}), self.manifest)
+        for change in [dict(path=str(self.base / 'System.Windows.Forms.dll')), dict(sha256='0' * 64)]:
+            altered = copy.deepcopy(loaded)
+            altered['assemblies']['System.Windows.Forms'].update(change)
+            with self.assertRaisesRegex(ValueError, 'unexpected product'):
+                probe.verify_loaded(altered, self.manifest)
+        # The launcher deletes the application directory after emitting the receipt.
+        shutil.rmtree(root)
+        probe.verify_loaded(loaded, self.manifest)
+
+    def test_disposable_copy_runs_before_only_forms_dll_is_removed(self):
+        workspace = self.base / 'workspace'
+        probe.prepare(self.manifest, self.source, workspace)
+        staged = workspace / 'assets/runtime'
+        (staged / 'Consumer.dll').write_bytes(b'app')
+        output = self.base / 'disposable'
+        loaded = dict(dotnet=str(self.base / 'dotnet'), directory=str(self.base / 'deleted'))
+        calls = []
+        def command(name, arguments, cwd, env, success=True):
+            calls.append(name)
+            self.assertEqual([loaded['dotnet'], output / 'Consumer.dll'], arguments)
+            self.assertEqual(output, cwd)
+            self.assertEqual('0', env['DOTNET_MULTILEVEL_LOOKUP'])
+            if success:
+                probe.verify_output(output, self.manifest)
+                receipt = dict(sourceCommit=self.manifest['sourceCommit'], directory=str(output),
+                               controls=dict(apartment='STA', form=True, button=True, clicks=2),
+                               assemblies={key: dict(path=str(output / (key + '.dll')), sha256=pair['runtime']['sha256'])
+                                           for key, pair in self.manifest['assemblies'].items()})
+                return 'SOURCE-RECEIPT:' + json.dumps(receipt) + '\nWINFORMS-SOURCE:STA:2'
+            self.assertEqual({'System.Windows.Forms.dll'}, {f.name for f in staged.iterdir()} - {f.name for f in output.iterdir()})
+            return 'Missing source runtime product: System.Windows.Forms'
+        probe.verify_copy(command, staged, output, loaded, self.manifest, {})
+        self.assertEqual(['copied-app', 'missing-product'], calls)
+        probe.verify_output(staged, self.manifest)
+
     def test_project_selects_source_references_without_implicit_desktop_framework(self):
         output = self.base / 'workspace'
         probe.prepare(self.manifest, self.source, output)
@@ -61,6 +111,8 @@ class WinFormsSourceTests(unittest.TestCase):
             self.assertEqual('false', item.findtext('Private'))
         self.assertEqual('false', project.findtext('.//EnableDefaultNoneItems'))
         targets = (output / 'Directory.Build.targets').read_text(encoding='utf-8')
+        self.assertTrue(all(node.get('Condition') == "'$(MSBuildProjectFile)' == 'Consumer.csproj'"
+                            for node in ET.fromstring(targets).iter('Target')))
         self.assertIn('/source/ref/', targets)
         self.assertNotIn('/assets/ref/', targets)
         build = (output / 'BUILD.bazel').read_text(encoding='utf-8')
@@ -245,6 +297,7 @@ internal sealed class Form : IDisposable
 }
 internal sealed class Button : IDisposable
 {
+    public bool IsHandleCreated => false;
     public string Text { get; set; } = "";
     public event EventHandler? Click;
     public void PerformClick() => Click?.Invoke(this, EventArgs.Empty);
@@ -260,6 +313,25 @@ internal static class Application
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
         cls.output = cls.root / 'bin/Release/net11.0'
+
+    def test_pack_tool_blocks_consumer_build_targets(self):
+        project = self.root / 'consumer/external/rules/tests/desktop/packs'
+        project.mkdir(parents=True)
+        (self.root / 'consumer/Directory.Build.targets').write_text(
+            '<Project><Target Name="ConsumerOnly" BeforeTargets="CoreCompile">'
+            '<Error Text="unexpected consumer import" /></Target></Project>')
+        sources = probe.ROOT / 'tests/desktop/packs'
+        for name in ['WinFormsPacks.csproj', 'WinFormsPacks.cs.txt']:
+            shutil.copyfile(sources / name, project / name)
+        def build():
+            return subprocess.run([str(self.dotnet), 'build', 'WinFormsPacks.csproj', '-c', 'Release', '-v:q'],
+                                  cwd=project, capture_output=True, text=True, timeout=120)
+        failed = build()
+        self.assertNotEqual(0, failed.returncode)
+        self.assertIn('unexpected consumer import', failed.stdout + failed.stderr)
+        shutil.copyfile(sources / 'Directory.Build.props', project / 'Directory.Build.props')
+        passed = build()
+        self.assertEqual(0, passed.returncode, passed.stdout + passed.stderr)
 
     def invoke(self, data=None, matching_digest=False, resources=None):
         product = self.output / 'System.Windows.Forms.dll'

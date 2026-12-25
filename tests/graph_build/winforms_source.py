@@ -153,17 +153,23 @@ def stage_assets(manifest, records, assets):
         encoding='utf-8')
 
 
-def write_project(directory, rules, asset_prefix, names, runtime_paths, sdk_version):
+# CoreCLR also provides these facades. The source implementations must appear in
+# the app dependency file for the default load context to prefer the staged DLLs.
+CORE_FACADES = frozenset(['Microsoft.VisualBasic', 'System.Drawing'])
+
+
+def write_project(directory, rules, asset_prefix, names, runtime_paths, sdk_version, *, copy_facades=False):
+    private = CORE_FACADES if copy_facades else frozenset()
     program = rules / 'tests/graph_build/WinFormsConsumer.cs.txt'
     shutil.copyfile(program, directory / 'Program.cs')
     references = ''.join(
         '<Reference Include="' + escape(name, {'"': '&quot;'}) + '"><HintPath>' + asset_prefix + '/ref/' + name +
-        '.dll</HintPath><Private>false</Private></Reference>'
+        '.dll</HintPath><Private>' + ('true' if name in private else 'false') + '</Private></Reference>'
         for name in sorted(names))
     content = ''.join(
         '<None Include="' + asset_prefix + '/' + path + '" Link="' + path[len('runtime/'):] +
         '" CopyToOutputDirectory="PreserveNewest" />'
-        for path in runtime_paths)
+        for path in runtime_paths if Path(path).stem not in private)
     content += '<None Include="' + asset_prefix + '/runtime/source.assets.json" Link="source.assets.json" CopyToOutputDirectory="PreserveNewest" />'
     (directory / 'Consumer.csproj').write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0-windows</TargetFramework>'
@@ -174,11 +180,12 @@ def write_project(directory, rules, asset_prefix, names, runtime_paths, sdk_vers
     condition = ' or '.join("'%(ReferencePathWithRefAssemblies.Filename)' == '" + name + "'" for name in sorted(names))
     selected = ''.join('<ReferencePathWithRefAssemblies Include="$(MSBuildProjectDirectory)/' + asset_prefix + '/ref/' + name + '.dll" />'
                        for name in sorted(names))
+    consumer = """ Condition="'$(MSBuildProjectFile)' == 'Consumer.csproj'" """
     targets.write_text(
-        '<Project><Target Name="SelectSourceReferences" BeforeTargets="CoreCompile"><ItemGroup>'
+        '<Project><Target Name="SelectSourceReferences"' + consumer + 'BeforeTargets="CoreCompile"><ItemGroup>'
         '<ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="' + condition + '" />'
         + selected + '</ItemGroup></Target>'
-        '<Target Name="RecordSourceReferences" AfterTargets="CoreCompile">'
+        '<Target Name="RecordSourceReferences"' + consumer + 'AfterTargets="CoreCompile">'
         '<GetFileHash Files="@(ReferencePathWithRefAssemblies)" Algorithm="SHA256">'
         '<Output TaskParameter="Items" ItemName="_SourceReferenceDigest" /></GetFileHash>'
         '<WriteLinesToFile File="$(TargetDir)source.references.txt" '
@@ -233,14 +240,68 @@ def verify_references(lines, manifest, *, asset_prefix=None):
             raise ValueError('Compiler did not select the declared source reference: ' + name + ': ' + str(candidates))
 
 
-def run(manifest, source, directory):
+def verify_loaded(loaded, manifest):
+    if loaded['sourceCommit'] != manifest['sourceCommit'] or set(loaded['assemblies']) != set(manifest['assemblies']):
+        raise ValueError('Loaded product inventory differs from source selection')
+    if loaded['controls'] != dict(apartment='STA', form=True, button=True, clicks=2):
+        raise ValueError('Missing STA, handle or event evidence')
+    root = Path(loaded['directory'])
+    for name, pair in manifest['assemblies'].items():
+        item = loaded['assemblies'][name]
+        path = root / (name + '.dll')
+        if not path.is_absolute() or Path(item['path']) != path or item['sha256'] != pair['runtime']['sha256']:
+            raise ValueError('Consumer loaded an unexpected product: ' + name)
+
+
+def check_launch(text, manifest):
+    if 'WINFORMS-SOURCE:STA:2' not in text:
+        raise RuntimeError('Consumer omitted the STA success receipt')
+    lines = [line[len('SOURCE-RECEIPT:'):] for line in text.splitlines() if line.startswith('SOURCE-RECEIPT:')]
+    if len(lines) != 1:
+        raise RuntimeError('Expected one loaded-source receipt')
+    loaded = json.loads(lines[0])
+    verify_loaded(loaded, manifest)
+    return loaded
+
+
+def verify_copy(command, staged, output, loaded, manifest, env):
+    # The launcher removes its temporary run directory on exit. Use the
+    # durable graph products to reproduce the exact manifest-checked bytes.
+    copy_runtime(staged, output)
+    verify_output(output, manifest)
+    dotnet_env = dict(env)
+    dotnet_env['DOTNET_ROOT'] = str(Path(loaded['dotnet']).parent)
+    dotnet_env['DOTNET_MULTILEVEL_LOOKUP'] = '0'
+    launch = [loaded['dotnet'], output / 'Consumer.dll']
+    copied = check_launch(command('copied-app', launch, cwd=output, env=dotnet_env), manifest)
+    if Path(copied['directory']) != output:
+        raise RuntimeError('Expected the disposable app to load its own copies')
+    (output / 'System.Windows.Forms.dll').unlink()
+    text = command('missing-product', launch, cwd=output, success=False, env=dotnet_env)
+    if 'Missing source runtime product: System.Windows.Forms' not in text or 'SOURCE-RECEIPT:' in text:
+        raise RuntimeError('Missing-product process failed without the expected source guard')
+
+
+def require_windows():
     if os.name != 'nt' or platform.machine().lower() not in ['amd64', 'x86_64']:
         raise ValueError('run requires native Windows x64; prepare and portable tests work on other hosts')
-    from fixture_host import bazel_environment, bazel_startup
+
+
+def run(manifest, source, directory):
+    require_windows()
     prepare(manifest, source, directory)
+    run_prepared(directory, manifest)
+
+
+def run_prepared(directory, manifest=None):
+    """Build and run a prepared consumer. Direct layouts supply the manifest at build time."""
+    require_windows()
+    from fixture_host import bazel_environment, bazel_startup
+    direct = manifest is None
     directory = Path(directory).resolve()
     base = directory.parent / (directory.name + '-bazel')
     startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(base))
+    flags = ['--jobs=2', '--remote_cache=', '--disk_cache=']
     receipts = []
     def command(name, arguments, cwd=directory, success=True, env=None):
         result = subprocess.run([str(x) for x in arguments], cwd=cwd, env=bazel_environment() if env is None else env,
@@ -253,44 +314,30 @@ def run(manifest, source, directory):
             raise RuntimeError(name + ' returned unexpected exit status; see log')
         return result.stdout.decode(errors='replace')
     try:
-        command('sync', startup + ['run', '//:sync'])
+        command('sync', startup + ['run', '//:sync'] + flags)
         build = directory / 'BUILD.bazel'
         build.write_text(build.read_text(encoding='utf-8') +
             'load(":graph.generated.bzl","app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")\n'
             'app_graph(name="graph",profile_build=True)\n'
             'msbuild_graph_binary(name="app",graph=":graph",project="Consumer.csproj")\n', encoding='utf-8')
-        command('build', startup + ['build', '//:graph', '--output_groups=+diagnostics',
-                                   '--remote_cache=', '--disk_cache='])
-        inventories = list((directory / 'bazel-bin/graph.graph/workspace').rglob('source.references.txt'))
+        packs = ['//:manifest.json', '//:forms_reference_pack', '//:forms_runtime_pack'] if direct else []
+        command('build', startup + ['build', '//:graph', '--output_groups=+diagnostics'] + flags + packs)
+        output_root = Path(command('bin', startup + ['info', 'bazel-bin']).strip().splitlines()[-1])
+        if direct:
+            manifest = json.loads((output_root / 'manifest.json').read_text(encoding='utf-8'))
+            shutil.copyfile(output_root / 'manifest.json', directory / 'selection.json')
+        inventories = list((output_root / 'graph.graph/workspace').rglob('source.references.txt'))
         if len(inventories) != 1:
             raise RuntimeError('Expected one compiler reference inventory')
-        verify_references(inventories[0].read_text(encoding='utf-8').splitlines(), manifest, asset_prefix='source')
+        verify_references(inventories[0].read_text(encoding='utf-8').splitlines(), manifest, asset_prefix='assets' if direct else 'source')
         shutil.copyfile(inventories[0], directory / 'compiler-references.txt')
-        command('sync-check', startup + ['run', '//:sync', '--', '--check'])
-        text = command('consumer', startup + ['run', '//:app'])
-        if 'WINFORMS-SOURCE:STA:2' not in text:
-            raise RuntimeError('Consumer omitted the STA success receipt')
-        # Use the exact SDK-selected muxer reported by the consumer for a disposable output copy.
-        lines = [line[len('SOURCE-RECEIPT:'):] for line in text.splitlines() if line.startswith('SOURCE-RECEIPT:')]
-        if len(lines) != 1:
-            raise RuntimeError('Expected one loaded-source receipt')
-        loaded = json.loads(lines[0])
+        command('sync-check', startup + ['run', '//:sync'] + flags + ['--', '--check'])
+        text = command('consumer', startup + ['run', '//:app'] + flags)
+        loaded = check_launch(text, manifest)
         (directory / 'loaded.json').write_text(json.dumps(loaded, indent=2) + '\n', encoding='utf-8')
-        for name, pair in manifest['assemblies'].items():
-            item = loaded['assemblies'][name]
-            if item['sha256'] != pair['runtime']['sha256'] or Path(item['path']).parent != Path(loaded['directory']):
-                raise RuntimeError('Consumer loaded an unexpected product: ' + name)
         output = directory.parent / (directory.name + '-missing-product')
-        copy_runtime(loaded['directory'], output)
-        verify_output(output, manifest)
-        (output / 'System.Windows.Forms.dll').unlink()
-        dotnet_env = dict(bazel_environment())
-        dotnet_env['DOTNET_ROOT'] = str(Path(loaded['dotnet']).parent)
-        dotnet_env['DOTNET_MULTILEVEL_LOOKUP'] = '0'
-        text = command('missing-product', [loaded['dotnet'], output / 'Consumer.dll'], cwd=output, success=False, env=dotnet_env)
-        if 'Missing source runtime product: System.Windows.Forms' not in text:
-            raise RuntimeError('Missing-product process failed without the expected source guard')
+        verify_copy(command, inventories[0].parent, output, loaded, manifest, bazel_environment())
     finally:
         try:
             command('shutdown', startup + ['shutdown'])

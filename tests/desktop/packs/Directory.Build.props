@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Local Windows actions place the consumer's targets above this tool. -->
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
+  </PropertyGroup>
+</Project>
