@@ -226,7 +226,7 @@ def _graph_action(ctx, prepare = False):
             continue
         if direct_build and (not file.is_source or file.path != relative or file.is_directory):
             fail("sandbox_inputs requires regular source files at their workspace paths")
-        if relative.startswith("/") or any([part in ["", ".", ".."] for part in relative.split("/")]):
+        if not safe_relative_path(relative):
             fail("Graph source requires a safe workspace-relative destination: " + relative)
         if relative in compile_only:
             # Keep Exists() and Compile globs stable without keying the action on source bytes.

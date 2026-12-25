@@ -2,6 +2,7 @@
 
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":inputs.bzl", "msbuild_tool")
+load(":paths.bzl", "safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo", "product", "product_attrs")
 load(":providers.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
 
@@ -51,7 +52,7 @@ msbuild_layout = rule(implementation = _layout, attrs = {"paths": attr.label_key
 
 def _runtime(ctx):
     path = ctx.attr.entry_point
-    if path.startswith("/") or "\\" in path or any([p in ["", ".", ".."] for p in path.split("/")]):
+    if not safe_relative_path(path):
         fail("Runtime entry_point must be a safe relative path")
     for name in ctx.attr.env:
         if not name or any([c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_" for c in name.elems()]) or name.startswith("DOTNET_ROOT") or name in ["DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP", "CORE_ROOT"]:

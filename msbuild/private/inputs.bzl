@@ -1,10 +1,11 @@
 """Complete build tool layouts and declared MSBuild task bindings."""
 
+load(":paths.bzl", "safe_relative_path")
 load(":providers.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "MSBuildToolInfo")
 
 def _tool(ctx):
     entry = ctx.attr.entry_point
-    if entry.startswith("/") or "\\" in entry or any([part in ["", ".", ".."] for part in entry.split("/")]):
+    if not safe_relative_path(entry):
         fail("Tool entry_point must be a safe relative file path")
     directory = ctx.attr.layout[MSBuildLayoutInfo].directory
     files = depset([directory])
