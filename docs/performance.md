@@ -70,6 +70,19 @@ fresh output base restored baseline behavior and all three DLL hashes.
 Recovery used the same host, checkout and disk cache. Cross-host and remote
 cache recovery remain unverified for this fixture.
 
+## WPF upstream test runs
+
+One [Windows x64 comparison](../tests/graph_build/upstream/wpf/suites.md#noninteractive-windows-results)
+ran each suite upstream first in noninteractive Session 0. Seconds include
+process startup, the managed load probe and test execution. They exclude
+the build, directory copies and post-run verification.
+
+| Suite | Upstream products (s) | Graph products (s) | Exit code on each side |
+| --- | ---: | ---: | ---: |
+| System.Xaml | 3.268 | 2.519 | 0 |
+| WindowsBase | 6.112 | 6.210 | 0 |
+| PresentationCore | 3.249 | 3.081 | 2 |
+
 ## WinForms upstream test runs
 
 One [Windows x64 comparison](../tests/graph_build/upstream/winforms-suites.md#noninteractive-windows-results)
