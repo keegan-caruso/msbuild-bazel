@@ -139,6 +139,16 @@ def _runtime(ctx, test = False):
             fail("native_runfiles requires an executable test")
         files = _native_runtime(ctx, graph, directory, assembly, data)
         return _create_executable_launcher(ctx, assembly, None, data, test, app_files = files)
+    if test and ctx.attr.test_protocol in ["mtp", "vstest"] and graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files:
+        return _create_test_protocol_launcher(
+            ctx,
+            ctx.toolchains[_TOOLCHAIN],
+            assembly.removesuffix(".dll"),
+            None,
+            data,
+            graph.coverage_sources,
+            split_inputs = runtime_inputs(graph.artifacts, directory, "."),
+        )
     output = _copy_project_output(ctx, graph, directory, assembly, ".runtime", "MSBuildGraphRuntime")
     if not test or ctx.attr.test_protocol == "executable":
         return _create_executable_launcher(ctx, assembly.removesuffix(".dll") + ".dll", output, data, test)

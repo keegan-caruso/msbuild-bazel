@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using RulesMSBuild;
 using static RulesMSBuild.ArtifactTools.Program;
 
@@ -6,6 +7,41 @@ namespace RulesMSBuild.ArtifactTools;
 
 internal static class TestProtocolLaunch
 {
+    private static void StageLayout(LayoutEntry[] layout, string runtimeDirectory, Runfiles runfiles)
+    {
+        var indexes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var entry in layout)
+        {
+            if (entry.Copies is { Length: > 0 } indexPath)
+            {
+                if (!indexes.TryGetValue(indexPath, out var names))
+                {
+                    names = JsonSerializer.Deserialize(File.ReadAllText(runfiles.Resolve(Safe(indexPath))), ArtifactJson.Default.HashSetString)
+                        ?? throw new InvalidDataException("Missing runtime copy index");
+                    indexes.Add(indexPath, names);
+                }
+                if (!names.Contains(Path.GetFileName(entry.Path)))
+                {
+                    continue;
+                }
+            }
+            var source = runfiles.Resolve(Safe(entry.Source));
+            if (entry.Directory)
+            {
+                var targetRoot = entry.Path is "" or "." ? runtimeDirectory : Path.Combine(runtimeDirectory, Safe(entry.Path));
+                Directory.CreateDirectory(targetRoot);
+                foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                {
+                    CopyInput(file, Path.Combine(targetRoot, Safe(RelativePathComponents.LogicalRelative(source, file))));
+                }
+            }
+            else
+            {
+                CopyInput(source, Path.Combine(runtimeDirectory, Safe(entry.Path)));
+            }
+        }
+    }
+
     internal static void CopyInput(string source, string destination)
     {
         Copy(source, destination);
@@ -42,12 +78,19 @@ internal static class TestProtocolLaunch
         Directory.CreateDirectory(runtimeDirectory);
         try
         {
-            var input = runfiles.Resolve(Safe(request.Entry));
-            // Bazel test runfiles expand tree artifacts into file symlinks.
-            // This directory is the selected declared graph output, not a host tree.
-            foreach (var file in Directory.EnumerateFiles(input, "*", SearchOption.AllDirectories))
+            if (request.RuntimeLayout is { Length: > 0 } layout)
             {
-                CopyInput(file, Path.Combine(runtimeDirectory, Safe(RelativePathComponents.LogicalRelative(input, file))));
+                StageLayout(layout, runtimeDirectory, runfiles);
+            }
+            else
+            {
+                var input = runfiles.Resolve(Safe(request.Entry));
+                // Bazel test runfiles expand tree artifacts into file symlinks.
+                // This directory is the selected declared graph output, not a host tree.
+                foreach (var file in Directory.EnumerateFiles(input, "*", SearchOption.AllDirectories))
+                {
+                    CopyInput(file, Path.Combine(runtimeDirectory, Safe(RelativePathComponents.LogicalRelative(input, file))));
+                }
             }
             foreach (var file in request.Data)
             {
@@ -55,8 +98,18 @@ internal static class TestProtocolLaunch
             }
 
             var runtimeHost = request.RuntimeHost ?? throw new InvalidDataException("Missing declared runtime host");
-            var hostRoot = runfiles.Resolve(Safe(runtimeHost.Directory));
-            var host = Path.Combine(hostRoot, Safe(runtimeHost.EntryPoint));
+            string hostRoot;
+            string host;
+            if (runtimeHost.EntryFile is { Length: > 0 } entryFile)
+            {
+                host = runfiles.Resolve(Safe(entryFile));
+                hostRoot = Path.GetDirectoryName(host) ?? throw new InvalidDataException("Invalid declared runtime host: " + host);
+            }
+            else
+            {
+                hostRoot = runfiles.Resolve(Safe(runtimeHost.Directory));
+                host = Path.Combine(hostRoot, Safe(runtimeHost.EntryPoint));
+            }
             if (!File.Exists(host))
             {
                 throw new InvalidDataException("Missing declared runtime host: " + host);
