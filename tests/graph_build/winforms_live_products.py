@@ -10,8 +10,9 @@ import json
 from pathlib import Path
 import zipfile
 
+from desktop_harness import relative
 from winforms_inventory import OWNERS, SOURCE_COMMIT
-from winforms_source import prepare, relative, validate
+from winforms_source import prepare, validate
 
 RECIPE = Path(__file__).parent / 'upstream/winforms-live-products.json'
 

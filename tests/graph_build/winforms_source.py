@@ -4,16 +4,21 @@ prepare is portable. run requires native Windows x64 and a pinned Bazel launcher
 The supplied manifest selects trusted producer outputs, not an installed SDK layout.
 """
 import argparse
-import hashlib
 import json
-import os
-from pathlib import Path, PurePosixPath
-import platform
+from pathlib import Path
 import re
 import shutil
-import subprocess
-import time
 from xml.sax.saxutils import escape
+
+from desktop_harness import (
+    BazelWorkspace,
+    ROOT,
+    copy_runtime,
+    digest,
+    relative,
+    require_windows,
+    sdk_version as _sdk_version,
+)
 
 REQUIRED = frozenset([
     'Accessibility', 'Microsoft.VisualBasic', 'Microsoft.VisualBasic.Forms',
@@ -21,20 +26,6 @@ REQUIRED = frozenset([
     'System.Private.Windows.GdiPlus', 'System.Windows.Forms',
     'System.Windows.Forms.Primitives',
 ])
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def relative(value):
-    if not isinstance(value, str) or not value or '\\' in value or ':' in value:
-        raise ValueError('Expected a portable relative asset path: ' + str(value))
-    path = PurePosixPath(value)
-    if path.is_absolute() or any(part in ['', '.', '..'] for part in value.split('/')):
-        raise ValueError('Expected a portable relative asset path: ' + value)
-    return path
 
 
 def asset(root, item):
@@ -96,16 +87,6 @@ def validate(manifest, root):
             raise ValueError('Resource owner must be a selected assembly')
         add(asset(root, {key: item[key] for key in ['path', 'sha256']}), 'runtime/' + destination, 'resource', parts[1])
     return records
-
-
-def _sdk_version(rules):
-    global_json = Path(rules) / 'global.json'
-    if global_json.is_file():
-        data = json.loads(global_json.read_text(encoding='utf-8'))
-        version = data.get('sdk', {}).get('version')
-        if isinstance(version, str) and version:
-            return version
-    return '11.0.100'
 
 
 def prepare(manifest, source, directory, rules=ROOT, *, asset_prefix='source'):
@@ -217,14 +198,6 @@ def verify_output(directory, manifest):
             raise ValueError('Missing or changed staged resource: ' + item['destination'])
 
 
-def copy_runtime(source, destination):
-    """Make a writable negative-control copy of read-only Bazel products."""
-    destination = Path(destination)
-    shutil.copytree(source, destination, copy_function=shutil.copyfile)
-    for path in [destination] + list(destination.rglob('*')):
-        path.chmod(0o755 if path.is_dir() else 0o644)
-
-
 def verify_references(lines, manifest, *, asset_prefix=None, reference_dir='ref'):
     prefixes = (asset_prefix,) if asset_prefix is not None else ('source', 'assets')
     references = {}
@@ -286,11 +259,6 @@ def verify_copy(command, staged, output, loaded, manifest, env):
         raise RuntimeError('Missing-product process failed without the expected source guard')
 
 
-def require_windows():
-    if os.name != 'nt' or platform.machine().lower() not in ['amd64', 'x86_64']:
-        raise ValueError('run requires native Windows x64; prepare and portable tests work on other hosts')
-
-
 def run(manifest, source, directory):
     require_windows()
     prepare(manifest, source, directory)
@@ -309,33 +277,17 @@ def declare_app(directory):
 def run_prepared(directory, manifest=None, *, disk_cache=None):
     """Build and run a prepared consumer. Direct layouts supply the manifest at build time."""
     require_windows()
-    from fixture_host import bazel_environment, bazel_startup
+    from fixture_host import bazel_environment
     direct = manifest is None
     directory = Path(directory).resolve()
     base = directory.parent / (directory.name + '-bazel')
-    startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(base))
     flags = ['--jobs=2', '--remote_cache=', '--disk_cache=' + str(disk_cache or '')]
-    receipts = []
-    def command(name, arguments, cwd=directory, success=True, env=None, split_stderr=False):
-        started = time.monotonic()
-        if disk_cache and name in ['sync', 'build']:
-            arguments = arguments + ['--execution_log_json_file=' + str(directory / (name + '.execution.json'))]
-        result = subprocess.run([str(x) for x in arguments], cwd=cwd, env=bazel_environment() if env is None else env,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE if split_stderr else subprocess.STDOUT,
-                                timeout=1200)
-        (directory / (name + '.log')).write_bytes(result.stdout + (result.stderr or b''))
-        receipts.append(dict(name=name, exitCode=result.returncode, seconds=round(time.monotonic() - started, 3)))
-        (directory / 'receipts.json').write_text(json.dumps(receipts, indent=2) + '\n', encoding='utf-8')
-        if (result.returncode == 0) != success:
-            raise RuntimeError(name + ' returned unexpected exit status; see log')
-        return result.stdout.decode(errors='replace')
-    try:
-        command('sync', startup + ['run', '//:sync'] + flags)
+    with BazelWorkspace(directory, base, flags=flags, trace=bool(disk_cache)) as ws:
+        ws.bazel('sync', 'run', '//:sync')
         declare_app(directory)
         packs = ['//:manifest.json', '//:forms_reference_pack', '//:forms_runtime_pack'] if direct else []
-        command('build', startup + ['build', '//:graph', '--output_groups=+diagnostics'] + flags + packs)
-        output_root = Path(command('bin', startup + ['info', 'bazel-bin'] + flags, split_stderr=True).strip().splitlines()[-1])
+        ws.bazel('build', 'build', '//:graph', '--output_groups=+diagnostics', extra=packs)
+        output_root = ws.bazel_bin()
         if direct:
             manifest = json.loads((output_root / 'manifest.json').read_text(encoding='utf-8'))
             shutil.copyfile(output_root / 'manifest.json', directory / 'selection.json')
@@ -344,17 +296,12 @@ def run_prepared(directory, manifest=None, *, disk_cache=None):
             raise RuntimeError('Expected one compiler reference inventory')
         verify_references(inventories[0].read_text(encoding='utf-8').splitlines(), manifest, asset_prefix='assets' if direct else 'source')
         shutil.copyfile(inventories[0], directory / 'compiler-references.txt')
-        command('sync-check', startup + ['run', '//:sync'] + flags + ['--', '--check'])
-        text = command('consumer', startup + ['run', '//:app'] + flags)
+        ws.bazel('sync-check', 'run', '//:sync', extra=['--', '--check'])
+        text = ws.bazel('consumer', 'run', '//:app')
         loaded = check_launch(text, manifest)
         (directory / 'loaded.json').write_text(json.dumps(loaded, indent=2) + '\n', encoding='utf-8')
         output = directory.parent / (directory.name + '-missing-product')
-        verify_copy(command, inventories[0].parent, output, loaded, manifest, bazel_environment())
-    finally:
-        try:
-            command('shutdown', startup + ['shutdown'])
-        except RuntimeError:
-            pass
+        verify_copy(ws.command, inventories[0].parent, output, loaded, manifest, bazel_environment())
 
 
 def main():

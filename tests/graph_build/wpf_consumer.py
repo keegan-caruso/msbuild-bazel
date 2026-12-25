@@ -3,13 +3,11 @@ import argparse
 import json
 from pathlib import Path
 import shutil
-import subprocess
-import time
 import xml.etree.ElementTree as ET
 
-from fixture_host import ROOT, bazel_environment, bazel_startup
+from desktop_harness import BazelWorkspace, copy_runtime, digest, require_windows
+from fixture_host import ROOT, bazel_environment
 import winforms_source
-from winforms_source import copy_runtime, digest, require_windows
 
 REFERENCES = ('WindowsBase', 'PresentationCore', 'PresentationFramework', 'System.Xaml',
               'UIAutomationProvider', 'UIAutomationTypes', 'System.Windows.Input.Manipulations')
@@ -312,30 +310,13 @@ def build_flags(work, producer_work, disk_cache=None):
 
 
 def run(consumer, producer_work, *, build_only=False, trace=False, combined=False, disk_cache=None):
-    startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(consumer.parent / 'o'))
     flags = build_flags(consumer.parent, producer_work, disk_cache)
-    receipts = []
-
-    def command(name, args, *, cwd=consumer, env=None, success=True, split_stderr=False):
-        if trace and name in ['sync', 'build']:
-            args = args + ['--execution_log_json_file=' + str(consumer / (name + '.execution.json'))]
-        start = time.monotonic()
-        result = subprocess.run(args, cwd=cwd, env=bazel_environment() if env is None else env,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE if split_stderr else subprocess.STDOUT, timeout=3000)
-        (consumer / (name + '.log')).write_bytes(result.stdout + (result.stderr or b''))
-        receipts.append(dict(name=name, exitCode=result.returncode, seconds=round(time.monotonic() - start, 3)))
-        (consumer / 'receipts.json').write_text(json.dumps(receipts, indent=2), encoding='utf-8')
-        if (result.returncode == 0) != success:
-            raise RuntimeError(name + ' returned unexpected status, see log')
-        return result.stdout.decode(errors='replace')
-
-    try:
-        command('sync', startup + ['run', '//:sync'] + flags)
+    with BazelWorkspace(consumer, consumer.parent / 'o', flags=flags, trace=trace, timeout=3000) as ws:
+        ws.bazel('sync', 'run', '//:sync')
         declare_app(consumer)
         extra = ['//:manifest.json'] if combined else []
-        command('build', startup + ['build'] + BUILD_ARGS + extra + flags)
-        output = Path(command('bin', startup + ['info', 'bazel-bin'] + flags, split_stderr=True).strip().splitlines()[-1])
+        ws.bazel('build', 'build', *BUILD_ARGS, *extra)
+        output = ws.bazel_bin()
         products, manifest = verify_build(output)
         forms = None
         if combined:
@@ -348,17 +329,12 @@ def run(consumer, producer_work, *, build_only=False, trace=False, combined=Fals
             shutil.copyfile(output / 'manifest.json', consumer / 'forms-selection.json')
         shutil.copyfile(products / 'source.references.txt', consumer / 'compiler-references.txt')
         shutil.copyfile(products / 'wpf.selection.json', consumer / 'selection.json')
-        command('sync-check', startup + ['run', '//:sync'] + flags + ['--', '--check'])
+        ws.bazel('sync-check', 'run', '//:sync', extra=['--', '--check'])
         if build_only:
             return
-        loaded = check_app(command('app', startup + ['run', '//:app'] + flags), manifest, forms)
+        loaded = check_app(ws.bazel('app', 'run', '//:app'), manifest, forms)
         (consumer / 'loaded.json').write_text(json.dumps(loaded, indent=2), encoding='utf-8')
-        verify_copy(command, products, consumer.parent / 'copy', loaded, manifest, forms)
-    finally:
-        try:
-            command('shutdown', startup + ['shutdown'])
-        except RuntimeError:
-            pass
+        verify_copy(ws.command, products, consumer.parent / 'copy', loaded, manifest, forms)
 
 
 if __name__ == '__main__':

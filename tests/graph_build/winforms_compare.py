@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from desktop_harness import digest
 import winforms_direct as direct
 import winforms_inventory as control
 import winforms_live_products as live
-from winforms_source import digest
 
 
 def verify_pack(root, targets, prefix, metadata):
