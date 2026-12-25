@@ -5,6 +5,8 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_test")
+load("//msbuild:native_tools.bzl", "msbuild_native_tools")
+load("//msbuild:sync.bzl", "msbuild_explain", "msbuild_profile")
 
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
@@ -68,6 +70,25 @@ def _test_protocol_uses_target_runtime(env, targets):
         env.expect.that_collection(runfiles).contains(host.directory.short_path)
     env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
 
+def _unified_native_stable_graph(env, target):
+    build = action(target, "MSBuildGraph")
+    env.expect.that_str(build.argv[0]).contains("dotnet")
+    env.expect.that_str(build.argv[1]).equals("graph")
+    env.expect.that_collection(paths(build.inputs)).contains("msbuild/graph-sandbox.sh")
+
+def _diagnostic_unified_native(env, target):
+    env.expect.that_collection([a.mnemonic for a in target[TestingAspectInfo].actions]).not_contains("MSBuildSyncBootstrap")
+    runfiles = paths(target[DefaultInfo].default_runfiles.files)
+    env.expect.that_collection(runfiles).contains("tests/analysis/dotnet")
+    env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
+    env.expect.that_collection(runfiles).not_contains("tests/analysis/Runner.dll")
+
+def _diagnostic_managed_no_sdk(env, target):
+    env.expect.that_collection([a.mnemonic for a in target[TestingAspectInfo].actions]).not_contains("MSBuildSyncBootstrap")
+    runfiles = paths(target[DefaultInfo].default_runfiles.files)
+    env.expect.that_collection(runfiles).contains("tests/analysis/Runner.dll")
+    env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
+
 def native_launcher_tests(name):
     """Defines native launcher analysis controls.
 
@@ -118,4 +139,64 @@ def native_launcher_tests(name):
         },
         impl = _unused_inputs_uses_shell_executable,
     )
-    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in ["generated", "external", "symlinks", "unix", "missing", "mtp_target_runtime", "layout_native_tools", "unused_inputs_shell"]])
+    msbuild_native_tools(
+        name = name + "_unified_osx",
+        runtime_identifier = "osx-arm64",
+        artifact_tools = ":dotnet",
+    )
+    msbuild_native_tools(
+        name = name + "_unified_linux_arm64",
+        runtime_identifier = "linux-arm64",
+        artifact_tools = ":dotnet",
+    )
+    msbuild_native_tools(
+        name = name + "_unified_linux_x64",
+        runtime_identifier = "linux-x64",
+        artifact_tools = ":dotnet",
+    )
+    unified_toolchains = [
+        str(Label(":" + name + "_unified_osx")),
+        str(Label(":" + name + "_unified_linux_arm64")),
+        str(Label(":" + name + "_unified_linux_x64")),
+    ]
+    msbuild_explain(name = name + "_explain", target = "//:graph", tags = ["manual"])
+    msbuild_profile(name = name + "_profile", target = "//:graph", tags = ["manual"])
+    analysis_test(
+        name = name + "_unified_stable_graph_test",
+        target = ":stable",
+        config_settings = {
+            "//command_line_option:extra_toolchains": unified_toolchains,
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        impl = _unified_native_stable_graph,
+    )
+    analysis_test(
+        name = name + "_explain_unified_native_test",
+        target = ":" + name + "_explain",
+        config_settings = {
+            "//command_line_option:extra_toolchains": unified_toolchains,
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        impl = _diagnostic_unified_native,
+    )
+    analysis_test(
+        name = name + "_profile_managed_test",
+        target = ":" + name + "_profile",
+        config_settings = {
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        impl = _diagnostic_managed_no_sdk,
+    )
+    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in [
+        "generated",
+        "external",
+        "symlinks",
+        "unix",
+        "missing",
+        "mtp_target_runtime",
+        "layout_native_tools",
+        "unused_inputs_shell",
+        "unified_stable_graph",
+        "explain_unified_native",
+        "profile_managed",
+    ]])

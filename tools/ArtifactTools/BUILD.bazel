@@ -14,5 +14,9 @@ filegroup(
         "//tools:MSBuildTool.props",
         "//tools:RelativePathComponents.cs",
         "//tools:Runfiles.cs",
+        "//tools/BuildLauncher:GraphDispatch.cs",
+        "//tools/BuildLauncher:IsolatedDotnet.cs",
+        "//tools/BuildLauncher:Staging.cs",
+        "//tools/BuildLauncher:SyncLaunch.cs",
     ],
 )

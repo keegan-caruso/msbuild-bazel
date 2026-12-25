@@ -1,7 +1,7 @@
 """Graph action execution dispatch: direct sandbox, BuildLauncher, shell, and Bubblewrap."""
 
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "shell_env_exports")
-load(":native_tools.bzl", "build_launcher")
+load(":native_tools.bzl", "build_launcher", "unified_native_tools")
 load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 _STAGED_GRAPH_COMMAND = """set -eu
@@ -195,10 +195,11 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
         mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
     )
     native_launcher = build_launcher(ctx)
-    if native_launcher or linux_stable_paths:
+    use_native_launcher = native_launcher and (not linux_stable_paths or unified_native_tools(ctx))
+    if use_native_launcher or linux_stable_paths:
         args.set_param_file_format("multiline")
         args.use_param_file("@%s", use_always = True)
-    if linux_stable_paths:
+    if linux_stable_paths and not use_native_launcher:
         # External runtime graphs exceed Linux ARG_MAX. Expand in Bash
         # before staging so only individual file paths reach execve.
         command = """set -eu
@@ -207,9 +208,9 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
     unset params
 """ + command
 
-    # Pinned native-v0.1.1 BuildLauncher only handles ordinary (non-Bubblewrap) graphs;
-    # fall back to the shell script when linux_stable_paths is active or no native tool is bound.
-    if native_launcher and not linux_stable_paths:
+    # Unified native ArtifactTools handles both ordinary and Bubblewrap graphs;
+    # pinned native-v0.1.1 BuildLauncher handles ordinary graphs only.
+    if use_native_launcher:
         action["arguments"] = ["graph", args]
         if unused:
             action["unused_inputs_list"] = unused

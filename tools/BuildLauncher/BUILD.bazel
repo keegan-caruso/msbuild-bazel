@@ -2,13 +2,16 @@ exports_files(
     [
         "BUILD.bazel",
         "BuildLauncher.csproj",
+        "GraphDispatch.cs",
         "IsolatedDotnet.cs",
         "Staging.cs",
+        "SyncLaunch.cs",
     ],
     visibility = [
         "//:__pkg__",
         "//tests/managed:__pkg__",
         "//tests/suites:__pkg__",
+        "//tools/ArtifactTools:__pkg__",
         "//tools/GraphBuild:__pkg__",
     ],
 )

@@ -11,6 +11,11 @@ def build_launcher(ctx):
     tools = ctx.toolchains[_TYPE]
     return tools.launcher if tools else None
 
+def unified_native_tools(ctx):
+    """Return whether the bound native toolchain uses unified ArtifactTools."""
+    tools = ctx.toolchains[_TYPE]
+    return bool(tools and getattr(tools, "unified", False))
+
 def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **kwargs):
     """Run the selected ArtifactTools implementation.
 
@@ -19,11 +24,11 @@ def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **
         arguments: ArtifactTools command and parameters.
         inputs: Direct request and data files.
         transitive: Additional input depsets.
-        managed: Require the in-tree helper for features absent from the release.
+        managed: Require the in-tree helper for features absent from legacy releases.
         **kwargs: Remaining ctx.actions.run options.
     """
     tools = ctx.toolchains[_TYPE]
-    if tools and not managed:
+    if tools and (not managed or getattr(tools, "unified", False)):
         executable = tools.artifact_tools
     else:
         sdk = ctx.toolchains[TOOLCHAIN]
