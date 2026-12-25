@@ -4,13 +4,12 @@ load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":graph_artifacts.bzl", "layout_args", "runtime_inputs")
 load(":layouts.bzl", "add_layout_input")
+load(":paths.bzl", "require_safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo")
 load(":providers.bzl", "MSBuildLayoutInfo")
 
 def _safe(value):
-    if not value or value.startswith("/") or "\\" in value or any([part in ["", ".", ".."] for part in value.split("/")]):
-        fail("Runtime layout requires a safe relative path: " + value)
-    return value
+    return require_safe_relative_path(value, "Runtime layout requires a safe relative path")
 
 def _runtime_layout(ctx):
     graph = ctx.attr.graph[MSBuildGraphInfo]
