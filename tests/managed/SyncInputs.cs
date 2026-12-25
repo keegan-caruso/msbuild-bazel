@@ -177,6 +177,35 @@ public sealed class SyncInputs : SyncFixture
     }
 
     [Fact]
+    public void IjwHostSourcePathRequiresDllAndImportLibrary()
+    {
+        using var temp = new Scratch();
+        Directory.CreateDirectory(temp.At("tool/x64"));
+        File.WriteAllText(temp.At("tool/x64/other.dll"), "");
+        File.WriteAllText(temp.At("tool/x64/ijwhost.dll"), "");
+        var inputs = temp.At("inputs.json");
+        Write(App, Project);
+        var mapping = Mapping(App, new { });
+        string[] flags = ["--inputs", inputs, "--runfiles", temp.Root, "--package-build"];
+
+        void WriteBinding(string entry) => File.WriteAllText(inputs, JsonSerializer.Serialize(new
+        {
+            inputs = Array.Empty<object>(),
+            packages = Array.Empty<object>(),
+            bindings = new[] { new { label = "//:ijw", property = "IjwHostSourcePath", runfiles = new[] { "tool" }, entry, closure = true } }
+        }));
+
+        WriteBinding("x64/other.dll");
+        Assert.Contains("requires a declared ijwhost.dll with ijwhost.lib alongside", Sync(mapping, flags, success: false));
+
+        WriteBinding("x64/ijwhost.dll");
+        Assert.Contains("requires a declared ijwhost.dll with ijwhost.lib alongside", Sync(mapping, flags, success: false));
+
+        File.WriteAllText(temp.At("tool/x64/ijwhost.lib"), "");
+        Sync(mapping, flags);
+    }
+
+    [Fact]
     public void VSInstallDirUsesTheDeclaredX64CompilerVersion()
     {
         using var temp = new Scratch();

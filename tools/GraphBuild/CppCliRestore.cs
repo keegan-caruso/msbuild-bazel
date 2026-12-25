@@ -176,7 +176,7 @@ internal static class CppCliRestore
             {
                 foreach (var (key, value) in build)
                 {
-                    properties.TryAdd(key, value);
+                    properties[key] = value;
                 }
                 DesktopGraph.Restore(host, files, contract.SdkVersion, native, properties);
             }
