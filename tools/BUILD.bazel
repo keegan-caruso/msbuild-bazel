@@ -8,6 +8,7 @@ exports_files([
     "Directory.Build.props",
     "MSBuildTool.props",
     "MSBuildAdapter.props",
+    "MSBuildPolicy.cs",
     "PackageSdks.cs",
     "LibraryAssets.cs",
     "NuGetLocks.cs",
@@ -41,6 +42,7 @@ filegroup(
         "GraphSourcePattern.cs",
         "LibraryAssets.cs",
         "MSBuildAdapter.props",
+        "MSBuildPolicy.cs",
         "MSBuildTool.props",
         "NoLinkTree.cs",
         "NuGetLocks.cs",
@@ -50,6 +52,7 @@ filegroup(
         "RelativePathComponents.cs",
         "SdkDirectory.cs",
         "ShortDirectory.cs",
+        "//tools/BuildLauncher:IsolatedDotnet.cs",
     ],
     visibility = ["//visibility:public"],
 )

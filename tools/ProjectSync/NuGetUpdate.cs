@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 
+using RulesMSBuild.BuildLauncher;
+
 namespace RulesMSBuild.ProjectSync;
 
 // NuGet resolves in an owned workspace. Builds consume only the resulting locks.
@@ -209,7 +211,7 @@ internal static class NuGetUpdate
             {
                 var defaults = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase)
                 {
-                    ["NETCoreSdkBundledVersionsProps"] = Path.Combine(engine, "Microsoft.NETCoreSdk.BundledVersions.props")
+                    ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(engine)
                 };
                 (missing, helperProperties) = NuGetGraph.Evaluate(workspace, projects.Distinct(), defaults, mappings, restored);
             }
@@ -368,26 +370,19 @@ internal static class NuGetUpdate
         {
             start.ArgumentList.Add(argument);
         }
-        start.ArgumentList.Add(GraphEntryProperties.Argument("NETCoreSdkBundledVersionsProps", Path.Combine(engine, "Microsoft.NETCoreSdk.BundledVersions.props")));
+        start.ArgumentList.Add(GraphEntryProperties.Argument("NETCoreSdkBundledVersionsProps", MSBuildPolicy.BundledVersionsProps(engine)));
         foreach (var (name, value) in properties.Where(pair => !pair.Key.Equals("TargetFramework", StringComparison.OrdinalIgnoreCase)))
         {
             start.ArgumentList.Add(GraphEntryProperties.Argument(name, value));
         }
+        IsolatedDotnet.Apply(start.Environment);
         foreach (var (name, value) in new Dictionary<string, string>
         {
             ["DOTNET_ROOT"] = sdk,
-            ["DOTNET_NOLOGO"] = "1",
-            ["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1",
-            ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false",
             ["NUGET_PACKAGES"] = packages,
             ["NUGET_HTTP_CACHE_PATH"] = httpCache,
             ["NUGET_PLUGINS_CACHE_PATH"] = Path.Combine(scratch, "plugins"),
             ["DOTNET_MULTILEVEL_LOOKUP"] = "0",
-            ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
-            ["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false",
-            ["MSBUILDDISABLENODEREUSE"] = "1",
-            ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false",
-            ["MSBUILDUSESERVER"] = "0"
         })
         {
             start.Environment[name] = value;

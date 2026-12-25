@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Graph;
+using RulesMSBuild.BuildLauncher;
 
 namespace RulesMSBuild.GraphBuild;
 
@@ -21,9 +22,6 @@ internal sealed record CppCliHelperContract(string Project, string Sha256, strin
 // Build. Both invocations must use the same reviewed helper and locked feed.
 internal static class CppCliRestore
 {
-    private static readonly string[] SourceProperties = ["RestoreSources", "RestoreConfigFile", "RestorePackagesPath",
-        "RestoreFallbackFolders", "RestoreAdditionalProjectSources", "RestoreAdditionalProjectFallbackFolders"];
-
     internal static void ValidateMode(GraphContract contract, string operation, string target, GraphRunOptions options)
     {
         if (contract.CppCliHelpers is not { Count: > 0 })
@@ -38,7 +36,7 @@ internal static class CppCliRestore
         }
         foreach (var properties in (contract.EntryProperties ?? []).Values.Prepend(contract.Properties))
         {
-            if (properties.Keys.Any(key => SourceProperties.Contains(key, StringComparer.OrdinalIgnoreCase)) ||
+            if (properties.Keys.Any(MSBuildPolicy.IsRestoreSourceProperty) ||
                 properties.Any(pair => (pair.Key.Equals("RestoreLockedMode", StringComparison.OrdinalIgnoreCase) ||
                     pair.Key.Equals("RestorePackagesWithLockFile", StringComparison.OrdinalIgnoreCase)) && pair.Value != "true"))
             {
@@ -87,7 +85,7 @@ internal static class CppCliRestore
         using var collection = new ProjectCollection();
         var defaults = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase)
         {
-            ["NETCoreSdkBundledVersionsProps"] = Path.Combine(sdk, "sdk", contract.SdkVersion, "Microsoft.NETCoreSdk.BundledVersions.props")
+            ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk, contract.SdkVersion)
         };
         var graph = new ProjectGraph((contract.Entries ?? [contract.Entry]).Select(entry =>
         {
@@ -185,9 +183,7 @@ internal static class CppCliRestore
                 UseShellExecute = false
             };
             process.Environment[CppHelperBinding.RestorePhase] = "true";
-            process.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
-            process.Environment["MSBUILDUSESERVER"] = "0";
-            process.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            IsolatedDotnet.Apply(process.Environment);
             if (OfflineRestore.Run(process, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode, helperTarget: HelperTarget) != 0)
             {
                 throw new InvalidOperationException("Offline C++/CLI helper Restore failed");
