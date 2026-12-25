@@ -11,7 +11,58 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 import winforms_compare as comparison
 import winforms_direct as direct
+import winforms_edits as edits
 import winforms_live_products as live
+
+
+class WinFormsEditTests(unittest.TestCase):
+    def test_restores_even_on_failure_and_preserves_concurrent_edit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'resource'
+            path.write_bytes(b'original')
+            with self.assertRaises(RuntimeError):
+                with edits.edit(path, b'original', b'edited'):
+                    self.assertEqual(b'edited', path.read_bytes())
+                    raise RuntimeError()
+            self.assertEqual(b'original', path.read_bytes())
+            with self.assertRaisesRegex(ValueError, 'one edit'):
+                with edits.edit(path, b'missing', b'edited'):
+                    self.fail()
+            with self.assertRaisesRegex(ValueError, 'concurrent'):
+                with edits.edit(path, b'original', b'edited'):
+                    path.write_bytes(b'other')
+            self.assertEqual(b'other', path.read_bytes())
+
+    def test_edit_behavior_checks_title_message_clicks_and_framework_change(self):
+        receipt = 'EDIT-RECEIPT:title-v1|desktop-v1:2|Button, Text: Source Forms'
+        edits.check_behavior('recovery', receipt)
+        for phase, before, after in [('resource', 'title-v1', 'title-v2'), ('shared', 'desktop-v1', 'desktop-v2'),
+                                     ('framework', 'Text', 'Label')]:
+            edits.check_behavior(phase, receipt.replace(before, after))
+            for wrong in [receipt, receipt.replace(before, after).replace(':2', ':0')]:
+                with self.assertRaisesRegex(ValueError, 'behavior'):
+                    edits.check_behavior(phase, wrong)
+
+    def test_require_graph_scope_and_output_hashes(self):
+        app = dict(mnemonic='MSBuildGraph', targetLabel='//:graph')
+        forms = dict(app, targetLabel='@@winforms_live+//:workspace')
+        base = dict(logic='logic', app='app', forms='forms')
+        edits.check_phase('warm', edits.summarize([]), base, base)
+        edits.check_phase('resource', edits.summarize([app]), dict(base, app='new'), base)
+        edits.check_phase('shared', edits.summarize([app]), dict(base, logic='new'), base)
+        edits.check_phase('framework', edits.summarize([forms, app]), dict(base, forms='new'), base)
+        hits = [dict(r, cacheHit=True) for r in [forms, app]]
+        edits.check_phase('resource-revert', edits.summarize(hits[1:]), base, base)
+        edits.check_phase('framework-revert', edits.summarize(hits), base, base)
+        edits.check_phase('recovery', edits.summarize(hits), base, base)
+        for phase, actions, hashes in [('shared', [app], base), ('resource', [app, forms], dict(base, app='new')),
+                                       ('framework', [forms], dict(base, forms='new')), ('recovery', [forms, app], base),
+                                       ('shared-revert', hits, base), ('framework-revert', hits[1:], base),
+                                       ('recovery', hits, dict(base, app='wrong')), ('warm', hits, base)]:
+            with self.assertRaises(ValueError, msg=phase):
+                edits.check_phase(phase, edits.summarize(actions), hashes, base)
+        with self.assertRaisesRegex(ValueError, 'Multiple'):
+            edits.summarize([app, app])
 
 
 class WinFormsLiveProductsTests(unittest.TestCase):

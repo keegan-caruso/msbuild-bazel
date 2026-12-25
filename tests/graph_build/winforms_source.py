@@ -12,6 +12,7 @@ import platform
 import re
 import shutil
 import subprocess
+import time
 from xml.sax.saxutils import escape
 
 REQUIRED = frozenset([
@@ -293,7 +294,16 @@ def run(manifest, source, directory):
     run_prepared(directory, manifest)
 
 
-def run_prepared(directory, manifest=None):
+def declare_app(directory):
+    build = directory / 'BUILD.bazel'
+    build.write_text(build.read_text(encoding='utf-8') +
+        'load(":graph.generated.bzl","app_graph")\n'
+        'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")\n'
+        'app_graph(name="graph",profile_build=True)\n'
+        'msbuild_graph_binary(name="app",graph=":graph",project="Consumer.csproj")\n', encoding='utf-8')
+
+
+def run_prepared(directory, manifest=None, *, disk_cache=None):
     """Build and run a prepared consumer. Direct layouts supply the manifest at build time."""
     require_windows()
     from fixture_host import bazel_environment, bazel_startup
@@ -301,26 +311,24 @@ def run_prepared(directory, manifest=None):
     directory = Path(directory).resolve()
     base = directory.parent / (directory.name + '-bazel')
     startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(base))
-    flags = ['--jobs=2', '--remote_cache=', '--disk_cache=']
+    flags = ['--jobs=2', '--remote_cache=', '--disk_cache=' + str(disk_cache or '')]
     receipts = []
     def command(name, arguments, cwd=directory, success=True, env=None):
+        started = time.monotonic()
+        if disk_cache and name in ['sync', 'build']:
+            arguments = arguments + ['--execution_log_json_file=' + str(directory / (name + '.execution.json'))]
         result = subprocess.run([str(x) for x in arguments], cwd=cwd, env=bazel_environment() if env is None else env,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 timeout=1200)
         (directory / (name + '.log')).write_bytes(result.stdout)
-        receipts.append(dict(name=name, exitCode=result.returncode))
+        receipts.append(dict(name=name, exitCode=result.returncode, seconds=round(time.monotonic() - started, 3)))
         (directory / 'receipts.json').write_text(json.dumps(receipts, indent=2) + '\n', encoding='utf-8')
         if (result.returncode == 0) != success:
             raise RuntimeError(name + ' returned unexpected exit status; see log')
         return result.stdout.decode(errors='replace')
     try:
         command('sync', startup + ['run', '//:sync'] + flags)
-        build = directory / 'BUILD.bazel'
-        build.write_text(build.read_text(encoding='utf-8') +
-            'load(":graph.generated.bzl","app_graph")\n'
-            'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")\n'
-            'app_graph(name="graph",profile_build=True)\n'
-            'msbuild_graph_binary(name="app",graph=":graph",project="Consumer.csproj")\n', encoding='utf-8')
+        declare_app(directory)
         packs = ['//:manifest.json', '//:forms_reference_pack', '//:forms_runtime_pack'] if direct else []
         command('build', startup + ['build', '//:graph', '--output_groups=+diagnostics'] + flags + packs)
         output_root = Path(command('bin', startup + ['info', 'bazel-bin']).strip().splitlines()[-1])
