@@ -6,13 +6,16 @@ as in [the manual control](../../desktop/desktop.sh). Keep the writable RC1 SDK
 with the installed `Microsoft.NETCore.App 11.0.0-rtm.26480.113` test runtime.
 Set `UPSTREAM` to the control checkout and `HOST` to that SDK's `dotnet.exe`.
 
-Use the other copy for the [six-entry source graph](winforms-direct.md)
-with the Windows mapping and `win-x64` SDK. After Init, prepare the direct
-consumer and build `//:forms_reference_pack //:forms_runtime_pack //:manifest.json //:expected-layouts.json`.
-Set `BIN` to its absolute `bazel info bazel-bin` path and `OUTPUT` to a fresh
-short path. Run from the rules checkout in Git Bash.
+Follow the [Windows source graph setup](winforms-direct.md#run-on-windows-x64)
+through Init with the other copy. Use fresh short absolute paths for
+`CONSUMER`, `BASE` and `OUTPUT`. Run from Git Bash.
 
 ```sh
+python "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER"
+cd "$CONSUMER"
+"$RULES_MSBUILD_BAZELISK" --output_base="$BASE" build --jobs=2 //:forms_reference_pack //:forms_runtime_pack //:manifest.json //:expected-layouts.json
+BIN=$("$RULES_MSBUILD_BAZELISK" --output_base="$BASE" info bazel-bin | tr -d '\r')
+cd "$RULES"
 bash scripts/dotnet.sh build tests/desktop/Desktop.csproj -c Release
 python tests/graph_build/winforms_suites.py "$UPSTREAM/artifacts/bin" "$BIN" "$HOST" tests/desktop/bin/Release/net11.0/Desktop.dll "$OUTPUT"
 ```

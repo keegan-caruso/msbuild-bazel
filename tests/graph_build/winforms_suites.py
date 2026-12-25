@@ -9,7 +9,7 @@ import subprocess
 import time
 
 from winforms_compare import verified_runtime
-from winforms_source import digest
+from winforms_source import digest, require_windows
 
 PRIMITIVES = 'System.Windows.Forms.Primitives'
 CORE = 'System.Private.Windows.Core'
@@ -125,6 +125,5 @@ if __name__ == '__main__':
     for name in ('upstream', 'bin', 'dotnet', 'hook', 'output'):
         parser.add_argument(name, type=lambda path: Path(path).resolve())
     args = parser.parse_args()
-    if os.name != 'nt':
-        parser.error('Requires Windows x64')
+    require_windows()
     run(args)
