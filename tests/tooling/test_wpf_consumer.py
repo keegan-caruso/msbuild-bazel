@@ -1,0 +1,75 @@
+"""Check evidence from the Windows-only WPF consumer with portable controls."""
+import copy
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
+import wpf_consumer as probe
+
+
+class WpfConsumerTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.manifest = {}
+        for name in probe.REFERENCES:
+            self.manifest[probe.REF + name + '.dll'] = dict(sha256='a' * 64)
+            self.manifest[probe.LIB + name + '.dll'] = dict(sha256='b' * 64)
+        self.manifest[probe.NATIVE + 'wpfgfx_cor3.dll'] = dict(sha256='c' * 64)
+
+    def test_require_compiler_path_and_digest_including_windowsbase(self):
+        lines = [f'D:/w/WpfApp/assets/ref/ref/net11.0/{name}.dll|' + 'A' * 64 for name in probe.REFERENCES]
+        probe.verify_references(lines, self.manifest)
+        for wrong in [lines[1:], lines + [lines[0]], [lines[0].replace('assets/ref', 'sdk')] + lines[1:],
+                      [lines[0].replace('A' * 64, 'B' * 64)] + lines[1:]]:
+            with self.assertRaisesRegex(ValueError, 'compiler reference'):
+                probe.verify_references(wrong, self.manifest)
+
+    def test_require_actual_managed_native_and_render_receipts(self):
+        loaded = {Path(name).name: dict(path=str(self.root / Path(name).name), sha256=data['sha256'])
+                  for name, data in self.manifest.items() if name.startswith(probe.RUNTIME)}
+        record = dict(directory=str(self.root), loaded=loaded,
+                      controls=dict(apartment='STA', mode='SoftwareOnly', label='compiled-xaml-v1',
+                                    text='desktop-v1:2', pixel='A06020FF'))
+
+        def check(value):
+            return probe.verify_launch('WPF-RECEIPT:' + json.dumps(value), self.manifest)
+
+        self.assertEqual(record, check(record))
+        for field in record['controls']:
+            changed = copy.deepcopy(record)
+            changed['controls'][field] = 'wrong'
+            with self.assertRaisesRegex(ValueError, 'rendered'):
+                check(changed)
+        for name in ('WindowsBase.dll', 'wpfgfx_cor3.dll'):
+            for field in ('path', 'sha256'):
+                changed = copy.deepcopy(record)
+                changed['loaded'][name][field] = 'wrong'
+                with self.assertRaisesRegex(ValueError, 'load'):
+                    check(changed)
+            changed = copy.deepcopy(record)
+            del changed['loaded'][name]
+            with self.assertRaisesRegex(ValueError, 'Missing WPF'):
+                check(changed)
+
+    def test_validate_staged_runtime_inventory(self):
+        items = {}
+        for count, prefix, subdir in [(23, probe.REF, ''), (29, probe.LIB, ''), (169, probe.LIB, 'de/'),
+                                      (6, probe.NATIVE, 'native-')]:
+            for i in range(count):
+                name = subdir + str(i) + '.dll'
+                product = self.root / name
+                product.parent.mkdir(parents=True, exist_ok=True)
+                product.write_bytes(name.encode())
+                items[prefix + name] = dict(sha256=probe.digest(product))
+        probe.verify_products(self.root, items)
+        (self.root / 'de/0.dll').write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'staged'):
+            probe.verify_products(self.root, items)
+        del items[probe.LIB + 'de/0.dll']
+        with self.assertRaisesRegex(ValueError, 'Incomplete'):
+            probe.verify_products(self.root, items)
