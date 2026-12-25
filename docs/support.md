@@ -122,6 +122,8 @@ Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [de
 | WindowsBase | 6 | 24 | 32 | 26 |
 | PresentationBuildTasks | 1 | 9 | 14 | 13 |
 
+**WinForms source layouts.** On macOS ARM64, [the direct consumer](../tests/graph_build/upstream/winforms-direct.md) ran `bazel run //:sync` with a fresh output base, Bazel 9.3.3 and SDK 11.0.100-rc.1.26425.128. The 12-project producer built from source. `aquery` confirmed the selector used its workspace and eight locked archives, and the consumer graph used both checked trees. After `bazel build //:graph`, hashes matched for 19 compiler selections, 19 staged runtime assemblies and 52 satellites. Sync `--check` passed. These app-local layouts include implementation references. Windows execution and complete pack coverage remain open.
+
 **WPF C++/CLI (experimental).** On Windows x64, the [desktop host](api.md#experimental-ccli-dependencies), SDK 11.0.100-rc.1.26425.128 and MSVC 14.52.37025 built the 27-project [PresentationFramework graph](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f), including DirectWriteForwarder and PresentationCore. The diagnostic workspace used a private MSBuild resolver configuration and separately published net472 PresentationBuildTasks. The default .NET host fails the VC task (MSB4018).
 
 Repeating `bazel build //:graph --disk_cache="$cache" --output_groups=+workspace,+diagnostics --action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1` with a fresh output base on the same host yielded 12 disk hits including `MSBuildGraph`, with no local spawns. All 182 workspace files, 214 directories and the report matched. Independent rebuilds and cross-host recovery remain unverified.

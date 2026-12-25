@@ -1,4 +1,4 @@
-"""Checked reference/runtime trees for the manual WinForms source handoff fixture."""
+"""Checked reference/runtime trees for the WinForms source fixture."""
 
 load("//msbuild:defs.bzl", "msbuild_layout")
 
@@ -58,3 +58,43 @@ def winforms_layouts(name, references, runtime, manifest, verifier):
             name = name + "_" + role,
             paths = sources | {":" + check: ".verified.json"},
         )
+
+def _select(ctx):
+    request = ctx.actions.declare_file(ctx.label.name + ".request.json")
+    if not ctx.file.workspace.is_directory:
+        fail("WinForms requires the producer graph workspace tree")
+    archives = [file for file in ctx.files.archives if file.basename in ctx.attr.filenames]
+    if sorted([file.basename for file in archives]) != sorted(ctx.attr.filenames):
+        fail("Expected exactly one locked archive per selected WinForms package")
+    ctx.actions.write(request, json.encode({
+        "workspace": ctx.file.workspace.path,
+        "lock": ctx.file.lock.path,
+        "archives": [file.path for file in archives],
+        "recipe": ctx.file.recipe.path,
+        "contract": ctx.outputs.contract.path,
+        "manifest": ctx.outputs.manifest.path,
+        "root": ctx.outputs.contract.dirname + "/" + ctx.label.name,
+    }))
+    ctx.actions.run(
+        executable = ctx.attr.selector[DefaultInfo].files_to_run,
+        arguments = [request.path],
+        inputs = [request, ctx.file.workspace, ctx.file.lock, ctx.file.recipe] + archives,
+        outputs = ctx.outputs.members + [ctx.outputs.manifest, ctx.outputs.contract],
+        mnemonic = "WinFormsSelect",
+        execution_requirements = {"block-network": "1"},
+    )
+
+winforms_products = rule(
+    implementation = _select,
+    attrs = {
+        "archives": attr.label(mandatory = True),
+        "contract": attr.output(mandatory = True),
+        "filenames": attr.string_list(mandatory = True),
+        "lock": attr.label(mandatory = True, allow_single_file = True),
+        "manifest": attr.output(mandatory = True),
+        "members": attr.output_list(mandatory = True),
+        "recipe": attr.label(mandatory = True, allow_single_file = True),
+        "selector": attr.label(mandatory = True, executable = True, cfg = "exec"),
+        "workspace": attr.label(mandatory = True, allow_single_file = True),
+    },
+)

@@ -8,6 +8,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
+import winforms_direct as direct
 import winforms_live_products as live
 
 
@@ -55,6 +56,50 @@ class WinFormsLiveProductsTests(unittest.TestCase):
         name = 'System.Windows.Forms'
         self.assertNotEqual(manifest['assemblies'][name]['reference']['sha256'], manifest['assemblies'][name]['runtime']['sha256'])
         self.assertTrue((self.output / 'manifest.json').is_file())
+
+    def direct_request(self):
+        for owner in direct.LOCALIZED:
+            for culture in direct.CULTURES:
+                resource = self.graph / 'artifacts/bin' / owner / 'Release/net11.0' / culture / (owner + '.resources.dll')
+                resource.parent.mkdir(exist_ok=True)
+                resource.write_bytes((owner + culture).encode())
+        return dict(workspace=self.graph, archives=list(self.archives.rglob('*.nupkg')), lock=self.lock,
+                    root=self.output, manifest=self.base / 'manifest.json', contract=self.base / 'contract.json',
+                    recipe=live.RECIPE)
+
+    def test_declared_archives_only_and_exact_inventory(self):
+        request = self.direct_request()
+        unrelated = self.archives / 'unrelated/file' / request['archives'][0].name
+        unrelated.parent.mkdir(parents=True)
+        unrelated.write_bytes(b'undeclared duplicate')
+        direct.select(request)
+        contract = json.loads(request['contract'].read_text())
+        self.assertEqual(19, len(contract['references']))
+        self.assertEqual(72, len(contract['runtime']))
+        manifest = json.loads(request['manifest'].read_text())
+        direct.source.verify_output(self.output / 'runtime', manifest)
+        for name, pair in manifest['assemblies'].items():
+            self.assertEqual(pair['reference']['sha256'], contract['references'][name + '.dll'])
+
+    def test_missing_satellite_fails_direct_selection(self):
+        request = self.direct_request()
+        next(self.graph.rglob('*.resources.dll')).unlink()
+        with self.assertRaisesRegex(ValueError, 'satellite inventory'):
+            direct.select(request)
+
+    def test_direct_consumer_requires_no_prebuilt_products(self):
+        build = self.base / 'BUILD.bazel'
+        build.write_text('# producer\n')
+        for index in range(2):
+            workspace = self.base / ('app' + str(index))
+            direct.prepare(self.base, workspace)
+            self.assertFalse((workspace / 'assets').exists())
+            self.assertFalse((workspace / 'producer').exists())
+            declaration = (workspace / 'BUILD.bazel').read_text()
+            self.assertIn('workspace="@winforms_live//:forms_workspace"', declaration)
+            self.assertIn('archives="@winforms_live//:forms_archives"', declaration)
+            self.assertIn('inputs={":forms_references":"assets/ref",":forms_runtime":"assets/runtime"}', declaration)
+        self.assertEqual(1, build.read_text().count('output_group="workspace"'))
 
     def test_missing_true_reference_does_not_use_runtime_as_fallback(self):
         (self.graph / self.recipe['sourceReferences']['System.Windows.Forms']).unlink()

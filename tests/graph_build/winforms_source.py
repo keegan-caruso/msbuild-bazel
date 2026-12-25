@@ -115,14 +115,34 @@ def prepare(manifest, source, directory, rules=ROOT, *, asset_prefix='source'):
     directory.mkdir(parents=True, exist_ok=False)
     # Validate every source before creating a reviewable, disposable workspace.
     assets = directory / 'assets'
+    stage_assets(manifest, records, assets)
+    receipt = dict(sourceCommit=manifest['sourceCommit'], assets=records)
+    (directory / 'selection.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
+    write_project(directory, rules, asset_prefix, manifest['assemblies'],
+                  [record['destination'] for record in records if record['kind'] != 'reference'], _sdk_version(rules))
+    (directory / 'MODULE.bazel').write_text(
+        'module(name="winforms_source_consumer")\n'
+        'bazel_dep(name="rules_msbuild",version="0.0.0")\n'
+        'local_path_override(module_name="rules_msbuild",path=' + json.dumps(str(rules)) + ')\n'
+        'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
+        'dotnet.sdk(name="dotnet",global_json="//:global.json",platforms=["win-x64"])\n'
+        'use_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n', encoding='utf-8')
+    paths = [record['destination'] for record in records] + ['runtime/source.assets.json']
+    inputs = {'assets/' + path: asset_prefix + '/' + path for path in paths}
+    (directory / 'BUILD.bazel').write_text(
+        'load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")\n'
+        'msbuild_sync(name="sync",projects=["Consumer.csproj"],mappings="mappings.json",inputs=' + json.dumps(inputs) + ')\n',
+        encoding='utf-8')
+    return receipt
+
+
+def stage_assets(manifest, records, assets):
     for record in records:
         target = assets / record['destination']
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(record['source'], target)
         if digest(target) != record['sha256']:
             raise ValueError('Source changed while staging: ' + record['source'])
-    receipt = dict(sourceCommit=manifest['sourceCommit'], assets=records)
-    (directory / 'selection.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
     runtime = [dict(name=name, sha256=pair['runtime']['sha256'], source=pair['runtime']['path'])
                for name, pair in sorted(manifest['assemblies'].items())]
     resources = [dict(destination=item['destination'], sha256=item['sha256'], source=item['path'])
@@ -131,16 +151,19 @@ def prepare(manifest, source, directory, rules=ROOT, *, asset_prefix='source'):
     runtime_receipt.write_text(
         json.dumps(dict(sourceCommit=manifest['sourceCommit'], assemblies=runtime, resources=resources), indent=2) + '\n',
         encoding='utf-8')
+
+
+def write_project(directory, rules, asset_prefix, names, runtime_paths, sdk_version):
     program = rules / 'tests/graph_build/WinFormsConsumer.cs.txt'
     shutil.copyfile(program, directory / 'Program.cs')
     references = ''.join(
         '<Reference Include="' + escape(name, {'"': '&quot;'}) + '"><HintPath>' + asset_prefix + '/ref/' + name +
         '.dll</HintPath><Private>false</Private></Reference>'
-        for name in sorted(manifest['assemblies']))
+        for name in sorted(names))
     content = ''.join(
-        '<None Include="' + asset_prefix + '/' + record['destination'] + '" Link="' + record['destination'][len('runtime/'):] +
+        '<None Include="' + asset_prefix + '/' + path + '" Link="' + path[len('runtime/'):] +
         '" CopyToOutputDirectory="PreserveNewest" />'
-        for record in records if record['kind'] != 'reference')
+        for path in runtime_paths)
     content += '<None Include="' + asset_prefix + '/runtime/source.assets.json" Link="source.assets.json" CopyToOutputDirectory="PreserveNewest" />'
     (directory / 'Consumer.csproj').write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0-windows</TargetFramework>'
@@ -148,9 +171,9 @@ def prepare(manifest, source, directory, rules=ROOT, *, asset_prefix='source'):
         '<Nullable>enable</Nullable><EnableDefaultNoneItems>false</EnableDefaultNoneItems></PropertyGroup><ItemGroup>'
         + references + content + '</ItemGroup></Project>\n', encoding='utf-8')
     targets = directory / 'Directory.Build.targets'
-    condition = ' or '.join("'%(ReferencePathWithRefAssemblies.Filename)' == '" + name + "'" for name in sorted(manifest['assemblies']))
+    condition = ' or '.join("'%(ReferencePathWithRefAssemblies.Filename)' == '" + name + "'" for name in sorted(names))
     selected = ''.join('<ReferencePathWithRefAssemblies Include="$(MSBuildProjectDirectory)/' + asset_prefix + '/ref/' + name + '.dll" />'
-                       for name in sorted(manifest['assemblies']))
+                       for name in sorted(names))
     targets.write_text(
         '<Project><Target Name="SelectSourceReferences" BeforeTargets="CoreCompile"><ItemGroup>'
         '<ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="' + condition + '" />'
@@ -167,22 +190,8 @@ def prepare(manifest, source, directory, rules=ROOT, *, asset_prefix='source'):
     (directory / 'mappings.json').write_text(json.dumps(mapping, indent=2) + '\n', encoding='utf-8')
     # No UseWindowsForms/desktop FrameworkReference: all desktop references are explicit source products.
     (directory / 'global.json').write_text(
-        json.dumps(dict(sdk=dict(version=_sdk_version(rules), rollForward='disable'))) + '\n', encoding='utf-8')
+        json.dumps(dict(sdk=dict(version=sdk_version, rollForward='disable'))) + '\n', encoding='utf-8')
     (directory / 'NuGet.Config').write_text('<configuration><packageSources><clear /></packageSources></configuration>\n', encoding='utf-8')
-    (directory / 'MODULE.bazel').write_text(
-        'module(name="winforms_source_consumer")\n'
-        'bazel_dep(name="rules_msbuild",version="0.0.0")\n'
-        'local_path_override(module_name="rules_msbuild",path=' + json.dumps(str(rules)) + ')\n'
-        'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
-        'dotnet.sdk(name="dotnet",global_json="//:global.json",platforms=["win-x64"])\n'
-        'use_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n', encoding='utf-8')
-    paths = [record['destination'] for record in records] + ['runtime/source.assets.json']
-    inputs = {'assets/' + path: asset_prefix + '/' + path for path in paths}
-    (directory / 'BUILD.bazel').write_text(
-        'load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")\n'
-        'msbuild_sync(name="sync",projects=["Consumer.csproj"],mappings="mappings.json",inputs=' + json.dumps(inputs) + ')\n',
-        encoding='utf-8')
-    return receipt
 
 
 def verify_output(directory, manifest):
