@@ -1,0 +1,126 @@
+using System.Diagnostics;
+using System.Xml.Linq;
+using Microsoft.Build.Graph;
+
+namespace RulesMSBuild.GraphBuild;
+
+internal static class DesktopGraph
+{
+    internal static string? Host(GraphContract contract)
+    {
+        if (contract.ToolProperties?.Keys.Any(key => key.Equals("DesktopGraphHost", StringComparison.OrdinalIgnoreCase)) != true)
+        {
+            return null;
+        }
+        if (contract.CppCliHelpers is not { Count: > 0 } || contract.TemporaryDirectories is { Length: > 0 } ||
+            contract.Entries is { Length: > 1 } || !OperatingSystem.IsWindows())
+        {
+            throw new InvalidDataException("DesktopGraphHost requires a single-entry Windows C++/CLI graph without temporary outputs");
+        }
+        foreach (var name in new[] { "VSInstallDir", "VCTargetsPath", "WindowsSdkDir", "UniversalCRTSdkDir", "IjwHostSourcePath" })
+        {
+            if (!contract.ToolProperties.Keys.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("DesktopGraphHost requires a declared binding for " + name);
+            }
+        }
+        return contract.Properties["DesktopGraphHost"];
+    }
+
+    internal static Dictionary<ProjectGraphNode, string[]> Build(string host, GraphInputs inputs, string sdkVersion)
+    {
+        var files = inputs.Files;
+        var nodes = inputs.Graph.ProjectNodes.ToArray();
+        var ids = nodes.Select((node, id) => (node, id)).ToDictionary(pair => pair.node, pair => pair.id);
+        var entry = inputs.Graph.EntryPointNodes.Single();
+        var request = new XElement("Graph", new XAttribute("Sdk", files.Sdk),
+            inputs.SharedFiles.Select(path => new XElement("File", path)), nodes.Select(node =>
+            new XElement("Node", new XAttribute("Id", ids[node]), new XAttribute("Entry", node == entry),
+                new XAttribute("Path", node.ProjectInstance.FullPath),
+                new XAttribute("Target", node.ProjectInstance.GetPropertyValue("TargetPath")),
+                new XAttribute("References", inputs.For(node).CompilerReferencesComplete),
+                inputs.ProjectFiles(node).Select(path => new XElement("File", path)),
+                node.ProjectInstance.GlobalProperties.Select(p => new XElement("Property", new XAttribute("Name", p.Key), p.Value)),
+                node.ProjectReferences.Select(reference => new XElement("Edge", ids[reference])))));
+        var response = Run(host, files, sdkVersion, request, entry.ProjectInstance.GlobalProperties);
+        var results = response.Elements("Node").ToDictionary(
+            item => nodes[(int)item.Attribute("Id")!], item => item.Elements("Reference").Select(r => r.Value).ToArray());
+        if (results.Count != nodes.Length)
+        {
+            throw new InvalidDataException("Incomplete DesktopGraphHost results");
+        }
+        return results;
+    }
+
+    // NuGet's dependency spec and cache depend on the restore host. Run both
+    // helper invocations under the same engine so the byte checks stay strict.
+    internal static void Restore(string host, ContractFiles files, string sdkVersion, string native, Dictionary<string, string> properties)
+    {
+        var request = new XElement("Helper", new XAttribute("Sdk", files.Sdk),
+            new XElement("Node", new XAttribute("Entry", true), new XAttribute("Path", files.Resolve(native)),
+                properties.Select(p => new XElement("Property", new XAttribute("Name", p.Key), p.Value))));
+        Run(host, files, sdkVersion, request, properties);
+    }
+
+    private static XElement Run(string host, ContractFiles files, string sdkVersion, XElement request, IDictionary<string, string> properties)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var input = Path.Combine(directory.FullName, "graph.xml");
+            var output = Path.Combine(directory.FullName, "results.xml");
+            request.Save(input);
+            var start = new ProcessStartInfo(host)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = files.Root,
+                ArgumentList = { input, output }
+            };
+            var env = start.Environment;
+            // Arcade uses OS to generate the Windows version resource header.
+            env["OS"] = "Windows_NT";
+            // Desktop NuGet uses the Windows known folder. Without an existing
+            // profile tree its migration stamp can land beside the helper.
+            env["USERPROFILE"] = directory.FullName;
+            env["LOCALAPPDATA"] = Directory.CreateDirectory(Path.Combine(directory.FullName, "AppData", "Local")).FullName;
+            env["APPDATA"] = Directory.CreateDirectory(Path.Combine(directory.FullName, "AppData", "Roaming")).FullName;
+            // A desktop override leaks into nested .NET task hosts and selects MSBuild.exe inside the SDK.
+            env.Remove("MSBUILD_EXE_PATH");
+            env["MSBuildEnableWorkloadResolver"] = "false";
+            env["DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR"] = files.Sdk;
+            env["DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR"] = Path.Combine(files.Sdk, "sdk", sdkVersion, "Sdks");
+            env["DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER"] = sdkVersion;
+            // Tracker resolves compiler and SDK executables by name. The action
+            // inherits no Visual Studio environment from the build machine.
+            var search = new List<string>();
+            if (properties.TryGetValue("VSInstallDir", out var vs))
+            {
+                var version = File.ReadAllText(Path.Combine(vs, "VC", "Auxiliary", "Build", "Microsoft.VCToolsVersion.default.txt")).Trim();
+                search.Add(Path.Combine(vs, "VC", "Tools", "MSVC", version, "bin", "Hostx64", "x64"));
+            }
+            if (properties.TryGetValue("WindowsSdkDir", out var kits) &&
+                properties.TryGetValue("WindowsTargetPlatformVersion", out var platform) && Version.TryParse(platform, out _))
+            {
+                search.Add(Path.Combine(kits, "bin", platform, "x64"));
+            }
+            search.Add(files.Sdk);
+            search.Add(Environment.SystemDirectory);
+            env["PATH"] = string.Join(Path.PathSeparator, search);
+            if (properties.TryGetValue("IjwHostSourcePath", out var ijw))
+            {
+                env["LIB"] = Path.GetDirectoryName(ijw);
+            }
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot launch DesktopGraphHost");
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidOperationException("DesktopGraphHost failed: " + process.ExitCode);
+            }
+            return XElement.Load(output);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+}

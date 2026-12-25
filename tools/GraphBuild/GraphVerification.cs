@@ -20,9 +20,14 @@ internal sealed class GraphVerification(GraphInputs inputs, TemporaryOutputs tem
                 continue;
             }
             inputs.VerifyCompilerReferences(node, build.ProjectStateAfterBuild);
-            VerifyDependencies(node);
-            VerifyOutputs(node);
+            VerifyNode(node);
         }
+    }
+
+    internal void VerifyNode(ProjectGraphNode node)
+    {
+        VerifyDependencies(node);
+        VerifyOutputs(node);
     }
 
     private void VerifyOutputs(ProjectGraphNode node)

@@ -77,6 +77,7 @@ internal static class GraphRunner
         // output selection. Check directory overlaps against the requested target.
         var restoreContract = GraphTools.Bind(contract, root, sdkRoot);
         contract = restoreContract.ForTarget(target);
+        var desktopHost = DesktopGraph.Host(contract);
         GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare" or "partition-restore");
         if (args[0] == "partition-restore")
         {
@@ -107,7 +108,7 @@ internal static class GraphRunner
             }
             else if (preparedPath is null)
             {
-                contract = Restore.Run(contract, root, sdkRoot, options.SingleNode);
+                contract = Restore.Run(contract, root, sdkRoot, options.SingleNode || desktopHost is not null);
                 // Stable locked partitions restore the complete reachable closure,
                 // then compile only the projects owned by this Bazel action.
                 if (contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
@@ -174,44 +175,53 @@ internal static class GraphRunner
                 }
             }
             var timer = System.Diagnostics.Stopwatch.StartNew();
-            var buildEvaluation = profile || contract.ExternalProjects is not null ? new BuildEvaluationCounter() : null;
-            var parameters = new BuildParameters(inputs.Collection)
+            var buildEvaluation = desktopHost is null && (profile || contract.ExternalProjects is not null) ? new BuildEvaluationCounter() : null;
+            GraphBuildResult? result = null;
+            Dictionary<ProjectGraphNode, string[]>? desktop = null;
+            if (desktopHost is not null)
             {
-                MaxNodeCount = options.SingleNode ? 1 : 4,
-                EnableNodeReuse = false,
-                Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)],
-            };
-            if (buildEvaluation is not null)
-            {
-                parameters.Loggers = parameters.Loggers.Append(buildEvaluation);
+                desktop = DesktopGraph.Build(desktopHost, inputs, contract.SdkVersion);
             }
-            if (profile)
+            else
             {
-                parameters.Loggers = parameters.Loggers.Append(new Microsoft.Build.Logging.BinaryLogger
+                var parameters = new BuildParameters(inputs.Collection)
                 {
-                    Parameters = Path.ChangeExtension(report, ".binlog") + ";ProjectImports=None"
-                });
-            }
-            using var manager = new BuildManager();
-            var flags = inputs.Graph.ProjectNodes.Any(node => inputs.For(node).CompilerReferencesComplete)
-                ? BuildRequestDataFlags.ProvideProjectStateAfterBuild : BuildRequestDataFlags.None;
-            var result = manager.Build(parameters, new GraphBuildRequestData(inputs.Graph, [target], null, flags));
-            if (result.OverallResult != BuildResultCode.Success)
-            {
-                Console.Error.WriteLine(result.Exception);
-                foreach (var pair in result.ResultsByNode)
+                    MaxNodeCount = options.SingleNode ? 1 : 4,
+                    EnableNodeReuse = false,
+                    Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)],
+                };
+                if (buildEvaluation is not null)
                 {
-                    Console.Error.WriteLine(pair.Key.ProjectInstance.FullPath + ": " + pair.Value.Exception);
+                    parameters.Loggers = parameters.Loggers.Append(buildEvaluation);
                 }
-                return 1;
-            }
-            if (contract.ExternalProjects is { Count: > 0 } producers)
-            {
-                foreach (var path in producers.Keys)
+                if (profile)
                 {
-                    if (buildEvaluation!.CompilerProjects.ContainsKey(inputs.Files.ResolveInput(path)))
+                    parameters.Loggers = parameters.Loggers.Append(new Microsoft.Build.Logging.BinaryLogger
                     {
-                        throw new InvalidDataException("External project unexpectedly compiled: " + path);
+                        Parameters = Path.ChangeExtension(report, ".binlog") + ";ProjectImports=None"
+                    });
+                }
+                using var manager = new BuildManager();
+                var flags = inputs.Graph.ProjectNodes.Any(node => inputs.For(node).CompilerReferencesComplete)
+                    ? BuildRequestDataFlags.ProvideProjectStateAfterBuild : BuildRequestDataFlags.None;
+                result = manager.Build(parameters, new GraphBuildRequestData(inputs.Graph, [target], null, flags));
+                if (result.OverallResult != BuildResultCode.Success)
+                {
+                    Console.Error.WriteLine(result.Exception);
+                    foreach (var pair in result.ResultsByNode)
+                    {
+                        Console.Error.WriteLine(pair.Key.ProjectInstance.FullPath + ": " + pair.Value.Exception);
+                    }
+                    return 1;
+                }
+                if (contract.ExternalProjects is { Count: > 0 } producers)
+                {
+                    foreach (var path in producers.Keys)
+                    {
+                        if (buildEvaluation!.CompilerProjects.ContainsKey(inputs.Files.ResolveInput(path)))
+                        {
+                            throw new InvalidDataException("External project unexpectedly compiled: " + path);
+                        }
                     }
                 }
             }
@@ -219,9 +229,21 @@ internal static class GraphRunner
             var verificationTimer = System.Diagnostics.Stopwatch.StartNew();
             inputs.VerifyUnchangedInputs();
             CppCliRestore.Verify(contract, contractFiles);
-            var temporaryDirectoriesRemoved = temporaryOutputs.Discard(result);
+            var temporaryDirectoriesRemoved = result is null ? 0 : temporaryOutputs.Discard(result);
             inputs.VerifyPackagingOutputs(target);
-            new GraphVerification(inputs, temporaryOutputs).VerifyFreshBuild(result);
+            var verification = new GraphVerification(inputs, temporaryOutputs);
+            if (desktop is not null)
+            {
+                foreach (var (node, references) in desktop)
+                {
+                    inputs.VerifyCompilerReferences(node, references);
+                    verification.VerifyNode(node);
+                }
+            }
+            else
+            {
+                verification.VerifyFreshBuild(result!);
+            }
             verificationTimer.Stop();
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
