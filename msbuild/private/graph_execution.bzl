@@ -1,6 +1,6 @@
 """Graph action execution dispatch: direct sandbox, and shell."""
 
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "shell_env_exports")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "shell_env_exports", "windows_dotnet_shell_prelude")
 
 load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
@@ -43,33 +43,7 @@ _STAGED_GRAPH_COMMAND = """set -eu
     if test "${RULES_MSBUILD_GRAPH_SINGLE_NODE:-}" = 1; then export TMPDIR="$scratch"; fi
     export PATH="$DOTNET_ROOT:/usr/bin:/bin"
     __DOTNET_ISOLATED_ENV__
-    native_path() {
-        if test "$1" = -; then echo -; return; fi
-        case "$rules_msbuild_platform" in
-            windows) cygpath -am "$1" ;;
-            *) printf '%s\\n' "$1" ;;
-        esac
-    }
-    case "$rules_msbuild_platform" in
-        windows)
-            export MSYS2_ARG_CONV_EXCL='*'
-            native_scratch="$(native_path "$scratch")"
-            mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles" "$scratch/programfiles-x86"
-            export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")"
-            export DOTNET_CLI_HOME="$native_scratch" HOME="$native_scratch"
-            export USERPROFILE="$native_scratch" APPDATA="$native_scratch/appdata" LOCALAPPDATA="$native_scratch/localappdata"
-            export TEMP="$native_scratch" TMP="$native_scratch" SystemTemp="$native_scratch"
-            export NUGET_PACKAGES="$native_scratch/packages"
-            # NuGet constructs machine-wide settings even with an explicit config.
-            export PROGRAMFILES="$native_scratch/programfiles"
-            ;;
-    esac
-    run_dotnet() {
-        case "$rules_msbuild_platform" in
-            windows) env "PROGRAMFILES(X86)=$native_scratch/programfiles-x86" "$dotnet" "$@" ;;
-            *) "$dotnet" "$@" ;;
-        esac
-    }
+    __WINDOWS_DOTNET_PRELUDE__
     if test "$mode" = prepare && test "${RULES_MSBUILD_PARTITION_RESTORE:-}" != create; then
         run_dotnet exec "$runner/GraphBuild.dll" prepare "$workspace" "$contract" "$scratch/report.json" "$output/prepared"
         rm -rf "$workspace"
@@ -87,7 +61,7 @@ _STAGED_GRAPH_COMMAND = """set -eu
     set --
     if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
     run_dotnet exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
-    """.replace("__DOTNET_ISOLATED_ENV__", shell_env_exports(DOTNET_ISOLATED_ENV))
+    """.replace("__DOTNET_ISOLATED_ENV__", shell_env_exports(DOTNET_ISOLATED_ENV)).replace("__WINDOWS_DOTNET_PRELUDE__", windows_dotnet_shell_prelude(set_dotnet_root = True))
 
 def run_direct_graph(ctx, tc, runner, contract, root, artifacts, selection, matching_sdk, prepared, action_inputs, outputs, unused, action_env, resources, shared, cached, restore_root):
     """Run GraphBuild directly inside a local Bazel symlink sandbox.
