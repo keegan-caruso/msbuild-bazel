@@ -77,6 +77,7 @@ _TESTS = {
     "test_winforms_layouts": ["tests/graph_build/winforms_layouts.py", "tests/graph_build/winforms_layout_verify.py", "tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
     "test_winforms_live_products": [
         "tests/graph_build/desktop_edits.py",
+        "tests/graph_build/desktop_suites.py",
         "tests/graph_build/fixture_host.py",
         "tests/graph_build/linux_action_recovery.py",
         "tests/graph_build/winforms_edits.py",
@@ -109,6 +110,8 @@ _TESTS = {
         "tests/graph_build/wpf_consumer.py",
     ],
     "test_wpf_inventory": [
+        "tests/graph_build/desktop_suites.py",
+        "tests/graph_build/wpf_suites.py",
         "tests/graph_build/wpf_inventory.py",
         "tests/graph_build/winforms_inventory.py",
         "tests/graph_build/winforms_source.py",

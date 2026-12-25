@@ -11,6 +11,8 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 import wpf_inventory as wpf
+import wpf_suites as suites
+import desktop_suites as desktop
 
 
 class WpfInventoryTests(unittest.TestCase):
@@ -99,6 +101,48 @@ class WpfPackTests(unittest.TestCase):
         self.assertEqual(2, len(contract['native']['Ijwhost.dll']))
         self.assertTrue(set(contract['references']) <= set(contract['managed']))
         self.assertTrue(set(contract['satellites']) <= set(contract['managed']))
+
+    def test_suite_owners_and_native_bindings(self):
+        contract = json.loads((PACKS / 'wpf.json').read_text())
+        for name, size in [('System.Xaml', 19), ('WindowsBase', 78), ('PresentationCore', 51)]:
+            members = dict(suites.members(name, contract))
+            self.assertEqual(len(members), size)
+            self.assertEqual('Ijwhost.dll' in members, name != 'System.Xaml')
+            self.assertEqual(members[name + '.dll'], [f'{name}/x64/Release/net11.0/{name}.dll'])
+        self.assertEqual(suites.D02['WindowsBase']['skipped'], 2)
+        self.assertEqual(suites.D02['System.Xaml']['total'], 2394)
+
+    def test_suite_rejects_wrong_owner_and_changed_bytes(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            layout = root / 'wpf_packs.runtime/runtimes/win-x64'
+            graph = root / 'graph.graph/workspace/artifacts/bin'
+            product = 'System.Xaml'
+            name = product + '.dll'
+            key = 'runtimes/win-x64/lib/net11.0/' + name
+            owner = f'{product}/x64/Release/net11.0/{name}'
+            for file in (root / owner, root / 'System.Xaml.Tests/x64/Release/net11.0' / name,
+                         graph / owner, layout / 'lib/net11.0' / name):
+                file.parent.mkdir(parents=True)
+                file.write_bytes(b'graph' if file.is_relative_to(graph) or file.is_relative_to(layout) else b'control')
+            contract = dict(native={}, satellites=[], excludedCycles={})
+            manifest = {key: dict(paths=[owner], sha256=wpf.digest(graph / owner))}
+            task = suites.suite(root, root, product, contract, manifest)
+            desktop.stage(task, root / 'copy', True)
+            self.assertEqual((root / 'copy' / name).read_bytes(), b'graph')
+            contract['excludedCycles'] = {manifest[key]['sha256']: 'cycle'}
+            with self.assertRaisesRegex(ValueError, 'owner'):
+                suites.suite(root, root, product, contract, manifest)
+            contract['excludedCycles'].clear()
+            manifest[key]['paths'] = ['System.Xaml-ref/Release/net11.0/' + name]
+            with self.assertRaisesRegex(ValueError, 'owner'):
+                suites.suite(root, root, product, contract, manifest)
+            (layout / 'lib/net11.0' / name).write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'Changed pack member'):
+                desktop.stage(task, root / 'bad', True)
+            (root / owner).write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'Wrong upstream product'):
+                desktop.stage(task, root / 'bad-control', False)
 
     def test_managed_pack_and_rejections(self):
         sdk = os.environ.get('RULES_MSBUILD_DOTNET_ROOT')
