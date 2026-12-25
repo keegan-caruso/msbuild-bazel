@@ -126,7 +126,6 @@
           "GetPublicIncludeDirectories", "AddPublicIncludeDirectoriesToProjectsInfoForReference",
           "AddPublicBMIsToProjectsInfoForReference", "ResolvedXDCMake", "GetResolvedXDCMake",
           "GetResolvedWinMD", "ComputeCrtSDKReference", "_ALink", "_Appverifier", "_Deploy", "Midl",
-          "ClCompile", "ResourceCompile", "Link", "Lib",
           "ImpLib", "AfterBuildGenerateSourcesEvent", "ClCompile", "ResourceCompile",
           "AfterBuildCompileEvent", "Lib", "Link", "ALink", "Manifest", "XdcMake", "BscMake",
           "CustomBuildProj", "FxCop", "Appverifier", "AllProjectOutputGroups", "BuiltProjectOutputGroup",

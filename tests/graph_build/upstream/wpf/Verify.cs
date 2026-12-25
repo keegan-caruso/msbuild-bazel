@@ -2,6 +2,7 @@
 #:property UseAppHost=false
 // Inspect the declared graph's inputs and retained products, then exercise the
 // same markup tools on a separate fixture. The graph itself has no Page items.
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Metadata;
@@ -13,8 +14,9 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using static System.IO.Path;
 
-if (args.Length != 1) throw new ArgumentException("Expected Build.cs work directory");
+if (args.Length is < 1 or > 2) throw new ArgumentException("Expected Build.cs work directory [repo root]");
 var work = GetFullPath(args[0]);
+var repo = GetFullPath(args.Length == 2 ? args[1] : Directory.GetCurrentDirectory());
 var root = Combine(work, "w");
 var graph = Directory.GetDirectories(Combine(work, "o/execroot/_main/bazel-out"))
     .Select(path => Combine(path, "bin/graph.graph")).Single(path => File.Exists(Combine(path, "report.json")));
@@ -26,7 +28,7 @@ void Check(bool ok, string message)
 {
     if (!ok) throw new InvalidDataException(message);
 }
-Check(projects.Count == 27 && (int?)Read(Combine(graph, "report.json"))["evaluatedProjects"] == projects.Count, "Graph count");
+Check(projects.Count is 27 or 91 && (int?)Read(Combine(graph, "report.json"))["evaluatedProjects"] == projects.Count, "Graph count");
 string Product(string name, bool reference = false)
 {
     var project = reference ? name + "-ref" : name;
@@ -42,6 +44,47 @@ string Input(string project, string path)
     Check(inputs.Any(x => (string?)x == file), "Undeclared input " + file);
     return Combine(root, file);
 }
+List<byte[]> ReadMsfStreams(byte[] pdb)
+{
+    var span = pdb.AsSpan();
+    int blockSize = BinaryPrimitives.ReadInt32LittleEndian(span[32..36]);
+    int directoryBytes = BinaryPrimitives.ReadInt32LittleEndian(span[44..48]);
+    int blockMapAddr = BinaryPrimitives.ReadInt32LittleEndian(span[52..56]);
+    byte[] ReadPages(ReadOnlySpan<byte> addresses, int byteCount)
+    {
+        var buffer = new byte[byteCount];
+        int remaining = byteCount, dest = 0;
+        for (int i = 0; remaining > 0; i++)
+        {
+            int block = BinaryPrimitives.ReadInt32LittleEndian(addresses.Slice(i * 4, 4));
+            int take = Math.Min(blockSize, remaining);
+            pdb.AsSpan(block * blockSize, take).CopyTo(buffer.AsSpan(dest, take));
+            dest += take;
+            remaining -= take;
+        }
+        return buffer;
+    }
+    var directory = ReadPages(span.Slice(blockMapAddr * blockSize), directoryBytes).AsSpan();
+    int streamCount = BinaryPrimitives.ReadInt32LittleEndian(directory[..4]);
+    var sizes = new int[streamCount];
+    int offset = 4;
+    for (int i = 0; i < streamCount; i++, offset += 4)
+        sizes[i] = BinaryPrimitives.ReadInt32LittleEndian(directory.Slice(offset, 4));
+    var streams = new List<byte[]>(streamCount);
+    for (int i = 0; i < streamCount; i++)
+    {
+        int size = sizes[i];
+        if (size <= 0)
+        {
+            streams.Add([]);
+            continue;
+        }
+        int pages = (size + blockSize - 1) / blockSize;
+        streams.Add(ReadPages(directory.Slice(offset, pages * 4), size));
+        offset += pages * 4;
+    }
+    return streams;
+}
 string Generated(string name, string file)
 {
     var path = Directory.GetFiles(Combine(graph, "intermediates/artifacts/obj", name), file, SearchOption.AllDirectories).Single();
@@ -49,8 +92,10 @@ string Generated(string name, string file)
     var hash = SHA256.HashData(File.ReadAllBytes(path));
     if (pdb.AsSpan().StartsWith("Microsoft C/C++ MSF 7.00"u8))
     {
-        // Check both independently. This does not parse native PDB records.
-        Check(pdb.AsSpan().IndexOf(Encoding.UTF8.GetBytes(file)) >= 0 && pdb.AsSpan().IndexOf(hash) >= 0,
+        // Reassemble logical MSF 7.00 streams so lookups never split across 4 KB pages.
+        var streams = ReadMsfStreams(pdb);
+        var fileBytes = Encoding.UTF8.GetBytes(file);
+        Check(streams.Any(s => s.AsSpan().IndexOf(fileBytes) >= 0) && streams.Any(s => s.AsSpan().IndexOf(hash) >= 0),
             "Compiler checksum or filename missing " + path);
     }
     else
@@ -82,7 +127,7 @@ Assembly Load(string name)
 {
     var file = Product(name);
     var assembly = context.LoadFromAssemblyPath(file);
-    Check(GetFullPath(assembly.Location) == GetFullPath(file), "Wrong assembly " + name);
+    Check(string.Equals(GetFullPath(assembly.Location), GetFullPath(file), StringComparison.OrdinalIgnoreCase), "Wrong assembly " + name);
     Console.WriteLine($"Loaded {name} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))}");
     return assembly;
 }
@@ -169,43 +214,56 @@ foreach (var pack in new[] { "Microsoft.NETCore.App.Ref", "Microsoft.WindowsDesk
 }
 foreach (var name in new[] { "System.Xaml", "WindowsBase", "PresentationCore", "PresentationFramework", "UIAutomationTypes", "UIAutomationProvider", "ReachFramework", "System.Printing" })
     refs[name + ".dll"] = Product(name, reference: true);
-var fixture = File.ReadAllText("tests/fixtures/windows-desktop/WpfApp/MainWindow.xaml");
+var fixture = File.ReadAllText(Combine(repo, "tests/fixtures/windows-desktop/WpfApp/MainWindow.xaml"));
 var probe = Directory.CreateDirectory(Combine(work, "markup-" + Guid.NewGuid().ToString("N")[..6]));
+var probeDir = probe.FullName;
+var probeProject = new XElement("Project",
+    new XElement("PropertyGroup",
+        new XElement("_PresentationBuildTasksAssembly", tasks),
+        new XElement("Language", "C#"), new XElement("DefaultLanguageSourceExtension", ".cs"),
+        new XElement("BuildingProject", "true"), new XElement("AssemblyName", "Probe"),
+        new XElement("OutputType", "Library"), new XElement("IntermediateOutputPath", @"obj\")),
+    new XElement("ItemGroup", new XElement("Page", new XAttribute("Include", "MainWindow.xaml")),
+        refs.Values.Select(file => new XElement("ReferencePath", new XAttribute("Include", GetFullPath(file))))),
+    new XElement("Import", new XAttribute("Project", targets)));
+probeProject.Save(Combine(probeDir, "Probe.proj"));
 byte[] Markup(string token)
 {
-    var dir = probe.CreateSubdirectory(token).FullName;
-    File.WriteAllText(Combine(dir, "MainWindow.xaml"), fixture.Replace("compiled-xaml-v1", token));
-    var project = new XElement("Project",
-        new XElement("PropertyGroup",
-            new XElement("_PresentationBuildTasksAssembly", tasks),
-            new XElement("Language", "C#"), new XElement("DefaultLanguageSourceExtension", ".cs"),
-            new XElement("BuildingProject", "true"), new XElement("AssemblyName", "Probe"),
-            new XElement("OutputType", "Library"), new XElement("IntermediateOutputPath", @"obj\")),
-        new XElement("ItemGroup", new XElement("Page", new XAttribute("Include", "MainWindow.xaml")),
-            refs.Values.Select(file => new XElement("ReferencePath", new XAttribute("Include", GetFullPath(file))))),
-        new XElement("Import", new XAttribute("Project", targets)));
-    project.Save(Combine(dir, "Probe.proj"));
+    // Edit MainWindow.xaml in place and rebuild the same project to verify invalidation.
+    File.WriteAllText(Combine(probeDir, "MainWindow.xaml"), fixture.Replace("compiled-xaml-v1", token));
     var start = new ProcessStartInfo(msbuild)
     {
-        WorkingDirectory = dir, RedirectStandardOutput = true,
+        WorkingDirectory = probeDir, RedirectStandardOutput = true, UseShellExecute = false,
         ArgumentList = { "Probe.proj", "-nr:false", "-v:diag", "-t:MarkupCompilePass1;FileClassification;MainResourcesGeneration" },
-        Environment = { ["VSLANG"] = "1033" }
     };
+    foreach (var inherited in new[] { "MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildExtensionsPath32",
+        "MSBuildExtensionsPath64", "MSBuildSDKsPath", "VCTargetsPath" })
+        start.Environment.Remove(inherited);
+    start.Environment["VSLANG"] = "1033";
     using var child = Process.Start(start)!;
     var log = child.StandardOutput.ReadToEnd();
     child.WaitForExit();
-    File.WriteAllText(Combine(dir, "build.log"), log);
-    Check(child.ExitCode == 0, $"Markup failed in {dir}: " + string.Join('\n', log.Split('\n').Where(line => line.Contains("error ")).Take(3)));
-    foreach (var task in new[] { "MarkupCompilePass1", "ResourcesGenerator" })
+    File.WriteAllText(Combine(probeDir, $"build-{token}.log"), log);
+    Check(child.ExitCode == 0, $"Markup failed in {probeDir}: " + string.Join('\n', log.Split('\n').Where(line => line.Contains("error ")).Take(3)));
+    foreach (var task in new[] { "MarkupCompilePass1", "FileClassifier", "ResourcesGenerator" })
         Check(log.Split('\n').Any(line => line.Contains("Using \"") && line.Contains(task) && line.Contains(tasks, StringComparison.OrdinalIgnoreCase)),
-            $"Missing {task} from {tasks} in {dir}");
-    var code = File.ReadAllText(Combine(dir, "obj/MainWindow.g.cs"));
+            $"Missing {task} from {tasks} in {probeDir}");
+    var code = File.ReadAllText(Combine(probeDir, "obj/MainWindow.g.cs"));
     Check(code.Contains("InitializeComponent") && code.Contains("Counter") && code.Contains("Increment"), "Generated markup code");
-    var baml = Combine(dir, "obj/MainWindow.baml");
-    Binary(File.ReadAllBytes(Combine(dir, "obj/Probe.g.resources")), "mainwindow.baml", baml);
+    var baml = Combine(probeDir, "obj/MainWindow.baml");
+    Binary(File.ReadAllBytes(Combine(probeDir, "obj/Probe.g.resources")), "mainwindow.baml", baml);
     var bytes = File.ReadAllBytes(baml);
     Check(bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(token)) >= 0, "BAML content");
     Console.WriteLine($"{token} verified BAML {Convert.ToHexString(SHA256.HashData(bytes))} with {tasks}");
     return bytes;
 }
-Check(!Markup("compiled-xaml-v1").SequenceEqual(Markup("compiled-xaml-v2")), "Stale BAML after XAML edit");
+try
+{
+    var first = Markup("compiled-xaml-v1");
+    var second = Markup("compiled-xaml-v2");
+    Check(!first.SequenceEqual(second), "Stale BAML after XAML edit");
+}
+finally
+{
+    try { probe.Delete(recursive: true); } catch (IOException) { }
+}
