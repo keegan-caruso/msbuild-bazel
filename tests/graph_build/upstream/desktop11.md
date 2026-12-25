@@ -41,5 +41,6 @@ An empty `NetFrameworkMinimum` excludes System.Drawing.Common's net462
 target, which would use installed reference assemblies. WPF builds
 WindowsBase and PresentationBuildTasks using verified Perl. It also sets
 `RunNetFrameworkApiCompat=false` so offline restore agrees with the lock.
-PresentationCore and PresentationFramework must stop at DirectWriteForwarder.
+The managed-only control checks that PresentationCore and PresentationFramework
+stop at DirectWriteForwarder when VC inputs are absent.
 The upstream solutions retain their original settings.
