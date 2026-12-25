@@ -26,3 +26,88 @@ To compare candidate DLLs, add any of the following options. Use dedicated WPF d
 - `--references "$REF/ref/net11.0"` checks the handcrafted reference inventory.
 
 Missing files, unexpected layout DLLs and known control cycle hashes fail. SHA-256 differences from the historical control are reported separately. Synthetic layouts exercised all three options, including rejection of an extra DLL and a mismatched IJW copy. This checks DLL inventories only. It does not establish producer provenance for arbitrary bytes, verify assembly metadata or qualify Windows execution.
+
+## Compose WPF packs
+
+The [selection](../../../desktop/packs/wpf.json) records the 23 handcrafted
+reference owners, 29 managed runtime owners, 13 localized owners, 13 cultures,
+six native files and eight excluded cycle breakers. Check it against the
+original control from the rules checkout.
+
+```sh
+python3 tests/graph_build/wpf_inventory.py "$PRODUCTS_CSV" "$WPF_SOURCE" \
+  --check-contract tests/desktop/packs/wpf.json > control.json
+```
+
+The following addition to the producer's BUILD file requires an existing
+`graph` target whose workspace contains **all** those products. The
+PresentationFramework-only graph lacks several owners.
+
+```starlark
+load("@rules_msbuild//tests/desktop/packs:defs.bzl", "wpf_pack_targets")
+
+wpf_pack_targets(name = "wpf", graph = ":graph")
+```
+
+Include `//:wpf_packs` alongside `//:graph` in the producer build, retaining
+the workspace output group. The public labels `//:wpf_reference_pack` and
+`//:wpf_runtime_pack` each expose one directory for graph inputs.
+`//:wpf_manifest` supplies the relative pack path, graph owners and SHA-256
+for every DLL. Set `BIN` to the producer's Bazel binary output directory
+and run from the rules checkout.
+
+```sh
+python3 tests/graph_build/wpf_inventory.py "$PRODUCTS_CSV" "$WPF_SOURCE" \
+  --check-contract tests/desktop/packs/wpf.json --packs "$BIN" > packs.json
+```
+
+The verifier compares both trees with the control inventory, XML file
+lists, owner receipt and graph bytes, including both IJW host copies.
+It reports historical hash matches separately. The targeting tree places
+DLLs under `ref/net11.0`. The runtime tree uses `runtimes/win-x64/lib/net11.0`
+and `runtimes/win-x64/native`. Neither installs a WindowsDesktop SDK pack.
+
+### Reference identities
+
+The pack action reads PE metadata, checks assembly names, versions, tokens
+and cultures, and rejects known or locally built cycle-breaker bytes.
+All reference DLLs come from `-ref` owners. The app should bind matching
+identities such as WindowsBase, PresentationCore, PresentationFramework
+and System.Xaml. Preserve these upstream exceptions when inspecting the
+complete inventory.
+
+- System.Printing-ref omits `AttributesForReferenceAssemblies.cs`. It produces
+  pure IL, while System.Printing and DirectWriteForwarder ship mixed-mode x64
+  implementations. The other 22 contracts require `ReferenceAssemblyAttribute`.
+- PresentationFramework.Fluent-ref produces `Fluent.dll`. Its runtime owner
+  produces `PresentationFramework.Fluent.dll`.
+- [ShippingProjects.props](https://github.com/dotnet/wpf/blob/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f/eng/WpfArcadeSdk/tools/ShippingProjects.props)
+  lists PresentationUI for the MicrosoftShared key and omits PresentationUI-ref.
+  The tool requires the exact runtime token `31bf3856ad364e35` and ECMA
+  reference token `b77a5c561934e089`.
+
+### Build only the handcrafted references
+
+On macOS ARM64 use a fresh [pinned WPF source archive and RC1 module](../desktop11.md#managed-probes-on-macos-arm64)
+with the WindowsBase mapping. Set `RULES` to the rules checkout and
+`WPF_SOURCE` to the extracted archive. Leave the original project files intact.
+
+```sh
+cd "$WPF_SOURCE"
+python3 - "$RULES/tests/desktop/packs/wpf.json" <<'PY'
+from pathlib import Path
+import json, sys, xml.etree.ElementTree as ET
+solution = ET.Element("Solution")
+for name in json.loads(Path(sys.argv[1]).read_text())["references"]:
+    project, = Path("src").rglob(name + "-ref.csproj")
+    ET.SubElement(solution, "Project", Path=project.as_posix())
+with Path("References.slnx").open("xb") as output:
+    ET.ElementTree(solution).write(output)
+PY
+"$RULES/scripts/bazel-launcher.sh" run @rules_msbuild//:init -- --solution References.slnx --mappings mappings.json
+"$RULES/scripts/bazel-launcher.sh" build --jobs=2 //:graph
+"$RULES/scripts/bazel-launcher.sh" run --jobs=2 //:sync -- --check
+mkdir selected-refs
+cp bazel-bin/graph.graph/workspace/artifacts/bin/*-ref/Release/net11.0/*.dll selected-refs/
+python3 "$RULES/tests/graph_build/wpf_inventory.py" "$PRODUCTS_CSV" "$WPF_SOURCE" --references selected-refs
+```

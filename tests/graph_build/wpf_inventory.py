@@ -118,6 +118,62 @@ def compare(selected, forbidden, root, role, workspace_hashes=None):
     return dict(missing=missing, extra=extra, identical=identical, sha256=actual)
 
 
+def pack_contract(selected, forbidden):
+    """Reduce the pinned D02 inventory to product owners, cultures and excluded cycles."""
+    managed, satellites, references, native = [], set(), [], {}
+    for name, item in selected.items():
+        group = item['group']
+        if group == 'native':
+            native[Path(name).name] = sorted(item['paths'])
+        elif group == 'managed':
+            managed.append(Path(name).stem)
+        elif group == 'satellite':
+            satellites.add(item['paths'][0].split('/')[0])
+        elif group == 'reference':
+            references.append(item['paths'][0].split('/')[0].removesuffix('-ref'))
+        else:
+            raise ValueError('Unknown WPF product role: ' + group)
+    return dict(managed=sorted(managed), satellites=sorted(satellites), references=sorted(references),
+                cultures=sorted(CULTURES), native=native, excludedCycles=forbidden)
+
+
+def verify_packs(selected, forbidden, workspace, refs, runtime, manifest):
+    """Check every pack member, file list and manifest against the graph and D02 owners."""
+    receipt = {}
+    matches = Counter()
+    for root, targeting, prefix, xml in [(refs, True, 'ref/net11.0/', 'data/FrameworkList.xml'),
+                                        (runtime, False, 'runtimes/win-x64/', 'data/RuntimeList.xml')]:
+        expected = {prefix + path: item for path, item in selected.items() if (item['group'] == 'reference') == targeting}
+        files = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+        if files != set(expected) | {xml}:
+            raise ValueError('Unexpected WPF pack inventory: ' + str(sorted(files ^ (set(expected) | {xml}))))
+        entries = list(ET.parse(root / xml).getroot())
+        if sorted(e.get('Path', '') for e in entries) != sorted(expected):
+            raise ValueError('Unexpected WPF file list: ' + xml)
+        for entry in entries:
+            path = entry.attrib['Path']
+            item = expected[path]
+            group = item['group']
+            kind = {'native': 'Native', 'satellite': 'Resources'}.get(group, 'Managed')
+            culture = Path(path).parent.name if group == 'satellite' else None
+            if (entry.tag != 'File' or entry.get('Type') != kind or entry.get('Culture') != culture or
+                    (kind != 'Native' and entry.get('AssemblyName') != Path(path).stem)):
+                raise ValueError('Unexpected WPF file role: ' + path)
+            product = root / path
+            sha = digest(product)
+            if product.is_symlink() or not product.resolve().is_relative_to(root.resolve()) or sha in forbidden:
+                raise ValueError('Invalid WPF pack member: ' + path)
+            owners = sorted(item['paths'])
+            if any(digest(workspace / 'artifacts/bin' / owner) != sha for owner in owners):
+                raise ValueError('WPF pack differs from workspace: ' + path)
+            receipt[path] = dict(paths=owners, sha256=sha)
+            if sha == item['sha256']:
+                matches[group] += 1
+    if receipt != json.loads(manifest.read_text(encoding='utf-8')):
+        raise ValueError('Unexpected WPF owner receipt')
+    return dict(verified=len(receipt), identical=matches)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('products', type=Path)
@@ -125,9 +181,18 @@ def main():
     parser.add_argument('--workspace', type=Path, help='Graph workspace containing artifacts/bin')
     parser.add_argument('--runtime', type=Path, help='WPF runtimes/win-x64 directory')
     parser.add_argument('--references', type=Path, help='WPF ref/net11.0 directory')
+    parser.add_argument('--check-contract', type=Path, help='Verify the Bazel pack selection against the control')
+    parser.add_argument('--packs', type=Path, help='Bazel output directory containing wpf_packs.* and graph.graph')
     args = parser.parse_args()
     selected, forbidden = control(args.products, args.source)
+    if args.check_contract:
+        if json.loads(args.check_contract.read_text(encoding='utf-8')) != pack_contract(selected, forbidden):
+            raise ValueError('WPF pack selection differs from the pinned control')
     checks = {}
+    if args.packs:
+        root = args.packs
+        checks['packs'] = verify_packs(selected, forbidden, root / 'graph.graph/workspace', root / 'wpf_packs.ref',
+                                       root / 'wpf_packs.runtime', root / 'wpf_packs.manifest.json')
     if args.workspace:
         checks['workspace'] = compare(selected, forbidden, args.workspace, 'workspace')
     if args.runtime:
@@ -137,7 +202,7 @@ def main():
         checks['references'] = compare(selected, forbidden, args.references, 'references')
     print(json.dumps(dict(counts=Counter(item['group'] for item in selected.values()),
                           excludedCycles=forbidden, control=selected, comparisons=checks), indent=2, sort_keys=True))
-    return int(any(check['missing'] or check['extra'] for check in checks.values()))
+    return int(any(check.get('missing') or check.get('extra') for check in checks.values()))
 
 
 if __name__ == '__main__':

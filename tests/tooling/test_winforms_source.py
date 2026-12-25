@@ -321,7 +321,7 @@ internal static class Application
             '<Project><Target Name="ConsumerOnly" BeforeTargets="CoreCompile">'
             '<Error Text="unexpected consumer import" /></Target></Project>')
         sources = probe.ROOT / 'tests/desktop/packs'
-        for name in ['WinFormsPacks.csproj', 'WinFormsPacks.cs.txt']:
+        for name in ['WinFormsPacks.csproj', 'WinFormsPacks.cs.txt', 'PackMetadata.cs.txt']:
             shutil.copyfile(sources / name, project / name)
         def build():
             return subprocess.run([str(self.dotnet), 'build', 'WinFormsPacks.csproj', '-c', 'Release', '-v:q'],
