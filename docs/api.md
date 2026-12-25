@@ -177,6 +177,8 @@ Use `RestoreProjectStyle=Unknown` on native owners when NuGet would otherwise re
 
 The updater runs `CppCliHelper` or `CppHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
 
+NuGet's reference walk can run native `InitialTargets` even with `RestoreProjectStyle=Unknown`. For graphs with mapped helpers, Restore subprocesses expose `$(_BazelCppRestore)` as `true`. The desktop host sets it only for standalone `CppHelper` requests. Gate reviewed build-only generators on the native owner and this marker. Declare any restore-only imports as inputs. Build clears the inherited marker and still requires empty output directories apart from verified helper files.
+
 Bind complete tool layouts using these entry files. MSBuild receives the directory above each suffix.
 
 | Property | Entry relative to root |

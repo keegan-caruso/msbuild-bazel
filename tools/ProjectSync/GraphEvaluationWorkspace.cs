@@ -60,6 +60,10 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             using var packageSdks = RulesMSBuild.PackageSdks.Prepare(Root);
             var roots = entries.Select(WorkspaceView.Safe).ToArray();
             var start = new ProcessStartInfo(Path.Combine(sdkRoot, "dotnet")) { WorkingDirectory = Root };
+            if (mappings.CppCliHelpers.Count != 0)
+            {
+                start.Environment[CppHelperBinding.RestorePhase] = "true";
+            }
             start.Environment["DOTNET_ROOT"] = sdkRoot;
             start.Environment["DOTNET_CLI_HOME"] = Path.Combine(Root, ".cli");
             start.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
