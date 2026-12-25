@@ -15,6 +15,29 @@ public sealed class SyncContracts : SyncFixture
     private const string Framework = "<TargetFramework>net11.0</TargetFramework>";
     private const string Frameworks = "<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>";
 
+    [Fact]
+    public void ResolvedBaseSdkAllowsRibbonCasing()
+    {
+        Assert.SkipUnless(File.Exists(Path.Combine(SDK, "sdk/11.0.100/Sdks/Microsoft.Net.Sdk/Sdk/Sdk.props")),
+            "MSBuild must resolve the upstream Ribbon SDK spelling");
+        Write(App, Project.Replace("Microsoft.NET.Sdk", "Microsoft.Net.Sdk"));
+        Sync();
+        Sync(flags: ["--check"]);
+    }
+
+    [Theory]
+    [InlineData("Microsoft.Net.Sdk", true)]
+    [InlineData("Microsoft.Net.Sdk.Web", false)]
+    [InlineData("Microsoft.Net.Sdk.Other", false)]
+    public void OnlyBaseSdkAllowsAlternateCasing(string sdk, bool supported)
+    {
+        // Inactive imports exercise declaration validation even on case-sensitive hosts.
+        Write(App, Project.Replace("</Project>", $"""<Import Project="Sdk.targets" Sdk="{sdk}" Condition="false" /></Project>"""));
+        var output = Sync(success: supported);
+        if (!supported)
+            Assert.Contains("requires a supported .NET SDK project", output);
+    }
+
     private void SourceGroup()
     {
         Directory.CreateDirectory(PathOf(Sources));
