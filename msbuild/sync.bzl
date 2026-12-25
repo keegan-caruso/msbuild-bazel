@@ -76,23 +76,39 @@ def sync_source_globs(name, globs, compile_globs = []):
         package_crossings = crossings,
     )
 
-def _sync_impl(ctx):
-    if ctx.label.package:
-        fail("msbuild_sync currently belongs in the workspace root BUILD file")
-    if ctx.attr.nuget_update and ctx.attr.srcs:
-        fail("NuGet updates resolve packages explicitly; srcs caching is only for msbuild_sync")
+def _sync_runner_impl(ctx):
     tc = ctx.toolchains[_TOOLCHAIN]
     payload = ctx.actions.declare_directory(ctx.label.name + ".project-sync")
     bootstrap_project(
         ctx,
         tc.dotnet,
         ctx.file._project,
-        depset(ctx.files._sources, transitive = [tc.sdk]),
+        depset(ctx.files._sources, transitive = [tc.managed]),
         [payload],
         "MSBuildSyncBootstrap",
         launcher = build_launcher(ctx),
-        reuse_sdk_assemblies = tc.reuse_sdk_assemblies and not ctx.attr.nuget_update,
+        reuse_sdk_assemblies = tc.reuse_sdk_assemblies and ctx.attr.allow_reuse_sdk_assemblies,
     )
+    return [DefaultInfo(files = depset([payload]))]
+
+msbuild_sync_runner = rule(
+    implementation = _sync_runner_impl,
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
+    attrs = {
+        "allow_reuse_sdk_assemblies": attr.bool(default = True),
+        "_sources": attr.label(default = Label("//tools/ProjectSync:sources")),
+        "_project": attr.label(default = Label("//tools/ProjectSync:ProjectSync.csproj"), allow_single_file = True),
+    },
+)
+
+def _sync_impl(ctx):
+    if ctx.label.package:
+        fail("msbuild_sync currently belongs in the workspace root BUILD file")
+    if ctx.attr.nuget_update and ctx.attr.srcs:
+        fail("NuGet updates resolve packages explicitly; srcs caching is only for msbuild_sync")
+    tc = ctx.toolchains[_TOOLCHAIN]
+    runner_target = ctx.attr._nuget_runner if (ctx.attr.nuget_update and tc.reuse_sdk_assemblies) else ctx.attr._runner
+    payload = runner_target[DefaultInfo].files.to_list()[0]
     if ctx.attr.nuget_update or ctx.attr.command:
         return sync_launcher(ctx, tc, payload)
     if any([target in ctx.attr.inputs for target in ctx.attr.build_inputs]):
@@ -170,8 +186,8 @@ _sync = rule(
         "package_lock_name": attr.string(),
         "package_locks": attr.label_list(providers = [MSBuildPackageLockInfo]),
         "mappings": attr.label(allow_single_file = [".json"]),
-        "_sources": attr.label(default = Label("//tools/ProjectSync:sources")),
-        "_project": attr.label(default = Label("//tools/ProjectSync:ProjectSync.csproj"), allow_single_file = True),
+        "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec"),
+        "_nuget_runner": attr.label(default = Label("//tools/ProjectSync:nuget_runner"), cfg = "exec"),
         "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
         "_sync_profile_setting": attr.label(default = Label("//msbuild:sync_profile"), providers = [SyncProfileSettingInfo]),
     } | _shell_launcher_attrs(),

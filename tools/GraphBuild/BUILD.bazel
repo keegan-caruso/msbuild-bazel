@@ -1,3 +1,5 @@
+load("//msbuild:graph.bzl", "msbuild_graph_runner")
+
 exports_files([
     "GraphBuild.csproj",
     "BUILD.bazel",
@@ -10,5 +12,11 @@ filegroup(
         "//tools:msbuild_adapter_sources",
         "//tools/BuildLauncher:IsolatedDotnet.cs",
     ],
+    visibility = ["//visibility:public"],
+)
+
+msbuild_graph_runner(
+    name = "runner",
+    tags = ["manual"],
     visibility = ["//visibility:public"],
 )

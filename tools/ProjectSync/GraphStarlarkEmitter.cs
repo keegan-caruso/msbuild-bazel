@@ -39,24 +39,28 @@ internal static class GraphStarlarkEmitter
         var runtimeCopies = CollectRuntimeCopies(runtimeOutputs, artifacts, qualified.DependencyCopies);
         var runfiles = CollectRunfiles(evaluated, qualified, runtimeOutputs);
         var publishOutputs = CollectPublishOutputs(evaluated);
-        var restoreRule = BuildRestoreRule(qualified.Restore, view);
+        var managedSdk = graph.ProjectNodes.All(node =>
+            node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+            !node.ProjectInstance.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase));
+        var restoreRule = BuildRestoreRule(qualified.Restore, view, managedSdk);
 
         var (selectionArguments, partitionGraph, plan, partitionable, automaticBuild) = BuildSelection(
             evaluated, qualified, contractData, sources, runtimeOutputs, artifacts, view, mappings, partitionReport, inferReferences);
         var guards = BuildMacroGuards(qualified.CachedPackages, partitionable, automaticBuild && plan?.Groups is not null);
 
         var text = Header +
-            "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_graph\", \"msbuild_graph_runner\"" +
+            "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_graph\"" +
             (qualified.Restore is null ? "" : ", \"msbuild_graph_restore\"") + ")\n" +
             sourceGlobs.Load + "\n" +
             AppGraphSignature +
             "    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
             guards +
-            "    if runner == None:\n        msbuild_graph_runner(name = name + \"_runner\", tags = [\"manual\"])\n    else:\n        native.alias(name = name + \"_runner\", actual = runner, tags = [\"manual\"])\n" +
+            "    native.alias(name = name + \"_runner\", actual = runner or \"@rules_msbuild//tools/GraphBuild:runner\", tags = [\"manual\"])\n" +
             sourceGlobs.Declaration +
             restoreRule +
             "    msbuild_graph(\n" +
             "        name = name,\n" +
+            (managedSdk ? "        managed_sdk = True,\n" : "") +
             "        linux_stable_paths = linux_stable_paths,\n" +
             "        debug_source_root = debug_source_root,\n" +
             "        retain_intermediates = retain_intermediates,\n" +
@@ -219,9 +223,11 @@ internal static class GraphStarlarkEmitter
                     node.ProjectInstance.GetPropertyValue("OutputType")
                 });
 
-    private static string BuildRestoreRule(GraphRestoreDeclaration? restore, WorkspaceView? view) =>
+    private static string BuildRestoreRule(GraphRestoreDeclaration? restore, WorkspaceView? view, bool managedSdk) =>
         restore is null ? "" :
-            "    msbuild_graph_restore(\n        name = name + \"_restore\",\n        runner = \":\" + name + \"_runner\",\n        contract = \"" + ContractName + "\",\n        linux_stable_paths = linux_stable_paths,\n        optional_restore = True,\n        profile_build = profile_build,\n" +
+            "    msbuild_graph_restore(\n        name = name + \"_restore\",\n        runner = \":\" + name + \"_runner\",\n" +
+            (managedSdk ? "        managed_sdk = True,\n" : "") +
+            "        contract = \"" + ContractName + "\",\n        linux_stable_paths = linux_stable_paths,\n        optional_restore = True,\n        profile_build = profile_build,\n" +
             "        srcs = " + StarlarkLiteral.Serialize(restore.Inputs.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray()) + ",\n" +
             "        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n" +
             "        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(restore.Inputs) ?? []) + ",\n" +

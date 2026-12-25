@@ -263,8 +263,9 @@ def _graph_action(ctx, prepare = False):
     for file in packages:
         stage(file, ".package-source/" + file.basename)
 
-    # Only synchronized plain shared-restore graphs have a known C# closure.
-    sdk_inputs = (tc.restore if prepare else tc.managed) if shared else tc.sdk
+    # Certified C#-only non-AOT graphs and plain shared-restore graphs omit
+    # optional SDK payloads (templates, F#, NativeAOT/ILCompiler).
+    sdk_inputs = (tc.restore if prepare else tc.managed) if (shared or ctx.attr.managed_sdk) else tc.sdk
     action_inputs = depset(sources + [contract, runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []), transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
@@ -311,7 +312,8 @@ _GRAPH_ATTRS = {
     "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "restore": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "contract": attr.label(allow_single_file = [".json"], mandatory = True),
-    "runner": attr.label(mandatory = True, cfg = "exec"),
+    "runner": attr.label(default = Label("//tools/GraphBuild:runner"), cfg = "exec"),
+    "managed_sdk": attr.bool(),
     "srcs": attr.label_list(allow_files = True, mandatory = True),
     "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
     "input_paths": attr.label_keyed_string_dict(allow_files = True),
