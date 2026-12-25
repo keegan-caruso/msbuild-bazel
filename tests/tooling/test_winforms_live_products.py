@@ -4,16 +4,19 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 import zipfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 import winforms_compare as comparison
-import winforms_suites as suites
+import desktop_suites as suites
 import winforms_direct as direct
 import winforms_edits as edits
 import winforms_live_products as live
+import winforms_suites as forms
 
 
 class WinFormsEditTests(unittest.TestCase):
@@ -197,6 +200,18 @@ class WinFormsLiveProductsTests(unittest.TestCase):
         (directory / 'extra.dll').write_bytes(b'extra')
         with self.assertRaisesRegex(ValueError, 'pack inventory'):
             verify()
+
+    def test_suite_selects_only_test_local_products(self):
+        args = SimpleNamespace(bin=self.base, upstream=self.graph)
+        targets = {name + '.dll': name for name in forms.SUITES[forms.PRIMITIVES]}
+        targets['de/System.Windows.Forms.resources.dll'] = 'satellite'
+        with patch.object(forms, 'verified_runtime', return_value=targets):
+            primitives, core = forms.suites(args)
+        self.assertEqual(set(primitives.replacements), set(primitives.owners))
+        self.assertEqual(len(primitives.owners), 6)
+        self.assertEqual(set(core.replacements), {'System.Private.Windows.Core.dll'})
+        self.assertEqual(primitives.baseline['succeeded'], 1323)
+        self.assertIsNone(core.baseline)
 
     def test_suite_rejects_incomplete_or_changed_results(self):
         fixture = """Test run summary: Passed! - D:/out/Forms.Tests.dll (net11.0|x64)
