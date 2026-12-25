@@ -137,7 +137,7 @@ On a fresh Windows x64 build, [the generated input checks](../tests/graph_build/
 
 In the earlier diagnostic workspace, repeating `bazel build //:graph --disk_cache="$cache" --output_groups=+workspace,+diagnostics --action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1` with a fresh output base on the same host yielded 12 disk hits including `MSBuildGraph`, with no local spawns. All 182 workspace files, 214 directories and the report matched. Full output reproducibility and cross-host recovery remain unverified.
 
-**WPF native Restore (experimental).** On macOS ARM64, `bash scripts/test-managed.sh -method NuGetUpdate.MixedCppHelpersRestoreOnlyTheirDeclaredProject` passed update, offline Sync and Build with synthetic C++/CLI and native projects. It rejected mismatched owners, helper paths and Restore styles. Windows native execution remains unverified.
+**WPF native Restore (experimental).** On macOS ARM64, `bash scripts/test-managed.sh -method NuGetUpdate.MixedCppHelpersRestoreOnlyTheirDeclaredProject` passed update, offline Sync and Build with synthetic C++/CLI and native projects. It rejected mismatched owners, helper paths and Restore styles. `bash scripts/test-managed.sh -method SyncInputs.NativeBindingsUseDeclaredLayoutRoots` verified separate `WindowsSdkDir` and `Windows10SdkPath` bindings to the same layout through Sync and Build. Windows native execution remains unverified.
 
 ### Graph editor snapshots
 
