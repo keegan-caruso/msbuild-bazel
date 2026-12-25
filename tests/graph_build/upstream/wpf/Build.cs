@@ -249,13 +249,13 @@ using (var build = File.CreateText(Combine(root, "BUILD.bazel")))
         build.WriteLine($"""msbuild_tool(name="{name}_tool",layout=":{name}_files",entry_point="{marker}")""");
         build.WriteLine($"""msbuild_file_binding(name="{name}",tool=":{name}_tool",property_name="{property}")""");
     }
-    build.WriteLine("""app_graph(name="graph",partitions=None)""");
+    build.WriteLine("""app_graph(name="graph",partitions=None,retain_intermediates=True)""");
 }
 Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", File.ReadAllText(".bazelversion").Trim());
 Environment.SetEnvironmentVariable("BAZEL_VC", Combine(vs, "VC"));
 var output = Combine(work, "o");
 Run(root, bazel, "--ignore_all_rc_files", "--batch", "--output_user_root=" + Combine(work, "b"), "--output_base=" + output,
-    "build", "//:graph", "--distdir=" + work, "--jobs=2", "--output_groups=+workspace,+diagnostics", "--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1",
+    "build", "//:graph", "--distdir=" + work, "--jobs=2", "--output_groups=+workspace,+diagnostics,+intermediates", "--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1",
     "--execution_log_json_file=" + Combine(work, "execution.json"), "--noshow_progress", "--symlink_prefix=/");
 var result = Directory.GetDirectories(Combine(output, "execroot/_main/bazel-out"), "*")
     .Select(path => Combine(path, "bin/graph.graph")).Single(path => File.Exists(Combine(path, "report.json")));

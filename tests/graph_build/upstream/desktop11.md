@@ -88,6 +88,30 @@ Accessibility and System.Private.Windows.Core. Use the source-built
 WinForms runtime for app qualification. The SDK IJW host is a native
 runtime dependency. The net472 markup tasks are build tools.
 
+### Check generated sources and markup
+
+Run [the verifier](wpf/Verify.cs) after the build, using the same work
+directory. The graph retains intermediate files for this check.
+
+```powershell
+& "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Verify.cs -- D:\w
+```
+
+The verifier checks the three generated string accessors and the
+WindowsBase XML table. For each generated file, it looks for the filename
+and SHA-256 separately in the assembly's Windows PDB. Only the portable
+PDB check associates a checksum with a specific document record.
+It exercises XML lookups and System.Xaml namespace declarations, checks
+embedded strings against the declared RESX files and compares the fonts,
+color profile and cursor resources byte for byte.
+
+The 27 projects have no XAML pages. A separate probe passes two versions
+of [MainWindow.xaml](../../fixtures/windows-desktop/WpfApp/MainWindow.xaml)
+through the source-built net472 tasks with the graph's WPF references.
+It checks the loaded task path, generated fields and event hookup, and
+the BAML bytes in `Probe.g.resources`. This exercises markup compilation
+without running a window or measuring Bazel invalidation.
+
 ## Managed probes on macOS ARM64
 
 From the rules checkout run `bash scripts/bazel.sh build //tests/desktop:mappings`.
