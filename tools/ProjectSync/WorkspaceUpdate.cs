@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Diagnostics;
 using System.Text.Json;
 
@@ -7,15 +8,31 @@ internal static class WorkspaceUpdate
 {
     internal static void Run(string root, string sdk, bool packages, bool upgrade, string[] args)
     {
-        if (upgrade && args is not ["--sdk", _])
+        string? version = null;
+        var check = false;
+        if (upgrade)
         {
-            throw new ArgumentException("Usage: bazel run //:upgrade -- --sdk 11.0.100");
+            var command = CliHost.CreateRoot("Upgrade the workspace SDK pin and regenerate files.");
+            var sdkOption = new Option<string>("--sdk") { Required = true };
+            command.Add(sdkOption);
+            var parsed = command.Parse(args, CliHost.Parser);
+            if (parsed.Errors.Count > 0)
+            {
+                throw new ArgumentException("Usage: bazel run //:upgrade -- --sdk 11.0.100");
+            }
+            version = parsed.GetRequiredValue(sdkOption);
         }
-        var version = upgrade ? args[1] : null;
-        var check = args is ["--check"];
-        if (!upgrade && args.Length != 0 && !check)
+        else
         {
-            throw new ArgumentException("Usage: bazel run //:update [-- --check]");
+            var command = CliHost.CreateRoot("Refresh generated workspace locks and graph files.");
+            var checkOption = new Option<bool>("--check");
+            command.Add(checkOption);
+            var parsed = command.Parse(args, CliHost.Parser);
+            if (parsed.Errors.Count > 0)
+            {
+                throw new ArgumentException("Usage: bazel run //:update [-- --check]");
+            }
+            check = parsed.GetValue(checkOption);
         }
         // Sibling staging preserves ../ local_path_override declarations.
         var parent = Directory.GetParent(root) ?? throw new InvalidDataException("Expected a workspace below a writable parent");
