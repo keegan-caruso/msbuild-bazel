@@ -59,9 +59,25 @@ def partition_targets(name, partitions, attrs):
         entries = sorted([project for project in partitions[group] if project not in internal])
         if not entries:
             fail("No entry project in partition: " + group)
+        reachable = {}
+        stack = list(entries)
+        for _ in range(len(references) * len(references) + 1):
+            if not stack:
+                break
+            current = stack.pop()
+            if current in reachable:
+                continue
+            reachable[current] = True
+            for child in references.get(current, []):
+                if child not in reachable:
+                    stack.append(child)
+        owned = {project: True for project in partitions[group]}
+        external_paths = sorted([project for project in reachable if project not in owned])
         targets[name + "__" + group] = dict(
             entry_projects = entries,
             external_projects = [":" + name + "__" + producer for producer in sorted(dependencies[group])],
             split_outputs = True,
+            _owned_projects = list(partitions[group]),
+            _external_paths = external_paths,
         )
     return targets
