@@ -2,6 +2,38 @@
 
 Current measurements use Bazel **9.3.3** and .NET SDK **11.0.100** with Bazel-only action caching (no project cache or platform workers). Full pre-retirement benchmark logs are preserved at pinned revisions [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/performance.md) and [`a7c86358`](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
 
+## WinForms source edits on Windows x64
+
+One noninteractive Windows x64 run of [the edit fixture](../tests/graph_build/upstream/winforms-direct.md#measure-independent-edits-on-windows-x64)
+used Bazel 9.3.3, two jobs, SDK 11.0.100-rc.1.26425.128 and a fresh disk cache.
+After Init, the direct consumer's first Sync built the upstream framework in
+608.770 s (14 spawns). The app and both packs built in 15.261 s (3 spawns).
+Neither command had a disk hit.
+
+A second consumer added a form resource and shared library, reusing the
+framework after Sync. Times below are command wall seconds. Spawns and disk
+hits count build execution records only. Launch includes `bazel run //:app`.
+Sync checks used `//:sync -- --check`.
+
+| Phase | Build | Launch | Sync check | Spawns / hits | Graphs executed |
+| --- | ---: | ---: | ---: | ---: | --- |
+| First build | 12.957 | 8.659 | 2.087 | 2 / 1 | App |
+| Warm | 0.861 | 3.079 | 1.701 | 0 / 0 | None |
+| Resource | 10.027 | 3.555 | 1.767 | 1 / 0 | App |
+| Revert resource | 2.774 | 3.470 | 1.721 | 1 / 1 | None |
+| Shared C# | 9.891 | 3.592 | 1.952 | 1 / 0 | App |
+| Revert shared C# | 2.760 | 3.622 | 1.780 | 1 / 1 | None |
+| Framework | 426.751 | 3.821 | 1.658 | 7 / 0 | Framework and app |
+| Revert framework | 3.799 | 3.670 | 2.506 | 7 / 7 | None |
+| Fresh output base | 26.561 | 9.178 | 3.938 | 13 / 13 | None |
+
+The resource changed the form title, the shared library changed the message
+after two clicks and the framework changed the button's string representation.
+Producer Sync also passed during the framework edit. Each revert and the
+fresh output base restored baseline behavior and all three DLL hashes.
+Recovery used the same host, checkout and disk cache. Cross-host and remote
+cache recovery remain unverified for this fixture.
+
 ## Source-built SDK and runtime packs
 
 All runs below used Ubuntu 26.04 ARM64 guests (4 CPUs, 11–12 GiB RAM), Bazel 9.3.3, SDK 11.0.100, and VMR `297acf93`. These are single observations on different host/cache states, not paired speedups.

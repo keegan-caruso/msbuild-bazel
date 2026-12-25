@@ -119,3 +119,26 @@ It removes System.Windows.Forms.dll from that copy
 and requires the missing-product guard to fail before the success receipt.
 Inspect `selection.json`, `compiler-references.txt`, `loaded.json`,
 `receipts.json` and the per-step logs in the consumer directory.
+
+## Measure independent edits on Windows x64
+
+Use the Windows setup above through Init with a disposable producer archive.
+Choose a fresh short absolute path for `WORK`, separate from the producer,
+then run the following command.
+
+```sh
+python "$RULES/tests/graph_build/winforms_edits.py" "$PRODUCER" "$WORK"
+```
+
+The script runs the direct consumer and both copy controls first. It then
+creates a second consumer with a form title from `Resources.resx` and the
+shared C# project from the downloaded-SDK desktop fixture. The script
+temporarily changes the title, the shared click message and the upstream
+`Button.ToString()` label, restoring each file before the next edit. It
+launches the app and checks Sync after each build. The framework edit also
+runs producer Sync in a separate output base.
+
+Inspect `app/receipts.json` for the initial run, `measurements.json` for the
+second consumer and `*.execution.json` for Bazel execution records. Recovery
+uses a new output base and the same local disk cache. The command leaves
+both workspaces and the cache in place for inspection.
