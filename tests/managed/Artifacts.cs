@@ -806,9 +806,8 @@ public sealed class Artifacts : ArtifactFixture
         Assert.True(profileCode == 0, profileOut + profileErr);
         Assert.Contains("MSBuildGraph", profileOut);
 
-        var (legacyCode, legacyOut, legacyErr) = Run(Dotnet, [ArtifactRunner, Root, Root, "--profile", "//:app", PathOf("after.json")]);
-        Assert.True(legacyCode == 0, legacyOut + legacyErr);
-        Assert.Contains("MSBuildGraph", legacyOut);
+        var (legacyCode, _, _) = Run(Dotnet, [ArtifactRunner, Root, Root, "--profile", "//:app", PathOf("after.json")]);
+        Assert.NotEqual(0, legacyCode);
 
         Write("src/App.dll", "payload");
         var (copyCode, copyOut, copyErr) = Run(Dotnet, [ArtifactRunner, "copy", PathOf("src"), PathOf("copied"), "App.dll"]);

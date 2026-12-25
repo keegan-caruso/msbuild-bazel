@@ -652,8 +652,8 @@ public sealed class NuGetUpdate : ToolFixture
         Write("source/App.csproj", "<Project><Import Project='missing.targets'/></Project>");
         Write("source/native/Text.vcxproj", "<Project />");
         Write("source/tools/Build.msbuildproj", "<Project />");
-        var result = Run(Dotnet, [Runner, PathOf("source"), Path.Combine(SDK, "sdk", "11.0.100"),
-            "--init", "--solution", "Desktop.sln"]);
+        var result = Run(Dotnet, [Runner, "init", PathOf("source"), Path.Combine(SDK, "sdk", "11.0.100"),
+            "--solution", "Desktop.sln"]);
         Assert.NotEqual(0, result.Code);
         Assert.Contains("native/Text.vcxproj", result.Stderr);
         Assert.Contains("tools/Build.msbuildproj", result.Stderr);
@@ -674,7 +674,7 @@ public sealed class NuGetUpdate : ToolFixture
         var sdkLink = Directory.CreateSymbolicLink(PathOf("linked-sdk-" + new string('x', 40)), SDK);
         try
         {
-            ExpectSuccess([Runner, PathOf("source"), Path.Combine(sdkLink.FullName, "sdk", "11.0.100"), "--init", "--project", "App.csproj"]);
+            ExpectSuccess([Runner, "init", PathOf("source"), Path.Combine(sdkLink.FullName, "sdk", "11.0.100"), "--project", "App.csproj"]);
         }
         finally
         {

@@ -52,11 +52,6 @@ internal static class Program
                 }
                 return TestProtocolLaunch.Run(Read(requestPath, ArtifactJson.Default.TestProtocolRequest), args, files);
             }
-            // Support legacy native-v0.1.1 Windows SyncLaunch argv layout for explain/profile.
-            if (args is [var legacyRoot, _, "--explain" or "--profile", var legacyTarget, .. var legacyArgs])
-            {
-                return BuildExplanation.Run(legacyRoot, legacyTarget, legacyArgs, args[2] == "--profile");
-            }
         }
         catch (Exception error)
         {

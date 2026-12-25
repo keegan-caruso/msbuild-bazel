@@ -291,11 +291,11 @@ exec "$tool" %s "$workspace" %s "$@"
     if win_tools:
         request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
         ctx.actions.write(request, json.encode({
-            "mode": "sync",
+            "mode": command,
             "dotnet": _runfile(ctx, tc.dotnet),
             "runner": _runfile(ctx, tc.runner),
             "version": tc.sdk_version,
-            "arguments": ["--" + command, target],
+            "arguments": [target],
             "singleNode": False,
             "mappings": None,
             "prepared": None,
