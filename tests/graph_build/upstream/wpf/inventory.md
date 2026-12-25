@@ -198,3 +198,33 @@ Inspect `app/receipts.json` and `app/*.execution.json` for the initial run,
 then `measurements.json` and the per-phase execution logs for the edited
 app. Recovery checks both graphs against a fresh output base on the same
 host and local disk cache.
+
+## Combine WPF and WinForms
+
+Prepare the WPF producer above and a disposable
+[six-entry WinForms producer](../winforms-direct.md#run-on-windows-x64)
+through Init. Set `FORMS` to the latter's root. After Init, remove its
+`dotnet.sdk(...)` declaration and keep `use_repo(dotnet, "dotnet")`. Both
+graphs must share the identical registered RC1 SDK from `wpf_graph`.
+The consumer adds public workspace and archive targets to the disposable
+WinForms BUILD file. Use a fresh `WORK` outside both producers. Optionally
+pass `--disk-cache` with the earlier WPF consumer's local cache directory.
+
+```sh
+python tests/graph_build/wpf_consumer.py "$PRODUCER" "$WORK" --forms "$FORMS"
+```
+
+This mode adds the WinForms targeting and runtime packs to the WPF app.
+The WinForms graph supplies Accessibility and overlapping dependencies.
+System.Security.Permissions brings in System.Windows.Extensions transitively,
+so the project excludes that package's assets. The driver rejects duplicate
+or package-based host bindings for all 51 managed products. With
+`--build-only` it stops after checking the app, both inventories and Sync.
+
+On Windows the same STA thread opens the form while the XAML window is
+open. The app resolves the 22 WinForms assemblies by name and verifies
+their paths and hashes. It checks form and button handles, both sets of
+click events and a software-rendered swatch. Each of two working copies
+must launch before the driver removes just PresentationFramework.dll or just
+System.Windows.Forms.dll. Each failure must identify the missing product.
+See `app/forms-selection.json` and the `forms` section of `app/loaded.json`.

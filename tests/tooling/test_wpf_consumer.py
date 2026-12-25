@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 import desktop_edits as edits
@@ -86,6 +87,61 @@ class WpfConsumerTests(unittest.TestCase):
         target.clear()
         with self.assertRaisesRegex(ValueError, 'Missing app-local'):
             probe.verify_host_bindings(deps, names)
+    def test_combined_rejects_transitive_package_fallback(self):
+        target = {'selected': {'runtime': {'System.Windows.Extensions.dll': {}}}}
+        deps = dict(runtimeTarget={'name': 'app'}, targets={'app': target},
+                    libraries={'selected': {'type': 'reference'}, 'other': {'type': 'package'}})
+        names = ['System.Windows.Extensions']
+        probe.verify_host_bindings(deps, names)
+        for group in ('runtime', 'runtimeTargets'):
+            target['other'] = {group: {'runtimes/win/lib/net11.0/System.Windows.Extensions.dll': {}}}
+            with self.assertRaisesRegex(ValueError, 'single app-local'):
+                probe.verify_host_bindings(deps, names)
+        target.clear()
+        with self.assertRaisesRegex(ValueError, 'Missing app-local'):
+            probe.verify_host_bindings(deps, names)
+
+    def test_combined_uses_the_same_directory_and_host(self):
+        receipt = {'dotnet': str(self.root / 'dotnet.exe'), 'directory': str(self.root)}
+        with patch.object(probe, 'verify_launch', return_value=dict(receipt)), \
+                patch.object(probe.winforms_source, 'check_launch', return_value=receipt):
+            self.assertEqual(receipt, probe.check_app('output', self.manifest, {'forms': True})['forms'])
+            for key in receipt:
+                with self.subTest(key=key):
+                    original = receipt[key]
+                    receipt[key] += '.other'
+                    with self.assertRaisesRegex(ValueError, 'same app'):
+                        probe.check_app('output', self.manifest, {'forms': True})
+                    receipt[key] = original
+
+    def test_combined_requires_two_independent_controls(self):
+        products = self.root / 'direct'
+        products.mkdir()
+        files = {'PresentationFramework.dll': 'Missing WPF product: PresentationFramework.dll',
+                 'System.Windows.Forms.dll': 'Missing source runtime product: System.Windows.Forms'}
+        for name in files:
+            (products / name).write_text('product')
+        positive, negative = [], {}
+
+        def command(name, args, *, cwd, env, success=True):
+            present = {item.name for item in cwd.iterdir()}
+            if success:
+                self.assertEqual(set(files), present)
+                positive.append(cwd)
+                return str(cwd)
+            self.assertIn(cwd, positive)
+            removed, = set(files) - present
+            negative[cwd] = removed
+            return files[removed]
+
+        with patch.object(probe, 'verify_products'), patch.object(probe.winforms_source, 'verify_output'), \
+                patch.object(probe, 'bazel_environment', return_value={}), \
+                patch.object(probe, 'check_app', side_effect=lambda text, *_: {'directory': text}):
+            probe.verify_copy(command, products, self.root / 'copy', {'dotnet': 'dotnet.exe'},
+                              self.manifest, {'forms': True})
+        self.assertEqual(2, len(set(positive)))
+        self.assertEqual(set(files), set(negative.values()))
+        self.assertEqual(set(files), {item.name for item in products.iterdir()})
 
     def test_validate_staged_runtime_inventory(self):
         items = {}

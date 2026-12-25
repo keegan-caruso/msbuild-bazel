@@ -1,3 +1,4 @@
+using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -7,8 +8,12 @@ using System.Windows.Forms;
 
 internal static class Program
 {
+#if COMBINED
+    internal static void RunForms()
+#else
     [STAThread]
     private static void Main()
+#endif
     {
         // Keep all WinForms type references behind NoInlining so this guard runs
         // before the JIT resolves a missing Forms assembly.
@@ -53,7 +58,11 @@ internal static class Program
         foreach (var item in expected)
         {
             string name = item.GetProperty("name").GetString()!;
+#if COMBINED
+            var loaded = Assembly.Load(new AssemblyName(name));
+#else
             var loaded = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(Path.Combine(root, name + ".dll")));
+#endif
             string file = Path.GetFullPath(loaded.Location);
             string required = Path.GetFullPath(Path.Combine(root, name + ".dll"));
             string hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
