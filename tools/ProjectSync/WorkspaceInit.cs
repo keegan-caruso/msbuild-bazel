@@ -293,7 +293,7 @@ internal static class WorkspaceInit
                 }
                 if (targets.Count > 0)
                 {
-                    build += $"    {kind} = {JsonSerializer.Serialize(targets)},\n";
+                    build += $"    {kind} = {StarlarkLiteral.Serialize(targets)},\n";
                 }
             }
         }
@@ -304,19 +304,19 @@ internal static class WorkspaceInit
             {
                 build += "    library = True,\n";
             }
-            build += $"    project = {JsonSerializer.Serialize(entries[0])},\n";
+            build += $"    project = {StarlarkLiteral.Serialize(entries[0])},\n";
             if (tests.Count != 0)
             {
-                build += $"    tests = {JsonSerializer.Serialize(tests)},\n";
+                build += $"    tests = {StarlarkLiteral.Serialize(tests)},\n";
             }
         }
         if (mappingPath is not null)
         {
-            build += $"    mappings = {JsonSerializer.Serialize(mappingPath)},\n";
+            build += $"    mappings = {StarlarkLiteral.Serialize(mappingPath)},\n";
         }
         if (options.Count > 0)
         {
-            build += $"    test_options = {JsonSerializer.Serialize(options)},\n";
+            build += $"    test_options = {StarlarkLiteral.Serialize(options)},\n";
         }
         if (hasPackages)
         {
@@ -360,7 +360,7 @@ internal static class WorkspaceInit
         EvaluationContext evaluationContext,
         Dictionary<string, Project> loadedProjects)
     {
-        var hasProjectReferences = false;
+        var needsGraph = false;
         foreach (var entry in entries)
         {
             var fullPath = Path.Combine(root, entry);
@@ -371,17 +371,20 @@ internal static class WorkspaceInit
                 {
                     return true;
                 }
-                if (loaded.GetItems("ProjectReference").Count != 0)
+                // Outer builds can hide references conditioned on an inner TargetFramework.
+                if (loaded.GetItems("ProjectReference").Count != 0 ||
+                    loaded.GetPropertyValue("TargetFrameworks").Length != 0 ||
+                    loaded.GetPropertyValue("IsCrossTargetingBuild").Equals("true", StringComparison.OrdinalIgnoreCase))
                 {
-                    hasProjectReferences = true;
+                    needsGraph = true;
                 }
             }
             else
             {
-                hasProjectReferences = true;
+                needsGraph = true;
             }
         }
-        if (!hasProjectReferences)
+        if (!needsGraph)
         {
             return false;
         }
