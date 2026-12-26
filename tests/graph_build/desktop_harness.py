@@ -5,11 +5,6 @@ from pathlib import Path, PurePosixPath
 import platform
 import re
 import shutil
-import sys
-
-_HERE = str(Path(__file__).resolve().parent)
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
 
 from fixture_host import BazelWorkspace, ROOT, digest, iter_execution_log, read_execution_log
 

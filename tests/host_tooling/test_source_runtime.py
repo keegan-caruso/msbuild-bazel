@@ -23,7 +23,7 @@ from source_runtime.recipes import read_recipe
 from source_runtime.state import stage_source, digest, locked_state, save
 from source_runtime.validation import bazel_cache_read_only
 from source_runtime.linux import launcher, build_command
-from source_runtime import apple, native
+from source_runtime import apple, linux, native
 sys.path.insert(0, str(ROOT / 'tests/graph_build/upstream'))
 from runtime_product_inventory import configure_sync, inventory
 import runtime_source_compatibility as compatibility
@@ -611,6 +611,125 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                     stage_source(bad_dest, '0' * 64, supplied)
             self.assertFalse(bad_dest.exists())
             self.assertFalse(bad_dest.with_suffix('.partial').exists())
+
+    def test_unowned_resume_and_auto_resume_never_create_lock(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            unowned = base / 'unowned'
+            unowned.mkdir()
+            (unowned / 'keep').write_text('user data')
+            for create in (False, True):
+                with self.subTest(create=create):
+                    with self.assertRaisesRegex(ValueError, 'unowned'), locked_state(unowned, 'linux-source-runtime', create=create):
+                        self.fail('accepted unowned output')
+                    self.assertFalse((unowned / 'setup.lock').exists())
+            # Concurrent mkdir FileExistsError falls through cleanly instead of crashing.
+            raced = base / 'raced'
+            state = dict(version=1, kind='linux-source-runtime', completed=['tools'])
+            original_mkdir = Path.mkdir
+
+            def concurrent_mkdir(path, *args, **kwargs):
+                if path == raced:
+                    original_mkdir(path, *args, **kwargs)
+                    save(path / 'setup.json', state)
+                    raise FileExistsError(path)
+                return original_mkdir(path, *args, **kwargs)
+
+            with patch.object(Path, 'mkdir', autospec=True, side_effect=concurrent_mkdir):
+                with locked_state(raced, 'linux-source-runtime', create=True) as resumed:
+                    self.assertEqual(resumed, state)
+
+    def test_invalid_options_never_create_output_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for label, overrides, env in [
+                ('bad-image', {'image': 'ubuntu:latest'}, {}),
+                ('bad-memory', {'worker_memory_gib': 0}, {}),
+                ('bad-cache-url', {'cache_url': 'ftp://cache.example'}, {}),
+                ('bad-socket', {'cache_url': 'https://cache.example'}, {'RULES_MSBUILD_SHARED_CACHE_SOCKET': str(root / 'missing.sock')}),
+            ]:
+                with self.subTest(apple=label):
+                    base = root / ('apple-' + label)
+                    args = SimpleNamespace(**(dict(output=base, resume=False, native_toolchain=None, sandbox=None,
+                        registry=None, repository_cache=None, host_space_path=None, image=None, cache_url=None,
+                        source_archive=None, worker_memory_gib=None, bazel_cache_read_only=None) | overrides))
+                    with patch.dict(os.environ, env, clear=True), \
+                         patch.object(apple.platform, 'machine', return_value='arm64'), \
+                         patch.object(apple.shutil, 'which', return_value='container'), \
+                         patch.object(apple, 'require_disk_space'):
+                        with self.assertRaises(ValueError):
+                            apple.setup(args)
+                    self.assertFalse(base.exists())
+                    self.assertFalse((base / 'setup.lock').exists())
+
+            os_release = 'ID=ubuntu\nVERSION_ID="26.04"\n'
+            meminfo = 'MemTotal: 8388608 kB\nSwapTotal: 0 kB\n'
+            original_read_text = Path.read_text
+
+            def fake_read_text(path, *args, **kwargs):
+                if str(path) == '/etc/os-release':
+                    return os_release
+                if str(path) == '/proc/meminfo':
+                    return meminfo
+                return original_read_text(path, *args, **kwargs)
+
+            for label, overrides, exc in [
+                ('missing-sandbox', {'native_toolchain': root / 'tc.tar'}, ValueError),
+                ('missing-files', {'native_toolchain': root / 'missing-tc', 'sandbox': root / 'missing-bwrap'}, FileNotFoundError),
+                ('bad-cache-url', {'cache_url': 'ftp://cache.example'}, ValueError),
+            ]:
+                with self.subTest(linux=label):
+                    base = root / ('linux-' + label)
+                    args = SimpleNamespace(**(dict(output=base, resume=False, native_toolchain=None, sandbox=None,
+                        registry=None, repository_cache=None, host_space_path=None, cache_url=None,
+                        source_archive=None, bazel_cache_read_only=None, system_bwrap=None) | overrides))
+                    with patch.object(linux.platform, 'system', return_value='Linux'), \
+                         patch.object(linux.platform, 'machine', return_value='aarch64'), \
+                         patch.object(linux.shutil, 'which', return_value='dpkg-deb'), \
+                         patch.object(Path, 'read_text', autospec=True, side_effect=fake_read_text):
+                        with self.assertRaises(exc):
+                            linux.setup(args)
+                    self.assertFalse(base.exists())
+                    self.assertFalse((base / 'setup.lock').exists())
+
+    def test_resume_missing_directory_raises_value_error_without_disk_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / 'missing'
+            with self.assertRaisesRegex(ValueError, 'does not exist'), locked_state(missing, 'apple-source-runtime'):
+                self.fail('resumed missing directory')
+            self.assertFalse(missing.exists())
+
+            apple_args = SimpleNamespace(output=missing, resume=True, native_toolchain=None, sandbox=None,
+                registry=None, repository_cache=None, host_space_path=None, image=None, cache_url=None,
+                source_archive=None, worker_memory_gib=None, bazel_cache_read_only=None)
+            with patch.object(apple.platform, 'machine', return_value='arm64'), \
+                 patch.object(apple.shutil, 'which', return_value='container'), \
+                 patch.object(apple, 'require_disk_space', side_effect=AssertionError('disk check ran')):
+                with self.assertRaisesRegex(ValueError, 'does not exist'):
+                    apple.setup(apple_args)
+            self.assertFalse(missing.exists())
+
+            os_release = 'ID=ubuntu\nVERSION_ID="26.04"\n'
+            meminfo = 'MemTotal: 8388608 kB\nSwapTotal: 0 kB\n'
+            original_read_text = Path.read_text
+
+            def fake_read_text(path, *args, **kwargs):
+                if str(path) == '/etc/os-release':
+                    return os_release
+                if str(path) == '/proc/meminfo':
+                    return meminfo
+                return original_read_text(path, *args, **kwargs)
+
+            linux_args = SimpleNamespace(output=missing, resume=True, native_toolchain=None, sandbox=None,
+                registry=None, repository_cache=None, host_space_path=None, cache_url=None,
+                source_archive=None, bazel_cache_read_only=None, system_bwrap=None)
+            with patch.object(linux.platform, 'system', return_value='Linux'), \
+                 patch.object(linux.platform, 'machine', return_value='aarch64'), \
+                 patch.object(linux.shutil, 'which', return_value='dpkg-deb'), \
+                 patch.object(Path, 'read_text', autospec=True, side_effect=fake_read_text):
+                with self.assertRaisesRegex(ValueError, 'does not exist'):
+                    linux.setup(linux_args)
+            self.assertFalse(missing.exists())
 
 
 if __name__ == '__main__':

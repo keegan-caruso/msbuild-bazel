@@ -2,17 +2,15 @@
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import copy
 
+from scripts.source_runtime.native import declare_inputs
+from tests.runtime.native_environment import build_prefix, load_catalog, LLVM_MAJOR, LLVM_VERSION
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'scripts'))
-sys.path.insert(0, str(ROOT / 'tests/runtime'))
-from source_runtime.native import declare_inputs
-from native_environment import build_prefix, load_catalog, LLVM_MAJOR, LLVM_VERSION
 
 
 class NativeEnvironmentTests(unittest.TestCase):

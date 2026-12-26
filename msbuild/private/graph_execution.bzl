@@ -175,4 +175,4 @@ def run_staged_graph(ctx, plan, exec_spec):
             ctx.actions.run(executable = launcher, arguments = [params], **action)
     else:
         action["inputs"] = depset([launcher], transitive = [action_inputs])
-        ctx.actions.run_shell(command = 'exec bash "$@"', arguments = [launcher.path, params], **action)
+        ctx.actions.run_shell(command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)

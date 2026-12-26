@@ -22,6 +22,8 @@ def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
     if graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files:
         compose_artifacts(ctx, output, runtime_inputs(graph.artifacts, directory, "."), mnemonic)
         return output
+    if graph.directory == None:
+        fail("This partition has no workspace. Select a declared product or consume the aggregate graph.")
     artifact_action(
         ctx,
         arguments = ["copy", graph.directory.path + "/" + directory, output.path, assembly],

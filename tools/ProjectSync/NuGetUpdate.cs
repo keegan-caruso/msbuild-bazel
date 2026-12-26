@@ -93,6 +93,15 @@ internal static class NuGetUpdate
         return Execute(bind(parseResult), prepare);
     }
 
+    private sealed record RestoreEnvironment(
+        string Sdk,
+        string Workspace,
+        string PackageRoot,
+        string Scratch,
+        string Home,
+        string Engine,
+        string HttpCache);
+
     private static async Task Execute(Options options, Action<PreparedUpdate>? prepare)
     {
         var source = WorkspaceView.PhysicalPath(options.Workspace);
@@ -100,28 +109,21 @@ internal static class NuGetUpdate
         // that the graph callback uses to distinguish SDK files from workspace inputs.
         var sdk = prepare is null ? WorkspaceView.PhysicalPath(options.SdkRoot) : options.SdkRoot;
         var projects = options.Projects.ToList();
-        var output = options.Output;
         var configuration = options.Configuration;
-        var sdkVersion = options.SdkVersion;
-        var mappingPath = options.MappingPath;
-        var httpCache = options.HttpCache;
-        var distdir = options.Distdir;
-        var persistentHttpCache = options.PersistentHttpCache;
         var framework = options.Framework;
-        var check = options.Check;
         if (projects.Count == 0 || !RelativePathComponents.IsSimpleAsciiName(configuration) ||
             (framework.Length != 0 && !RelativePathComponents.IsSimpleAsciiName(framework)))
         {
             throw new ArgumentException("NuGet update requires entry projects and a simple configuration name");
         }
-        var version = sdkVersion ?? Directory.GetDirectories(Path.Combine(sdk, "sdk")).Select(Path.GetFileName).Single();
+        var version = options.SdkVersion ?? Directory.GetDirectories(Path.Combine(sdk, "sdk")).Select(Path.GetFileName).Single();
         var engine = Path.Combine(sdk, "sdk", version!);
         if (!Directory.Exists(engine))
         {
             throw new InvalidDataException("Selected SDK version is missing: " + version);
         }
         MSBuildContext.Bind(engine);
-        var mappings = new GraphMappings(mappingPath is null ? null : Path.GetFullPath(mappingPath, source));
+        var mappings = new GraphMappings(options.MappingPath is null ? null : Path.GetFullPath(options.MappingPath, source));
         var properties = new Dictionary<string, string>(mappings.Properties, StringComparer.OrdinalIgnoreCase) { ["Configuration"] = configuration };
         if (framework.Length != 0)
         {
@@ -133,7 +135,7 @@ internal static class NuGetUpdate
         GraphEntryProperties.Validate(projects, projects.Distinct().ToDictionary(entry => entry, _ => properties
             .Where(pair => !pair.Key.Equals("RestoreUseStaticGraphEvaluation", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)), []);
-        var destination = Path.Combine(source, output);
+        var destination = Path.Combine(source, options.Output);
         if (File.Exists(destination))
         {
             using var existing = JsonDocument.Parse(File.ReadAllText(destination));
@@ -148,138 +150,188 @@ internal static class NuGetUpdate
             // Owned acquisition responses persist across update/check. Package
             // extraction and all source/configuration writes remain private;
             // native NuGet verifies cached responses before locks are published.
-            if (!persistentHttpCache && httpCache is not null)
+            if (!options.PersistentHttpCache && options.HttpCache is not null)
             {
                 throw new ArgumentException("Choose --http-cache or --no-http-cache");
             }
-            httpCache ??= persistentHttpCache
-                ? DefaultHttpCache()
-                : Path.Combine(scratch, "http");
+            var httpCache = options.HttpCache ?? (options.PersistentHttpCache ? DefaultHttpCache() : Path.Combine(scratch, "http"));
             Directory.CreateDirectory(httpCache);
             var workspace = Path.Combine(scratch, "workspace");
             Directory.CreateDirectory(workspace);
             var originals = Copy(source, workspace);
             NuGetConfigs.RequireRoot(workspace);
             var seeds = NuGetLocks.SeedSharedDirectories(workspace);
-            var packageRoot = Path.Combine(scratch, "packages");
-            var home = Path.Combine(scratch, "home");
-            var locks = new SortedDictionary<string, string>(StringComparer.Ordinal);
-            var lockOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            NuGetRestoreMetadata[] finalMetadata = [];
-            // Capture conflicting locks at each restore boundary, but hash every
-            // distinct config used across the entire update only once.
-            var configPaths = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var project in projects.Distinct())
-            {
-                await Restore(sdk, workspace, packageRoot, project, GraphEntryProperties.For(project, properties, mappings.EntryProperties),
-                    scratch, home, engine, httpCache, cppRestore: mappings.CppCliHelpers.Count != 0);
-                finalMetadata = NuGetRestoreMetadata.Read(workspace);
-                CaptureLocks(workspace, finalMetadata, locks, lockOwners);
-                configPaths.UnionWith(finalMetadata.SelectMany(item => item.ConfigFilePaths));
-            }
-            // Unselected siblings have no published lock. Remove only our placeholders
-            // before default SDK globs can capture them as graph inputs.
-            foreach (var seed in seeds)
-            {
-                if (!lockOwners.ContainsKey(RelativePathComponents.LogicalRelative(workspace, seed)))
-                {
-                    File.Delete(seed);
-                }
-            }
+            var env = new RestoreEnvironment(sdk, workspace, Path.Combine(scratch, "packages"), scratch, Path.Combine(scratch, "home"), engine, httpCache);
+            var (finalMetadata, locks, lockOwners, configPaths) = await RestoreEntryProjects(env, projects, properties, mappings, seeds);
             using var environment = new EnvironmentScope();
-            environment.ApplyProfile(home);
+            environment.ApplyProfile(env.Home);
             MSBuildContext.ConfigureEnvironment(engine, disableWorkloadResolver: true);
-            environment.Set("NUGET_PACKAGES", packageRoot);
+            environment.Set("NUGET_PACKAGES", env.PackageRoot);
             environment.Set("NUGET_HTTP_CACHE_PATH", httpCache);
-            var restored = finalMetadata.Select(metadata => WorkspaceView.Safe(
-                Path.GetRelativePath(workspace, metadata.ProjectPath).Replace('\\', '/'))).ToHashSet(StringComparer.Ordinal);
-            string[] missing;
-            Dictionary<string, Dictionary<string, string>> helperProperties;
-            try
-            {
-                var defaults = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase)
-                {
-                    ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(engine)
-                };
-                (missing, helperProperties) = NuGetGraph.Evaluate(workspace, projects.Distinct(), defaults, mappings, restored);
-            }
-            catch (Exception error)
-            {
-                throw new InvalidDataException("NuGet graph evaluation failed; existing locks were left unchanged: " + error.Message, error);
-            }
-            if (locks.Count == 0)
-            {
-                throw new InvalidDataException("Restore produced no project lockfiles");
-            }
-            if (missing.Length != 0)
-            {
-                throw new InvalidDataException("NuGet Restore skipped graph projects; existing locks were left unchanged: " +
-                    string.Join(", ", missing));
-            }
+            var helperProperties = EvaluateRestoredGraph(env, projects, properties, mappings, finalMetadata, locks);
             if (mappings.CppCliHelpers.Count != 0)
             {
-                var helperLocks = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var (native, helper) in mappings.CppCliHelpers)
-                {
-                    var stable = CppCliHelper.LockPath(native);
-                    var generated = Path.Combine(workspace, helper.Project);
-                    if (File.Exists(generated) || File.Exists(NuGetLocks.ForProject(generated)) || lockOwners.ContainsKey(stable))
-                    {
-                        throw new InvalidDataException("Conflicting C++/CLI helper outputs: " + native);
-                    }
-
-                    if (check)
-                    {
-                        helper.StageLock(workspace, native);
-                    }
-                    await Restore(sdk, workspace, packageRoot, native, helperProperties[native], scratch, home, engine, httpCache, helper, locked: check);
-                    helperLocks.Add(helper.Project, stable);
-                }
-                finalMetadata = NuGetRestoreMetadata.Read(workspace);
-                foreach (var helper in mappings.CppCliHelpers.Values)
-                {
-                    helper.Verify(workspace, finalMetadata);
-                }
-
-                CaptureLocks(workspace, finalMetadata, locks, lockOwners, helperLocks);
-                foreach (var stable in helperLocks.Values)
-                {
-                    File.WriteAllText(Path.Combine(workspace, stable), locks[stable]);
-                }
-                configPaths.UnionWith(finalMetadata.SelectMany(item => item.ConfigFilePaths));
+                await RestoreCppHelpers(env, mappings, helperProperties, locks, lockOwners, configPaths, options.Check);
             }
-            var packages = await NuGetArchives.Read(packageRoot);
-            var manifest = JsonSerializer.Serialize(new
+            var packages = await NuGetArchives.Read(env.PackageRoot);
+            var products = BuildLockManifest(version!, projects, configuration, properties, mappings, env, configPaths, originals, locks, packages, source, destination);
+            prepare?.Invoke(new(workspace, env.PackageRoot, packages, products));
+            VerifyAndPublish(source, originals, products, options.Check);
+            if (options.Distdir is not null)
             {
-                generatedBy = "RulesMSBuild.NuGetUpdate",
-                version = 1,
-                sdkVersion = version,
-                projects = projects.Distinct().Order(StringComparer.Ordinal).ToArray(),
-                configuration,
-                // Record authored configuration intent, including the build-only framework.
-                properties,
-                entryProperties = mappings.EntryProperties,
-                configDigests = NuGetConfigs.Capture(workspace, configPaths, home, originals),
-                lockFiles = locks.Keys.ToArray(),
-                packages,
-            }, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
-            var products = locks.ToDictionary(pair => Path.Combine(source, pair.Key), pair => pair.Value, StringComparer.Ordinal);
-            if (!products.TryAdd(destination, manifest))
-            {
-                throw new InvalidDataException("NuGet manifest overlaps a project lockfile");
+                NuGetArchives.Export(env.PackageRoot, packages, options.Distdir);
             }
-            prepare?.Invoke(new(workspace, packageRoot, packages, products));
-            VerifyAndPublish(source, originals, products, check);
-            if (distdir is not null)
-            {
-                NuGetArchives.Export(packageRoot, packages, distdir);
-            }
-            Console.WriteLine($"NuGet locks: {packages.Length} archives, {locks.Count} projects; {(check ? "current" : "updated")}");
+            Console.WriteLine($"NuGet locks: {packages.Length} archives, {locks.Count} projects; {(options.Check ? "current" : "updated")}");
         }
         finally
         {
             Directory.Delete(scratch, true);
         }
+    }
+
+    private static async Task<(NuGetRestoreMetadata[] FinalMetadata, SortedDictionary<string, string> Locks, Dictionary<string, string> LockOwners, HashSet<string> ConfigPaths)> RestoreEntryProjects(
+        RestoreEnvironment env,
+        List<string> projects,
+        Dictionary<string, string> properties,
+        GraphMappings mappings,
+        IEnumerable<string> seeds)
+    {
+        var locks = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var lockOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        NuGetRestoreMetadata[] finalMetadata = [];
+        // Capture conflicting locks at each restore boundary, but hash every
+        // distinct config used across the entire update only once.
+        var configPaths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var project in projects.Distinct())
+        {
+            await Restore(env.Sdk, env.Workspace, env.PackageRoot, project, GraphEntryProperties.For(project, properties, mappings.EntryProperties),
+                env.Scratch, env.Home, env.Engine, env.HttpCache, cppRestore: mappings.CppCliHelpers.Count != 0);
+            finalMetadata = NuGetRestoreMetadata.Read(env.Workspace);
+            CaptureLocks(env.Workspace, finalMetadata, locks, lockOwners);
+            configPaths.UnionWith(finalMetadata.SelectMany(item => item.ConfigFilePaths));
+        }
+        // Unselected siblings have no published lock. Remove only our placeholders
+        // before default SDK globs can capture them as graph inputs.
+        foreach (var seed in seeds)
+        {
+            if (!lockOwners.ContainsKey(RelativePathComponents.LogicalRelative(env.Workspace, seed)))
+            {
+                File.Delete(seed);
+            }
+        }
+        return (finalMetadata, locks, lockOwners, configPaths);
+    }
+
+    private static Dictionary<string, Dictionary<string, string>> EvaluateRestoredGraph(
+        RestoreEnvironment env,
+        List<string> projects,
+        Dictionary<string, string> properties,
+        GraphMappings mappings,
+        NuGetRestoreMetadata[] finalMetadata,
+        SortedDictionary<string, string> locks)
+    {
+        var restored = finalMetadata.Select(metadata => WorkspaceView.Safe(
+            Path.GetRelativePath(env.Workspace, metadata.ProjectPath).Replace('\\', '/'))).ToHashSet(RelativePathComponents.NativeComparer);
+        string[] missing;
+        Dictionary<string, Dictionary<string, string>> helperProperties;
+        try
+        {
+            var defaults = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase)
+            {
+                ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(env.Engine)
+            };
+            (missing, helperProperties) = NuGetGraph.Evaluate(env.Workspace, projects.Distinct(), defaults, mappings, restored);
+        }
+        catch (Exception error)
+        {
+            throw new InvalidDataException("NuGet graph evaluation failed; existing locks were left unchanged: " + error.Message, error);
+        }
+        if (locks.Count == 0)
+        {
+            throw new InvalidDataException("Restore produced no project lockfiles");
+        }
+        if (missing.Length != 0)
+        {
+            throw new InvalidDataException("NuGet Restore skipped graph projects; existing locks were left unchanged: " +
+                string.Join(", ", missing));
+        }
+        return helperProperties;
+    }
+
+    private static async Task RestoreCppHelpers(
+        RestoreEnvironment env,
+        GraphMappings mappings,
+        Dictionary<string, Dictionary<string, string>> helperProperties,
+        SortedDictionary<string, string> locks,
+        Dictionary<string, string> lockOwners,
+        HashSet<string> configPaths,
+        bool check)
+    {
+        var helperLocks = new Dictionary<string, string>(RelativePathComponents.NativeComparer);
+        foreach (var (native, helper) in mappings.CppCliHelpers)
+        {
+            var stable = CppCliHelper.LockPath(native);
+            var generated = Path.Combine(env.Workspace, helper.Project);
+            if (File.Exists(generated) || File.Exists(NuGetLocks.ForProject(generated)) || lockOwners.ContainsKey(stable))
+            {
+                throw new InvalidDataException("Conflicting C++/CLI helper outputs: " + native);
+            }
+
+            if (check)
+            {
+                helper.StageLock(env.Workspace, native);
+            }
+            await Restore(env.Sdk, env.Workspace, env.PackageRoot, native, helperProperties[native], env.Scratch, env.Home, env.Engine, env.HttpCache, helper, locked: check);
+            helperLocks.Add(helper.Project, stable);
+        }
+        var finalMetadata = NuGetRestoreMetadata.Read(env.Workspace);
+        foreach (var helper in mappings.CppCliHelpers.Values)
+        {
+            helper.Verify(env.Workspace, finalMetadata);
+        }
+
+        CaptureLocks(env.Workspace, finalMetadata, locks, lockOwners, helperLocks);
+        foreach (var stable in helperLocks.Values)
+        {
+            File.WriteAllText(Path.Combine(env.Workspace, stable), locks[stable]);
+        }
+        configPaths.UnionWith(finalMetadata.SelectMany(item => item.ConfigFilePaths));
+    }
+
+    private static Dictionary<string, string> BuildLockManifest(
+        string version,
+        List<string> projects,
+        string configuration,
+        Dictionary<string, string> properties,
+        GraphMappings mappings,
+        RestoreEnvironment env,
+        HashSet<string> configPaths,
+        Dictionary<string, string> originals,
+        SortedDictionary<string, string> locks,
+        NuGetArchive[] packages,
+        string source,
+        string destination)
+    {
+        var manifest = JsonSerializer.Serialize(new
+        {
+            generatedBy = "RulesMSBuild.NuGetUpdate",
+            version = 1,
+            sdkVersion = version,
+            projects = projects.Distinct().Order(StringComparer.Ordinal).ToArray(),
+            configuration,
+            // Record authored configuration intent, including the build-only framework.
+            properties,
+            entryProperties = mappings.EntryProperties,
+            configDigests = NuGetConfigs.Capture(env.Workspace, configPaths, env.Home, originals),
+            lockFiles = locks.Keys.ToArray(),
+            packages,
+        }, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
+        var products = locks.ToDictionary(pair => Path.Combine(source, pair.Key), pair => pair.Value, StringComparer.Ordinal);
+        if (!products.TryAdd(destination, manifest))
+        {
+            throw new InvalidDataException("NuGet manifest overlaps a project lockfile");
+        }
+        return products;
     }
 
     private static void VerifyAndPublish(string source, Dictionary<string, string> originals, Dictionary<string, string> products, bool check)
@@ -372,7 +424,7 @@ internal static class NuGetUpdate
             }
             var relative = helperLocks?.GetValueOrDefault(RelativePathComponents.LogicalRelative(workspace, project))
                 ?? WorkspaceView.Safe(Path.GetRelativePath(workspace, native).Replace('\\', '/'));
-            if (owners.TryGetValue(relative, out var owner) && owner != project)
+            if (owners.TryGetValue(relative, out var owner) && !RelativePathComponents.NativeComparer.Equals(owner, project))
             {
                 throw new InvalidDataException("Project-specific NuGet lock names collide: " + relative);
             }
@@ -399,12 +451,13 @@ internal static class NuGetUpdate
             foreach (var path in Directory.EnumerateFileSystemEntries(directory))
             {
                 var name = Path.GetFileName(path);
-                var isDirectory = Directory.Exists(path);
+                var attributes = File.GetAttributes(path);
+                var isDirectory = (attributes & FileAttributes.Directory) != 0;
                 if (MSBuildPolicy.IsIgnoredWorkspaceEntry(name, isDirectory))
                 {
                     continue;
                 }
-                if (new FileInfo(path).LinkTarget is not null || (OperatingSystem.IsWindows() && isDirectory && new DirectoryInfo(path).LinkTarget is not null))
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
                 {
                     throw new InvalidDataException("NuGet update requires authored files without symlinks: " + path);
                 }

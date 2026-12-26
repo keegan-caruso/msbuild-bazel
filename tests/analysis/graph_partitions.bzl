@@ -40,6 +40,17 @@ def _independent_partition(env, targets):
     env.expect.that_collection(paths(action(targets.file, "Symlink").inputs)).contains_exactly([dll])
     env.expect.that_collection(paths(action(targets.directory, "MSBuildGraphOutput").inputs)).contains(dll)
 
+def _connected_shared_restore_globs(env, targets):
+    restore = paths(action(targets.restore, "MSBuildGraphRestore").inputs)
+    app = paths(action(targets.app, "MSBuildGraph").inputs)
+    env.expect.that_collection(restore).contains_at_least([
+        "tests/analysis/App.csproj",
+        "tests/analysis/Library.csproj",
+        "tests/analysis/launcher-template.txt",
+    ])
+    env.expect.that_collection(restore).not_contains("tests/analysis/Source.cs")
+    env.expect.that_collection(app).contains("tests/analysis/Source.cs")
+
 def _locked_inputs(env, targets):
     prefix = "tests/analysis/locked_restore.restore/"
     restore = action(targets.restore, "MSBuildGraphRestore")
@@ -301,10 +312,40 @@ def partitions_tests(name, common):
     msbuild_graph_output(name = "part_directory", path = "app", directory = True, **part)
     msbuild_graph_output(name = "part_missing", path = "app/Other.dll", **part)
     failure_test(name + "_missing_partition_file", ":part_missing", "no workspace")
+    msbuild_graph_binary(name = "part_missing_binary", assembly = "app/Other.dll", **part)
+    failure_test(name + "_missing_partition_binary", ":part_missing_binary", "no workspace")
     analysis_test(
         name = name + "_independent_partition",
         targets = {"restore": ":independent__app__restore", "app": ":independent__app", "project": ":part_project", "file": ":part_file", "directory": ":part_directory"},
         impl = _independent_partition,
+    )
+    msbuild_graph(
+        name = "connected_shared_globs",
+        partitions = groups,
+        share_restore = True,
+        linux_stable_paths = False,
+        shared_srcs = ["launcher-template.txt"],
+        project_compile_globs = {"App.csproj": ["Source*.cs", "launcher-template.txt"]},
+        **dict(boundary, source_root = "", project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]})
+    )
+    analysis_test(
+        name = name + "_connected_shared_restore_globs",
+        targets = {"restore": ":connected_shared_globs_partition_restore", "app": ":connected_shared_globs__app"},
+        impl = _connected_shared_restore_globs,
+    )
+    msbuild_graph(
+        name = "both_restore_modes",
+        partitions = groups,
+        cache_restore = True,
+        share_restore = True,
+        package_lock = ":package_lock",
+        linux_stable_paths = False,
+        **dict(boundary, source_root = "", split_outputs = False)
+    )
+    failure_test(
+        name + "_both_restore_modes",
+        ":both_restore_modes_partition_restore",
+        "cache_restore requires an ordinary POSIX Build with a synchronized package lock",
     )
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
     locked = dict(

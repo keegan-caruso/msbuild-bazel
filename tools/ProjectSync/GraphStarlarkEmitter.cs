@@ -231,6 +231,14 @@ internal static class GraphStarlarkEmitter
 
     private sealed record Selection(string Arguments, GraphContract Contract, PartitionGraph? PartitionGraph, PartitionPlan? Plan, bool Partitionable, bool AutomaticBuild);
 
+    private sealed record PartitionSelection(
+        GraphContract Contract,
+        PartitionGraph? PartitionGraph,
+        SortedDictionary<string, string[]> ProjectInputs,
+        SortedDictionary<string, string[]> ProjectReferences,
+        bool ResolveDependencies,
+        bool ReferenceInputs);
+
     private static Selection BuildSelection(
         EvaluatedGraph evaluated,
         AnalyzedGraph qualified,
@@ -240,21 +248,121 @@ internal static class GraphStarlarkEmitter
         SortedDictionary<string, string[]> artifacts,
         SyncOptions options)
     {
-        var view = options.View;
-        var mappings = options.ResolvedMappings;
-        var partitionReport = options.PartitionReport;
-        var inferReferences = options.InferReferences;
         var graph = evaluated.Graph;
-        PartitionGraph? partitionGraph = null;
-        var automaticBuild = false;
         // Only a single configured SDK project per path can be selected by
         // path alone. Keep the original source expression for ordinary builds.
         var partitionable = (!evaluated.PackageBuild || qualified.PartitionPackages) && !evaluated.Solution && qualified.Restore is null &&
-            mappings.EntryProperties.Count == 0 && qualified.Declarations.Count > 1 &&
+            options.ResolvedMappings.EntryProperties.Count == 0 && qualified.Declarations.Count > 1 &&
             graph.ProjectNodes.Count == runtimeOutputs.Count && graph.ProjectNodes.Count == qualified.Declarations.Count &&
             graph.ProjectNodes.All(node => node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
                 qualified.CanUseReferenceBoundary(node) &&
                 qualified.ImplementationDependencies[node].Length == 0);
+        var partitionSelection = partitionable
+            ? SelectPartitionPlan(evaluated, qualified, contract, runtimeOutputs, artifacts, options)
+            : null;
+        var finalContract = partitionSelection?.Contract ?? contract;
+        var partitionGraph = partitionSelection?.PartitionGraph;
+        var plan = PartitionPlanner.Plan(partitionGraph, options.ResolvedMappings.Partitioning ?? new());
+        var (selectionArguments, automaticBuild) = RenderSelectionArguments(
+            evaluated, qualified, finalContract, sources, partitionable, partitionSelection, plan, options);
+        return new(selectionArguments, finalContract, partitionGraph, plan, partitionable, automaticBuild);
+    }
+
+    private static PartitionSelection SelectPartitionPlan(
+        EvaluatedGraph evaluated,
+        AnalyzedGraph qualified,
+        GraphContract contract,
+        Dictionary<string, string[]> runtimeOutputs,
+        SortedDictionary<string, string[]> artifacts,
+        SyncOptions options)
+    {
+        var graph = evaluated.Graph;
+        var view = options.View;
+        var staticGraphRestoreEligible = false;
+        var batchRestoreEligible = false;
+        // The runner decides whether the selected closure is large enough.
+        // Extra definitions include imported props/targets and NuGet locks.
+        if (!evaluated.PackageBuild && evaluated.StandardSdkRestore && evaluated.CustomRestoreDocuments.IsEmpty &&
+            evaluated.Definitions.Count == qualified.Declarations.Count)
+        {
+            // Explicitly disabling static Restore still permits one ordinary
+            // NuGet walk over sibling roots with identical global properties.
+            var restoreSettings = evaluated.Properties.Where(pair => pair.Key.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (restoreSettings.Length == 0)
+            {
+                staticGraphRestoreEligible = true;
+            }
+            if (restoreSettings.Length == 0 || restoreSettings is [var setting] &&
+                setting.Key.Equals("RestoreUseStaticGraphEvaluation", StringComparison.OrdinalIgnoreCase) &&
+                setting.Value.Equals("false", StringComparison.OrdinalIgnoreCase))
+            {
+                batchRestoreEligible = true;
+            }
+        }
+        var projectInputs = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+        var projectReferences = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var node in graph.ProjectNodes)
+        {
+            var path = evaluated.Relative(node.ProjectInstance.FullPath);
+            var files = qualified.Declarations[path].Configurations![0].Inputs;
+            // Shared lock files remain inputs even outside the selected closure.
+            projectInputs.Add(path, qualified.CachedPackages ? files.Except(qualified.Shared, StringComparer.Ordinal).ToArray() : files);
+            projectReferences.Add(path, node.ProjectReferences.Select(child => evaluated.Relative(child.ProjectInstance.FullPath))
+                .Order(StringComparer.Ordinal).ToArray());
+        }
+        // ProjectGraph has already expanded SDK transitive references.
+        // Preserve that exact closure only where all edges use the default protocol.
+        Dictionary<string, string[]>? partitionReferences = null;
+        if (qualified.PartitionPackages || evaluated.PlainReferences && staticGraphRestoreEligible &&
+            graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1 &&
+            graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
+            !evaluated.Properties.Any(pair => pair.Key.Equals("DisableTransitiveProjectReferences", StringComparison.OrdinalIgnoreCase) &&
+                !pair.Value.Equals("true", StringComparison.OrdinalIgnoreCase)))
+        {
+            partitionReferences = projectReferences.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        }
+        var updatedContract = contract with
+        {
+            StaticGraphRestoreEligible = staticGraphRestoreEligible,
+            BatchRestoreEligible = batchRestoreEligible,
+            PartitionReferences = partitionReferences
+        };
+        var resolveDependencies = graph.ProjectNodes.Any(node =>
+            node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
+        PartitionGraph? partitionGraph = null;
+        if ((qualified.CachedPackages || view?.DefaultPackageLock is null) && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
+        {
+            partitionGraph = new PartitionGraph(graph.ProjectNodes.Select(node =>
+            {
+                var project = node.ProjectInstance;
+                var path = evaluated.Relative(project.FullPath);
+                var key = path + "|" + project.GetPropertyValue("TargetFramework");
+                var projectSources = projectInputs[path].Where(evaluated.CompilerSources.ContainsKey).ToArray();
+                var bytes = options.PartitionReport ? projectSources.Sum(source => new FileInfo(Path.Combine(evaluated.Root, source)).Length) : 0;
+                return new PartitionProject(path, projectReferences[path], runtimeOutputs[key][2] == "Library",
+                    artifacts[key][0].Length == 0 || (resolveDependencies && projectReferences[path].Length > 0),
+                    projectSources.Length, bytes, evaluated.Dependencies(node).Count());
+            }));
+        }
+        var referenceInputs = updatedContract.PartitionReferences is not null &&
+            runtimeOutputs.Values.Select(value => value[1]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == runtimeOutputs.Count &&
+            artifacts.Values.All(value => value[0].Length != 0) &&
+            graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
+        return new PartitionSelection(updatedContract, partitionGraph, projectInputs, projectReferences, resolveDependencies, referenceInputs);
+    }
+
+    private static (string Arguments, bool AutomaticBuild) RenderSelectionArguments(
+        EvaluatedGraph evaluated,
+        AnalyzedGraph qualified,
+        GraphContract contract,
+        string[] sources,
+        bool partitionable,
+        PartitionSelection? partitionSelection,
+        PartitionPlan? plan,
+        SyncOptions options)
+    {
+        var view = options.View;
+        var automaticBuild = false;
         var selectionArguments = partitionable && !qualified.CachedPackages ? "" : "        partitions = partitions,\n";
         // The opt-in promises that Restore can observe Compile membership but
         // does not read its bytes. Keep definitions and shared inputs content-keyed.
@@ -266,77 +374,12 @@ internal static class GraphStarlarkEmitter
                 StarlarkLiteral.Serialize(compile) + " if cache_restore else [],\n";
         }
 
-        if (partitionable)
+        if (partitionSelection is not null)
         {
-            var staticGraphRestoreEligible = false;
-            var batchRestoreEligible = false;
-            // The runner decides whether the selected closure is large enough.
-            // Extra definitions include imported props/targets and NuGet locks.
-            if (!evaluated.PackageBuild && evaluated.StandardSdkRestore && evaluated.CustomRestoreDocuments.IsEmpty &&
-                evaluated.Definitions.Count == qualified.Declarations.Count)
-            {
-                // Explicitly disabling static Restore still permits one ordinary
-                // NuGet walk over sibling roots with identical global properties.
-                var restoreSettings = evaluated.Properties.Where(pair => pair.Key.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)).ToArray();
-                if (restoreSettings.Length == 0)
-                {
-                    staticGraphRestoreEligible = true;
-                }
-                if (restoreSettings.Length == 0 || restoreSettings is [var setting] &&
-                    setting.Key.Equals("RestoreUseStaticGraphEvaluation", StringComparison.OrdinalIgnoreCase) &&
-                    setting.Value.Equals("false", StringComparison.OrdinalIgnoreCase))
-                {
-                    batchRestoreEligible = true;
-                }
-            }
-            var projectInputs = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
-            var projectReferences = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
-            foreach (var node in graph.ProjectNodes)
-            {
-                var path = evaluated.Relative(node.ProjectInstance.FullPath);
-                var files = qualified.Declarations[path].Configurations![0].Inputs;
-                // Shared lock files remain inputs even outside the selected closure.
-                projectInputs.Add(path, qualified.CachedPackages ? files.Except(qualified.Shared, StringComparer.Ordinal).ToArray() : files);
-                projectReferences.Add(path, node.ProjectReferences.Select(child => evaluated.Relative(child.ProjectInstance.FullPath))
-                    .Order(StringComparer.Ordinal).ToArray());
-            }
-            // ProjectGraph has already expanded SDK transitive references.
-            // Preserve that exact closure only where all edges use the default protocol.
-            Dictionary<string, string[]>? partitionReferences = null;
-            if (qualified.PartitionPackages || evaluated.PlainReferences && staticGraphRestoreEligible &&
-                graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1 &&
-                graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
-                !evaluated.Properties.Any(pair => pair.Key.Equals("DisableTransitiveProjectReferences", StringComparison.OrdinalIgnoreCase) &&
-                    !pair.Value.Equals("true", StringComparison.OrdinalIgnoreCase)))
-            {
-                partitionReferences = projectReferences.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-            }
-            contract = contract with
-            {
-                StaticGraphRestoreEligible = staticGraphRestoreEligible,
-                BatchRestoreEligible = batchRestoreEligible,
-                PartitionReferences = partitionReferences
-            };
-            var resolveDependencies = graph.ProjectNodes.Any(node =>
-                node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
-            if ((qualified.CachedPackages || view?.DefaultPackageLock is null) && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
-            {
-                partitionGraph = new PartitionGraph(graph.ProjectNodes.Select(node =>
-                {
-                    var project = node.ProjectInstance;
-                    var path = evaluated.Relative(project.FullPath);
-                    var key = path + "|" + project.GetPropertyValue("TargetFramework");
-                    var projectSources = projectInputs[path].Where(evaluated.CompilerSources.ContainsKey).ToArray();
-                    var bytes = partitionReport ? projectSources.Sum(source => new FileInfo(Path.Combine(evaluated.Root, source)).Length) : 0;
-                    return new PartitionProject(path, projectReferences[path], runtimeOutputs[key][2] == "Library",
-                        artifacts[key][0].Length == 0 || (resolveDependencies && projectReferences[path].Length > 0),
-                        projectSources.Length, bytes, evaluated.Dependencies(node).Count());
-                }));
-            }
-            var referenceInputs = contract.PartitionReferences is not null &&
-                runtimeOutputs.Values.Select(value => value[1]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == runtimeOutputs.Count &&
-                artifacts.Values.All(value => value[0].Length != 0) &&
-                graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
+            var projectInputs = partitionSelection.ProjectInputs;
+            var projectReferences = partitionSelection.ProjectReferences;
+            var resolveDependencies = partitionSelection.ResolveDependencies;
+            var referenceInputs = partitionSelection.ReferenceInputs;
             // Stable Linux partitions run Restore inside each graph action.
             // They still need the synchronized project closure and lock inputs.
             var selected = qualified.CachedPackages ? "(cache_restore or linux_stable_paths == True) and partitions != None" : "entry_projects or partitions != None";
@@ -362,14 +405,14 @@ internal static class GraphStarlarkEmitter
             {
                 // Inference checks the project XML and the complete managed library
                 // closure before allowing Restore to ignore C# source bytes.
-                automaticBuild = inferReferences && referenceInputs;
+                automaticBuild = options.InferReferences && referenceInputs;
                 selectionArguments += "        automatic_sandbox_inputs = sandbox_inputs == None,\n";
             }
             var sharedSrcs = qualified.Shared
                 .Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             var projectCompileGlobs = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
-            foreach (var node in graph.ProjectNodes)
+            foreach (var node in evaluated.Graph.ProjectNodes)
             {
                 if (qualified.CompileGlobs[node].Length > 0)
                 {
@@ -384,7 +427,6 @@ internal static class GraphStarlarkEmitter
                 "        project_references = " + StarlarkLiteral.Serialize(projectReferences) + " if " + selected + " else {},\n" +
                 "        project_definitions = " + StarlarkLiteral.Serialize(evaluated.Definitions.Keys.Order(StringComparer.Ordinal).ToArray()) + " if " + selected + " else [],\n";
         }
-        var plan = PartitionPlanner.Plan(partitionGraph, mappings.Partitioning ?? new());
         if (plan?.Groups is not null)
         {
             selectionArguments += "        automatic_partitions = " + StarlarkLiteral.Serialize(plan.Groups) + ",\n";
@@ -393,7 +435,7 @@ internal static class GraphStarlarkEmitter
         {
             selectionArguments += "        automatic_restore = automatic,\n";
         }
-        return new(selectionArguments, contract, partitionGraph, plan, partitionable, automaticBuild);
+        return (selectionArguments, automaticBuild);
     }
 
     private static string BuildMacroGuards(bool cachedPackages, bool partitionable, bool automaticDefaults)

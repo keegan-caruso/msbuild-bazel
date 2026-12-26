@@ -14,7 +14,7 @@ from .common import rules_identity, selected_bazel_version, snapshot_rules, vali
 from .containers import inspect_container, run
 from .recipes import read_recipe
 from .state import digest, locked_state, save, stage_source
-from .validation import bazel_cache_read_only, relay_endpoint, require_disk_space, validate_image_ref
+from .validation import bazel_cache_read_only, relay_endpoint, require_disk_space, validate_cache_url, validate_image_ref
 
 RELAY_SOCKET = '/var/host-services/shared-cache.sock'
 
@@ -159,8 +159,22 @@ def setup(args):
         raise ValueError('Apple silicon and Apple Container are required')
     if args.native_toolchain or args.sandbox or args.registry or args.repository_cache or args.host_space_path:
         raise ValueError('Native tool/cache paths are Linux options; Apple setup creates its own declared environment')
+    if args.image:
+        validate_image_ref(args.image)
+    if args.cache_url:
+        validate_cache_url(args.cache_url)
+    supplied_memory = getattr(args, 'worker_memory_gib', None)
+    if supplied_memory is not None and (type(supplied_memory) is not int or supplied_memory <= 0):
+        raise ValueError('Worker memory must be a positive integer in GiB')
+    supplied_readonly = getattr(args, 'bazel_cache_read_only', None)
+    if supplied_readonly is not None and type(supplied_readonly) is not bool:
+        raise ValueError('Invalid Bazel cache policy')
+    if getattr(args, 'source_archive', None):
+        read_recipe()
     base = args.output.expanduser().resolve()
-    if not base.exists():
+    if not args.resume and not base.exists():
+        bazel_cache_read_only(None, supplied_readonly)
+        cache_socket(args.cache_url)
         require_disk_space(base, 32, 'A new source-runtime worker needs 32 GiB free')
     with locked_state(base, 'apple-source-runtime', create=not args.resume,
                       identity_fn=None if args.resume else rules_identity) as state:
@@ -170,21 +184,15 @@ def setup(args):
                 if supplied is not None and supplied != recorded:
                     raise ValueError('Setup options changed; use a fresh directory')
             validate_bazel_version(state)
-            memory = worker_memory(state, getattr(args, 'worker_memory_gib', None))
-            bazel_readonly = bazel_cache_read_only(state, getattr(args, 'bazel_cache_read_only', None))
+            memory = worker_memory(state, supplied_memory)
+            bazel_readonly = bazel_cache_read_only(state, supplied_readonly)
             socket_path = cache_socket(state['cacheUrl'], state)
             args.image=state['requestedImage']
             if digest(base/'rules.tar') != state['rulesSha256']:
                 raise ValueError('Frozen source-runtime rules changed')
         else:
-            if args.image:
-                validate_image_ref(args.image)
-            memory = getattr(args, 'worker_memory_gib', None)
-            if memory is None:
-                memory = 8
-            if type(memory) is not int or memory <= 0:
-                raise ValueError('Worker memory must be a positive integer in GiB')
-            bazel_readonly = bazel_cache_read_only(None, getattr(args, 'bazel_cache_read_only', None))
+            memory = 8 if supplied_memory is None else supplied_memory
+            bazel_readonly = bazel_cache_read_only(None, supplied_readonly)
             socket_path = cache_socket(args.cache_url)
             identifier = uuid.uuid4().hex[:10]
             archive = base/'rules.tar'

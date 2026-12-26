@@ -213,7 +213,7 @@ def prepare(args, output):
         if digest(args.prepared_inputs) != args.prepared_sha256:
             raise ValueError('Invalid prepared checkpoint digest')
         prepared_verified = True
-    if not output.exists():
+    if not args.resume and not output.exists():
         reserve = 32 if args.prepared_inputs and args.cache_url else 60
         require_disk_space(output, reserve, f'Setup needs {reserve} GiB free')
     with locked_state(output, 'runtime-demo', create=not args.resume,

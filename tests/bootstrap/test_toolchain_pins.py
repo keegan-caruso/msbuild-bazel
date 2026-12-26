@@ -2,12 +2,11 @@
 import json
 from pathlib import Path
 import subprocess
-import sys
 import unittest
 
+from scripts.toolchain_pins import select
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'scripts'))
-from toolchain_pins import select
 
 
 class ToolchainPinsTests(unittest.TestCase):

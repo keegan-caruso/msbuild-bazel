@@ -163,6 +163,15 @@ class ProducerLifecycle(unittest.TestCase):
             self.run_consumer(override='yes', seeded='no')
         self.call.assert_not_called()
 
+    def test_resume_missing_directory_raises_value_error_without_disk_check(self):
+        missing = self.root / 'missing-demo'
+        args = SimpleNamespace(resume=True, image=None, cache_url=None, prepared_inputs=None,
+                               prepared_sha256=None, test_cache=None)
+        with patch.object(setup, 'require_disk_space', side_effect=AssertionError('disk check ran')):
+            with self.assertRaisesRegex(ValueError, 'does not exist'):
+                setup.prepare(args, missing)
+        self.assertFalse(missing.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

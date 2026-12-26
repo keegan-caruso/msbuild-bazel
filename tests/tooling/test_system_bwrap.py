@@ -1,16 +1,13 @@
 """Same-byte system launcher selection never silently changes sandbox tools."""
 from pathlib import Path
 import stat
-import sys
 import tempfile
 from types import SimpleNamespace
 import os
 import unittest
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT/'tests/runtime'))
-import system_bwrap
+from tests.runtime import system_bwrap
 
 
 class SystemBwrapTests(unittest.TestCase):

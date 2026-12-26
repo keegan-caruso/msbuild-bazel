@@ -1,9 +1,39 @@
+using System.Reflection;
+using System.Runtime.Loader;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using RulesMSBuild;
 
 public sealed class DesktopInputs : InputFixture
 {
+    private sealed class ToolLoadContext(string toolPath, string sdkPath) : AssemblyLoadContext(isCollectible: true)
+    {
+        private readonly AssemblyDependencyResolver resolver = new(toolPath);
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            if (resolver.ResolveAssemblyToPath(assemblyName) is { } resolved)
+            {
+                return LoadFromAssemblyPath(resolved);
+            }
+            var sdkAssembly = Path.Combine(sdkPath, assemblyName.Name + ".dll");
+            return File.Exists(sdkAssembly) ? LoadFromAssemblyPath(sdkAssembly) : null;
+        }
+    }
+
+    private static void WithGraphBuild(Action<Assembly> action)
+    {
+        var context = new ToolLoadContext(GraphRunner, SelectedSdk);
+        try
+        {
+            action(context.LoadFromAssemblyPath(Path.GetFullPath(GraphRunner)));
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
     private void CompileDesktopHost()
     {
         // Exercise the same host source with the portable SDK's MSBuild tasks.
@@ -347,5 +377,295 @@ public sealed class DesktopInputs : InputFixture
         Write(native, Read(native).Replace("<CLRSupport>false", "<CLRSupport>NetCore"));
         File.Delete(PathOf("bridge/bridge.hxx"));
         Assert.Contains("bridge/bridge.hxx", Sync(mapping, success: false));
+    }
+
+    [Fact]
+    public void AnalyzerConfigsCaseInsensitiveWindowsMatching()
+    {
+        WithGraphBuild(graphBuild =>
+        {
+            var type = graphBuild.GetType("RulesMSBuild.AnalyzerConfigs", throwOnError: true)!;
+            var isAmbient = type.GetMethod(
+                "IsAmbient",
+                BindingFlags.NonPublic | BindingFlags.Static,
+                binder: null,
+                [typeof(string), typeof(string), typeof(string), typeof(string), typeof(StringComparison)],
+                modifiers: null)!;
+            bool Invoke(string document, string path, string root, string sdkRoot, StringComparison comparison) =>
+                (bool)isAmbient.Invoke(null, [document, path, root, sdkRoot, comparison])!;
+
+            var sep = Path.DirectorySeparatorChar;
+            var root = sep == '\\' ? @"C:\Workspace" : "/Workspace";
+            var sdkRoot = sep == '\\' ? @"C:\Sdk" : "/Sdk";
+            var sdkTargets = $"{sdkRoot.ToLowerInvariant()}{sep}Sdks{sep}MICROSOFT.MANAGED.CORE.TARGETS";
+            var exactTargets = $"{sdkRoot}{sep}Sdks{sep}Microsoft.Managed.Core.targets";
+            var externalConfig = sep == '\\' ? @"C:\Ambient\.editorconfig" : "/Ambient/.editorconfig";
+            var workspaceConfigDiffCase = $"{root.ToLowerInvariant()}{sep}Sub{sep}.editorconfig";
+            var sdkConfigDiffCase = $"{sdkRoot.ToLowerInvariant()}{sep}Analyzers{sep}.editorconfig";
+            var authoredDocument = $"{root}{sep}App.csproj";
+
+            // Case-insensitive matching strips external SDK-discovered configs even when
+            // SDK root or Microsoft.Managed.Core.targets casing differs.
+            Assert.True(Invoke(sdkTargets, externalConfig, root, sdkRoot, StringComparison.OrdinalIgnoreCase));
+            // Case-insensitive matching preserves in-workspace and in-SDK configs even
+            // when drive/directory casing differs.
+            Assert.False(Invoke(sdkTargets, workspaceConfigDiffCase, root, sdkRoot, StringComparison.OrdinalIgnoreCase));
+            Assert.False(Invoke(exactTargets, workspaceConfigDiffCase, root, sdkRoot, StringComparison.OrdinalIgnoreCase));
+            Assert.False(Invoke(sdkTargets, sdkConfigDiffCase, root, sdkRoot, StringComparison.OrdinalIgnoreCase));
+            // Authored project documents and empty paths are never treated as ambient.
+            Assert.False(Invoke(authoredDocument, externalConfig, root, sdkRoot, StringComparison.OrdinalIgnoreCase));
+            Assert.False(Invoke(sdkTargets, "", root, sdkRoot, StringComparison.OrdinalIgnoreCase));
+            // Under Ordinal comparison, differing casing fails to match SDK targets and
+            // wrongly treats differently-cased in-workspace configs as ambient.
+            Assert.False(Invoke(sdkTargets, externalConfig, root, sdkRoot, StringComparison.Ordinal));
+            Assert.True(Invoke(exactTargets, workspaceConfigDiffCase, root, sdkRoot, StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public void PartitionRestoreRelocatesNestedSdkBeforeWorkspace()
+    {
+        WithGraphBuild(graphBuild =>
+        {
+            var restorePathsType = graphBuild.GetType("RulesMSBuild.GraphBuild.PartitionRestore+RestorePaths", throwOnError: true)!;
+            var ctor = restorePathsType.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(string), typeof(string)], null)!;
+            var capture = restorePathsType.GetMethod("Capture", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var apply = restorePathsType.GetMethod("Apply", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            var cases = new[]
+            {
+                (Root: PathOf("ws"), Sdk: PathOf("ws", ".tools", "dotnet"), NewRoot: PathOf("other-ws"), NewSdk: PathOf("other-sdk")),
+                (Root: PathOf("sdk-root", "ws"), Sdk: PathOf("sdk-root"), NewRoot: PathOf("target-ws"), NewSdk: PathOf("target-sdk")),
+            };
+
+            for (var index = 0; index < cases.Length; index++)
+            {
+                var (root, sdk, newRoot, newSdk) = cases[index];
+                var sourceJson = PathOf($"case-{index}", "project.assets.json");
+                var portableJson = PathOf($"case-{index}", "portable.assets.json");
+                var appliedJson = PathOf($"case-{index}", "applied.assets.json");
+                var sourceProps = PathOf($"case-{index}", "App.csproj.nuget.g.props");
+                var portableProps = PathOf($"case-{index}", "portable.props");
+                var appliedProps = PathOf($"case-{index}", "applied.props");
+
+                var jsonPayload = JsonSerializer.Serialize(new
+                {
+                    workspaceFile = Path.Combine(root, "App.csproj"),
+                    sdkFile = Path.Combine(sdk, "packs", "Ref.dll"),
+                });
+                var propsPayload = $"<Project><PropertyGroup><Ws>{Path.Combine(root, "App.csproj")}</Ws><Sdk>{Path.Combine(sdk, "packs", "Ref.dll")}</Sdk></PropertyGroup></Project>";
+                Write($"case-{index}/project.assets.json", jsonPayload);
+                Write($"case-{index}/App.csproj.nuget.g.props", propsPayload);
+
+                var capturer = ctor.Invoke([root, sdk]);
+                capture.Invoke(capturer, [sourceJson, portableJson]);
+                capture.Invoke(capturer, [sourceProps, portableProps]);
+
+                var portableJsonText = File.ReadAllText(portableJson);
+                Assert.Contains("__RULES_MSBUILD_WORKSPACE__", portableJsonText);
+                Assert.Contains("__RULES_MSBUILD_SDK__", portableJsonText);
+                Assert.DoesNotContain(sdk, portableJsonText);
+                Assert.DoesNotContain(root, portableJsonText);
+
+                var portablePropsText = File.ReadAllText(portableProps);
+                Assert.Contains("__RULES_MSBUILD_WORKSPACE__", portablePropsText);
+                Assert.Contains("__RULES_MSBUILD_SDK__", portablePropsText);
+                Assert.DoesNotContain(sdk, portablePropsText);
+                Assert.DoesNotContain(root, portablePropsText);
+
+                var applier = ctor.Invoke([newRoot, newSdk]);
+                apply.Invoke(applier, [portableJson, appliedJson]);
+                apply.Invoke(applier, [portableProps, appliedProps]);
+
+                var expectedJson = JsonSerializer.Serialize(new
+                {
+                    workspaceFile = Path.Combine(newRoot, "App.csproj"),
+                    sdkFile = Path.Combine(newSdk, "packs", "Ref.dll"),
+                });
+                Assert.Equal(expectedJson, File.ReadAllText(appliedJson));
+                Assert.Equal(
+                    $"<Project><PropertyGroup><Ws>{Path.Combine(newRoot, "App.csproj")}</Ws><Sdk>{Path.Combine(newSdk, "packs", "Ref.dll")}</Sdk></PropertyGroup></Project>",
+                    File.ReadAllText(appliedProps));
+            }
+        });
+    }
+
+    [Fact]
+    public void DesignTimeBuildNormalizesNestedSdkBeforeWorkspace()
+    {
+        WithGraphBuild(graphBuild =>
+        {
+            var type = graphBuild.GetType("RulesMSBuild.GraphBuild.DesignTimeBuild", throwOnError: true)!;
+            var normalize = type.GetMethod("NormalizePath", BindingFlags.NonPublic | BindingFlags.Static)!;
+            string Invoke(string value, string root, string sdk) => (string)normalize.Invoke(null, [value, root, sdk])!;
+
+            // SDK nested under workspace root must normalize to {sdk}, not {workspace}/.tools/dotnet.
+            Assert.Equal("{sdk}/packs/Ref.dll", Invoke("/workspace/.tools/dotnet/packs/Ref.dll", "/workspace", "/workspace/.tools/dotnet"));
+            Assert.Equal("{workspace}/src/App.cs", Invoke("/workspace/src/App.cs", "/workspace", "/workspace/.tools/dotnet"));
+
+            // Workspace nested under SDK root must normalize to {workspace}, not {sdk}/workspace.
+            Assert.Equal("{workspace}/src/App.cs", Invoke("/tools/workspace/src/App.cs", "/tools/workspace", "/tools"));
+            Assert.Equal("{sdk}/packs/Ref.dll", Invoke("/tools/packs/Ref.dll", "/tools/workspace", "/tools"));
+        });
+    }
+
+    [Fact]
+    public void ContractFilesRequireRealParentsHandlesOutsideRootAndSymlinkedRoot()
+    {
+        WithGraphBuild(graphBuild =>
+        {
+            var shortDirectoryType = graphBuild.GetType("RulesMSBuild.ShortDirectory", throwOnError: true)!;
+            var physicalPath = shortDirectoryType.GetMethod(
+                "PhysicalPath",
+                BindingFlags.NonPublic | BindingFlags.Static,
+                binder: null,
+                [typeof(string)],
+                modifiers: null)!;
+            var physicalRoot = (string)physicalPath.Invoke(null, [Root])!;
+
+            var type = graphBuild.GetType("RulesMSBuild.GraphBuild.ContractFiles", throwOnError: true)!;
+            var requireRealParents = type.GetMethod("RequireRealParents", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            var realRoot = Path.Combine(physicalRoot, "real-root");
+            Directory.CreateDirectory(Path.Combine(realRoot, "sub"));
+            var outsideFile = Path.Combine(physicalRoot, "outside", "file.txt");
+            Write("outside/file.txt", "outside");
+
+            var checkedOutside = new HashSet<string>(RelativePathComponents.NativeComparer) { realRoot };
+            var outsideError = Assert.Throws<TargetInvocationException>(() =>
+                requireRealParents.Invoke(null, [realRoot, outsideFile, "outside/file.txt", checkedOutside]));
+            var outsideDataError = Assert.IsType<InvalidDataException>(outsideError.InnerException);
+            Assert.Contains("Path outside graph root: outside/file.txt", outsideDataError.Message);
+
+            // A symlinked root itself must be accepted when child parents are real directories.
+            var symlinkedRoot = Path.Combine(physicalRoot, "linked-root");
+            Directory.CreateSymbolicLink(symlinkedRoot, realRoot);
+            var validFile = Path.Combine(symlinkedRoot, "sub", "file.txt");
+            File.WriteAllText(validFile, "ok");
+            var checkedSymlinkedRoot = new HashSet<string>(RelativePathComponents.NativeComparer) { symlinkedRoot };
+            requireRealParents.Invoke(null, [symlinkedRoot, validFile, "sub/file.txt", checkedSymlinkedRoot]);
+
+            // A symlinked parent inside the root must still be rejected.
+            var linkedChildDir = Path.Combine(realRoot, "linked-sub");
+            Directory.CreateSymbolicLink(linkedChildDir, Path.Combine(realRoot, "sub"));
+            var linkedChildFile = Path.Combine(symlinkedRoot, "linked-sub", "file.txt");
+            var linkedError = Assert.Throws<TargetInvocationException>(() =>
+                requireRealParents.Invoke(null, [symlinkedRoot, linkedChildFile, "linked-sub/file.txt", checkedSymlinkedRoot]));
+            var linkedDataError = Assert.IsType<InvalidDataException>(linkedError.InnerException);
+            Assert.Contains("Symlinks are not supported in graph contracts: linked-sub/file.txt", linkedDataError.Message);
+        });
+    }
+
+    [Fact]
+    public void PreparedRestoreApplyRejectsConflictingDirectoryBeforePublishing()
+    {
+        using var scratch = new TemporaryFolder();
+        Sync(new { projectDefaults = new { preparedRestore = true } });
+        var contractPath = scratch.At(Contract);
+        File.Move(PathOf(Contract), contractPath);
+        File.Delete(PathOf(Declaration));
+
+        var prepared = scratch.At("prepared");
+        var env = new Dictionary<string, string?>
+        {
+            ["HOME"] = scratch.At("home"),
+            ["DOTNET_CLI_HOME"] = scratch.At("cli-home"),
+            ["XDG_DATA_HOME"] = scratch.At("xdg"),
+        };
+        var prepare = Run(Dotnet, [GraphRunner, "prepare", Root, contractPath, scratch.At("prepare.json"), prepared], env: env);
+        Assert.True(prepare.Code == 0, prepare.Stdout + prepare.Stderr);
+
+        // Replace Root's restored outputs with a directory at a declared restore output and ensure
+        // Apply rejects it during verification without moving other staged restore files.
+        Directory.Delete(PathOf("obj"), recursive: true);
+        if (Directory.Exists(PathOf(".package-source")))
+        {
+            Directory.Delete(PathOf(".package-source"), recursive: true);
+        }
+        if (Directory.Exists(PathOf(".nuget")))
+        {
+            Directory.Delete(PathOf(".nuget"), recursive: true);
+        }
+        Directory.CreateDirectory(PathOf("obj", "project.assets.json"));
+
+        var applyEnv = new Dictionary<string, string?>(env)
+        {
+            ["RULES_MSBUILD_GRAPH_PREPARED_RESTORE"] = prepared,
+        };
+        var action = Run(Dotnet, [GraphRunner, "action", Root, contractPath, scratch.At("action.json")], env: applyEnv);
+        Assert.NotEqual(0, action.Code);
+        Assert.Contains("Prepared Restore conflicts with existing workspace directory: obj/project.assets.json", action.Stdout + action.Stderr);
+        Assert.False(File.Exists(PathOf("obj", "App.csproj.nuget.g.props")));
+        Assert.False(File.Exists(PathOf(".package-source", "NuGet.Config")));
+    }
+
+    [Fact]
+    public void CppCliRestoreContainsOnlyHelperOutputsRejectsFileSymlinks()
+    {
+        WithGraphBuild(graphBuild =>
+        {
+            var contractType = graphBuild.GetType("RulesMSBuild.GraphContract", throwOnError: true)!;
+            var contractFilesType = graphBuild.GetType("RulesMSBuild.GraphBuild.ContractFiles", throwOnError: true)!;
+            var cppCliRestoreType = graphBuild.GetType("RulesMSBuild.GraphBuild.CppCliRestore", throwOnError: true)!;
+            var containsOnly = cppCliRestoreType.GetMethod("ContainsOnlyHelperOutputs", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            var workspace = PathOf("cpp-helper-workspace");
+            var helperDir = Path.Combine(workspace, "bridge", "obj", "CppCliSupport");
+            var helperObj = Path.Combine(helperDir, "obj");
+            Directory.CreateDirectory(helperObj);
+
+            const string helperProject = "bridge/obj/CppCliSupport/CppClrSupport_Bridge.csproj";
+            var contractJson = JsonSerializer.Serialize(new
+            {
+                Version = 13,
+                Entry = "App.csproj",
+                SdkVersion,
+                Properties = new Dictionary<string, string>(),
+                SharedInputs = Array.Empty<string>(),
+                Projects = new Dictionary<string, object>(),
+                CppCliHelpers = new Dictionary<string, object>
+                {
+                    ["bridge/Bridge.vcxproj"] = new
+                    {
+                        Project = helperProject,
+                        Sha256 = new string('a', 64),
+                        TargetFramework = "net11.0",
+                        RuntimeIdentifier = "win-x64",
+                        AssetsDirectory = "bridge/obj/CppCliSupport/obj"
+                    }
+                }
+            });
+            var contract = JsonSerializer.Deserialize(contractJson, contractType)!;
+            var filesCtor = contractFilesType.GetConstructor(
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                null,
+                [typeof(string), typeof(string), graphBuild.GetType("RulesMSBuild.GraphBuild.InputLinks", throwOnError: true)!],
+                null)!;
+            var files = filesCtor.Invoke([workspace, SDK, null]);
+
+            var expectedOutputs = CppCliOutputPaths.Outputs(helperProject, "bridge/obj/CppCliSupport/obj");
+            foreach (var relative in expectedOutputs)
+            {
+                var fullPath = Path.Combine(workspace, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                File.WriteAllText(fullPath, "declared");
+            }
+            Assert.True((bool)containsOnly.Invoke(null, [contract, files, helperDir])!);
+
+            // Replacing a declared helper output with a file symlink must be rejected.
+            var targetFile = Path.Combine(workspace, "external.txt");
+            File.WriteAllText(targetFile, "outside");
+            var linkedOutput = Path.Combine(workspace, expectedOutputs[0]);
+            File.Delete(linkedOutput);
+            File.CreateSymbolicLink(linkedOutput, targetFile);
+            Assert.False((bool)containsOnly.Invoke(null, [contract, files, helperDir])!);
+
+            // Restoring the real file passes again, while an undeclared regular file fails.
+            File.Delete(linkedOutput);
+            File.WriteAllText(linkedOutput, "declared");
+            Assert.True((bool)containsOnly.Invoke(null, [contract, files, helperDir])!);
+            File.WriteAllText(Path.Combine(helperObj, "undeclared.txt"), "extra");
+            Assert.False((bool)containsOnly.Invoke(null, [contract, files, helperDir])!);
+        });
     }
 }

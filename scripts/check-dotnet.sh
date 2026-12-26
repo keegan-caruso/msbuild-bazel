@@ -36,7 +36,7 @@ for ((start = 0; start < ${#projects[@]}; start += 2)); do
             trap 'exit 143' TERM
             bash scripts/dotnet.sh build "$project" --configuration Release --no-incremental -warnaserror -m:1
             bash scripts/dotnet.sh format "$project" --verify-no-changes --no-restore --severity warn
-        ) >"$scratch/$i.log" 2>&1 &
+        ) </dev/null >"$scratch/$i.log" 2>&1 &
         pids+=("$!")
     done
     for i in "${!pids[@]}"; do

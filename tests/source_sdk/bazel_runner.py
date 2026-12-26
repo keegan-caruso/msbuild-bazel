@@ -10,7 +10,7 @@ _GRAPH_BUILD = str(_HERE.parent / 'graph_build')
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import BazelWorkspace, ROOT, bazel_startup
+from fixture_host import BazelWorkspace, ROOT, bazel_environment, bazel_startup
 from source_action_recovery import actions
 
 
@@ -29,7 +29,10 @@ def run_logged(folder, name, command, cwd, *, expected_success=True, timeout=600
     log_path = folder / (name + '.log')
     started = time.perf_counter()
     with log_path.open('w') as output:
-        result = subprocess.run(command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, timeout=timeout)
+        result = subprocess.run(
+            command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+            stdout=output, stderr=subprocess.STDOUT, timeout=timeout,
+        )
     elapsed = time.perf_counter() - started
     text = log_path.read_text(errors='replace')
     if expected_success is not None and (result.returncode == 0) != expected_success:
@@ -56,8 +59,6 @@ def run_remote_test(
     startup = ['--batch', '--host_jvm_args=-Xmx1024m']
     if recovery:
         startup.append('--output_user_root=' + str(folder / 'recovery-user'))
-    workspace = BazelWorkspace(cwd, base, startup_flags=startup, log_dir=folder, timeout=timeout,
-                               write_receipts=False)
     flags = [
         '--jobs=1', '--lockfile_mode=off', '--disk_cache=',
         '--remote_cache=' + cache, '--remote_upload_local_results=' + str(not recovery).lower(),
@@ -65,10 +66,17 @@ def run_remote_test(
     ]
     if forced:
         flags.append('--nocache_test_results')
-    started = time.perf_counter()
-    workspace.bazel(name, 'test', target, *flags, execution_log=log, success=expected == 0)
-    elapsed = time.perf_counter() - started
-    code = workspace.receipts[-1]['exitCode']
-    if code != expected:
-        raise RuntimeError(f'{name} returned {code}, expected {expected}')
+    command = BazelWorkspace.arguments(
+        startup_base(base, *startup),
+        ['test', target],
+        flags=flags,
+        execution_log=log,
+    )
+    code, elapsed, text = run_logged(
+        folder, name, command, Path(cwd).resolve(),
+        expected_success=None, timeout=timeout, env=bazel_environment(),
+    )
+    if expected is not None and code != expected:
+        log_path = folder / (name + '.log')
+        raise RuntimeError(f'{name} returned exit code {code}, expected {expected}; see {log_path}:\n{text[-5000:]}')
     return code, elapsed, actions(log)
