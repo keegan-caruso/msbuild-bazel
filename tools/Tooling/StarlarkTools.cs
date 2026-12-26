@@ -72,7 +72,7 @@ internal static class StarlarkTools
         var binary = Binary(root, "buildifier");
         if (!File.Exists(binary) || FileDigests.Sha256Lower(binary) != artifact.String("sha256"))
         {
-            throw new InvalidDataException("Run bash scripts/tooling.sh setup-starlark");
+            throw new InvalidDataException("Run bazel test //tests/suites:starlark_lint or setup-starlark");
         }
         return binary;
     }

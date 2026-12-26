@@ -93,7 +93,7 @@ fi
 if [[ "${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" == 1 ]]; then
     echo 'Using prebuilt toolchain; checking repository pins.'
     for script in scripts/*.sh; do bash -n "$script"; done
-    bash scripts/tooling.sh setup-starlark --check
+    bash scripts/bazel.sh --version
 else
     bash scripts/setup.sh
 fi

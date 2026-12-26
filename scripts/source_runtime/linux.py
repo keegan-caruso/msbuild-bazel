@@ -190,7 +190,13 @@ def setup(args):
         state['environment'] = {key: value for key, value in env.items() if key in ['RULES_MSBUILD_DOTNET_ROOT',
             'RULES_MSBUILD_BAZELISK','RULES_MSBUILD_BAZEL','RULES_MSBUILD_TEST_REPOSITORY_CACHE','USE_BAZEL_VERSION','BAZELISK_HOME']}
         save(state_path, state)
-        stage('tools', ['bash', ROOT / 'scripts/check.sh', '--toolchain-only'])
+        expected_sdk = json.loads((ROOT / 'global.json').read_text())['sdk']['version']
+        stage('tools', [
+            'bash', '-euo', 'pipefail', '-c',
+            'sdk_ver="$("$1" --version | tr -d "\\r")"; test "$sdk_ver" = "$2"; '
+            'bazel_ver="$("$3" --version)"; case "$bazel_ver" in "bazel $4"|"bazel $4- (@non-git)") ;; *) exit 1 ;; esac',
+            '_', str(sdk / 'dotnet'), expected_sdk, str(ROOT / 'scripts/bazel-launcher.sh'), identity['bazelVersion'],
+        ])
         archive = acquire_source(base, recipe['source'], env, args.source_archive)
         managed, native = base / 'managed', base / 'native'
         if 'managed' not in state['completed'] and managed.exists():

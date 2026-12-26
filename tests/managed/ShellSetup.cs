@@ -25,7 +25,7 @@ public sealed class ShellSetup : ToolFixture
     {
         Write(".bazelversion", "9.3.3\n");
         Directory.CreateDirectory(PathOf("scripts"));
-        foreach (var script in new[] { "setup.sh", "env.sh", "tooling.sh", "dotnet.sh", "check.sh", "bazel-launcher.sh" })
+        foreach (var script in new[] { "setup.sh", "env.sh", "dotnet.sh", "bazel-launcher.sh" })
             File.Copy(Path.Combine(Repository, "scripts", script), PathOf("scripts", script));
 
         void Link(string name) => File.CreateSymbolicLink(PathOf("commands", name),
@@ -82,20 +82,6 @@ public sealed class ShellSetup : ToolFixture
         Assert.True((result.Code == 0) == (error == null), result.Stdout + result.Stderr);
         if (error != null)
             Assert.Contains(error, result.Stderr);
-    }
-
-    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
-    public void NativeToolingReceivesRepositoryAndArgumentsWithoutSdk()
-    {
-        Script("native tooling", """
-            test "$1" -ef "$BOOTSTRAP_FIXTURE"
-            shift
-            printf '%s\n' "$@" >> "$BOOTSTRAP_LOG"
-            """);
-        environment["RULES_MSBUILD_NATIVE_TOOLING"] = PathOf("native tooling");
-        var result = Run("/bin/bash", ["scripts/tooling.sh", "check", "--toolchain-only"], Root, environment);
-        Assert.Equal(0, result.Code);
-        Assert.Equal("check\n--toolchain-only\n", Log);
     }
 
     [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]

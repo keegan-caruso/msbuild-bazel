@@ -1,0 +1,98 @@
+internal sealed partial class Scenario
+{
+    private void ExecutionRequirements()
+    {
+        var version = Run(Env("BIT_BAZEL_BINARY"), "--version").Trim();
+        var pinned = Env("USE_BAZEL_VERSION") is { Length: > 0 } value ? value : Read(Rules + "/.bazelversion").Trim();
+        var expectedVersion = "bazel " + pinned;
+        Check(version == expectedVersion || version == expectedVersion + "- (@non-git)",
+            $"Unexpected Bazel version: {version} (expected {expectedVersion})");
+
+        Write(ModuleFile, """
+            module(name = "execution_requirements_probe")
+            bazel_dep(name = "rules_msbuild", version = "0.0.0")
+            local_path_override(module_name = "rules_msbuild", path = "../msbuild-bazel")
+            register_toolchains("//:toolchain")
+            """);
+        Write("sdk/dotnet", "#!/bin/sh\nexit 1\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode("sdk/dotnet", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Write("sdk/sdk.txt", "mock\n");
+        Write("Runner.dll", "mock\n");
+        Write("App.csproj", "<Project />\n");
+        Write("Source.cs", "// mock\n");
+        Write("contract.json", "{}\n");
+        Write(BuildFile, """
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_layout")
+            load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
+
+            filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
+            filegroup(name = "runner_payload", srcs = ["Runner.dll"])
+
+            msbuild_toolchain(
+                name = "fake_sdk",
+                dotnet = "sdk/dotnet",
+                frameworks = ["Microsoft.NETCore.App"],
+                integrity = "mock",
+                runner = "Runner.dll",
+                runtime_identifier = "linux-arm64",
+                runtime_version = "11.0.0",
+                sdk = ":sdk_files",
+            )
+
+            toolchain(
+                name = "toolchain",
+                toolchain = ":fake_sdk",
+                toolchain_type = "@rules_msbuild//msbuild:toolchain_type",
+            )
+
+            msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"})
+            msbuild_graph(
+                name = "graph",
+                runner = ":runner_payload",
+                contract = "contract.json",
+                srcs = ["App.csproj", "Source.cs"],
+            )
+            """);
+
+        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|Layout)\", set(//:graph //:tool_layout))",
+            "--output=jsonproto", "--lockfile_mode=off");
+        var graph = JsonNode.Parse(raw)!;
+        var labels = graph["targets"]!.AsArray().ToDictionary(
+            row => row!["id"]!.GetValue<int>(),
+            row => row!["label"]!.GetValue<string>());
+        var expectedInfo = new Dictionary<string, Dictionary<string, string>>
+        {
+            ["//:tool_layout"] = [],
+            ["//:graph"] = new() { ["block-network"] = "1" },
+        };
+        var seen = new HashSet<string>();
+        foreach (var action in graph["actions"]!.AsArray())
+        {
+            var label = labels[action!["targetId"]!.GetValue<int>()];
+            if (!expectedInfo.TryGetValue(label, out var want)) continue;
+            var actual = (action["executionInfo"]?.AsArray() ?? []).ToDictionary(
+                row => row!["key"]!.GetValue<string>(),
+                row => row!["value"]!.GetValue<string>());
+            Check(actual.Count == want.Count && want.All(kv => actual.TryGetValue(kv.Key, out var v) && v == kv.Value),
+                $"Unexpected executionInfo for {label}: {JsonSerializer.Serialize(actual)}");
+            seen.Add(label);
+        }
+        Check(seen.SetEquals(expectedInfo.Keys), $"Missing actions: {string.Join(", ", expectedInfo.Keys.Except(seen))}");
+
+        // Retired options fail during macro expansion, before analysis_test can run.
+        var retired = Path.Combine(Scratch, "retired");
+        Write(Path.Combine(retired, "REPO.bazel"), "");
+        foreach (var option in new[] { "qualification_cache", "seed_build_cache" })
+        {
+            foreach (var flag in new[] { "True", "False" })
+            {
+                Write(Path.Combine(retired, "BUILD.bazel"),
+                    "load(\"@rules_msbuild//msbuild:sync.bzl\", \"msbuild_sync\")\n" +
+                    $"msbuild_sync(name = \"sync\", projects = [\"App.csproj\"], {option} = {flag})\n");
+                Contains(Fails("query", "@retired//:sync", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
+                    "caches were retired");
+            }
+        }
+    }
+}

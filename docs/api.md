@@ -368,7 +368,7 @@ Pass `runtime_host = "@app_runtime//:runtime"` to `msbuild_graph_binary`/`msbuil
 
 Bazel lazily selects [native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) by execution OS/CPU (`osx-arm64`, `linux-arm64`, `linux-x64`, `win-x64`) with SHA-256 verification ([msbuild/native_tools.bzl](../msbuild/native_tools.bzl)). Disable release bindings (e.g., on musl or older glibc) via `build --@rules_msbuild//msbuild:native_helpers=false`.
 
-Publish locally with `bash scripts/publish-native-tools.sh .cache/native` (or package an archive with `bash scripts/release-native-tools.sh .cache/host-release [$TAG]`), and register custom binaries with `msbuild_native_tools` or `native_tools_archive`:
+Publish and package locally with `bash scripts/bazel.sh build //tests/suites:native_tools` (or copy and optionally upload an archive with `bash scripts/release-native-tools.sh .cache/host-release [$TAG]`), and register custom binaries with `msbuild_native_tools` or `native_tools_archive`:
 
 ```starlark
 native_tools_archive = use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_tools_archive")
