@@ -46,16 +46,28 @@ internal static class PackageSdks
             var marker = Path.Combine(directory, filename + ".sha512");
             if (!File.Exists(marker))
             {
-                Directory.CreateDirectory(directory);
-                ZipFile.ExtractToDirectory(archive, directory);
-                File.Copy(archive, Path.Combine(directory, filename));
-                File.WriteAllText(marker, hash);
-                File.WriteAllText(Path.Combine(directory, ".nupkg.metadata"), JsonSerializer.Serialize(new
+                var staging = directory + "." + Guid.NewGuid().ToString("N");
+                Directory.CreateDirectory(staging);
+                try
                 {
-                    version = 2,
-                    contentHash = hash,
-                    source = Path.Combine(root, ".package-source")
-                }));
+                    ZipFile.ExtractToDirectory(archive, staging);
+                    File.Copy(archive, Path.Combine(staging, filename));
+                    File.WriteAllText(Path.Combine(staging, filename + ".sha512"), hash);
+                    File.WriteAllText(Path.Combine(staging, ".nupkg.metadata"), JsonSerializer.Serialize(new
+                    {
+                        version = 2,
+                        contentHash = hash,
+                        source = Path.Combine(root, ".package-source")
+                    }));
+                    Directory.Move(staging, directory);
+                }
+                finally
+                {
+                    if (Directory.Exists(staging))
+                    {
+                        Directory.Delete(staging, recursive: true);
+                    }
+                }
             }
             else if (File.ReadAllText(marker).Trim() != hash)
             {
@@ -69,17 +81,35 @@ internal static class PackageSdks
         }
         var config = configs.SingleOrDefault() ?? Path.Combine(root, "NuGet.Config");
         var original = File.Exists(config) ? File.ReadAllBytes(config) : null;
-        File.WriteAllText(config, "<configuration><packageSources><clear/><add key=\"declared\" value=\"" +
-            System.Security.SecurityElement.Escape(Path.Combine(root, ".package-source")) + "\"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
-        Environment.SetEnvironmentVariable("NUGET_PACKAGES", packages);
-        return new ConfigLease(config, original);
+        var lease = new ConfigLease(config, original);
+        try
+        {
+            File.WriteAllText(config, "<configuration><packageSources><clear/><add key=\"declared\" value=\"" +
+                System.Security.SecurityElement.Escape(Path.Combine(root, ".package-source")) + "\"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>");
+            lease.Environment.Set("NUGET_PACKAGES", packages);
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
     }
 
     // Keep resolver feed overrides out of authored inputs and build outputs.
     private sealed class ConfigLease(string path, byte[]? original) : IDisposable
     {
+        internal EnvironmentScope Environment { get; } = new();
+        private bool disposed;
+
         public void Dispose()
         {
+            if (disposed)
+            {
+                return;
+            }
+            disposed = true;
+            Environment.Dispose();
             if (original is null)
             {
                 File.Delete(path);

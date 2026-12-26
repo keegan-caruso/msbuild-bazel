@@ -7,6 +7,7 @@ namespace RulesMSBuild;
 // Keep an owned, shorter view without copying files or changing their identity.
 internal sealed class ShortDirectory : IDisposable
 {
+    private bool disposed;
     private readonly string? temporary;
     private readonly string? link;
     private readonly string? previousDirectory;
@@ -103,7 +104,8 @@ internal sealed class ShortDirectory : IDisposable
             {
                 // A link target can itself contain links in ancestor components.
                 // Resolve that complete path before continuing with the suffix.
-                current = PhysicalPath(info.ResolveLinkTarget(false)!.FullName, depth + 1);
+                var target = info.ResolveLinkTarget(false) ?? throw new IOException("Link changed during resolution: " + current);
+                current = PhysicalPath(target.FullName, depth + 1);
             }
         }
         return current;
@@ -111,17 +113,34 @@ internal sealed class ShortDirectory : IDisposable
 
     public void Dispose()
     {
-        if (previousDirectory is not null)
+        if (disposed)
         {
-            Directory.SetCurrentDirectory(previousDirectory);
+            return;
         }
-        if (link is not null && new DirectoryInfo(link).LinkTarget is not null)
+        disposed = true;
+        try
         {
-            Directory.Delete(link);
+            if (previousDirectory is not null)
+            {
+                Directory.SetCurrentDirectory(previousDirectory);
+            }
         }
-        if (temporary is not null)
+        finally
         {
-            Directory.Delete(temporary);
+            try
+            {
+                if (link is not null && new DirectoryInfo(link).LinkTarget is not null)
+                {
+                    Directory.Delete(link);
+                }
+            }
+            finally
+            {
+                if (temporary is not null)
+                {
+                    Directory.Delete(temporary);
+                }
+            }
         }
     }
 }

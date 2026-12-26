@@ -83,18 +83,6 @@ internal static class IsolatedDotnet
         }
     }
 
-    internal static void ApplyProfileProcess(
-        string home,
-        bool includeTemp = false,
-        string? nugetPackages = null,
-        bool? isWindows = null)
-    {
-        foreach (var (name, value) in CreateProfileEnvironment(home, includeTemp, nugetPackages, isWindows))
-        {
-            Environment.SetEnvironmentVariable(name, value);
-        }
-    }
-
     internal static void ApplyWindowsProfile(IDictionary<string, string?> environment, string scratch, bool isWindows)
     {
         if (!isWindows)
@@ -103,5 +91,34 @@ internal static class IsolatedDotnet
         }
 
         ApplyProfile(environment, scratch, includeTemp: true, nugetPackages: Path.Combine(scratch, "packages"), isWindows: true);
+    }
+}
+
+// Process-wide overrides are nested by the single active workspace in each tool.
+internal sealed class EnvironmentScope : IDisposable
+{
+    private readonly Dictionary<string, string?> previous = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    internal void Set(string name, string value)
+    {
+        previous.TryAdd(name, Environment.GetEnvironmentVariable(name));
+        Environment.SetEnvironmentVariable(name, value);
+    }
+
+    internal void ApplyProfile(string home)
+    {
+        foreach (var (name, value) in IsolatedDotnet.CreateProfileEnvironment(home))
+        {
+            Set(name, value);
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var (name, value) in previous)
+        {
+            Environment.SetEnvironmentVariable(name, value);
+        }
+        previous.Clear();
     }
 }

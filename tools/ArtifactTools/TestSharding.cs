@@ -153,12 +153,24 @@ internal static class TestSharding
         {
             // Discovery applied the caller's framework filter already. Select
             // only the resulting UIDs rather than combining incompatible filters.
-            for (var i = start.ArgumentList.Count - 2; i >= 0; i--)
+            if (options.FilterArgument.Length != 0)
             {
-                if (start.ArgumentList[i] == options.FilterArgument && options.FilterArgument.Length != 0)
+                var prefix = options.FilterArgument + "=";
+                for (var i = start.ArgumentList.Count - 1; i >= 0; i--)
                 {
-                    start.ArgumentList.RemoveAt(i + 1);
-                    start.ArgumentList.RemoveAt(i);
+                    if (start.ArgumentList[i].StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        start.ArgumentList.RemoveAt(i);
+                    }
+                    else if (start.ArgumentList[i] == options.FilterArgument)
+                    {
+                        if (i + 1 == start.ArgumentList.Count)
+                        {
+                            throw new InvalidDataException("Missing MTP filter value");
+                        }
+                        start.ArgumentList.RemoveAt(i + 1);
+                        start.ArgumentList.RemoveAt(i);
+                    }
                 }
             }
             start.ArgumentList.Add("--filter-uid");
