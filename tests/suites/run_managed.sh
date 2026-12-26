@@ -14,6 +14,6 @@ export HOME="$TEST_TMPDIR" DOTNET_CLI_HOME="$TEST_TMPDIR" NUGET_PACKAGES="$TEST_
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
 export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
 export TMPDIR="$TEST_TMPDIR" TMP="$TEST_TMPDIR" TEMP="$TEST_TMPDIR"
-"$dotnet" "$assembly" -class "$class" -parallelMode none -noColor -result-junit "$XML_OUTPUT_FILE"
+"$dotnet" "$assembly" -class "$class" -noColor -result-junit "$XML_OUTPUT_FILE"
 # An out-of-date class filter must never silently pass.
 grep -q '<testcase ' "$XML_OUTPUT_FILE"
