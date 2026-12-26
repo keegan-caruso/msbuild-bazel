@@ -1,6 +1,5 @@
 """One focused Bazel test per xUnit class, sharing one locked assembly."""
 
-load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _CASES = {
@@ -35,49 +34,86 @@ _CASES = {
     "ToolChecks": ["Tooling"],
 }
 
+_GRAPH = ["GraphBuild"]
+_SYNC = _GRAPH + ["ProjectSync"]
+
+_GRAPH_CASES = {
+    "analyzers": _SYNC,
+    "compiler_references": _SYNC,
+    "configurations": _GRAPH,
+    "consumer_references": _SYNC,
+    "design_time": _GRAPH,
+    "entry_properties": _SYNC,
+    "evaluation_reuse": [],
+    "initial_targets": _GRAPH,
+    "input_directories": _SYNC,
+    "input_integrity": _GRAPH,
+    "invalidation": _SYNC,
+    "managed_inputs": _SYNC,
+    "output_files": _SYNC,
+    "output_ownership": _SYNC,
+    "packages": _GRAPH,
+    "packaging_outputs": _SYNC + ["ArtifactTools"],
+    "prepared_restore": _GRAPH,
+    "private_assets": _GRAPH,
+    "profiling": _GRAPH,
+    "qualify": _GRAPH,
+    "reference_roles": _SYNC,
+    "replay": _GRAPH,
+    "resource_state": _GRAPH,
+    "reviewed_dependencies": _SYNC,
+    "runfiles": ["ProjectSync", "ArtifactTools"],
+    "sandbox_inputs": _GRAPH,
+    "signing": _SYNC,
+    "source_groups": _GRAPH,
+    "temporary_outputs": _SYNC,
+    "web": _SYNC,
+}
+
+_RAW_GRAPH = ["//:tests/graph_build/upstream/RuntimeRawGraph.cs.txt", "//:tests/graph_build/upstream/RuntimeRawGraph.csproj.txt"]
+
 _DATA = {
-    "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/env.sh", "//:scripts/run-apple-container.sh"],
-    "Bootstrap": ["//:.bazelrc", "//:scripts/env.sh", "//:scripts/bazel-launcher.sh", "//:scripts/bazel.sh"],
+    "GraphInputIntegrity": ["//tools/GraphBuild:sources"],
+    "GraphEntryProperties": _RAW_GRAPH,
+    "GraphManagedInputs": _RAW_GRAPH + ["//:tests/runtime/Inventory.csproj.txt", "//:tests/runtime/RawTimingLog.cs.txt"],
+    "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
+    "GraphReviewedDependencies": ["//:tests/graph_build/ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
+    "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
+    "Bootstrap": ["//:.bazelrc", "//:scripts/bazel.sh"],
     "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],
-    "ShellSetup": ["//:scripts/" + f for f in [
-        "setup.sh",
-        "env.sh",
-        "dotnet.sh",
-        "bazel-launcher.sh",
-    ]],
+    "ShellSetup": ["//:scripts/setup.sh"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],
-    "Partitions": [":partition_profile"],
     "ToolChecks": ["//:.bazelversion", "//:scripts/toolchains.json", "//:scripts/toolchain-pins.sh", "//:scripts/starlark-tools.json"],
 }
 
+def _managed_test(case, tools):
+    target = "managed_" + case
+    args = ["$(rootpath @test_dotnet//:dotnet)", "$(rootpath :ManagedTests)", case]
+    for tool in tools:
+        args.append("RULES_MSBUILD_%s=$(rootpath :%s)/%s.dll" % (tool.upper(), tool, tool))
+    sh_test(
+        name = target,
+        srcs = ["run_managed.sh"],
+        args = args,
+        data = ["//:global.json", ":ManagedTests", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + [":" + t for t in tools] + _DATA.get(case, []),
+        size = "large",
+    )
+    return ":" + target
+
 def managed_tests(name):
-    """Register the managed test classes.
+    """Register independent unit and direct graph suites against the same assembly.
 
     Args:
-        name: Label of the combined suite.
+        name: Label of the unit suite.
     """
-    py_binary(
-        name = "partition_profile",
-        srcs = ["//:tests/graph_build/partition_profile.py"],
-        main = "//:tests/graph_build/partition_profile.py",
-        python_version = "3.14",
-        testonly = True,
-    )
-    tests = []
-    for case, tools in _CASES.items():
-        target = "managed_" + case
-        args = ["$(rootpath @test_dotnet//:dotnet)", "$(rootpath :ManagedTests)", case]
-        for tool in tools:
-            args.append("RULES_MSBUILD_%s=$(rootpath :%s)/%s.dll" % (tool.upper(), tool, tool))
-        if case == "Partitions":
-            args.append("RULES_MSBUILD_PARTITION_PROFILE=$(rootpath :partition_profile)")
-        sh_test(
-            name = target,
-            srcs = ["run_managed.sh"],
-            args = args,
-            data = ["//:global.json", ":ManagedTests", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + [":" + t for t in tools] + _DATA.get(case, []),
-            size = "large",
-        )
-        tests.append(":" + target)
-    native.test_suite(name = name, tests = tests)
+    native.test_suite(name = name, tests = [_managed_test(case, tools) for case, tools in _CASES.items()])
+    graph = []
+    for stem, tools in _GRAPH_CASES.items():
+        case = "Graph" + "".join([part.capitalize() for part in stem.split("_")])
+        tests = [_managed_test(case, tools)]
+        if stem == "temporary_outputs":
+            tests.append(_managed_test("GraphDependentTemporaryOutputs", _GRAPH))
+        native.test_suite(name = "graph_" + stem, tests = tests)
+        graph.extend(tests)
+    native.test_suite(name = "graph_controls", tests = graph)

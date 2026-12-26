@@ -2,9 +2,6 @@
 import ast
 import hashlib
 import io
-import threading
-from concurrent.futures import ThreadPoolExecutor
-from acquire_x64 import download, verify
 import json
 import os
 from pathlib import Path
@@ -12,10 +9,28 @@ import subprocess
 import tempfile
 import tarfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 import source_action_prepare
 
 from source_action_prepare import platform_configuration, validate_bootstrap_host, write_bazel_files
+
+
+def declared_targets(workspace):
+    targets = {}
+    def rule(name):
+        def record(**attributes):
+            target = attributes.pop('name')
+            targets[target] = dict(rule=name, **attributes)
+        return record
+    names = ['source_sdk', 'sdk_components', 'sdk_layout', 'sdk_zstd', 'sdk_runtime',
+             'stripped_runtime', 'msbuild_sdk', 'msbuild_graph_runner', 'msbuild_graph', 'msbuild_graph_test']
+    scope = {name: rule(name) for name in names}
+    scope['native'] = SimpleNamespace(filegroup=rule('filegroup'))
+    scope['load'] = lambda *args: None
+    for name in ['sdk_declarations.bzl', 'BUILD.bazel']:
+        exec(compile((workspace / name).read_text(), name, 'exec'), scope)
+    return targets
 
 
 class SourceActionTemplatesTests(unittest.TestCase):
@@ -31,9 +46,14 @@ class SourceActionTemplatesTests(unittest.TestCase):
             ast.parse(build, filename='BUILD.bazel')
             self.assertIn('path=' + json.dumps(str(rules)), module)
             self.assertIn('version="10.0.400"', module)
-            for declaration in ('sources="sources.tar"', 'bootstrap="bootstrap.tar"',
-                                'native_tools="native.tar"', 'name="smoke"'):
-                self.assertIn(declaration, build)
+            targets = declared_targets(workspace)
+            for key, value in {'sources': 'sources.tar', 'bootstrap': 'bootstrap.tar', 'native_tools': 'native.tar',
+                               'driver_sdk': '@controller//:sdk_host', 'driver_project': 'Driver.csproj',
+                               'driver_source': 'Driver.cs', 'sandbox': 'bwrap'}.items():
+                self.assertEqual(targets['sdk'][key], value)
+            self.assertEqual(targets['smoke']['graph'], ':graph')
+            self.assertEqual(targets['driver']['output_group'], 'driver')
+            self.assertEqual(targets['evidence']['output_group'], 'evidence')
             buildifier = os.environ.get('BUILDIFIER')
             if buildifier:
                 for name in ('MODULE.bazel', 'BUILD.bazel'):
@@ -60,26 +80,25 @@ class SourceActionTemplatesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = Path(temporary)
             write_bazel_files(workspace, Path('/rules'), pin=pin)
-            build = (workspace / 'BUILD.bazel').read_text()
-            ast.parse(build)
-            self.assertIn('sdk_version="11.0.100"', build)
-            self.assertIn('runtime_version="11.0.0"', build)
-            self.assertIn('App.csproj|net11.0', build)
-            self.assertIn('runtime_host=":stripped_console_runtime"', build)
-            self.assertIn('stripped_runtime(name="stripped_console_runtime",runtime=":console_runtime")', build)
-            self.assertIn('split_frameworks=True', build)
-            self.assertIn('output_group="core_runtime"', build)
-            self.assertIn('name="managed_layout"', build)
-            self.assertIn('output_group="managed"', build)
-            self.assertIn('name="produced",dotnet=":dotnet",files=[":layout"]', build)
-            self.assertIn('name="produced_managed",dotnet=":dotnet",files=[":managed_layout"]', build)
-            self.assertIn('share_native_runtime=True', build)
+            targets = declared_targets(workspace)
+            self.assertEqual(targets['produced']['sdk_version'], '11.0.100')
+            self.assertEqual(targets['produced']['runtime_version'], '11.0.0')
+            self.assertIn('App.csproj|net11.0', targets['graph']['project_outputs'])
+            self.assertEqual(targets['smoke']['runtime_host'], ':stripped_console_runtime')
+            self.assertEqual(targets['stripped_console_runtime']['runtime'], ':console_runtime')
+            self.assertTrue(targets['layout']['split_frameworks'])
+            self.assertEqual(targets['core_files']['output_group'], 'core_runtime')
+            self.assertEqual(targets['managed_layout']['output_group'], 'managed')
+            self.assertEqual(targets['produced']['files'], [':layout'])
+            self.assertEqual(targets['produced_managed']['files'], [':managed_layout'])
+            self.assertTrue(targets['produced_managed']['share_native_runtime'])
             self.assertIn('"//:produced_managed_registered","//:produced_managed_native_runtime_registered",'
                           '"//:produced_runtime_registered"', (workspace / 'MODULE.bazel').read_text())
-            self.assertIn('Microsoft.NETCore.App.Runtime.NativeAOT.ubuntu.26.04-arm64', build)
-            self.assertIn('runtime.ubuntu.26.04-arm64.Microsoft.DotNet.ILCompiler', build)
+            self.assertEqual(targets['layout']['native_aot_packs'], [
+                'Microsoft.NETCore.App.Runtime.NativeAOT.ubuntu.26.04-arm64',
+                'runtime.ubuntu.26.04-arm64.Microsoft.DotNet.ILCompiler'])
             write_bazel_files(workspace, Path('/rules'), 'x64', pin=pin)
-            self.assertNotIn('stripped_console_runtime', (workspace / 'BUILD.bazel').read_text())
+            self.assertNotIn('stripped_console_runtime', declared_targets(workspace))
         script = source_action_prepare.build_script(pin=pin)
         self.assertIn('--official-build-id 20261029.18', script)
         self.assertIn('--source-version 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f', script)
@@ -94,12 +113,7 @@ class SourceActionTemplatesTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'ARM64 SDK 11'):
                 write_bazel_files(workspace, Path('/rules'), managed_only=True)
             write_bazel_files(workspace, Path('/rules'), pin=pin, managed_only=True, zstd=True)
-            declarations = ast.parse((workspace / 'BUILD.bazel').read_text())
-            targets = {}
-            for node in declarations.body:
-                args = {k.arg: ast.literal_eval(k.value) for k in node.value.keywords}
-                if 'name' in args:
-                    targets[args['name']] = args
+            targets = declared_targets(workspace)
             self.assertTrue(targets['layout']['managed_only'])
             self.assertEqual(targets['managed_layout']['srcs'], [':layout'])
             self.assertEqual(targets['produced_managed']['dotnet'], ':dotnet')
@@ -154,29 +168,6 @@ class SourceActionTemplatesTests(unittest.TestCase):
                         source_action_prepare.main()
                 self.assertFalse(output.exists())
 
-    def test_identical_concurrent_downloads_publish_once_and_preserve_stale_partials(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            destination = root / 'sdk.tar.gz'
-            stale = root / 'sdk.tar.gz.partial'
-            stale.write_bytes(b'other run')
-            pin = {'bytes': 8, 'sha256': hashlib.sha256(b'original').hexdigest(), 'url': 'https://fixture.invalid/sdk'}
-            barrier = threading.Barrier(2)
-            def response(*args, **kwargs):
-                barrier.wait(timeout=5)
-                return io.BytesIO(b'original')
-            with patch('acquire_x64.urllib.request.urlopen', side_effect=response), ThreadPoolExecutor(2) as pool:
-                results = [pool.submit(download, destination, pin) for _ in range(2)]
-                for result in results:
-                    result.result(timeout=10)
-            self.assertEqual(destination.read_bytes(), b'original')
-            self.assertEqual(stale.read_bytes(), b'other run')
-            self.assertEqual(set(root.iterdir()), {destination, stale})
-            destination.write_bytes(b'corrupt!')
-            with self.assertRaisesRegex(ValueError, 'identity mismatch'):
-                download(destination, pin)
-            self.assertEqual(destination.read_bytes(), b'corrupt!')
-
     def test_build_script_passes_selected_architecture_to_native_boundary(self):
         for architecture in ['arm64', 'x64']:
             with patch.object(source_action_prepare, 'build_prefix', return_value='# native boundary\n') as prefix:
@@ -209,24 +200,16 @@ class SourceActionTemplatesTests(unittest.TestCase):
             self.assertEqual((root / 'evidence/sdk-info.txt').read_text(), 'sdk')
         subprocess.run(['bash', '-n'], input=full, text=True, check=True)
 
-    def test_arm64_default_template_bytes_are_unchanged(self):
+    def test_default_module_identity_and_graph_contract_remain_stable(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = Path(temporary)
             write_bazel_files(workspace, Path('/rules'))
-            expected = {'MODULE.bazel': 'e8e2a25e615539c65d17621e854db881f8f037dcd27cf005f044f97898aaaf66',
-                        'BUILD.bazel': '3e5d17ce8b3a7032e30b92e608ef66b85346d99a03725cf18a8264e2265d890c'}
-            for name, digest in expected.items():
-                self.assertEqual(hashlib.sha256((workspace / name).read_bytes()).hexdigest(), digest)
-
-    def test_acquired_bootstrap_rejects_changed_bytes(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            archive = Path(temporary) / 'sdk.tar.gz'
-            archive.write_bytes(b'original')
-            pin = {'bytes': 8, 'sha256': hashlib.sha256(b'original').hexdigest()}
-            verify(archive, pin)
-            archive.write_bytes(b'corrupt!')
-            with self.assertRaisesRegex(ValueError, 'identity mismatch'):
-                verify(archive, pin)
+            self.assertEqual(hashlib.sha256((workspace / 'MODULE.bazel').read_bytes()).hexdigest(),
+                             'e8e2a25e615539c65d17621e854db881f8f037dcd27cf005f044f97898aaaf66')
+            targets = declared_targets(workspace)
+            self.assertEqual(targets['graph'], dict(rule='msbuild_graph', runner=':runner', contract='app-contract.json',
+                             srcs=['App.csproj', 'App.cs'], project_outputs={'App.csproj|net10.0': ['bin/Release/net10.0', 'App.dll', 'Exe']}))
+            self.assertEqual(targets['produced']['runtime_identifier'], 'linux-arm64')
 
     def test_bootstrap_elf_must_match_selected_architecture(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -247,9 +230,10 @@ class SourceActionTemplatesTests(unittest.TestCase):
             ast.parse(build)
             self.assertIn('dotnet.sdk(name="controller",version="10.0.400",platforms=["linux-x64"]', module)
             self.assertIn('sdk-10.0.400.metadata.json', module)
-            self.assertIn('cpu:x86_64', build)
-            self.assertIn('system_bwrap=True', build)
-            self.assertIn('runtime_identifier="linux-x64"', build)
+            targets = declared_targets(workspace)
+            self.assertIn('@platforms//cpu:x86_64', targets['sdk']['exec_compatible_with'])
+            self.assertTrue(targets['sdk']['system_bwrap'])
+            self.assertEqual(targets['produced']['runtime_identifier'], 'linux-x64')
             self.assertNotIn('arm64', module + build)
         with self.assertRaises(ValueError):
             platform_configuration('amd64')

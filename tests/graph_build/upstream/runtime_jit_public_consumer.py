@@ -1,7 +1,8 @@
 """Close generated JIT modules over authored inputs and declared producer artifacts.
 
-Relocate to another machine with a fresh output base and stop the producer before
-runtime_jit_public.py --seed-report. No outputs or local caches are copied.
+The JIT closure CLI consumes historical producer workspaces from pinned revision
+3ddc13ed; see README.md for that checkout and reproduction instructions. No outputs
+or local caches are copied. preparation_sources also serves current product recovery.
 """
 import argparse
 import hashlib
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def preparation_sources(root, output_base):
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
         '--output_base=' + str(output_base) + '-handoff-' + root.name]
     try:
         labels = subprocess.check_output(command + ['query', 'labels(srcs, //:sync)', '--output=label',
@@ -35,7 +36,7 @@ def preparation_sources(root, output_base):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('prepared', type=Path, help='runtime_jit_public_prepare.py output')
+    parser.add_argument('prepared', type=Path, help='historical runtime_jit_public_prepare.py output (revision 3ddc13ed)')
     parser.add_argument('seed_report', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--preparation-base', type=Path, help='producer output base; include exact authored sync srcs for preparation recovery')

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from component_sdk11 import PIN, prepare
 from inventory import digest
+from test_source_action_prepare import declared_targets
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 from sdk_benchmark import source_sdk
@@ -60,7 +61,10 @@ class ComponentSdkTests(unittest.TestCase):
                     prepare(seed, root, work)
                 build = (work / 'BUILD.bazel').read_text()
                 ast.parse(build)
-                self.assertIn('sdk_components(name="sdk",graph=' + json.dumps(EDGES), build)
+                targets = declared_targets(work)
+                self.assertEqual(targets['sdk']['rule'], 'sdk_components')
+                self.assertEqual(targets['sdk']['graph'], EDGES)
+                self.assertNotIn('sources', targets['sdk'])
                 self.assertIn('managed_only=True', build)
                 self.assertNotIn('sources.tar', build)
                 for script in work.glob('component_*.sh'):

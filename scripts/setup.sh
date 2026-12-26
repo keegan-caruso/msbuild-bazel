@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/env.sh"
-cd "$REPO_ROOT"
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+with_dotnet=0
+case "$#:${1:-}" in
+    0:) ;;
+    1:--with-dotnet) with_dotnet=1 ;;
+    *) echo 'Usage: setup.sh [--with-dotnet]' >&2; exit 2 ;;
+esac
 archive_tar="${RULES_MSBUILD_TAR:-tar}"
 exe_suffix=
 case "$(uname -s):$(uname -m)" in
@@ -12,10 +18,18 @@ case "$(uname -s):$(uname -m)" in
         ;;
     *) echo 'The bootstrap supports Linux x86-64/ARM64, macOS ARM64 and Windows x64/ARM64 with Git Bash.' >&2; exit 1 ;;
 esac
-for prerequisite in curl "$archive_tar"; do
+prerequisites=(curl)
+if [[ "$with_dotnet" == 1 ]]; then
+    prerequisites+=("$archive_tar")
+fi
+for prerequisite in "${prerequisites[@]}"; do
     command -v "$prerequisite" >/dev/null || { echo "Missing prerequisite: $prerequisite" >&2; exit 1; }
 done
-if ! command -v shasum >/dev/null && ! command -v sha256sum >/dev/null; then
+if command -v shasum >/dev/null; then
+    sha256_file() { shasum -a 256 "$@"; }
+elif command -v sha256sum >/dev/null; then
+    sha256_file() { sha256sum "$@" </dev/null; }
+else
     echo 'Missing shasum or sha256sum' >&2
     exit 1
 fi
@@ -30,7 +44,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 install_tool() {
     local name="$1" version="$2" url="$3" hash="$4" executable="$5"
-    local archive="$REPO_ROOT/.cache/downloads/$hash" stamp="$REPO_ROOT/.tools/$name.sha256"
+    local archive="$repo_root/.cache/downloads/$hash" stamp="$repo_root/.tools/$name.sha256"
     if [[ -x "$executable" && -f "$stamp" && "$(cat "$stamp")" == "$hash" ]]; then
         printf '%s %s: already installed\n' "$name" "$version"
         return
@@ -50,10 +64,10 @@ install_tool() {
         exit 1
     fi
     if [[ "$name" == dotnet ]]; then
-        temporary="$(mktemp -d "$REPO_ROOT/.tools/dotnet.XXXXXX")"
+        temporary="$(mktemp -d "$repo_root/.tools/dotnet.XXXXXX")"
         "$archive_tar" --no-same-owner -xf "$archive" -C "$temporary"
-        rm -rf "$REPO_ROOT/.tools/dotnet"
-        mv "$temporary" "$REPO_ROOT/.tools/dotnet"
+        rm -rf "$repo_root/.tools/dotnet"
+        mv "$temporary" "$repo_root/.tools/dotnet"
     else
         temporary="$(mktemp "$executable.partial.XXXXXX")"
         cp "$archive" "$temporary"
@@ -63,10 +77,8 @@ install_tool() {
     temporary=
     printf '%s\n' "$hash" > "$stamp"
 }
-install_tool dotnet "$dotnet_version" "$dotnet_url" "$dotnet_sha256" "$REPO_ROOT/.tools/dotnet/dotnet$exe_suffix"
-install_tool bazelisk "$bazelisk_version" "$bazelisk_url" "$bazelisk_sha256" "$REPO_ROOT/.tools/bin/bazelisk$exe_suffix"
-case "${1:-}" in
-    ''|--toolchain-only) ;;
-    *) echo 'Usage: setup.sh [--toolchain-only]' >&2; exit 2 ;;
-esac
+if [[ "$with_dotnet" == 1 ]]; then
+    install_tool dotnet "$dotnet_version" "$dotnet_url" "$dotnet_sha256" "$repo_root/.tools/dotnet/dotnet$exe_suffix"
+fi
+install_tool bazelisk "$bazelisk_version" "$bazelisk_url" "$bazelisk_sha256" "$repo_root/.tools/bin/bazelisk$exe_suffix"
 for script in scripts/*.sh; do bash -n "$script"; done

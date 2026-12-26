@@ -4,9 +4,8 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from desktop_harness import digest
+from desktop_harness import digest, inventory
 import winforms_direct as direct
-import winforms_inventory as control
 import winforms_live_products as live
 
 
@@ -34,7 +33,7 @@ def verified_runtime(output):
     recipe = json.loads(live.RECIPE.read_text(encoding='utf-8'))
     recipe['sourceReferences'].update(dict.fromkeys(live.DESIGN_FACADES))
     _, references, runtime = direct.inventory(recipe)
-    if (contract['sourceCommit'] != control.SOURCE_COMMIT or set(contract['references']) != set(references)
+    if (contract['sourceCommit'] != live.SOURCE_COMMIT or set(contract['references']) != set(references)
             or set(contract['runtime']) != set(runtime) | {'source.assets.json'}):
         raise ValueError('Unexpected WinForms source inventory')
     verify_pack(output / 'forms_packs.ref', contract['references'], 'ref/net11.0/', 'data/FrameworkList.xml')
@@ -46,7 +45,7 @@ def verified_runtime(output):
 
 def compare(rows, output):
     runtime = verified_runtime(output)
-    owners = {**control.OWNERS, **live.DESIGN_FACADES, 'System.Windows.Forms.Design': 'System.Windows.Forms.Design'}
+    owners = {**live.OWNERS, **live.DESIGN_FACADES, 'System.Windows.Forms.Design': 'System.Windows.Forms.Design'}
     owner_dirs = {folder.casefold() for folder in owners.values()}
     result = dict(source=[], packages=[], satellites=[])
     for path in runtime:
@@ -71,5 +70,5 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path, help='Consumer bazel-bin')
     parser.add_argument('--inventory-root', default='D:/d11/src')
     args = parser.parse_args()
-    rows = control.inventory(args.products.read_text(encoding='utf-8-sig'), args.inventory_root)
+    rows = inventory(args.products.read_text(encoding='utf-8-sig'), args.inventory_root)
     print(json.dumps(compare(rows, args.output), indent=2))

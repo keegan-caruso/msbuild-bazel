@@ -4,8 +4,7 @@ public sealed class Bootstrap : ToolFixture
     {
         Write(".bazelversion", "9.3.3\n");
         Directory.CreateDirectory(PathOf("scripts"));
-        foreach (string script in new[] { "env.sh", "bazel-launcher.sh", "bazel.sh" })
-            File.Copy(Path.Combine(Repository, "scripts", script), PathOf("scripts", script));
+        File.Copy(Path.Combine(Repository, "scripts/bazel.sh"), PathOf("scripts/bazel.sh"));
     }
 
     private string Stub(string name, string body)
@@ -27,15 +26,17 @@ public sealed class Bootstrap : ToolFixture
         string workspace = PathOf("generated");
         var env = new Dictionary<string, string?>
         {
+            ["RULES_MSBUILD_BAZEL"] = PathOf("scripts/bazel.sh").Replace('\\', '/'),
+            ["RULES_MSBUILD_BAZEL_MODE"] = "server",
             ["RULES_MSBUILD_BAZELISK"] = bazelisk,
             ["EXPECTED_WORKSPACE"] = workspace.Replace('\\', '/'),
             ["USE_BAZEL_VERSION"] = version,
             ["RULES_MSBUILD_BAZEL_VERSION"] = legacy
         };
-        const string launcher = "../scripts/bazel-launcher.sh";
+        const string launcher = "../scripts/bazel.sh";
         var result = OperatingSystem.IsWindows()
             ? Run("bash", [launcher, "--batch", "version"], workspace, env)
-            : Run(PathOf("scripts/bazel-launcher.sh"), ["--batch", "version"], workspace, env);
+            : Run(PathOf("scripts/bazel.sh"), ["--batch", "version"], workspace, env);
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
         string[] lines = result.Stdout.ReplaceLineEndings("\n").Split('\n');
         Assert.Equal(["--batch", "version", ""], lines[1..]);
@@ -91,5 +92,22 @@ public sealed class Bootstrap : ToolFixture
     {
         foreach (string mode in new[] { "server", "batch" })
             Assert.Equal(["--version"], Wrap(mode, "--version"));
+    }
+
+    [Fact]
+    public void SystemBazeliskFallbackWorksWithoutSetup()
+    {
+        Stub("bin/bazelisk", """printf '%s\n' "$USE_BAZEL_VERSION" "$@" """);
+        var env = new Dictionary<string, string?>
+        {
+            ["RULES_MSBUILD_BAZEL"] = null,
+            ["RULES_MSBUILD_BAZEL_MODE"] = null,
+            ["RULES_MSBUILD_BAZELISK"] = null,
+            ["USE_BAZEL_VERSION"] = null,
+            ["PATH"] = PathOf("bin") + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+        };
+        var result = Run("bash", ["scripts/bazel.sh", "info"], Root, env);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        Assert.Equal(["9.3.3", "info", ""], result.Stdout.ReplaceLineEndings("\n").Split('\n'));
     }
 }

@@ -60,7 +60,7 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf result.tar -C
 ''')
     with (native / 'BUILD.bazel').open('a') as build:
         build.write('\nnative_runtime(name="environment_probe",driver=":driver",sandbox=":bwrap",toolchain_archive=":toolchain",source_archive=":sources",script="probe.sh",products={"proof":"proof.txt"})\n')
-    launcher = env.get('RULES_MSBUILD_BAZEL', str(ROOT / 'scripts/bazel-launcher.sh'))
+    launcher = env.get('RULES_MSBUILD_BAZEL', str(ROOT / 'scripts/bazel.sh'))
     command = [launcher, '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
                '--output_base=' + str(base / 'bazel')]
     metrics = dict(rssSumPeakKiB=0, minMemAvailableKiB=None, samples=0)

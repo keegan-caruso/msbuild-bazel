@@ -102,7 +102,7 @@ def main():
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("Run on native Linux x64")
     command = [
-        str(ROOT / "scripts/bazel-launcher.sh"),
+        str(ROOT / "scripts/bazel.sh"),
         "--batch",
         "--host_jvm_args=-Xmx1024m",
         "--output_base=" + str(folder / "base"),

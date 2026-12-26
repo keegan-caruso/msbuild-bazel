@@ -1,5 +1,8 @@
 """Shared portable helpers and disposable Bazel workspace runner for desktop fixtures."""
+import csv
+import io
 import json
+import ntpath
 import os
 from pathlib import Path, PurePosixPath
 import platform
@@ -13,6 +16,7 @@ __all__ = [
     'ROOT',
     'copy_runtime',
     'digest',
+    'inventory',
     'iter_execution_log',
     'python_pins',
     'read_execution_log',
@@ -30,6 +34,32 @@ def relative(value):
     if path.is_absolute() or any(part in ['', '.', '..'] for part in value.split('/')):
         raise ValueError('Expected a portable relative asset path: ' + value)
     return path
+
+
+def inventory(text, root):
+    root = root.replace(chr(92), '/').rstrip('/')
+    if not ntpath.splitdrive(root)[0] or not ntpath.isabs(root):
+        raise ValueError('Inventory root must be an absolute Windows path')
+    relative(root.split(':', 1)[-1].lstrip('/'))
+    reader = csv.DictReader(io.StringIO(text))
+    if reader.fieldnames != ['Algorithm', 'Hash', 'Path']:
+        raise ValueError('Expected Algorithm,Hash,Path inventory header')
+    result = {}
+    for row in reader:
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError('Malformed inventory row')
+        path = row['Path'].replace(chr(92), '/')
+        if not path.casefold().startswith(root.casefold() + '/'):
+            raise ValueError('Inventory path is outside the explicit root: ' + path)
+        path = str(relative(path[len(root) + 1:]))
+        sha256 = row['Hash'].lower()
+        if row['Algorithm'].upper() != 'SHA256' or not re.fullmatch('[0-9a-f]{64}', sha256):
+            raise ValueError('Expected SHA256 inventory entry: ' + path)
+        key = path.casefold()
+        if key in result:
+            raise ValueError('Duplicate or case-colliding inventory path: ' + path)
+        result[key] = dict(path=path, sha256=sha256)
+    return result
 
 
 def copy_runtime(source, destination):

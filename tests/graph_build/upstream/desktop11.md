@@ -213,10 +213,11 @@ bazel run //:sync -- --check
 For the separate [stable SDK comparison](../../../docs/performance.md#managed-desktop-projects)
 use a fresh archive. Set the module's SDK version and only `sdk.version`
 in global.json to 11.0.100. Keep the Arcade pins. With ProjectSync built
-in Release, set RULES to the absolute rules checkout.
+in Release, set RULES to the absolute rules checkout and install the host SDK
+with `bash "$RULES/scripts/setup.sh" --with-dotnet`.
 
 ```sh
-bash "$RULES/scripts/dotnet.sh" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
+"$RULES/.tools/dotnet/dotnet" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
   "$PWD" "$RULES/.tools/dotnet/sdk/11.0.100" --init --project "$PROJECT" --mappings mappings.json
 bazel build //:app --jobs=2
 bazel build //:app --jobs=2 --execution_log_json_file="$PWD/../warm.json"
@@ -235,33 +236,9 @@ the corresponding product under artifacts/bin and include culture directories.
 
 ## Source-product consumer probe
 
-[winforms_inventory.py](../winforms_inventory.py) derives a manifest from the
-pinned .NET 11 Windows CSV. It uses source-owned Release/net11.0 outputs and
-[exact dependency paths](winforms-consumer.json); duplicate paths and contradictory
-source copies fail. Selection JSON has `references` (source name to exact path)
-and `dependencies` (name to `{reference, runtime}` paths). A null reference uses
-the implementation only with explicit fallback permission. Inventory paths
-do not establish binary origin or complete dependency closure. The checked
-selection uses upstream app copies for dependencies; another producer needs
-reviewed paths for its own dependency outputs.
-
-```sh
-python3 tests/graph_build/winforms_inventory.py products.csv tests/graph_build/upstream/winforms-consumer.json NEW_SELECTION --inventory-root D:/d11/src --allow-implementation-references
-python3 tests/graph_build/winforms_source.py verify NEW_SELECTION/manifest.json PRODUCER_ROOT
-# Native Windows x64, pinned Bazel launcher and Git Bash:
-python3 tests/graph_build/winforms_source.py run NEW_SELECTION/manifest.json PRODUCER_ROOT NEW_WORKSPACE
-```
-
-The historical 5,375-path inventory selects nine source products, seven dependency
-copies and 39 satellites; all nine source references use implementation fallback.
-Live files must still pass `verify`.
-[winforms_source.py](../winforms_source.py) stages declared inputs, replaces
-same-name SDK compiler facades, checks compiler and loaded-runtime paths/digests,
-runs STA events, and rejects a removed Forms DLL before loading controls. It uses
-downloaded CoreCLR with app-local products, not a complete WindowsDesktop pack.
-The upstream-product Windows run remains unqualified. Portable inventory, staging
-and managed guard controls run with
-`bash scripts/bazel.sh test //tests/suites:tooling_test_winforms_{inventory,source}`.
-
-For live macOS-produced DLLs and actual reference outputs, use the
-[portable source consumer](winforms-live.md) and its reviewed live recipe.
+Use the [portable source consumer](winforms-live.md) for live products and
+the [direct consumer](winforms-direct.md) for the six-entry graph.
+The [historical CSV selection probe](https://github.com/keegan-caruso/msbuild-bazel/blob/3ddc13ed/tests/graph_build/upstream/desktop11.md#source-product-consumer-probe)
+selected nine source products, seven dependencies and 39 satellites from
+5,375 paths. All nine compiler references used implementation fallback.
+That upstream-product Windows run remains unqualified.

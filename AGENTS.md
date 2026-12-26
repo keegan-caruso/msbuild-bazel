@@ -12,11 +12,11 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 
 ## Commands
 
-- Install/refresh pinned tools (network required for missing downloads): `bash scripts/setup.sh`
+- Install/refresh pinned Bazelisk (pass `--with-dotnet` only for standalone host scripts): `bash scripts/setup.sh`
 - Validate tracked Starlark, shell syntax, owned .NET style/warnings, unit/tooling tests, and analysis contracts: `bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors`
 - Validate nested execution-requirement and SDK repository contracts: `bash scripts/bazel.sh test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors`
-- Run graph acceptance (after building graph runner): `python3 tests/graph_build/acceptance.py /tmp/new-acceptance-directory`
-- Run .NET / Bazel: `bash scripts/dotnet.sh <args>` / `bash scripts/bazel.sh <args>`
+- Run graph acceptance ([host tools and runner](CONTRIBUTING.md#standalone-tools)): `python3 tests/graph_build/acceptance.py /tmp/new-acceptance-directory`
+- Run .NET / Bazel: `bash scripts/bazel.sh run //tests/suites:dotnet -- <args>` / `bash scripts/bazel.sh <args>`
 - Review changes: `git diff --check` and `git diff`
 
 Use wrappers and explicit tool overrides instead of PATH changes. Keep SDK/Bazelisk pins and bootstrap defaults consistent. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Do not manually dispatch CI without an explicit request.

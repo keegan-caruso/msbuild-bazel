@@ -51,7 +51,7 @@ return 0;
     (root / 'BUILD.bazel').write_text(build)
     base = root.parent / (root.name + '-bazel')
     assert not base.exists()
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
+    command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
     options = ['--jobs=4',
                '--strategy=MSBuildGraph=linux-sandbox', '--remote_cache=', '--disk_cache=']
     if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):

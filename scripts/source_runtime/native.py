@@ -10,14 +10,8 @@ from .recipes import deb_http_file_stanzas, read_recipe
 from .state import digest
 
 sys.path.insert(0, str(ROOT / "tests/runtime"))
-from native_environment import build_prefix, load_catalog
-
-CORECLR = dict(coreclr='libcoreclr.so', jit='libclrjit.so', host='corerun', gc='libclrgc.so', gcexp='libclrgcexp.so',
-    dac='libmscordaccore.so', dbi='libmscordbi.so', trace='libcoreclrtraceptprovider.so', dump='createdump')
-LIBRARIES = dict(system_native='libSystem.Native.so', compression='libSystem.IO.Compression.Native.so',
-    openssl='libSystem.Security.Cryptography.Native.OpenSsl.so', globalization='libSystem.Globalization.Native.so',
-    net_security='libSystem.Net.Security.Native.so')
-HOST = dict(muxer='dotnet', fxr='libhostfxr.so', policy='libhostpolicy.so')
+from native_environment import load_catalog
+from native_driver import CORECLR, LIBRARIES, HOST, build_recipe, write_driver
 
 
 def prepare_inputs(output, source, toolchain=None, sandbox=None, architecture='arm64', system_bwrap=False,
@@ -44,13 +38,8 @@ def declare_inputs(root, preparation):
     read_recipe(architecture)
     folder=root/'native';folder.mkdir()
     here=ROOT/'tests/runtime'
-    for source,target in [('NativeBuild.cs.txt','NativeBuild.cs'),('NativePreparation.cs.txt','NativePreparation.cs'),('native_action.bzl','native_action.bzl')]:
-        shutil.copyfile(here/source,folder/target)
+    write_driver(folder, preparation=True)
     shutil.copyfile(here/'native_inputs.bzl',folder/'native_inputs.bzl')
-    (folder/'Task.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType><StartupObject>NativePreparation</StartupObject></PropertyGroup></Project>')
-    sys.path.insert(0,str(here))
-    from native_driver import write_contract
-    write_contract(folder,['NativePreparation.cs'])
     shutil.copyfile(here/'source_repository.bzl',root/'source_repository.bzl')
     source=value['source']
     module=['runtime_source=use_repo_rule("//:source_repository.bzl","runtime_source")',
@@ -74,12 +63,9 @@ def declare_inputs(root, preparation):
         'native_inputs(name="sources",commit='+json.dumps(source['commit'])+',architecture='+json.dumps(architecture)+',packages='+json.dumps(packages)+')',
         'filegroup(name="sandbox",srcs=['+json.dumps(sandbox)+'],visibility=["//visibility:public"])']
     commit=source['commit']
-    for component,products,script in [
-        ('coreclr',CORECLR,f'./src/coreclr/build-runtime.sh -clang18 -{architecture} -release -component runtime -component jit -component hosts -numproc 4 -ninja\nmkdir result\n'+''.join(f'cp artifacts/bin/coreclr/linux.{architecture}.Release/'+name+' result/\n' for name in CORECLR.values())),
-        ('libraries',LIBRARIES,f'./src/native/libs/build-native.sh -clang18 -{architecture} -release -outconfig qualification -configureonly -numproc 4 -ninja\ncmake --build artifacts/obj/native/qualification --target System.Native System.IO.Compression.Native System.Security.Cryptography.Native.OpenSsl System.Globalization.Native System.Net.Security.Native --parallel 4\nmkdir result\n'+''.join('cp artifacts/obj/native/qualification/'+name.removeprefix('lib').removesuffix('.so').removesuffix('.OpenSsl')+'/'+name+' result/\n' for name in LIBRARIES.values())),
-        ('host',HOST,f'./src/native/corehost/build.sh -clang18 -{architecture} -release -commithash '+commit+' -numproc 4 -ninja\nmkdir result\n'+''.join(f'cp artifacts/bin/linux-{architecture}.Release/corehost/'+name+' result/\n' for name in HOST.values())),
-    ]:
-        (folder/(component+'.sh')).write_text(build_prefix(architecture)+script+'tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf result.tar -C result .\n')
+    for component in ['coreclr', 'libraries', 'host']:
+        products, script = build_recipe(component, commit, architecture)
+        (folder/(component+'.sh')).write_text(script)
         lines.append('native_runtime(name='+json.dumps('runtime_'+component)+',driver=":driver",sandbox='+json.dumps(sandbox)+',toolchain_archive='+json.dumps(toolchain)+',source_archive=":sources",system_bwrap='+str(value.get('systemBwrap', False))+',script='+json.dumps(component+'.sh')+',products='+json.dumps(products)+')')
         for group in products:
             label=group if component=='coreclr' else component+'_'+group

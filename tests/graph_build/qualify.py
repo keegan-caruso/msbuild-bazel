@@ -1,10 +1,8 @@
-"""Generic graph contract controls; all builds use disposable sources."""
+"""Shared tool paths and disposable projects for host-side probes."""
 
-import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
@@ -50,37 +48,3 @@ def fixture(root, count=3):
             'OutputDirectories': [f'P{i}/bin/Release/net11.0', f'P{i}/obj/Release/net11.0'],
         } for i in range(count)},
     }
-
-
-def inspect(root, contract, success=True):
-    manifest = root.parent / 'contract.json'
-    report = root.parent / 'report.json'
-    manifest.write_text(json.dumps(contract))
-    result = run(DOTNET, RUNNER, 'inspect', root, manifest, report, success=success)
-    if not success:
-        return result.stderr
-    return {node['project']: node['properties'] for node in json.loads(report.read_text())}
-
-
-def main():
-    with tempfile.TemporaryDirectory(prefix='generic-graph-') as temporary:
-        root = Path(temporary).resolve() / 'workspace'
-        root.mkdir()
-        contract = fixture(root)
-        base = inspect(root, contract)
-        assert set(base) == set(contract['Projects'])
-        (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
-        assert inspect(root, contract) == base
-        (root / 'P0/Extra.cs').write_text('public class Extra {}')
-        assert 'Undeclared graph input' in inspect(root, contract, success=False)
-        (root / 'P0/Extra.cs').unlink()
-        contract['SharedInputs'] = []
-        assert 'Undeclared graph input' in inspect(root, contract, success=False)
-        contract['SharedInputs'] = ['Directory.Build.props']
-        contract['Projects']['P1/P1.csproj']['OutputDirectories'].append('P0/bin/Release/net11.0')
-        assert 'Overlapping output' in inspect(root, contract, success=False)
-        print('PASS: graph membership, undeclared Compile/import inputs, output ownership')
-
-
-if __name__ == '__main__':
-    main()

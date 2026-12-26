@@ -364,22 +364,17 @@ public sealed class Partitions : ToolFixture
         Write("seed.profile.gz", "");
         Write("seed.json", JsonSerializer.Serialize(new { actions }));
         Write("edits.json", new JsonObject { [Hot] = new JsonObject { ["bodyEdits"] = 5000 } }.ToJsonString());
-        string python = Environment.GetEnvironmentVariable("RULES_MSBUILD_PYTHON") ?? "python3";
-        var profileTool = Environment.GetEnvironmentVariable("RULES_MSBUILD_PARTITION_PROFILE");
-        string[] args = [Root, "--edits", PathOf("edits.json")];
-        if (profileTool == null)
-            args = [Path.Combine(Repository, "tests/graph_build/partition_profile.py"), .. args];
-        else
-            python = profileTool;
-        var result = Run(python, args);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-        var profile = JsonNode.Parse(result.Stdout)!;
+        JsonObject Calibrate() => PartitionProfile.Calibrate(Root, PathOf("edits.json"));
+        var profile = Calibrate();
         Assert.Equal(420, (int)profile["setupCost"]!);
         Assert.Equal(9, (int)profile["externalCost"]!);
         Assert.Equal(120, (int)profile["projects"]![Entry]!["compileCost"]!);
         settings["partitioning"] = new JsonObject { ["profile"] = profile };
         Assert.Equal("profile isolation", (string?)Report()["plan"]!["reason"]);
+        Write("edits.json", """{"unknown":{"apiEdits":1}}""");
+        Assert.Throws<InvalidDataException>(() => Calibrate());
+        Write("edits.json", "{}");
         Write("seed.json", JsonSerializer.Serialize(new { actions = actions[1..] }));
-        Assert.NotEqual(0, Run(python, args).Code);
+        Assert.Throws<InvalidDataException>(() => Calibrate());
     }
 }

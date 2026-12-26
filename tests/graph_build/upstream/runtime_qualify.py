@@ -61,7 +61,7 @@ def main():
     def build(label, version, strategy):
         output = args.output_base.resolve() / (version + '-' + strategy)
         env = dict(os.environ, USE_BAZEL_VERSION=version)
-        command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(output), 'build', '//:graph', '--jobs=4',
+        command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(output), 'build', '//:graph', '--jobs=4',
                    '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=']
         with (results / (label + '.log')).open('w') as log:
             subprocess.run(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -78,7 +78,7 @@ def main():
     def shutdown(version, strategy):
         output = args.output_base.resolve() / (version + '-' + strategy)
         if output.exists():
-            subprocess.run([str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(output), 'shutdown'],
+            subprocess.run([str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(output), 'shutdown'],
                            cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=version),
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 

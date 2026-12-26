@@ -95,12 +95,11 @@ def source_sdk(root, seed):
             sources.extend(['component_' + repo + suffix for suffix in ('.sh', '.tar')])
     for name in [*sources, 'native.tar', 'bootstrap.tar', 'bwrap', 'Driver.csproj', 'Driver.cs',
                  'source_action.bzl', 'runtime_strip.bzl', 'App.csproj', 'App.cs',
-                 'app-contract.json', 'sdk_zstd.py', 'MODULE.bazel.lock']:
-        if name in ('MODULE.bazel.lock', 'sdk_zstd.py'):
-            if (seed / name).exists():
-                shutil.copyfile(seed / name, root / name)
-        else:
-            (root / name).symlink_to((seed / name).resolve(strict=True))
+                 'app-contract.json']:
+        (root / name).symlink_to((seed / name).resolve(strict=True))
+    for name in ['MODULE.bazel.lock', 'sdk_zstd.py', 'sdk_declarations.bzl']:
+        if (seed / name).exists():
+            shutil.copyfile(seed / name, root / name)
     (root / 'MODULE.bazel').write_text(module)
     build = root / 'BUILD.bazel'
     build.write_text((seed / 'BUILD.bazel').read_text() + '\n' + build.read_text())

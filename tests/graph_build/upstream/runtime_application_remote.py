@@ -32,7 +32,7 @@ def main():
     results.mkdir(parents=True, exist_ok=False)
     environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
-    bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
+    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
     def invoke(arguments, label):
         start = time.monotonic()
         with (results / (label + '.log')).open('w') as log:

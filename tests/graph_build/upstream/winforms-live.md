@@ -8,7 +8,7 @@ absolute Bazel output base, and `PRODUCTS`/`CONSUMER` to fresh absolute director
 
 ```sh
 export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
-BAZEL="$RULES/scripts/bazel-launcher.sh"
+BAZEL="$RULES/scripts/bazel.sh"
 "$BAZEL" --output_base="$BASE" run @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
 "$BAZEL" --output_base="$BASE" build //:workspace --jobs=2
 python3 "$RULES/tests/graph_build/winforms_live_products.py" bazel-bin/graph.graph/workspace nuget.lock.json "$BASE/external" "$PRODUCTS" --consumer "$CONSUMER" --portable-macos

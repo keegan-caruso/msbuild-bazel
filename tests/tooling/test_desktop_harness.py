@@ -1,6 +1,7 @@
 """Portable unit tests for the shared desktop fixture harness."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,61 @@ sys.path.insert(0, str(ROOT / 'tests/graph_build'))
 
 import desktop_harness as harness
 import fixture_host
+
+
+class FixtureHost(unittest.TestCase):
+    def test_windows_native_override_and_literal_arguments(self):
+        with patch.object(fixture_host, 'WINDOWS', True), patch.dict(os.environ,
+                {'RULES_MSBUILD_BAZEL': r'C:\tools space\bazel.exe'}, clear=True):
+            self.assertEqual(fixture_host.bazel_startup('--output_base=C:/space directory', 'build'),
+                [r'C:\tools space\bazel.exe', '--output_base=C:/space directory', 'build'])
+
+    def test_windows_shell_override_requires_explicit_interpreter(self):
+        with patch.object(fixture_host, 'WINDOWS', True), patch.dict(os.environ,
+                {'RULES_MSBUILD_BAZEL': 'C:/rules/scripts/bazel.sh'}, clear=True):
+            with self.assertRaisesRegex(ValueError, 'RULES_MSBUILD_BASH'):
+                fixture_host.bazel_startup('build')
+            os.environ['RULES_MSBUILD_BASH'] = 'C:/Git/bin/bash.exe'
+            self.assertEqual(fixture_host.bazel_startup('build')[:2],
+                ['C:/Git/bin/bash.exe', 'C:/rules/scripts/bazel.sh'])
+
+    def test_decoded_windows_report_cannot_hide_absolute_paths(self):
+        with patch.object(fixture_host, 'WINDOWS', True):
+            fixture_host.assert_no_host_paths({'references': ['{sdk}/ref.dll']}, r'C:\tools\sdk')
+            for leaked in [r'C:\tools\sdk\ref.dll', 'c:/TOOLS/sdk/ref.dll']:
+                with self.assertRaises(AssertionError):
+                    fixture_host.assert_no_host_paths({'references': [leaked]}, r'C:\tools\sdk')
+
+    def test_platform_is_explicit_only_on_windows(self):
+        with patch.object(fixture_host, 'WINDOWS', True), patch.object(fixture_host.platform, 'machine') as machine:
+            for architecture, platform in [('AMD64', 'win-x64'), ('x86_64', 'win-x64'), ('ARM64', 'win-arm64'), ('aarch64', 'win-arm64')]:
+                machine.return_value = architecture
+                self.assertIn('platforms=["' + platform + '"]', fixture_host.sdk_declaration(global_json='//:global.json'))
+            machine.return_value = 'unknown'
+            with self.assertRaisesRegex(ValueError, 'Unsupported Windows fixture architecture'):
+                fixture_host.sdk_declaration(version='11.0.100')
+        with patch.object(fixture_host, 'WINDOWS', False):
+            self.assertNotIn('platforms=', fixture_host.sdk_declaration(version='11.0.100'))
+        with self.assertRaises(ValueError):
+            fixture_host.sdk_declaration(version='11.0.100', global_json='//:global.json')
+
+    def test_bazel_environment_uses_repository_pin_and_preserves_override(self):
+        with patch.dict(os.environ, {}, clear=True):
+            expected = (fixture_host.ROOT / '.bazelversion').read_text().strip()
+            self.assertEqual(fixture_host.bazel_environment()['USE_BAZEL_VERSION'], expected)
+            self.assertEqual(fixture_host.bazel_environment(USE_BAZEL_VERSION='')['USE_BAZEL_VERSION'], expected)
+            self.assertEqual(fixture_host.bazel_environment(USE_BAZEL_VERSION='8.8.0')['USE_BAZEL_VERSION'], '8.8.0')
+        with patch.dict(os.environ, {'USE_BAZEL_VERSION': '9.3.3'}, clear=True):
+            self.assertEqual(fixture_host.bazel_environment()['USE_BAZEL_VERSION'], '9.3.3')
+
+    def test_ordinary_fixture_sdk_supports_native_windows_architectures(self):
+        with patch.object(fixture_host.platform, 'system', return_value='Windows'), patch.object(fixture_host.platform, 'machine') as machine:
+            for architecture, platform in [('AMD64', 'win-x64'), ('ARM64', 'win-arm64')]:
+                machine.return_value = architecture
+                self.assertIn('platforms=["' + platform + '"]', fixture_host.sdk_declarations(version='11.0.100'))
+            machine.return_value = 'unknown'
+            with self.assertRaisesRegex(ValueError, 'Unsupported fixture SDK platform'):
+                fixture_host.sdk_declarations()
 
 
 class DesktopHarnessTests(unittest.TestCase):
@@ -62,6 +118,22 @@ class DesktopHarnessTests(unittest.TestCase):
         )
         self.assertEqual(harness.sdk_version(fake), '11.0.999')
         self.assertEqual(harness.python_pins(fake), ('2.1.0', '3.15'))
+
+    def test_windows_inventory_enforces_root_digest_and_unique_paths(self):
+        header = 'Algorithm,Hash,Path\n'
+        row = 'SHA256,' + 'A' * 64 + ',D:/d11/src/File.dll\n'
+        def parse(rows):
+            return harness.inventory(header + rows, 'D:/d11/src')
+
+        self.assertEqual({'file.dll': dict(path='File.dll', sha256='a' * 64)}, parse(row))
+        for duplicate in [row, row.lower().replace('a' * 64, 'f' * 64)]:
+            with self.assertRaisesRegex(ValueError, 'Duplicate or case-colliding'):
+                parse(row + duplicate)
+        for path in ['D:/other/file.dll', 'D:/d11/src/../outside.dll', 'D:/d11/src/ref//file.dll']:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                parse(row.replace('D:/d11/src/File.dll', path))
+        with self.assertRaisesRegex(ValueError, 'Expected SHA256'):
+            parse(row.replace('A' * 64, 'not-a-hash'))
 
     def test_iter_and_read_execution_log(self):
         empty = self.root / 'empty.json'

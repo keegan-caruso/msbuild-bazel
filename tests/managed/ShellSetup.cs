@@ -25,8 +25,7 @@ public sealed class ShellSetup : ToolFixture
     {
         Write(".bazelversion", "9.3.3\n");
         Directory.CreateDirectory(PathOf("scripts"));
-        foreach (var script in new[] { "setup.sh", "env.sh", "dotnet.sh", "bazel-launcher.sh" })
-            File.Copy(Path.Combine(Repository, "scripts", script), PathOf("scripts", script));
+        File.Copy(Path.Combine(Repository, "scripts/setup.sh"), PathOf("scripts/setup.sh"));
 
         void Link(string name) => File.CreateSymbolicLink(PathOf("commands", name),
             Locate(name) ?? throw new FileNotFoundException($"Missing prerequisite: {name}"));
@@ -76,12 +75,23 @@ public sealed class ShellSetup : ToolFixture
             environment[name] = null;
     }
 
-    private void Setup(string? error = null)
+    private void Setup(string? error = null, bool withDotnet = true)
     {
-        var result = Run("/bin/bash", ["scripts/setup.sh", "--toolchain-only"], Root, environment);
+        string[] args = withDotnet ? ["scripts/setup.sh", "--with-dotnet"] : ["scripts/setup.sh"];
+        var result = Run("/bin/bash", args, Root, environment);
         Assert.True((result.Code == 0) == (error == null), result.Stdout + result.Stderr);
         if (error != null)
             Assert.Contains(error, result.Stderr);
+    }
+
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
+    public void DefaultSetupInstallsOnlyBazelisk()
+    {
+        environment["RULES_MSBUILD_TAR"] = PathOf("missing-extractor");
+        Setup(withDotnet: false);
+        Assert.Equal(0, Run("/bin/bash", ["-c", "test -x \"$1\"", "check", PathOf(".tools/bin/bazelisk")]).Code);
+        Assert.False(Path.Exists(PathOf(".tools/dotnet")));
+        Assert.Equal(1, Log.Split('\n').Count(line => line == "download"));
     }
 
     [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
@@ -89,13 +99,13 @@ public sealed class ShellSetup : ToolFixture
     {
         var curl = Read("commands/curl");
         Script("commands/curl", "kill -TERM \"$PPID\"");
-        Assert.Equal(143, Run("/bin/bash", ["scripts/setup.sh"], Root, environment).Code);
+        Assert.Equal(143, Run("/bin/bash", ["scripts/setup.sh", "--with-dotnet"], Root, environment).Code);
         Assert.Empty(Directory.EnumerateFiles(PathOf(".cache/downloads")));
 
         Write("commands/curl", curl);
         Script("commands/extract", "kill -TERM \"$PPID\"");
         environment["RULES_MSBUILD_TAR"] = PathOf("commands/extract");
-        Assert.Equal(143, Run("/bin/bash", ["scripts/setup.sh"], Root, environment).Code);
+        Assert.Equal(143, Run("/bin/bash", ["scripts/setup.sh", "--with-dotnet"], Root, environment).Code);
         Assert.Empty(Directory.EnumerateDirectories(PathOf(".tools"), "dotnet.*"));
     }
 

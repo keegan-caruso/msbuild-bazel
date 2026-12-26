@@ -37,15 +37,20 @@ _bootstrap = rule(
 def _commands_impl(ctx):
     # The recording SDK substitutes only filesystem paths. Inspect the actual
     # registered commands without compiling the SDK or executing a fake tool.
-    commands = {"environment": DOTNET_ISOLATED_ENV, "bootstrap_env": {}}
+    scripts = ["#!/usr/bin/env bash"]
     for target in ctx.attr.bootstraps:
         bootstrap = action(target, "FixtureBootstrap")
-        commands[target.label.name] = bootstrap.argv[bootstrap.argv.index("-c") + 1]
-        commands["bootstrap_env"][target.label.name] = bootstrap.env
+        command = bootstrap.argv[bootstrap.argv.index("-c") + 1]
+        platform = "windows" if target.label.name.startswith("windows_") else "posix"
+        if "uname" in command or bootstrap.env.get("rules_msbuild_platform") != platform:
+            fail("Bootstrap must declare its platform without host detection")
+        scripts.append("fixture_%s() (\nexport rules_msbuild_platform=%s\n%s\n)" % (target.label.name, platform, command))
     runtime = action(ctx.attr.runtime[0], "DotnetSdkRuntime")
-    commands["runtime"] = runtime.argv[runtime.argv.index("-c") + 1]
-    output = ctx.actions.declare_file(ctx.label.name + ".json")
-    ctx.actions.write(output, json.encode(commands))
+    scripts.append("fixture_runtime() (\n%s\n)" % runtime.argv[runtime.argv.index("-c") + 1])
+    scripts.append("check_environment() {\n" + "\n".join(["test \"$%s\" = '%s'" % (key, value) for key, value in DOTNET_ISOLATED_ENV.items()]) + "\n}")
+    scripts.append("check_sandbox_environment() {\n" + "\n".join(["grep -F -- \"'%s=%s'\" \"$1/msbuild/graph-sandbox.sh\" >/dev/null" % (key, value) for key, value in DOTNET_ISOLATED_ENV.items()]) + "\n}")
+    output = ctx.actions.declare_file(ctx.label.name + ".sh")
+    ctx.actions.write(output, "\n\n".join(scripts) + "\n")
     return [DefaultInfo(files = depset([output]))]
 
 _shell = transition(
@@ -120,7 +125,25 @@ done""",
         arguments = [output.path, args],
         command = 'cp "${2#@}" "$1"',
     )
-    return [DefaultInfo(files = depset([output]))]
+
+    # Independent oracle for ordering, overlapping prefixes, root destinations
+    # and directory entries. The other file is Bazel's expanded real Args file.
+    expected = []
+    for index in list(range(ctx.attr.projects)) + ["nested"]:
+        nested = index == "nested"
+        destination = "." if index == 0 else "out/%s" % index
+        if ctx.attr.directories:
+            expected.append(json.encode({"source": "", "path": destination, "directory": True}))
+        target = "" if index == 0 else destination + "/"
+        folder = tree.path + "/workspace/" + ("p0/nested/" if nested else "p%s/" % index)
+        assembly = "Nested.dll" if nested else "A%s.dll" % index
+        expected.append(json.encode({"source": folder + assembly, "path": target + assembly}))
+        for child in range(10):
+            relative = ("" if nested else "nested/") + "f%s.dat" % child
+            expected.append(json.encode({"source": folder + relative, "path": target + relative}))
+    oracle = ctx.actions.declare_file(ctx.label.name + ".expected.jsonl")
+    ctx.actions.write(oracle, "\n".join(expected) + "\n")
+    return [DefaultInfo(files = depset([output])), OutputGroupInfo(expected = depset([oracle]))]
 
 _selection = rule(
     implementation = _selection_impl,
@@ -184,3 +207,5 @@ def contract_tests(name):
     analysis_test(name = "sdk_account_files", targets = {"sdk_tools": ":sdk_tools", "runtime_tools": ":runtime_tools", "sdk": ":sdk_archive"}, impl = _accounts)
     _selection(name = "combined_layout", projects = 50, directories = True, tags = ["manual"])
     _selection(name = "large_layout", projects = 1000, tags = ["manual"])
+    for layout in ["combined_layout", "large_layout"]:
+        native.filegroup(name = layout + "_expected", srcs = [":" + layout], output_group = "expected", tags = ["manual"])

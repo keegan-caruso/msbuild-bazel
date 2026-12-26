@@ -1,17 +1,57 @@
 """Check verified raw input and stock-project bootstrap handoff."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
 from pathlib import Path
 import tarfile
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
-from prepare_x64_bootstrap import prepare
+from prepare_x64_bootstrap import acquire, prepare
 
 
 class BootstrapPreparationTests(unittest.TestCase):
+    def test_concurrent_acquisition_publishes_once_and_verifies_retained_inputs_offline(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stale = root / 'sdk.tar.gz.partial'
+            stale.write_bytes(b'other run')
+            pins = {key: dict(url='https://fixture.invalid/' + key, bytes=8,
+                              sha256=hashlib.sha256(b'original').hexdigest())
+                    for key in ('bootstrapSdk', 'previouslySourceBuiltArtifacts', 'controllerSdk')}
+            barrier = threading.Barrier(2)
+
+            def query(command, cwd, **kwargs):
+                self.assertEqual(command[-3:], ['cquery', '//:source', '--output=files'])
+                output = cwd.parent / 'source-acquisition-bazel/external'
+                output.mkdir(parents=True)
+                for name, pin in pins.items():
+                    self.assertIn(pin['url'], (cwd / 'MODULE.bazel').read_text())
+                    (output / name).write_bytes(b'original')
+                barrier.wait(timeout=5)
+                return ''.join('external/' + name + '\n' for name in reversed(pins))
+
+            with patch('source_runtime.acquisition.subprocess.check_output', side_effect=query), ThreadPoolExecutor(2) as pool:
+                results = [pool.submit(acquire, root, pins) for _ in range(2)]
+                for result in results:
+                    result.result(timeout=10)
+            self.assertEqual(set(root.iterdir()), {stale, *(root / name for name in pins)})
+            self.assertEqual(stale.read_bytes(), b'other run')
+            target = root / 'bootstrapSdk'
+            with patch('source_runtime.acquisition.subprocess.check_output') as query:
+                acquire(root, pins, verify_only=True)
+                target.write_bytes(b'corrupt!')
+                with self.assertRaisesRegex(ValueError, 'identity mismatch'):
+                    acquire(root, pins)
+                self.assertEqual(target.read_bytes(), b'corrupt!')
+                target.unlink()
+                with self.assertRaisesRegex(ValueError, 'identity mismatch'):
+                    acquire(root, pins, verify_only=True)
+                query.assert_not_called()
+
     def fixture(self, root, props=True):
         archive = root / 'prereqs/packages/archive/raw.tar.gz'
         archive.parent.mkdir(parents=True)

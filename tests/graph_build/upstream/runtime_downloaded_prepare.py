@@ -120,7 +120,7 @@ def main():
         assert (source / 'BUILD.bazel').read_text().startswith(update)
     (source / 'MODULE.bazel').write_text(module)
     (source / 'BUILD.bazel').write_text(update)
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base / 'sync-bazel'), 'run']
+    command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'sync-bazel'), 'run']
     options = ['--repository_cache=' + os.environ['RULES_MSBUILD_TEST_REPOSITORY_CACHE']] if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE') else []
     rows = []
 
@@ -192,7 +192,7 @@ def main():
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_output")\n'
             'msbuild_graph_output(name="pipelines_assembly",graph=":graph",path="artifacts/bin/System.IO.Pipelines/Release/net10.0/System.IO.Pipelines.dll",visibility=["//visibility:public"])\n')
         manifest = json.loads((source / 'nuget.lock.json').read_text())
-        query = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base / 'sync-bazel')]
+        query = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'sync-bazel')]
         execution_root = Path(subprocess.check_output(query + ['info', 'execution_root'], cwd=source, text=True).strip())
         archives = subprocess.check_output(query + ['cquery', '@nuget//:archives', '--output=files'], cwd=source, text=True).splitlines()
         feed = workspace / '.package-source'
@@ -210,7 +210,7 @@ def main():
         (base / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
         print(json.dumps(summary), flush=True)
     finally:
-        subprocess.run([str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base / 'sync-bazel'), 'shutdown'],
+        subprocess.run([str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'sync-bazel'), 'shutdown'],
                        cwd=source, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

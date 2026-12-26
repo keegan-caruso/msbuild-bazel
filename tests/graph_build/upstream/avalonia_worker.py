@@ -35,7 +35,7 @@ def main():
     outputs = {directory for project in declarations for directory in project['OutputDirectories']}
     count = sum(bool(project['OutputDirectories']) for project in declarations)
     assert count == 23, count
-    prefix = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
+    prefix = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve())]
     env = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
     probe = results / 'inspect'
     probe.mkdir(exist_ok=True)

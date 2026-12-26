@@ -18,7 +18,7 @@ Baseline: Bazel **9.3.3**, .NET SDK **11.0.100**, runtime **11.0.0**, and [nativ
 
 - **Source release 0.1.0:** Standalone BCR-compatible registry bundle passed `.bcr/smoke`, public API targets, and downloaded-SDK quickstart (app, test, sync `--check`) on macOS ARM64 with no checkout override. See [release preparation](../CONTRIBUTING.md#source-releases).
 - **Native AOT helpers ([native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1)):** Verified SHA-256 archives for `osx-arm64`, `linux-arm64`, `linux-x64`, and `win-x64`. Passed quickstart byte parity against the managed baseline (22 assembly paths on POSIX, 12 on Windows) with direct `BuildLauncher` and `ArtifactTools` actions. On Windows Server 2025 x64 (requires Microsoft Visual C++ x64 Redistributable, tested 14.44+), both MTP and VSTest passed 6/6 controls each with `BAZEL_SH` missing (`python tests/graph_build/protocols.py --native-adapter C:/native/ArtifactTools.exe`).
-- **Limits:** Windows ARM64 native helpers and cross-host binary reproducibility are unqualified. Check locally with `bash scripts/check-native-tools.sh /tmp/new-aot-check`.
+- **Limits:** Windows ARM64 native helpers and cross-host binary reproducibility are unqualified. Install the host SDK with `bash scripts/setup.sh --with-dotnet`, then check locally with `bash scripts/check-native-tools.sh /tmp/new-aot-check`.
 
 ## Bazel test suites
 
@@ -30,26 +30,35 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 | `unit_tests` | 29 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
 | `dotnet_checks` | `-warnaserror` Release build and `dotnet format` verification for all four tools |
 | `repo_checks` | `dotnet_checks`, `starlark_lint`, `shell_syntax`, `unit_tests`, `portable_tooling`, and `contributor_tests` |
-| `graph_controls` | Direct graph fixtures |
+| `graph_controls` | Direct graph and evaluation checks in the shared xUnit assembly, with the original `graph_*` labels |
 | `portable_tooling` | Python checks for graph tooling and desktop qualification helpers |
 | `contributor_tests` | Source SDK, host tooling, bootstrap pins, benchmark helpers and SDK contracts |
 
 On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`complete_remote`, `traversal_remote`, `notargets_remote`, `sdk_remote`) pass against a loopback HTTP cache.
 
+### Contributor bootstrap on macOS ARM64
+
+`bash scripts/setup.sh` installed only Bazelisk 1.29.0. With no host SDK in `.tools`, `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` reported 11.0.100. In a disposable workspace with a conflicting pin, the launcher reported Bazel 9.3.3 and `info workspace` returned the caller’s directory.
+
+In a separate directory, `bash scripts/setup.sh --with-dotnet` installed both tools from cached archives and reused them on a second run. With that SDK and a local package feed, `bash scripts/test-managed.sh -class Bootstrap` passed all eight cases. These checks cover the macOS host only.
+
 ### Regression coverage on macOS ARM64
 
-With SDK 11.0.100 and Bazel 9.3.3, the following checks passed on macOS ARM64 (`//tests/suites:repo_checks`, `//tests/analysis:all`, `//tests/integration:execution_requirements`, `//tests/integration:sdk_repository`, `//tests/integration:quickstart`, and the six additional graph checks).
+Bazel 9.3.3 and SDK 11.0.100 passed 233 repository, analysis and direct graph targets on macOS ARM64. The final run executed 46 targets and reused 187 cached results. The direct fixtures run without Python. Portable tooling and contributor suites still use Bazel-managed Python.
 
 ```sh
 bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all \
-    --jobs=2 --local_test_jobs=1 --test_output=errors --keep_going
-bash scripts/bazel.sh test //tests/integration:execution_requirements \
-    //tests/integration:sdk_repository //tests/integration:quickstart \
-    --test_output=errors
-bash scripts/bazel.sh test //tests/suites:graph_input_integrity //tests/suites:graph_prepared_restore \
-    //tests/suites:graph_sandbox_inputs //tests/suites:graph_packaging_outputs \
-    //tests/suites:graph_qualify //tests/suites:graph_design_time \
-    --jobs=2 --local_test_jobs=1 --keep_going --test_output=errors
+    //tests/suites:graph_controls --jobs=4 --local_test_jobs=4 --test_output=errors --keep_going
+```
+
+The producer and consumer checks cover reference selection, stale schemas and missing DLLs. Fresh outputs matched raw MSBuild for mixed frameworks and for source, resource, metadata and property edits. The partition calibration command and its predecessor produced equivalent JSON on four synthetic runs. These local checks do not verify remote cache reuse.
+
+Ten nested integration targets passed across three runs in disposable consumer workspaces. The generated-package check used the pinned .NET 11 SDK, verified a producer edit and rejected missing output, incorrect identity and a source archive. The Linux ARM64 prepared package SDK and Arcade workflows were outside this run. The design-time check resolves staged references and edited sources without compiling the incomplete app. The package-lock case verifies that sync rejects an incomplete dependency closure even when an ambient feed contains the missing package.
+
+```sh
+bash scripts/bazel.sh test //tests/integration:{execution_requirements,sdk_repository,quickstart} \
+    //tests/integration:{design_time,external_projects,generated_package,package_locks,package_sdks} \
+    --test_output=errors --keep_going
 ```
 
 The managed checks cover conditional inner-framework package discovery, Starlark escaping, linked inputs, malformed NuGet metadata, rollback, cancellation and desktop input validation. Desktop tests use SDK MSBuild on macOS. They do not qualify Windows path behavior or the .NET Framework host.
@@ -80,6 +89,14 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 ## Source toolchains and NativeAOT
 
 All current .NET 11 source builds target **Ubuntu 26.04 ARM64** (4 CPUs, 11–12 GiB RAM, Bubblewrap + nested namespaces, UID/GID 0 or 1000). Unsigned developer outputs only; signing and upstream test-suite parity are unqualified.
+
+### SDK and runtime preparation checks
+
+Run `bash scripts/bazel.sh test //tests/suites:source_sdk_tests //tests/suites:runtime_native_preparation //tests/suites:host_tooling_source_runtime`. The [x64 bootstrap helper](../tests/source_sdk/LINUX_X64.md) and Linux runtime setup share Bazel's pinned downloader. SDK qualification workspaces now load a shared target macro. Existing benchmark workspaces with inline targets still work.
+
+On Ubuntu 26.04 ARM64 with Bazel 9.3.3, small fixtures verified repository-cache recovery after removing the source archives, rejection of a changed digest, and an SDK layout package edit followed by a disk-cache hit in a fresh workspace. The gzip layout checks need Bash and tar. The optional zstd experiment still needs Python 3.14 and libzstd 1.5.7.
+
+In a prepared native fixture, `python3 tests/runtime/native_synthetic.py WORKSPACE NEW_REPORT_DIRECTORY` passed ten controls with Clang 18.1.8 and Bubblewrap. Source, header and compiler edits reran the action. All three reversions hit the disk cache. A missing header failed and the corrected input rebuilt. These checks cover local preparation and synthetic products. Full VMR, CoreCLR, native x64 and cross-host builds were outside this run.
 
 ### .NET 11 VMR on Ubuntu ARM64
 
@@ -160,6 +177,8 @@ Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [de
 | WindowsBase | 6 | 24 | 32 | 26 |
 | PresentationBuildTasks | 1 | 9 | 14 | 13 |
 
+**Portable desktop checks.** On macOS ARM64, `bash scripts/bazel.sh test //tests/suites:tooling_test_{winforms_live_products,wpf_inventory,desktop_harness,wpf_consumer}` passed all four targets. The generated selector ran with only its declared sources and selected 22 references and 75 runtime entries from synthetic products. This check does not execute the Windows app.
+
 **WinForms source packs.** On macOS ARM64, [the six-entry consumer fixture](../tests/graph_build/upstream/winforms-direct.md) used Bazel 9.3.3 and SDK 11.0.100-rc.1.26425.128. A fresh `bazel run //:sync` built 15 projects. `bazel build //:graph //:forms_reference_pack //:forms_runtime_pack` and Sync `--check` passed. All 22 compiler paths and hashes matched. PE inspection verified seven reference assemblies and 15 implementation references. Replacing the Forms reference with its implementation failed verification. Against the Windows x64 control, SHA-256 matched 0/13 source DLLs, 9/9 package DLLs and 26/52 satellites. The WinForms dependencies had no native assets. SDK pack installation remains unverified.
 
 **WPF upstream tests.** On noninteractive Windows Server 2025 x64,
@@ -197,7 +216,7 @@ On macOS ARM64, `bash scripts/bazel.sh test //tests/suites:managed_SyncInputs //
 
 ### Graph editor snapshots
 
-On macOS ARM64, `DesignTimeBuild` (`tests/graph_build/design_time.py --bazel`) exports compiler inputs without compiling DLLs. Interactive Zed 1.28.1 + `csharp-ls` 0.29.0 verified hover, cross-project Go to Definition, preprocessor-symbol switching, and unsaved edits; the exporter now emits `graph.slnx` verified by MSBuild and `csharp-ls` canary loads. Manual refresh only (no writeback, analyzers, designers, or Windows launcher qualification). See [examples/graph-editor/README.md](../examples/graph-editor/README.md).
+On macOS ARM64, `DesignTimeBuild` (`//tests/integration:design_time`) exports compiler inputs without compiling DLLs. Interactive Zed 1.28.1 + `csharp-ls` 0.29.0 verified hover, cross-project Go to Definition, preprocessor-symbol switching, and unsaved edits; the exporter now emits `graph.slnx` verified by MSBuild and `csharp-ls` canary loads. Manual refresh only (no writeback, analyzers, designers, or Windows launcher qualification). See [examples/graph-editor/README.md](../examples/graph-editor/README.md).
 
 ### Local Debug watch and hot reload
 
@@ -206,7 +225,7 @@ On macOS ARM64 (`tests/graph_build/watch.py`), `debug_source_root` enabled `dotn
 ## Cache diagnosis and maintenance
 
 - **Cache diagnosis:** Record exact commit, SDK/Bazel versions, platform, and command; keep the first failure; test recovery with a fresh output base. Set `profile_build = True` with `--output_groups=+diagnostics --execution_log_json_file=PATH` for `report.json` + `report.binlog` (per-import `evaluationProfile` is retired). For sync timing, set `RULES_MSBUILD_SYNC_PROFILE=1` in both process env and `--action_env`. Keep logs and binlogs outside Git.
-- **Security & dependency triage:** Maintainers pin bootstrap tools, package catalogs, and optional benchmark deps (e.g., GitPython **3.2.1** in `scripts/setup-bench.sh`) with fresh-environment validation before release.
+- **Security & dependency triage.** Maintainers pin bootstrap tools and package catalogs with fresh-environment validation before release. The [archived benchmark runner](../benchmarks/README.md#archived-external-benchmark-runner) includes its own dependency pins.
 
 ## Limits
 
@@ -223,7 +242,8 @@ Pre-retirement evidence (Bazel 8.8–9.3.2, retired platform workers, and retire
 | Archived area | Scope & pinned record |
 | --- | --- |
 | <a id="downloaded-sdk-platforms"></a>Downloaded SDK platforms (Linux ARM64 / Rosetta x64) | Bazel 8.8/9.3.0 & SDK 10.0.400 controls ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#downloaded-sdk-platforms)) |
+| SDK 10 ARM64 component experiments | Use the [pinned qualification checkout](https://github.com/keegan-caruso/msbuild-bazel/tree/3ddc13ed/tests/source_sdk) for CommandLine replay, component edits and SDK archive recovery. The [current recipe](../tests/source_sdk/LINUX_ARM64_11.md) targets .NET 11. |
 | <a id="native-ubuntu-2604-x64-sdk"></a>Native Ubuntu 26.04 x64 SDK 10 & NativeAOT | Bazel 9.3.2 VMR 10.0.100 producer, cross-host HTTP recovery, and x64 NativeAOT Publish ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#native-ubuntu-2604-x64-sdk)) |
 | <a id="complete-source-runtime-product"></a>Complete source-runtime 10.0.0 & <a id="declared-native-preparation"></a>native preparation | Native Ubuntu 26.04 x64 & ARM64 setup, HTTP recovery, and locked `.deb` toolchain assembly ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#complete-source-runtime-product), [`declared-native-preparation`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#declared-native-preparation)) |
-| <a id="unchanged-jit-tests"></a>Unchanged JIT tests & connected runtime workflow | 543-config/481-compilation runtime slice (118,952 tests, 64 skips) and 6 CoreRun JIT tests on Bazel 8.8–9.3.0 ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#unchanged-jit-tests)) |
+| <a id="unchanged-jit-tests"></a>Unchanged JIT tests & connected runtime workflow | 543-config/481-compilation runtime slice (118,952 tests, 64 skips) and 6 CoreRun JIT tests on Bazel 8.8–9.3.0 ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#unchanged-jit-tests)) · [archived harness](https://github.com/keegan-caruso/msbuild-bazel/tree/3ddc13ed/tests/graph_build/upstream) |
 | Project cache, workers, NuGet/runtime controls | Retired project qualification cache, publication, workers, and Bazel 8.8–9.3.2 integration runs ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#historical-qualification)) |

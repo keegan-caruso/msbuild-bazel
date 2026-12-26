@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from external_projects import execution_records, hashes
+from diamond_fixture import execution_records, hashes
 from fixture_host import bazel_environment, bazel_startup
 from linux_action_recovery import Cache
 from partition_benchmark import branch_groups

@@ -2,11 +2,11 @@
 
 Prepares the coarse SDK 10.0.100 source action on Ubuntu 26.04 x64 (Clang 18.1.8, Bazel 9.3.2). Native smoke-first production and local package/Razor/Publish consumers pass ([pins, archive identities, and limits](../../docs/support.md#native-ubuntu-2604-x64-sdk)). Preserves ARM64 defaults; component graph/replay helpers remain ARM64-only. Source revision/archive identity live in `pin.json` (`qualifiedSdkBundle`/`qualificationImage` there are historical ARM64). Acquisition/emulated probes alone do not establish production, recovery, or upstream test parity.
 
-Acquire bootstrap inputs on any download-capable machine (`acquire_x64.py` verifies exact sizes and SHA256s in [pin-linux-x64.json](pin-linux-x64.json) for all three archives and never overwrites a mismatched file):
+Acquire the three bootstrap archives with Bazelisk and the repository wrapper. Bazel caches downloads by digest. The helper checks the sizes and SHA256s in [pin-linux-x64.json](pin-linux-x64.json) before publishing each file and rejects mismatched existing files. `--verify` works offline without Bazel.
 
 ```sh
-python3 tests/source_sdk/acquire_x64.py /path/to/fresh-acquisition
-python3 tests/source_sdk/acquire_x64.py /path/to/fresh-acquisition --verify
+python3 tests/source_sdk/prepare_x64_bootstrap.py /path/to/fresh-acquisition --acquire
+python3 tests/source_sdk/prepare_x64_bootstrap.py /path/to/fresh-acquisition --verify
 ```
 
 The 1.4 GB previously source-built archive is the upstream `centos.10-x64` bootstrap input (not an Ubuntu 26 product). Upstream preparation replaces portable packages for `linux-x64` via connected NuGet Restore to produce `Private.SourceBuilt.Artifacts.Bootstrap.tar.gz`. Preserve its logs, generated archive hash (recorded by `source_action_prepare.py`; distinct from the raw archive hash), and resolved package inventory before the offline Bazel action.
@@ -29,7 +29,7 @@ Runs the unchanged VMR bootstrap project via `dotnet restore` matching upstream 
 Assemble the Ubuntu 26.04 x64 SDK native closure (requires Python, `dpkg-deb`, host GCC/G++ for Bazel launchers, pinned SDK/Bazel tools, download access, case-sensitive filesystem, nested namespaces, and permitted Bubblewrap; no Docker needed; `--system-bwrap` verifies packaged launcher bytes without changing host policy):
 
 ```sh
-bash scripts/setup.sh --toolchain-only
+bash scripts/setup.sh --with-dotnet
 python3 scripts/assemble-native-toolchain.py /build/fresh-native \
   --architecture=x64 --sdk --probe --system-bwrap
 ```
@@ -51,7 +51,7 @@ Start directly with `//:smoke` (SDK layout consumes the producer in execution co
 ```sh
 rules_repo=/path/to/msbuild-bazel
 cd /path/to/fresh-action
-timeout --kill-after=30 7200 "$rules_repo/scripts/bazel-launcher.sh" \
+timeout --kill-after=30 7200 "$rules_repo/scripts/bazel.sh" \
   --batch --host_jvm_args=-Xmx1024m \
   --output_base=/build/fresh-sdk-base --output_user_root=/build/fresh-sdk-user \
   --ignore_all_rc_files test //:smoke --jobs=2 --local_test_jobs=1 \
@@ -65,7 +65,7 @@ Builds the VMR offline in the read-only root and runs the `net10` smoke app with
 Run consumers requiring source reuse:
 
 ```sh
-RULES_MSBUILD_BAZEL="$rules_repo/scripts/bazel-launcher.sh" \
+RULES_MSBUILD_BAZEL="$rules_repo/scripts/bazel.sh" \
   python3 "$rules_repo/tests/source_sdk/consumer_scenarios.py" /build/fresh-sdk-consumers \
   --workspace="$PWD" --output-base=/build/fresh-sdk-base --batch \
   --bazel-startup-option=--host_jvm_args=-Xmx1024m \

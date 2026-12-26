@@ -87,9 +87,9 @@ def declare_packs(producer, workspace, rules=source.ROOT, *, combined=False):
             'bazel_dep(name="rules_python",version=' + json.dumps(python_rules) + ')\n'
             'python=use_extension("@rules_python//python/extensions:python.bzl","python")\n'
             'python.toolchain(python_version=' + json.dumps(python_version) + ')\n')
-    scripts = ['desktop_harness.py', 'winforms_direct.py', 'winforms_live_products.py', 'winforms_source.py',
-               'winforms_inventory.py', 'winforms_layouts.py', 'winforms_layout_verify.py']
-    for script in scripts:
+    scripts = ['fixture_host.py', 'desktop_harness.py', 'winforms_direct.py',
+               'winforms_live_products.py', 'winforms_source.py']
+    for script in scripts + ['winforms_layout_verify.py']:
         shutil.copyfile(Path(__file__).with_name(script), workspace / script)
     (workspace / live.RECIPE.name).write_text(json.dumps(recipe, indent=2) + '\n', encoding='utf-8')
     with (workspace / 'BUILD.bazel').open('a', encoding='utf-8') as output:

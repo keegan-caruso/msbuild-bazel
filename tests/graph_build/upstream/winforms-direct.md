@@ -18,7 +18,7 @@ absolute paths for `CONSUMER`, `INIT_BASE` and `BASE`. Run from macOS ARM64.
 ```
 
 ```sh
-BAZEL="$RULES/scripts/bazel-launcher.sh"
+BAZEL="$RULES/scripts/bazel.sh"
 cd "$PRODUCER"
 "$BAZEL" --output_base="$INIT_BASE" run @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
 python3 "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER"

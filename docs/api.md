@@ -333,7 +333,7 @@ dotnet.source_runtime(name = "app_runtime", version = "10.0.0", kind = "coreclr"
 use_repo(dotnet, "app_runtime")
 ```
 
-Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.0` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.0) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native`, `_native_tools`, and `_packages`. Set `system_bwrap = True` only when root-owned `/usr/bin/bwrap` matches the declared digest. Maintainers refresh pins with `bash scripts/dotnet.sh run --file scripts/lock-runtime.cs -- "$workspace" msbuild/source_runtime/<ver>/linux-arm64`.
+Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.0` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.0) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native`, `_native_tools`, and `_packages`. Set `system_bwrap = True` only when root-owned `/usr/bin/bwrap` matches the declared digest. Maintainers refresh pins with `bash scripts/bazel.sh run //tests/suites:dotnet -- run --file scripts/lock-runtime.cs -- "$workspace" msbuild/source_runtime/<ver>/linux-arm64`.
 
 #### Standalone ASP.NET Core
 
@@ -343,7 +343,7 @@ use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:pack_sdk_registered", "@dotnet//:runtime_registered")
 ```
 
-Adds source-built `Microsoft.AspNetCore.App` and `:aspnet_targeting_pack` on top of standalone CoreCLR 11 ([example](../examples/standalone-aspnet-11/README.md); reserves `_web`; `:package_test` unavailable). `msbuild_runtime_layout(base_layout = ...)` composes ASP.NET Core onto a typed CoreCLR layout. `MSBuildProductInfo` (`product` on toolchains and `MSBuildRuntimeInfo`) enforces matching `runtime_identifier`, `runtime_version`, `sdk_version`, `frameworks`, and provenance. Refresh the ASP.NET inventory with `bash scripts/dotnet.sh run --file scripts/aspnet/lock-aspnet.cs -- /path/to/extracted`.
+Adds source-built `Microsoft.AspNetCore.App` and `:aspnet_targeting_pack` on top of standalone CoreCLR 11 ([example](../examples/standalone-aspnet-11/README.md); reserves `_web`; `:package_test` unavailable). `msbuild_runtime_layout(base_layout = ...)` composes ASP.NET Core onto a typed CoreCLR layout. `MSBuildProductInfo` (`product` on toolchains and `MSBuildRuntimeInfo`) enforces matching `runtime_identifier`, `runtime_version`, `sdk_version`, `frameworks`, and provenance. Refresh the ASP.NET inventory with `bash scripts/bazel.sh run //tests/suites:dotnet -- run --file scripts/aspnet/lock-aspnet.cs -- /path/to/extracted`.
 
 ### Run with a source-built .NET 11 runtime
 

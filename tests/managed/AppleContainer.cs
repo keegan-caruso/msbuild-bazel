@@ -10,10 +10,11 @@ public sealed class AppleContainer : ToolFixture
     private static string Dockerfile => File.ReadAllText(Path.Combine(Repository, "containers/toolchain.Dockerfile"));
 
     [Fact]
-    public void PrebuiltBazeliskSurvivesWorkspaceEnvironment()
+    public void PrebuiltImageDeclaresPinnedTools()
     {
         var dockerfile = Dockerfile.Replace("\\\n", " ");
         Assert.Contains(" g++ ", dockerfile);
+        Assert.Contains("bash scripts/setup.sh --with-dotnet", dockerfile);
         var tools = new Dictionary<string, string?>();
         foreach (var line in dockerfile.Split('\n').Where(line => line.StartsWith("ENV ", StringComparison.Ordinal)))
         {
@@ -24,9 +25,9 @@ public sealed class AppleContainer : ToolFixture
                     tools[pair[0]] = pair[1].Trim('"', '\'');
             }
         }
-        var result = Run("bash", ["-c", "source scripts/env.sh; printf \"%s\" \"$RULES_MSBUILD_BAZELISK\""], Repository, tools);
-        Assert.True(result.Code == 0, result.Stderr);
-        Assert.Equal("/opt/rules_msbuild-toolchain/.tools/bin/bazelisk", result.Stdout);
+        Assert.Equal("/opt/rules_msbuild-toolchain/.tools/bin/bazelisk", tools["RULES_MSBUILD_BAZELISK"]);
+        Assert.Equal("/opt/rules_msbuild-toolchain/scripts/bazel.sh", tools["RULES_MSBUILD_BAZEL"]);
+        Assert.Equal("/opt/rules_msbuild-toolchain/.tools/dotnet", tools["RULES_MSBUILD_DOTNET_ROOT"]);
     }
 
     [Fact]

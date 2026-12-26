@@ -1,6 +1,5 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//:tests/graph_build/bazel_tests.bzl", "graph_tests")
 load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":contributor_tests.bzl", "contributor_tests")
@@ -14,8 +13,6 @@ test_adapter(name = "ArtifactTools")
 test_adapter(name = "ProjectSync")
 
 tooling_tests()
-
-graph_tests()
 
 contributor_tests()
 
@@ -81,6 +78,18 @@ sh_test(
     srcs = ["check_shell.sh"],
     args = ["$(rootpaths //:shell_scripts)"],
     data = ["//:shell_scripts"],
+)
+
+sh_binary(
+    name = "dotnet",
+    srcs = ["run_dotnet.sh"],
+    args = ["$(rootpath @test_dotnet//:dotnet)"],
+    data = [
+        "@test_dotnet//:dotnet",
+        "@test_dotnet//:files",
+    ],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
 )
 
 sh_binary(

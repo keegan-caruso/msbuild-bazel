@@ -137,7 +137,7 @@ def main():
             raise ValueError('Native tool assembly requires a case-sensitive output filesystem')
     finally:
         marker.unlink()
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
                '--batch', '--output_base=' + str(output / 'bazel')]
     with (output / 'assembly.log').open('w') as log:
         subprocess.run(command + ['build', '//:toolchain', '//:tools', '--jobs=2'], cwd=workspace,
