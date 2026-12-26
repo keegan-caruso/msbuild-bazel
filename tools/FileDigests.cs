@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 
 namespace RulesMSBuild;
@@ -30,71 +31,73 @@ internal static class FileDigests
     internal static (string Sha256Lower, string Sha512Base64) Sha256And512Lower(string path)
     {
         using var stream = File.OpenRead(path);
-        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
-        var buffer = new byte[CopyBufferSize];
-        int read;
-        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            sha256.AppendData(buffer, 0, read);
-            sha512.AppendData(buffer, 0, read);
-        }
-        return (Convert.ToHexStringLower(sha256.GetHashAndReset()), Convert.ToBase64String(sha512.GetHashAndReset()));
+        var sha256 = Hash(stream, sha512);
+        return (Convert.ToHexStringLower(sha256), Convert.ToBase64String(sha512.GetHashAndReset()));
     }
 
-    internal static string CopyAndSha256Lower(string source, string destination) =>
-        CopyAndSha256Lower(source, destination, out _);
+    internal static string CopyAndSha256Lower(string source, string destination, out int unixMode)
+    {
+        unixMode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(source);
+        return CopyAndSha256Lower(source, destination, unixMode);
+    }
 
-    internal static string CopyAndSha256Lower(string source, string destination, out int unixMode) =>
-        Convert.ToHexStringLower(CopyAndSha256Bytes(source, destination, out unixMode));
+    internal static string CopyAndSha256Lower(string source, string destination, int unixMode) =>
+        Convert.ToHexStringLower(CopyAndSha256Bytes(source, destination, unixMode));
 
     internal static string CopyAndSha256Upper(string source, string destination) =>
-        Convert.ToHexString(CopyAndSha256Bytes(source, destination, out _));
+        Convert.ToHexString(CopyAndSha256Bytes(source, destination));
 
     internal static (string Sha256Lower, string Sha512Base64) CopyAndSha256And512Lower(string source, string destination)
     {
-        var sourceMode = OperatingSystem.IsWindows() ? (UnixFileMode)0 : File.GetUnixFileMode(source);
-        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
-        using (var input = File.OpenRead(source))
-        using (var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write))
-        {
-            var buffer = new byte[CopyBufferSize];
-            int read;
-            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                output.Write(buffer, 0, read);
-                sha256.AppendData(buffer, 0, read);
-                sha512.AppendData(buffer, 0, read);
-            }
-        }
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(destination, sourceMode);
-        }
-        return (Convert.ToHexStringLower(sha256.GetHashAndReset()), Convert.ToBase64String(sha512.GetHashAndReset()));
+        var sha256 = CopyAndSha256Bytes(source, destination, sha512: sha512);
+        return (Convert.ToHexStringLower(sha256), Convert.ToBase64String(sha512.GetHashAndReset()));
     }
 
-    private static byte[] CopyAndSha256Bytes(string source, string destination, out int unixMode)
+    private static byte[] CopyAndSha256Bytes(string source, string destination, int? unixMode = null, IncrementalHash? sha512 = null)
     {
-        var sourceMode = OperatingSystem.IsWindows() ? (UnixFileMode)0 : File.GetUnixFileMode(source);
-        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using (var input = File.OpenRead(source))
-        using (var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write))
+        using var input = File.OpenRead(source);
+        // Only remove a destination this call successfully created.
+        var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
+        try
         {
-            var buffer = new byte[CopyBufferSize];
+            byte[] digest;
+            using (output)
+            {
+                digest = Hash(input, sha512, output);
+            }
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(destination, unixMode is int mode ? (UnixFileMode)mode : File.GetUnixFileMode(source));
+            }
+            return digest;
+        }
+        catch
+        {
+            File.Delete(destination);
+            throw;
+        }
+    }
+
+    private static byte[] Hash(Stream input, IncrementalHash? sha512, Stream? output = null)
+    {
+        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        try
+        {
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
             {
-                output.Write(buffer, 0, read);
+                output?.Write(buffer, 0, read);
                 sha256.AppendData(buffer, 0, read);
+                sha512?.AppendData(buffer, 0, read);
             }
+            return sha256.GetHashAndReset();
         }
-        if (!OperatingSystem.IsWindows())
+        finally
         {
-            File.SetUnixFileMode(destination, sourceMode);
+            ArrayPool<byte>.Shared.Return(buffer);
         }
-        unixMode = (int)sourceMode;
-        return sha256.GetHashAndReset();
     }
 }

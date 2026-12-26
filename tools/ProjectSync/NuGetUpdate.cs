@@ -164,16 +164,17 @@ internal static class NuGetUpdate
             var home = Path.Combine(scratch, "home");
             var locks = new SortedDictionary<string, string>(StringComparer.Ordinal);
             var lockOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var metadataCache = new Dictionary<string, (DateTime LastWriteTimeUtc, long Length, NuGetRestoreMetadata Value)>(StringComparer.Ordinal);
             NuGetRestoreMetadata[] finalMetadata = [];
-            SortedDictionary<string, string>? configDigests = null;
+            // Capture conflicting locks at each restore boundary, but hash every
+            // distinct config used across the entire update only once.
+            var configPaths = new HashSet<string>(StringComparer.Ordinal);
             foreach (var project in projects.Distinct())
             {
                 await Restore(sdk, workspace, packageRoot, project, GraphEntryProperties.For(project, properties, mappings.EntryProperties),
                     scratch, home, engine, httpCache, cppRestore: mappings.CppCliHelpers.Count != 0);
-                finalMetadata = NuGetRestoreMetadata.Read(workspace, metadataCache);
+                finalMetadata = NuGetRestoreMetadata.Read(workspace);
                 CaptureLocks(workspace, finalMetadata, locks, lockOwners);
-                configDigests = NuGetConfigs.Capture(workspace, finalMetadata, source, home, originals);
+                configPaths.UnionWith(finalMetadata.SelectMany(item => item.ConfigFilePaths));
             }
             // Unselected siblings have no published lock. Remove only our placeholders
             // before default SDK globs can capture them as graph inputs.
@@ -232,7 +233,7 @@ internal static class NuGetUpdate
                     await Restore(sdk, workspace, packageRoot, native, helperProperties[native], scratch, home, engine, httpCache, helper, locked: check);
                     helperLocks.Add(helper.Project, stable);
                 }
-                finalMetadata = NuGetRestoreMetadata.Read(workspace, metadataCache);
+                finalMetadata = NuGetRestoreMetadata.Read(workspace);
                 foreach (var helper in mappings.CppCliHelpers.Values)
                 {
                     helper.Verify(workspace, finalMetadata);
@@ -243,7 +244,7 @@ internal static class NuGetUpdate
                 {
                     File.WriteAllText(Path.Combine(workspace, stable), locks[stable]);
                 }
-                configDigests = NuGetConfigs.Capture(workspace, finalMetadata, source, home, originals);
+                configPaths.UnionWith(finalMetadata.SelectMany(item => item.ConfigFilePaths));
             }
             var packages = await NuGetArchives.Read(packageRoot);
             var manifest = JsonSerializer.Serialize(new
@@ -256,7 +257,7 @@ internal static class NuGetUpdate
                 // Record authored configuration intent, including the build-only framework.
                 properties,
                 entryProperties = mappings.EntryProperties,
-                configDigests = configDigests ?? NuGetConfigs.Capture(workspace, finalMetadata, source, home, originals),
+                configDigests = NuGetConfigs.Capture(workspace, configPaths, source, home, originals),
                 lockFiles = locks.Keys.ToArray(),
                 packages,
             }, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";

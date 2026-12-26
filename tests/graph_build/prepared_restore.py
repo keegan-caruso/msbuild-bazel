@@ -40,6 +40,15 @@ def main():
         manifest.write_text(json.dumps(contract))
         prepared = work / 'prepared'
         report = work / 'report.json'
+        if os.name != 'nt':
+            invalid = work / 'invalid-mode'
+            shutil.copytree(root, invalid)
+            invalid_project = invalid / 'P2/P2.csproj'
+            invalid_project.write_text(invalid_project.read_text().replace(
+                '</Target>', '<Exec Command="chmod 1755 obj/restore.extra.txt" /></Target>'))
+            result = run(DOTNET, RUNNER, 'prepare', invalid, manifest, report, prepared, success=False)
+            assert 'Invalid prepared Restore file mode' in result.stderr, result.stderr
+            assert not prepared.exists()
         run(DOTNET, RUNNER, 'prepare', root, manifest, report, prepared)
         assert (prepared / 'manifest.json').is_file()
         assert (prepared / 'P2/obj/restore.extra.txt').read_text().strip() == data.read_text()
@@ -105,6 +114,7 @@ def main():
                 report.unlink(missing_ok=True)
                 build(failure=failure)
                 assert not report.exists(), 'Failed verification produced a build report'
+                assert not list(root.glob('.restore-*')), 'Verification failure leaked staged copies'
                 assert not any((root / path).exists() for path in contract['Restore']['Outputs']), \
                     'Verification failure wrote Restore outputs'
             changed = json.loads(original_manifest)

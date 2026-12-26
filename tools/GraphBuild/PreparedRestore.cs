@@ -128,7 +128,12 @@ internal static class PreparedRestore
                 }
                 var target = Path.Combine(staging, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                var digest = FileDigests.CopyAndSha256Lower(source, target, out var mode);
+                var mode = ContractFiles.UnixMode(source);
+                if ((mode & ~AllowedUnixModeMask) != 0)
+                {
+                    throw new InvalidDataException("Invalid prepared Restore file mode: " + relative);
+                }
+                var digest = FileDigests.CopyAndSha256Lower(source, target, mode);
                 records.Add(relative, new(digest, mode));
             }
             File.WriteAllText(Path.Combine(staging, "manifest.json"), JsonSerializer.Serialize(new RestoreManifest(1, key, sdkDigest, records)));
@@ -232,47 +237,68 @@ internal static class PreparedRestore
             sources = prepared.ResolveInputs(manifest.Files.Keys);
             destinations = files.ResolveInputs(manifest.Files.Keys);
         }
-        // Hash every byte in this child. Parallelism is bounded and the complete
-        // verification barrier precedes any Restore writes or project evaluation.
-        using (GraphProfile.Measure("preparedVerification"))
+        // Hash missing files as we copy to private staging on the destination
+        // filesystem. Publish only after every payload and identity check passes.
+        var staging = Path.Combine(files.Root, ".restore-" + Guid.NewGuid().ToString("N"));
+        var staged = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        Directory.CreateDirectory(staging);
+        try
         {
-            RunParallel(manifest.Files, pair =>
+            using (GraphProfile.Measure("preparedVerification"))
             {
-                var (relative, record) = pair;
-                using (GraphProfile.Measure("preparedPayload", GraphProfile.Enabled ? new FileInfo(sources[relative]).Length : 0))
+                RunParallel(manifest.Files, pair =>
                 {
-                    if ((!allowed.Contains(relative) && !relative.StartsWith(".nuget/", StringComparison.Ordinal)) ||
-                        ContractFiles.Digest(sources[relative]) != record.Digest || (record.Mode & ~AllowedUnixModeMask) != 0)
+                    var (relative, record) = pair;
+                    var path = sources[relative];
+                    var destination = destinations[relative];
+                    var mounted = readOnlyPackages && ReadOnlyPackageTree.Contains(relative);
+                    using var payload = GraphProfile.Measure("preparedPayload", GraphProfile.Enabled ? new FileInfo(path).Length : 0);
+                    if ((!allowed.Contains(relative) && !ReadOnlyPackageTree.Contains(relative)) ||
+                        (record.Mode & ~AllowedUnixModeMask) != 0)
                     {
                         throw new InvalidDataException("Invalid prepared Restore file: " + relative);
                     }
-                }
-                var destination = destinations[relative];
-                using var identity = GraphProfile.Measure("preparedIdentity");
-                if (readOnlyPackages && ReadOnlyPackageTree.Contains(relative))
-                {
-                    ReadOnlyPackageTree.RequireSameFile(sources[relative], destination, record.Mode);
-                }
-                else if (File.Exists(destination) && ContractFiles.InputDigest(destination) != ContractFiles.InputDigest(record.Digest, record.Mode))
-                {
-                    throw new InvalidDataException("Prepared Restore conflicts with existing workspace file: " + relative);
-                }
-            });
-        }
-        foreach (var (relative, record) in manifest.Files)
-        {
-            using var copy = GraphProfile.Measure("preparedCopy");
-            var destination = destinations[relative];
-            if (!File.Exists(destination))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(sources[relative], destination);
-                if (!OperatingSystem.IsWindows())
-                {
-                    File.SetUnixFileMode(destination, (UnixFileMode)record.Mode);
-                }
+                    string digest;
+                    if (!mounted && !File.Exists(destination))
+                    {
+                        using var copy = GraphProfile.Measure("preparedCopy");
+                        var temporary = Path.Combine(staging, Guid.NewGuid().ToString("N"));
+                        digest = FileDigests.CopyAndSha256Lower(path, temporary, record.Mode);
+                        staged[relative] = temporary;
+                    }
+                    else
+                    {
+                        digest = ContractFiles.Digest(path);
+                    }
+                    if (digest != record.Digest)
+                    {
+                        throw new InvalidDataException("Invalid prepared Restore file: " + relative);
+                    }
+                    using var identity = GraphProfile.Measure("preparedIdentity");
+                    if (mounted)
+                    {
+                        ReadOnlyPackageTree.RequireSameFile(path, destination, record.Mode);
+                    }
+                    else if (!staged.ContainsKey(relative) && ContractFiles.InputDigest(destination) != ContractFiles.InputDigest(record.Digest, record.Mode))
+                    {
+                        throw new InvalidDataException("Prepared Restore conflicts with existing workspace file: " + relative);
+                    }
+                });
             }
-            digests[relative] = ContractFiles.InputDigest(record.Digest, record.Mode);
+            foreach (var (relative, record) in manifest.Files)
+            {
+                if (staged.TryGetValue(relative, out var temporary))
+                {
+                    var destination = destinations[relative];
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Move(temporary, destination);
+                }
+                digests[relative] = ContractFiles.InputDigest(record.Digest, record.Mode);
+            }
+        }
+        finally
+        {
+            Directory.Delete(staging, recursive: true);
         }
         return new(contract with
         {

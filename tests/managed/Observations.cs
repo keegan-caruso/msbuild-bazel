@@ -187,6 +187,34 @@ public sealed class Observations : ToolFixture
     }
 
     [Fact]
+    public void RestoreMetadataReadsEqualLengthRewritesAtSameTimestamp()
+    {
+        const string assets = "obj/project.assets.json";
+        const string first = """
+            {"project":{"restore":{"projectPath":"A.csproj","configFilePaths":["A.config"]}},"targets":{"A":{}}}
+            """;
+        Write(assets, first);
+        var stamp = File.GetLastWriteTimeUtc(PathOf(assets));
+        Assert.Equal("A.csproj", Assert.Single(NuGetRestoreMetadata.Read(Root)).ProjectPath);
+        Write(assets, first.Replace("A", "B", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(PathOf(assets), stamp);
+        var updated = Assert.Single(NuGetRestoreMetadata.Read(Root));
+        Assert.Equal("B.csproj", updated.ProjectPath);
+        Assert.Equal("B.config", Assert.Single(updated.ConfigFilePaths));
+        Assert.Equal("B", Assert.Single(updated.Targets));
+    }
+
+    [Fact]
+    public void MissingTargetLibraryDisablesProjection()
+    {
+        Write("project.assets.json", """
+            {"version":3,"libraries":{},"targets":{"net11.0":{"Missing/1.0":{"type":"package"}}}}
+            """);
+        var summary = ProjectAssetsSummary.Read(PathOf("project.assets.json"));
+        Assert.Null(summary.LibraryAssetFolders);
+    }
+
+    [Fact]
     public void FileDigestsStreamingAndSinglePassCopyPreserveCasingAndModes()
     {
         var dir = Directory.CreateTempSubdirectory("file-digests-").FullName;
@@ -220,6 +248,13 @@ public sealed class Observations : ToolFixture
                     Assert.Equal((UnixFileMode)0x1ED, File.GetUnixFileMode(copyLower));
                 }
 
+                if (!OperatingSystem.IsWindows())
+                {
+                    var partial = Path.Combine(dir, $"partial-{size}.bin");
+                    Assert.ThrowsAny<ArgumentException>(() => FileDigests.CopyAndSha256Lower(source, partial, 0x1000));
+                    Assert.False(File.Exists(partial));
+                }
+
                 var copyUpper = Path.Combine(dir, $"copy-upper-{size}.bin");
                 Assert.Equal(expectedUpper, FileDigests.CopyAndSha256Upper(source, copyUpper));
                 Assert.Equal(payload, File.ReadAllBytes(copyUpper));
@@ -227,6 +262,9 @@ public sealed class Observations : ToolFixture
                 var copyBoth = Path.Combine(dir, $"copy-both-{size}.bin");
                 Assert.Equal((expectedLower, expectedSha512), FileDigests.CopyAndSha256And512Lower(source, copyBoth));
                 Assert.Equal(payload, File.ReadAllBytes(copyBoth));
+                File.WriteAllText(copyBoth, "existing");
+                Assert.Throws<IOException>(() => FileDigests.CopyAndSha256And512Lower(source, copyBoth));
+                Assert.Equal("existing", File.ReadAllText(copyBoth));
             }
         }
         finally

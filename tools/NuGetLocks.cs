@@ -15,12 +15,12 @@ internal sealed class ProjectAssetsSummary
     {
         get;
     }
-    private readonly string[]? packagePaths;
+    private readonly string[] packagePaths;
     private readonly string? invalidPackageName;
 
     private ProjectAssetsSummary(
         string[] packageLibraryNames,
-        string[]? packagePaths,
+        string[] packagePaths,
         string? invalidPackageName,
         string[]? libraryAssetFolders)
     {
@@ -36,7 +36,7 @@ internal sealed class ProjectAssetsSummary
         {
             throw new InvalidDataException("Invalid resolved package path: " + invalidPackageName);
         }
-        return packagePaths!;
+        return packagePaths;
     }
 
     internal bool HasLockedPackage(string id, HashSet<string> identities)
@@ -111,14 +111,15 @@ internal sealed class ProjectAssetsSummary
 
         return new ProjectAssetsSummary(
             names.ToArray(),
-            invalidName is null ? paths.Order(StringComparer.Ordinal).ToArray() : null,
+            invalidName is null ? paths.Order(StringComparer.Ordinal).ToArray() : [],
             invalidName,
             libraryFolders);
     }
 
     private static bool AddLibraryFolders(JsonProperty item, JsonElement libraries, HashSet<string> selected)
     {
-        if (!libraries.GetProperty(item.Name).TryGetProperty("path", out var path) || path.GetString() is not { } package)
+        if (!libraries.TryGetProperty(item.Name, out var library) ||
+            !library.TryGetProperty("path", out var path) || path.GetString() is not { } package)
         {
             return false;
         }
