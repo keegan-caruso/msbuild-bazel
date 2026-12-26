@@ -4,12 +4,11 @@ import argparse
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 import tempfile
 
 from qualify import DOTNET, ROOT, RUNNER, SDK, fixture, run
-from fixture_host import assert_no_host_paths, bazel_environment, bazel_startup, sdk_declaration
+from fixture_host import BazelWorkspace, assert_no_host_paths, bazel_environment, bazel_startup, sdk_declaration
 
 
 def bazel_control(base, root):
@@ -31,10 +30,7 @@ def bazel_control(base, root):
     env = bazel_environment(RULES_MSBUILD_BAZELISK=os.environ.get(
         'RULES_MSBUILD_BAZELISK', str(SDK.parent / 'bin/bazelisk')))
 
-    def bazel(*arguments):
-        result = subprocess.run(startup + list(arguments), cwd=root, env=env, text=True, capture_output=True)
-        assert result.returncode == 0, result.stdout + result.stderr
-        return result.stdout.strip()
+    bazel = BazelWorkspace.capture(startup, root, env=env, stdout_only=True)
 
     try:
         bazel('run', '//:sync')

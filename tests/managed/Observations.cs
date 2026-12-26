@@ -149,7 +149,7 @@ public sealed class Observations : ToolFixture
     [Fact]
     public void ConfiguredProjectNodeAndRequestKeys()
     {
-        var engine = Path.Combine(SDK, "sdk/11.0.100");
+        var engine = SelectedSdk;
         System.Reflection.Assembly? Resolve(System.Runtime.Loader.AssemblyLoadContext context, System.Reflection.AssemblyName name) =>
             File.Exists(Path.Combine(engine, name.Name + ".dll")) ? context.LoadFromAssemblyPath(Path.Combine(engine, name.Name + ".dll")) : null;
         var previous = Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH");

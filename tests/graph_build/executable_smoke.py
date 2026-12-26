@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 from qualify import ROOT, fixture
-from fixture_host import temporary_directory, WINDOWS, bazel_environment, bazel_startup, sdk_declaration
+from fixture_host import BazelWorkspace, temporary_directory, WINDOWS, bazel_startup, sdk_declaration
 
 
 PROBE = r'''
@@ -55,10 +55,7 @@ def main():
             'msbuild_graph_test(name="writable",graph=":graph",assembly="P0/bin/Release/net11.0/P0.dll",expected_exit_code=7,args=["exit-seven"],test_working_directory="work",test_output_dirs=["results"])\n')
         startup = bazel_startup(f'--output_base={root / "bazel"}')
 
-        def bazel(*args, success=True):
-            result = subprocess.run(startup + list(args), cwd=workspace, env=bazel_environment(), text=True, capture_output=True)
-            assert (result.returncode == 0) == success, result.stdout + result.stderr
-            return result.stdout + result.stderr
+        bazel = BazelWorkspace.capture(startup, workspace)
 
         try:
             bazel('test', '//:smoke', '//:writable', '--nocache_test_results', '--test_output=errors')

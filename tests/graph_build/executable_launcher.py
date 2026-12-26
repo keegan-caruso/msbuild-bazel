@@ -12,7 +12,7 @@ import sys
 import subprocess
 from types import SimpleNamespace as NS
 
-from fixture_host import temporary_directory, WINDOWS, bazel_environment, bazel_startup
+from fixture_host import BazelWorkspace, temporary_directory, WINDOWS, bazel_startup
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,10 +67,7 @@ def pinned_runfiles_library(arguments):
     command = bazel_startup('--batch')
     if arguments.bazel_output_root:
         command.append('--output_user_root=' + str(Path(arguments.bazel_output_root).resolve()))
-    def bazel(*args):
-        result = subprocess.run(command + list(args), cwd=ROOT, env=bazel_environment(), text=True, capture_output=True, timeout=120)
-        assert result.returncode == 0, result.stdout + result.stderr
-        return result.stdout.strip()
+    bazel = BazelWorkspace.capture(command, ROOT, timeout=120, stdout_only=True)
     files = bazel('cquery', '@rules_shell//shell/runfiles:runfiles.bash', '--output=files', '--lockfile_mode=off').splitlines()
     assert len(files) == 1, files
     return (Path(bazel('info', 'output_base')) / files[0]).resolve(strict=True)

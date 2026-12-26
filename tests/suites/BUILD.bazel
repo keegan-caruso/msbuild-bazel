@@ -50,6 +50,7 @@ test_suite(
         ":managed_Coverage",
         ":managed_LauncherStaging",
         ":managed_Observations",
+        ":managed_PackageExtraction",
         ":managed_ShellSetup",
         ":managed_SourceSdkArchiveTests",
         ":managed_ToolChecks",

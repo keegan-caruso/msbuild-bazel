@@ -87,7 +87,7 @@ def native_inputs(name, commit, packages, architecture = "arm64"):
         native_toolchain_inputs(name = "toolchain", packages = packages, architecture = architecture)
         native_sandbox(name = "bwrap", driver = ":driver", root = ":tools")
 
-def native_toolchain_inputs(name, packages, architecture = "arm64", sdk = False):
+def native_toolchain_inputs(name, packages, architecture = "arm64", sdk = False, tools_name = "tools", tags = []):
     """Assemble a pinned compiler root without source/version generation.
 
     Args:
@@ -95,6 +95,8 @@ def native_toolchain_inputs(name, packages, architecture = "arm64", sdk = False)
         packages: Verified package labels mapped to SHA-256 hashes.
         architecture: Native producer architecture, arm64 or x64.
         sdk: Include deterministic SDK prerequisite setup.
+        tools_name: Companion assembly target name.
+        tags: Tags applied to both generated targets.
     """
     if architecture not in ["arm64", "x64"]:
         fail("Unsupported native runtime architecture: " + architecture)
@@ -118,7 +120,8 @@ def native_toolchain_inputs(name, packages, architecture = "arm64", sdk = False)
     # Package maintainer scripts are not run; sealed_defaults declares UTC
     # localtime, LLVM 18 tool aliases, and documentation exclusions.
     msbuild_native_toolchain_packages(
-        name = "tools",
+        name = tools_name,
+        tags = tags,
         packages = packages,
         archive = True,
         sealed_defaults = True,
@@ -128,4 +131,4 @@ def native_toolchain_inputs(name, packages, architecture = "arm64", sdk = False)
         archive_files = archive_files,
         ca_certificates_bundle = "etc/ssl/certs/ca-certificates.crt" if sdk else "",
     )
-    native.filegroup(name = name, srcs = [":tools"], output_group = "archive")
+    native.filegroup(name = name, srcs = [":" + tools_name], output_group = "archive", tags = tags)

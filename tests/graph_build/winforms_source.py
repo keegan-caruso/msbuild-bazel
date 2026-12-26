@@ -282,11 +282,11 @@ def run_prepared(directory, manifest=None, *, disk_cache=None):
     directory = Path(directory).resolve()
     base = directory.parent / (directory.name + '-bazel')
     flags = ['--jobs=2', '--remote_cache=', '--disk_cache=' + str(disk_cache or '')]
-    with BazelWorkspace(directory, base, flags=flags, trace=bool(disk_cache)) as ws:
-        ws.bazel('sync', 'run', '//:sync')
+    with BazelWorkspace(directory, base, flags=flags) as ws:
+        ws.bazel('sync', 'run', '//:sync', execution_log=ws.log_dir / 'sync.execution.json' if disk_cache else None)
         declare_app(directory)
         packs = ['//:manifest.json', '//:forms_reference_pack', '//:forms_runtime_pack'] if direct else []
-        ws.bazel('build', 'build', '//:graph', '--output_groups=+diagnostics', extra=packs)
+        ws.bazel('build', 'build', '//:graph', '--output_groups=+diagnostics', extra=packs, execution_log=ws.log_dir / 'build.execution.json' if disk_cache else None)
         output_root = ws.bazel_bin()
         if direct:
             manifest = json.loads((output_root / 'manifest.json').read_text(encoding='utf-8'))

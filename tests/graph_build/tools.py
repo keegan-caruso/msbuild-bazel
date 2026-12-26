@@ -7,10 +7,9 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 
 from qualify import DOTNET, ROOT, RUNNER, run
-from fixture_host import temporary_directory, bazel_environment, bazel_startup, sdk_declaration, stage_tool_replay
+from fixture_host import BazelWorkspace, temporary_directory, bazel_startup, sdk_declaration, stage_tool_replay
 
 
 def main():
@@ -72,10 +71,7 @@ public class Generate : ITask {
             'msbuild_sync(name="sync",projects=["App/App.csproj"],bindings=[":binding"],mappings="mapping.json")\n')
         put('BUILD.bazel', authored)
         prefix = bazel_startup(f'--output_base={base / "bazel"}')
-        def bazel(*args, success=True):
-            result = subprocess.run(prefix + list(args), cwd=root, env=bazel_environment(), text=True, capture_output=True)
-            assert (result.returncode == 0) == success, result.stdout + result.stderr
-            return result.stdout + result.stderr
+        bazel = BazelWorkspace.capture(prefix, root)
         try:
             bazel('run', '//:sync')
             bazel('run', '//:sync', '--', '--check')

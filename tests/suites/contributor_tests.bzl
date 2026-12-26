@@ -29,13 +29,12 @@ _RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "lin
 _INPUTS = {
     "sdk_contracts/sdk_bootstrap": [
         "//msbuild:graph-sandbox.sh",
-        "//msbuild:sync.bzl",
+        "//tests/analysis:sdk_commands",
         "//msbuild/private:defaults.bzl",
         "//msbuild/private:graph_execution.bzl",
         "//msbuild/private:sdk_bootstrap.bzl",
         "//msbuild/private:sync_preparation.bzl",
     ],
-    "sdk_contracts/sdk_components": ["//msbuild/private:sdk_components.bzl"],
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/run.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/archive_inputs": _COMPONENT,

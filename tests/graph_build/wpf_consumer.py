@@ -311,11 +311,11 @@ def build_flags(work, producer_work, disk_cache=None):
 
 def run(consumer, producer_work, *, build_only=False, trace=False, combined=False, disk_cache=None):
     flags = build_flags(consumer.parent, producer_work, disk_cache)
-    with BazelWorkspace(consumer, consumer.parent / 'o', flags=flags, trace=trace, timeout=3000) as ws:
-        ws.bazel('sync', 'run', '//:sync')
+    with BazelWorkspace(consumer, consumer.parent / 'o', flags=flags, timeout=3000) as ws:
+        ws.bazel('sync', 'run', '//:sync', execution_log=ws.log_dir / 'sync.execution.json' if trace else None)
         declare_app(consumer)
         extra = ['//:manifest.json'] if combined else []
-        ws.bazel('build', 'build', *BUILD_ARGS, *extra)
+        ws.bazel('build', 'build', *BUILD_ARGS, *extra, execution_log=ws.log_dir / 'build.execution.json' if trace else None)
         output = ws.bazel_bin()
         products, manifest = verify_build(output)
         forms = None

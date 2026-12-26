@@ -5,12 +5,11 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-from fixture_host import temporary_directory, bazel_environment, bazel_startup, sdk_declaration
+from fixture_host import BazelWorkspace, temporary_directory, bazel_startup, sdk_declaration
 
 sys.path.insert(0, str(ROOT / 'tests/fixtures'))
 from protocol import setup as mtp_setup
@@ -87,11 +86,7 @@ def main():
             (workspace / 'BUILD.bazel').write_text(authored)
             command = bazel_startup(f'--output_base={folder / "base"}')
 
-            def bazel(*args, success=True):
-                result = subprocess.run(command + list(args), cwd=workspace, env=bazel_environment(), text=True, capture_output=True,
-                                        timeout=600 if options.native_adapter else None)
-                assert (result.returncode == 0) == success, result.stdout + result.stderr
-                return result.stdout + result.stderr
+            bazel = BazelWorkspace.capture(command, workspace, timeout=600 if options.native_adapter else None)
 
             try:
                 bazel('run', '//:sync')

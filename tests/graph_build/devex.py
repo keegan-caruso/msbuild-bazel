@@ -5,11 +5,10 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 import zipfile
 
-from fixture_host import bazel_environment, bazel_startup, digest as file_digest, sdk_declaration
+from fixture_host import BazelWorkspace, bazel_environment, bazel_startup, digest as file_digest, sdk_declaration
 from qualify import DOTNET, ROOT, run
 
 
@@ -47,10 +46,7 @@ def main():
         prefix = bazel_startup('--ignore_all_rc_files', f'--output_base={directory / "bazel"}')
         env = bazel_environment()
 
-        def bazel(*args, success=True):
-            result = subprocess.run(prefix + list(args), cwd=workspace, env=env, text=True, capture_output=True)
-            assert (result.returncode == 0) == success, result.stdout + result.stderr
-            return result.stdout + result.stderr
+        bazel = BazelWorkspace.capture(prefix, workspace, env=env)
 
         def declarations(version, complete=True):
             text = 'load("@rules_msbuild//msbuild:defs.bzl","msbuild_nuget_package","msbuild_package_lock","msbuild_graph_binary")\n'

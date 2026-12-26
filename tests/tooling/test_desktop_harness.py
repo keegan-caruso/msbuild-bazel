@@ -114,13 +114,15 @@ class DesktopHarnessTests(unittest.TestCase):
                 patch.object(fixture_host, 'bazel_environment', return_value={'ENV': '1'}), \
                 patch.object(fixture_host.subprocess, 'run', side_effect=fake_run):
             with self.assertRaisesRegex(RuntimeError, 'fail-step'):
-                with harness.BazelWorkspace(workspace, self.root / 'base', flags=['--jobs=2'], trace=True) as ws:
-                    ws.bazel('sync', 'run', '//:sync')
+                with harness.BazelWorkspace(workspace, self.root / 'base', flags=['--jobs=2']) as ws:
+                    ws.bazel('sync', 'run', '//:sync', '--', '--verify', execution_log=ws.log_dir / 'sync.execution.json')
                     ws.bazel('sync-check', 'run', '//:sync', extra=['--', '--check'])
                     self.assertEqual(ws.bazel_bin(), Path('/tmp/out/bin'))
                     ws.bazel('fail-step', 'build', '//:fail-step')
 
         self.assertTrue(any('--execution_log_json_file=' + str(workspace.resolve() / 'sync.execution.json') in cmd for cmd, _ in seen))
+        sync_cmd = seen[0][0]
+        self.assertEqual(sync_cmd[sync_cmd.index('--'):], ['--', '--verify'])
         check_cmd = [cmd for cmd, _ in seen if '--check' in cmd][0]
         self.assertLess(check_cmd.index('--jobs=2'), check_cmd.index('--'))
         shutdown_cmd = [cmd for cmd, _ in seen if 'shutdown' in cmd][-1]

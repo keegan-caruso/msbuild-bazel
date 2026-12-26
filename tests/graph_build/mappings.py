@@ -3,10 +3,9 @@
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 
-from fixture_host import bazel_environment, bazel_startup, digest, sdk_declaration
+from fixture_host import BazelWorkspace, bazel_environment, bazel_startup, digest, sdk_declaration
 from qualify import DOTNET, ROOT, SDK, run
 
 
@@ -55,10 +54,7 @@ def main():
         (workspace / 'BUILD.bazel').write_text(authored)
         command = bazel_startup('--ignore_all_rc_files', f'--output_base={root / "bazel"}')
         env = bazel_environment()
-        def bazel(*arguments, success=True):
-            result = subprocess.run(command + list(arguments), cwd=workspace, env=env, text=True, capture_output=True)
-            assert (result.returncode == 0) == success, result.stdout + result.stderr
-            return result.stdout + result.stderr
+        bazel = BazelWorkspace.capture(command, workspace, env=env)
         try:
             bazel('run', '//:sync')
             bazel('run', '//:sync', '--', '--check')
