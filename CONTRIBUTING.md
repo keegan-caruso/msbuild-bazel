@@ -47,7 +47,9 @@ python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
 
 On Windows without the Bazel dev suite, run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). Run a focused class with `bash scripts/test-managed.sh -class Observations`.
 
-Host checks use `python3` by default. For the standalone tooling and partition checks, set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
+Calibrate a partition benchmark with `bash scripts/bazel.sh run //tests/suites:dotnet -- run --file tests/graph_build/partition_profile.cs -- DIRECTORY [--edits FILE]`.
+
+Host checks use `python3` by default. For standalone tooling, set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
 
 ## Linux on Apple silicon
 
