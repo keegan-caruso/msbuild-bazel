@@ -11,8 +11,11 @@ from pathlib import Path
 import zipfile
 
 from desktop_harness import relative
-from winforms_inventory import OWNERS, SOURCE_COMMIT
-from winforms_source import prepare, validate
+from winforms_source import REQUIRED, prepare, validate
+
+SOURCE_COMMIT = 'b49a70610a82133a395227d80efce1ed2c296131'
+OWNERS = {name: name for name in REQUIRED}
+OWNERS.update({'Microsoft.VisualBasic': 'Microsoft.VisualBasic.Facade', 'System.Drawing': 'System.Drawing.Facade'})
 
 RECIPE = Path(__file__).parent / 'upstream/winforms-live-products.json'
 

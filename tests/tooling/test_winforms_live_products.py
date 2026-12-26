@@ -2,6 +2,8 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -296,7 +298,7 @@ class WinFormsLiveProductsTests(unittest.TestCase):
             xml.write_text('<FileList>' + ''.join(entries) + '</FileList>', encoding='utf-8')
         targets = comparison.verified_runtime(out)
         self.assertEqual(74, len(targets))
-        owners = {**comparison.control.OWNERS, **live.DESIGN_FACADES, 'System.Windows.Forms.Design': 'System.Windows.Forms.Design'}
+        owners = {**live.OWNERS, **live.DESIGN_FACADES, 'System.Windows.Forms.Design': 'System.Windows.Forms.Design'}
         rows = {}
         for rel, sha in targets.items():
             name = Path(rel).stem.removesuffix('.resources')
@@ -355,6 +357,24 @@ class WinFormsLiveProductsTests(unittest.TestCase):
         next(self.graph.rglob('*.resources.dll')).unlink()
         with self.assertRaisesRegex(ValueError, 'satellite inventory'):
             direct.select(request)
+
+    def test_selector_runs_with_only_its_declared_sources(self):
+        (self.base / 'BUILD.bazel').write_text('# producer')
+        workspace = self.base / 'app'
+        direct.prepare(self.base, workspace)
+        declaration = (workspace / 'BUILD.bazel').read_text()
+        sources = declaration.split('py_binary(name="selector",srcs=')[1].split(',main=')[0]
+        isolated = self.base / 'selector'
+        isolated.mkdir()
+        for source in json.loads(sources):
+            shutil.copyfile(workspace / source, isolated / source)
+        request = self.direct_request()
+        path = isolated / 'request.json'
+        path.write_text(json.dumps(request, default=str))
+        subprocess.run([sys.executable, '-E', '-s', 'winforms_direct.py', str(path)], cwd=isolated, check=True)
+        contract = json.loads(request['contract'].read_text())
+        self.assertEqual(22, len(contract['references']))
+        self.assertEqual(75, len(contract['runtime']))
 
     def test_direct_consumer_requires_no_prebuilt_products(self):
         build = self.base / 'BUILD.bazel'

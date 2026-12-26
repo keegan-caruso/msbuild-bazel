@@ -63,6 +63,22 @@ class DesktopHarnessTests(unittest.TestCase):
         self.assertEqual(harness.sdk_version(fake), '11.0.999')
         self.assertEqual(harness.python_pins(fake), ('2.1.0', '3.15'))
 
+    def test_windows_inventory_enforces_root_digest_and_unique_paths(self):
+        header = 'Algorithm,Hash,Path\n'
+        row = 'SHA256,' + 'A' * 64 + ',D:/d11/src/File.dll\n'
+        def parse(rows):
+            return harness.inventory(header + rows, 'D:/d11/src')
+
+        self.assertEqual({'file.dll': dict(path='File.dll', sha256='a' * 64)}, parse(row))
+        for duplicate in [row, row.lower().replace('a' * 64, 'f' * 64)]:
+            with self.assertRaisesRegex(ValueError, 'Duplicate or case-colliding'):
+                parse(row + duplicate)
+        for path in ['D:/other/file.dll', 'D:/d11/src/../outside.dll', 'D:/d11/src/ref//file.dll']:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                parse(row.replace('D:/d11/src/File.dll', path))
+        with self.assertRaisesRegex(ValueError, 'Expected SHA256'):
+            parse(row.replace('A' * 64, 'not-a-hash'))
+
     def test_iter_and_read_execution_log(self):
         empty = self.root / 'empty.json'
         empty.write_text('', encoding='utf-8')

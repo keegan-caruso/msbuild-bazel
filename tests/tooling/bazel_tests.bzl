@@ -24,7 +24,6 @@ _WINFORMS_LAYOUTS = _WINFORMS_SOURCE + [
 _WINFORMS_LIVE = _WINFORMS_LAYOUTS + [
     _GRAPH + "desktop_edits.py",
     _GRAPH + "winforms_direct.py",
-    _GRAPH + "winforms_inventory.py",
     _GRAPH + "winforms_live_products.py",
     _UPSTREAM + "winforms-live-products.json",
 ]
@@ -122,7 +121,6 @@ _TESTS = {
         _GRAPH + "winforms_edits.py",
         _GRAPH + "winforms_suites.py",
     ],
-    "test_winforms_inventory": _WINFORMS_SOURCE + [_GRAPH + "winforms_inventory.py"],
     "test_winforms_source": _WINFORMS_SOURCE + [_GRAPH + "WinFormsConsumer.cs.txt"] + _DESKTOP_PACK_COMMON + [
         "//tests/desktop/packs:WinFormsPacks.cs.txt",
         "//tests/desktop/packs:WinFormsPacks.csproj",
@@ -133,9 +131,8 @@ _TESTS = {
         _GRAPH + "wpf_edits.py",
         "//tests/desktop/packs:wpf.json",
     ],
-    "test_wpf_inventory": _WINFORMS_SOURCE + [
+    "test_wpf_inventory": _DESKTOP_HARNESS + [
         _GRAPH + "desktop_suites.py",
-        _GRAPH + "winforms_inventory.py",
         _GRAPH + "wpf_inventory.py",
         _GRAPH + "wpf_suites.py",
         _UPSTREAM + "wpf/Build.cs",

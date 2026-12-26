@@ -166,6 +166,8 @@ Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [de
 | WindowsBase | 6 | 24 | 32 | 26 |
 | PresentationBuildTasks | 1 | 9 | 14 | 13 |
 
+**Portable desktop checks.** On macOS ARM64, `bash scripts/bazel.sh test //tests/suites:tooling_test_{winforms_live_products,wpf_inventory,desktop_harness,wpf_consumer}` passed all four targets. The generated selector ran with only its declared sources and selected 22 references and 75 runtime entries from synthetic products. This check does not execute the Windows app.
+
 **WinForms source packs.** On macOS ARM64, [the six-entry consumer fixture](../tests/graph_build/upstream/winforms-direct.md) used Bazel 9.3.3 and SDK 11.0.100-rc.1.26425.128. A fresh `bazel run //:sync` built 15 projects. `bazel build //:graph //:forms_reference_pack //:forms_runtime_pack` and Sync `--check` passed. All 22 compiler paths and hashes matched. PE inspection verified seven reference assemblies and 15 implementation references. Replacing the Forms reference with its implementation failed verification. Against the Windows x64 control, SHA-256 matched 0/13 source DLLs, 9/9 package DLLs and 26/52 satellites. The WinForms dependencies had no native assets. SDK pack installation remains unverified.
 
 **WPF upstream tests.** On noninteractive Windows Server 2025 x64,
