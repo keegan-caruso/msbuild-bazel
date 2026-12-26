@@ -13,7 +13,8 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from source_runtime.acquisition import acquire_source
-from source_runtime.common import digest, read_recipe
+from source_runtime.state import digest
+from source_runtime.recipes import read_recipe
 from source_runtime.native import declare_inputs, prepare_inputs
 from native_environment import build_prefix
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tarfile
 import unittest
 
 if os.name == 'nt':
@@ -17,7 +18,10 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from source_runtime.common import stage_source, digest, read_recipe, owned_output, save, selected_bazel_version, validate_bazel_version, bazel_cache_read_only
+from source_runtime.common import selected_bazel_version, validate_bazel_version
+from source_runtime.recipes import read_recipe
+from source_runtime.state import stage_source, digest, locked_state, save
+from source_runtime.validation import bazel_cache_read_only
 from source_runtime.linux import launcher, build_command
 from source_runtime import apple, native
 sys.path.insert(0, str(ROOT / 'tests/graph_build/upstream'))
@@ -120,7 +124,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
     def test_apple_run_forwards_saved_bazel_policy_before_app_arguments(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
-            state = dict(kind='apple-source-runtime', ready=True, id='owned', worker='worker',
+            state = dict(kind='apple-source-runtime', version=1, ready=True, id='owned', worker='worker',
                 image='runtime@sha256:'+'a'*64, bazelCacheReadOnly=True)
             save(base/'setup.json', state)
             worker = dict(configuration=dict(labels={'rules-msbuild.source-runtime': 'owned'},
@@ -152,7 +156,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
     def test_apple_run_rejects_changed_memory_before_starting_worker(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
-            save(base/'setup.json', dict(kind='apple-source-runtime', ready=True, id='owned',
+            save(base/'setup.json', dict(kind='apple-source-runtime', version=1, ready=True, id='owned',
                 worker='worker', image='runtime@sha256:'+'a'*64, workerMemoryGiB=12))
             args = SimpleNamespace(output=base, test=False, worker_memory_gib=8)
             with patch.dict(os.environ, {}, clear=True), patch.object(apple, 'run') as run:
@@ -251,7 +255,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             with socket.socket(socket.AF_UNIX) as server:
                 with chdir(Path(path).parent):
                     server.bind(Path(path).name)
-                state = dict(kind='apple-source-runtime', ready=True, id='owned', worker='worker',
+                state = dict(kind='apple-source-runtime', version=1, ready=True, id='owned', worker='worker',
                     image='runtime@sha256:'+'a'*64, cacheSocket=path, cacheUrl='https://cache.example')
                 save(base/'setup.json', state)
                 worker = dict(configuration=dict(labels={'rules-msbuild.source-runtime': 'owned'},
@@ -440,17 +444,43 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             base=Path(temporary)
             unowned=base/'unowned';unowned.mkdir()
             sentinel=unowned/'keep';sentinel.write_text('user data')
-            with self.assertRaisesRegex(ValueError,'unowned'):
-                owned_output(unowned,True,'linux-source-runtime')
-            self.assertEqual(sentinel.read_text(),'user data')
-            owned=base/'owned'
-            self.assertIsNone(owned_output(owned,False,'linux-source-runtime'))
-            state=dict(version=1,kind='linux-source-runtime',completed=['tools'])
-            save(owned/'setup.json',state)
-            self.assertEqual(owned_output(owned,True,'linux-source-runtime'),state)
-            with self.assertRaisesRegex(ValueError,'another workflow'):
-                owned_output(owned,True,'apple-source-runtime')
-            self.assertEqual(owned_output(owned,False,'linux-source-runtime'),state)
+            with self.assertRaisesRegex(ValueError, 'unowned'), locked_state(unowned, 'linux-source-runtime'):
+                self.fail('accepted unrelated output')
+            self.assertEqual(sentinel.read_text(), 'user data')
+            owned = base / 'owned'
+            state = dict(version=1, kind='linux-source-runtime', completed=['tools'])
+            with locked_state(owned, 'linux-source-runtime', create=True) as initial:
+                self.assertIsNone(initial)
+                save(owned / 'setup.json', state)
+            with locked_state(owned, 'linux-source-runtime') as resumed:
+                self.assertEqual(resumed, state)
+            with self.assertRaisesRegex(ValueError, 'another workflow'), locked_state(owned, 'apple-source-runtime'):
+                self.fail('accepted another workflow')
+
+    def test_busy_lock_precedes_state_parsing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary) / 'setup'
+            with locked_state(base, 'runtime-demo', create=True):
+                (base / 'setup.json').write_text('{')
+                with self.assertRaises(BlockingIOError), locked_state(base, 'runtime-demo'):
+                    self.fail('concurrent setup acquired lock')
+
+    def test_interrupted_extraction_never_publishes_partial_rules(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            source = base / 'file'
+            source.write_text('complete')
+            with tarfile.open(base / 'rules.tar', 'w') as archive:
+                archive.add(source, arcname='old')
+                archive.add(source, arcname='../invalid')
+            with self.assertRaisesRegex(ValueError, 'invalid member'):
+                apple.freeze_rules(base)
+            self.assertFalse((base / 'rules').exists())
+            with tarfile.open(base / 'rules.tar', 'w') as archive:
+                archive.add(source, arcname='new')
+            frozen = apple.freeze_rules(base)
+            self.assertFalse((frozen / 'old').exists())
+            self.assertEqual((frozen / 'new').read_text(), 'complete')
 
     def test_automatic_apple_resume_rejects_changed_rules_and_options_without_writes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -502,7 +532,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
     def test_apple_run_requires_owned_worker_and_pinned_image(self):
         with tempfile.TemporaryDirectory() as temporary:
             base=Path(temporary)
-            state=dict(kind='apple-source-runtime',ready=True,id='owned',worker='owned-worker',image='runtime@sha256:'+'a'*64)
+            state=dict(kind='apple-source-runtime',version=1,ready=True,id='owned',worker='owned-worker',image='runtime@sha256:'+'a'*64)
             save(base/'setup.json',state)
             args=SimpleNamespace(output=base,test=False)
             for label, digest, message in [('other','a'*64,'ownership'),('owned','b'*64,'image differs')]:
@@ -516,7 +546,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
     def test_apple_run_starts_only_the_owned_worker_and_preserves_app_arguments(self):
         with tempfile.TemporaryDirectory() as temporary:
             base=Path(temporary)
-            state=dict(bazelCacheReadOnly=True,kind='apple-source-runtime',ready=True,id='owned',worker='owned-worker',image='runtime@sha256:'+'a'*64)
+            state=dict(bazelCacheReadOnly=True,kind='apple-source-runtime',version=1,ready=True,id='owned',worker='owned-worker',image='runtime@sha256:'+'a'*64)
             save(base/'setup.json',state)
             worker={'configuration':{'labels':{'rules-msbuild.source-runtime':'owned'},'image':{'descriptor':{'digest':'sha256:'+'a'*64}},'resources':{'memoryInBytes':8*1024**3}},'status':{'state':'stopped'}}
             with patch.object(apple,'inspect_container',return_value=worker), patch.object(apple,'run') as action, patch.object(apple.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as execute:
@@ -572,11 +602,11 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             supplied.write_bytes(b'cross-device payload')
             expected = digest(supplied)
             destination = base / 'dest.tar.gz'
-            with patch('source_runtime.common.os.link', side_effect=OSError('EXDEV')):
+            with patch('source_runtime.state.os.link', side_effect=OSError('EXDEV')):
                 stage_source(destination, expected, supplied)
             self.assertEqual(destination.read_bytes(), b'cross-device payload')
             bad_dest = base / 'bad.tar.gz'
-            with patch('source_runtime.common.os.link', side_effect=OSError('EXDEV')):
+            with patch('source_runtime.state.os.link', side_effect=OSError('EXDEV')):
                 with self.assertRaisesRegex(ValueError, 'Supplied source archive differs'):
                     stage_source(bad_dest, '0' * 64, supplied)
             self.assertFalse(bad_dest.exists())

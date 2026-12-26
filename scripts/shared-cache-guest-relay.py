@@ -15,6 +15,8 @@ def endpoint(url, allow_http=False):
     parsed = urlsplit(url)
     if parsed.scheme not in (('http', 'https') if allow_http else ('https',)) or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('Relay requires HTTPS with a DNS hostname and no credentials; --allow-http permits private HTTP transport.')
+    if parsed.query or parsed.fragment:
+        raise ValueError('Shared cache relay URL cannot contain a query or fragment')
     try:
         ipaddress.ip_address(parsed.hostname)
     except ValueError:
@@ -101,6 +103,16 @@ class Forward(socketserver.BaseRequestHandler):
             raise
 
 
+def map_host(path, hostname):
+    with path.open('a+') as hosts:
+        hosts.seek(0)
+        for line in hosts:
+            fields = line.partition('#')[0].split()
+            if fields and fields[0] == '127.0.0.1' and hostname in fields[1:]:
+                return
+        hosts.write('\n127.0.0.1 ' + hostname + '\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', required=True)
@@ -115,8 +127,7 @@ def main():
         # Verify the mount is reachable before changing name resolution.
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
             probe.connect(args.socket)
-        with args.hosts.open('a') as hosts:
-            hosts.write('\n127.0.0.1 ' + hostname + '\n')
+        map_host(args.hosts, hostname)
         args.ready.touch()
         server.serve_forever()
 

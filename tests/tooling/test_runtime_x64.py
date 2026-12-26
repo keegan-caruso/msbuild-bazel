@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'scripts'))
-from source_runtime.common import read_recipe
+from source_runtime.recipes import read_recipe
 from source_runtime import native
 sys.path.insert(0, str(ROOT/'tests/graph_build/upstream'))
 from runtime_product_declarations import declare_product

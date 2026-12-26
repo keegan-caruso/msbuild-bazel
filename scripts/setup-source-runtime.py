@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Build a pinned source runtime and run an app with the MSBuild graph workflow."""
 import argparse
-import json
 from pathlib import Path
 import platform
 import subprocess
 
 from source_runtime.linux import build_command, setup
-from source_runtime.common import bazel_cache_read_only, validate_cache_url
+from source_runtime.state import locked_state
+from source_runtime.validation import bazel_cache_read_only, validate_cache_url
 
 
 def positive_gib(value):
@@ -58,14 +58,14 @@ def main():
     if args.image or args.worker_memory_gib is not None:
         parser.error('--image and --worker-memory-gib are Apple Container setup options')
     if args.run or args.test:
-        state = json.loads((args.output/'setup.json').read_text())
-        bazel_cache_read_only(state.get('identity', state), args.bazel_cache_read_only)
-        if args.system_bwrap is not None and args.system_bwrap != state.get('identity', {}).get('systemBwrap', False):
-            parser.error('System Bubblewrap policy differs from the completed setup')
-        if not state.get('ready'):
-            parser.error('Complete setup first, using --resume after interruption')
-        command, cwd, env = build_command(args.output.resolve(), 'run' if args.run else 'test', application)
-        raise SystemExit(subprocess.run(command, cwd=cwd, env=env).returncode)
+        with locked_state(args.output.resolve(), 'linux-source-runtime') as state:
+            bazel_cache_read_only(state.get('identity', state), args.bazel_cache_read_only)
+            if args.system_bwrap is not None and args.system_bwrap != state.get('identity', {}).get('systemBwrap', False):
+                parser.error('System Bubblewrap policy differs from the completed setup')
+            if not state.get('ready'):
+                parser.error('Complete setup first, using --resume after interruption')
+            command, cwd, env = build_command(args.output.resolve(), 'run' if args.run else 'test', application)
+            raise SystemExit(subprocess.run(command, cwd=cwd, env=env).returncode)
     setup(args)
 
 

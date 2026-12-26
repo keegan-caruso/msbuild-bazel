@@ -30,7 +30,7 @@ def prepare(output, architecture, sdk, rules=ROOT, catalog=None):
         catalog = load_catalog(architecture, sdk=sdk)
     if str(rules / 'scripts') not in sys.path:
         sys.path.insert(0, str(rules / 'scripts'))
-    from source_runtime.common import deb_http_file_stanzas
+    from source_runtime.recipes import deb_http_file_stanzas
     output.mkdir(parents=True, exist_ok=False)
     workspace = output / 'workspace'
     workspace.mkdir()

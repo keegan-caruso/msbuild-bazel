@@ -22,9 +22,18 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(relay.endpoint('https://cache.example'), ('cache.example', 443))
         self.assertEqual(relay.endpoint('http://cache.example', allow_http=True), ('cache.example', 80))
         self.assertEqual(relay.endpoint('http://cache.example:18726', allow_http=True), ('cache.example', 18726))
-        for url in ('http://cache.example', 'https://127.0.0.1', 'https://user:secret@cache.example', 'https://bad%20host'):
+        for url in ('http://cache.example', 'https://127.0.0.1', 'https://user:secret@cache.example', 'https://bad%20host',
+                    'https://cache.example?q=1', 'https://cache.example#fragment'):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 relay.endpoint(url)
+
+    def test_restart_keeps_single_mapping(self):
+        with tempfile.TemporaryDirectory() as folder:
+            hosts = Path(folder) / 'hosts'
+            hosts.write_text('127.0.0.1 localhost # cache.example')
+            relay.map_host(hosts, 'cache.example')
+            relay.map_host(hosts, 'cache.example')
+            self.assertEqual(hosts.read_text(), '127.0.0.1 localhost # cache.example\n127.0.0.1 cache.example\n')
 
     def exercise_drain(self, upstream_action, expected, idle=0.2):
         with tempfile.TemporaryDirectory() as folder, chdir(folder):

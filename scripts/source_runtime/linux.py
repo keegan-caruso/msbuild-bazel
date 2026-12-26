@@ -1,5 +1,4 @@
 """Native Linux ARM64/x64 setup; all build products remain ordinary Bazel outputs."""
-import fcntl
 import hashlib
 import json
 import os
@@ -11,7 +10,11 @@ import subprocess
 import sys
 import time
 
-from .common import ROOT, digest, read_recipe, rules_identity, run, save, owned_output, selected_bazel_version, bazel_cache_read_only
+from .common import ROOT, rules_identity, selected_bazel_version
+from .containers import run
+from .recipes import read_recipe
+from .state import digest, save, locked_state
+from .validation import bazel_cache_read_only
 from .acquisition import acquire_source
 from .native import prepare_inputs
 from native_environment import load_catalog
@@ -93,32 +96,30 @@ def setup(args):
     if not args.native_toolchain and not shutil.which('dpkg-deb'):
         raise ValueError('Native package assembly requires dpkg-deb; use containers/runtime-demo.Dockerfile')
     base = args.output.expanduser().resolve()
-    state = owned_output(base, args.resume, 'linux-source-runtime')
-    if state:
-        args.resume = True
-        for name, value in state['options'].items():
-            if getattr(args, name) is None and value is not None:
-                setattr(args, name, Path(value) if name in ['repository_cache', 'native_toolchain', 'sandbox', 'host_space_path'] else value)
-    if bool(args.native_toolchain) != bool(args.sandbox):
-        raise ValueError('Provide --native-toolchain and --sandbox together')
-    system_bwrap = state.get('identity', {}).get('systemBwrap', False) if state and getattr(args, 'system_bwrap', None) is None else bool(getattr(args, 'system_bwrap', None))
-    recipe = read_recipe(architecture)
-    catalog_sha256 = None
-    if not args.native_toolchain:
-        if architecture == 'arm64':
-            catalog_sha256 = digest(ROOT / 'tests/runtime/native-packages.json')
-        else:
-            catalog = json.dumps(load_catalog(architecture), indent=2) + '\n'
-            catalog_sha256 = hashlib.sha256(catalog.encode()).hexdigest()
-    bazel_readonly = bazel_cache_read_only(state['identity'] if state else None, getattr(args, 'bazel_cache_read_only', None))
-    identity = dict(systemBwrap=system_bwrap, bazelCacheReadOnly=bazel_readonly, bazelVersion=selected_bazel_version(), recipe=recipe, rulesSha256=rules_identity(), registry=args.registry, cacheUrl=args.cache_url,
-                    nativePackagesSha256=catalog_sha256,
-                    nativeToolchainSha256=digest(args.native_toolchain) if args.native_toolchain else None,
-                    sandboxSha256=digest(args.sandbox) if args.sandbox else None,
-                    repositoryCache=str(args.repository_cache.resolve()) if args.repository_cache else None)
-    state_path = base / 'setup.json'
-    with (base / 'setup.lock').open('a+') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with locked_state(base, 'linux-source-runtime', create=True) as state:
+        if state:
+            args.resume = True
+            for name, value in state['options'].items():
+                if getattr(args, name) is None and value is not None:
+                    setattr(args, name, Path(value) if name in ['repository_cache', 'native_toolchain', 'sandbox', 'host_space_path'] else value)
+        if bool(args.native_toolchain) != bool(args.sandbox):
+            raise ValueError('Provide --native-toolchain and --sandbox together')
+        system_bwrap = state.get('identity', {}).get('systemBwrap', False) if state and getattr(args, 'system_bwrap', None) is None else bool(getattr(args, 'system_bwrap', None))
+        recipe = read_recipe(architecture)
+        catalog_sha256 = None
+        if not args.native_toolchain:
+            if architecture == 'arm64':
+                catalog_sha256 = digest(ROOT / 'tests/runtime/native-packages.json')
+            else:
+                catalog = json.dumps(load_catalog(architecture), indent=2) + '\n'
+                catalog_sha256 = hashlib.sha256(catalog.encode()).hexdigest()
+        bazel_readonly = bazel_cache_read_only(state['identity'] if state else None, getattr(args, 'bazel_cache_read_only', None))
+        identity = dict(systemBwrap=system_bwrap, bazelCacheReadOnly=bazel_readonly, bazelVersion=selected_bazel_version(), recipe=recipe, rulesSha256=rules_identity(), registry=args.registry, cacheUrl=args.cache_url,
+                        nativePackagesSha256=catalog_sha256,
+                        nativeToolchainSha256=digest(args.native_toolchain) if args.native_toolchain else None,
+                        sandboxSha256=digest(args.sandbox) if args.sandbox else None,
+                        repositoryCache=str(args.repository_cache.resolve()) if args.repository_cache else None)
+        state_path = base / 'setup.json'
         if state:
             prior_identity = dict(state['identity'])
             prior_identity.setdefault('bazelCacheReadOnly', False)
