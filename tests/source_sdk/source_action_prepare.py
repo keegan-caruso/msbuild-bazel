@@ -82,44 +82,23 @@ def bootstrap_inventory_digest(path):
 
 
 def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=None, *, zstd=False, managed_only=False, components=None):
-    configuration = platform_configuration(architecture)
+    platform_configuration(architecture)
     sdk_version = pin["releaseManifest"]["sdkVersion"] if pin else "10.0.100"
     runtime_version = pin["releaseManifest"]["runtimeVersion"] if pin else "10.0.0"
-    framework = "net" + sdk_version.split(".")[0] + ".0"
     arm64_sdk11 = architecture == "arm64" and sdk_version == "11.0.100" and runtime_version == "11.0.0"
     if managed_only and not arm64_sdk11:
         raise ValueError("Managed extraction requires the qualified ARM64 SDK 11 pin")
-    runtime_load = '\nload(":runtime_strip.bzl","stripped_runtime")\nload("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl","sdk_runtime")' if arm64_sdk11 else ''
-    core_runtime = ('\nfilegroup(name="core_files",srcs=[":layout"],output_group="core_runtime")\n'
-                    'sdk_runtime(name="console_runtime",dotnet=":dotnet",files=":core_files",runtime_only=True,'
-                    f'runtime_identifier="{configuration["rid"]}",version="{runtime_version}")\n'
-                    'stripped_runtime(name="stripped_console_runtime",runtime=":console_runtime")') if arm64_sdk11 else ''
-    pack_layout = ""
-    managed_sdk = ""
-    compiler_toolchain = "produced_registered"
+    if components is not None and (not arm64_sdk11 or 'sdk' not in components):
+        raise ValueError("Component graph requires the ARM64 SDK 11 pin and SDK closure")
+    layout = {}
     if arm64_sdk11:
-        shutil.copyfile(Path(__file__).with_name("runtime_strip.bzl"), w / "runtime_strip.bzl")
-        # Exact inventory of the pinned Ubuntu 26.04 ARM64 VMR SDK. The full
-        # layout remains available for NativeAOT and complete SDK consumers.
-        packs = ["Microsoft.AspNetCore.App.Ref", "Microsoft.AspNetCore.App.Runtime.ubuntu.26.04-arm64",
-                 "Microsoft.NETCore.App.Host.ubuntu.26.04-arm64", "Microsoft.NETCore.App.Ref",
-                 "Microsoft.NETCore.App.Runtime.NativeAOT.ubuntu.26.04-arm64",
-                 "Microsoft.NETCore.App.Runtime.ubuntu.26.04-arm64",
-                 "runtime.ubuntu.26.04-arm64.Microsoft.DotNet.ILCompiler"]
-        native_aot = ["Microsoft.NETCore.App.Runtime.NativeAOT.ubuntu.26.04-arm64",
-                      "runtime.ubuntu.26.04-arm64.Microsoft.DotNet.ILCompiler"]
-        sdk_inventory = json.loads(Path(__file__).with_name("sdk-layout-linux-arm64-11.json").read_text())
-        if sdk_inventory["sdkVersion"] != sdk_version:
+        layout = json.loads(Path(__file__).with_name("sdk-layout-linux-arm64-11.json").read_text())
+        if layout.pop("sdkVersion") != sdk_version:
             raise ValueError("Pinned SDK layout version mismatch")
-        pack_layout = (",pack_names=" + json.dumps(packs) + ",native_aot_packs=" + json.dumps(native_aot) +
-                       ",sdk_version=" + json.dumps(sdk_version) +
-                       ",sdk_files=" + json.dumps(sdk_inventory["files"]) +
-                       ",sdk_directories=" + json.dumps(sdk_inventory["directories"]))
-        managed_sdk = ('filegroup(name="managed_layout",srcs=[":layout"],output_group="managed")\n'
-                       'msbuild_sdk(name="produced_managed",dotnet=":dotnet",files=[":managed_layout"],share_native_runtime=True,'
-                       f'sdk_version="{sdk_version}",runtime_version="{runtime_version}",'
-                       f'runtime_identifier="{configuration["rid"]}")\n')
-        compiler_toolchain = "produced_managed_registered"
+        layout = dict(split_frameworks=True, sdk_version=sdk_version, sdk_files=layout["files"],
+                      sdk_directories=layout["directories"], pack_names=layout["packNames"],
+                      native_aot_packs=[name for name in layout["packNames"]
+                                        if ".NativeAOT." in name or name.endswith(".ILCompiler")])
     controller = 'dotnet.sdk(name="controller",version="10.0.400",platforms=["linux-arm64"])'
     if architecture == "x64":
         metadata = rules / 'tests/integration/sdk-10.0.400.metadata.json'
@@ -135,51 +114,25 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
     %s
     use_repo(dotnet,"controller")
     register_toolchains("//:%s",%s"//:produced_runtime_registered")
-    ''') % (cc_dependency, json.dumps(str(rules)), controller, compiler_toolchain,
+    ''') % (cc_dependency, json.dumps(str(rules)), controller, "produced_managed_registered" if arm64_sdk11 else "produced_registered",
            '"//:produced_managed_native_runtime_registered",' if arm64_sdk11 else ''))
-    # Keep the full toolchain addressable without forcing its extraction for
-    # the graph and direct console test. Both layouts use the same archive.
-    full_layout = ""
-    full_dotnet, full_files = ":dotnet", ":layout"
-    if managed_only:
-        full_layout = ('sdk_layout(name="full_layout",archive=":sdk",split_frameworks=True' + pack_layout + ')\n'
-                       'filegroup(name="full_dotnet",srcs=[":full_layout"],output_group="dotnet")\n')
-        full_dotnet, full_files = ":full_dotnet", ":full_layout"
-    if components is not None and (not arm64_sdk11 or 'sdk' not in components):
-        raise ValueError("Component graph requires the ARM64 SDK 11 pin and SDK closure")
-    producer = 'source_sdk(name="sdk",'
-    producer_load = 'load(":source_action.bzl","source_sdk","sdk_layout")'
+    producer = "source_sdk" if components is None else "sdk_components"
+    loads = ['load(":sdk_declarations.bzl", "sdk_targets")',
+             'load(":%s", "%s")' % ("source_action.bzl" if components is None else "component_action.bzl", producer)]
+    options = dict(sdk_version=sdk_version, runtime_version=runtime_version, architecture=architecture,
+                   layout=layout, managed_only=managed_only, zstd=zstd, system_bwrap=system_bwrap)
     if components is not None:
-        producer = 'sdk_components(name="sdk",graph=' + json.dumps(components) + ','
-        producer_load = 'load(":source_action.bzl","sdk_layout")\nload(":component_action.bzl","sdk_components")'
-    (w / 'BUILD.bazel').write_text(textwrap.dedent('''\
-    %s
-    load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")%s
-    load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph", "msbuild_graph_runner", "msbuild_graph_test")
-    %s%sdriver_sdk="@controller//:sdk_host",driver_project="Driver.csproj",driver_source="Driver.cs",sandbox="bwrap",native_tools="native.tar",%sbootstrap="bootstrap.tar",exec_compatible_with=["@platforms//os:linux","@platforms//cpu:%s"])
-    filegroup(name="evidence",srcs=[":sdk"],output_group="evidence")
-    filegroup(name="driver",srcs=[":sdk"],output_group="driver")
-    sdk_layout(name="layout",archive=":sdk"%s%s)%s
-    filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")
-    %smsbuild_sdk(name="produced",dotnet="%s",files=["%s"],sdk_version="%s",runtime_version="%s",runtime_identifier="%s")
-    %smsbuild_graph_runner(name="runner")
-    msbuild_graph(name="graph",runner=":runner",contract="app-contract.json",srcs=["App.csproj","App.cs"],project_outputs={"App.csproj|%s":["bin/Release/%s","App.dll","Exe"]})
-    msbuild_graph_test(name="smoke",graph=":graph",project="App.csproj"%s)
-    ''') % (producer_load, runtime_load, producer, 'system_bwrap=True,' if system_bwrap else '',
-           'sources="sources.tar",' if components is None else '', configuration['cpu'],
-           ',split_frameworks=True' if arm64_sdk11 else '', pack_layout + (',managed_only=True' if managed_only else ''),
-           core_runtime, full_layout, full_dotnet, full_files, sdk_version, runtime_version,
-           configuration['rid'], managed_sdk, framework, framework,
-           ',runtime_host=":stripped_console_runtime"' if arm64_sdk11 else ''))
-
-    if zstd:
-        shutil.copyfile(Path(__file__).with_name("sdk_zstd.py"), w / "sdk_zstd.py")
-        with (w / 'BUILD.bazel').open('a') as stream:
-            stream.write('load(":source_action.bzl","sdk_zstd")\n'
-                         'sdk_zstd(name="sdk_zstd",archive=":sdk",compressor="sdk_zstd.py")\n'
-                         'filegroup(name="sdk_zstd_provenance",srcs=[":sdk_zstd"],output_group="provenance")\n'
-                         'sdk_layout(name="layout_zstd",archive=":sdk_zstd"' +
-                         (',split_frameworks=True' if arm64_sdk11 else '') + pack_layout + ')\n')
+        options["components"] = components
+    helpers = ["sdk_declarations.bzl"] + (["sdk_zstd.py"] if zstd else [])
+    if arm64_sdk11:
+        helpers.append("runtime_strip.bzl")
+        loads.append('load(":runtime_strip.bzl", "stripped_runtime")')
+    for helper in helpers:
+        shutil.copyfile(Path(__file__).with_name(helper), w / helper)
+    # These configuration values use the Python-compatible subset of Starlark.
+    arguments = ",".join(key + "=" + repr(value) for key, value in options.items())
+    (w / 'BUILD.bazel').write_text("\n".join(loads) + "\nsdk_targets(producer=" + producer + "," + arguments +
+                                  (",strip_runtime=stripped_runtime" if arm64_sdk11 else "") + ")\n")
 
 
 def build_script(architecture="arm64", pin=None, full_diagnostics=False):

@@ -36,13 +36,29 @@ class SdkBenchmarkTests(unittest.TestCase):
             self.assertEqual(bench.source_sdk(root, seed), receipt)
             build = (root / 'BUILD.bazel').read_text()
             ast.parse(build)
-            self.assertIn('source_sdk(name="sdk"', build)
+            self.assertIn('sdk_targets(producer=source_sdk,', build)
+            self.assertEqual((root / 'sdk_declarations.bzl').read_bytes(), (seed / 'sdk_declarations.bzl').read_bytes())
             self.assertIn('managed_only=True', build)
             self.assertIn('app_graph(name="grouped")', build)
             self.assertIn('produced_managed_registered', (root / 'MODULE.bazel').read_text())
             self.assertFalse((root / 'bazel-bin').exists())
             self.assertTrue((root / 'sources.tar').samefile(seed / 'sources.tar'))
             self.assertFalse((root / 'MODULE.bazel.lock').samefile(seed / 'MODULE.bazel.lock'))
+
+    def test_legacy_prepared_workspace_does_not_require_macro(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            seed, consumer = root / 'seed', root / 'consumer'
+            seed.mkdir(); consumer.mkdir()
+            pin = json.loads((bench.SOURCE / 'pin-linux-arm64-11.json').read_text())
+            (seed / 'acquisition.json').write_text(json.dumps(dict(platform='linux-arm64', sourceRevision=pin['sourceRevision'])))
+            (seed / 'MODULE.bazel').write_text('local_path_override(path=' + json.dumps(str(bench.ROOT)) + ')')
+            for name in ['sources.tar', 'native.tar', 'bootstrap.tar', 'bwrap', 'Driver.csproj', 'Driver.cs',
+                         'source_action.bzl', 'runtime_strip.bzl', 'App.csproj', 'App.cs', 'app-contract.json', 'BUILD.bazel']:
+                (seed / name).touch()
+            (consumer / 'BUILD.bazel').write_text('')
+            bench.source_sdk(consumer, seed)
+            self.assertFalse((consumer / 'sdk_declarations.bzl').exists())
 
     def test_wrong_archive_fails_before_extraction(self):
         with tempfile.TemporaryDirectory() as temporary:

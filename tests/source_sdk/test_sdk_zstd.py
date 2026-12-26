@@ -14,6 +14,7 @@ import unittest
 
 from sdk_zstd import recompress
 from source_action_prepare import write_bazel_files
+from test_source_action_prepare import declared_targets
 from test_sdk_pack_layout import layout
 
 try:
@@ -27,13 +28,11 @@ class SdkZstdTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             write_bazel_files(root, root, zstd=True)
-            tree = ast.parse((root / 'BUILD.bazel').read_text())
-            rules = {next(kw.value.value for kw in node.value.keywords if kw.arg == 'name'): node.value
-                     for node in tree.body if isinstance(node, ast.Expr)
-                     and isinstance(node.value, ast.Call) and node.value.func.id != 'load'}
-            self.assertEqual(rules['sdk_zstd'].func.id, 'sdk_zstd')
-            self.assertEqual(next(kw.value.value for kw in rules['layout_zstd'].keywords if kw.arg == 'archive'), ':sdk_zstd')
-            self.assertEqual(next(kw.value.value for kw in rules['layout'].keywords if kw.arg == 'archive'), ':sdk')
+            rules = declared_targets(root)
+            self.assertEqual(rules['sdk_zstd']['rule'], 'sdk_zstd')
+            self.assertEqual(rules['layout_zstd']['archive'], ':sdk_zstd')
+            self.assertEqual(rules['layout']['archive'], ':sdk')
+            self.assertEqual(rules['sdk_zstd_provenance']['output_group'], 'provenance')
             self.assertTrue((root / 'sdk_zstd.py').is_file())
 
     @unittest.skipUnless(zstd and sys.version_info[:2] == (3, 14), 'requires Python 3.14 compression.zstd')

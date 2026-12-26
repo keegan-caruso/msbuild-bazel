@@ -95,8 +95,8 @@ def source_sdk(root, seed):
             sources.extend(['component_' + repo + suffix for suffix in ('.sh', '.tar')])
     for name in [*sources, 'native.tar', 'bootstrap.tar', 'bwrap', 'Driver.csproj', 'Driver.cs',
                  'source_action.bzl', 'runtime_strip.bzl', 'App.csproj', 'App.cs',
-                 'app-contract.json', 'sdk_zstd.py', 'MODULE.bazel.lock']:
-        if name in ('MODULE.bazel.lock', 'sdk_zstd.py'):
+                 'app-contract.json', 'sdk_zstd.py', 'sdk_declarations.bzl', 'MODULE.bazel.lock']:
+        if name in ('MODULE.bazel.lock', 'sdk_zstd.py', 'sdk_declarations.bzl'):
             if (seed / name).exists():
                 shutil.copyfile(seed / name, root / name)
         else:
