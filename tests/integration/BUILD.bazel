@@ -324,6 +324,9 @@ test_suite(
     name = "unix",
     tags = ["manual"],
     tests = [
+        ":design_time",
+        ":external_projects",
+        ":generated_package",
         ":graph_layouts",
         ":init",
         ":init_tests",
@@ -332,6 +335,8 @@ test_suite(
         ":nuget_hierarchy",
         ":nuget_shared_projects",
         ":nuget_update",
+        ":package_locks",
+        ":package_sdks",
         ":quickstart",
         ":sdk_doctor",
         ":solutions",
@@ -339,3 +344,21 @@ test_suite(
         ":visual_basic",
     ],
 )
+
+# The synthetic package SDK keeps this regression offline and independent of Arcade feeds.
+integration(name = "package_sdks")
+
+integration(
+    name = "prepared_package_sdks",
+    env = {"PACKAGE_SDK_PREPARED": "1"},
+    platforms = ARM,
+    reuse = "package_sdks",
+)
+
+integration(name = "external_projects")
+
+integration(name = "design_time")
+
+integration(name = "generated_package")
+
+integration(name = "package_locks")

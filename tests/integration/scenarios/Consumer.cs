@@ -1,5 +1,47 @@
 internal sealed partial class Scenario
 {
+    private void DesignTime()
+    {
+        if (OperatingSystem.IsWindows())
+            Replace(ModuleFile, "global_json = ", $"platforms = [\"{Rid}\"], global_json = ");
+        string ancestor = Path.Combine(Scratch, ".editorconfig");
+        Write(ancestor, "[*.cs]\ndotnet_diagnostic.IDE0055.severity = error\n");
+        Write("Directory.Build.props", "<Project><PropertyGroup><DefineConstants>$(DefineConstants);EDITED_SYMBOL</DefineConstants></PropertyGroup></Project>");
+        Write("Base/Base.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
+        Write("Base/Code.cs", "public class Base {}");
+        Replace("Library/Library.csproj", "</Project>", """<ItemGroup><ProjectReference Include="../Base/Base.csproj" /></ItemGroup></Project>""");
+        Write("App/Program.cs", "this is incomplete editor source !!!");
+        Write("App/Added.cs", "class Added {}");
+        Write(BuildFile, """
+            load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
+            msbuild_sync(name="sync",projects=["App/App.csproj"])
+
+            """);
+        Bazel("run", "//:sync");
+        Append(BuildFile, """
+            load(":graph.generated.bzl","app_graph")
+            app_graph(name="graph",target="DesignTimeBuild")
+            """);
+        Bazel("build", "//:graph");
+        var projects = Json(GraphReport)["projects"]!.AsArray().Select(p => p!).ToArray();
+        Check(projects.Length == 3, "Expected three editor projects");
+        var outputs = projects.SelectMany(p => new[] { p["targetPath"]!.ToString(), p["targetRefPath"]!.ToString() }).ToHashSet();
+        string sdk = Path.GetDirectoryName(Path.GetFullPath(Env("INTEGRATION_HOST"), runfiles))!;
+        foreach (var project in projects)
+        {
+            string directory = Path.GetDirectoryName(project["project"]!.ToString())!;
+            foreach (var source in project["compile"]!.AsArray())
+                Check(File.Exists(Path.Combine(GraphWorkspace, directory, source!.ToString())), $"Missing {source}");
+            foreach (var reference in project["references"]!.AsArray().Select(r => r!.ToString()))
+                Check(outputs.Contains(reference) || File.Exists(reference.Replace("{workspace}", GraphWorkspace).Replace("{sdk}", sdk)), reference);
+        }
+        var app = projects.Single(p => p["project"]!.ToString() == "App/App.csproj");
+        Check(app["compile"]!.AsArray().Any(p => p!.ToString() == "Added.cs"), "Missing edited source");
+        Check(app["defineConstants"]!.ToString().Split(';').Contains("EDITED_SYMBOL"), "Missing editor symbol");
+        Check(!Directory.EnumerateFiles(GraphWorkspace, "*.dll", SearchOption.AllDirectories).Any(), "Editor request compiled an assembly");
+        Check(!Read(GraphReport).Contains(ancestor) && !Read(GraphReport).Contains(JsonSerializer.Serialize(ancestor)), "Leaked ancestor config");
+    }
+
     private void VisualBasic()
     {
         string[] options = ["--remote_cache=" + Env("SDK_CACHE_URL"), "--disk_cache=" + Scratch + "/action-cache",
