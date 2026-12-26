@@ -150,20 +150,26 @@ def _write_contracts(ctx, plans):
         mnemonic = "MSBuildGraphContract",
     )
 
-PartitionContractsInfo = provider("Selected contracts by partition target.", fields = ["files", "bindings"])
+PartitionContractsInfo = provider("Selected contracts by partition target.", fields = ["files", "bindings", "reachable"])
 
 def _contracts(ctx):
     roots = {root[ProjectReferencesInfo].project: root[ProjectReferencesInfo].edges for root in ctx.attr.project_roots}
     plans = {}
     files = {}
+    reachable_by_partition = {}
     for name, entries in ctx.attr.entries.items():
         reachable = dict(depset(transitive = [roots[path] for path in entries]).to_list())
+        reachable_by_partition[name] = reachable
         external = {path: True for path in reachable if path not in ctx.attr.owners[name]}
         file = ctx.actions.declare_file(name + ".contract.json")
         files[name] = file
         plans[file] = _selection(ctx, entries, reachable, external)
     _write_contracts(ctx, plans)
-    return [PartitionContractsInfo(files = files, bindings = {name: plans[file]["ExternalProjects"] for name, file in files.items()})]
+    return [PartitionContractsInfo(
+        files = files,
+        bindings = {name: plans[file]["ExternalProjects"] for name, file in files.items()},
+        reachable = reachable_by_partition,
+    )]
 
 partition_contracts = rule(
     implementation = _contracts,
@@ -204,9 +210,14 @@ def select_projects(ctx, graphs, tc, linux_stable_paths = False):
     if ctx.attr.bindings or ctx.attr.input_paths or ctx.attr.packages or (ctx.attr.package_lock and not (ctx.attr.cache_restore or stable_partition)):
         fail("Project selection requires plain synchronized SDK projects")
 
-    # Materialize once where the action needs a flat contract and input map.
-    edges = depset(transitive = [root[ProjectReferencesInfo].edges for root in ctx.attr.project_roots])
-    reachable = dict(edges.to_list())
+    batch = ctx.attr.partition_contracts[PartitionContractsInfo] if ctx.attr.partition_contracts else None
+    target = (ctx.attr.restore_partition or ctx.label.name) if batch else None
+    if batch and target in batch.reachable:
+        reachable = batch.reachable[target]
+    else:
+        # Materialize once where the action needs a flat contract and input map.
+        edges = depset(transitive = [root[ProjectReferencesInfo].edges for root in ctx.attr.project_roots])
+        reachable = dict(edges.to_list())
     for entry in entries:
         if entry not in reachable:
             fail("Unknown synchronized project: " + entry)
@@ -228,9 +239,7 @@ def select_projects(ctx, graphs, tc, linux_stable_paths = False):
         if not used:
             fail("External graph has no owned project reachable from this selection")
 
-    if ctx.attr.partition_contracts:
-        batch = ctx.attr.partition_contracts[PartitionContractsInfo]
-        target = ctx.attr.restore_partition or ctx.label.name
+    if batch:
         contract = batch.files[target]
         bindings = batch.bindings[target]
     else:
@@ -286,12 +295,15 @@ def select_projects(ctx, graphs, tc, linux_stable_paths = False):
 
     if len(outputs) + len(bindings) != len(reachable):
         fail("Expected a single synchronized configuration per selected project")
-    definitions = {path: True for path in ctx.attr.project_definitions}
-    excluded = {path: True for files in ctx.attr.project_inputs.values() for path in files}
-    for project in reachable:
-        for path in ctx.attr.project_inputs[project]:
-            if project not in external or path in definitions:
-                excluded.pop(path, None)
+    if ctx.attr.srcs_scoped:
+        excluded = {}
+    else:
+        definitions = {path: True for path in ctx.attr.project_definitions}
+        excluded = {path: True for files in ctx.attr.project_inputs.values() for path in files}
+        for project in reachable:
+            for path in ctx.attr.project_inputs[project]:
+                if project not in external or path in definitions:
+                    excluded.pop(path, None)
 
     return struct(
         contract = contract,

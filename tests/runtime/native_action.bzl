@@ -1,6 +1,6 @@
 """Qualification-only CMake bootstrap with a declared Linux filesystem."""
 
-load("@rules_msbuild//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_runner")
+load("@rules_msbuild//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout")
 
 _TOOLCHAIN = "@rules_msbuild//msbuild:toolchain_type"
 
@@ -55,10 +55,8 @@ def native_graph_driver(name, sources = []):
         name: Driver layout target name.
         sources: Additional declared driver sources.
     """
-    msbuild_graph_runner(name = name + "_runner", tags = ["manual"])
     msbuild_graph(
         name = name + "_build",
-        runner = ":" + name + "_runner",
         contract = "driver-contract.json",
         source_root = native.package_name(),
         srcs = ["Task.csproj", "NativeBuild.cs"] + sources,

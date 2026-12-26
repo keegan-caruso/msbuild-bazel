@@ -2,7 +2,7 @@
 
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
-load(":graph_artifacts.bzl", "layout_args", "runtime_inputs")
+load(":graph_artifacts.bzl", "layout_args", "runtime_inputs", "workspace_selection_args")
 load(":layouts.bzl", "add_layout_input")
 load(":paths.bzl", "require_safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo")
@@ -30,37 +30,16 @@ def _runtime_layout(ctx):
             fail("Duplicate runtime assembly: " + assembly)
         project, framework = key.rsplit("|", 1)
         managed[assembly] = {"project": project, "framework": framework, "path": _safe(directory) + "/" + _safe(assembly)}
-        selections.append((directory + "/", assembly))
-
-    def entries(file, expander):
-        by_prefix = {prefix: [] for prefix, _ in selections}
-        for child in expander.expand(file):
-            relative = child.path[len(file.path) + 1:]
-            parts = relative.split("/")
-            for end in range(1, len(parts)):
-                prefix = "/".join(parts[:end]) + "/"
-                if prefix in by_prefix:
-                    by_prefix[prefix].append((relative, child))
-        result = []
-        for prefix, assembly in selections:
-            required = prefix + assembly
-            result.append(json.encode({"source": file.path + "/" + required, "path": shared + "/" + assembly}))
-            for relative, child in by_prefix[prefix]:
-                if relative != required:
-                    result.append(json.encode({"source": child.path, "path": shared + "/" + relative[len(prefix):]}))
-        return result
+        selections.append((directory + "/", assembly, shared))
 
     if graph.artifacts:
         selected = []
-        for prefix, _assembly in selections:
-            selected.extend(runtime_inputs(graph.artifacts, prefix[:-1], shared))
+        for prefix, _assembly, destination in selections:
+            selected.extend(runtime_inputs(graph.artifacts, prefix[:-1], destination))
         args, products = layout_args(ctx, selected)
     else:
         products = [graph.directory]
-        args = ctx.actions.args()
-        args.use_param_file("@%s", use_always = True)
-        args.set_param_file_format("multiline")
-        args.add_all(products, map_each = entries, expand_directories = False, allow_closure = True)
+        args = workspace_selection_args(ctx, graph.directory, selections)
     native = {}
     destinations = {}
     for target, path in ctx.attr.native.items():

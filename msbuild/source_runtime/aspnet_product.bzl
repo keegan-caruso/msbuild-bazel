@@ -1,6 +1,6 @@
 """Compose the ASP.NET Core and CoreCLR products for framework-dependent apps."""
 
-load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_runner", "msbuild_runtime_layout")
+load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_runtime_layout")
 
 def aspnet_framework(name, core, inputs, outputs, provenance):
     """Build the shared framework and combine it with the CoreCLR layout.
@@ -14,10 +14,8 @@ def aspnet_framework(name, core, inputs, outputs, provenance):
     """
     constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
     core = "@" + core + "//:"
-    msbuild_graph_runner(name = "runner", tags = ["manual"])
     msbuild_graph(
         name = "graph",
-        runner = ":runner",
         contract = "graph.json",
         srcs = inputs,
         input_paths = {core + "Microsoft.NETCore.App.Ref": "packs/Microsoft.NETCore.App.Ref"},

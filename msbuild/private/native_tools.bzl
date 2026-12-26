@@ -16,7 +16,12 @@ def unified_native_tools(ctx):
     tools = ctx.toolchains[_TYPE]
     return bool(tools and getattr(tools, "unified", False))
 
-def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **kwargs):
+def unified_artifact_tools(ctx):
+    """Return the native ArtifactTools binary when unified native tools are bound."""
+    tools = ctx.toolchains[_TYPE]
+    return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
+
+def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, launcher = False, **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -25,10 +30,13 @@ def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **
         inputs: Direct request and data files.
         transitive: Additional input depsets.
         managed: Require the in-tree helper for features absent from legacy releases.
+        launcher: Prefer tools.launcher (BuildLauncher on legacy releases, unified ArtifactTools on newer releases).
         **kwargs: Remaining ctx.actions.run options.
     """
     tools = ctx.toolchains[_TYPE]
-    if tools and (not managed or getattr(tools, "unified", False)):
+    if tools and launcher:
+        executable = tools.launcher
+    elif tools and (not managed or getattr(tools, "unified", False)):
         executable = tools.artifact_tools
     else:
         sdk = ctx.toolchains[TOOLCHAIN]
@@ -40,6 +48,39 @@ def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **
         transitive = transitive + [sdk.runtime, sdk.runner_support]
     ctx.actions.run(executable = executable, arguments = arguments, inputs = depset(inputs, transitive = transitive), **kwargs)
 
+_OS_CONSTRAINTS = {
+    "linux": "_launcher_linux_constraint",
+    "osx": "_launcher_osx_constraint",
+    "win": "_launcher_windows_constraint",
+}
+
+_CPU_CONSTRAINTS = {
+    "x64": "_launcher_x64",
+    "arm64": "_launcher_arm64",
+}
+
+def target_native_tools(ctx):
+    """Select native tools only when execution and target OS and CPU agree.
+
+    Args:
+        ctx: Rule context.
+
+    Returns:
+        Matching native toolchain, or None when unavailable or cross-targeted.
+    """
+    tools = ctx.toolchains[_TYPE]
+    if not tools or "-" not in tools.rid:
+        return None
+    os_name, cpu_name = tools.rid.split("-", 1)
+    os_attr = _OS_CONSTRAINTS.get(os_name)
+    cpu_attr = _CPU_CONSTRAINTS.get(cpu_name)
+    if not os_attr or not cpu_attr:
+        return None
+    if (ctx.target_platform_has_constraint(getattr(ctx.attr, os_attr)[platform_common.ConstraintValueInfo]) and
+        ctx.target_platform_has_constraint(getattr(ctx.attr, cpu_attr)[platform_common.ConstraintValueInfo])):
+        return tools
+    return None
+
 def windows_tools(ctx):
     """Select a Windows launcher only when execution and target OS and CPU agree.
 
@@ -49,13 +90,8 @@ def windows_tools(ctx):
     Returns:
         Matching native toolchain, or None for the shell fallback.
     """
-    tools = ctx.toolchains[_TYPE]
-    if not tools or not ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]):
-        return None
-    for rid, cpu in [("win-x64", ctx.attr._launcher_x64), ("win-arm64", ctx.attr._launcher_arm64)]:
-        if tools.rid == rid and ctx.target_platform_has_constraint(cpu[platform_common.ConstraintValueInfo]):
-            return tools
-    return None
+    tools = target_native_tools(ctx)
+    return tools if tools and tools.rid.startswith("win-") else None
 
 def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, environment = {}, tool = None):
     """Expose an unchanged PE and its runfile request to Bazel run or test.

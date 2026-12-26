@@ -147,6 +147,61 @@ def runtime_inputs(artifacts, directory, destination):
     prefix = "" if destination == "." else destination
     return [(file, prefix + "/" + path if prefix and path else prefix or path, index) for file, path, index in artifacts.runtime[directory]]
 
+def layout_param_args(ctx):
+    """Create a multiline @param-file Args object for ArtifactTools manifests.
+
+    Args:
+      ctx: Calling rule context.
+
+    Returns:
+      Configured Args object using a multiline @param file.
+    """
+    args = ctx.actions.args()
+    args.use_param_file("@%s", use_always = True)
+    args.set_param_file_format("multiline")
+    return args
+
+def workspace_selection_args(ctx, workspace, selections, include_directories = False):
+    """Expand an unsplit graph workspace tree once for selected project outputs.
+
+    Args:
+      ctx: Consumer rule context.
+      workspace: Unsplit graph workspace tree artifact.
+      selections: List of (prefix_with_slash, assembly, destination) tuples.
+      include_directories: Emit empty-directory entries for each destination.
+
+    Returns:
+      Multiline @param-file Args object populated via map_each.
+    """
+
+    def entries(file, expander):
+        by_prefix = {prefix: [] for prefix, _assembly, _destination in selections}
+        for child in expander.expand(file):
+            relative = child.path[len(file.path) + 1:]
+            parts = relative.split("/")
+            for end in range(1, len(parts)):
+                prefix = "/".join(parts[:end]) + "/"
+                if prefix in by_prefix:
+                    by_prefix[prefix].append((relative, child))
+        result = []
+        for prefix, assembly, destination in selections:
+            if include_directories:
+                result.append(json.encode({"source": "", "path": destination, "directory": True}))
+            target = "" if destination == "." else destination + "/"
+
+            # Require the entry assembly at execution. aquery may expand args
+            # before the producer tree's children are available.
+            required = prefix + assembly
+            result.append(json.encode({"source": file.path + "/" + required, "path": target + assembly}))
+            for relative, child in by_prefix[prefix]:
+                if relative != required:
+                    result.append(json.encode({"source": child.path, "path": target + relative[len(prefix):]}))
+        return result
+
+    args = layout_param_args(ctx)
+    args.add_all([workspace], map_each = entries, expand_directories = False, allow_closure = True)
+    return args
+
 def layout_args(ctx, inputs):
     """Expand just the selected trees into the ArtifactTools manifest.
 
@@ -179,9 +234,7 @@ def layout_args(ctx, inputs):
                 result.append(json.encode(entry))
         return result
 
-    args = ctx.actions.args()
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("multiline")
+    args = layout_param_args(ctx)
     args.add_all(destinations.keys(), map_each = entries, expand_directories = False, allow_closure = True)
     return args, destinations.keys() + indexes.keys()
 

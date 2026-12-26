@@ -1,6 +1,7 @@
 """Artifact layouts, runtime hosts."""
 
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load(":graph_artifacts.bzl", "layout_param_args")
 load(":inputs.bzl", "msbuild_tool")
 load(":paths.bzl", "safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo", "product", "product_attrs")
@@ -29,9 +30,7 @@ def add_layout_input(args, source, destination):
 def _layout(ctx):
     output = ctx.actions.declare_directory(ctx.label.name + ".layout")
     request = ctx.actions.declare_file(ctx.label.name + ".layout.json")
-    args = ctx.actions.args()
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("multiline")
+    args = layout_param_args(ctx)
     for target, path in ctx.attr.paths.items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1:

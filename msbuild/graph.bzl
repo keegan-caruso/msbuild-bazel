@@ -191,16 +191,18 @@ def _graph_action(ctx, prepare = False):
         outputs = [output]
     else:
         prefix = ctx.label.name + ".graph/"
-        output = ctx.actions.declare_directory(prefix + "workspace")
-        root = output.dirname
-        diagnostics.append(ctx.actions.declare_file(prefix + "report.json"))
+        report = ctx.actions.declare_file(prefix + "report.json")
+        output = None if ctx.attr.skip_workspace and ctx.attr.split_outputs else ctx.actions.declare_directory(prefix + "workspace")
+        root = report.dirname
+        diagnostics.append(report)
         if ctx.attr.profile_build and not design_time:
             diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
         if ctx.attr.retain_intermediates and not design_time:
             intermediates = ctx.actions.declare_directory(prefix + "intermediates")
         if ctx.attr.split_outputs:
             artifacts = declare_artifacts(ctx, prefix, selection)
-            compose_workspace(ctx, output, artifacts)
+            if output:
+                compose_workspace(ctx, output, artifacts)
         outputs = (artifacts.outputs if artifacts else [output]) + diagnostics + ([intermediates] if intermediates else [])
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
@@ -317,7 +319,7 @@ def _graph_action(ctx, prepare = False):
         return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, scope = scope, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
     return [
         DefaultInfo(files = depset(artifacts.outputs if artifacts else (outputs if design_time else [output]))),
-        OutputGroupInfo(runner = depset(runner), workspace = depset([output]), diagnostics = depset(diagnostics), intermediates = depset([intermediates] if intermediates else [])),
+        OutputGroupInfo(runner = depset(runner), workspace = depset([output] if output else []), diagnostics = depset(diagnostics), intermediates = depset([intermediates] if intermediates else [])),
         MSBuildGraphInfo(target = ctx.attr.target, directory = output, boundary = project_boundary(ctx, selection, artifacts), artifacts = artifacts, intermediates = intermediates, contract = contract, dotnet = tc.dotnet, sdk = tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else (selection.outputs if selection else ctx.attr.project_outputs), coverage_sources = coverage_sources),
         coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], dependency_attributes = ["external_projects"], extensions = ["cs"]),
     ]
@@ -356,6 +358,8 @@ _GRAPH_ATTRS = {
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),
     "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
     "project_inputs": attr.string_list_dict(),
+    "srcs_scoped": attr.bool(),
+    "skip_workspace": attr.bool(),
     "restore_partition": attr.string(),
     "partition_contracts": attr.label(providers = [PartitionContractsInfo]),
     "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
@@ -456,6 +460,8 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
       automatic_partitions: Optional ownership dictionary supplied by ProjectSync.
       **kwargs: Graph configuration and inputs supplied by ProjectSync.
     """
+    kwargs.pop("srcs_scoped", None)
+    kwargs.pop("skip_workspace", None)
     kwargs.update(
         linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False,
         automatic_stable_paths = linux_stable_paths == None,
@@ -538,10 +544,13 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
                     if path in definitions_set:
                         scoped[path] = True
             attrs["srcs"] = sorted(scoped)
+            attrs["srcs_scoped"] = True
         if independent:
             _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **attrs)
             attrs["partition_assets"] = ":" + target + "__restore"
-        _msbuild_graph(name = target, project_roots = roots, **attrs)
+        if attrs.get("srcs_scoped"):
+            attrs["project_inputs"] = {}
+        _msbuild_graph(name = target, project_roots = roots, skip_workspace = True, **attrs)
     _partitioned_graph(
         name = name,
         parts = [":" + target for target in targets],

@@ -46,7 +46,6 @@ export LC_ALL=C
     )
     msbuild_graph(
         name = name + "_build",
-        runner = ":runner",
         contract = Label(":check/contract.json"),
         srcs = [],
         input_paths = {Label(":check/" + file): file for file in ["Check.csproj", "Program.cs"]},
