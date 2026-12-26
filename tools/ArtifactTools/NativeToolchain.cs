@@ -1,6 +1,5 @@
 using System.Formats.Tar;
 using System.IO.Compression;
-using System.Security.Cryptography;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -10,19 +9,8 @@ internal static class NativeToolchain
 {
     internal static void Extract(NativeToolchainRequest request)
     {
-        if (request.ArchiveSha256.Length != 64 || !request.ArchiveSha256.All(Uri.IsHexDigit))
-        {
-            throw new InvalidDataException("Invalid native toolchain archive SHA-256");
-        }
-
-        using (var archive = File.OpenRead(request.Archive))
-        {
-            var actual = Convert.ToHexStringLower(SHA256.HashData(archive));
-            if (!actual.Equals(request.ArchiveSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException("Native toolchain archive differs from locked SHA-256");
-            }
-        }
+        Checksums.RequireSha256Hex(request.ArchiveSha256, "Invalid native toolchain archive SHA-256");
+        Checksums.VerifyFileSha256(request.Archive, request.ArchiveSha256, "Native toolchain archive differs from locked SHA-256");
 
         Directory.CreateDirectory(request.Output);
         using var input = File.OpenRead(request.Archive);

@@ -99,49 +99,33 @@ def native_toolchain_inputs(name, packages, architecture = "arm64", sdk = False)
     if architecture not in ["arm64", "x64"]:
         fail("Unsupported native runtime architecture: " + architecture)
 
-    # Package maintainer scripts are not run; declare tzdata localtime as UTC.
-    msbuild_native_toolchain_packages(name = "tools", packages = packages, archive = True, exclude_prefixes = ["usr/share/locale", "usr/share/man", "usr/share/info", "usr/share/doc"] + (["usr/lib/ssl/cert.pem"] if sdk else []), symlinks = {"etc/localtime": "usr/share/zoneinfo/Etc/UTC", "usr/bin/sh": "usr/bin/bash", "usr/bin/cc": "usr/bin/gcc", "usr/bin/c++": "usr/bin/g++", "usr/bin/awk": "usr/bin/mawk", "usr/bin/clang": "usr/bin/clang-18", "usr/bin/clang++": "usr/bin/clang++-18", "usr/bin/clang-cpp": "usr/bin/clang-cpp-18", "usr/bin/lld": "usr/bin/lld-18", "usr/bin/ld.lld": "usr/bin/ld.lld-18", "usr/bin/llvm-ar": "usr/bin/llvm-ar-18", "usr/bin/llvm-nm": "usr/bin/llvm-nm-18", "usr/bin/llvm-objcopy": "usr/bin/llvm-objcopy-18", "usr/bin/llvm-objdump": "usr/bin/llvm-objdump-18", "usr/bin/llvm-ranlib": "usr/bin/llvm-ranlib-18", "usr/bin/llvm-readelf": "usr/bin/llvm-readelf-18", "usr/bin/llvm-strip": "usr/bin/llvm-strip-18", "usr/bin/llvm-config": "usr/bin/llvm-config-18", "usr/bin/llvm-profdata": "usr/bin/llvm-profdata-18", "usr/sbin/rmt": "usr/sbin/rmt-tar"})
-    native.filegroup(name = "toolchain_files", srcs = [":tools"], output_group = "archive")
-    files = {}
-    if sdk:
-        # ca-certificates' postinst normally creates this concatenation. Inputs
-        # come only from the declared package root, sorted by certificate path.
-        native.genrule(
-            name = "certificate_bundle",
-            srcs = [":tools"],
-            outs = ["ca-certificates.crt"],
-            cmd = "find -L $(location :tools)/usr/share/ca-certificates -type f -name '*.crt' | LC_ALL=C sort | xargs cat > $@; test -s $@",
-        )
-        files[":certificate_bundle"] = "etc/ssl/certs/ca-certificates.crt"
-
-        # Package maintainer scripts normally create account defaults. NuGet
-        # retries user-profile discovery indefinitely if passwd is absent.
-        for account_file, entries in {
-            "passwd": ["root:x:0:0:root:/tmp:/bin/bash", "builder:x:1000:1000:Build user:/tmp:/bin/bash"],
-            "group": ["root:x:0:", "builder:x:1000:"],
-            "nsswitch.conf": ["passwd: files", "group: files", "hosts: files dns"],
-        }.items():
-            target = "sdk_" + account_file.replace(".", "_")
-            native.genrule(
-                name = target,
-                outs = ["sdk-" + account_file],
-                cmd = "printf '%s\\n' " + " ".join(["'" + entry + "'" for entry in entries]) + " > $@",
-            )
-            files[":" + target] = "etc/" + account_file
     aliases = {"bin": "usr/bin", "lib": "usr/lib", "sbin": "usr/sbin"}
     if architecture == "x64":
         aliases["lib64"] = "usr/lib64"
+    archive_files = {}
     if sdk:
         # OpenSSL's certificate alias is valid only after the bundle is added.
         aliases["usr/lib/ssl/cert.pem"] = "../../../etc/ssl/certs/ca-certificates.crt"
-    pkg_tar(
-        name = name,
-        files = files,
-        deps = [":toolchain_files"],
-        symlinks = aliases,
-        empty_dirs = ["source", "proc", "dev", "tmp"],
-        preserve_mode = True,
-        mtime = 0,
-        portable_mtime = False,
-        stamp = 0,
+
+        # Package maintainer scripts normally create account defaults. NuGet
+        # retries user-profile discovery indefinitely if passwd is absent.
+        archive_files = {
+            "etc/passwd": "root:x:0:0:root:/tmp:/bin/bash\nbuilder:x:1000:1000:Build user:/tmp:/bin/bash\n",
+            "etc/group": "root:x:0:\nbuilder:x:1000:\n",
+            "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files dns\n",
+        }
+
+    # Package maintainer scripts are not run; sealed_defaults declares UTC
+    # localtime, LLVM 18 tool aliases, and documentation exclusions.
+    msbuild_native_toolchain_packages(
+        name = "tools",
+        packages = packages,
+        archive = True,
+        sealed_defaults = True,
+        exclude_prefixes = ["usr/lib/ssl/cert.pem"] if sdk else [],
+        archive_symlinks = aliases,
+        archive_empty_dirs = ["source", "proc", "dev", "tmp"],
+        archive_files = archive_files,
+        ca_certificates_bundle = "etc/ssl/certs/ca-certificates.crt" if sdk else "",
     )
+    native.filegroup(name = name, srcs = [":tools"], output_group = "archive")

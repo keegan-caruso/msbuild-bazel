@@ -77,7 +77,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             with patch.dict(os.environ, {}, clear=True), \
                  patch.object(apple.platform, 'machine', return_value='arm64'), \
                  patch.object(apple.shutil, 'which', return_value='container'), \
-                 patch.object(apple, 'demo_helpers', return_value=SimpleNamespace(inspect=lambda name: worker)), \
+                 patch.object(apple, 'inspect_container', return_value=worker), \
                  patch.object(apple, 'run'), \
                  patch.object(apple.subprocess, 'Popen', side_effect=RuntimeError('captured')) as execute:
                 with self.assertRaisesRegex(RuntimeError, 'captured'):
@@ -127,7 +127,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 image=dict(descriptor=dict(digest='sha256:'+'a'*64)),
                 resources={'memoryInBytes': 8*1024**3}), status={'state': 'running'})
             with patch.dict(os.environ, {}, clear=True), \
-                 patch.object(apple, 'demo_helpers', return_value=SimpleNamespace(inspect=lambda name: worker)), \
+                 patch.object(apple, 'inspect_container', return_value=worker), \
                  patch.object(apple.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as execute:
                 with self.assertRaisesRegex(ValueError, 'policy changed'):
                     apple.operate(SimpleNamespace(output=base, test=False, bazel_cache_read_only=False), [])
@@ -164,7 +164,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 image=dict(descriptor=dict(digest='sha256:'+'a'*64)),
                 resources={'memoryInBytes': 8*1024**3}), status={'state': 'stopped'})
             with patch.dict(os.environ, {}, clear=True), patch.object(apple, 'run') as run, \
-                 patch.object(apple, 'demo_helpers', return_value=SimpleNamespace(inspect=lambda name: worker)):
+                 patch.object(apple, 'inspect_container', return_value=worker):
                 with self.assertRaisesRegex(ValueError, 'memory differs'):
                     apple.operate(args, [])
                 run.assert_not_called()
@@ -231,7 +231,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 with patch.dict(os.environ, {}, clear=True), \
                      patch.object(apple.platform, 'machine', return_value='arm64'), \
                      patch.object(apple.shutil, 'which', return_value='container'), \
-                     patch.object(apple, 'demo_helpers', return_value=SimpleNamespace(inspect=lambda name: None)), \
+                     patch.object(apple, 'inspect_container', return_value=None), \
                      patch.object(apple, 'run') as run, \
                      patch.object(apple.subprocess, 'Popen', side_effect=RuntimeError('captured')) as execute:
                     with self.assertRaisesRegex(RuntimeError, 'captured'):
@@ -239,8 +239,10 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 calls = [call.args[0] for call in run.call_args_list]
                 self.assertIn(path+':'+apple.RELAY_SOCKET, calls[0])
                 self.assertEqual(calls[0][calls[0].index('--memory')+1], '12G')
-                self.assertEqual(calls[2][3], 'tar')
-                self.assertEqual(calls[3][:4], ['container', 'exec', 'worker', 'sh'])
+                self.assertEqual(calls[1][:4], ['container', 'exec', 'worker', 'sh'])
+                self.assertEqual(calls[1][6], 'extract-rules')
+                self.assertEqual(calls[2][:4], ['container', 'exec', 'worker', 'sh'])
+                self.assertEqual(calls[2][6], 'relay')
 
     def test_apple_relay_is_started_after_restoring_owned_worker(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -256,7 +258,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                     image=dict(descriptor=dict(digest='sha256:'+'a'*64)),
                     mounts=[dict(source=path, destination=apple.RELAY_SOCKET)], resources={'memoryInBytes': 8*1024**3}), status={'state': 'stopped'})
                 with patch.dict(os.environ, {}, clear=True), \
-                     patch.object(apple, 'demo_helpers', return_value=SimpleNamespace(inspect=lambda name: worker)), \
+                     patch.object(apple, 'inspect_container', return_value=worker), \
                      patch.object(apple, 'run') as run, \
                      patch.object(apple.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
                     self.assertEqual(apple.operate(SimpleNamespace(output=base, test=False), []), 0)
@@ -460,7 +462,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 return SimpleNamespace(output=base,resume=False,native_toolchain=None,sandbox=None,registry=None,
                     repository_cache=None,host_space_path=None,image=None,cache_url=None)
             with patch.object(apple.platform,'machine',return_value='arm64'), patch.object(apple.shutil,'which',return_value='container'), \
-                 patch.object(apple,'demo_helpers'), patch.object(apple,'rules_identity',return_value='current'):
+                 patch.object(apple,'rules_identity',return_value='current'):
                 with self.assertRaisesRegex(ValueError,'matching owned setup inputs'):
                     apple.setup(arguments())
                 state['sourceIdentity']='current'
@@ -505,8 +507,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             args=SimpleNamespace(output=base,test=False)
             for label, digest, message in [('other','a'*64,'ownership'),('owned','b'*64,'image differs')]:
                 worker={'configuration':{'labels':{'rules-msbuild.source-runtime':label},'image':{'descriptor':{'digest':'sha256:'+digest}}},'status':{'state':'stopped'}}
-                helpers=SimpleNamespace(inspect=lambda name:worker)
-                with patch.object(apple,'demo_helpers',return_value=helpers), patch.object(apple,'run') as action, patch.object(apple.subprocess,'run') as execute:
+                with patch.object(apple,'inspect_container',return_value=worker), patch.object(apple,'run') as action, patch.object(apple.subprocess,'run') as execute:
                     with self.assertRaisesRegex(ValueError,message):
                         apple.operate(args,[])
                     action.assert_not_called()
@@ -518,7 +519,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             state=dict(bazelCacheReadOnly=True,kind='apple-source-runtime',ready=True,id='owned',worker='owned-worker',image='runtime@sha256:'+'a'*64)
             save(base/'setup.json',state)
             worker={'configuration':{'labels':{'rules-msbuild.source-runtime':'owned'},'image':{'descriptor':{'digest':'sha256:'+'a'*64}},'resources':{'memoryInBytes':8*1024**3}},'status':{'state':'stopped'}}
-            with patch.object(apple,'demo_helpers',return_value=SimpleNamespace(inspect=lambda name:worker)), patch.object(apple,'run') as action, patch.object(apple.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as execute:
+            with patch.object(apple,'inspect_container',return_value=worker), patch.object(apple,'run') as action, patch.object(apple.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as execute:
                 self.assertEqual(apple.operate(SimpleNamespace(output=base,test=False),['--test','argument with spaces']),0)
                 action.assert_called_once_with(['container','start','owned-worker'])
                 self.assertEqual(execute.call_args.args[0][-5:],['--run','--bazel-cache-read-only','--','--test','argument with spaces'])
@@ -535,6 +536,51 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             test,_,_=build_command(base,'test')
             self.assertIn('--nocache_test_results',test)
             self.assertIn('//:runtime_test',test)
+
+    def test_apple_extract_rules_skips_tar_when_stamp_matches(self):
+        with patch.object(apple, 'run') as run:
+            apple.extract_rules('worker', 'a' * 64)
+        original = run.call_args.args[0][5]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            rules_dir = root / 'rules'
+            archive = root / 'rules.tar'
+            archive.write_bytes(b'not-a-tar')
+            fake_bin = root / 'bin'
+            fake_bin.mkdir()
+            tar_log = root / 'tar.log'
+            fake_tar = fake_bin / 'tar'
+            fake_tar.write_text('#!/bin/sh\necho tar >> "' + str(tar_log) + '"\n')
+            fake_tar.chmod(0o755)
+            script = original.replace('/source-runtime/rules', str(rules_dir)).replace('/host/rules.tar', str(archive))
+            env = dict(os.environ, PATH=str(fake_bin) + ':' + os.environ.get('PATH', ''))
+            subprocess.run(['sh', '-c', script, 'extract-rules', 'a' * 64], env=env, check=True)
+            self.assertEqual(tar_log.read_text().splitlines(), ['tar'])
+            self.assertEqual((rules_dir / '.rules.sha256').read_text().strip(), 'a' * 64)
+            # Second run with matching stamp skips tar completely.
+            subprocess.run(['sh', '-c', script, 'extract-rules', 'a' * 64], env=env, check=True)
+            self.assertEqual(tar_log.read_text().splitlines(), ['tar'])
+            # Mismatched stamp re-extracts and updates the stamp.
+            subprocess.run(['sh', '-c', script, 'extract-rules', 'b' * 64], env=env, check=True)
+            self.assertEqual(tar_log.read_text().splitlines(), ['tar', 'tar'])
+            self.assertEqual((rules_dir / '.rules.sha256').read_text().strip(), 'b' * 64)
+
+    def test_stage_source_cross_device_copy_hashes_in_single_pass(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            supplied = base / 'source.tar.gz'
+            supplied.write_bytes(b'cross-device payload')
+            expected = digest(supplied)
+            destination = base / 'dest.tar.gz'
+            with patch('source_runtime.common.os.link', side_effect=OSError('EXDEV')):
+                stage_source(destination, expected, supplied)
+            self.assertEqual(destination.read_bytes(), b'cross-device payload')
+            bad_dest = base / 'bad.tar.gz'
+            with patch('source_runtime.common.os.link', side_effect=OSError('EXDEV')):
+                with self.assertRaisesRegex(ValueError, 'Supplied source archive differs'):
+                    stage_source(bad_dest, '0' * 64, supplied)
+            self.assertFalse(bad_dest.exists())
+            self.assertFalse(bad_dest.with_suffix('.partial').exists())
 
 
 if __name__ == '__main__':

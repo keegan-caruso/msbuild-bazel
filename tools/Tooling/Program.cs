@@ -18,19 +18,28 @@ internal static class Program
         {
             Description = "Verify toolchain pins and versions without running buildifier."
         };
+        var check = new Option<bool>("--check")
+        {
+            Description = "Run toolchain and Starlark checks after setup-starlark."
+        };
         var root = CliHost.CreateRoot("Validate repository toolchain pins, SDK/Bazel versions, and Starlark files.");
         root.Add(repository);
         root.Add(command);
         root.Add(toolchainOnly);
+        root.Add(check);
         root.SetAction(parseResult =>
         {
-            Run(parseResult.GetRequiredValue(repository), parseResult.GetRequiredValue(command), parseResult.GetValue(toolchainOnly));
+            Run(
+                parseResult.GetRequiredValue(repository),
+                parseResult.GetRequiredValue(command),
+                parseResult.GetValue(toolchainOnly),
+                parseResult.GetValue(check));
             return 0;
         });
         return CliHost.Run(root, args);
     }
 
-    private static void Run(string repository, string command, bool toolchainOnly)
+    private static void Run(string repository, string command, bool toolchainOnly, bool check)
     {
         var root = Host.Real(repository);
         var pins = Json.Read(Path.Combine(root, "scripts/toolchains.json"));
@@ -63,16 +72,27 @@ internal static class Program
             }
         }
 
+        string? verifiedBuildifier = null;
         if (command == "setup-starlark")
         {
-            if (toolchainOnly)
+            if (toolchainOnly && !check)
             {
                 throw new ArgumentException("--toolchain-only is only valid with check");
             }
-            StarlarkTools.Setup(root);
-            return;
+            verifiedBuildifier = StarlarkTools.Setup(root);
+            if (!check)
+            {
+                return;
+            }
         }
-        if (command != "check")
+        else if (command == "check")
+        {
+            if (check)
+            {
+                throw new ArgumentException("--check is only valid with setup-starlark");
+            }
+        }
+        else
         {
             throw new ArgumentException("Unknown tooling command");
         }
@@ -97,7 +117,7 @@ internal static class Program
             Console.WriteLine("Toolchain checks passed");
             return;
         }
-        var binary = StarlarkTools.Buildifier(root);
+        var binary = verifiedBuildifier ?? StarlarkTools.Buildifier(root);
 
         IEnumerable<string> files;
         bool IsStarlark(string path) => path.EndsWith(".bzl", StringComparison.Ordinal) || Path.GetFileName(path) is "BUILD" or "BUILD.bazel" or "MODULE.bazel";

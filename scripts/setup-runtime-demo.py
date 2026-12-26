@@ -7,7 +7,6 @@ with identical inputs. --run executes the independent demo after setup.
 """
 import argparse
 import fcntl
-import hashlib
 import ipaddress
 import json
 import os
@@ -17,24 +16,27 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import tarfile
 import uuid
-from urllib.parse import urlsplit
 
-from source_runtime.common import selected_bazel_version, validate_bazel_version
+from source_runtime.common import (
+    digest,
+    inspect_container,
+    require_disk_space,
+    resolve_auto_resume,
+    rules_identity,
+    save as save_state,
+    selected_bazel_version,
+    snapshot_rules,
+    stage_source,
+    validate_bazel_version,
+    validate_cache_url,
+    validate_image_ref,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 PREPARE = 'tests/graph_build/upstream/runtime_demo_prepare.py'
 CACHE_IMAGE = 'docker.io/buchgr/bazel-remote-cache@sha256:8109f1f39eb17d898cf51e08b41e4eabaaaeb1f584c2f22c1be45b7568fcc512'
-
-
-def digest(path):
-    value = hashlib.sha256()
-    with path.open('rb') as source:
-        for block in iter(lambda: source.read(1024 * 1024), b''):
-            value.update(block)
-    return value.hexdigest()
 
 
 def call(*args, **kwargs):
@@ -42,28 +44,11 @@ def call(*args, **kwargs):
 
 
 def inspect(name):
-    result = subprocess.run(['container', 'inspect', name], capture_output=True, text=True)
-    if result.returncode:
-        # Distinguish a missing container from a stopped/unavailable engine.
-        inventory = json.loads(subprocess.check_output(['container', 'list', '-a', '--format', 'json'], text=True))
-        assert not any(row.get('id') == name or row.get('configuration', {}).get('id') == name for row in inventory), result.stderr
-        return None
-    return json.loads(result.stdout)[0]
+    return inspect_container(name)
 
 
 def snapshot(destination):
-    tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')
-    names = set(filter(None, tracked)) | {PREPARE, 'scripts/setup-runtime-demo.py', 'containers/runtime-demo.Dockerfile'}
-    with tarfile.open(destination, 'w') as archive:
-        def normalize(member):
-            member.uid = member.gid = member.mtime = 0
-            member.uname = member.gname = ''
-            return member
-        for name in sorted(names):
-            path = ROOT / name
-            assert path.is_file() and not path.is_symlink(), name
-            archive.add(path, arcname=name, recursive=False, filter=normalize)
-    return digest(destination)
+    return snapshot_rules(destination, extra_names=(PREPARE, 'scripts/setup-runtime-demo.py', 'containers/runtime-demo.Dockerfile'))
 
 
 def cache_address(row):
@@ -82,10 +67,16 @@ p.write_text('\\n'.join(lines)+'\\n')
     call('container', 'exec', name, 'python3', '-c', program, address)
 
 
-def save_state(path, state):
-    temporary = path.with_suffix('.partial')
-    temporary.write_text(json.dumps(state, indent=2) + '\n')
-    temporary.replace(path)
+def stage_control_script(output):
+    source = Path(__file__).resolve()
+    if source == output / 'control.py':
+        return
+    shutil.copyfile(source, output / 'control.py')
+    package_src = source.parent / 'source_runtime'
+    package_dst = output / 'source_runtime'
+    package_dst.mkdir(exist_ok=True)
+    for name in ('__init__.py', 'common.py'):
+        shutil.copyfile(package_src / name, package_dst / name)
 
 
 def transfer_identity(output, state):
@@ -194,19 +185,15 @@ def main():
 
     assert bool(args.prepared_inputs) == bool(args.prepared_sha256), 'Supply checkpoint and SHA-256 together'
     if args.image:
-        assert re.fullmatch(r'[^\s]+@sha256:[a-f0-9]{64}', args.image), 'Use an immutable image digest'
+        validate_image_ref(args.image, 'Use an immutable image digest')
     if args.cache_url:
-        url = urlsplit(args.cache_url)
-        assert url.scheme in ['http', 'https'] and url.hostname and not url.username and not url.password
+        validate_cache_url(args.cache_url)
+    prepared_verified = False
     if args.prepared_inputs:
         assert re.fullmatch('[a-f0-9]{64}', args.prepared_sha256)
         assert digest(args.prepared_inputs) == args.prepared_sha256
-    if output.exists() and not args.resume:
-        assert state_path.is_file(), 'Refusing to resume an unowned output directory'
-        from source_runtime.common import rules_identity
-        recorded = json.loads(state_path.read_text())
-        assert recorded.get('kind') == 'runtime-demo' and recorded.get('version') == 1 and recorded.get('sourceIdentity') == rules_identity(), 'Automatic resume requires matching owned setup inputs'
-        args.resume = True
+        prepared_verified = True
+    args.resume = resolve_auto_resume(output, args.resume, 'runtime-demo', identity_fn=rules_identity)
     if args.resume:
         state = json.loads(state_path.read_text())
         assert state['version'] == 1
@@ -221,14 +208,10 @@ def main():
     else:
         assert not output.exists(), 'Use an absent output directory or --resume'
         reserve = 32 if args.prepared_inputs and args.cache_url else 60
-        existing = output.parent
-        while not existing.exists():
-            existing = existing.parent
-        assert shutil.disk_usage(existing).free >= reserve * 1024**3, f'Setup needs {reserve} GiB free; no resources were created'
+        require_disk_space(output, reserve, f'Setup needs {reserve} GiB free; no resources were created')
         output.mkdir(parents=True, mode=0o700)
         identity = uuid.uuid4().hex[:10]
         prefix = 'msbuild-runtime-demo-' + identity
-        from source_runtime.common import rules_identity
         state = dict(bazelVersion=selected_bazel_version(), version=1, kind='runtime-demo', sourceIdentity=rules_identity(), id=identity, options=dict(image=args.image, cacheUrl=args.cache_url, preparedSha256=args.prepared_sha256, testCache=args.test_cache or 'yes'),
             cacheImage=CACHE_IMAGE, producer=prefix + '-producer', consumer=prefix + '-consumer', cache=None if args.cache_url else prefix + '-cache', completed=[], ready=False)
 
@@ -256,15 +239,19 @@ def main():
         save()
     if state.get('producerArchive'):
         verify_producer(output, state)
-    if Path(__file__).resolve() != output / 'control.py':
-        shutil.copyfile(Path(__file__).resolve(), output / 'control.py')
-    if args.prepared_inputs and not (output / 'prepared.tar.gz').exists():
-        try:
-            os.link(args.prepared_inputs, output / 'prepared.tar.gz')
-        except OSError:
-            shutil.copyfile(args.prepared_inputs, output / 'prepared.tar.gz')
+    stage_control_script(output)
     if args.prepared_inputs:
-        assert digest(output / 'prepared.tar.gz') == args.prepared_sha256
+        prepared_dest = output / 'prepared.tar.gz'
+        if not prepared_dest.exists():
+            if prepared_verified:
+                try:
+                    os.link(args.prepared_inputs, prepared_dest)
+                except OSError:
+                    stage_source(prepared_dest, args.prepared_sha256, args.prepared_inputs)
+            else:
+                stage_source(prepared_dest, args.prepared_sha256, args.prepared_inputs)
+        elif not prepared_verified or args.prepared_inputs.resolve() != prepared_dest.resolve():
+            assert digest(prepared_dest) == args.prepared_sha256
 
     def image():
         if args.image:
@@ -324,22 +311,26 @@ def main():
         (output / (name + '-packages.txt')).write_text(packages)
 
     config = demo_config(state, args.prepared_sha256)
+    verified_inputs_sha256 = None
     def producer():
         install(state['producer'], config)
         with (output / 'producer.log').open('a') as log:
             call('container', 'exec', state['producer'], 'python3', '/demo/rules/' + PREPARE, 'producer', stdout=log, stderr=subprocess.STDOUT)
     stage('producer', producer)
     def transfer():
+        nonlocal verified_inputs_sha256
         for name in ['seed.json', 'inputs.tar.gz', 'transfer.json']:
             call('container', 'cp', state['producer'] + ':/demo/' + name, output / name)
-        assert digest(output / 'inputs.tar.gz') == json.loads((output / 'transfer.json').read_text())['inputsSha256']
+        actual = digest(output / 'inputs.tar.gz')
+        assert actual == json.loads((output / 'transfer.json').read_text())['inputsSha256']
+        verified_inputs_sha256 = actual
     stage('transfer', transfer)
     row = inspect(state['producer'])
     if row and row['status']['state'] == 'running':
         call('container', 'stop', state['producer'])
 
     def consumer():
-        config['inputsSha256'] = digest(output / 'inputs.tar.gz')
+        config['inputsSha256'] = verified_inputs_sha256 or digest(output / 'inputs.tar.gz')
         install(state['consumer'], config)
         with (output / 'consumer.log').open('a') as log:
             call('container', 'exec', state['consumer'], 'python3', '/demo/rules/' + PREPARE, 'consumer', stdout=log, stderr=subprocess.STDOUT)

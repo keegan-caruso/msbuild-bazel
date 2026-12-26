@@ -5,10 +5,9 @@ import json
 from pathlib import Path
 import platform
 import subprocess
-from urllib.parse import urlsplit
 
 from source_runtime.linux import build_command, setup
-from source_runtime.common import bazel_cache_read_only
+from source_runtime.common import bazel_cache_read_only, validate_cache_url
 
 
 def positive_gib(value):
@@ -44,8 +43,9 @@ def main():
     if args.run and args.test or application and not args.run:
         parser.error('App arguments require --run; choose run or test')
     if args.cache_url:
-        address=urlsplit(args.cache_url)
-        if address.scheme not in ['http','https'] or not address.hostname or address.username or address.password or address.query or address.fragment:
+        try:
+            validate_cache_url(args.cache_url)
+        except ValueError:
             parser.error('--cache-url requires an HTTP(S) endpoint without embedded credentials')
     if platform.system() == 'Darwin':
         if args.system_bwrap:

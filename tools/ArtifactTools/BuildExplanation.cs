@@ -11,6 +11,19 @@ internal sealed record DiagnosticLaunch(string Command, string Target);
 
 internal static class BuildExplanation
 {
+    private static Func<ParseResult, string[]> AddLogArguments(Command command, bool profile)
+    {
+        if (profile)
+        {
+            var log = new Argument<string?>("execution-log") { DefaultValueFactory = _ => null };
+            command.Add(log);
+            return parseResult => parseResult.GetValue(log) is { } path ? [path] : [];
+        }
+        var logs = new Argument<string[]>("logs") { Arity = new ArgumentArity(0, 2), DefaultValueFactory = _ => [] };
+        command.Add(logs);
+        return parseResult => parseResult.GetValue(logs) ?? [];
+    }
+
     internal static Command CreateCommand(bool profile)
     {
         var command = CliHost.CreateCommand(
@@ -20,45 +33,24 @@ internal static class BuildExplanation
         var target = new Argument<string>("target");
         command.Add(workspace);
         command.Add(target);
-        if (profile)
-        {
-            var log = new Argument<string?>("execution-log") { DefaultValueFactory = _ => null };
-            command.Add(log);
-            command.SetAction(parseResult => Execute(parseResult.GetRequiredValue(workspace), parseResult.GetRequiredValue(target),
-                parseResult.GetValue(log) is { } path ? [path] : [], profile: true));
-        }
-        else
-        {
-            var logs = new Argument<string[]>("logs") { Arity = new ArgumentArity(0, 2), DefaultValueFactory = _ => [] };
-            command.Add(logs);
-            command.SetAction(parseResult => Execute(parseResult.GetRequiredValue(workspace), parseResult.GetRequiredValue(target),
-                parseResult.GetValue(logs) ?? [], profile: false));
-        }
+        var getLogs = AddLogArguments(command, profile);
+        command.SetAction(parseResult => Execute(parseResult.GetRequiredValue(workspace), parseResult.GetRequiredValue(target),
+            getLogs(parseResult), profile));
         return command;
     }
 
     internal static int Run(string root, string target, string[] args, bool profile)
     {
         var command = CliHost.CreateRoot(profile ? "Profile Bazel target actions." : "Explain Bazel target rebuilds.");
-        if (profile)
+        var getLogs = AddLogArguments(command, profile);
+        var parsed = command.Parse(args, CliHost.Parser);
+        if (parsed.Errors.Count > 0)
         {
-            var log = new Argument<string?>("execution-log") { DefaultValueFactory = _ => null };
-            command.Add(log);
-            var parsed = command.Parse(args, CliHost.Parser);
-            if (parsed.Errors.Count > 0)
-            {
-                throw new ArgumentException("Usage: bazel run //:profile [-- execution.json]");
-            }
-            return Execute(root, target, parsed.GetValue(log) is { } path ? [path] : [], profile: true);
+            throw new ArgumentException(profile
+                ? "Usage: bazel run //:profile [-- execution.json]"
+                : "Usage: bazel run //:explain [-- before.json after.json]");
         }
-        var logs = new Argument<string[]>("logs") { Arity = new ArgumentArity(0, 2), DefaultValueFactory = _ => [] };
-        command.Add(logs);
-        var explainParsed = command.Parse(args, CliHost.Parser);
-        if (explainParsed.Errors.Count > 0)
-        {
-            throw new ArgumentException("Usage: bazel run //:explain [-- before.json after.json]");
-        }
-        return Execute(root, target, explainParsed.GetValue(logs) ?? [], profile: false);
+        return Execute(root, target, getLogs(parsed), profile);
     }
 
     private static int Execute(string root, string target, string[] logs, bool profile)
@@ -85,45 +77,37 @@ internal static class BuildExplanation
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rules_msbuild", "explain");
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root + "\n" + target)));
         var state = Path.Combine(cache, id + ".json");
-        var temporary = Directory.CreateTempSubdirectory("msbuild-explain-");
-        try
+        using var temporary = new Scratch(prefix: "msbuild-explain-");
+        var log = Path.Combine(temporary.Root, "execution.json");
+        var command = new ProcessStartInfo(Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL") ?? "bazel")
         {
-            var log = Path.Combine(temporary.FullName, "execution.json");
-            var command = new ProcessStartInfo(Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL") ?? "bazel")
-            {
-                WorkingDirectory = root,
-                UseShellExecute = false,
-                ArgumentList = { "build", target, "--execution_log_json_file=" + log },
-            };
-            var start = Stopwatch.GetTimestamp();
-            using var process = Process.Start(command)!;
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-            {
-                return process.ExitCode;
-            }
-            if (profile)
-            {
-                Console.WriteLine(FormattableString.Invariant($"Build elapsed {Stopwatch.GetElapsedTime(start).TotalSeconds:F3}s"));
-                Profile(log);
-                return 0;
-            }
-            var history = File.Exists(state)
-                ? JsonSerializer.Deserialize(File.ReadAllText(state), ArtifactJson.Default.ExplainHistory)!
-                : new Dictionary<string, Dictionary<string, string>>();
-            if (Compare(log, history, true))
-            {
-                Directory.CreateDirectory(cache);
-                var pending = state + "." + Guid.NewGuid();
-                File.WriteAllText(pending, JsonSerializer.Serialize(history, ArtifactJson.Default.ExplainHistory));
-                File.Move(pending, state, true);
-            }
+            WorkingDirectory = root,
+            UseShellExecute = false,
+            ArgumentList = { "build", target, "--execution_log_json_file=" + log },
+        };
+        var start = Stopwatch.GetTimestamp();
+        var exitCode = ProcessRunner.Run(command, "Could not start Bazel");
+        if (exitCode != 0)
+        {
+            return exitCode;
+        }
+        if (profile)
+        {
+            Console.WriteLine(FormattableString.Invariant($"Build elapsed {Stopwatch.GetElapsedTime(start).TotalSeconds:F3}s"));
+            Profile(log);
             return 0;
         }
-        finally
+        var history = File.Exists(state)
+            ? JsonSerializer.Deserialize(File.ReadAllText(state), ArtifactJson.Default.ExplainHistory)!
+            : new Dictionary<string, Dictionary<string, string>>();
+        if (Compare(log, history, true))
         {
-            temporary.Delete(true);
+            Directory.CreateDirectory(cache);
+            var pending = state + "." + Guid.NewGuid();
+            File.WriteAllText(pending, JsonSerializer.Serialize(history, ArtifactJson.Default.ExplainHistory));
+            File.Move(pending, state, true);
         }
+        return 0;
     }
 
     private static IEnumerable<JsonDocument> ReadJsonStream(string path)

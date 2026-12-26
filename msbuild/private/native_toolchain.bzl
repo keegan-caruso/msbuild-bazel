@@ -30,12 +30,49 @@ msbuild_native_toolchain_archive = rule(
     toolchains = ARTIFACT_TOOLCHAINS,
 )
 
+SEALED_TOOLCHAIN_SYMLINKS = {
+    "etc/localtime": "usr/share/zoneinfo/Etc/UTC",
+    "usr/bin/sh": "usr/bin/bash",
+    "usr/bin/cc": "usr/bin/gcc",
+    "usr/bin/c++": "usr/bin/g++",
+    "usr/bin/awk": "usr/bin/mawk",
+    "usr/bin/clang": "usr/bin/clang-18",
+    "usr/bin/clang++": "usr/bin/clang++-18",
+    "usr/bin/clang-cpp": "usr/bin/clang-cpp-18",
+    "usr/bin/lld": "usr/bin/lld-18",
+    "usr/bin/ld.lld": "usr/bin/ld.lld-18",
+    "usr/bin/llvm-ar": "usr/bin/llvm-ar-18",
+    "usr/bin/llvm-nm": "usr/bin/llvm-nm-18",
+    "usr/bin/llvm-objcopy": "usr/bin/llvm-objcopy-18",
+    "usr/bin/llvm-objdump": "usr/bin/llvm-objdump-18",
+    "usr/bin/llvm-ranlib": "usr/bin/llvm-ranlib-18",
+    "usr/bin/llvm-readelf": "usr/bin/llvm-readelf-18",
+    "usr/bin/llvm-strip": "usr/bin/llvm-strip-18",
+    "usr/bin/llvm-config": "usr/bin/llvm-config-18",
+    "usr/bin/llvm-profdata": "usr/bin/llvm-profdata-18",
+    "usr/sbin/rmt": "usr/sbin/rmt-tar",
+}
+
+SEALED_TOOLCHAIN_EXCLUDE_PREFIXES = [
+    "usr/share/locale",
+    "usr/share/man",
+    "usr/share/info",
+    "usr/share/doc",
+]
+
+SEALED_SDK_ACCOUNT_FILES = {
+    "etc/passwd": "root:x:0:0:root:/tmp:/bin/bash\nbuilder:x:1000:1000:Build user:/tmp:/bin/bash\n",
+    "etc/group": "root:x:0:\nbuilder:x:1000:\n",
+    "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files dns\n",
+}
+
 def _package_name(package):
     return package["name"]
 
 def _native_toolchain_packages(ctx):
     root = ctx.actions.declare_directory(ctx.label.name + ".root")
     bundle = ctx.actions.declare_file(ctx.label.name + ".tar") if ctx.attr.archive else None
+    bwrap = ctx.actions.declare_file(ctx.label.name + ".bwrap") if ctx.attr.export_bwrap else None
     request = ctx.actions.declare_file(ctx.label.name + ".json")
     packages = []
     archives = []
@@ -53,19 +90,33 @@ def _native_toolchain_packages(ctx):
         })
         archives.append(archive)
     packages = sorted(packages, key = _package_name)
-    ctx.actions.write(request, json.encode({
+    symlinks = dict(SEALED_TOOLCHAIN_SYMLINKS) if ctx.attr.sealed_defaults else {}
+    symlinks.update(ctx.attr.symlinks)
+    exclude_prefixes = (list(SEALED_TOOLCHAIN_EXCLUDE_PREFIXES) if ctx.attr.sealed_defaults else []) + list(ctx.attr.exclude_prefixes)
+    payload = {
         "packages": packages,
         "manifest": ctx.file.manifest.path if ctx.file.manifest else None,
-        "symlinks": ctx.attr.symlinks,
-        "excludePrefixes": ctx.attr.exclude_prefixes,
+        "symlinks": symlinks,
+        "excludePrefixes": exclude_prefixes,
         "archive": bundle.path if bundle else None,
         "output": root.path,
-    }))
+    }
+    if ctx.attr.archive_symlinks:
+        payload["archiveSymlinks"] = ctx.attr.archive_symlinks
+    if ctx.attr.archive_empty_dirs:
+        payload["archiveEmptyDirs"] = ctx.attr.archive_empty_dirs
+    if ctx.attr.archive_files:
+        payload["archiveFiles"] = ctx.attr.archive_files
+    if ctx.attr.ca_certificates_bundle:
+        payload["caCertificatesBundle"] = ctx.attr.ca_certificates_bundle
+    if bwrap:
+        payload["exportFiles"] = {"usr/bin/bwrap": bwrap.path}
+    ctx.actions.write(request, json.encode(payload))
     artifact_action(
         ctx,
         arguments = ["native-toolchain-packages", request.path],
         inputs = archives + ctx.files.manifest + [request],
-        outputs = [root] + ([bundle] if bundle else []),
+        outputs = [root] + ([bundle] if bundle else []) + ([bwrap] if bwrap else []),
         mnemonic = "MSBuildNativeToolchainPackages",
         env = {"LANG": "en_US.UTF-8"},
         # dpkg-deb comes from the qualified Ubuntu build image, not a declared tool.
@@ -73,14 +124,23 @@ def _native_toolchain_packages(ctx):
         # symlinks. Reassemble the link-preserving bundle before using the SDK.
         execution_requirements = {"block-network": "1", "no-remote": "1"} | ({"no-cache": "1"} if bundle else {}),
     )
-    return [DefaultInfo(files = depset([root])), OutputGroupInfo(archive = depset([bundle] if bundle else []))]
+    groups = {"archive": depset([bundle] if bundle else [])}
+    if bwrap:
+        groups["bwrap"] = depset([bwrap])
+    return [DefaultInfo(files = depset([root])), OutputGroupInfo(**groups)]
 
 _PACKAGE_ATTRS = {
     "packages": attr.label_keyed_string_dict(allow_files = [".deb"], mandatory = True),
     "manifest": attr.label(allow_single_file = True, doc = "Optional sorted file selection. Omit to retain all package files under usr and etc."),
     "symlinks": attr.string_dict(doc = "Explicit post-install aliases, with both paths relative to the toolchain root."),
     "exclude_prefixes": attr.string_list(doc = "Directories omitted from complete-package assembly; incompatible with manifest."),
+    "sealed_defaults": attr.bool(doc = "Apply the standard sealed Ubuntu 26.04 toolchain symlinks and documentation exclusions."),
     "archive": attr.bool(doc = "Also expose a deterministic, link-preserving tar in the archive output group."),
+    "archive_symlinks": attr.string_dict(doc = "Extra symlinks emitted only into the tar archive stream (never into the extracted root)."),
+    "archive_empty_dirs": attr.string_list(doc = "Empty mount directories emitted only into the tar archive stream."),
+    "archive_files": attr.string_dict(doc = "Synthesized UTF-8 text files emitted only into the tar archive stream."),
+    "ca_certificates_bundle": attr.string(doc = "Optional tar archive path for the sorted concatenation of usr/share/ca-certificates/**/*.crt."),
+    "export_bwrap": attr.bool(doc = "Also export standalone usr/bin/bwrap in the bwrap output group."),
 }
 
 msbuild_native_toolchain_packages = rule(

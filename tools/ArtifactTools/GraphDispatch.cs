@@ -1,6 +1,5 @@
 using System.CommandLine;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -95,6 +94,18 @@ internal static class GraphDispatch
             parseResult.GetRequiredValue(copyOutput),
             parseResult.GetRequiredValue(assembly)));
         root.Add(copy);
+
+        var stagePackages = CliHost.CreateCommand("stage-packages", "Stage read-only prepared restore packages.");
+        var stageSource = new Argument<string>("source");
+        var stageTarget = new Argument<string>("staging");
+        stagePackages.Add(stageSource);
+        stagePackages.Add(stageTarget);
+        stagePackages.SetAction(parseResult =>
+        {
+            PreparedPackageStaging.StagePackages(parseResult.GetRequiredValue(stageSource), parseResult.GetRequiredValue(stageTarget));
+            return 0;
+        });
+        root.Add(stagePackages);
     }
 
     internal static int Install(string binary, string destination)
@@ -150,7 +161,7 @@ internal static class GraphDispatch
             args.Add("-p:UseAppHost=false");
             args.Add("-p:RulesMSBuildCopyEngine=false");
         }
-        return Run(start);
+        return ProcessRunner.Run(start, "Could not start the SDK");
     }
 
     internal static int Graph(string[] args)
@@ -184,16 +195,30 @@ internal static class GraphDispatch
             {
                 bwrap.Environment["TMPDIR"] = scratch.Root;
             }
+            var preparedPath = prepared == "-" ? "-" : Path.GetFullPath(prepared);
+            if (preparedPath != "-" && OperatingSystem.IsLinux())
+            {
+                var manifestLeaf = Path.Combine(preparedPath, "prepared", "manifest.json");
+                if (File.Exists(manifestLeaf))
+                {
+                    var preparedDir = Path.GetDirectoryName(PreparedPackageStaging.RealPath(manifestLeaf))!;
+                    if (Directory.Exists(Path.Combine(preparedDir, ".nuget")))
+                    {
+                        PreparedPackageStaging.StagePackages(preparedDir, Path.Combine(scratch.Root, "staged"));
+                        bwrap.Environment["RULES_MSBUILD_PACKAGES_STAGED"] = "1";
+                    }
+                }
+            }
             foreach (var arg in new[]
             {
                 "bash", Path.GetFullPath(sandbox), dotnetRoot, Path.GetFullPath(runner), root,
                 Path.GetFullPath(manifest), scratch.Root, target, mode,
-                prepared == "-" ? "-" : Path.GetFullPath(prepared), profile
+                preparedPath, profile
             })
             {
                 bwrap.ArgumentList.Add(arg);
             }
-            var code = Run(bwrap);
+            var code = ProcessRunner.Run(bwrap, "Could not start the SDK");
             if (code != 0)
             {
                 return code;
@@ -225,7 +250,7 @@ internal static class GraphDispatch
                 {
                     publish.ArgumentList.Add(arg);
                 }
-                return Run(publish);
+                return ProcessRunner.Run(publish, "Could not start the SDK");
             }
             return 0;
         }
@@ -259,27 +284,6 @@ internal static class GraphDispatch
             start.ArgumentList.Add(retain);
             start.ArgumentList.Add(plan == "-" ? "-" : Path.GetFullPath(plan));
         }
-        return Run(start);
-    }
-
-    internal static int Run(ProcessStartInfo start)
-    {
-        using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the SDK");
-        void Cancel(PosixSignalContext context)
-        {
-            context.Cancel = true;
-            try
-            {
-                child.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException) when (child.HasExited)
-            {
-                // Completed concurrently with cancellation.
-            }
-        }
-        using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Cancel);
-        using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Cancel);
-        child.WaitForExit();
-        return child.ExitCode;
+        return ProcessRunner.Run(start, "Could not start the SDK");
     }
 }

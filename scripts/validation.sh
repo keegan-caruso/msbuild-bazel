@@ -16,6 +16,7 @@ run_validation_phase() {
                     python3 -m unittest discover -s tests/benchmarks -v ;;
             esac
             bash scripts/check-dotnet.sh
+            export RULES_MSBUILD_TOOLING_NO_BUILD=1
             ;;
         version)
             bash scripts/check.sh

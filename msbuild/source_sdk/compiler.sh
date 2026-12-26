@@ -24,22 +24,18 @@ if test -d /tmp/sdk-inputs/compiler; then
     test -d completed/aspnetcore
 else
     # Visit all SDK dependencies, deferring SDK compilation and publishing.
+    disable_vmr_publish
     sha256sum -c <<'HASHES'
-df2d47c986323efd7bc4b416c96822c1622ce830d8243b1cc33cc9f7f79ec7c2  build.sh
-9d7158ac6afb7d69365a57c13c1c46d184567230e86d04ae50a5b15761e0e347  build.proj
 fb205e9762588282c4de554b1c00a311f2f37e7619d9cccb97006e4163a5ce12  repo-projects/sdk.proj
 HASHES
-    sed -i 's|/p:Publish=true|/p:Publish=false|' build.sh
-    sed -i '/finish-source-only.proj/d' build.proj
     sed -i '/^<Project /a\  <PropertyGroup><IsUtilityProject>true</IsUtilityProject></PropertyGroup>' repo-projects/sdk.proj
 
     case "$component" in
         fsharp)
+            select_vmr_entry fsharp
             sha256sum -c <<'HASHES'
-6934d14f378df34fc061b951a16c5fd27fb0ba0e8854ebdab419097747427b5c  repo-projects/dotnet.proj
 01231a92ef09d83ae767621553993284cdeb7f6924f53b9b9a9c29d65516a60b  repo-projects/fsharp.proj
 HASHES
-            sed -i 's/Include="sdk" Condition/Include="fsharp" Condition/' repo-projects/dotnet.proj
             required=(fsharp)
             ;;
         compiler)

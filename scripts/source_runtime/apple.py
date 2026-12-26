@@ -1,28 +1,33 @@
 """One owned Apple Container for the source-runtime developer workflow."""
 import fcntl
-import importlib.util
 import json
 import os
 import stat
 import platform
 from pathlib import Path
-import re
 import shlex
 import shutil
 import subprocess
 import tarfile
 import uuid
-from urllib.parse import urlsplit
 
-from .common import ROOT, stage_source, digest, read_recipe, run, save, rules_identity, selected_bazel_version, validate_bazel_version, bazel_cache_read_only
-
-
-def demo_helpers():
-    spec = importlib.util.spec_from_file_location('runtime_demo_control', ROOT/'scripts/setup-runtime-demo.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
+from .common import (
+    bazel_cache_read_only,
+    digest,
+    inspect_container,
+    read_recipe,
+    relay_endpoint,
+    require_disk_space,
+    resolve_auto_resume,
+    rules_identity,
+    run,
+    save,
+    selected_bazel_version,
+    snapshot_rules,
+    stage_source,
+    validate_bazel_version,
+    validate_image_ref,
+)
 
 RELAY_SOCKET = '/var/host-services/shared-cache.sock'
 
@@ -36,13 +41,7 @@ def cache_socket(cache_url, state=None):
         raise ValueError('Shared cache socket changed; use a fresh directory')
     socket_path = recorded if state is not None else supplied
     if socket_path:
-        spec = importlib.util.spec_from_file_location('shared_cache_guest_relay', ROOT/'scripts/shared-cache-guest-relay.py')
-        relay = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(relay)
-        relay.endpoint(cache_url or '')
-        parsed = urlsplit(cache_url)
-        if parsed.query or parsed.fragment:
-            raise ValueError('Shared cache relay URL cannot contain a query or fragment')
+        relay_endpoint(cache_url or '')
         try:
             valid = stat.S_ISSOCK(Path(socket_path).stat().st_mode)
         except OSError:
@@ -59,6 +58,21 @@ def validate_relay_mount(worker, socket_path):
     matches = [mount for mount in mounts if mount.get('destination') == RELAY_SOCKET]
     if len(matches) != 1 or matches[0].get('source') != socket_path:
         raise ValueError('Source-runtime worker shared cache socket mount differs from setup')
+
+
+def extract_rules(worker, rules_sha256):
+    # Skip re-extracting /host/rules.tar on --resume when the worker already
+    # holds the matching frozen rules tree.
+    script = r'''set -eu
+stamp=/source-runtime/rules/.rules.sha256
+if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$1" ]; then
+    exit 0
+fi
+mkdir -p /source-runtime/rules
+tar -xf /host/rules.tar -C /source-runtime/rules
+printf '%s\n' "$1" > "$stamp"
+'''
+    run(['container', 'exec', worker, 'sh', '-c', script, 'extract-rules', rules_sha256])
 
 
 def start_relay(worker, cache_url):
@@ -117,8 +131,7 @@ def operate(args, application):
         bazel_readonly = bazel_cache_read_only(state, getattr(args, 'bazel_cache_read_only', None))
         memory = worker_memory(state, getattr(args, 'worker_memory_gib', None))
         socket_path = cache_socket(state.get('cacheUrl'), state)
-        helpers = demo_helpers()
-        worker = helpers.inspect(state['worker'])
+        worker = inspect_container(state['worker'])
         if not worker or worker['configuration']['labels'].get('rules-msbuild.source-runtime') != state['id']:
             raise ValueError('Source-runtime worker is missing or has different ownership')
         if worker['configuration']['image']['descriptor']['digest'] != state['image'].split('@',1)[1]:
@@ -142,15 +155,7 @@ def setup(args):
     if args.native_toolchain or args.sandbox or args.registry or args.repository_cache or args.host_space_path:
         raise ValueError('Native tool/cache paths are Linux options; Apple setup creates its own declared environment')
     base = args.output.expanduser().resolve()
-    helpers = demo_helpers()
-    if base.exists() and not args.resume:
-        state_path = base/'setup.json'
-        if not state_path.is_file():
-            raise ValueError('Refusing to resume an unowned output directory')
-        recorded = json.loads(state_path.read_text())
-        if recorded.get('kind') != 'apple-source-runtime' or recorded.get('version') != 1 or recorded.get('sourceIdentity') != rules_identity():
-            raise ValueError('Automatic resume requires matching owned setup inputs')
-        args.resume = True
+    args.resume = resolve_auto_resume(base, args.resume, 'apple-source-runtime', identity_fn=rules_identity)
     if args.resume:
         state = json.loads((base/'setup.json').read_text())
         if state.get('kind') != 'apple-source-runtime' or state.get('version') != 1:
@@ -168,12 +173,9 @@ def setup(args):
     else:
         if base.exists():
             raise ValueError('Use a fresh output directory or --resume')
-        parent=base.parent
-        while not parent.exists():parent=parent.parent
-        if shutil.disk_usage(parent).free < 32*1024**3:
-            raise ValueError('A new source-runtime worker needs 32 GiB free')
-        if args.image and not re.fullmatch(r'[^\s]+@sha256:[a-f0-9]{64}',args.image):
-            raise ValueError('Use an immutable image reference')
+        require_disk_space(base, 32, 'A new source-runtime worker needs 32 GiB free')
+        if args.image:
+            validate_image_ref(args.image)
         memory = getattr(args, 'worker_memory_gib', None)
         if memory is None:
             memory = 8
@@ -185,7 +187,7 @@ def setup(args):
         identifier = uuid.uuid4().hex[:10]
         archive = base/'rules.tar'
         state = dict(bazelVersion=selected_bazel_version(),version=1,kind='apple-source-runtime',id=identifier,worker='msbuild-source-runtime-'+identifier,
-                     requestedImage=args.image,cacheUrl=args.cache_url,cacheSocket=socket_path,workerMemoryGiB=memory,bazelCacheReadOnly=bazel_readonly,sourceIdentity=rules_identity(),rulesSha256=helpers.snapshot(archive),ready=False)
+                     requestedImage=args.image,cacheUrl=args.cache_url,cacheSocket=socket_path,workerMemoryGiB=memory,bazelCacheReadOnly=bazel_readonly,sourceIdentity=rules_identity(),rulesSha256=snapshot_rules(archive),ready=False)
         save(base/'setup.json',state)
     with (base/'setup.lock').open('a+') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -215,7 +217,7 @@ def setup(args):
                 state['image']=image['name'].rsplit(':',1)[0]+'@'+image['descriptor']['digest']
                 run(['container','image','tag',tag,state['image']])
             save(base/'setup.json',state)
-        worker=helpers.inspect(state['worker'])
+        worker=inspect_container(state['worker'])
         if worker:
             if worker['configuration']['labels'].get('rules-msbuild.source-runtime') != state['id']:
                 raise ValueError('Container ownership differs')
@@ -229,8 +231,7 @@ def setup(args):
             run(['container','run','-d','--init','--arch','arm64','--name',state['worker'],'--cpus','4','--memory',str(memory)+'G',
                  '--cap-add','SYS_ADMIN','--masked-path','NONE','--read-only-path','NONE',
                  '--label','rules-msbuild.source-runtime='+state['id'],'--volume',str(base)+':/host:ro',*mount,state['image'],'sleep','infinity'])
-        run(['container','exec',state['worker'],'mkdir','-p','/source-runtime/rules'])
-        run(['container','exec',state['worker'],'tar','-xf','/host/rules.tar','-C','/source-runtime/rules'])
+        extract_rules(state['worker'], state['rulesSha256'])
         if socket_path:
             start_relay(state['worker'], state['cacheUrl'])
         command=['container','exec','--env','USE_BAZEL_VERSION='+state['bazelVersion'],state['worker'],'python3','/source-runtime/rules/scripts/setup-source-runtime.py',
