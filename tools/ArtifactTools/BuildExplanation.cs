@@ -61,38 +61,30 @@ internal static class BuildExplanation
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rules_msbuild", "explain");
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root + "\n" + target)));
         var state = Path.Combine(cache, id + ".json");
-        var temporary = Directory.CreateTempSubdirectory("msbuild-explain-");
-        try
+        using var temporary = new Scratch(prefix: "msbuild-explain-");
+        var log = Path.Combine(temporary.Root, "execution.json");
+        var command = new ProcessStartInfo(Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL") ?? "bazel")
         {
-            var log = Path.Combine(temporary.FullName, "execution.json");
-            var command = new ProcessStartInfo(Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL") ?? "bazel")
-            {
-                WorkingDirectory = root,
-                UseShellExecute = false,
-                ArgumentList = { "build", target, "--execution_log_json_file=" + log },
-            };
-            using var process = Process.Start(command)!;
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-            {
-                return process.ExitCode;
-            }
-            var history = File.Exists(state)
-                ? JsonSerializer.Deserialize(File.ReadAllText(state), ArtifactJson.Default.ExplainHistory)!
-                : new Dictionary<string, Dictionary<string, string>>();
-            if (Compare(log, history, true))
-            {
-                Directory.CreateDirectory(cache);
-                var pending = state + "." + Guid.NewGuid();
-                File.WriteAllText(pending, JsonSerializer.Serialize(history, ArtifactJson.Default.ExplainHistory));
-                File.Move(pending, state, true);
-            }
-            return 0;
-        }
-        finally
+            WorkingDirectory = root,
+            UseShellExecute = false,
+            ArgumentList = { "build", target, "--execution_log_json_file=" + log },
+        };
+        var exitCode = ProcessRunner.Run(command, "Could not start Bazel");
+        if (exitCode != 0)
         {
-            temporary.Delete(true);
+            return exitCode;
         }
+        var history = File.Exists(state)
+            ? JsonSerializer.Deserialize(File.ReadAllText(state), ArtifactJson.Default.ExplainHistory)!
+            : new Dictionary<string, Dictionary<string, string>>();
+        if (Compare(log, history, true))
+        {
+            Directory.CreateDirectory(cache);
+            var pending = state + "." + Guid.NewGuid();
+            File.WriteAllText(pending, JsonSerializer.Serialize(history, ArtifactJson.Default.ExplainHistory));
+            File.Move(pending, state, true);
+        }
+        return 0;
     }
 
     private static IEnumerable<JsonDocument> ReadJsonStream(string path)

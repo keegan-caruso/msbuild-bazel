@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Xml;
 using System.Xml.Linq;
-using RulesMSBuild;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -27,12 +25,12 @@ internal static class TestExecution
 
         if (options.SettingsOutput is not null)
         {
-            Program.Safe(options.SettingsOutput);
+            Staging.Safe(options.SettingsOutput);
         }
 
         if (options.WorkingDirectory is not null)
         {
-            Program.Safe(options.WorkingDirectory);
+            Staging.Safe(options.WorkingDirectory);
         }
 
         if (options.FilterArgument is not ("" or "--filter" or "--filter-query"))
@@ -55,7 +53,7 @@ internal static class TestExecution
         {
             foreach (var directory in options.OutputDirectories ?? [])
             {
-                var relative = Program.Safe(directory);
+                var relative = Staging.Safe(directory);
                 var target = Path.Combine(output, "files", relative);
                 var link = Path.Combine(stagingRoot, relative);
                 if (Directory.Exists(link) || File.Exists(link))
@@ -68,8 +66,8 @@ internal static class TestExecution
                 Directory.CreateSymbolicLink(link, target);
             }
             var settings = options.SettingsOutput is not null
-                ? Path.Combine(stagingRoot, Program.Safe(options.SettingsOutput))
-                : options.Settings is not null ? runfiles.Resolve(Program.Safe(options.Settings)) : null;
+                ? Path.Combine(stagingRoot, Staging.Safe(options.SettingsOutput))
+                : options.Settings is not null ? runfiles.Resolve(Staging.Safe(options.Settings)) : null;
             if (settings is not null && !File.Exists(settings))
             {
                 throw new InvalidDataException("Missing declared test settings: " + settings);
@@ -118,7 +116,7 @@ internal static class TestExecution
                     throw new InvalidDataException("VSTest requires an explicit runner");
                 }
 
-                start.ArgumentList.Insert(0, runfiles.Resolve(Program.Safe(options.Runner)));
+                start.ArgumentList.Insert(0, runfiles.Resolve(Staging.Safe(options.Runner)));
                 Add(start, "/Logger:trx;LogFileName=results.trx", "/ResultsDirectory:" + output);
                 if (options.Diagnostics)
                 {
@@ -133,7 +131,7 @@ internal static class TestExecution
                 var adapterSearchPaths = new List<string>();
                 if (options.Adapters is { Length: > 0 })
                 {
-                    var adapters = options.Adapters.Select(p => runfiles.Resolve(Program.Safe(p))).ToArray();
+                    var adapters = options.Adapters.Select(p => runfiles.Resolve(Staging.Safe(p))).ToArray();
                     foreach (var adapter in adapters)
                     {
                         if (!Directory.Exists(adapter))
@@ -148,7 +146,7 @@ internal static class TestExecution
                     {
                         foreach (var file in Directory.GetFiles(adapter, "*", SearchOption.AllDirectories))
                         {
-                            TestProtocolLaunch.CopyInput(file, Path.Combine(start.WorkingDirectory, Program.Safe(RelativePathComponents.LogicalRelative(adapter, file))));
+                            TestProtocolLaunch.CopyInput(file, Path.Combine(start.WorkingDirectory, Staging.Safe(RelativePathComponents.LogicalRelative(adapter, file))));
                         }
                     }
 
@@ -156,7 +154,7 @@ internal static class TestExecution
                 }
                 if (options.CoverageCollector is { } collector)
                 {
-                    var directory = runfiles.Resolve(Program.Safe(collector));
+                    var directory = runfiles.Resolve(Staging.Safe(collector));
                     if (!Directory.Exists(directory))
                     {
                         throw new InvalidDataException("Missing declared coverage collector directory: " + directory);
@@ -197,38 +195,13 @@ internal static class TestExecution
         }
     }
 
-    internal static (int ExitCode, string Output, string Error) Execute(ProcessStartInfo start)
-    {
-        var cancelled = 0;
-        using var process = Process.Start(start) ?? throw new InvalidDataException("Test process could not start");
-        var output = start.RedirectStandardOutput ? process.StandardOutput.ReadToEndAsync() : Task.FromResult("");
-        var error = start.RedirectStandardError ? process.StandardError.ReadToEndAsync() : Task.FromResult("");
-        void Cancel(PosixSignalContext context)
-        {
-            context.Cancel = true;
-            Interlocked.Exchange(ref cancelled, 1);
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (InvalidOperationException) { /* The child exited concurrently. */ }
-        }
-        using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Cancel);
-        using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Cancel);
-        process.WaitForExit();
-        if (cancelled != 0)
-        {
-            throw new InvalidDataException("Test run cancelled");
-        }
-        if (!Task.WhenAll(output, error).Wait(TimeSpan.FromSeconds(5)))
-        {
-            throw new InvalidDataException("Test discovery output streams remained open after process exit");
-        }
-        return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
-    }
+    internal static (int ExitCode, string Output, string Error) Execute(ProcessStartInfo start) =>
+        ProcessRunner.Execute(
+            start,
+            startError: "Test process could not start",
+            cancelError: "Test run cancelled",
+            streamTimeout: TimeSpan.FromSeconds(5),
+            streamTimeoutError: "Test discovery output streams remained open after process exit");
 
     private static void Add(ProcessStartInfo start, params string[] arguments)
     {

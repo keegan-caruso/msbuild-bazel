@@ -11,7 +11,7 @@ internal static class GraphOutputs
 {
     internal static void Export(GraphOutputRequest request)
     {
-        var path = Program.Safe(request.Path);
+        var path = Staging.Safe(request.Path);
         var contract = JsonSerializer.Deserialize(File.ReadAllText(request.Contract), ArtifactJson.Default.OutputContract) ?? throw new InvalidDataException("Missing graph output contract");
         var outputs = new DeclaredOutputs(contract, request);
         outputs.Require(path, request.Directory);
@@ -107,7 +107,7 @@ internal static class GraphOutputs
             }
             if (target == "Publish" && declaration.PublishDirectory is { } publish)
             {
-                directories.Add(Program.Safe(publish));
+                directories.Add(Staging.Safe(publish));
             }
         }
 
@@ -115,7 +115,7 @@ internal static class GraphOutputs
         {
             foreach (var path in paths ?? [])
             {
-                destination.Add(Program.Safe(path));
+                destination.Add(Staging.Safe(path));
             }
         }
 

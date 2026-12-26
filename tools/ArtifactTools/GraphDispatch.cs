@@ -1,6 +1,5 @@
 using System.CommandLine;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -87,6 +86,7 @@ internal static class GraphDispatch
             parseResult.GetRequiredValue(copyOutput),
             parseResult.GetRequiredValue(assembly)));
         root.Add(copy);
+
     }
 
     internal static ProcessStartInfo Dotnet(string executable, string scratch)
@@ -136,7 +136,7 @@ internal static class GraphDispatch
             args.Add("-p:UseAppHost=false");
             args.Add("-p:RulesMSBuildCopyEngine=false");
         }
-        return Run(start);
+        return ProcessRunner.Run(start, "Could not start the SDK");
     }
 
     internal static int Graph(string[] args)
@@ -187,27 +187,6 @@ internal static class GraphDispatch
             start.ArgumentList.Add(retain);
             start.ArgumentList.Add(plan == "-" ? "-" : Path.GetFullPath(plan));
         }
-        return Run(start);
-    }
-
-    internal static int Run(ProcessStartInfo start)
-    {
-        using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the SDK");
-        void Cancel(PosixSignalContext context)
-        {
-            context.Cancel = true;
-            try
-            {
-                child.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException) when (child.HasExited)
-            {
-                // Completed concurrently with cancellation.
-            }
-        }
-        using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Cancel);
-        using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Cancel);
-        child.WaitForExit();
-        return child.ExitCode;
+        return ProcessRunner.Run(start, "Could not start the SDK");
     }
 }

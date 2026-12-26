@@ -98,7 +98,7 @@ internal static class ContractSelection
             }
 
             var project = (JsonObject)sourceProject.DeepClone();
-            var configuration = (JsonObject)sourceConfiguration.DeepClone();
+            var configuration = (JsonObject)project["Configurations"]![0]!;
             if (externalProjects[path] is JsonObject external)
             {
                 var projInputs = (project["Inputs"] as JsonArray ?? [])
@@ -126,7 +126,6 @@ internal static class ContractSelection
                 inputs.Add(item!.GetValue<string>());
             }
 
-            project["Configurations"] = new JsonArray(configuration);
             projects[path] = project;
         }
 
@@ -137,7 +136,16 @@ internal static class ContractSelection
             throw new InvalidDataException("Project selection requires owned entries and reachable external projects");
         }
 
-        var result = (JsonObject)contract.DeepClone();
+        var result = new JsonObject();
+        foreach (var (key, value) in contract)
+        {
+            if (key is "Entry" or "Entries" or "Projects" or "DefinitionDigests" or "ExternalProjects" ||
+                (key == "PartitionReferences" && value is JsonObject))
+            {
+                continue;
+            }
+            result[key] = value?.DeepClone();
+        }
         result["Entry"] = entries[0];
         result["Entries"] = new JsonArray(entries.Select(value => (JsonNode)JsonValue.Create(value)!).ToArray());
         result["Projects"] = projects;

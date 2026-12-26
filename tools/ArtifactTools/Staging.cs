@@ -7,10 +7,11 @@ internal sealed class Scratch : IDisposable
         get;
     }
 
-    internal Scratch(string? output = null)
+    internal Scratch(string? output = null, string? prefix = null)
     {
-        Root = output == null ? Directory.CreateTempSubdirectory("msbuild-").FullName :
-            Directory.CreateDirectory(Path.Combine(output, ".stage." + Path.GetRandomFileName())).FullName;
+        Root = string.IsNullOrEmpty(output)
+            ? Directory.CreateTempSubdirectory(prefix ?? "msbuild-").FullName
+            : Directory.CreateDirectory(Path.Combine(output, (prefix ?? ".stage.") + Path.GetRandomFileName())).FullName;
     }
 
     public void Dispose()
@@ -34,14 +35,17 @@ internal sealed class Scratch : IDisposable
 
 internal static class Staging
 {
-    private static string Under(string root, string relative)
+    internal static string Safe(string value)
     {
-        if (!RelativePathComponents.IsSafeRelative(relative))
+        if (string.IsNullOrEmpty(value) || !RelativePathComponents.IsSafeRelative(value) || value.IndexOfAny(['\0', '\r', '\n']) >= 0)
         {
-            throw new InvalidDataException("Invalid destination: " + relative);
+            throw new InvalidDataException("Unsafe logical path: " + value);
         }
-        return Path.Combine(root, relative);
+
+        return value;
     }
+
+    internal static string Under(string root, string relative) => Path.Combine(root, Safe(relative));
 
     internal static int Metadata(string tree, string index, string expected, string entry, string output, string[] names)
     {

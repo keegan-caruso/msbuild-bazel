@@ -8,21 +8,13 @@ namespace RulesMSBuild.ArtifactTools;
 internal static class Program
 {
     private static T Read<T>(string path, JsonTypeInfo<T> type) => JsonSerializer.Deserialize(File.ReadAllText(path), type)!;
-    internal static string Safe(string value)
-    {
-        if (string.IsNullOrEmpty(value) || !RelativePathComponents.IsSafeRelative(value) || value.IndexOfAny(['\0', '\r', '\n']) >= 0)
-        {
-            throw new InvalidDataException("Unsafe logical path: " + value);
-        }
 
-        return value;
-    }
     internal static void Copy(string source, string target)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         if (File.Exists(target))
         {
-            if (!File.ReadAllBytes(source).AsSpan().SequenceEqual(File.ReadAllBytes(target)))
+            if (!FilesEqual(source, target))
             {
                 throw new InvalidDataException("Conflicting runtime/input destination: " + target);
             }
@@ -30,6 +22,31 @@ internal static class Program
             return;
         }
         File.Copy(source, target);
+    }
+
+    private static bool FilesEqual(string source, string target)
+    {
+        using var left = File.OpenRead(source);
+        using var right = File.OpenRead(target);
+        if (left.Length != right.Length)
+        {
+            return false;
+        }
+        var leftBuffer = new byte[65536];
+        var rightBuffer = new byte[65536];
+        while (true)
+        {
+            var leftRead = left.ReadAtLeast(leftBuffer, leftBuffer.Length, throwOnEndOfStream: false);
+            var rightRead = right.ReadAtLeast(rightBuffer, rightBuffer.Length, throwOnEndOfStream: false);
+            if (leftRead != rightRead || !leftBuffer.AsSpan(0, leftRead).SequenceEqual(rightBuffer.AsSpan(0, rightRead)))
+            {
+                return false;
+            }
+            if (leftRead == 0)
+            {
+                return true;
+            }
+        }
     }
     public static int Main(string[] args)
     {
@@ -40,7 +57,7 @@ internal static class Program
                 using var doc = JsonDocument.Parse(File.ReadAllText(requestPath));
                 if (doc.RootElement.TryGetProperty("mode", out _))
                 {
-                    return GraphDispatch.Run(SyncLaunch.Configure(requestPath, files, context, args));
+                    return ProcessRunner.Run(SyncLaunch.Configure(requestPath, files, context, args), "Could not start the SDK");
                 }
                 if (doc.RootElement.TryGetProperty("command", out _))
                 {
