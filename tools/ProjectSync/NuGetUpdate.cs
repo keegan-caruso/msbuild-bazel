@@ -156,8 +156,7 @@ internal static class NuGetUpdate
             Directory.CreateDirectory(httpCache);
             var workspace = Path.Combine(scratch, "workspace");
             Directory.CreateDirectory(workspace);
-            var originals = new Dictionary<string, string>(StringComparer.Ordinal);
-            Copy(source, workspace, originals);
+            var originals = Copy(source, workspace);
             NuGetConfigs.RequireRoot(workspace);
             var seeds = NuGetLocks.SeedSharedDirectories(workspace);
             var packageRoot = Path.Combine(scratch, "packages");
@@ -257,7 +256,7 @@ internal static class NuGetUpdate
                 // Record authored configuration intent, including the build-only framework.
                 properties,
                 entryProperties = mappings.EntryProperties,
-                configDigests = NuGetConfigs.Capture(workspace, configPaths, source, home, originals),
+                configDigests = NuGetConfigs.Capture(workspace, configPaths, home, originals),
                 lockFiles = locks.Keys.ToArray(),
                 packages,
             }, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
@@ -267,11 +266,12 @@ internal static class NuGetUpdate
                 throw new InvalidDataException("NuGet manifest overlaps a project lockfile");
             }
             prepare?.Invoke(workspace, packageRoot, packages, products);
-            foreach (var (path, digest) in originals)
+            foreach (var (relative, digest) in originals)
             {
+                var path = Path.Combine(source, relative);
                 if (!File.Exists(path) || Digest(path) != digest)
                 {
-                    throw new InvalidDataException("Input changed during NuGet update: " + Path.GetRelativePath(source, path));
+                    throw new InvalidDataException("Input changed during NuGet update: " + relative);
                 }
             }
             if (check)
@@ -380,29 +380,36 @@ internal static class NuGetUpdate
 
     internal static string Digest(string path) => FileDigests.Sha256Upper(path);
 
-    internal static void Copy(string source, string destination, Dictionary<string, string> originals)
+    internal static Dictionary<string, string> Copy(string source, string destination)
     {
-        foreach (var path in Directory.EnumerateFileSystemEntries(source))
+        var originals = new Dictionary<string, string>(RelativePathComponents.NativeComparer);
+        CopyDirectory(source, destination);
+        return originals;
+
+        void CopyDirectory(string directory, string output)
         {
-            var name = Path.GetFileName(path);
-            var isDirectory = Directory.Exists(path);
-            if (MSBuildPolicy.IsIgnoredWorkspaceEntry(name, isDirectory))
+            foreach (var path in Directory.EnumerateFileSystemEntries(directory))
             {
-                continue;
-            }
-            if (new FileInfo(path).LinkTarget is not null || (OperatingSystem.IsWindows() && isDirectory && new DirectoryInfo(path).LinkTarget is not null))
-            {
-                throw new InvalidDataException("NuGet update requires authored files without symlinks: " + path);
-            }
-            var target = Path.Combine(destination, name);
-            if (isDirectory)
-            {
-                Directory.CreateDirectory(target);
-                Copy(path, target, originals);
-            }
-            else
-            {
-                originals.Add(path, FileDigests.CopyAndSha256Upper(path, target));
+                var name = Path.GetFileName(path);
+                var isDirectory = Directory.Exists(path);
+                if (MSBuildPolicy.IsIgnoredWorkspaceEntry(name, isDirectory))
+                {
+                    continue;
+                }
+                if (new FileInfo(path).LinkTarget is not null || (OperatingSystem.IsWindows() && isDirectory && new DirectoryInfo(path).LinkTarget is not null))
+                {
+                    throw new InvalidDataException("NuGet update requires authored files without symlinks: " + path);
+                }
+                var target = Path.Combine(output, name);
+                if (isDirectory)
+                {
+                    Directory.CreateDirectory(target);
+                    CopyDirectory(path, target);
+                }
+                else
+                {
+                    originals.Add(RelativePathComponents.LogicalRelative(source, path), FileDigests.CopyAndSha256Upper(path, target));
+                }
             }
         }
     }

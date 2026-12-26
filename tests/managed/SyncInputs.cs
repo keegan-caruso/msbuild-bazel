@@ -395,9 +395,9 @@ public sealed class SyncInputs : SyncFixture
     [Fact]
     public void CppCliDependencyTracksSourcesAndManagedDependencies()
     {
-        const string native = "bridge/Bridge.vcxproj";
+        const string native = "bridge/Bridge.VCXPROJ";
         const string targets = """<Project><Target Name="Build" /></Project>""";
-        Write(App, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="bridge/Bridge.vcxproj" /></ItemGroup></Project>"""));
+        Write(App, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="bridge/Bridge.VCXPROJ" /></ItemGroup></Project>"""));
         Write("base/Base.csproj", Project.Replace("Exe", "Library"));
         Write(native, """
             <Project>

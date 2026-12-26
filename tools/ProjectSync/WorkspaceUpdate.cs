@@ -67,8 +67,7 @@ internal static class WorkspaceUpdate
 
         try
         {
-            var originals = new Dictionary<string, string>(StringComparer.Ordinal);
-            NuGetUpdate.Copy(root, stage, originals);
+            var originals = NuGetUpdate.Copy(root, stage);
             var files = new List<string> { "graph.generated.json", "graph.generated.bzl" };
             if (WorkspaceInit.Refresh(stage, sdk, packages))
             {
@@ -117,7 +116,7 @@ internal static class WorkspaceUpdate
                 var content = File.ReadAllText(source);
                 if (!File.Exists(target) || content != File.ReadAllText(target))
                 {
-                    if (!originals.ContainsKey(target) && (Path.Exists(target) || new FileInfo(target).LinkTarget is not null))
+                    if (!originals.ContainsKey(file) && (Path.Exists(target) || new FileInfo(target).LinkTarget is not null))
                     {
                         throw new InvalidDataException("New file appeared during update: " + file);
                     }
@@ -129,8 +128,9 @@ internal static class WorkspaceUpdate
             {
                 throw new InvalidDataException("Stale workspace. Run bazel run //:update");
             }
-            foreach (var (path, digest) in originals)
+            foreach (var (relative, digest) in originals)
             {
+                var path = Path.Combine(root, relative);
                 if (!File.Exists(path) || NuGetUpdate.Digest(path) != digest)
                 {
                     throw new InvalidDataException("Input changed during update: " + path);

@@ -5,6 +5,15 @@ namespace RulesMSBuild;
 // Filesystem containment and reparse-point checks remain the caller's job.
 internal static class RelativePathComponents
 {
+    internal static StringComparer NativeComparer { get; } = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    internal static StringComparison NativeComparison { get; } = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    internal static string? LogicalParent(string path)
+    {
+        var slash = path.LastIndexOf('/');
+        return slash < 0 ? null : path[..slash];
+    }
+
     // MSBuild probes these names with fixed casing. On a case-insensitive
     // volume a default item can also name the same file as authored.
     internal static bool IsDirectoryBuildProbe(string path) =>

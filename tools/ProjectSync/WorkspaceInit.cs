@@ -406,7 +406,7 @@ internal static class WorkspaceInit
                         EvaluationContext = evaluationContext
                     });
                 }
-                catch (InvalidProjectFileException error) when (Path.GetExtension(path) == ".vcxproj")
+                catch (InvalidProjectFileException error) when (CppHelperBinding.IsNativeProject(path))
                 {
                     // ProjectGraph replaces the import diagnostic with the parent edge.
                     Console.Error.WriteLine(error.Message);
