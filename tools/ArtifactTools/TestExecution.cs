@@ -11,11 +11,7 @@ internal static class TestExecution
 {
     internal static void Validate(TestOptions options)
     {
-        if (options.Protocol is not ("mtp" or "vstest"))
-        {
-            throw new InvalidDataException("Unknown test protocol: " + options.Protocol);
-        }
-
+        _ = TestProtocol.For(options);
         _ = TestSharding.Configuration();
 
         if (options.Settings is not null && options.SettingsOutput is not null)
@@ -41,7 +37,7 @@ internal static class TestExecution
 
     internal static int Run(ProcessStartInfo start, TestOptions options, Runfiles runfiles, string stagingRoot)
     {
-        var protocol = options.Protocol;
+        var protocol = TestProtocol.For(options);
         var output = Environment.GetEnvironmentVariable("TEST_UNDECLARED_OUTPUTS_DIR") ?? Path.Combine(stagingRoot, "test-results");
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
@@ -51,20 +47,7 @@ internal static class TestExecution
         var exitCode = 0;
         try
         {
-            foreach (var directory in options.OutputDirectories ?? [])
-            {
-                var relative = Staging.Safe(directory);
-                var target = Path.Combine(output, "files", relative);
-                var link = Path.Combine(stagingRoot, relative);
-                if (Directory.Exists(link) || File.Exists(link))
-                {
-                    throw new InvalidDataException("Test output directory collides with a runtime input: " + relative);
-                }
-
-                Directory.CreateDirectory(target);
-                Directory.CreateDirectory(Path.GetDirectoryName(link)!);
-                Directory.CreateSymbolicLink(link, target);
-            }
+            TestProtocolLaunch.PrepareOutputs(options, stagingRoot, output);
             var settings = options.SettingsOutput is not null
                 ? Path.Combine(stagingRoot, Staging.Safe(options.SettingsOutput))
                 : options.Settings is not null ? runfiles.Resolve(Staging.Safe(options.Settings)) : null;
@@ -73,117 +56,20 @@ internal static class TestExecution
                 throw new InvalidDataException("Missing declared test settings: " + settings);
             }
 
-            if (protocol == "mtp")
-            {
-                // Own the reporting destination: arbitrary arguments must not disable or redirect it.
-                foreach (var argument in start.ArgumentList.Skip(1))
-                {
-                    if (new[] { "--report-trx", "--results-directory", "--minimum-expected-tests", "--ignore-exit-code", "--list-tests", "--help", "--config-file" }.Any(option => argument.Split('=')[0].StartsWith(option, StringComparison.Ordinal)))
-                    {
-                        throw new InvalidDataException("Test argument is controlled by the Bazel test adapter: " + argument);
-                    }
-                }
-
-                Add(start, "--report-trx", "--report-trx-filename", "results.trx", "--results-directory", output);
-                if (settings is not null)
-                {
-                    Add(start, "--config-file", settings);
-                }
-
-                var filter = Environment.GetEnvironmentVariable("TESTBRIDGE_TEST_ONLY");
-                if (!string.IsNullOrEmpty(filter))
-                {
-                    if (options.FilterArgument.Length == 0)
-                    {
-                        throw new InvalidDataException("MTP filtering requires an explicit test_filter_argument supported by the test framework");
-                    }
-
-                    Add(start, options.FilterArgument, filter);
-                }
-            }
-            if (protocol == "vstest")
-            {
-                foreach (var argument in start.ArgumentList.Skip(1))
-                {
-                    if (new[] { "/logger", "--logger", "/resultsdirectory", "--resultsdirectory", "/listtests", "--listtests", "/settings", "--settings", "/testadapterpath", "--testadapterpath", "/testadapterloadingstrategy", "--testadapterloadingstrategy", "/?", "--help", "--" }.Contains(argument.Split(':', '=')[0], StringComparer.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidDataException("Test argument is controlled by the Bazel test adapter: " + argument);
-                    }
-                }
-
-                if (options.Runner is null)
-                {
-                    throw new InvalidDataException("VSTest requires an explicit runner");
-                }
-
-                start.ArgumentList.Insert(0, runfiles.Resolve(Staging.Safe(options.Runner)));
-                Add(start, "/Logger:trx;LogFileName=results.trx", "/ResultsDirectory:" + output);
-                if (options.Diagnostics)
-                {
-                    Add(start, "/Diag:" + Path.Combine(output, "vstest.log"));
-                }
-
-                if (settings is not null)
-                {
-                    Add(start, "/Settings:" + settings);
-                }
-
-                var adapterSearchPaths = new List<string>();
-                if (options.Adapters is { Length: > 0 })
-                {
-                    var adapters = options.Adapters.Select(p => runfiles.Resolve(Staging.Safe(p))).ToArray();
-                    foreach (var adapter in adapters)
-                    {
-                        if (!Directory.Exists(adapter))
-                        {
-                            throw new InvalidDataException("Missing declared test adapter directory: " + adapter);
-                        }
-                    }
-                    // DotnetTestHostManager discovers adapters beside the test
-                    // assembly, even when the console has TestAdapterPath set.
-                    // Compose the declared adapter files with collision checks.
-                    foreach (var adapter in adapters)
-                    {
-                        foreach (var file in Directory.GetFiles(adapter, "*", SearchOption.AllDirectories))
-                        {
-                            TestProtocolLaunch.CopyInput(file, Path.Combine(start.WorkingDirectory, Staging.Safe(RelativePathComponents.LogicalRelative(adapter, file))));
-                        }
-                    }
-
-                    adapterSearchPaths.AddRange(adapters);
-                }
-                if (options.CoverageCollector is { } collector)
-                {
-                    var directory = runfiles.Resolve(Staging.Safe(collector));
-                    if (!Directory.Exists(directory))
-                    {
-                        throw new InvalidDataException("Missing declared coverage collector directory: " + directory);
-                    }
-                    adapterSearchPaths.Add(directory);
-                }
-                if (adapterSearchPaths.Count > 0)
-                {
-                    Add(start, "/TestAdapterPath:" + string.Join(';', adapterSearchPaths));
-                }
-                var filter = Environment.GetEnvironmentVariable("TESTBRIDGE_TEST_ONLY");
-                if (!string.IsNullOrEmpty(filter))
-                {
-                    Add(start, "/TestCaseFilter:" + filter);
-                }
-                // VSTest launches another dotnet process; the declared host must
-                // also govern that child instead of a path in captured settings.
-                Add(start, "--", "RunConfiguration.DotNetHostPath=" + start.FileName);
-            }
+            protocol.Configure(start, options, runfiles, output, settings);
             var coverage = TestCoverage.Create(options, output);
-            if (!TestSharding.Configure(start, options, stagingRoot))
+            if (!TestSharding.Configure(start, options, stagingRoot, protocol))
             {
                 coverage?.WriteEmpty();
                 Write(xml, [], watch.Elapsed);
                 return 0;
             }
-            coverage?.Configure(start, protocol);
+            if (coverage is not null)
+            {
+                protocol.ConfigureCoverage(start);
+            }
             exitCode = Execute(start, "Test run").ExitCode;
-            var result = Report(report, xml, exitCode, options.AllowEmpty, protocol == "mtp", watch.Elapsed);
+            var result = Report(report, xml, exitCode, options.AllowEmpty, protocol is MtpProtocol, watch.Elapsed);
             coverage?.Finish(empty: result.TestCount == 0);
             return result.ExitCode;
         }
@@ -197,14 +83,6 @@ internal static class TestExecution
 
     internal static (int ExitCode, string Output, string Error) Execute(ProcessStartInfo start, string operation, bool discovery = false) =>
         ProcessRunner.Execute(start, operation + " could not start", operation, TimeSpan.FromSeconds(5), discovery);
-
-    private static void Add(ProcessStartInfo start, params string[] arguments)
-    {
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-    }
 
     private static XElement Error(string name, string message) => new("testcase", new XAttribute("name", name), new XAttribute("classname", "Bazel.TestRunner"), new XElement("error", new XAttribute("message", message), message));
 

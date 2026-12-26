@@ -85,7 +85,7 @@ internal static class TestProtocolLaunch
         {
             throw new InvalidDataException("Unsupported runtime launch mode: " + mode);
         }
-        if (mode == "corerun" && request.TestOptions.Protocol == "vstest")
+        if (mode == "corerun" && protocol is not ("executable" or "application") && TestProtocol.For(request.TestOptions) is VsTestProtocol)
         {
             throw new InvalidDataException("VSTest requires a dotnet runtime host");
         }
@@ -130,18 +130,33 @@ internal static class TestProtocolLaunch
         return TestExecution.Run(start, request.TestOptions, runfiles, temporary.Root);
     }
 
-    private static int RunExecutable(ProcessStartInfo start, TestOptions options, string temporary)
+    internal static string[] PrepareOutputs(TestOptions options, string stagingRoot, string? output = null)
     {
         var directories = options.OutputDirectories ?? [];
         foreach (var path in directories)
         {
-            var destination = Staging.Under(temporary, path);
+            var destination = Staging.Under(stagingRoot, path);
             if (Path.Exists(destination))
             {
                 throw new InvalidDataException("Test output directory collides with a runtime input: " + path);
             }
-            Directory.CreateDirectory(destination);
+            if (output is null)
+            {
+                Directory.CreateDirectory(destination);
+            }
+            else
+            {
+                var target = Directory.CreateDirectory(Path.Combine(output, "files", path));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                Directory.CreateSymbolicLink(destination, target.FullName);
+            }
         }
+        return directories;
+    }
+
+    private static int RunExecutable(ProcessStartInfo start, TestOptions options, string temporary)
+    {
+        var directories = PrepareOutputs(options, temporary);
         try
         {
             var result = TestExecution.Execute(start, "Executable").ExitCode;
