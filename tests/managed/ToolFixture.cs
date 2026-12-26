@@ -6,7 +6,7 @@ public abstract class ToolFixture : IDisposable
 {
     protected static string Repository => Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT")
         ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
-    protected string Root { get; } = Directory.CreateTempSubdirectory("managed-test-").FullName;
+    protected string Root { get; private set; } = Directory.CreateTempSubdirectory("managed-test-").FullName;
     protected static string SDK => Environment.GetEnvironmentVariable("RULES_MSBUILD_DOTNET_ROOT")
         ?? throw new InvalidOperationException("Set RULES_MSBUILD_DOTNET_ROOT");
     protected static string Dotnet => Path.Combine(SDK, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
@@ -29,6 +29,22 @@ public abstract class ToolFixture : IDisposable
         Environment.GetEnvironmentVariable("RULES_MSBUILD_" + name.ToUpperInvariant())
         ?? Path.Combine(Repository, $"tools/{name}/bin/Release/net11.0/{name}.dll");
 
+    private readonly string? parent;
+
+    protected ToolFixture(bool nested = false)
+    {
+        if (!nested) return;
+        parent = Root;
+        Root = Directory.CreateDirectory(PathOf("workspace")).FullName;
+    }
+
+    protected void RenameRoot(string suffix)
+    {
+        string renamed = Root + suffix;
+        Directory.Move(Root, renamed);
+        Root = renamed;
+    }
+
     protected string PathOf(params string[] parts) => Path.Combine(Root, Path.Combine(parts));
 
     protected void Write(string relative, string text)
@@ -39,6 +55,13 @@ public abstract class ToolFixture : IDisposable
     }
 
     protected string Read(string relative) => File.ReadAllText(PathOf(relative));
+
+    protected static string Command(params string[] args)
+    {
+        var result = Run(Dotnet, args);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        return result.Stdout.Trim();
+    }
 
     protected static (int Code, string Stdout, string Stderr) Run(
         string executable, IEnumerable<string> args, string? cwd = null, IDictionary<string, string?>? env = null)
@@ -72,7 +95,7 @@ public abstract class ToolFixture : IDisposable
         return (process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
     }
 
-    public void Dispose() => Directory.Delete(Root, recursive: true);
+    public void Dispose() => Directory.Delete(parent ?? Root, recursive: true);
 }
 
 public abstract class SyncFixture : ToolFixture
