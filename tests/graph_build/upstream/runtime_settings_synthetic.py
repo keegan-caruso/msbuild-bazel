@@ -46,7 +46,7 @@ msbuild_layout(name="empty_layout",paths={"empty.runsettings":".runsettings"})
 runtime_test_settings(name="filtered",tool=":tool_layout",layout=":filtered_layout",filter="FullyQualifiedName~NetworkStream")
 runtime_test_settings(name="empty",tool=":tool_layout",layout=":empty_layout",filter="FullyQualifiedName~NetworkStream")
 ''')
-    bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base / 'output-base')]
+    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'output-base')]
     environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
     def run(label, success=True):
         bep = base / (label + '.bep')

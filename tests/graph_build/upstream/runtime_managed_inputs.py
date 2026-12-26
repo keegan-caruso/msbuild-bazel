@@ -58,7 +58,7 @@ def main():
     environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
     for name in ['RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
-    bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
+    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve())]
     options = ['--jobs=1', '--local_test_jobs=1',
                '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
     scratch = results / 'scratch'

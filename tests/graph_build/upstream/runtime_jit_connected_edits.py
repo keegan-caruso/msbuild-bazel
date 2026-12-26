@@ -59,7 +59,7 @@ def main():
         assert not args.output_base.exists()
     results.mkdir(parents=True, exist_ok=False)
     endpoint = os.environ['RULES_MSBUILD_BAZEL_CACHE_URL']
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()), 'test', '//:jit_tests',
+    command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve()), 'test', '//:jit_tests',
         '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--strategy=RuntimeNative=standalone', '--disk_cache=', '--remote_cache=' + endpoint, '--remote_cache_async=false',
         '--remote_download_outputs=all', '--remote_upload_local_results=' + str(not expected).lower(),

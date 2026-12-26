@@ -63,7 +63,7 @@ def main():
     data['projectDefaults']['preparedRestore'] = True
     mapping.write_text(json.dumps(data)+'\n')
     environment = dict(os.environ)
-    launcher = environment.get('RULES_MSBUILD_BAZEL', str(ROOT/'scripts/bazel-launcher.sh'))
+    launcher = environment.get('RULES_MSBUILD_BAZEL', str(ROOT/'scripts/bazel.sh'))
     common = ['--jobs=2', '--local_test_jobs=1',
               '--remote_cache=', '--disk_cache=', '--noshow_progress']
     rows = []

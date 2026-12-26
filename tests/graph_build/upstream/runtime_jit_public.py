@@ -43,7 +43,7 @@ def main():
     node_count = sum(len(project.get("Configurations", [{}])) for project in contract["Projects"].values())
     for path, value in metadata['sourceDigests'].items():
         assert digest(root / path) == value, path
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()), 'test', '//:jit_tests',
+    command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve()), 'test', '//:jit_tests',
         '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--disk_cache=', '--remote_cache=', '--nocache_test_results', '--test_output=all', '--lockfile_mode=off']
     rows = []

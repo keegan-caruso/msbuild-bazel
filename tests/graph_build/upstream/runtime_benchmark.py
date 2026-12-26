@@ -183,7 +183,7 @@ def main():
     common = ['-p:UseSharedCompilation=false', '-p:NETCoreSdkBundledVersionsProps=' + stable_sdk + '/sdk/' + contract['SdkVersion'] + '/Microsoft.NETCoreSdk.BundledVersions.props',
               '-p:PathMap=' + stable + '=/_/workspace%2C' + stable_sdk + '=/_/sdk']
     raw_command = raw_host + ['msbuild', stable + '/' + contract['Entry'], '-graphBuild', '-m:4', '-t:Build', '-nologo', *common, *properties]
-    bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()),
+    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve()),
              'build', '//:graph', '--jobs=4', '--strategy=MSBuildGraph=linux-sandbox', '--spawn_strategy=linux-sandbox',
              '--disk_cache=', '--remote_cache=', '--noshow_progress']
     rows = []

@@ -71,7 +71,7 @@ def build_command(base, action, arguments=()):
             raise ValueError('Saved read-only Bazel wrapper is missing or changed')
     env = dict(os.environ, **state['environment'])
     env.update(DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0')
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
                '--output_base=' + str(base / 'bazel'), action]
     if action == 'run':
         command += ['//:app', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox', '--', *arguments]
@@ -175,7 +175,7 @@ def setup(args):
             if name in os.environ and not executable.is_file():
                 raise ValueError(name + ' points to a missing bootstrap tool: ' + str(executable))
         if not (sdk / 'dotnet').is_file() or not bazelisk.is_file():
-            run(['bash', ROOT / 'scripts/setup.sh', '--toolchain-only'])
+            run(['bash', ROOT / 'scripts/setup.sh', '--with-dotnet'])
         wrapper = base / 'bazelisk.sh'
         distdir = base / 'downloads/nuget-dist'
         distdir.mkdir(parents=True, exist_ok=True)
@@ -183,7 +183,7 @@ def setup(args):
         state['bazelWrapperSha256'] = digest(wrapper)
         env = dict(os.environ, DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0',
                    RULES_MSBUILD_DOTNET_ROOT=str(sdk), RULES_MSBUILD_BAZELISK=str(wrapper),
-                   RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel-launcher.sh'),
+                   RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel.sh'),
                    USE_BAZEL_VERSION=identity['bazelVersion'], BAZELISK_HOME=os.environ.get('BAZELISK_HOME', str(ROOT / '.cache/bazelisk')))
         if args.repository_cache:
             env['RULES_MSBUILD_TEST_REPOSITORY_CACHE'] = str(args.repository_cache.resolve())
@@ -195,7 +195,7 @@ def setup(args):
             'bash', '-euo', 'pipefail', '-c',
             'sdk_ver="$("$1" --version | tr -d "\\r")"; test "$sdk_ver" = "$2"; '
             'bazel_ver="$("$3" --version)"; case "$bazel_ver" in "bazel $4"|"bazel $4- (@non-git)") ;; *) exit 1 ;; esac',
-            '_', str(sdk / 'dotnet'), expected_sdk, str(ROOT / 'scripts/bazel-launcher.sh'), identity['bazelVersion'],
+            '_', str(sdk / 'dotnet'), expected_sdk, str(ROOT / 'scripts/bazel.sh'), identity['bazelVersion'],
         ])
         archive = acquire_source(base, recipe['source'], env, args.source_archive)
         managed, native = base / 'managed', base / 'native'

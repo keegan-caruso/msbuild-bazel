@@ -15,12 +15,12 @@ class FixtureHost(unittest.TestCase):
 
     def test_windows_shell_override_requires_explicit_interpreter(self):
         with patch.object(fixture_host, 'WINDOWS', True), patch.dict(os.environ,
-                {'RULES_MSBUILD_BAZEL': 'C:/rules/scripts/bazel-launcher.sh'}, clear=True):
+                {'RULES_MSBUILD_BAZEL': 'C:/rules/scripts/bazel.sh'}, clear=True):
             with self.assertRaisesRegex(ValueError, 'RULES_MSBUILD_BASH'):
                 fixture_host.bazel_startup('build')
             os.environ['RULES_MSBUILD_BASH'] = 'C:/Git/bin/bash.exe'
             self.assertEqual(fixture_host.bazel_startup('build')[:2],
-                ['C:/Git/bin/bash.exe', 'C:/rules/scripts/bazel-launcher.sh'])
+                ['C:/Git/bin/bash.exe', 'C:/rules/scripts/bazel.sh'])
 
     def test_decoded_windows_report_cannot_hide_absolute_paths(self):
         with patch.object(fixture_host, 'WINDOWS', True):

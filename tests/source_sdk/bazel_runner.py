@@ -16,7 +16,7 @@ from source_action_recovery import actions
 
 def bazel_binary():
     """Resolve the Bazel launcher binary for source SDK probes."""
-    return os.environ.get('RULES_MSBUILD_BAZEL', str(ROOT / 'scripts/bazel-launcher.sh'))
+    return os.environ.get('RULES_MSBUILD_BAZEL', str(ROOT / 'scripts/bazel.sh'))
 
 
 def startup_base(output_base, *extra):

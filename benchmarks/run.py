@@ -75,7 +75,7 @@ def main():
     units = []
     for version in a.versions:
         launcher = output/('bazel-'+version)
-        launcher.write_text('#!/usr/bin/env bash\nexport USE_BAZEL_VERSION='+shlex.quote(version)+'\nexec '+shlex.quote(str(ROOT/'scripts/bazel-launcher.sh'))+' "$@"\n')
+        launcher.write_text('#!/usr/bin/env bash\nexport USE_BAZEL_VERSION='+shlex.quote(version)+'\nexec '+shlex.quote(str(ROOT/'scripts/bazel.sh'))+' "$@"\n')
         launcher.chmod(0o755)
         actual = subprocess.check_output([str(launcher), '--version'], text=True).strip()
         if actual != 'bazel '+version:

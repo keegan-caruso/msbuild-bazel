@@ -18,7 +18,7 @@ WINDOWS = os.name == 'nt'
 def bazel_startup(*arguments):
     executable = os.environ.get('RULES_MSBUILD_BAZEL')
     if not executable:
-        executable = os.environ.get('RULES_MSBUILD_BAZELISK', str(ROOT / '.tools/bin/bazelisk.exe')) if WINDOWS else str(ROOT / 'scripts/bazel-launcher.sh')
+        executable = os.environ.get('RULES_MSBUILD_BAZELISK', str(ROOT / '.tools/bin/bazelisk.exe')) if WINDOWS else str(ROOT / 'scripts/bazel.sh')
     command = [executable]
     if WINDOWS and Path(executable).suffix.lower() == '.sh':
         bash = os.environ.get('RULES_MSBUILD_BASH')

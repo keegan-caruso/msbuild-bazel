@@ -150,7 +150,7 @@ def main():
     action = action.replace('        srcs = [', '        srcs = ["suite-recovery-request.txt",', 1)
     marker = root / 'suite-recovery-request.txt'
     assert not marker.exists()
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
         '--output_base=' + str(base)]
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--local_test_jobs=1', '--disk_cache=', '--remote_cache=' + args.cache_url, '--remote_cache_async=false',

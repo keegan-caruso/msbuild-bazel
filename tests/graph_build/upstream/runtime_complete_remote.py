@@ -66,7 +66,7 @@ def main():
         assert count == mutation['compiled'] and contract['Entries'] == mutation['entries']
     environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
-    bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
+    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=' + args.cache_url,
                '--remote_cache_async=false', '--remote_download_outputs=all', '--noshow_progress',

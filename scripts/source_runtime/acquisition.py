@@ -15,7 +15,7 @@ def acquire_source(base, source, environment, supplied=None):
         'http_file(name="runtime_source",url='+json.dumps(url)+',sha256='+json.dumps(source['sha256'])+
         ',downloaded_file_path="runtime.tar.gz")\n')
     (workspace/'BUILD.bazel').write_text('alias(name="source",actual="@runtime_source//file")\n')
-    command=[str(ROOT/'scripts/bazel-launcher.sh'),'--nosystem_rc','--nohome_rc','--noworkspace_rc',
+    command=[str(ROOT/'scripts/bazel.sh'),'--nosystem_rc','--nohome_rc','--noworkspace_rc',
         '--output_base='+str(base/'source-acquisition-bazel')]
     try:
         with (base/'reports/source-acquisition.log').open('w') as log:

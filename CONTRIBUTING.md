@@ -4,7 +4,9 @@ Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild 
 
 ## Focused Bazel tests
 
-After setup, run one suite or one target on macOS or Linux. Bazel fetches Python 3.14, the SDK pinned by `global.json` and the locked xUnit archives as needed. Bazel also needs a C++ toolchain to analyze the Python launcher. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu. No prior Release build is required.
+Run `bash scripts/setup.sh` to install pinned Bazelisk. You can skip setup if Bazelisk is already on `PATH`. The launcher prefers `RULES_MSBUILD_BAZEL`, then `RULES_MSBUILD_BAZELISK`, then the local installation, then `PATH`. It keeps the caller’s workspace and selects Bazel 9.3.3 from the rules checkout. Use `USE_BAZEL_VERSION` for experiments.
+
+Run one suite or one target from the rules checkout on macOS or Linux. Bazel fetches Python 3.14, the SDK pinned by `global.json` and the locked xUnit archives as needed. Bazel also needs a C++ toolchain to analyze the Python launcher. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu. No prior Release build is required.
 
 ```sh
 bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors
@@ -24,10 +26,24 @@ bash scripts/setup.sh
 git diff --check
 bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors
 bash scripts/bazel.sh test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors
-python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
 ```
 
-Setup acquires pinned contributor tools. `//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`buildifier`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (benchmarks, toolchain pins, source SDK, SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
+`//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`buildifier`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (benchmarks, toolchain pins, source SDK, SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`.
+
+### Standalone tools
+
+Use `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` for the Bazel-managed .NET CLI. Scripts that invoke the SDK directly need `bash scripts/setup.sh --with-dotnet` or an explicit `RULES_MSBUILD_DOTNET_ROOT`. This setting selects contributor tools only.
+
+For graph acceptance on macOS or Linux, build the runner and supply the host tools to the nested fixtures.
+
+```sh
+bash scripts/setup.sh --with-dotnet
+export RULES_MSBUILD_DOTNET_ROOT="$PWD/.tools/dotnet"
+export RULES_MSBUILD_BAZEL="$PWD/scripts/bazel.sh"
+bash scripts/bazel.sh build //tests/suites:GraphBuild
+export RULES_MSBUILD_GRAPHBUILD="$PWD/bazel-bin/tests/suites/GraphBuild.tool/GraphBuild.dll"
+python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
+```
 
 On Windows without the Bazel dev suite, run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). Run a focused class with `bash scripts/test-managed.sh -class Observations`.
 
@@ -40,7 +56,8 @@ bash scripts/build-apple-container-image.sh
 export RULES_MSBUILD_CONTAINER_IMAGE="$(cat .cache/apple-container/arm64/image.ref)"
 bash scripts/run-apple-container.sh bash -lc '
   bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors &&
-  python3 tests/graph_build/acceptance.py /evidence/acceptance
+  bash scripts/bazel.sh build //tests/suites:GraphBuild &&
+  RULES_MSBUILD_GRAPHBUILD="$PWD/bazel-bin/tests/suites/GraphBuild.tool/GraphBuild.dll" python3 tests/graph_build/acceptance.py /evidence/acceptance
 '
 ```
 

@@ -84,6 +84,18 @@ sh_test(
 )
 
 sh_binary(
+    name = "dotnet",
+    srcs = ["run_dotnet.sh"],
+    args = ["$(rootpath @test_dotnet//:dotnet)"],
+    data = [
+        "@test_dotnet//:dotnet",
+        "@test_dotnet//:files",
+    ],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+sh_binary(
     name = "buildifier",
     srcs = ["run_starlark_tool.sh"],
     args = ["$(rootpath @starlark_tools//:buildifier)"],

@@ -18,7 +18,7 @@ Baseline: Bazel **9.3.3**, .NET SDK **11.0.100**, runtime **11.0.0**, and [nativ
 
 - **Source release 0.1.0:** Standalone BCR-compatible registry bundle passed `.bcr/smoke`, public API targets, and downloaded-SDK quickstart (app, test, sync `--check`) on macOS ARM64 with no checkout override. See [release preparation](../CONTRIBUTING.md#source-releases).
 - **Native AOT helpers ([native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1)):** Verified SHA-256 archives for `osx-arm64`, `linux-arm64`, `linux-x64`, and `win-x64`. Passed quickstart byte parity against the managed baseline (22 assembly paths on POSIX, 12 on Windows) with direct `BuildLauncher` and `ArtifactTools` actions. On Windows Server 2025 x64 (requires Microsoft Visual C++ x64 Redistributable, tested 14.44+), both MTP and VSTest passed 6/6 controls each with `BAZEL_SH` missing (`python tests/graph_build/protocols.py --native-adapter C:/native/ArtifactTools.exe`).
-- **Limits:** Windows ARM64 native helpers and cross-host binary reproducibility are unqualified. Check locally with `bash scripts/check-native-tools.sh /tmp/new-aot-check`.
+- **Limits:** Windows ARM64 native helpers and cross-host binary reproducibility are unqualified. Install the host SDK with `bash scripts/setup.sh --with-dotnet`, then check locally with `bash scripts/check-native-tools.sh /tmp/new-aot-check`.
 
 ## Bazel test suites
 
@@ -35,6 +35,12 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 | `contributor_tests` | Source SDK, host tooling, bootstrap pins, benchmark helpers and SDK contracts |
 
 On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`complete_remote`, `traversal_remote`, `notargets_remote`, `sdk_remote`) pass against a loopback HTTP cache.
+
+### Contributor bootstrap on macOS ARM64
+
+`bash scripts/setup.sh` installed only Bazelisk 1.29.0. With no host SDK in `.tools`, `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` reported 11.0.100. In a disposable workspace with a conflicting pin, the launcher reported Bazel 9.3.3 and `info workspace` returned the caller’s directory.
+
+In a separate directory, `bash scripts/setup.sh --with-dotnet` installed both tools from cached archives and reused them on a second run. With that SDK and a local package feed, `bash scripts/test-managed.sh -class Bootstrap` passed all eight cases. These checks cover the macOS host only.
 
 ### Regression coverage on macOS ARM64
 

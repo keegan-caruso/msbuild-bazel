@@ -48,7 +48,7 @@ def main():
     generated.write_text(prefix + '    msbuild_graph(\n' + action.replace('        srcs = [', '        srcs = ["jit-recovery-request.txt",', 1))
     marker.write_text('jit-live-seed')
     endpoint = os.environ['RULES_MSBUILD_BAZEL_CACHE_URL']
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
         '--output_base=' + str(args.output_base.resolve())]
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--strategy=RuntimeNative=standalone',

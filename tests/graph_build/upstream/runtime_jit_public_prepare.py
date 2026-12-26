@@ -95,7 +95,7 @@ def main():
         'projects=' + repr(projects) + '\n'
         'msbuild_nuget_update(name="update_packages",projects=projects,mappings="mappings.json")\n')
     (source / 'BUILD.bazel').write_text(update)
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base / 'bazel')]
+    command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'bazel')]
 
     def run(label, arguments, cwd=source, output_base=None):
         disk = os.statvfs(args.host_space_path)

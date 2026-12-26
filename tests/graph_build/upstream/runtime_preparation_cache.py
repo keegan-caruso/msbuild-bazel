@@ -53,7 +53,7 @@ def main():
 
     def run(label, target='sync', check=False, expected=0, remote=False):
         trace = results / (label + '.actions.json')
-        command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+        command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
             '--output_base=' + str(base), 'run', '//:' + target,
             '--remote_cache=' + args.cache_url, '--disk_cache=', '--remote_cache_async=false',
             '--remote_upload_local_results=' + str(not args.consumer).lower(),
@@ -149,7 +149,7 @@ def main():
             producer = args.producer_controls.resolve()
             paths = [producer / edit[key] for key in ['implementation', 'reference']]
             originals = {path: path.read_bytes() for path in paths}
-            bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
+            bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
             execution = Path(subprocess.check_output(bazel + ['info', 'execution_root'], cwd=root, text=True).strip())
             tree, = subprocess.check_output(bazel + ['cquery', '//:refs', '--output=files'], cwd=root, text=True).splitlines()
             reference_dll = execution / tree / 'System.IO.Pipelines.dll'
@@ -170,7 +170,7 @@ def main():
         for path, data in originals.items():
             path.write_bytes(data)
         build.write_text(original_build)
-        subprocess.run([str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base), 'shutdown'],
+        subprocess.run([str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base), 'shutdown'],
             cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

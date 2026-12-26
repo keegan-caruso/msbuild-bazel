@@ -38,7 +38,7 @@ def main():
     assert len(suite['tests']) == 8 and contract['SdkVersion'] == '11.0.100'
     environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
-    bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base)]
+    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
 
     def invoke(command, name):
         with (results / (name + '.log')).open('w') as log:

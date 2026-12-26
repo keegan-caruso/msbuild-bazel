@@ -36,15 +36,10 @@ _CASES = {
 }
 
 _DATA = {
-    "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/env.sh", "//:scripts/run-apple-container.sh"],
-    "Bootstrap": ["//:.bazelrc", "//:scripts/env.sh", "//:scripts/bazel-launcher.sh", "//:scripts/bazel.sh"],
+    "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
+    "Bootstrap": ["//:.bazelrc", "//:scripts/bazel.sh"],
     "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],
-    "ShellSetup": ["//:scripts/" + f for f in [
-        "setup.sh",
-        "env.sh",
-        "dotnet.sh",
-        "bazel-launcher.sh",
-    ]],
+    "ShellSetup": ["//:scripts/setup.sh"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],
     "Partitions": [":partition_profile"],

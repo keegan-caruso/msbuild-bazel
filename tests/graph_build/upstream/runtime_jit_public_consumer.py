@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def preparation_sources(root, output_base):
-    command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
         '--output_base=' + str(output_base) + '-handoff-' + root.name]
     try:
         labels = subprocess.check_output(command + ['query', 'labels(srcs, //:sync)', '--output=label',

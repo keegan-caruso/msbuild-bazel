@@ -37,7 +37,8 @@ cd "$CONSUMER"
 "$RULES_MSBUILD_BAZELISK" --output_base="$BASE" build --jobs=2 //:forms_reference_pack //:forms_runtime_pack //:manifest.json //:expected-layouts.json
 BIN=$("$RULES_MSBUILD_BAZELISK" --output_base="$BASE" info bazel-bin | tr -d '\r')
 cd "$RULES"
-bash scripts/dotnet.sh build tests/desktop/Desktop.csproj -c Release
+bash scripts/setup.sh --with-dotnet
+.tools/dotnet/dotnet.exe build tests/desktop/Desktop.csproj -c Release
 python tests/graph_build/winforms_suites.py "$UPSTREAM/artifacts/bin" "$BIN" "$HOST" tests/desktop/bin/Release/net11.0/Desktop.dll "$OUTPUT"
 ```
 

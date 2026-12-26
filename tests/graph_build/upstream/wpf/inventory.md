@@ -114,9 +114,9 @@ for name in json.loads(Path(sys.argv[1]).read_text())["references"]:
 with Path("References.slnx").open("xb") as output:
     ET.ElementTree(solution).write(output)
 PY
-"$RULES/scripts/bazel-launcher.sh" run @rules_msbuild//:init -- --solution References.slnx --mappings mappings.json
-"$RULES/scripts/bazel-launcher.sh" build --jobs=2 //:graph
-"$RULES/scripts/bazel-launcher.sh" run --jobs=2 //:sync -- --check
+"$RULES/scripts/bazel.sh" run @rules_msbuild//:init -- --solution References.slnx --mappings mappings.json
+"$RULES/scripts/bazel.sh" build --jobs=2 //:graph
+"$RULES/scripts/bazel.sh" run --jobs=2 //:sync -- --check
 mkdir selected-refs
 cp bazel-bin/graph.graph/workspace/artifacts/bin/*-ref/Release/net11.0/*.dll selected-refs/
 python3 "$RULES/tests/graph_build/wpf_inventory.py" "$PRODUCTS_CSV" "$WPF_SOURCE" --references selected-refs

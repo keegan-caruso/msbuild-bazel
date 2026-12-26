@@ -146,7 +146,7 @@ def main():
     if args.mode == 'producer' and not config.get('preparedSha256'):
         assert all(shutil.which(name) for name in ['clang-18', 'cmake', 'ninja', 'pkg-config', 'bwrap']), 'Native tools missing from supplied image'
     os.environ.update(RULES_MSBUILD_DOTNET_ROOT=str(ROOT / '.tools/dotnet'),
-        RULES_MSBUILD_BAZELISK=str(ROOT / '.tools/bin/bazelisk'), RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel-launcher.sh'),
+        RULES_MSBUILD_BAZELISK=str(ROOT / '.tools/bin/bazelisk'), RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel.sh'),
         RULES_MSBUILD_TEST_REPOSITORY_CACHE=str(BASE / 'repository-cache'), USE_BAZEL_VERSION=config['bazelVersion'])
     progress = BASE / (args.mode + '-progress.json')
     state = json.loads(progress.read_text()) if progress.exists() else dict(identity=config, completed=[])
@@ -162,7 +162,7 @@ def main():
             assert owned.is_relative_to(BASE / 'preparation') or owned in [BASE / 'seed-bazel', BASE / 'consumer-bootstrap']
             old_base = owned if owned in [BASE / 'seed-bazel', BASE / 'consumer-bootstrap'] else owned / 'sync-bazel'
             if old_base.exists():
-                subprocess.run([str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(old_base), 'shutdown'],
+                subprocess.run([str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(old_base), 'shutdown'],
                     cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             shutil.rmtree(owned)
         with (BASE / 'evidence' / (name + '-' + uuid.uuid4().hex[:8] + '.log')).open('w') as log:
@@ -175,7 +175,7 @@ def main():
         subprocess.run(['fstrim', '/'], check=True, capture_output=True)
         print('PASS: ' + name, flush=True)
 
-    step('tools', ['bash', str(ROOT / 'scripts/setup.sh'), '--toolchain-only'])
+    step('tools', ['bash', str(ROOT / 'scripts/setup.sh'), '--with-dotnet'])
     read_only = '1' if args.mode == 'consumer' else '0'
     probe_cache(config['cacheUrl'], read_only)
     subprocess.run(['bwrap', '--unshare-all', '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', '/bin/true'], check=True)
@@ -188,7 +188,7 @@ def main():
             state['completed'].append('unpack')
             progress.write_text(json.dumps(state, indent=2) + '\n')
         bootstrap = BASE / 'consumer-bootstrap'
-        command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc', '--output_base=' + str(bootstrap)]
+        command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc', '--output_base=' + str(bootstrap)]
         def acquire(log):
             execution = BASE / 'evidence/acquisition.execution.json'
             try:

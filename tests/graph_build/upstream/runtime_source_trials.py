@@ -144,7 +144,7 @@ Console.WriteLine("PIPELINES_SHA256=" + Convert.ToHexString(SHA256.HashData(File
     env = dict(os.environ, USE_BAZEL_VERSION='9.3.3',
                DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0')
     endpoint = env['RULES_MSBUILD_BAZEL_CACHE_URL']
-    command = [str(rules / 'scripts/bazel-launcher.sh'), '--nosystem_rc', '--nohome_rc',
+    command = [str(rules / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc',
                '--noworkspace_rc', '--output_base=' + str(base)]
     options = ['--jobs=1', '--local_test_jobs=1',
                '--strategy=MSBuildGraph=linux-sandbox', '--disk_cache=',

@@ -5,11 +5,11 @@ if [[ $# -lt 1 || $# -gt 2 || -z "$1" || -e "$1" || -L "$1" ]]; then
     echo 'Usage: bash scripts/release-native-tools.sh NEW_DIRECTORY [RELEASE_TAG]' >&2
     exit 2
 fi
-source "$(dirname -- "${BASH_SOURCE[0]}")/env.sh"
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p -- "$(dirname -- "$1")"
 mkdir -- "$1"
 out=$(cd "$1" && pwd)
-cd "$REPO_ROOT"
+cd "$repo_root"
 bash scripts/bazel.sh build //tests/suites:native_tools
 bundle="$(bash scripts/bazel.sh cquery //tests/suites:native_tools --output=files)"
 cp -RL "$bundle"/. "$out/"

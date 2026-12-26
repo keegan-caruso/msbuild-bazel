@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Optional benchmark dependencies; never part of normal setup or timed builds.
 set -euo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/env.sh"
-cd "$REPO_ROOT"
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
 "${BENCHMARK_PYTHON:-python3}" - <<'PY'
 import json
 from pathlib import Path

@@ -10,7 +10,7 @@ trap 'rm -rf "$context_dir"' EXIT
 mkdir "$context_dir/scripts"
 cp "$repo_root/containers/toolchain.Dockerfile" "$context_dir/Dockerfile"
 cp "$repo_root/global.json" "$repo_root/.bazelversion" "$context_dir/"
-for name in setup.sh toolchain-pins.sh toolchains.json env.sh bazel-launcher.sh dotnet.sh bazel.sh; do
+for name in setup.sh toolchain-pins.sh toolchains.json bazel.sh; do
     cp "$repo_root/scripts/$name" "$context_dir/scripts/"
 done
 # Transfer nested inputs as one archive; Apple container 1.4.1 may omit nested

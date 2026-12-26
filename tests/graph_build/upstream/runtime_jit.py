@@ -53,7 +53,7 @@ def main():
     original_build = build.read_text()
     source = root / CODE
     original = source.read_bytes()
-    bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve())]
+    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve())]
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                '--disk_cache=', '--remote_cache=',
                '--strategy=RuntimeNative=standalone', '--nocache_test_results', '--test_output=all',

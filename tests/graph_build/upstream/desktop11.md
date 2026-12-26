@@ -213,10 +213,11 @@ bazel run //:sync -- --check
 For the separate [stable SDK comparison](../../../docs/performance.md#managed-desktop-projects)
 use a fresh archive. Set the module's SDK version and only `sdk.version`
 in global.json to 11.0.100. Keep the Arcade pins. With ProjectSync built
-in Release, set RULES to the absolute rules checkout.
+in Release, set RULES to the absolute rules checkout and install the host SDK
+with `bash "$RULES/scripts/setup.sh" --with-dotnet`.
 
 ```sh
-bash "$RULES/scripts/dotnet.sh" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
+"$RULES/.tools/dotnet/dotnet" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
   "$PWD" "$RULES/.tools/dotnet/sdk/11.0.100" --init --project "$PROJECT" --mappings mappings.json
 bazel build //:app --jobs=2
 bazel build //:app --jobs=2 --execution_log_json_file="$PWD/../warm.json"

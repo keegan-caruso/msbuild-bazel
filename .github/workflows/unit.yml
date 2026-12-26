@@ -22,11 +22,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned Bazelisk
-        run: |
-          source scripts/toolchain-pins.sh
-          mkdir -p .tools/bin
-          curl -fsSL --retry 2 "$bazelisk_url" -o .tools/bin/bazelisk
-          echo "$bazelisk_sha256  .tools/bin/bazelisk" | sha256sum -c -
-          chmod +x .tools/bin/bazelisk
+        run: bash scripts/setup.sh
       - name: Run fast C# unit tests
         run: bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors

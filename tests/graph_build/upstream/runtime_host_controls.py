@@ -17,7 +17,7 @@ def main():
     root, results = args.workspace.resolve(), args.results.resolve()
     results.mkdir(parents=True, exist_ok=False)
     repo = Path(__file__).resolve().parents[3]
-    bazel = [str(repo / 'scripts/bazel-launcher.sh'), '--output_base=' + str(args.output_base.resolve()),
+    bazel = [str(repo / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve()),
              'test', '//:runtime_probe_test', '--jobs=4', '--strategy=MSBuildGraph=linux-sandbox',
              '--disk_cache=', '--remote_cache=',
              '--test_output=errors', '--noshow_progress']

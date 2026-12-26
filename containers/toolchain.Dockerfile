@@ -8,11 +8,11 @@ COPY payload.tar ./
 RUN bsdtar --no-xattrs -xf payload.tar && rm payload.tar
 ENV RULES_MSBUILD_TAR=/usr/bin/bsdtar
 ENV BAZELISK_HOME=/opt/rules_msbuild-toolchain/.cache/bazelisk
-RUN bash scripts/setup.sh --toolchain-only \
+RUN bash scripts/setup.sh --with-dotnet \
     && bash scripts/bazel.sh --version \
     && rm -rf .cache/downloads .cache/nuget .cache/dotnet-home
 ENV RULES_MSBUILD_DOTNET_ROOT=/opt/rules_msbuild-toolchain/.tools/dotnet \
-    RULES_MSBUILD_BAZEL=/opt/rules_msbuild-toolchain/scripts/bazel-launcher.sh \
+    RULES_MSBUILD_BAZEL=/opt/rules_msbuild-toolchain/scripts/bazel.sh \
     RULES_MSBUILD_BAZELISK=/opt/rules_msbuild-toolchain/.tools/bin/bazelisk \
     RULES_MSBUILD_CONTAINER_PREBUILT=1
 WORKDIR /
