@@ -373,7 +373,8 @@ internal sealed class WorkspaceView : IDisposable
         foreach (var entry in Directory.EnumerateFileSystemEntries(source))
         {
             var name = Path.GetFileName(entry);
-            var isDirectory = Directory.Exists(entry);
+            var attributes = File.GetAttributes(entry);
+            var isDirectory = (attributes & FileAttributes.Directory) != 0;
             if (!inToolTree)
             {
                 if (MSBuildPolicy.IsIgnoredWorkspaceEntry(name, isDirectory, includeGeneratedToolDirs: skipGeneratedFiles))
@@ -389,13 +390,15 @@ internal sealed class WorkspaceView : IDisposable
                     continue;
                 }
             }
+            // Bazel source files may be links, but never traverse directory or dangling links.
+            if ((attributes & FileAttributes.ReparsePoint) != 0 &&
+                (isDirectory || File.ResolveLinkTarget(entry, returnFinalTarget: true) is not { Exists: true }))
+            {
+                throw new InvalidDataException(symlinkError + entry);
+            }
             var target = Path.Combine(destination, name);
             if (isDirectory)
             {
-                if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
-                {
-                    throw new InvalidDataException(symlinkError + entry);
-                }
                 Directory.CreateDirectory(target);
                 // Tool closures are already staged declared inputs. Their bin/obj
                 // directories are inputs, unlike authored project outputs.

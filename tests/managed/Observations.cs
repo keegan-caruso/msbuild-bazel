@@ -121,12 +121,12 @@ public sealed class Observations : ToolFixture
             finally { Directory.Delete(alias); }
             foreach (var kind in new[] { "file", "directory", "dangling" })
             {
-                var link = Path.Combine(root, "link");
+                var link = Path.Combine(root, "0-link");
                 if (kind == "directory") Directory.CreateSymbolicLink(link, Path.Combine(root, "z-dir"));
                 else File.CreateSymbolicLink(link, Path.Combine(root, kind == "file" ? "b.txt" : "missing"));
                 try
                 {
-                    Rejected(() => NoLinkTree.Entries(root, "entry: "), "entry: " + link);
+                    Rejected(() => NoLinkTree.Entries(root, "entry: ", ordered: true).Take(1), "entry: " + link);
                     Rejected(() => NoLinkTree.Files(root, "file: "), "file: " + link);
                 }
                 finally { if (kind == "directory") Directory.Delete(link); else File.Delete(link); }
