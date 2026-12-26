@@ -81,7 +81,7 @@ internal static class TestSharding
             discovery.ArgumentList.Add("json");
             discovery.ArgumentList.Add("--no-banner");
         }
-        var result = TestExecution.Execute(discovery);
+        var result = TestExecution.Execute(discovery, "Test discovery", discovery: true);
         if (result.ExitCode != 0)
         {
             throw new InvalidDataException("Test shard discovery failed (MTP requires structured JSON discovery in version 2.3 or later): " + result.Error + result.Output);

@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.Runtime.Versioning;
@@ -186,14 +185,7 @@ internal static class NativeToolchainPackages
         {
             if (!process.HasExited)
             {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or AggregateException or Win32Exception)
-                {
-                    // A child may already have exited. Close the pipe to unblock remaining writers.
-                }
+                ProcessRunner.TryKillTree(process);
                 output.Dispose();
                 process.WaitForExit();
             }
