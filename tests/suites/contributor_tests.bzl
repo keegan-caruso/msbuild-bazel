@@ -62,6 +62,8 @@ _INPUTS = {
     "host_tooling/native_environment": _NATIVE + [
         "scripts/source_runtime/__init__.py",
         "scripts/source_runtime/common.py",
+        "scripts/source_runtime/recipes.py",
+        "scripts/source_runtime/state.py",
         "scripts/source_runtime/native.py",
         "examples/source-runtime-app/source.json",
         "examples/source-runtime-app/source-x64.json",
@@ -83,7 +85,7 @@ _INPUTS = {
         "scripts/toolchains.json",
         "examples/source-runtime-app/source.json",
         "examples/source-runtime-app/source-x64.json",
-    ] + ["scripts/source_runtime/" + f + ".py" for f in ["__init__", "acquisition", "apple", "common", "linux", "native"]] + [
+    ] + ["scripts/source_runtime/" + f + ".py" for f in ["__init__", "acquisition", "apple", "common", "containers", "linux", "native", "recipes", "state", "validation"]] + [
         _UPSTREAM + f + ".py"
         for f in ["runtime_product_inventory", "runtime_downloaded_prepare", "runtime_contract", "runtime_prepare", "runtime_source_compatibility", "runtime_feed_config", "runtime_sync_inputs"]
     ],

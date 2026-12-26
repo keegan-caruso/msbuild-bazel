@@ -15,7 +15,7 @@ from runtime_complete_remote import ROOT, spawns
 from runtime_jit_public_consumer import preparation_sources
 
 sys.path.insert(0, str(ROOT/'scripts'))
-from source_runtime.common import digest
+from source_runtime.state import digest
 
 
 def close(root, output):

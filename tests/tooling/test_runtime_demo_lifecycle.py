@@ -4,11 +4,13 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import subprocess
 import sys
 import unittest
 
 if os.name == 'nt':
     raise unittest.SkipTest('Linux runtime lifecycle and fcntl locks require POSIX')
+from types import SimpleNamespace
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts/setup-runtime-demo.py'
@@ -34,6 +36,29 @@ class ProducerLifecycle(unittest.TestCase):
         self.call = patch.object(setup, 'call').start()
         self.addCleanup(patch.stopall)
 
+    def test_control_script_starts_outside_the_checkout(self):
+        setup.stage_control_script(self.root)
+        self.assertFalse((self.root / 'source_runtime/common.py').exists())
+        subprocess.run([sys.executable, '-E', '-O', 'control.py', '--help'], cwd=self.root,
+                       stdout=subprocess.PIPE, check=True)
+
+    def test_provision_verifies_checkpoint_again_when_resuming(self):
+        self.state.update(consumer='consumer', cache=None, completed=[], ready=False,
+                          options={}, bazelVersion='9.3.3')
+        args = SimpleNamespace(image=self.state['image'], cache_url='https://cache', prepared_sha256=None)
+        with patch.object(setup.subprocess, 'check_output', return_value=''):
+            setup.provision(args, self.root, self.state)
+            self.assertEqual(self.state['completed'], ['image', 'producer', 'transfer', 'consumer'])
+            config = json.loads((self.root / 'consumer-config.json').read_text())
+            self.assertEqual(config['inputsSha256'], setup.digest(self.root / 'inputs.tar.gz'))
+            self.state['completed'].pop()
+            self.state['ready'] = False
+            (self.root / 'inputs.tar.gz').write_text('changed')
+            self.call.reset_mock()
+            with self.assertRaisesRegex(ValueError, 'checkpoint changed'):
+                setup.provision(args, self.root, self.state)
+            self.call.assert_not_called()
+
     def test_demo_config_and_rehearsal_use_native_bazel(self):
         state = dict(self.state, bazelVersion='9.3.3',
             cacheUrl='http://cache', options={'testCache': 'yes'})
@@ -57,19 +82,19 @@ class ProducerLifecycle(unittest.TestCase):
 
     def test_live_producer_never_deleted(self):
         self.row['status']['state'] = 'running'
-        with self.assertRaisesRegex(AssertionError, 'Stop this setup'):
+        with self.assertRaisesRegex(ValueError, 'Stop this setup'):
             setup.archive_producer(self.root, self.state)
         self.call.assert_not_called()
 
     def test_foreign_producer_never_deleted(self):
         self.row['configuration']['labels']['rules-msbuild.demo'] = 'someone-else'
-        with self.assertRaisesRegex(AssertionError, 'ownership'):
+        with self.assertRaisesRegex(ValueError, 'ownership'):
             setup.archive_producer(self.root, self.state)
         self.call.assert_not_called()
 
     def test_missing_producer_without_proof_rejected(self):
         self.inspect.return_value = None
-        with self.assertRaisesRegex(AssertionError, 'without a verified archive'):
+        with self.assertRaisesRegex(ValueError, 'without a verified archive'):
             setup.verify_producer(self.root, self.state)
 
     def test_changed_retained_inputs_rejected_after_deletion(self):
@@ -80,13 +105,13 @@ class ProducerLifecycle(unittest.TestCase):
                 path = self.root / name
                 original = path.read_bytes()
                 path.write_bytes(b'changed')
-                with self.assertRaises(AssertionError):
+                with self.assertRaises(ValueError):
                     setup.verify_producer(self.root, self.state)
                 path.write_bytes(original)
 
     def test_unverified_checkpoint_never_deleted(self):
         (self.root / 'inputs.tar.gz').write_bytes(b'changed')
-        with self.assertRaisesRegex(AssertionError, 'checkpoint changed'):
+        with self.assertRaisesRegex(ValueError, 'checkpoint changed'):
             setup.archive_producer(self.root, self.state)
         self.call.assert_not_called()
 
@@ -100,7 +125,7 @@ class ProducerLifecycle(unittest.TestCase):
 
     def run_consumer(self, policy=None, override=None, seeded='yes'):
         self.state['options'] = {} if policy is None else dict(testCache=policy)
-        self.state.update(version=1, consumer='consumer', cache=None)
+        self.state.update(version=1, kind="runtime-demo", consumer='consumer', cache=None)
         setup.save_state(self.root / 'setup.json', self.state)
         (self.root / 'seed.json').write_text(json.dumps({} if seeded is None else dict(testCachePolicy=seeded)))
         consumer = dict(self.row, status=dict(state='running'))
@@ -134,7 +159,7 @@ class ProducerLifecycle(unittest.TestCase):
         self.assertFalse(any(part.startswith('--test-cache=') for part in command))
 
     def test_old_seed_cannot_claim_cached_recovery(self):
-        with self.assertRaisesRegex(AssertionError, 'did not seed cached tests'):
+        with self.assertRaisesRegex(ValueError, 'did not seed cached tests'):
             self.run_consumer(override='yes', seeded='no')
         self.call.assert_not_called()
 

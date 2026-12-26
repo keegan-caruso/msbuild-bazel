@@ -99,6 +99,21 @@ public sealed class ShellSetup : ToolFixture
     }
 
     [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
+    public void InterruptedDownloadAndExtractionRemovePartialFiles()
+    {
+        var curl = Read("commands/curl");
+        Script("commands/curl", "kill -TERM \"$PPID\"");
+        Assert.Equal(143, Run("/bin/bash", ["scripts/setup.sh"], Root, environment).Code);
+        Assert.Empty(Directory.EnumerateFiles(PathOf(".cache/downloads")));
+
+        Write("commands/curl", curl);
+        Script("commands/extract", "kill -TERM \"$PPID\"");
+        environment["RULES_MSBUILD_TAR"] = PathOf("commands/extract");
+        Assert.Equal(143, Run("/bin/bash", ["scripts/setup.sh"], Root, environment).Code);
+        Assert.Empty(Directory.EnumerateDirectories(PathOf(".tools"), "dotnet.*"));
+    }
+
+    [Fact(SkipUnless = nameof(Posix), Skip = "POSIX fake tools. Windows setup has a separate native gate.")]
     public void InstallsVerifiedToolsAndRepeatSkipsDownload()
     {
         Setup();

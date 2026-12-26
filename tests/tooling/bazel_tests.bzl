@@ -37,6 +37,10 @@ _DESKTOP_PACK_COMMON = [
 _RUNTIME_COMMON = [
     "scripts/source_runtime/__init__.py",
     "scripts/source_runtime/common.py",
+    "scripts/source_runtime/containers.py",
+    "scripts/source_runtime/recipes.py",
+    "scripts/source_runtime/state.py",
+    "scripts/source_runtime/validation.py",
 ]
 
 _PRODUCT = [
@@ -58,7 +62,7 @@ _TESTS = {
     "test_fixture_cleanup": [_FIXTURE_HOST],
     "test_graph_editor": ["examples/graph-editor/export.py"],
     "test_jit_handoff": [_UPSTREAM + "runtime_jit_public_consumer.py"],
-    "test_native_assembly": [
+    "test_native_assembly": _RUNTIME_COMMON + [
         "scripts/assemble-native-toolchain.py",
         "tests/runtime/native_environment.py",
     ],
