@@ -9,26 +9,43 @@ case "${1:-}" in
     *) echo 'Usage: check-dotnet.sh' >&2; exit 2 ;;
 esac
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/check-dotnet.XXXXXX")"
-trap 'rm -rf -- "$scratch"' EXIT
-pids=()
-logs=()
-for i in "${!projects[@]}"; do
-    project="${projects[$i]}"
-    log="$scratch/$i.log"
-    logs+=("$log")
-    (
-        bash scripts/dotnet.sh build "$project" --configuration Release --no-incremental -warnaserror
-        bash scripts/dotnet.sh format "$project" --verify-no-changes --no-restore --severity warn
-    ) >"$log" 2>&1 &
-    pids+=("$!")
-done
+cleanup() {
+    trap '' INT TERM
+    # Include workers started just before an interrupt, even before saving $!.
+    local pid
+    for pid in $(jobs -p); do
+        kill -TERM -- "-$pid" 2>/dev/null || true
+    done
+    wait || true
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Give each worker its own process group, including its dotnet children.
+set -m
 status=0
-for i in "${!projects[@]}"; do
-    if ! wait "${pids[$i]}"; then
-        status=1
-    fi
-    cat "${logs[$i]}"
+for ((start = 0; start < ${#projects[@]}; start += 2)); do
+    pids=()
+    for ((i = start; i < start + 2 && i < ${#projects[@]}; ++i)); do
+        project="${projects[$i]}"
+        (
+            set +m
+            # Bash defers the trap until the foreground dotnet process exits.
+            trap 'exit 143' TERM
+            bash scripts/dotnet.sh build "$project" --configuration Release --no-incremental -warnaserror -m:1
+            bash scripts/dotnet.sh format "$project" --verify-no-changes --no-restore --severity warn
+        ) >"$scratch/$i.log" 2>&1 &
+        pids+=("$!")
+    done
+    for i in "${!pids[@]}"; do
+        wait "${pids[$i]}" || status=1
+        printf '=== %s ===\n' "${projects[start + i]}"
+        cat "$scratch/$((start + i)).log"
+    done
 done
+set +m
 if [[ "$status" != 0 ]]; then
     exit "$status"
 fi
