@@ -35,7 +35,6 @@ test_suite(
         ":managed_Observations",
         ":managed_PackageExtraction",
         ":managed_RuntimeLayouts",
-        ":managed_ShellSetup",
     ],
 )
 
@@ -66,6 +65,18 @@ sh_test(
     srcs = ["check_shell.sh"],
     args = ["$(rootpaths //:shell_scripts)"],
     data = ["//:shell_scripts"],
+)
+
+sh_binary(
+    name = "dotnet",
+    srcs = ["run_dotnet.sh"],
+    args = ["$(rootpath @test_dotnet//:dotnet)"],
+    data = [
+        "@test_dotnet//:dotnet",
+        "@test_dotnet//:files",
+    ],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
 )
 
 sh_binary(

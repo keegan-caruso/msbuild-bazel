@@ -55,7 +55,7 @@ dotnet --list-runtimes > "$out/runtimes.txt"
 git -c core.eol=lf archive HEAD -o "$root/source.tar"
 USE_BAZEL_VERSION=$(cat "$BUILD_WORKSPACE_DIRECTORY/.bazelversion")
 export USE_BAZEL_VERSION
-bazelisk="$BUILD_WORKSPACE_DIRECTORY/.tools/bin/bazelisk.exe"
+bazelisk="${RULES_MSBUILD_BAZELISK:-bazelisk.exe}"
 # Pass Bazel labels and native paths unchanged through Git Bash.
 export MSYS2_ARG_CONV_EXCL='*'
 graph() (

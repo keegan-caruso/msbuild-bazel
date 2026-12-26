@@ -4,6 +4,10 @@ Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild 
 
 ## Focused Bazel tests
 
+Install Bazelisk (CI uses 1.29.0). From this checkout, run `bazelisk test //tests/suites:repo_checks`. Bazelisk reads `.bazelversion` and downloads Bazel 9.3.3. The first run needs network access unless downloads are cached.
+
+The launcher in `scripts/bazel.sh` keeps the caller’s workspace and uses the rules checkout’s pin even in generated workspaces. It tries `RULES_MSBUILD_BAZEL`, then `RULES_MSBUILD_BAZELISK`, then `bazelisk` on PATH. Set overrides to absolute executable paths. Use `USE_BAZEL_VERSION` for experiments. Direct calls and the launcher share Bazelisk’s default cache unless you set `BAZELISK_HOME`.
+
 ```sh
 bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors
 bash scripts/bazel.sh test //tests/suites:unit_tests --jobs=2 --local_test_jobs=1
@@ -13,17 +17,33 @@ bash scripts/bazel.sh test //tests/suites:contributor_tests --jobs=2 --local_tes
 bash scripts/bazel.sh test //tests/suites:managed_SyncInputs --test_output=errors
 ```
 
-The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit class has a `managed_<ClassName>` target and writes JUnit XML. Add new classes and their input files in [managed.bzl](tests/suites/managed.bzl). When changing packages, update [the lockfile](tests/managed/packages.lock.json) and [the archive manifest](tests/managed/nuget.lock.json). For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md).
+The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit class has a `managed_<ClassName>` target and writes JUnit XML. Direct graph checks also keep their `graph_<name>` labels, such as `//tests/suites:graph_private_assets`. Add new classes and their input files in [managed.bzl](tests/suites/managed.bzl). When changing packages, update [the lockfile](tests/managed/packages.lock.json) and [the archive manifest](tests/managed/nuget.lock.json). For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md).
 
 ## Checks
 
-Setup acquires pinned contributor tools. `//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`buildifier`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (toolchain pins, SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
+```sh
+git diff --check
+bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors
+bash scripts/bazel.sh test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors
+```
 
-On Windows without the Bazel dev suite, run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). Run a focused class with `bash scripts/test-managed.sh -class Observations`.
+`//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`//tests/suites:starlark_lint`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`.
+
+Bazel fetches the pinned Starlark tools. Run `bash scripts/bazel.sh run //tests/suites:buildifier -- <args>` or `bash scripts/bazel.sh run //tests/suites:buildozer -- <args>` from the checkout. `Tooling <repository> check` verifies the toolchain manifest and SDK and Bazel versions.
+
+### Standalone tools
+
+Use `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` for the Bazel-managed .NET CLI. Use `--print-sdk-root` in place of `--version` to locate that SDK for standalone commands. Set `RULES_MSBUILD_DOTNET_ROOT` to use an existing SDK for host tools. Bazel toolchains still use declared inputs.
+
+For graph acceptance on macOS or Linux, build the runner and supply the host tools to the nested fixtures.
+
+On Windows without the Bazel dev suite, set `RULES_MSBUILD_DOTNET_ROOT` to a matching SDK and run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). For example, `bash scripts/test-managed.sh -class Observations` builds the Release test assembly and runs one class. Run this before Windows graph acceptance, which invokes `tests/managed/bin/Release/net11.0/ManagedTests.dll` directly.
+
+Calibrate a partition benchmark with `bash scripts/bazel.sh run //tests/suites:dotnet -- run --file tests/graph_build/partition_profile.cs -- DIRECTORY [--edits FILE]`.
 
 ## Integration tests
 
-Run one consumer with `bash scripts/bazel.sh test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite groups the 13 macOS and Linux consumers. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
+Run one consumer with `bash scripts/bazel.sh test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite includes the `design_time`, `external_projects`, `generated_package`, `package_locks` and `package_sdks` consumers. The `prepared_package_sdks` case requires the qualified Linux ARM64 guest. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
 
 Declare each case once in [BUILD.bazel](tests/integration/BUILD.bazel). The [integration macro](tests/integration/integration.bzl) uses `rules_bazel_integration_test` to supply the pinned Bazel binary and fixture. Use [steps](tests/integration/steps.bzl) for ordered edits and commands. For output comparisons, process control or structured assertions, add a method to the [shared C# runner](tests/integration/Scenario.cs) and register it in [Dispatch.cs](tests/integration/scenarios/Dispatch.cs). The runner extracts the rules archive beside an independent consumer and shuts down its private Bazel server on exit.
 

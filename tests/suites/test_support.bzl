@@ -75,25 +75,18 @@ def test_adapter(name, project = None, srcs = None, packages = None, sdk = None,
         srcs = srcs or "//tools/%s:sources" % name,
     )
 
-def dotnet_test(name, src, data = [], tools = [], unittest = False, sdk = True):
-    """Run one standalone fixture or unittest module with its own declared inputs.
+def fixture_test(name, src, data = [], sdk = False):
+    """Run one Python unittest module with its own declared inputs.
 
     Args:
         name: Bazel test name.
         src: Python entry point relative to the workspace.
         data: Additional workspace files or filegroup labels.
-        tools: Managed adapters used by this test.
-        unittest: Discover unittest cases instead of running the entry point.
         sdk: Supply the declared SDK for .NET subprocesses.
     """
     files = [path if path.startswith("//") else "//:" + path for path in [src] + data]
     args = ["--source", src]
     inputs = list(files)
-    if unittest:
-        args.append("--unittest")
     if sdk:
         inputs.extend(["@test_dotnet//:files", "@test_dotnet//:dotnet"])
         args.extend(["--dotnet", "$(rootpath @test_dotnet//:dotnet)"])
-    for tool in tools:
-        inputs.append(":" + tool)
-        args.extend(["--tool", tool, "$(rootpath :%s)" % tool])
