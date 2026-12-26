@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DIRECT = ["qualify", "sandbox_inputs", "runfiles", "design_time", "reviewed_dependencies",
           "source_groups", "output_ownership", "signing", "private_assets", "packaging_outputs"]
 NESTED = ["tools", "native_tools", "protocols", "executable_smoke", "executable_launcher"]
-MANAGED = {"reviewed_dependencies": "GraphReviewedDependencies", "signing": "GraphSigning", "source_groups": "GraphSourceGroups"}
+MANAGED = {name: "Graph" + name.title().replace("_", "") for name in DIRECT if name not in ("runfiles", "sandbox_inputs", "output_ownership")}
 
 
 def check(directory, name, command):

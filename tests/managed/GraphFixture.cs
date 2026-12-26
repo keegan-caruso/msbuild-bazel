@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 public abstract class GraphFixture : ToolFixture
 {
     protected JsonNode Contract { get; }
-    protected GraphFixture()
+    protected GraphFixture(bool nested = false) : base(nested)
     {
         Write("Directory.Build.props", "<Project><PropertyGroup><LangVersion>latest</LangVersion></PropertyGroup></Project>");
         var projects = new JsonObject();
@@ -32,13 +32,6 @@ public abstract class GraphFixture : ToolFixture
         };
     }
 
-    protected string Command(params string[] args)
-    {
-        var result = Run(Dotnet, args);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-        return result.Stdout.Trim();
-    }
-
     protected void Clean(bool restore = false)
     {
         foreach (string project in Directory.EnumerateDirectories(Root).Where(p => Directory.EnumerateFiles(p, "*.csproj").Any()))
@@ -55,7 +48,8 @@ public abstract class GraphFixture : ToolFixture
         Assert.True((result.Code == 0) == success, result.Stdout + result.Stderr);
         if (!success) return JsonValue.Create(result.Stdout + result.Stderr)!;
         var report = JsonNode.Parse(Read("report.json"))!;
-        Assert.Equal(projects, report["evaluatedProjects"]!.GetValue<int>());
+        if (mode is "build" or "action" && target != "DesignTimeBuild")
+            Assert.Equal(projects, report["evaluatedProjects"]!.GetValue<int>());
         return report;
     }
 

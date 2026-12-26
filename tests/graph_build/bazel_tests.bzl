@@ -8,10 +8,7 @@ _SYNC = _GRAPH + ["ProjectSync"]
 
 _TOOLS = {
     "analyzers": _SYNC,
-    "compiler_references": _SYNC,
     "configurations": _GRAPH,
-    "consumer_references": _SYNC,
-    "design_time": _GRAPH,
     "entry_properties": _SYNC,
     "input_directories": _SYNC,
     "input_integrity": _GRAPH,
@@ -19,10 +16,7 @@ _TOOLS = {
     "output_files": _SYNC,
     "output_ownership": _SYNC,
     "packages": _GRAPH,
-    "packaging_outputs": _SYNC + ["ArtifactTools"],
     "prepared_restore": _GRAPH,
-    "private_assets": _GRAPH,
-    "qualify": _GRAPH,
     "runfiles": ["ProjectSync", "ArtifactTools"],
     "sandbox_inputs": _GRAPH,
     "temporary_outputs": _SYNC,
@@ -34,7 +28,6 @@ _RAW_GRAPH = [
 ]
 
 _DATA = {
-    "design_time": [_DIR + "fixture_host.py"],
     "entry_properties": _RAW_GRAPH,
     "input_integrity": ["//tools/GraphBuild:sources"],
     "managed_inputs": _RAW_GRAPH + [
@@ -60,6 +53,12 @@ def graph_tests(name = "graph_controls"):
     """
     tests = []
     for stem, case in {
+        "qualify": "GraphQualify",
+        "design_time": "GraphDesignTime",
+        "packaging_outputs": "GraphPackagingOutputs",
+        "private_assets": "GraphPrivateAssets",
+        "compiler_references": "GraphCompilerReferences",
+        "consumer_references": "GraphConsumerReferences",
         "initial_targets": "GraphInitialTargets",
         "invalidation": "GraphInvalidation",
         "profiling": "GraphProfiling",

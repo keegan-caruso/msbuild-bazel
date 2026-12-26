@@ -3,6 +3,12 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _CASES = {
+    "GraphPackagingOutputs": ["GraphBuild", "ProjectSync", "ArtifactTools"],
+    "GraphQualify": ["GraphBuild"],
+    "GraphDesignTime": ["GraphBuild"],
+    "GraphPrivateAssets": ["GraphBuild"],
+    "GraphCompilerReferences": ["GraphBuild", "ProjectSync"],
+    "GraphConsumerReferences": ["GraphBuild", "ProjectSync"],
     "GraphInvalidation": ["GraphBuild", "ProjectSync"],
     "GraphReplay": ["GraphBuild"],
     "GraphSigning": ["GraphBuild", "ProjectSync"],
