@@ -26,6 +26,5 @@ namespace RulesMSBuild.ArtifactTools;
 [JsonSerializable(typeof(TestProtocolRequest))]
 [JsonSerializable(typeof(DiagnosticLaunch))]
 [JsonSerializable(typeof(SyncLaunch))]
-[JsonSerializable(typeof(RestorePackageManifest))]
 [JsonSerializable(typeof(Dictionary<string, Dictionary<string, string>>), TypeInfoPropertyName = "ExplainHistory")]
 internal sealed partial class ArtifactJson : JsonSerializerContext;

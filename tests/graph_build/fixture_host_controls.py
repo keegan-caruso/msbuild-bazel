@@ -1,13 +1,9 @@
 """Fixture launch selection must preserve native arguments and explicit opt-ins."""
 import os
-import sys
 import unittest
 from unittest.mock import patch
 
 import fixture_host
-
-sys.path.insert(0, str(fixture_host.ROOT / "tests"))
-import fixture_sdk
 
 
 class FixtureHost(unittest.TestCase):
@@ -60,7 +56,6 @@ class FixtureHost(unittest.TestCase):
             for architecture, platform in [('AMD64', 'win-x64'), ('ARM64', 'win-arm64')]:
                 machine.return_value = architecture
                 self.assertIn('platforms=["' + platform + '"]', fixture_host.sdk_declarations(version='11.0.100'))
-                self.assertEqual(fixture_sdk.sdk_declarations(version='11.0.100'), fixture_host.sdk_declarations(version='11.0.100'))
             machine.return_value = 'unknown'
             with self.assertRaisesRegex(ValueError, 'Unsupported fixture SDK platform'):
                 fixture_host.sdk_declarations()

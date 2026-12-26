@@ -116,7 +116,7 @@ internal static class NativeToolchainPackages
             }
         }
 
-        var physicalRoot = PreparedPackageStaging.RealPath(output);
+        var physicalRoot = PathResolution.RealPath(output);
         foreach (var relative in copied)
         {
             var path = Path.Combine(output, relative);

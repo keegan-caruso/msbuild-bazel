@@ -433,7 +433,7 @@ internal sealed class GraphInputs : IDisposable
         }
         foreach (var (relative, digest) in inputDigests)
         {
-            if (readOnlyPackages && ReadOnlyPackageTree.Contains(relative))
+            if (readOnlyPackages && PreparedPackageStaging.Contains(relative))
             {
                 continue;
             }

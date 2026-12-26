@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace RulesMSBuild;
 
-// Streaming SHA-256/SHA-512 helpers shared across GraphBuild and ProjectSync.
+// Streaming SHA-256/SHA-512 helpers shared by the repository tools.
 // Callers choose lowercase (graph contracts, archives) or uppercase (nuget.lock.json).
 internal static class FileDigests
 {
@@ -31,8 +31,13 @@ internal static class FileDigests
     internal static (string Sha256Lower, string Sha512Base64) Sha256And512Lower(string path)
     {
         using var stream = File.OpenRead(path);
+        return Sha256And512Lower(stream);
+    }
+
+    internal static (string Sha256Lower, string Sha512Base64) Sha256And512Lower(Stream stream, Stream? copyTo = null)
+    {
         using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
-        var sha256 = Hash(stream, sha512);
+        var sha256 = Hash(stream, sha512, copyTo);
         return (Convert.ToHexStringLower(sha256), Convert.ToBase64String(sha512.GetHashAndReset()));
     }
 

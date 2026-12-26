@@ -12,36 +12,15 @@ internal static class Checksums
         }
     }
 
-    internal static string FileSha256(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
-    }
-
     internal static void VerifyFileSha256(string path, string expected, string errorMessage)
     {
-        if (!FileSha256(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileDigests.Sha256Lower(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException(errorMessage);
         }
     }
 
     internal static string Sha256(ReadOnlySpan<byte> data) => Convert.ToHexStringLower(SHA256.HashData(data));
-
-    internal static (string Sha256Hex, string Sha512Base64) StreamSha256AndSha512(Stream source, Stream? copyTo = null)
-    {
-        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
-        var buffer = new byte[81920];
-        int count;
-        while ((count = source.Read(buffer)) != 0)
-        {
-            sha256.AppendData(buffer, 0, count);
-            sha512.AppendData(buffer, 0, count);
-            copyTo?.Write(buffer, 0, count);
-        }
-        return (Convert.ToHexStringLower(sha256.GetHashAndReset()), Convert.ToBase64String(sha512.GetHashAndReset()));
-    }
 }
 
 internal sealed class HashingReadStream(Stream inner) : Stream

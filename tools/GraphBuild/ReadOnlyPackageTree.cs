@@ -27,8 +27,6 @@ internal static class ReadOnlyPackageTree
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static extern int Status(int directory, string path, int flags, uint mask, out FileStatus status);
 
-    internal static bool Contains(string relative) => relative.StartsWith(".nuget/", StringComparison.Ordinal);
-
     internal static void RequireReadOnly(string root)
     {
         if (!OperatingSystem.IsLinux() || IntPtr.Size != 8 || FileSystem(root, out var status) != 0 || (status.Flags & 1) == 0)

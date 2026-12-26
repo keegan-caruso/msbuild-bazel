@@ -69,7 +69,7 @@ internal static class RuntimeLayouts
         provenance["platform"] = request.RuntimeIdentifier;
         provenance["managed"] = JsonSerializer.SerializeToNode(request.Managed, ArtifactJson.Default.ManagedAssets);
         provenance["native"] = JsonSerializer.SerializeToNode(request.Native, ArtifactJson.Default.NativeAssets);
-        provenance["graphContractSha256"] = Checksums.FileSha256(request.GraphContract);
+        provenance["graphContractSha256"] = FileDigests.Sha256Lower(request.GraphContract);
         Json(buildInfo, provenance);
     }
 }

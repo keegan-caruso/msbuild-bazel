@@ -1,12 +1,21 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
-namespace RulesMSBuild.ArtifactTools;
+namespace RulesMSBuild;
 
-internal sealed record PreparedFileEntry(string Digest, int Mode);
-internal sealed record RestorePackageManifest(int Version, string Key, string SdkDigest, Dictionary<string, PreparedFileEntry> Files);
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(RestoreManifest))]
+internal sealed partial class RestoreJson : JsonSerializerContext;
+
+internal sealed record PreparedFile(string Digest, int Mode);
+internal sealed record RestoreManifest(int Version, string Key, string SdkDigest, Dictionary<string, PreparedFile> Files);
 
 internal static class PreparedPackageStaging
 {
+    internal const int AllowedUnixModeMask = 0x1FF;
+
+    internal static bool Contains(string relative) => relative.StartsWith(".nuget/", StringComparison.Ordinal);
+
     // Bazel can normalize tree artifact permissions to 0555. Never chmod the
     // shared artifact. Stage packages only when their original modes differ.
     internal static void StagePackages(string source, string staging)
@@ -15,15 +24,15 @@ internal static class PreparedPackageStaging
         {
             throw new PlatformNotSupportedException();
         }
-        var manifest = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(source, "manifest.json")), ArtifactJson.Default.RestorePackageManifest)
+        var manifest = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(source, "manifest.json")), RestoreJson.Default.RestoreManifest)
             ?? throw new InvalidDataException("Missing prepared Restore manifest");
         var sourceRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
-        var inputs = ResolveInputs(sourceRoot, manifest.Files.Keys.Where(static relative => relative.StartsWith(".nuget/", StringComparison.Ordinal)));
+        var inputs = ResolveInputs(sourceRoot, manifest.Files.Keys.Where(Contains));
         var stage = false;
         foreach (var (relative, path) in inputs)
         {
             var mode = manifest.Files[relative].Mode;
-            if ((mode & ~0x1FF) != 0)
+            if ((mode & ~AllowedUnixModeMask) != 0)
             {
                 throw new InvalidDataException("Invalid prepared package mode: " + relative);
             }
@@ -40,29 +49,6 @@ internal static class PreparedPackageStaging
             File.Copy(path, target);
             File.SetUnixFileMode(target, (UnixFileMode)manifest.Files[relative].Mode);
         }
-    }
-
-    internal static string RealPath(string path) => RealPath(path, 0);
-
-    private static string RealPath(string path, int depth)
-    {
-        if (depth > 64)
-        {
-            throw new IOException("Too many symbolic links while resolving: " + path);
-        }
-        var full = Path.GetFullPath(path);
-        var current = Path.GetPathRoot(full)!;
-        foreach (var part in full[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            current = Path.Combine(current, part);
-            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
-            if (info.LinkTarget is not null)
-            {
-                var target = info.ResolveLinkTarget(returnFinalTarget: false) ?? throw new IOException("Broken link: " + current);
-                current = RealPath(target.FullName, depth + 1);
-            }
-        }
-        return current;
     }
 
     private static Dictionary<string, string> ResolveInputs(string root, IEnumerable<string> relatives)

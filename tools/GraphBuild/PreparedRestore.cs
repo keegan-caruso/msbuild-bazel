@@ -6,13 +6,10 @@ namespace RulesMSBuild.GraphBuild;
 
 // Preparation is opt-in: its authored input/output lists are a complete Restore
 // contract, independent of the compiler's source inputs. Paths stay explicit.
-internal sealed record PreparedFile(string Digest, int Mode);
-internal sealed record RestoreManifest(int Version, string Key, string SdkDigest, Dictionary<string, PreparedFile> Files);
 internal sealed record RestoredInputs(GraphContract Contract, string SdkDigest, Dictionary<string, string> Digests, bool ReadOnlyPackages = false);
 
 internal static class PreparedRestore
 {
-    private const int AllowedUnixModeMask = 0x1FF;
     private static readonly Lazy<string> AssemblyDigest = new(() => ContractFiles.Digest(typeof(PreparedRestore).Assembly.Location));
 
     private static string ResolveSdkDigest(GraphContract contract, string sdk) =>
@@ -129,7 +126,7 @@ internal static class PreparedRestore
                 var target = Path.Combine(staging, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 var mode = ContractFiles.UnixMode(source);
-                if ((mode & ~AllowedUnixModeMask) != 0)
+                if ((mode & ~PreparedPackageStaging.AllowedUnixModeMask) != 0)
                 {
                     throw new InvalidDataException("Invalid prepared Restore file mode: " + relative);
                 }
@@ -145,41 +142,6 @@ internal static class PreparedRestore
             {
                 Directory.Delete(staging, recursive: true);
             }
-        }
-    }
-
-    // Bazel can normalize tree artifact permissions to 0555. Never chmod the
-    // shared artifact. Stage packages only when their original modes differ.
-    // Apply still verifies every digest, read-only bind and file identity.
-    internal static void StagePackages(string source, string staging)
-    {
-        if (!OperatingSystem.IsLinux())
-        {
-            throw new PlatformNotSupportedException();
-        }
-        var manifest = JsonSerializer.Deserialize<RestoreManifest>(File.ReadAllText(Path.Combine(source, "manifest.json")))
-            ?? throw new InvalidDataException("Missing prepared Restore manifest");
-        var inputs = new ContractFiles(source, source).ResolveInputs(manifest.Files.Keys.Where(ReadOnlyPackageTree.Contains));
-        var stage = false;
-        foreach (var (relative, path) in inputs)
-        {
-            var mode = manifest.Files[relative].Mode;
-            if ((mode & ~AllowedUnixModeMask) != 0)
-            {
-                throw new InvalidDataException("Invalid prepared package mode: " + relative);
-            }
-            stage |= (int)File.GetUnixFileMode(path) != mode;
-        }
-        if (!stage)
-        {
-            return;
-        }
-        foreach (var (relative, path) in inputs)
-        {
-            var target = Path.Combine(staging, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(path, target);
-            File.SetUnixFileMode(target, (UnixFileMode)manifest.Files[relative].Mode);
         }
     }
 
@@ -251,10 +213,10 @@ internal static class PreparedRestore
                     var (relative, record) = pair;
                     var path = sources[relative];
                     var destination = destinations[relative];
-                    var mounted = readOnlyPackages && ReadOnlyPackageTree.Contains(relative);
+                    var mounted = readOnlyPackages && PreparedPackageStaging.Contains(relative);
                     using var payload = GraphProfile.Measure("preparedPayload", GraphProfile.Enabled ? new FileInfo(path).Length : 0);
-                    if ((!allowed.Contains(relative) && !ReadOnlyPackageTree.Contains(relative)) ||
-                        (record.Mode & ~AllowedUnixModeMask) != 0)
+                    if ((!allowed.Contains(relative) && !PreparedPackageStaging.Contains(relative)) ||
+                        (record.Mode & ~PreparedPackageStaging.AllowedUnixModeMask) != 0)
                     {
                         throw new InvalidDataException("Invalid prepared Restore file: " + relative);
                     }

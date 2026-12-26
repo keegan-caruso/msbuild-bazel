@@ -1,16 +1,11 @@
 """VSTest contract qualification with small xUnit, NUnit, and MSTest projects."""
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
-import sys
 import xml.etree.ElementTree as ET
 
-from protocol import RULES, SDK, DOTNET, BAZEL, command, packages
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
-from fixture_sdk import sdk_declarations
+from protocol import RULES, SDK, DOTNET, BAZEL, command, packages, sdk_declarations
 
 
 def setup(folder, *, coverage=False):

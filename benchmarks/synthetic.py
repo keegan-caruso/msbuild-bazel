@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-from fixture_sdk import sdk_declarations
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "graph_build"))
+from fixture_host import sdk_declarations
 
 ROOT = Path(__file__).resolve().parents[1]
 

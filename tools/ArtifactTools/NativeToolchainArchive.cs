@@ -189,7 +189,7 @@ internal static class NativeToolchainArchive
 
     internal static string ResolveContainedLink(string physicalRoot, string path)
     {
-        var physical = PreparedPackageStaging.RealPath(path);
+        var physical = PathResolution.RealPath(path);
         var relative = Path.GetRelativePath(physicalRoot, physical);
         if (relative is ".." || relative.StartsWith("../", StringComparison.Ordinal) || !Path.Exists(physical))
         {
@@ -200,7 +200,7 @@ internal static class NativeToolchainArchive
 
     private static byte[] CollectCaCertificates(string root)
     {
-        var fullRoot = PreparedPackageStaging.RealPath(root);
+        var fullRoot = PathResolution.RealPath(root);
         var certsRoot = Path.Combine(fullRoot, "usr", "share", "ca-certificates");
         if (!Directory.Exists(certsRoot))
         {
