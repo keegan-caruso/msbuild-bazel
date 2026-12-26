@@ -661,6 +661,40 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public async Task InitDetectsPackageInInnerTargetFramework()
+    {
+        await using var feed = new PackageFeed();
+        WritePackageProject(feed);
+        Write("source/MODULE.bazel", "module(name = \"sample\")");
+        Write("source/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks></PropertyGroup>
+              <ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
+                <PackageReference Include="Fixture.Cache" Version="1.0.0"/>
+              </ItemGroup>
+            </Project>
+            """);
+
+        ExpectSuccess([Runner, "init", PathOf("source"), Path.Combine(SDK, "sdk", "11.0.100"), "--project", "App.csproj"]);
+        Assert.Contains("package_lock = \"@nuget//:packages\"", Read("source/BUILD.bazel"));
+        Assert.Contains("Fixture.Cache", Read("source/packages.lock.json"));
+    }
+
+    [Theory]
+    [InlineData("--workspace")]
+    [InlineData("--project")]
+    public void InitWritesStarlarkProjectPaths(string mode)
+    {
+        const string path = "A+B/O'Brien&Co.csproj";
+        Write("MODULE.bazel", "module(name = \"sample\")");
+        Write(path, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
+
+        string[] selection = mode == "--workspace" ? [mode] : [mode, path];
+        ExpectSuccess([Runner, "init", Root, Path.Combine(SDK, "sdk", "11.0.100"), .. selection]);
+        Assert.Contains($"\"{path}\"", Read("BUILD.bazel"));
+    }
+
+    [Fact]
     public async Task InitOmitsUnusedSiblingLockSeeds()
     {
         await using var feed = new PackageFeed();
