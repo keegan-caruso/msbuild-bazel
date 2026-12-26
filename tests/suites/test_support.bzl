@@ -1,14 +1,6 @@
 """Build the repository test tools without registering the SDK for analysis tests."""
 
-
-# buildifier: disable=bzl-visibility
-
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_components.bzl", "sdk_components")
+load("//msbuild/testing:defs.bzl", "bootstrap_project", "sdk_components")
 
 def _sdk_version(dotnet, files):
     root = dotnet.dirname + "/"

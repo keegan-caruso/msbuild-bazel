@@ -1,0 +1,5 @@
+filegroup(
+    name = "starlark_sources",
+    srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
+    visibility = ["//:__pkg__"],
+)

@@ -218,15 +218,25 @@ def _graph_action(ctx, prepare = False):
     sources = []
     args = None
     if not direct_build:
-        args = ctx.actions.args()
-        args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "0", "-", "prepare" if prepare else "action", restore_root, "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
+        args = {
+            "dotnet": tc.dotnet.path,
+            "runner": runner[0].path,
+            "output": root,
+            "contract": contract.path,
+            "target": ctx.attr.target,
+            "prepare": prepare,
+            "prepared": restore_root if restore_root != "-" else None,
+            "retain": ctx.attr.retain_intermediates,
+            "plan": artifacts.plan.path if artifacts else None,
+            "inputs": [],
+        }
 
     def stage(file, destination):
         if "\n" in destination or "\r" in destination:
             fail("Line break in graph staging path: " + repr(destination))
         sources.append(file)
         if args != None:
-            args.add_all([file.path, destination])
+            args["inputs"].append({"source": file.path, "destination": destination})
 
     if selection:
         for destination, artifact in selection.compiler_inputs.items():
@@ -250,7 +260,7 @@ def _graph_action(ctx, prepare = False):
             fail("Graph source requires a safe workspace-relative destination: " + relative)
         if relative in compile_only:
             # Keep Exists() and Compile globs stable without keying the action on source bytes.
-            args.add_all(["", relative])
+            args["inputs"].append({"source": "", "destination": relative})
             continue
         stage(file, relative)
         if file.extension == "cs":
@@ -370,6 +380,7 @@ _GRAPH_ATTRS = {
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
     "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
     "optional_restore": attr.bool(default = False),
+    "_staged_graph_template": attr.label(default = Label("//msbuild/private:staged_graph.sh.tpl"), allow_single_file = True),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }
 

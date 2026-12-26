@@ -7,6 +7,8 @@ namespace RulesMSBuild.ArtifactTools;
     GenerationMode = JsonSourceGenerationMode.Metadata,
     PropertyNameCaseInsensitive = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(GraphRequest))]
+[JsonSerializable(typeof(BootstrapRequest))]
 [JsonSerializable(typeof(GraphOutputRequest))]
 [JsonSerializable(typeof(OutputContract))]
 [JsonSerializable(typeof(LayoutRequest))]

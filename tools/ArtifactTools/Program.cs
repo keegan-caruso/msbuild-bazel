@@ -7,7 +7,7 @@ namespace RulesMSBuild.ArtifactTools;
 
 internal static class Program
 {
-    private static T Read<T>(string path, JsonTypeInfo<T> type) => JsonSerializer.Deserialize(File.ReadAllText(path), type)!;
+    internal static T Read<T>(string path, JsonTypeInfo<T> type) => JsonSerializer.Deserialize(File.ReadAllText(path), type)!;
 
     internal static void Copy(string source, string target)
     {

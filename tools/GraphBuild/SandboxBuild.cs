@@ -1,21 +1,22 @@
 namespace RulesMSBuild.GraphBuild;
 
+internal sealed record SandboxBuildRequest(string Sdk, string Contract, string Output, string Plan, string[] References);
+
 // Local Build. MSBuild writes to real directories in the disposable
 // sandbox. Only the files declared by the Bazel action are read through links.
 internal static class SandboxBuild
 {
-    internal static int Run(string[] args)
+    internal static int Run(SandboxBuildRequest request)
     {
-        const int firstReference = 4;
-        if (args.Length < firstReference || (args.Length - firstReference) % 2 != 0)
+        if (request.References.Length % 2 != 0)
         {
             throw new InvalidDataException("Expected SDK, contract, output, plan and reference path pairs");
         }
         var root = Directory.GetCurrentDirectory();
-        var sdk = Path.GetFullPath(args[0]);
-        var contract = Path.GetFullPath(args[1]);
-        var output = Path.GetFullPath(args[2]);
-        var plan = Path.GetFullPath(args[3]);
+        var sdk = Path.GetFullPath(request.Sdk);
+        var contract = Path.GetFullPath(request.Contract);
+        var output = Path.GetFullPath(request.Output);
+        var plan = Path.GetFullPath(request.Plan);
         var scratch = Directory.CreateTempSubdirectory().FullName;
         try
         {
@@ -25,8 +26,8 @@ internal static class SandboxBuild
             {
                 Environment.SetEnvironmentVariable(key, scratch);
             }
-            var inputs = new SandboxInputs(args[firstReference..]);
-            var result = GraphRunner.Run(["action", root, contract, Path.Combine(scratch, "report.json"), "Build"],
+            var inputs = new SandboxInputs(request.References);
+            var result = GraphRunner.Run(new("action", root, contract, Path.Combine(scratch, "report.json")),
                 GraphRunOptions.Read(), out var published, sandboxReferences: inputs);
             if (result == 0)
             {

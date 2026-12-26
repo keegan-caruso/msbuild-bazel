@@ -5,11 +5,7 @@ load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-
-# buildifier: disable=bzl-visibility
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runner", "sdk_runtime")
+load("//msbuild/testing:defs.bzl", "sdk_runner", "sdk_runtime")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 def _generated_sdk_impl(ctx):
@@ -72,6 +68,9 @@ def _node_policy(env, targets, restricted):
     build = action(targets.prepared, "MSBuildGraph")
     restore = action(targets.restore, "MSBuildGraphRestore")
     env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/safe_restore.restore")
+    for step in [restore, build]:
+        env.expect.that_str(step.env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"]).equals("1")
+        env.expect.that_bool("RULES_MSBUILD_PARTITION_RESTORE" in step.env).equals(False)
     for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.prepared, "MSBuildGraph")]:
         setting = action(target, mnemonic).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")
         env.expect.that_str(setting).equals("1" if restricted else "")

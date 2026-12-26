@@ -1,67 +1,28 @@
 """Graph action execution dispatch: direct sandbox, and shell."""
 
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "shell_env_exports", "windows_dotnet_shell_prelude")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 
 load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
-_STAGED_GRAPH_COMMAND = """set -eu
-    dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; mode="$8"; prepared="$9"; retain="${11}"
-    if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
-    plan="${12}"
-    if test "$plan" != -; then plan="$PWD/$plan"; fi
-    shift 12
-    scratch=$(mktemp -d)
-    staging=""
-    trap 'rm -rf "$scratch"; if test -n "$staging"; then rm -rf "$staging"; fi' EXIT
-    if test "$mode" = action && test "$target" != DesignTimeBuild; then
-        # Keep private staging on the output volume for same-volume publication.
-        mkdir -p "$output"
-        staging=$(mktemp -d "$output/.stage.XXXXXXXX")
-    fi
-    if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then staging="$scratch/restore"; fi
-    build_root="${staging:-$output}"
-    workspace="$build_root/workspace"
-    mkdir -p "$workspace"
-    while test "$#" -gt 0; do
-        source="$PWD/$1"; relative="$2"; shift 2
-        test ! -e "$workspace/$relative"
-        # Most adjacent sources share a parent. Avoid forking dirname and
-        # mkdir for each individual file.
-        case "$relative" in
-            */*) parent="$workspace/${relative%/*}"; test -d "$parent" || mkdir -p "$parent" ;;
-        esac
-        if test "$source" = "$PWD/"; then
-            : > "$workspace/$relative"
-        elif test -d "$source"; then
-            mkdir -p "$workspace/$relative"
-            cp -pRL "$source/." "$workspace/$relative/"
-        else
-            cp -pL "$source" "$workspace/$relative"
-        fi
-    done
-    export DOTNET_ROOT="$(dirname "$dotnet")" DOTNET_CLI_HOME="$scratch" HOME="$scratch"
-    if test "${RULES_MSBUILD_GRAPH_SINGLE_NODE:-}" = 1; then export TMPDIR="$scratch"; fi
-    export PATH="$DOTNET_ROOT:/usr/bin:/bin"
-    __DOTNET_ISOLATED_ENV__
-    __WINDOWS_DOTNET_PRELUDE__
-    if test "$mode" = prepare && test "${RULES_MSBUILD_PARTITION_RESTORE:-}" != create; then
-        run_dotnet exec "$runner/GraphBuild.dll" prepare "$workspace" "$contract" "$scratch/report.json" "$output/prepared"
-        rm -rf "$workspace"
-        exit 0
-    elif test "$prepared" != - && test "${RULES_MSBUILD_PARTITION_RESTORE:-}" != apply; then
-        export RULES_MSBUILD_GRAPH_PREPARED_RESTORE="$prepared/prepared"
-    fi
-    if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then
-        run_dotnet exec "$runner/GraphBuild.dll" partition-restore "$workspace" "$contract" "$scratch/report.json" "$output"
-        exit 0
-    elif test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = apply; then
-        export RULES_MSBUILD_PARTITION_ASSETS="$prepared"
-    fi
-    # Ordinary builds publish in-process after MSBuild releases the workspace.
-    set --
-    if test -n "$staging"; then set -- --publish "$(native_path "$output")" "$retain" "$(native_path "$plan")"; fi
-    run_dotnet exec "$(native_path "$runner/GraphBuild.dll")" action "$(native_path "$workspace")" "$(native_path "$contract")" "$(native_path "$build_root/report.json")" "$target" "$@"
-    """.replace("__DOTNET_ISOLATED_ENV__", shell_env_exports(DOTNET_ISOLATED_ENV)).replace("__WINDOWS_DOTNET_PRELUDE__", windows_dotnet_shell_prelude(set_dotnet_root = True))
+def _shell_args(ctx, request):
+    args = ctx.actions.args()
+    args.add_all([
+        request["dotnet"],
+        request["runner"],
+        request["output"],
+        request["contract"],
+        request["target"],
+        "0",
+        "-",
+        "prepare" if request["prepare"] else "action",
+        request["prepared"] or "-",
+        "0",
+        "1" if request["retain"] else "0",
+        request["plan"] or "-",
+    ])
+    for item in request["inputs"]:
+        args.add_all([item["source"], item["destination"]])
+    return args
 
 def run_direct_graph(ctx, tc, runner, contract, root, artifacts, selection, matching_sdk, prepared, action_inputs, outputs, unused, action_env, resources, shared, cached, restore_root):
     """Run GraphBuild directly inside a local Bazel symlink sandbox.
@@ -126,7 +87,7 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
     Args:
       ctx: Graph rule context.
       tc: Execution SDK toolchain.
-      args: Staging argument list for the runner.
+      args: Named graph request and staging inputs.
       action_inputs: Action input depset.
       outputs: Declared output file/directory list.
       unused: Optional unused_inputs_list file.
@@ -147,34 +108,53 @@ def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, 
         )
         if xmldoc_mode == "skip":
             action_env["NUGET_XMLDOC_MODE"] = "skip"
-    prepared_restore = not (shared or cached) and (prepare or ctx.attr.restore != None)
+    prepared_restore = not (shared or cached) and (prepare or args["prepared"] != None)
     if prepared_restore:
         # Bazel keys the SDK payload for both producer and consumer.
         action_env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"] = "1"
     if shared or cached:
         action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
     action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
-    command = _STAGED_GRAPH_COMMAND
     action = dict(
-        resource_set = resources if prepare or ctx.attr.restore or ctx.attr.partition_contracts or shared or cached else None,
+        resource_set = resources if prepare or args["prepared"] or ctx.attr.partition_contracts or shared or cached else None,
         inputs = action_inputs,
         tools = [tc.dotnet],
         outputs = outputs,
-        arguments = [args],
         env = action_env,
         execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
     )
-    if not tc.is_windows:
-        args.set_param_file_format("multiline")
-        args.use_param_file("@%s", use_always = True)
-    if not tc.is_windows:
-        # External runtime graphs exceed Linux ARG_MAX. Expand in Bash
-        # before staging so only individual file paths reach execve.
-        command = """set -eu
-    mapfile -t params < "${1#@}"
-    set -- "${params[@]}"
-    unset params
-""" + command
+    if unused:
+        action["unused_inputs_list"] = unused
 
-    ctx.actions.run_shell(command = command, **action)
+
+    params = _shell_args(ctx, args)
+    if not tc.is_windows:
+        # Large runtime graphs can exceed ARG_MAX even with the shell fallback.
+        params.set_param_file_format("multiline")
+        params.use_param_file("@%s", use_always = False)
+
+
+    launcher = ctx.actions.declare_file(ctx.label.name + ".build.sh")
+    ctx.actions.expand_template(
+        template = ctx.file._staged_graph_template,
+        output = launcher,
+        substitutions = {
+            "@@DOTNET_ISOLATED_ENV@@": shell_env_exports(DOTNET_ISOLATED_ENV),
+            "@@WINDOWS_DOTNET_PRELUDE@@": windows_dotnet_shell_prelude(set_dotnet_root = True),
+        },
+        is_executable = True,
+    )
+    if unused:
+        # run_shell does not accept unused_inputs_list.
+        shell = ctx.toolchains[SHELL_TOOLCHAIN]
+        if shell and shell.path:
+            action["inputs"] = depset([launcher], transitive = [action_inputs])
+            ctx.actions.run(executable = shell.path, arguments = [launcher.path, params], **action)
+        elif tc.is_windows:
+            fail("Windows graph builds with unused_inputs_list require a configured shell toolchain (BAZEL_SH)")
+        else:
+            ctx.actions.run(executable = launcher, arguments = [params], **action)
+    else:
+        action["inputs"] = depset([launcher], transitive = [action_inputs])
+        ctx.actions.run_shell(command = 'exec bash "$@"', arguments = [launcher.path, params], **action)

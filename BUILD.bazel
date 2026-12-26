@@ -131,6 +131,7 @@ filegroup(
         "BUILD.bazel",
         "MODULE.bazel",
         "//msbuild:integration_sources",
+        "//msbuild/testing:starlark_sources",
         "//tests/analysis:starlark_sources",
         "//tests/desktop:starlark_sources",
         "//tests/integration:starlark_sources",

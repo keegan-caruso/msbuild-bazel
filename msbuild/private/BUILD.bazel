@@ -2,6 +2,8 @@ exports_files(
     [
         "sdk-doctor.sh",
         "sdk-update.sh",
+        "project_launch.sh.tpl",
+        "staged_graph.sh.tpl",
     ] + glob(
         ["*.bzl"],
         exclude = [
@@ -29,6 +31,7 @@ filegroup(
     srcs = glob([
         "*.bzl",
         "*.sh",
+        "*.sh.tpl",
     ]) + ["BUILD.bazel"],
     visibility = ["//msbuild:__pkg__"],
 )
