@@ -27,3 +27,19 @@ Verify `rev-parse HEAD` matches the frozen revision (`--revision` only records i
 Use the [pre-retirement checkout](https://github.com/keegan-caruso/msbuild-bazel/tree/a7c86358984de8c60915fca651fb8a525895a0f3) for project-store fault injection (`runtime_cache_faults.py`), producer/consumer snapshot recovery (`runtime_remote.py`), raw replay omissions, and qualification Restore exemptions (`benchmarks/runtime_qualification.py` and `benchmarks/qualification.py --cached-edits`). Run the scripts with `--help` at that revision and use its [performance instructions](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
 
 For current checks use `runtime_complete_remote.py` for Bazel Restore and graph hits, `runtime_http_recovery.py` for HTTP action recovery, and `runtime_benchmark.py` for raw-versus-graph output parity. Forced rebuilds execute a fresh graph. The diagnostic compiler inventories distinguish incremental raw builds from full graph execution.
+
+## Archived JIT qualification
+
+The .NET 10 Add1/JIT producer, raw-reference probe, connected source edits and
+checkout preparation experiments are preserved at pinned revision
+[`3ddc13ed`](https://github.com/keegan-caruso/msbuild-bazel/tree/3ddc13ed/tests/graph_build/upstream).
+Use that checkout for the [qualification scope and commands](https://github.com/keegan-caruso/msbuild-bazel/blob/3ddc13ed/docs/support.md#unchanged-jit-tests)
+and [measurements](https://github.com/keegan-caruso/msbuild-bazel/blob/3ddc13ed/docs/performance.md).
+Its scripts use the historical `scripts/bazel-launcher.sh`; run the whole pinned
+checkout for these experiment harnesses. Current runtime producer qualification
+remains scoped by the current support matrix.
+
+`runtime_jit_public_consumer.py` remains for tested input-only closure validation;
+its CLI requires a historical producer workspace. Its `preparation_sources` helper
+is also used by current source-runtime product recovery. Current source preparation,
+raw-versus-graph benchmarks, correctness controls and runtime demo remain here.

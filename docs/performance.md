@@ -217,7 +217,7 @@ Single sequential runs on macOS ARM64 (Bazel 9.3.3, SDK 11.0.100, `--jobs=2`, lo
 
 ## Historical measurements
 
-Pre-retirement feature benchmarks (Bazel 8.8–9.3.3 prior to project-cache and worker retirement) are archived in full at [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/performance.md) and [`a7c86358`](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md). Run historical commands against their recorded revisions.
+Pre-retirement feature benchmarks (Bazel 8.8–9.3.3 prior to project-cache and worker retirement) are archived in full at [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/performance.md) and [`a7c86358`](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md). Run historical commands against their recorded revisions. The retired .NET 10 JIT and connected-runtime experiment harnesses are available in the [complete `3ddc13ed` checkout](https://github.com/keegan-caruso/msbuild-bazel/tree/3ddc13ed/tests/graph_build/upstream), together with their historical `scripts/bazel-launcher.sh`; see the [qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/3ddc13ed/docs/support.md#unchanged-jit-tests).
 
 | Archived benchmark | Key takeaway & pinned record |
 | --- | --- |
