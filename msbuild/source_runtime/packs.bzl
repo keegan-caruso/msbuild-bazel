@@ -127,7 +127,6 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
     """
     msbuild_graph(
         name = "pack_driver_build",
-        runner = ":runner",
         contract = Label(":packs/contract.json"),
         srcs = [],
         input_paths = {Label(":packs/" + file): file for file in ["Packs.csproj", "Program.cs"]},

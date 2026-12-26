@@ -10,7 +10,7 @@ load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/private:defaults.bzl", "SyncProfileSettingInfo")
 
 # buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runner")
+load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runner", "sdk_runtime")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 _NativeToolsProbeInfo = provider("Whether native helper tools resolved in this configuration.", fields = ["enabled"])
@@ -47,6 +47,13 @@ _generated_sdk = rule(implementation = _generated_sdk_impl, executable = True)
 def _sdk_runner_exec_alignment(env, target):
     bootstrap = action(target, "MSBuildRunnerBootstrap")
     env.expect.that_collection(paths(bootstrap.outputs)).contains("tests/analysis/generated_sdk_runner/ArtifactTools.dll")
+
+def _sdk_host_runfiles_host(env, target):
+    host = target[MSBuildRuntimeInfo]
+    direct = getattr(host, "runfiles_host", None)
+    env.expect.that_bool(direct != None).equals(True)
+    env.expect.that_str(direct.dotnet.short_path).equals("tests/analysis/dotnet")
+    env.expect.that_collection(paths(direct.files)).contains("tests/analysis/sdk.txt")
 
 def _native_helpers_in_exec(env, target, expected):
     env.expect.that_bool(target[_NativeToolsProbeInfo].enabled).equals(expected)
@@ -247,6 +254,8 @@ def _partitions(env, targets):
     env.expect.that_collection(runtime).not_contains("tests/analysis/grouped.graph/workspace")
     workspace = action(graph, "MSBuildGraphWorkspace")
     env.expect.that_collection(paths(workspace.inputs)).contains_at_least([impl, lib, app, prefix + "app.graph/other", prefix + "lib.graph/other"])
+    for part in [targets.app, targets.lib]:
+        env.expect.that_collection([a.mnemonic for a in part[TestingAspectInfo].actions]).not_contains("MSBuildGraphWorkspace")
 
 def _project_edges(env, targets):
     # Both branches need Leaf. Spare shares their partition but is unrelated.
@@ -426,6 +435,21 @@ def graph_tests(name):
         target = ":generated_sdk_runner",
         config_settings = {"//command_line_option:compilation_mode": "opt"},
         impl = _sdk_runner_exec_alignment,
+    )
+    sdk_runtime(
+        name = "fake_sdk_host",
+        dotnet = "dotnet",
+        files = ":sdk_files",
+        runtime_identifier = "linux-arm64",
+        runtime_only = False,
+        sdk_version = "11.0.100",
+        tags = ["manual"],
+        version = "11.0.0",
+    )
+    analysis_test(
+        name = name + "_sdk_host_runfiles_host",
+        target = ":fake_sdk_host",
+        impl = _sdk_host_runfiles_host,
     )
     _native_tools_probe(name = "native_tools_probe", tags = ["manual"])
     _exec_probe_wrapper(name = "exec_native_tools_probe", dep = ":native_tools_probe", tags = ["manual"])

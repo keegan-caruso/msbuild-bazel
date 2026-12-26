@@ -5,7 +5,7 @@ load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS"
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs", _shell_runfiles = "shell_runfiles", _write_shell_script = "write_shell_script")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs", _shell_runfiles = "shell_runfiles", _write_shell_script = "write_shell_script")
 load("//msbuild/private:sync_preparation.bzl", "prepare_sync", "sync_launcher")
 
 def _source_globs_impl(ctx):
@@ -306,34 +306,23 @@ exec "$tool" %s "$workspace" %s "$@"
     runtime_tc = ctx.toolchains[_RUNTIME_TOOLCHAIN]
     if runtime_tc != None and runtime_tc.runtime.launch_mode == "dotnet":
         host = runtime_tc.runtime
-        direct = getattr(host, "runfiles_host", None)
-        host_input = direct.dotnet if direct else host.directory
-        host_files = direct.files if direct else host.files
+        host_inputs = _resolve_host_inputs(host)
         entry_point = host.entry_point
     else:
-        direct = struct(dotnet = tc.dotnet, files = tc.runtime)
-        host_input = tc.dotnet
-        host_files = tc.runtime
+        host_inputs = struct(direct = True, input = tc.dotnet, files = tc.runtime)
         entry_point = tc.dotnet.basename
     launcher = ctx.actions.declare_file(ctx.label.name)
     _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail
-resolve_runfile %s
-host_root="${RULES_MSBUILD_RESOLVED_RUNFILE%s}"
-native_host_root="${RULES_MSBUILD_NATIVE_RUNFILE%s}"
-dotnet="$host_root/"%s
+%s
 resolve_runfile %s
 runner="$RULES_MSBUILD_NATIVE_RUNFILE"
-export DOTNET_ROOT="$native_host_root"
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
 case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
 %s
 exec "$dotnet" "$runner" %s "$workspace" %s "$@"
 """ % (
-        _quote(_runfile(ctx, host_input)),
-        "%/*" if direct else "",
-        "%/*" if direct else "",
-        _quote(entry_point),
+        _bash_dotnet_host_prelude(ctx, host_inputs.input, host_inputs.direct, entry_point),
         _quote(_runfile(ctx, tc.runner)),
         shell_env_exports(DOTNET_ISOLATED_ENV),
         _quote(command),
@@ -341,7 +330,7 @@ exec "$dotnet" "$runner" %s "$workspace" %s "$@"
     ))
     return [DefaultInfo(
         executable = _shell_launcher(ctx, launcher),
-        runfiles = _shell_runfiles(ctx, files = [launcher, host_input, tc.runner], transitive_files = depset(transitive = [host_files, tc.runner_support])),
+        runfiles = _shell_runfiles(ctx, files = [launcher, host_inputs.input, tc.runner], transitive_files = depset(transitive = [host_inputs.files, tc.runner_support])),
     )]
 
 _diagnostic = rule(

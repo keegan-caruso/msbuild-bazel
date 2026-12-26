@@ -4,13 +4,13 @@ load("@rules_shell//shell/toolchains:sh_toolchain.bzl", "sh_toolchain")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_test")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuild_graph_test")
 load("//msbuild:native_tools.bzl", "msbuild_native_tools")
 load("//msbuild:sync.bzl", "msbuild_explain", "msbuild_profile")
 
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
-load(":helpers.bzl", "action", "paths")
+load(":helpers.bzl", "action", "paths", "request")
 
 ScriptInfo = provider("The original script wrapped by the launcher probe.", fields = ["file"])
 
@@ -89,6 +89,31 @@ def _diagnostic_managed_no_sdk(env, target):
     env.expect.that_collection(runfiles).contains("tests/analysis/Runner.dll")
     env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
 
+def _mtp_posix_unified_native(env, target):
+    runfiles = paths(target[DefaultInfo].default_runfiles.files)
+    env.expect.that_collection(runfiles).contains("tests/analysis/dotnet")
+    env.expect.that_collection(runfiles).not_contains("tests/analysis/Runner.dll")
+
+def _mtp_posix_cross_managed_fallback(env, target):
+    runfiles = paths(target[DefaultInfo].default_runfiles.files)
+    env.expect.that_collection(runfiles).contains("tests/analysis/Runner.dll")
+
+def _windows_unified_executable(env, target):
+    mnemonics = [a.mnemonic for a in target[TestingAspectInfo].actions]
+    env.expect.that_collection(mnemonics).contains("MSBuildNativeLauncher")
+    env.expect.that_collection(mnemonics).not_contains("MSBuildGraphRuntime")
+    launch = request(target, ".launch.json")
+    env.expect.that_bool(len(launch.get("runtimeLayout", [])) > 0).equals(True)
+    env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet")
+
+def _windows_legacy_executable(env, target):
+    mnemonics = [a.mnemonic for a in target[TestingAspectInfo].actions]
+    env.expect.that_collection(mnemonics).contains("MSBuildNativeLauncher")
+    env.expect.that_collection(mnemonics).contains("MSBuildGraphRuntime")
+    launch = request(target, ".launch.json")
+    env.expect.that_bool("runtimeLayout" in launch).equals(False)
+    env.expect.that_bool("entryFile" in launch["runtimeHost"]).equals(False)
+
 def native_launcher_tests(name):
     """Defines native launcher analysis controls.
 
@@ -97,6 +122,7 @@ def native_launcher_tests(name):
     """
     native.platform(name = name + "_windows", constraint_values = ["@platforms//os:windows", "@platforms//cpu:x86_64"])
     native.platform(name = name + "_unix", constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"])
+    native.platform(name = name + "_unix_arm64", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
     sh_toolchain(name = name + "_shell", path = "C:/Program Files/Git/bin/bash.exe", launcher = ":launcher-template.txt", launcher_maker = ":dotnet", tags = ["manual"])
     native.toolchain(name = name + "_toolchain", toolchain = ":" + name + "_shell", toolchain_type = SHELL_TOOLCHAIN)
     sh_toolchain(name = name + "_missing_shell", path = "C:/bash.exe", tags = ["manual"])
@@ -154,11 +180,68 @@ def native_launcher_tests(name):
         runtime_identifier = "linux-x64",
         artifact_tools = ":dotnet",
     )
+    msbuild_native_tools(
+        name = name + "_unified_win_x64",
+        runtime_identifier = "win-x64",
+        artifact_tools = ":dotnet",
+    )
+    msbuild_native_tools(
+        name = name + "_legacy_win_x64",
+        runtime_identifier = "win-x64",
+        artifact_tools = ":dotnet",
+        build_launcher = ":launcher-template.txt",
+        unified = False,
+    )
     unified_toolchains = [
         str(Label(":" + name + "_unified_osx")),
         str(Label(":" + name + "_unified_linux_arm64")),
         str(Label(":" + name + "_unified_linux_x64")),
     ]
+    msbuild_graph_binary(name = name + "_split_app", graph = ":selected", project = "App.csproj", tags = ["manual"])
+    analysis_test(
+        name = name + "_mtp_posix_unified_native_test",
+        target = ":" + name + "_mtp_target_runtime",
+        config_settings = {
+            "//command_line_option:platforms": str(Label(":" + name + "_unix")),
+            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix"))],
+            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_linux_x64"))],
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        impl = _mtp_posix_unified_native,
+    )
+    analysis_test(
+        name = name + "_mtp_posix_cross_managed_test",
+        target = ":" + name + "_mtp_target_runtime",
+        config_settings = {
+            "//command_line_option:platforms": str(Label(":" + name + "_unix_arm64")),
+            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix"))],
+            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_linux_x64"))],
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        impl = _mtp_posix_cross_managed_fallback,
+    )
+    analysis_test(
+        name = name + "_windows_unified_executable_test",
+        target = ":" + name + "_split_app",
+        config_settings = {
+            "//command_line_option:platforms": str(Label(":" + name + "_windows")),
+            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
+            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_win_x64")), str(Label(":" + name + "_toolchain"))],
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        impl = _windows_unified_executable,
+    )
+    analysis_test(
+        name = name + "_windows_legacy_executable_test",
+        target = ":" + name + "_split_app",
+        config_settings = {
+            "//command_line_option:platforms": str(Label(":" + name + "_windows")),
+            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
+            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_legacy_win_x64")), str(Label(":" + name + "_toolchain"))],
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        impl = _windows_legacy_executable,
+    )
     msbuild_explain(name = name + "_explain", target = "//:graph", tags = ["manual"])
     msbuild_profile(name = name + "_profile", target = "//:graph", tags = ["manual"])
     analysis_test(
@@ -199,4 +282,8 @@ def native_launcher_tests(name):
         "unified_stable_graph",
         "explain_unified_native",
         "profile_managed",
+        "mtp_posix_unified_native",
+        "mtp_posix_cross_managed",
+        "windows_unified_executable",
+        "windows_legacy_executable",
     ]])

@@ -24,7 +24,7 @@ class BootstrapPaths(unittest.TestCase):
         for node in tree.body:
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'DOTNET_ISOLATED_ENV' for t in node.targets):
                 exec(compile(ast.Module(body=[node], type_ignores=[]), 'defaults.bzl', 'exec'), namespace)
-            elif isinstance(node, ast.FunctionDef) and node.name == 'shell_env_exports':
+            elif isinstance(node, ast.FunctionDef) and node.name in {'shell_env_exports', 'windows_dotnet_shell_prelude'}:
                 exec(compile(ast.Module(body=[node], type_ignores=[]), 'defaults.bzl', 'exec'), namespace)
         return namespace
 
@@ -113,7 +113,8 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
             text = (ROOT / rel).read_text()
             self.assertIn('DOTNET_ISOLATED_ENV', text, rel)
             self.assertIn('shell_env_exports', text, rel)
-        self.assertIn('PROGRAMFILES(X86)=', (ROOT / 'msbuild/private/graph_execution.bzl').read_text())
+        self.assertIn('PROGRAMFILES(X86)=', (ROOT / 'msbuild/private/defaults.bzl').read_text())
+        self.assertIn('windows_dotnet_shell_prelude', (ROOT / 'msbuild/private/graph_execution.bzl').read_text())
 
     def test_retired_sync_cache_options_are_rejected_even_when_false(self):
         namespace = {'fail': lambda message: (_ for _ in ()).throw(ValueError(message))}
@@ -134,6 +135,7 @@ class RuntimeResponseFiles(unittest.TestCase):
             'DefaultInfo': lambda **kw: SimpleNamespace(**kw),
             'product': lambda *_: object(),
             'MSBuildRuntimeInfo': lambda **kw: SimpleNamespace(**kw),
+            'struct': lambda **kw: SimpleNamespace(**kw),
             'depset': lambda value: value,
         }
         tree = ast.parse((ROOT / 'msbuild/private/sdk_bootstrap.bzl').read_text())

@@ -2,38 +2,31 @@
 
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 
+# buildifier: disable=bzl-visibility
+load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
+
 NativeDriverInfo = provider("Compiled qualification driver and its execution SDK.", fields = ["runtime", "directory"])
 
-def _compile_driver(ctx):
-    bootstrap = ctx.attr.driver_sdk[MSBuildRuntimeInfo]
-    driver = ctx.actions.declare_directory(ctx.label.name + ".driver")
-    ctx.actions.run_shell(
-        inputs = depset([ctx.file.driver_project, ctx.file.driver_source], transitive = [bootstrap.files]),
-        outputs = [driver],
-        arguments = [bootstrap.directory.path, ctx.file.driver_project.path, driver.path],
-        command = """set -eu
-dotnet="$PWD/$1/dotnet"; project="$PWD/$2"; output="$PWD/$3"
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-mkdir -p "$scratch/empty"
-export DOTNET_ROOT="$(dirname "$dotnet")" DOTNET_CLI_HOME="$scratch" HOME="$scratch"
-export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
-export NUGET_PACKAGES="$scratch/packages"
-cd "$scratch"
-"$dotnet" build "$project" -c Release -o "$output" --nologo \\
-    -p:BaseIntermediateOutputPath="$scratch/obj/" -p:UseSharedCompilation=false \\
-    -p:RestoreSources="$scratch/empty" -p:NuGetAudit=false -p:DebugType=None
-""",
-        mnemonic = "SourceSdkDriver",
-    )
-    return bootstrap, driver
-
 def _native_driver(ctx):
-    bootstrap, driver = _compile_driver(ctx)
+    bootstrap = ctx.attr.driver_sdk[MSBuildRuntimeInfo]
+    direct = getattr(bootstrap, "runfiles_host", None)
+    if not direct:
+        fail("driver_sdk must expose runfiles_host for in-place driver bootstrap")
+    driver = ctx.actions.declare_directory(ctx.label.name + ".driver")
+    bootstrap_project(
+        ctx,
+        direct.dotnet,
+        ctx.file.driver_project,
+        depset([ctx.file.driver_project, ctx.file.driver_source], transitive = [direct.files]),
+        [driver],
+        "SourceSdkDriver",
+        launcher = build_launcher(ctx),
+    )
     return [DefaultInfo(files = depset([driver])), NativeDriverInfo(runtime = bootstrap, directory = driver)]
 
 native_driver = rule(
     implementation = _native_driver,
+    toolchains = [NATIVE_TOOLS],
     attrs = {
         "driver_sdk": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
         "driver_project": attr.label(allow_single_file = True, mandatory = True),
@@ -60,10 +53,11 @@ def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stag
         args.append("--sdk-product")
     if ctx.attr.system_bwrap:
         args.append("--system-bwrap")
+    direct = getattr(bootstrap, "runfiles_host", None)
     ctx.actions.run(
-        executable = bootstrap.directory.path + "/dotnet",
+        executable = direct.dotnet if direct else bootstrap.directory.path + "/dotnet",
         arguments = args,
-        inputs = depset(inputs, transitive = [bootstrap.files]),
+        inputs = depset(inputs, transitive = [direct.files if direct else bootstrap.files]),
         outputs = outputs + [report],
         mnemonic = mnemonic,
         progress_message = message,
@@ -72,7 +66,9 @@ def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stag
     )
 
 def _source_sdk(ctx):
-    bootstrap, driver = _compile_driver(ctx)
+    driver_info = ctx.attr.driver[NativeDriverInfo]
+    bootstrap = driver_info.runtime
+    driver = driver_info.directory
     if ctx.attr.direct_layout:
         root = ctx.label.name + "/"
         products = [ctx.actions.declare_file(root + file) for file in ["dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt"]]
@@ -134,22 +130,49 @@ def _source_sdk(ctx):
         groups.update(dotnet = depset([products[0]]), modes = depset([outputs[-1]]))
     return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups)]
 
-source_sdk = rule(
+_source_sdk_rule = rule(
     implementation = _source_sdk,
     attrs = {
         "direct_layout": attr.bool(),
         "split_fsharp": attr.bool(),
         "stages": attr.label_list(allow_files = [".sh"]),
         "system_bwrap": attr.bool(doc = "Verify and use root-owned packaged /usr/bin/bwrap; no fallback."),
-        "driver_sdk": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
-        "driver_project": attr.label(allow_single_file = True, mandatory = True),
-        "driver_source": attr.label(allow_single_file = True, mandatory = True),
+        "driver": attr.label(providers = [NativeDriverInfo], mandatory = True, cfg = "exec"),
         "sandbox": attr.label(allow_single_file = True, mandatory = True),
         "native_tools": attr.label(allow_single_file = True, mandatory = True),
         "sources": attr.label(allow_single_file = True, mandatory = True),
         "bootstrap": attr.label(allow_single_file = True, mandatory = True),
     },
 )
+
+def source_sdk(name, driver = None, driver_sdk = None, driver_project = None, driver_source = None, exec_compatible_with = None, **kwargs):
+    """Build a source-built .NET SDK using a compiled native_driver target.
+
+    Args:
+        name: Source SDK target name.
+        driver: Optional pre-declared native_driver label.
+        driver_sdk: Controller SDK runtime host when declaring an implicit driver.
+        driver_project: Driver .csproj file when declaring an implicit driver.
+        driver_source: Driver .cs file when declaring an implicit driver.
+        exec_compatible_with: Execution platform constraints shared by the driver and SDK action.
+        **kwargs: Remaining attributes forwarded to the underlying source SDK rule.
+    """
+    if driver == None:
+        if not (driver_sdk and driver_project and driver_source):
+            fail("source_sdk requires either driver or driver_sdk, driver_project, and driver_source")
+        native_driver(
+            name = name + "_driver",
+            driver_sdk = driver_sdk,
+            driver_project = driver_project,
+            driver_source = driver_source,
+            exec_compatible_with = exec_compatible_with,
+            tags = ["manual"],
+            visibility = ["//visibility:private"],
+        )
+        driver = ":" + name + "_driver"
+    elif driver_sdk != None or driver_project != None or driver_source != None:
+        fail("Pass either driver or driver_sdk/driver_project/driver_source, not both")
+    _source_sdk_rule(name = name, driver = driver, exec_compatible_with = exec_compatible_with, **kwargs)
 
 def _sdk_zstd(ctx):
     archive = ctx.actions.declare_file(ctx.label.name + ".tar.zst")

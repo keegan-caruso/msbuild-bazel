@@ -1,7 +1,7 @@
 """Downstream consumer rules for MSBuild graph outputs, layouts, binaries, and tests."""
 
-load(":graph_artifacts.bzl", "compose_artifacts", "runtime_inputs")
-load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "artifact_action", "build_launcher", "unified_native_tools", "windows_tools")
+load(":graph_artifacts.bzl", "compose_artifacts", "runtime_inputs", "workspace_selection_args")
+load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "artifact_action", "unified_native_tools", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load(":providers.bzl", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
@@ -22,21 +22,14 @@ def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
     if graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files:
         compose_artifacts(ctx, output, runtime_inputs(graph.artifacts, directory, "."), mnemonic)
         return output
-    action = dict(
+    artifact_action(
+        ctx,
+        arguments = ["copy", graph.directory.path + "/" + directory, output.path, assembly],
         inputs = [graph.directory],
         outputs = [output],
-        arguments = [graph.directory.path + "/" + directory, output.path, assembly],
+        launcher = True,
         mnemonic = mnemonic,
     )
-    launcher = build_launcher(ctx)
-    if launcher:
-        action["arguments"] = ["copy"] + action["arguments"]
-        ctx.actions.run(executable = launcher, **action)
-    else:
-        ctx.actions.run_shell(
-            command = 'set -eu; test -f "$1/$3"; mkdir -p "$2"; cp -pRL "$1/." "$2/"',
-            **action
-        )
     return output
 
 def _native_runtime(ctx, graph, directory, assembly, data):
@@ -73,34 +66,14 @@ def _native_runtime(ctx, graph, directory, assembly, data):
     # Keep the entry and tree members physical. Bazel links declared products.
     entry = ctx.actions.declare_file(ctx.label.name + ".app/" + assembly)
     original = files.pop(assembly)
-    action = dict(
+    artifact_action(
+        ctx,
+        arguments = ["metadata", tree.path, index.path if index else "", json.encode(sorted(copies)), original.path, entry.dirname] + [f.basename for f in metadata],
         inputs = [tree, original] + ([index] if index else []),
         outputs = metadata + [entry],
-        arguments = [tree.path, index.path if index else "", json.encode(sorted(copies)), original.path, entry.dirname] + [f.basename for f in metadata],
+        launcher = True,
         mnemonic = "MSBuildRunfilesMetadata",
     )
-    launcher = build_launcher(ctx)
-    if launcher:
-        action["arguments"] = ["metadata"] + action["arguments"]
-        ctx.actions.run(executable = launcher, **action)
-    else:
-        ctx.actions.run_shell(
-            command = """
-set -eu
-unsupported() { echo "Dynamic runtime layout requires native_runfiles = False" >&2; exit 1; }
-if [[ -n "$2" && "$(<"$2")" != "$3" ]]; then unsupported; fi
-tree="$1" entry="$4" output="$5"
-shift 5
-shopt -s nullglob dotglob
-entries=("$tree"/*)
-[[ ${#entries[@]} = $# ]] || unsupported
-for name in "$@"; do
-    [[ -f "$tree/$name" ]] || unsupported
-done
-cp "$entry" "${entries[@]}" "$output/"
-""",
-            **action
-        )
     files[assembly] = entry
     for f in metadata:
         files[f.basename] = f
@@ -149,7 +122,8 @@ def _runtime(ctx, test = False):
             fail("native_runfiles requires an executable test")
         files = _native_runtime(ctx, graph, directory, assembly, data)
         return _create_executable_launcher(ctx, assembly, None, data, test, app_files = files)
-    if test and ctx.attr.test_protocol in ["mtp", "vstest"] and graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files and (not windows_tools(ctx) or unified_native_tools(ctx)):
+    can_split = bool(graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files)
+    if test and ctx.attr.test_protocol in ["mtp", "vstest"] and can_split and (not windows_tools(ctx) or unified_native_tools(ctx)):
         return _create_test_protocol_launcher(
             ctx,
             ctx.toolchains[_TOOLCHAIN],
@@ -157,6 +131,15 @@ def _runtime(ctx, test = False):
             None,
             data,
             graph.coverage_sources,
+            split_inputs = runtime_inputs(graph.artifacts, directory, "."),
+        )
+    if (not test or ctx.attr.test_protocol == "executable") and can_split and windows_tools(ctx) and unified_native_tools(ctx):
+        return _create_executable_launcher(
+            ctx,
+            assembly.removesuffix(".dll") + ".dll",
+            None,
+            data,
+            test,
             split_inputs = runtime_inputs(graph.artifacts, directory, "."),
         )
     output = _copy_project_output(ctx, graph, directory, assembly, ".runtime", "MSBuildGraphRuntime")
@@ -243,29 +226,10 @@ def _combined_layout(ctx):
 
     # Expand the declared graph tree once. One action avoids rebuilding a full
     # input sandbox for each selected project; the manifest retains file paths.
-    def entries(file, expander):
-        children = {child.path[len(file.path) + 1:]: child for child in expander.expand(file)}
-        result = []
-        for prefix, assembly, destination in selections:
-            result.append(json.encode({"source": "", "path": destination, "directory": True}))
-            target = "" if destination == "." else destination + "/"
-
-            # Require the entry assembly at execution. aquery may expand args
-            # before the producer tree's children are available.
-            required = prefix + assembly
-            result.append(json.encode({"source": file.path + "/" + required, "path": target + assembly}))
-            for relative, child in children.items():
-                if relative.startswith(prefix) and relative != required:
-                    result.append(json.encode({"source": child.path, "path": target + relative[len(prefix):]}))
-        return result
-
     output = ctx.actions.declare_directory(ctx.label.name + ".layout")
     request = ctx.actions.declare_file(ctx.label.name + ".layout.json")
     ctx.actions.write(request, json.encode({"output": output.path}))
-    args = ctx.actions.args()
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("multiline")
-    args.add_all([graph.directory], map_each = entries, expand_directories = False, allow_closure = True)
+    args = workspace_selection_args(ctx, graph.directory, selections, include_directories = True)
     artifact_action(
         ctx,
         arguments = ["layout", request.path, args],
