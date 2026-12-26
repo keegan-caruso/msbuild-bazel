@@ -7,14 +7,13 @@ import re
 import shutil
 import tarfile
 
-from component_graph_prepare import script, selected_nodes, validate_native_archive
+from component_graph_prepare import PIN, script, selected_nodes, validate_native_archive
 from component_sources import select
 from evaluate_graph import evaluate
 from inventory import digest
 from source_action_prepare import write_bazel_files
 
 HERE = Path(__file__).resolve().parent
-PIN = json.loads((HERE.parents[1] / 'msbuild/source_sdk/pin-linux-arm64-11.json').read_text())
 
 
 def verified_pin(seed, receipt):
@@ -62,7 +61,7 @@ def prepare(seed, vmr, work):
     for name, dependencies in nodes.items():
         prefix = work / ('component_' + name)
         built = [item['Identity'] for item in graph['nodes'][name]['Items']['BuiltSdkPackage']]
-        Path(str(prefix) + '.sh').write_text(script(name, dependencies, built, sdk11=True))
+        Path(str(prefix) + '.sh').write_text(script(name, dependencies, built))
         select(seed / 'sources.tar', name, Path(str(prefix) + '.tar'), helpers)
     write_bazel_files(work, HERE.parents[1], pin=pin, components=nodes,
                       system_bwrap=receipt['systemBwrap'], managed_only=receipt['managedOnly'],

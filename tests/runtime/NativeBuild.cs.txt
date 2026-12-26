@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
@@ -22,8 +21,6 @@ public sealed class NativeBuild
     public string[] SdkInputs { get; set; } = [];
     public string? Bootstrap { get; set; }
     public string? ScriptFile { get; set; }
-    public string? SdkArchive { get; set; }
-    public string? SdkLayout { get; set; }
     public string[] Dependencies { get; set; } = [];
     public string Script { get; set; } = null!;
     public string Output { get; set; } = null!;
@@ -38,10 +35,8 @@ public sealed class NativeBuild
         var inputs = new List<string>();
         string? bootstrap = null;
         string? scriptFile = null;
-        string? sdkArchive = null;
-        string? sdkLayout = null;
         var dependencies = new List<string>();
-        while (args.Length >= 2 && args[^2] is "--sdk-stage" or "--sdk-input" or "--bootstrap" or "--dependency" or "--script-file" or "--sdk-archive" or "--sdk-layout")
+        while (args.Length >= 2 && args[^2] is "--sdk-stage" or "--sdk-input" or "--bootstrap" or "--dependency" or "--script-file")
         {
             var path = args[^1];
             switch (args[^2])
@@ -51,15 +46,12 @@ public sealed class NativeBuild
                 case "--bootstrap": bootstrap = Path.GetFullPath(path); break;
                 case "--script-file": scriptFile = Path.GetFullPath(path); break;
                 case "--dependency": dependencies.Add(Path.GetFullPath(path)); break;
-                case "--sdk-archive": sdkArchive = path; break;
-                case "--sdk-layout": sdkLayout = Path.GetFullPath(path); break;
             }
             args = args[..^2];
         }
         dependencies.Reverse();
         if (args.Length < 6) throw new ArgumentException("Expected sandbox, toolchain, sources, script, archive and product outputs");
-        if ((sdkArchive == null) != (sdkLayout == null)) throw new ArgumentException("SDK archive and layout must be supplied together");
-        new NativeBuild { SdkStage = stage, SdkInputs = inputs.ToArray(), SdkProduct = sdkProduct, SdkArchive = sdkArchive, SdkLayout = sdkLayout, SystemBwrap = systemBwrap, Bootstrap = bootstrap, ScriptFile = scriptFile, Dependencies = dependencies.ToArray(), Sandbox = Path.GetFullPath(args[0]), Toolchain = Path.GetFullPath(args[1]), Sources = Path.GetFullPath(args[2]), Script = args[3], Output = Path.GetFullPath(args[4]), Products = args.Skip(5).Select(Path.GetFullPath).ToArray() }.Execute();
+        new NativeBuild { SdkStage = stage, SdkInputs = inputs.ToArray(), SdkProduct = sdkProduct, SystemBwrap = systemBwrap, Bootstrap = bootstrap, ScriptFile = scriptFile, Dependencies = dependencies.ToArray(), Sandbox = Path.GetFullPath(args[0]), Toolchain = Path.GetFullPath(args[1]), Sources = Path.GetFullPath(args[2]), Script = args[3], Output = Path.GetFullPath(args[4]), Products = args.Skip(5).Select(Path.GetFullPath).ToArray() }.Execute();
     }
     // Linux statx has a fixed 256-byte ABI; only the requested UID is consumed.
     [StructLayout(LayoutKind.Explicit, Size = 256)]
@@ -162,18 +154,6 @@ public sealed class NativeBuild
                 {
                     File.Copy(item, destination, true);
                 }
-            }
-            if (SdkArchive != null)
-            {
-                var archive = Path.GetFullPath(Path.Combine(source, SdkArchive));
-                if (!archive.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                    throw new ArgumentException("SDK archive escapes the source directory");
-                Directory.CreateDirectory(SdkLayout!);
-                using var compressed = File.OpenRead(archive);
-                using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
-                TarFile.ExtractToDirectory(gzip, SdkLayout!, false);
-                foreach (var name in new[] { "host", "shared", "sdk", "packs", "sdk-manifests", "templates", "library-packs", "metadata" })
-                    Directory.CreateDirectory(Path.Combine(SdkLayout!, name));
             }
             return true;
         }

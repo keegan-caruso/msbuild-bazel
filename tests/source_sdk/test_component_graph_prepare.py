@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from component_graph_prepare import expanded_sdk_graph, script, selected_nodes, validate_native_archive
+from component_graph_prepare import script, selected_nodes, validate_native_archive
 
 
 class ComponentGraphTests(unittest.TestCase):
@@ -60,18 +60,11 @@ class ComponentGraphTests(unittest.TestCase):
         self.assertIn('./build.sh -sb --ci --projects /source/repo-projects/fsharp.proj', script('fsharp', ['arcade'], []))
         self.assertNotIn('./build.sh -sb --ci --projects', script('arcade', [], []))
 
-    def test_sdk_declares_razor_redist_edge_patch(self):
-        self.assertIn('patch -p1 < .qualification/sdk-redist-razor-reference.patch', script('sdk', ['razor'], []))
-        self.assertNotIn('sdk-redist-razor-reference.patch', script('razor', ['arcade'], []))
-
-    def test_only_new_sdk_items_allow_graph_migration(self):
-        current = self.graph()
-        previous = self.graph()
-        for node in previous['nodes'].values():
-            del node['Items']['BuiltSdkPackage']
-        self.assertTrue(expanded_sdk_graph(previous, current))
-        previous['sdkDependencyOrder'].reverse()
-        self.assertFalse(expanded_sdk_graph(previous, current))
+    def test_sdk_emits_a_single_archive_without_legacy_patches(self):
+        command = script('sdk', ['razor'], [])
+        self.assertIn('test "${#archives[@]}" = 1', command)
+        self.assertIn('result/sdk.tar.gz', command)
+        self.assertNotIn('patch -p1', command)
 
 
 if __name__ == '__main__':
