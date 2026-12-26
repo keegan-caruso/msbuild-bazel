@@ -96,7 +96,7 @@ internal sealed class TestCoverage(TestOptions options, string reports, string d
                     options.CoverageSources?.TryGetValue(source[prefix.Length..], out var mapped) == true &&
                     (manifest is null || manifest.Contains(mapped)))
                 {
-                    Program.Safe(mapped);
+                    Staging.Safe(mapped);
                     if (!record.Any(value => value.StartsWith("DA:", StringComparison.Ordinal)))
                     {
                         throw new InvalidDataException("LCOV source record contains no instrumented lines");

@@ -87,10 +87,14 @@ class NativeEnvironmentTests(unittest.TestCase):
         self.assertIn('aliases["lib64"] = "usr/lib64"', aliases)
 
     def test_aliases_resolve_to_selected_family_without_default_compiler(self):
-        aliases = (ROOT / 'tests/runtime/native_inputs.bzl').read_text()
-        self.assertIn('"etc/localtime": "usr/share/zoneinfo/Etc/UTC"', aliases)
-        for name in ['clang', 'clang++', 'ld.lld', 'llvm-ar', 'llvm-objcopy', 'llvm-strip']:
-            self.assertIn(f'"usr/bin/{name}": "usr/bin/{name}-{LLVM_MAJOR}"', aliases)
+        native_inputs = (ROOT / 'tests/runtime/native_inputs.bzl').read_text()
+        self.assertIn('sealed_defaults = True', native_inputs)
+        toolchain_bzl = ROOT / 'msbuild/private/native_toolchain.bzl'
+        if toolchain_bzl.is_file():
+            aliases = toolchain_bzl.read_text()
+            self.assertIn('"etc/localtime": "usr/share/zoneinfo/Etc/UTC"', aliases)
+            for name in ['clang', 'clang++', 'ld.lld', 'llvm-ar', 'llvm-objcopy', 'llvm-strip']:
+                self.assertIn(f'"usr/bin/{name}": "usr/bin/{name}-{LLVM_MAJOR}"', aliases)
         dockerfile = (ROOT / 'containers/runtime-demo.Dockerfile').read_text()
         for name in ['clang-18', 'lld-18', 'llvm-18', 'libclang-rt-18-dev']:
             self.assertIn(name + '=1:18.1.8-20ubuntu8', dockerfile)

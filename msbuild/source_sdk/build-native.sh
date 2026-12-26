@@ -13,6 +13,23 @@ log_build() {
         exit 1
     fi
 }
+
+disable_vmr_publish() {
+    sha256sum -c <<'HASHES'
+df2d47c986323efd7bc4b416c96822c1622ce830d8243b1cc33cc9f7f79ec7c2  build.sh
+9d7158ac6afb7d69365a57c13c1c46d184567230e86d04ae50a5b15761e0e347  build.proj
+HASHES
+    sed -i 's|/p:Publish=true|/p:Publish=false|' build.sh
+    sed -i '/finish-source-only.proj/d' build.proj
+}
+
+select_vmr_entry() {
+    local entry="$1"
+    sha256sum -c <<'HASHES'
+6934d14f378df34fc061b951a16c5fd27fb0ba0e8854ebdab419097747427b5c  repo-projects/dotnet.proj
+HASHES
+    sed -i "s/Include=\"sdk\" Condition/Include=\"$entry\" Condition/" repo-projects/dotnet.proj
+}
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 
 export PATH=/usr/lib/llvm-18/bin:$PATH

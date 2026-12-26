@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -9,7 +8,7 @@ internal sealed record SyncLaunch(string Mode, string Dotnet, string Runner, str
 {
     internal static ProcessStartInfo Configure(string requestPath, Runfiles files, string context, string[] args)
     {
-        var launch = JsonSerializer.Deserialize(File.ReadAllText(requestPath), SyncJson.Default.SyncLaunch)
+        var launch = JsonSerializer.Deserialize(File.ReadAllText(requestPath), ArtifactJson.Default.SyncLaunch)
             ?? throw new InvalidDataException("Missing synchronization request");
         var workspace = Environment.GetEnvironmentVariable("BUILD_WORKSPACE_DIRECTORY")
             ?? throw new InvalidOperationException("Run with bazel run");
@@ -42,7 +41,3 @@ internal sealed record SyncLaunch(string Mode, string Dotnet, string Runner, str
         return start;
     }
 }
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-[JsonSerializable(typeof(SyncLaunch))]
-internal sealed partial class SyncJson : JsonSerializerContext;

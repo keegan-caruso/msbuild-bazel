@@ -25,8 +25,12 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def prepare(output, architecture, sdk, rules=ROOT):
-    catalog = load_catalog(architecture, sdk=sdk)
+def prepare(output, architecture, sdk, rules=ROOT, catalog=None):
+    if catalog is None:
+        catalog = load_catalog(architecture, sdk=sdk)
+    if str(rules / 'scripts') not in sys.path:
+        sys.path.insert(0, str(rules / 'scripts'))
+    from source_runtime.common import deb_http_file_stanzas
     output.mkdir(parents=True, exist_ok=False)
     workspace = output / 'workspace'
     workspace.mkdir()
@@ -41,12 +45,8 @@ def prepare(output, architecture, sdk, rules=ROOT):
               'dotnet.sdk(name="controller",version="11.0.100",platforms=["linux-arm64","linux-x64"])',
               'use_repo(dotnet,"controller")', 'register_toolchains("@controller//:all")',
               'http_file=use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl","http_file")']
-    packages = {}
-    for package in catalog['packages']:
-        name = 'native_' + package['name'].replace('-', '_').replace('+', 'p')
-        module.append('http_file(name=%s,url=%s,sha256=%s,downloaded_file_path=%s)' %
-                      tuple(json.dumps(value) for value in [name, package['url'], package['sha256'], package['name'] + '.deb']))
-        packages['@' + name + '//file'] = package['sha256']
+    stanzas, packages = deb_http_file_stanzas(catalog['packages'], 'native_', architecture)
+    module.extend(stanzas)
     (workspace / 'MODULE.bazel').write_text('\n'.join(module) + '\n')
     (workspace / 'BUILD.bazel').write_text('load(":native_inputs.bzl","native_toolchain_inputs")\n'
         'native_toolchain_inputs(name="toolchain",packages=' + json.dumps(packages) + ',architecture=' + json.dumps(architecture) + ',sdk=' + str(sdk) + ')\n')
@@ -125,7 +125,8 @@ def main():
         if args.probe and platform.machine() != expected:
             raise ValueError('The sealed execution probe requires the selected native architecture')
     output = args.output.resolve()
-    workspace = prepare(output, args.architecture, args.sdk)
+    catalog = load_catalog(args.architecture, sdk=args.sdk)
+    workspace = prepare(output, args.architecture, args.sdk, catalog=catalog)
     if args.prepare_only:
         return
     marker = output / 'case-sensitive-check'
@@ -151,8 +152,7 @@ def main():
     (output / 'bwrap').chmod(0o755)
     receipt = dict(result='assembled', architecture=args.architecture, sdk=args.sdk, nativeArchiveSha256=digest(output / 'native.tar'),
                    nativeArchiveBytes=(output / 'native.tar').stat().st_size, sandboxSha256=digest(output / 'bwrap'),
-                   catalogSha256=digest(output / 'catalog.json'), packageCount=len(load_catalog(args.architecture, args.sdk)['packages']))
-    (output / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+                   catalogSha256=digest(output / 'catalog.json'), packageCount=len(catalog['packages']))
     if args.probe:
         receipt['sealedProbe'] = probe(output, args.architecture, args.sdk, args.system_bwrap)
         receipt['systemBwrap'] = args.system_bwrap

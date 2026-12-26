@@ -15,11 +15,9 @@ esac
 for prerequisite in curl "$archive_tar"; do
     command -v "$prerequisite" >/dev/null || { echo "Missing prerequisite: $prerequisite" >&2; exit 1; }
 done
-if command -v shasum >/dev/null; then
-    checksum=(shasum -a 256)
-else
-    command -v sha256sum >/dev/null || { echo "Missing shasum or sha256sum" >&2; exit 1; }
-    checksum=(sha256sum)
+if ! command -v shasum >/dev/null && ! command -v sha256sum >/dev/null; then
+    echo 'Missing shasum or sha256sum' >&2
+    exit 1
 fi
 source scripts/toolchain-pins.sh
 mkdir -p .cache/downloads .tools/bin
@@ -35,7 +33,7 @@ install_tool() {
         mv "$archive.partial" "$archive"
     fi
     local digest checksum_output
-    checksum_output="$("${checksum[@]}" "$archive")"
+    checksum_output="$(sha256_file "$archive")"
     read -r digest _ <<< "$checksum_output"
     if [[ "$digest" != "$hash" ]]; then
         rm -f "$archive"
@@ -56,5 +54,9 @@ install_tool() {
 }
 install_tool dotnet "$dotnet_version" "$dotnet_url" "$dotnet_sha256" "$REPO_ROOT/.tools/dotnet/dotnet$exe_suffix"
 install_tool bazelisk "$bazelisk_version" "$bazelisk_url" "$bazelisk_sha256" "$REPO_ROOT/.tools/bin/bazelisk$exe_suffix"
-bash scripts/tooling.sh setup-starlark
-bash scripts/check.sh "$@"
+case "${1:-}" in
+    ''|--toolchain-only) ;;
+    *) echo 'Usage: setup.sh [--toolchain-only]' >&2; exit 2 ;;
+esac
+for script in scripts/*.sh; do bash -n "$script"; done
+bash scripts/tooling.sh setup-starlark --check ${1:+"$1"}

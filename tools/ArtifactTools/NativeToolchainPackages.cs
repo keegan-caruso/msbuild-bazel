@@ -1,12 +1,22 @@
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
 
 namespace RulesMSBuild.ArtifactTools;
 
 internal sealed record NativeToolchainPackage(string Name, string Archive, string Sha256, string LicensePath);
-internal sealed record NativeToolchainPackagesRequest(NativeToolchainPackage[] Packages, string? Manifest, string Output, Dictionary<string, string>? Symlinks = null, string[]? ExcludePrefixes = null, string? Archive = null);
+internal sealed record NativeToolchainPackagesRequest(
+    NativeToolchainPackage[] Packages,
+    string? Manifest,
+    string Output,
+    Dictionary<string, string>? Symlinks = null,
+    string[]? ExcludePrefixes = null,
+    string? Archive = null,
+    Dictionary<string, string>? ArchiveSymlinks = null,
+    string[]? ArchiveEmptyDirs = null,
+    Dictionary<string, string>? ArchiveFiles = null,
+    string? CaCertificatesBundle = null,
+    Dictionary<string, string>? ExportFiles = null);
 
 internal static class NativeToolchainPackages
 {
@@ -18,7 +28,7 @@ internal static class NativeToolchainPackages
         }
 
         var complete = request.Manifest is null;
-        var excluded = (request.ExcludePrefixes ?? []).Select(Program.Safe).ToArray();
+        var excluded = (request.ExcludePrefixes ?? []).Select(Staging.Safe).ToArray();
         if (!complete && excluded.Length != 0)
         {
             throw new InvalidDataException("Native toolchain manifest and excluded directories are mutually exclusive");
@@ -31,7 +41,7 @@ internal static class NativeToolchainPackages
 
         foreach (var path in retained)
         {
-            Program.Safe(path);
+            Staging.Safe(path);
             if (!path.StartsWith("usr/", StringComparison.Ordinal) && !path.StartsWith("etc/", StringComparison.Ordinal))
             {
                 throw new InvalidDataException("Native toolchain files must be under usr or etc: " + path);
@@ -48,7 +58,7 @@ internal static class NativeToolchainPackages
         var notices = new HashSet<string>(StringComparer.Ordinal);
         foreach (var package in request.Packages)
         {
-            var path = Program.Safe(package.LicensePath);
+            var path = Staging.Safe(package.LicensePath);
             while (path.Length != 0)
             {
                 notices.Add(path);
@@ -59,21 +69,10 @@ internal static class NativeToolchainPackages
         Directory.CreateDirectory(output);
         foreach (var package in request.Packages)
         {
-            Program.Safe(package.Name);
-            Program.Safe(package.LicensePath);
-            if (package.Sha256.Length != 64 || !package.Sha256.All(Uri.IsHexDigit))
-            {
-                throw new InvalidDataException("Invalid SHA-256 for native package " + package.Name);
-            }
-
-            using (var stream = File.OpenRead(package.Archive))
-            {
-                var actual = Convert.ToHexStringLower(SHA256.HashData(stream));
-                if (!actual.Equals(package.Sha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidDataException("Native package differs from locked SHA-256: " + package.Name);
-                }
-            }
+            Staging.Safe(package.Name);
+            Staging.Safe(package.LicensePath);
+            Checksums.RequireSha256Hex(package.Sha256, "Invalid SHA-256 for native package " + package.Name);
+            Checksums.VerifyFileSha256(package.Archive, package.Sha256, "Native package differs from locked SHA-256: " + package.Name);
 
             var extract = new ProcessStartInfo("/usr/bin/dpkg-deb") { RedirectStandardOutput = true, RedirectStandardError = true };
             extract.ArgumentList.Add("--fsys-tarfile");
@@ -107,8 +106,8 @@ internal static class NativeToolchainPackages
 
         foreach (var (relative, target) in request.Symlinks ?? [])
         {
-            Program.Safe(relative);
-            Program.Safe(target);
+            Staging.Safe(relative);
+            Staging.Safe(target);
             if (!relative.StartsWith("usr/", StringComparison.Ordinal) && !relative.StartsWith("etc/", StringComparison.Ordinal))
             {
                 throw new InvalidDataException("Native toolchain aliases must be under usr or etc: " + relative);
@@ -171,9 +170,30 @@ internal static class NativeToolchainPackages
         {
             throw new InvalidDataException("Native toolchain packages must produce usr and etc directories");
         }
+        foreach (var (relativeSource, destination) in request.ExportFiles ?? [])
+        {
+            var safeSource = Staging.Safe(relativeSource);
+            var sourcePath = Path.Combine(output, safeSource);
+            if (!File.Exists(sourcePath))
+            {
+                throw new InvalidDataException("Missing exported native toolchain file: " + safeSource);
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
+            File.Copy(sourcePath, destination, overwrite: true);
+            File.SetUnixFileMode(destination, File.GetUnixFileMode(sourcePath));
+        }
+        var extras = new NativeToolchainArchiveExtras(
+            request.ArchiveSymlinks,
+            request.ArchiveEmptyDirs,
+            request.ArchiveFiles,
+            request.CaCertificatesBundle);
         if (request.Archive is not null)
         {
-            NativeToolchainArchive.Write(output, request.Archive);
+            NativeToolchainArchive.Write(output, request.Archive, extras);
+        }
+        else if (extras.HasAny)
+        {
+            throw new InvalidDataException("Native toolchain archive extras require archive output");
         }
     }
 
@@ -186,7 +206,7 @@ internal static class NativeToolchainPackages
             return;
         }
 
-        Program.Safe(source);
+        Staging.Safe(source);
         var relative = Map(source);
         // Ubuntu's merged-/usr root aliases refer to the directory into which
         // those paths are already mapped; do not create a self-referential link.
@@ -248,7 +268,7 @@ internal static class NativeToolchainPackages
         else if (entry.EntryType == TarEntryType.HardLink)
         {
             var link = entry.LinkName ?? throw new InvalidDataException("Native package hardlink lacks a target: " + relative);
-            var target = Map(Program.Safe(link.StartsWith("./", StringComparison.Ordinal) ? link[2..] : link));
+            var target = Map(Staging.Safe(link.StartsWith("./", StringComparison.Ordinal) ? link[2..] : link));
             File.Copy(Path.Combine(output, target), destination);
         }
         else if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile)

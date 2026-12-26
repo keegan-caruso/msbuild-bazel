@@ -1,6 +1,5 @@
 using System.Formats.Tar;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace RulesMSBuild.ArtifactTools;
@@ -75,7 +74,7 @@ internal static class SourceSdkArchives
                 return "";
             }
         }
-        return Program.Safe(name);
+        return Staging.Safe(name);
     }
 
     private static void Repack(TarWriter writer, string archive, string prefix)
@@ -133,9 +132,19 @@ internal static class SourceSdkArchives
             }
             writer.WriteEntry(entry);
         }
-        if (links.Any(link => names.Any(name => name.StartsWith(link + "/", StringComparison.Ordinal))))
+        if (links.Count > 0)
         {
-            throw new InvalidDataException("SDK member under symbolic link");
+            var linkLookup = links.GetAlternateLookup<ReadOnlySpan<char>>();
+            foreach (var name in names)
+            {
+                for (var slash = name.IndexOf('/'); slash >= 0; slash = name.IndexOf('/', slash + 1))
+                {
+                    if (linkLookup.Contains(name.AsSpan(0, slash)))
+                    {
+                        throw new InvalidDataException("SDK member under symbolic link");
+                    }
+                }
+            }
         }
     }
 
@@ -146,12 +155,12 @@ internal static class SourceSdkArchives
         var hashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
         void Add(string name, Stream stream)
         {
-            writer.WriteEntry(Entry(name, stream));
-            stream.Position = 0;
-            hashes.Add(name, Convert.ToHexStringLower(SHA256.HashData(stream)));
+            using var hashing = new HashingReadStream(stream);
+            writer.WriteEntry(Entry(name, hashing));
+            hashes.Add(name, hashing.GetHashHexLower());
         }
 
-        var overlay = replacements.ToDictionary(path => Program.Safe(Path.GetFileName(path)), StringComparer.Ordinal);
+        var overlay = replacements.ToDictionary(path => Staging.Safe(Path.GetFileName(path)), StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in Read(archive))
         {
@@ -188,7 +197,7 @@ internal static class SourceSdkArchives
             }
             json.WriteEndObject();
         }
-        if (Convert.ToHexStringLower(SHA256.HashData(inventory.ToArray())) != expected)
+        if (Checksums.Sha256(inventory.GetBuffer().AsSpan(0, (int)inventory.Length)) != expected)
         {
             throw new InvalidDataException("Portable bootstrap archive identity mismatch");
         }

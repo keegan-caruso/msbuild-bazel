@@ -32,6 +32,14 @@ internal static class TestSharding
             return true;
         }
         var (total, index) = shard;
+        if (total == 1 && index == 0)
+        {
+            if (Environment.GetEnvironmentVariable("TEST_SHARD_STATUS_FILE") is { } singleShardStatus)
+            {
+                File.WriteAllText(singleShardStatus, "");
+            }
+            return true;
+        }
         var discovery = new ProcessStartInfo(start.FileName)
         {
             WorkingDirectory = start.WorkingDirectory,

@@ -40,7 +40,13 @@ if [[ $prepared != - ]]; then
     if [[ -d $prepared/prepared/.nuget ]]; then
         mkdir -p "$output/workspace/.nuget"
         packages="$prepared/prepared/.nuget"
-        "$sdk/dotnet" exec "$runner/GraphBuild.dll" stage-packages "$prepared/prepared" "$scratch/staged"
+        if [[ "${RULES_MSBUILD_PACKAGES_STAGED:-}" != 1 ]]; then
+            if [[ -n "${RULES_MSBUILD_ARTIFACT_TOOLS:-}" ]]; then
+                "$RULES_MSBUILD_ARTIFACT_TOOLS" stage-packages "$prepared/prepared" "$scratch/staged"
+            else
+                "$sdk/dotnet" exec "$runner/GraphBuild.dll" stage-packages "$prepared/prepared" "$scratch/staged"
+            fi
+        fi
         if [[ -d $scratch/staged/.nuget ]]; then
             # Never expose the writable staging location to the build.
             packages="$scratch/staged/.nuget"

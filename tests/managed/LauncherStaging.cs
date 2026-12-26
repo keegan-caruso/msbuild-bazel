@@ -51,6 +51,22 @@ public sealed class LauncherStaging : ToolFixture
     }
 
     [Fact]
+    public void ScratchRespectsBaseDirectoryAndCleansUp()
+    {
+        var baseDir = Directory.CreateDirectory(PathOf("scratch-base")).FullName;
+        string created;
+        using (var scratch = new Scratch(baseDir, "msbuild-test-"))
+        {
+            created = scratch.Root;
+            Assert.Equal(baseDir, Path.GetDirectoryName(created));
+            Assert.StartsWith("msbuild-test-", Path.GetFileName(created));
+            File.WriteAllText(Path.Combine(created, "item.txt"), "data");
+        }
+        Assert.False(Directory.Exists(created));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(baseDir));
+    }
+
+    [Fact]
     public void IsolatedDotnetAppliesCanonicalServerAndWindowsProfileVariables()
     {
         var env = new Dictionary<string, string?>

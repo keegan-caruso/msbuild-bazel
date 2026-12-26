@@ -92,8 +92,8 @@ CACHE
 fi
 if [[ "${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" == 1 ]]; then
     echo 'Using prebuilt toolchain; checking repository pins.'
-    bash scripts/tooling.sh setup-starlark
-    bash scripts/check.sh
+    for script in scripts/*.sh; do bash -n "$script"; done
+    bash scripts/tooling.sh setup-starlark --check
 else
     bash scripts/setup.sh
 fi

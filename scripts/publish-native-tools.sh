@@ -1,26 +1,21 @@
 #!/usr/bin/env bash
 # Publish the two host tools with the repository SDK and the host's native linker.
 set -euo pipefail
-if [[ $# != 1 || -z "$1" || -e "$1" || -L "$1" ]]; then
-    echo 'Usage: bash scripts/publish-native-tools.sh NEW_DIRECTORY' >&2
+if [[ $# -lt 1 || $# -gt 2 || -z "$1" || -e "$1" || -L "$1" ]]; then
+    echo 'Usage: bash scripts/publish-native-tools.sh NEW_DIRECTORY [RID]' >&2
     exit 2
 fi
 output=$1
 source "$(dirname -- "${BASH_SOURCE[0]}")/env.sh"
 dotnet="$REPO_ROOT/scripts/dotnet.sh"
-# Use the SDK's architecture, including when Git Bash runs under emulation.
-rid=$(bash "$dotnet" msbuild tools/Tooling/Tooling.csproj -nologo -getProperty:NETCoreSdkRuntimeIdentifier)
-rid=${rid%$'\r'}
-case "$rid" in
-    win-x64|win-arm64) suffix=.exe ;;
-    linux-x64|linux-arm64|osx-arm64) suffix= ;;
-    *) echo "Unsupported native tool platform: $rid" >&2; exit 1 ;;
-esac
-if command -v sha256sum >/dev/null; then
-    checksum=(sha256sum)
+if [[ $# == 2 && -n "$2" ]]; then
+    rid=$2
 else
-    checksum=(shasum -a 256)
+    # Use the SDK's architecture, including when Git Bash runs under emulation.
+    rid=$(bash "$dotnet" msbuild tools/Tooling/Tooling.csproj -nologo -getProperty:NETCoreSdkRuntimeIdentifier)
 fi
+rid=${rid%$'\r'}
+suffix=$(native_tool_suffix "$rid")
 
 mkdir -p "$REPO_ROOT/.cache"
 scratch=$(mktemp -d "$REPO_ROOT/.cache/native-publish.XXXXXXXX")
@@ -34,7 +29,7 @@ for tool in Tooling ArtifactTools; do
 done
 (
     cd "$scratch/bin"
-    "${checksum[@]}" "Tooling$suffix" "ArtifactTools$suffix" </dev/null > SHA256SUMS
+    sha256_file "Tooling$suffix" "ArtifactTools$suffix" > SHA256SUMS
 )
 mkdir -p -- "$(dirname -- "$output")"
 mkdir -- "$output"

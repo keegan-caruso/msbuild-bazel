@@ -22,13 +22,14 @@ internal static class StarlarkTools
     private static string Binary(string root, string name) =>
         Path.Combine(root, ".tools/bin", OperatingSystem.IsWindows() ? name + ".exe" : name);
 
-    internal static void Setup(string root)
+    internal static string Setup(string root)
     {
         var tools = Json.Read(Path.Combine(root, "scripts/starlark-tools.json"));
         if (tools["buildifier"]!.String("version") != tools["buildozer"]!.String("version"))
         {
             throw new InvalidDataException("Buildifier and Buildozer releases must match");
         }
+        var buildifier = "";
         foreach (var name in new[] { "buildifier", "buildozer" })
         {
             var tool = tools[name]!;
@@ -56,8 +57,13 @@ internal static class StarlarkTools
                 }
                 finally { File.Delete(temporary); }
             }
+            if (name == "buildifier")
+            {
+                buildifier = binary;
+            }
             Console.WriteLine("Verified " + name + " " + tool.String("version"));
         }
+        return buildifier;
     }
 
     internal static string Buildifier(string root)

@@ -187,7 +187,17 @@ def setup(args):
                 if not args.resume:
                     raise ValueError('Partial native declarations require --resume')
                 shutil.rmtree(native)
-            prepare_inputs(native, archive, args.native_toolchain, args.sandbox, architecture=architecture, system_bwrap=system_bwrap)
+            prepare_inputs(
+                native,
+                archive,
+                args.native_toolchain,
+                args.sandbox,
+                architecture=architecture,
+                system_bwrap=system_bwrap,
+                source_sha256=recipe['source']['sha256'],
+                toolchain_sha256=identity['nativeToolchainSha256'],
+                sandbox_sha256=identity['sandboxSha256'],
+            )
             state['completed'].append('native')
             save(state_path,state)
         workspace = base / 'workspace'

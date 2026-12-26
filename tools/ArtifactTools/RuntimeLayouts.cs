@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -14,8 +13,8 @@ internal static class RuntimeLayouts
 {
     internal static void Compose(RuntimeLayoutRequest request, string manifest)
     {
-        var shared = Program.Safe(request.Shared);
-        var buildInfo = Program.Safe(request.BuildInfo);
+        var shared = Staging.Safe(request.Shared);
+        var buildInfo = Staging.Safe(request.BuildInfo);
         if (request.BuildId.Contains('\n') || request.BuildId.Contains('\r'))
         {
             throw new InvalidDataException("Runtime build ID must be one line");
@@ -23,7 +22,7 @@ internal static class RuntimeLayouts
         ArtifactLayouts.Compose(new(request.Output), manifest);
         void Write(string path, string content)
         {
-            var destination = Path.Combine(request.Output, Program.Safe(path));
+            var destination = Staging.Under(request.Output, path);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             if (File.Exists(destination) && File.ReadAllText(destination) != content)
             {
@@ -70,10 +69,7 @@ internal static class RuntimeLayouts
         provenance["platform"] = request.RuntimeIdentifier;
         provenance["managed"] = JsonSerializer.SerializeToNode(request.Managed, ArtifactJson.Default.ManagedAssets);
         provenance["native"] = JsonSerializer.SerializeToNode(request.Native, ArtifactJson.Default.NativeAssets);
-        using (var source = File.OpenRead(request.GraphContract))
-        {
-            provenance["graphContractSha256"] = Convert.ToHexStringLower(SHA256.HashData(source));
-        }
+        provenance["graphContractSha256"] = Checksums.FileSha256(request.GraphContract);
         Json(buildInfo, provenance);
     }
 }

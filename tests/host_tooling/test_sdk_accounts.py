@@ -2,7 +2,6 @@
 import ast
 import os
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -16,39 +15,34 @@ from native_environment import sdk_account_check
 
 class SdkAccountTests(unittest.TestCase):
     def declarations(self, sdk):
-        rules = []
-        archives = []
+        packages = []
+        filegroups = []
         namespace = {
-            'native': SimpleNamespace(genrule=lambda **kw: rules.append(kw), filegroup=lambda **kw: None),
-            'msbuild_native_toolchain_packages': lambda **kw: None,
-            'pkg_tar': lambda **kw: archives.append(kw),
+            'native': SimpleNamespace(filegroup=lambda **kw: filegroups.append(kw)),
+            'msbuild_native_toolchain_packages': lambda **kw: packages.append(kw),
         }
         tree = ast.parse((ROOT / 'tests/runtime/native_inputs.bzl').read_text())
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'native_toolchain_inputs')
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'native_inputs.bzl', 'exec'), namespace)
         namespace['native_toolchain_inputs']('toolchain', {}, architecture='x64', sdk=sdk)
-        return rules, archives[0]
+        return packages[0], filegroups
 
     def test_sdk_archive_declares_real_line_delimited_account_files(self):
-        rules, archive = self.declarations(True)
-        with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary)
-            contents = {}
-            for rule in rules:
-                if not rule['name'].startswith('sdk_'):
-                    continue
-                destination = output / rule['outs'][0]
-                subprocess.run(['bash', '-c', rule['cmd'].replace('$@', shlex.quote(str(destination)))], check=True)
-                contents[archive['files'][':' + rule['name']]] = destination.read_text()
-            self.assertEqual(contents['etc/passwd'].splitlines(),
-                             ['root:x:0:0:root:/tmp:/bin/bash', 'builder:x:1000:1000:Build user:/tmp:/bin/bash'])
-            self.assertEqual(contents['etc/group'].splitlines(), ['root:x:0:', 'builder:x:1000:'])
-            self.assertEqual(contents['etc/nsswitch.conf'], 'passwd: files\ngroup: files\nhosts: files dns\n')
+        package, filegroups = self.declarations(True)
+        contents = package['archive_files']
+        self.assertEqual(contents['etc/passwd'].splitlines(),
+                         ['root:x:0:0:root:/tmp:/bin/bash', 'builder:x:1000:1000:Build user:/tmp:/bin/bash'])
+        self.assertEqual(contents['etc/group'].splitlines(), ['root:x:0:', 'builder:x:1000:'])
+        self.assertEqual(contents['etc/nsswitch.conf'], 'passwd: files\ngroup: files\nhosts: files dns\n')
+        self.assertEqual(package['ca_certificates_bundle'], 'etc/ssl/certs/ca-certificates.crt')
+        self.assertEqual(package['archive_symlinks']['usr/lib/ssl/cert.pem'], '../../../etc/ssl/certs/ca-certificates.crt')
+        self.assertEqual(filegroups, [{'name': 'toolchain', 'srcs': [':tools'], 'output_group': 'archive'}])
 
     def test_runtime_archive_stays_independent_of_sdk_account_setup(self):
-        rules, archive = self.declarations(False)
-        self.assertEqual(rules, [])
-        self.assertEqual(archive['files'], {})
+        package, _ = self.declarations(False)
+        self.assertEqual(package['archive_files'], {})
+        self.assertEqual(package['ca_certificates_bundle'], '')
+        self.assertNotIn('usr/lib/ssl/cert.pem', package['archive_symlinks'])
 
     @unittest.skipIf(os.name == 'nt', 'Linux SDK account guard requires POSIX UID/GID and shell tools')
     def test_guard_accepts_declared_accounts_and_rejects_other_host_ids(self):

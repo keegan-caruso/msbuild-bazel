@@ -308,6 +308,17 @@ public sealed class Artifacts : ArtifactFixture
         Invoke("extract", Package());
         Assert.Equal("fixture payload"u8.ToArray(), File.ReadAllBytes(PathOf("package/lib/net10.0/Example.dll")));
         Assert.Equal(File.ReadAllBytes(PathOf("example.nupkg")), File.ReadAllBytes(PathOf("package/example.1.0.0.nupkg")));
+        Assert.False(File.Exists(PathOf("package/.example.1.0.0.nupkg.stage")));
+    }
+
+    [Fact]
+    public void FailedExtractRemovesStagedArchive()
+    {
+        var request = Package();
+        request["archiveSha256"] = new string('0', 64);
+        Assert.Contains("locked archive hash", Reject("extract", request));
+        Assert.False(File.Exists(PathOf("package/.example.1.0.0.nupkg.stage")));
+        Assert.False(File.Exists(PathOf("package/example.1.0.0.nupkg")));
     }
 
     [Fact]
@@ -391,6 +402,19 @@ public sealed class Artifacts : ArtifactFixture
         Write("b", "second");
         Write("manifest", Entry("a", "file") + Entry("b", "file"));
         Assert.Contains("Conflicting", Reject("layout", new { output = PathOf("layout") }, ManifestArgument));
+
+        // Large files (>64 KiB) use streamed chunk comparison.
+        var large = new byte[100_000];
+        Array.Fill(large, (byte)'A');
+        File.WriteAllBytes(PathOf("large-a"), large);
+        File.WriteAllBytes(PathOf("large-b"), large);
+        Write("manifest", Entry("large-a", "large") + Entry("large-b", "large"));
+        Invoke("layout", new { output = PathOf("layout-equal") }, ManifestArgument);
+        Assert.Equal(large, File.ReadAllBytes(PathOf("layout-equal/large")));
+
+        large[^1] = (byte)'B';
+        File.WriteAllBytes(PathOf("large-b"), large);
+        Assert.Contains("Conflicting", Reject("layout", new { output = PathOf("layout-diff") }, ManifestArgument));
     }
 
     private const string Shared = "shared/Microsoft.NETCore.App/10.0.0";
@@ -786,6 +810,110 @@ public sealed class Artifacts : ArtifactFixture
         Assert.Equal(["App.csproj", "Lib.csproj"], selected["DefinitionDigests"]!.AsObject().Select(pair => pair.Key).Order());
         var libInputs = selected["Projects"]!["Lib.csproj"]!["Configurations"]![0]!["Inputs"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
         Assert.Equal(["Lib.csproj", ".graph-refs/lib/Lib.dll"], libInputs);
+
+        // Multiple partitions projected in one selection remain isolated.
+        var appOut = PathOf("multi-app.contract.json");
+        var libOut = PathOf("multi-lib.contract.json");
+        Write("multi-selection.json", JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            [appOut] = new
+            {
+                Entries = new[] { "App.csproj" },
+                Projects = new[] { "App.csproj", "Lib.csproj" },
+                ExternalProjects = new Dictionary<string, object>
+                {
+                    ["Lib.csproj"] = new { Framework = "net11.0", Implementation = "lib/Lib.dll" }
+                }
+            },
+            [libOut] = new
+            {
+                Entries = new[] { "Lib.csproj" },
+                Projects = new[] { "Lib.csproj" },
+                ExternalProjects = new Dictionary<string, object>()
+            }
+        }));
+        var multi = Run(Dotnet, [ArtifactRunner, "select", PathOf("contract.json"), PathOf("multi-selection.json")]);
+        Assert.True(multi.Code == 0, multi.Stdout + multi.Stderr);
+        var appSelected = JsonNode.Parse(File.ReadAllText(appOut))!.AsObject();
+        var libSelected = JsonNode.Parse(File.ReadAllText(libOut))!.AsObject();
+        Assert.Equal("11.0.100", appSelected["SdkVersion"]!.GetValue<string>());
+        Assert.Equal("11.0.100", libSelected["SdkVersion"]!.GetValue<string>());
+        Assert.Equal(["Lib.csproj", "Lib.cs"],
+            libSelected["Projects"]!["Lib.csproj"]!["Configurations"]![0]!["Inputs"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.Equal(["Lib.csproj"], libSelected["PartitionReferences"]!.AsObject().Select(p => p.Key).ToArray());
+        Assert.Equal(["App.csproj", "Lib.csproj"], appSelected["PartitionReferences"]!.AsObject().Select(p => p.Key).Order().ToArray());
+    }
+
+    [Fact]
+    public void SingleShardTouchesStatusFileWithoutRunningDiscovery()
+    {
+        var app = CompileReporter("SingleShardApp", """
+            if (args.Contains("--list-tests"))
+            {
+                Console.Error.WriteLine("Discovery must not run for a single shard");
+                return 99;
+            }
+            var index = Array.IndexOf(args, "--results-directory");
+            var results = args[index + 1];
+            File.WriteAllText(Path.Combine(results, "results.trx"),
+                "<TestRun xmlns='http://microsoft.com/schemas/VisualStudio/TeamTest/2010'><ResultSummary outcome='Completed'><Counters total='0'/></ResultSummary></TestRun>");
+            return 0;
+            """);
+        var temp = Directory.CreateDirectory(PathOf("shard-tmp")).FullName;
+        var statusFile = PathOf("shard-status");
+        var manifest = Manifest(("app", app), ("host", SDK));
+        var request = new
+        {
+            entry = "app",
+            assembly = "SingleShardApp",
+            data = Array.Empty<object>(),
+            testOptions = new { protocol = "mtp", allowEmpty = true },
+            runtimeHost = RuntimeHost
+        };
+        Invoke("test-protocol", request, env: new()
+        {
+            ["RULES_MSBUILD_RUNFILES"] = manifest,
+            ["TEST_TMPDIR"] = temp,
+            ["TEST_TOTAL_SHARDS"] = "1",
+            ["TEST_SHARD_INDEX"] = "0",
+            ["TEST_SHARD_STATUS_FILE"] = statusFile
+        });
+        Assert.True(File.Exists(statusFile));
+    }
+
+    [Fact]
+    public void StagePackagesPreservesDeclaredModesWithoutChmoddingSource()
+    {
+        var source = PathOf("prepared");
+        var staging = PathOf("staged");
+        Write("prepared/.nuget/pkg/tool", "payload");
+        var mode = 0b111_101_101; // 0755
+        Write("prepared/manifest.json", JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            Key = "k",
+            SdkDigest = "s",
+            Files = new Dictionary<string, object>
+            {
+                [".nuget/pkg/tool"] = new { Digest = "d", Mode = mode }
+            }
+        }));
+        if (!OperatingSystem.IsLinux())
+        {
+            var unsupported = Run(Dotnet, [ArtifactRunner, "stage-packages", source, staging]);
+            Assert.NotEqual(0, unsupported.Code);
+            return;
+        }
+        File.SetUnixFileMode(PathOf("prepared/.nuget/pkg/tool"), (UnixFileMode)mode);
+        var noop = Run(Dotnet, [ArtifactRunner, "stage-packages", source, staging]);
+        Assert.True(noop.Code == 0, noop.Stdout + noop.Stderr);
+        Assert.False(Directory.Exists(staging));
+
+        File.SetUnixFileMode(PathOf("prepared/.nuget/pkg/tool"), (UnixFileMode)0b100_100_100);
+        var staged = Run(Dotnet, [ArtifactRunner, "stage-packages", source, staging]);
+        Assert.True(staged.Code == 0, staged.Stdout + staged.Stderr);
+        Assert.Equal((UnixFileMode)mode, File.GetUnixFileMode(PathOf("staged/.nuget/pkg/tool")));
+        Assert.Equal((UnixFileMode)0b100_100_100, File.GetUnixFileMode(PathOf("prepared/.nuget/pkg/tool")));
     }
 
     [Fact]

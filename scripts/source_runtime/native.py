@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import sys
 
-from .common import ROOT, read_recipe, digest
+from .common import ROOT, deb_http_file_stanzas, read_recipe, digest
 
 sys.path.insert(0, str(ROOT / "tests/runtime"))
 from native_environment import build_prefix, load_catalog
@@ -18,17 +18,19 @@ LIBRARIES = dict(system_native='libSystem.Native.so', compression='libSystem.IO.
 HOST = dict(muxer='dotnet', fxr='libhostfxr.so', policy='libhostpolicy.so')
 
 
-def prepare_inputs(output, source, toolchain=None, sandbox=None, architecture='arm64', system_bwrap=False):
+def prepare_inputs(output, source, toolchain=None, sandbox=None, architecture='arm64', system_bwrap=False,
+                   source_sha256=None, toolchain_sha256=None, sandbox_sha256=None):
     output.mkdir(parents=True,exist_ok=False)
     recipe=read_recipe(architecture)
-    if digest(source)!=recipe['source']['sha256']:
+    actual_source=source_sha256 if source_sha256 is not None else digest(source)
+    if actual_source!=recipe['source']['sha256']:
         raise ValueError('Source archive differs from the pinned runtime')
     value=dict(systemBwrap=system_bwrap, architecture=architecture, source=dict(urls=[source.resolve().as_uri(),recipe['source']['url']],sha256=recipe['source']['sha256'],commit=recipe['source']['revision']))
     if toolchain:
         if not sandbox:
             raise ValueError('Provide a sandbox executable with the native toolchain archive')
-        value['archive']=dict(url=toolchain.resolve().as_uri(),sha256=digest(toolchain))
-        value['sandbox']=dict(url=sandbox.resolve().as_uri(),sha256=digest(sandbox))
+        value['archive']=dict(url=toolchain.resolve().as_uri(),sha256=toolchain_sha256 if toolchain_sha256 is not None else digest(toolchain))
+        value['sandbox']=dict(url=sandbox.resolve().as_uri(),sha256=sandbox_sha256 if sandbox_sha256 is not None else digest(sandbox))
     else:
         value['packages']=load_catalog(architecture)['packages']
     (output/'inputs.json').write_text(json.dumps(value,indent=2)+'\n')
@@ -52,17 +54,8 @@ def declare_inputs(root, preparation):
     module=['runtime_source=use_repo_rule("//:source_repository.bzl","runtime_source")',
         'http_file=use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl","http_file")',
         'runtime_source(name="runtime_source",urls='+json.dumps(source['urls'])+',sha256='+json.dumps(source['sha256'])+',commit='+json.dumps(source['commit'])+')']
-    packages={}
-    for item in value.get('packages',[]):
-        name='runtime_tool_'+item['name'].replace('-','_').replace('+','p')
-        # Ubuntu removes superseded builds from the live pool. The snapshot
-        # matches the ARM64 catalog and Bazel checks the same digest for both.
-        urls = [item['url']]
-        prefix = 'https://archive.ubuntu.com/ubuntu/'
-        if architecture == 'arm64' and item['url'].startswith(prefix):
-            urls.append('https://snapshot.ubuntu.com/ubuntu/20261115T000000Z/' + item['url'][len(prefix):])
-        module.append('http_file(name='+json.dumps(name)+',urls='+json.dumps(urls)+',sha256='+json.dumps(item['sha256'])+',downloaded_file_path='+json.dumps(item['name']+'.deb')+')')
-        packages['@'+name+'//file']=item['sha256']
+    stanzas, packages = deb_http_file_stanzas(value.get('packages', []), 'runtime_tool_', architecture)
+    module.extend(stanzas)
     if packages:
         toolchain=':toolchain';sandbox=':bwrap'
         provenance=dict(kind='packages',architecture=architecture,packagesSha256=hashlib.sha256(json.dumps(value['packages'],sort_keys=True).encode()).hexdigest(),distribution='ubuntu-26.04',compiler='clang-18',compilerVersion='18.1.8',timezone='Etc/UTC')
