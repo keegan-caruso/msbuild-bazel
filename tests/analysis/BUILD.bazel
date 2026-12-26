@@ -1,7 +1,8 @@
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 
 # Exercise SDK runtime assembly without executing the fake SDK.
+load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
+load(":contracts.bzl", "contract_tests")
 load(":graph.bzl", "graph_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
 
@@ -75,3 +76,5 @@ filegroup(
     srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
 )
+
+contract_tests(name = "sdk_commands")
