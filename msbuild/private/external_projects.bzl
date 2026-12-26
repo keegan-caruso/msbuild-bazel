@@ -145,7 +145,6 @@ def _write_contracts(ctx, plans):
         arguments = ["select", ctx.file.contract.path, plan.path],
         inputs = [ctx.file.contract, plan],
         outputs = plans.keys(),
-        managed = True,
         mnemonic = "MSBuildGraphContract",
     )
 

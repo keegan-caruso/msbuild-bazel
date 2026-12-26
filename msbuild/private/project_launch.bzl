@@ -95,6 +95,8 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     for path in [row.destination for row in runtime_data.to_list()] + (ctx.attr.test_output_dirs if test else []):
         if not safe_relative_path(path):
             fail("Runtime destinations must be safe relative paths: " + path)
+    if split_inputs != None:
+        fail("Split executable inputs require a compatible Windows launcher")
     launcher = ctx.actions.declare_file(ctx.label.name)
     setup = ["resolve_runfile " + _quote(_runfile(ctx, row.file)) + "; copy_input \"$RULES_MSBUILD_RESOLVED_RUNFILE\" \"$temporary/\"" + _quote(row.destination) for row in runtime_data.to_list()]
     outputs = ["output_directory " + _quote(path) for path in ctx.attr.test_output_dirs] if test else []

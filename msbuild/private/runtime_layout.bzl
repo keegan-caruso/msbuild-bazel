@@ -107,7 +107,6 @@ def _runtime_layout(ctx):
         arguments = ["runtime-layout", request.path, args],
         inputs = products + [graph.contract, request] + ctx.files.native + ctx.files.data,
         outputs = [output],
-        managed = ctx.attr.framework_name == "Microsoft.AspNetCore.App",
         mnemonic = "MSBuildRuntimeLayout",
     )
     identity = MSBuildProductInfo(
