@@ -10,10 +10,10 @@ internal static class NuGetConfigs
         }
     }
 
-    internal static SortedDictionary<string, string> Capture(string workspace, NuGetRestoreMetadata[] metadata, string source, string home, Dictionary<string, string> originals)
+    internal static SortedDictionary<string, string> Capture(string workspace, IEnumerable<string> configPaths, string source, string home, Dictionary<string, string> originals)
     {
         var configs = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var item in metadata.SelectMany(item => item.ConfigFilePaths).Distinct(StringComparer.Ordinal))
+        foreach (var item in configPaths)
         {
             var path = Path.GetFullPath(item);
             if (path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal))

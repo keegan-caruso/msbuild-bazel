@@ -97,8 +97,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             if (mappings.CppCliHelpers.Count != 0)
             {
                 using var helperProfile = SyncProfile.Measure("offline-cpp-cli-restore");
-                var metadataCache = new Dictionary<string, (DateTime LastWriteTimeUtc, long Length, NuGetRestoreMetadata Value)>(StringComparer.Ordinal);
-                var metadata = NuGetRestoreMetadata.Read(Root, metadataCache);
+                var metadata = NuGetRestoreMetadata.Read(Root);
                 var restored = metadata.Select(item => RelativePathComponents.LogicalRelative(Root, item.ProjectPath))
                     .ToHashSet(StringComparer.Ordinal);
                 var (missing, selected) = NuGetGraph.Evaluate(Root, roots, properties, mappings, restored);
@@ -119,7 +118,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 {
                     throw new InvalidDataException("Graph sync offline C++/CLI helper Restore failed");
                 }
-                var finalMetadata = NuGetRestoreMetadata.Read(Root, metadataCache);
+                var finalMetadata = NuGetRestoreMetadata.Read(Root);
                 foreach (var (native, helper) in mappings.CppCliHelpers)
                 {
                     helper.Verify(Root, finalMetadata);
