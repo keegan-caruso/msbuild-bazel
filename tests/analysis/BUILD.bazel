@@ -1,3 +1,4 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 
 # Exercise SDK runtime assembly without executing the fake SDK.
@@ -78,3 +79,25 @@ filegroup(
 )
 
 contract_tests(name = "sdk_commands")
+
+sh_test(
+    name = "runtime_layout_scaling",
+    srcs = ["runtime_layout_scaling.sh"],
+    args = [
+        "$(rootpath :combined_layout)",
+        "$(rootpath :combined_layout_expected)",
+        "$(rootpath :large_layout)",
+        "$(rootpath :large_layout_expected)",
+    ],
+    data = [
+        ":combined_layout",
+        ":combined_layout_expected",
+        ":large_layout",
+        ":large_layout_expected",
+    ],
+)
+
+exports_files(
+    ["sdk_bootstrap.sh"],
+    visibility = ["//tests/suites:__pkg__"],
+)
