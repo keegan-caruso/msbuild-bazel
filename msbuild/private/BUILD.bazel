@@ -2,7 +2,6 @@ exports_files(
     [
         "sdk-doctor.sh",
         "sdk-update.sh",
-        "project_launch.sh.tpl",
         "staged_graph.sh.tpl",
     ] + glob(
         ["*.bzl"],
@@ -20,6 +19,7 @@ exports_files(
 
 exports_files(
     [
+        "project_launch.sh.tpl",
         "sdk_bootstrap.bzl",
         "sdk_update.bzl",
     ],

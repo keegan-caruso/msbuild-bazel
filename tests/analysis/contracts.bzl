@@ -2,8 +2,22 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "testing_aspect")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "workspace_selection_args")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
 load(":helpers.bzl", "action")
+
+def _generated_windows_sdk_impl(ctx):
+    root = ctx.label.name + "/"
+    dotnet = ctx.actions.declare_file(root + "dotnet.exe")
+    ctx.actions.write(dotnet, "", is_executable = True)
+    files = [dotnet]
+    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.100/space directory/reference file.dll"]:
+        file = ctx.actions.declare_file(root + relative)
+        ctx.actions.write(file, "")
+        files.append(file)
+    return [DefaultInfo(files = depset(files), executable = dotnet), OutputGroupInfo(dotnet = depset([dotnet]))]
+
+_generated_windows_sdk = rule(implementation = _generated_windows_sdk_impl, executable = True)
 
 def _bootstrap_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name)
@@ -22,10 +36,11 @@ _bootstrap = rule(
 def _commands_impl(ctx):
     # The recording SDK substitutes only filesystem paths. Inspect the actual
     # registered commands without compiling the SDK or executing a fake tool.
-    commands = {"environment": DOTNET_ISOLATED_ENV}
+    commands = {"environment": DOTNET_ISOLATED_ENV, "bootstrap_env": {}}
     for target in ctx.attr.bootstraps:
         bootstrap = action(target, "FixtureBootstrap")
         commands[target.label.name] = bootstrap.argv[bootstrap.argv.index("-c") + 1]
+        commands["bootstrap_env"][target.label.name] = bootstrap.env
     runtime = action(ctx.attr.runtime[0], "DotnetSdkRuntime")
     commands["runtime"] = runtime.argv[runtime.argv.index("-c") + 1]
     output = ctx.actions.declare_file(ctx.label.name + ".json")
@@ -94,15 +109,56 @@ _selection = rule(
     attrs = {"projects": attr.int(), "directories": attr.bool()},
 )
 
+def _windows_sdk_runtime(env, target):
+    host = target[MSBuildRuntimeInfo]
+    env.expect.that_str(host.entry_point).equals("dotnet.exe")
+    env.expect.that_str(host.runtime_identifier).equals("win-x64")
+    env.expect.that_str(host.runfiles_host.dotnet.basename).equals("dotnet.exe")
+    runtime = action(target, "DotnetSdkRuntime")
+    env.expect.that_bool(bool(runtime.args)).equals(True)
+    env.expect.that_collection(runtime.argv).contains_at_least([
+        host.runfiles_host.dotnet.dirname,
+        host.directory.path,
+        host.runfiles_host.dotnet.path,
+    ])
+    env.expect.that_bool(any([arg.endswith("space directory/reference file.dll") for arg in runtime.argv])).equals(True)
+    command = runtime.argv[runtime.argv.index("-c") + 1]
+    env.expect.that_str(command).contains('exec 3< "$1"')
+    env.expect.that_str(command).contains("file=\"${file%$'\\r'}\"")
+
 def contract_tests(name):
     """Register analysis checks and fixtures consumed by the shell and layout tests.
 
     Args:
         name: SDK command manifest target.
     """
+    _generated_windows_sdk(name = "windows_sdk", tags = ["manual"])
+    native.filegroup(name = "windows_sdk_dotnet", srcs = [":windows_sdk"], output_group = "dotnet", tags = ["manual"])
     _bootstrap(name = "private_bootstrap", tags = ["manual"])
     _bootstrap(name = "mapped_bootstrap", mapped = True, tags = ["manual"])
-    _commands(name = name, bootstraps = [":private_bootstrap", ":mapped_bootstrap"], runtime = ":fake_sdk_host", visibility = ["//tests/suites:__pkg__"])
+    _bootstrap(name = "windows_private_bootstrap", dotnet = ":windows_sdk_dotnet", tags = ["manual"])
+    _bootstrap(name = "windows_mapped_bootstrap", dotnet = ":windows_sdk_dotnet", mapped = True, tags = ["manual"])
+    _commands(
+        name = name,
+        bootstraps = [":private_bootstrap", ":mapped_bootstrap", ":windows_private_bootstrap", ":windows_mapped_bootstrap"],
+        runtime = ":fake_sdk_host",
+        visibility = ["//tests/suites:__pkg__"],
+    )
+    sdk_runtime(
+        name = "windows_sdk_host",
+        dotnet = ":windows_sdk_dotnet",
+        files = ":windows_sdk",
+        runtime_identifier = "win-x64",
+        runtime_only = False,
+        sdk_version = "11.0.100",
+        tags = ["manual"],
+        version = "11.0.0",
+    )
+    analysis_test(
+        name = "windows_sdk_runtime",
+        target = ":windows_sdk_host",
+        impl = _windows_sdk_runtime,
+    )
     analysis_test(name = "sdk_component_sets", target = ":sdk_files", impl = _components)
     _selection(name = "combined_layout", projects = 50, directories = True, tags = ["manual"])
     _selection(name = "large_layout", projects = 1000, tags = ["manual"])
