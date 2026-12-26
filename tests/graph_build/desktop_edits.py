@@ -86,7 +86,7 @@ def run_matrix(*, work, app, base, targets, flags, edits, inspect_build, inspect
 
     def phase(name):
         trace = work / (name + '.execution.json')
-        ws.bazel(name, 'build', *targets, extra=['--execution_log_json_file=' + str(trace)])
+        ws.bazel(name, 'build', *targets, execution_log=trace)
         seconds = ws.receipts[-1]['seconds']
         stats = summarize(read_execution_log(trace))
         output = ws.bazel_bin(name + '-bin')

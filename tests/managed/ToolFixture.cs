@@ -10,6 +10,17 @@ public abstract class ToolFixture : IDisposable
     protected static string SDK => Environment.GetEnvironmentVariable("RULES_MSBUILD_DOTNET_ROOT")
         ?? throw new InvalidOperationException("Set RULES_MSBUILD_DOTNET_ROOT");
     protected static string Dotnet => Path.Combine(SDK, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+    protected static string SdkVersion { get; } =
+        JsonNode.Parse(File.ReadAllText(Path.Combine(Repository, "global.json")))!["sdk"]!["version"]!.GetValue<string>();
+    protected static string SelectedSdk => Path.Combine(SDK, "sdk", SdkVersion);
+
+    protected sealed class TemporaryFolder : IDisposable
+    {
+        public string Root { get; } = Directory.CreateTempSubdirectory().FullName;
+        public string At(string name) => Path.Combine(Root, name);
+        public void Dispose() => Directory.Delete(Root, true);
+    }
+
     protected static string Runner => Tool("ProjectSync");
     protected static string GraphRunner => Tool("GraphBuild");
     protected static string ArtifactRunner => Tool("ArtifactTools");
@@ -79,7 +90,7 @@ public abstract class SyncFixture : ToolFixture
     protected string Sync(object? mappings = null, string[]? flags = null, bool success = true,
         string entry = "App.csproj", IDictionary<string, string?>? env = null)
     {
-        List<string> args = [Runner, Root, Path.Combine(SDK, "sdk/11.0.100"), entry];
+        List<string> args = [Runner, Root, SelectedSdk, entry];
         if (mappings != null)
         {
             Write("mappings.json", mappings as string ?? JsonSerializer.Serialize(mappings));

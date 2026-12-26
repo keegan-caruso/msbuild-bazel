@@ -6,11 +6,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 import zipfile
 
 from qualify import ROOT
-from fixture_host import temporary_directory, bazel_environment, bazel_startup, sdk_declaration
+from fixture_host import BazelWorkspace, temporary_directory, bazel_startup, sdk_declaration
 
 
 def main():
@@ -51,10 +50,7 @@ def main():
             'msbuild_sync(name="sync",package_build=True,package_lock=":packages",mappings="mapping.json",projects=["App/App.csproj"])\n')
         (root / 'BUILD.bazel').write_text(authored)
         prefix = bazel_startup(f'--output_base={base / "bazel"}')
-        def bazel(*args, success=True):
-            result = subprocess.run(prefix + list(args), cwd=root, env=bazel_environment(), text=True, capture_output=True, timeout=180)
-            assert (result.returncode == 0) == success, result.stdout + result.stderr
-            return result.stdout + result.stderr
+        bazel = BazelWorkspace.capture(prefix, root, timeout=180)
         try:
             bazel('run', '//:sync')
             bazel('run', '//:sync', '--', '--check')

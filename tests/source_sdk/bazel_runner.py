@@ -10,7 +10,7 @@ _GRAPH_BUILD = str(_HERE.parent / 'graph_build')
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import ROOT, bazel_startup
+from fixture_host import BazelWorkspace, ROOT, bazel_startup
 from source_action_recovery import actions
 
 
@@ -53,20 +53,22 @@ def run_remote_test(
     """Run a batch remote-cache Bazel test phase and return (exit_code, elapsed, actions)."""
     log = folder / (name + '.execution.json')
     base = folder / 'recovery-base' if recovery else output_base.resolve()
-    command = [bazel_binary(), '--batch', '--host_jvm_args=-Xmx1024m', '--output_base=' + str(base)]
+    startup = ['--batch', '--host_jvm_args=-Xmx1024m']
     if recovery:
-        command.append('--output_user_root=' + str(folder / 'recovery-user'))
-    command.extend([
-        '--ignore_all_rc_files', 'test', target, '--jobs=1', '--lockfile_mode=off', '--disk_cache=',
+        startup.append('--output_user_root=' + str(folder / 'recovery-user'))
+    workspace = BazelWorkspace(cwd, base, startup_flags=startup, log_dir=folder, timeout=timeout,
+                               write_receipts=False)
+    flags = [
+        '--jobs=1', '--lockfile_mode=off', '--disk_cache=',
         '--remote_cache=' + cache, '--remote_upload_local_results=' + str(not recovery).lower(),
         '--remote_cache_async=false', '--remote_download_outputs=all', '--test_output=all',
-        '--execution_log_json_file=' + str(log),
-    ])
+    ]
     if forced:
-        command.append('--nocache_test_results')
+        flags.append('--nocache_test_results')
     started = time.perf_counter()
-    with (folder / (name + '.log')).open('w') as output:
-        result = subprocess.run(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT, timeout=timeout)
+    workspace.bazel(name, 'test', target, *flags, execution_log=log, success=expected == 0)
     elapsed = time.perf_counter() - started
-    assert result.returncode == expected, folder / (name + '.log')
-    return result.returncode, elapsed, actions(log)
+    code = workspace.receipts[-1]['exitCode']
+    if code != expected:
+        raise RuntimeError(f'{name} returned {code}, expected {expected}')
+    return code, elapsed, actions(log)

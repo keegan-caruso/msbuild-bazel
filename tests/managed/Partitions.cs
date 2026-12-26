@@ -50,7 +50,7 @@ public sealed class Partitions : ToolFixture
     private string Sync(bool success, params string[] flags)
     {
         Write("mappings.json", settings.ToJsonString());
-        var result = Run(Dotnet, [Runner, Root, Path.Combine(SDK, "sdk/11.0.100"), Entry,
+        var result = Run(Dotnet, [Runner, Root, SelectedSdk, Entry,
             "--mappings", "mappings.json", .. flags]);
         var output = result.Stdout + result.Stderr;
         Assert.True((result.Code == 0) == success, output);

@@ -1,7 +1,9 @@
+load("@rules_python//python:defs.bzl", "py_test")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 
 # Exercise SDK runtime assembly without executing the fake SDK.
+load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
+load(":contracts.bzl", "contract_tests")
 load(":graph.bzl", "graph_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
 
@@ -74,4 +76,20 @@ filegroup(
     name = "starlark_sources",
     srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
+)
+
+contract_tests(name = "sdk_commands")
+
+py_test(
+    name = "runtime_layout_scaling",
+    srcs = ["runtime_layout_scaling.py"],
+    args = [
+        "$(rootpath :combined_layout)",
+        "$(rootpath :large_layout)",
+    ],
+    data = [
+        ":combined_layout",
+        ":large_layout",
+    ],
+    python_version = "3.14",
 )

@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from fixture_host import temporary_directory, bazel_environment, bazel_startup, sdk_declaration, stage_tool_replay
+from fixture_host import BazelWorkspace, temporary_directory, bazel_environment, bazel_startup, sdk_declaration, stage_tool_replay
 from qualify import DOTNET, ROOT, RUNNER, run
 
 
@@ -51,10 +51,7 @@ def main():
             'msbuild_sync(name="sync",projects=["App/App.csproj"],bindings=[":binding"],mappings="mapping.json")\n'
         (root / 'BUILD.bazel').write_text(authored)
         prefix = bazel_startup(f'--output_base={base / "bazel"}')
-        def bazel(*args):
-            result = subprocess.run(prefix + list(args), cwd=root, env=bazel_environment(), text=True, capture_output=True)
-            assert result.returncode == 0, result.stdout + result.stderr
-            return result.stdout + result.stderr
+        bazel = BazelWorkspace.capture(prefix, root)
         try:
             bazel('run', '//:sync')
             (root / 'BUILD.bazel').write_text(authored + 'load(":graph.generated.bzl","app_graph")\napp_graph(name="graph")\nmsbuild_graph_binary(name="app",graph=":graph",project="App/App.csproj")\n')

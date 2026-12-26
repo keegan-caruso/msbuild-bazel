@@ -10,14 +10,29 @@ _CASES = {
     "CiDispatch": [],
     "ShellSetup": [],
     "Artifacts": ["ArtifactTools"],
+    "GraphOutputs": ["ArtifactTools"],
+    "NativePackages": ["ArtifactTools"],
+    "RuntimeLayouts": ["ArtifactTools"],
+    "PackageExtraction": ["ArtifactTools"],
     "SourceSdkArchiveTests": ["ArtifactTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
     "NuGetUpdate": ["ProjectSync", "GraphBuild"],
+    "PackageAcquisition": ["ProjectSync", "GraphBuild"],
+    "CppCliRestore": ["ProjectSync", "GraphBuild"],
     "Observations": [],
     "Partitions": ["ProjectSync"],
     "SyncContracts": ["ProjectSync", "GraphBuild"],
+    "RestoreContracts": ["ProjectSync", "GraphBuild"],
+    "OutputContracts": ["ProjectSync", "GraphBuild"],
+    "QualificationContracts": ["ProjectSync", "GraphBuild"],
+    "CompileGlobs": ["ProjectSync", "GraphBuild"],
     "SyncInputs": ["ProjectSync", "GraphBuild"],
+    "ProducerInputs": ["ProjectSync", "GraphBuild"],
+    "PreparedInputs": ["ProjectSync", "GraphBuild"],
+    "RestoreInputs": ["ProjectSync", "GraphBuild"],
+    "LanguageInputs": ["ProjectSync", "GraphBuild"],
+    "DesktopInputs": ["ProjectSync", "GraphBuild"],
     "ToolChecks": ["Tooling"],
 }
 
@@ -34,10 +49,10 @@ _DATA = {
         "check.sh",
         "bazel-launcher.sh",
     ]],
-    "CodeStyle": ["//:.editorconfig", "//:global.json", "//tools:Directory.Build.props"],
-    "SyncInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],
+    "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
+    "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],
     "Partitions": [":partition_profile"],
-    "ToolChecks": ["//:global.json", "//:.bazelversion", "//:scripts/toolchains.json", "//:scripts/toolchain-pins.sh", "//:scripts/starlark-tools.json"],
+    "ToolChecks": ["//:.bazelversion", "//:scripts/toolchains.json", "//:scripts/toolchain-pins.sh", "//:scripts/starlark-tools.json"],
 }
 
 def managed_tests(name):
@@ -65,7 +80,7 @@ def managed_tests(name):
             name = target,
             srcs = ["run_managed.sh"],
             args = args,
-            data = [":ManagedTests", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + [":" + t for t in tools] + _DATA.get(case, []),
+            data = ["//:global.json", ":ManagedTests", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + [":" + t for t in tools] + _DATA.get(case, []),
             size = "large",
         )
         tests.append(":" + target)

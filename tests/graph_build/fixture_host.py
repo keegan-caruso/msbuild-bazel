@@ -146,7 +146,7 @@ def temporary_directory(*, prefix):
 class BazelWorkspace:
     """Disposable Bazel consumer workspace runner with receipt logging and safe shutdown."""
 
-    def __init__(self, directory, output_base, *, flags=(), startup_flags=(), trace=False, timeout=1200,
+    def __init__(self, directory, output_base, *, flags=(), startup_flags=(), timeout=1200,
                  log_dir=None, write_receipts=True, startup_fn=None, env_fn=None, runner=None):
         self.directory = Path(directory).resolve()
         self.log_dir = self.directory if log_dir is None else Path(log_dir).resolve()
@@ -155,15 +155,12 @@ class BazelWorkspace:
         self._runner = subprocess.run if runner is None else runner
         self.startup = self._startup_fn('--ignore_all_rc_files', *startup_flags, '--output_base=' + str(output_base))
         self.flags = list(flags)
-        self.trace = trace
         self.timeout = timeout
         self.write_receipts = write_receipts
         self.receipts = []
 
     def command(self, name, arguments, *, cwd=None, env=None, success=True, split_stderr=False):
         args = [str(x) for x in arguments]
-        if self.trace and name in ['sync', 'build']:
-            args.append('--execution_log_json_file=' + str(self.log_dir / (name + '.execution.json')))
         started = time.monotonic()
         result = self._runner(
             args,
@@ -182,8 +179,32 @@ class BazelWorkspace:
             raise RuntimeError(name + ' returned unexpected exit status; see log')
         return result.stdout.decode(errors='replace')
 
-    def bazel(self, name, *arguments, extra=(), cwd=None, env=None, success=True, split_stderr=False, include_flags=True):
-        cmd = self.startup + list(arguments) + (self.flags if include_flags else []) + list(extra)
+    @staticmethod
+    def arguments(startup, arguments, *, flags=(), execution_log=None):
+        """Keep all Bazel options ahead of the first target-argument separator."""
+        options = list(flags)
+        if execution_log is not None:
+            options.append('--execution_log_json_file=' + str(execution_log))
+        args = list(arguments)
+        boundary = args.index('--') if '--' in args else len(args)
+        return [*startup, *args[:boundary], *options, *args[boundary:]]
+
+    @staticmethod
+    def capture(startup, directory, *, env=None, timeout=None, stdout_only=False):
+        """Bind a lightweight runner for disposable probes without receipt files."""
+        def run(*args, success=True):
+            result = subprocess.run(BazelWorkspace.arguments(startup, args), cwd=directory,
+                                    env=bazel_environment() if env is None else env, text=True,
+                                    capture_output=True, timeout=timeout)
+            if (result.returncode == 0) != success:
+                raise RuntimeError(result.stdout + result.stderr)
+            return result.stdout.strip() if stdout_only else result.stdout + result.stderr
+        return run
+
+    def bazel(self, name, *arguments, extra=(), cwd=None, env=None, success=True, split_stderr=False,
+              include_flags=True, execution_log=None):
+        cmd = self.arguments(self.startup, [*arguments, *extra], flags=self.flags if include_flags else (),
+                             execution_log=execution_log)
         return self.command(name, cmd, cwd=cwd, env=env, success=success, split_stderr=split_stderr)
 
     def bazel_bin(self, name='bin'):

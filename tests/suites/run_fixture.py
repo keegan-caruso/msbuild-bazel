@@ -44,7 +44,7 @@ def main():
     os.environ.update(HOME=str(tmp), TMPDIR=str(tmp), TMP=str(tmp), TEMP=str(tmp))
     os.chdir(root)
     script = root / args.source
-    sys.path.insert(0, str(script.parent))
+    sys.path[:0] = [str(script.parent), str(root)]
     sys.argv = [str(script)]
     if args.unittest:
         suite = unittest.defaultTestLoader.discover(str(script.parent), pattern=script.name)
