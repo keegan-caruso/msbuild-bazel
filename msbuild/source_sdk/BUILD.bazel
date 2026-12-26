@@ -5,6 +5,8 @@ exports_files([
     "compiler.sh",
     "packages.json",
     "producer.bzl",
+    "source_action.bzl",
+    "pin-linux-arm64-11.json",
 ])
 
 filegroup(

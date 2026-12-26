@@ -1,15 +1,7 @@
 """Build the repository test tools without registering the SDK for analysis tests."""
 
 load("@rules_python//python:defs.bzl", "py_test")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_components.bzl", "sdk_components")
+load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher", "sdk_components")
 
 def _sdk_version(dotnet, files):
     root = dotnet.dirname + "/"

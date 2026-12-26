@@ -15,14 +15,12 @@ _COMPONENT = [
 ]
 
 _BENCH = ["scripts/toolchains.json", "global.json", ".bazelversion"] + [_GRAPH + file for file in ["process_memory.py", "sdk_benchmark.py"]]
-_TEMPLATES = _COMPONENT + [_SDK + file for file in [
+_TEMPLATES = _COMPONENT + ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pin-linux-arm64-11.json"] + [_SDK + file for file in [
     "pin.json",
-    "pin-linux-arm64-11.json",
     "pin-linux-x64.json",
     "runtime_strip.bzl",
     "sdk-layout-linux-arm64-11.json",
     "sdk_zstd.py",
-    "source_action.bzl",
 ]]
 _COMPONENT_GRAPH = _TEMPLATES + [_SDK + "component_graph_prepare.py", _SDK + "component_sources.py"]
 _NATIVE = ["global.json", "tests/runtime/native_driver.py", "tests/runtime/native-packages.json", "tests/runtime/native-packages-x64.json", "tests/runtime/native-packages-sdk-x64.json", "tests/runtime/native-packages-shared-x64.json", "//:native_preparation_sources", "tests/runtime/native_environment.py"]
@@ -53,7 +51,7 @@ _INPUTS = {
     "source_sdk/consumer_scenarios": [_FIXTURE_HOST, _SDK + "consumer_scenarios.py", _SDK + "source_action_recovery.py"],
     "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl"],
     "source_sdk/sdk_benchmark": _TEMPLATES + _BENCH,
-    "source_sdk/sdk_pack_layout": [_SDK + "source_action.bzl"],
+    "source_sdk/sdk_pack_layout": ["//msbuild/source_sdk:source_action.bzl"],
     "source_sdk/sdk_zstd": _TEMPLATES + [_SDK + "test_sdk_pack_layout.py"],
     "source_sdk/source_action_prepare": _TEMPLATES + [_SDK + "acquire_x64.py"],
     "host_tooling/check_dotnet": ["//:shell_scripts"],

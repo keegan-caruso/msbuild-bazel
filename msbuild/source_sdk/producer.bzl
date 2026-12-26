@@ -1,10 +1,10 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
-load("//:tests/source_sdk/source_action.bzl", "native_driver", "source_sdk")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "unified_artifact_tools")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
+load(":source_action.bzl", "native_driver", "source_sdk")
 
 def _prepare(ctx):
     sources = ctx.actions.declare_file(ctx.label.name + "/sources.tar")
@@ -68,7 +68,7 @@ _prepare_sdk = rule(
         "host": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
         "entry": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
         "runner": attr.label(mandatory = True, cfg = "exec"),
-        "_pin": attr.label(default = Label("//:tests/source_sdk/pin-linux-arm64-11.json"), allow_single_file = True),
+        "_pin": attr.label(default = Label(":pin-linux-arm64-11.json"), allow_single_file = True),
         "_script": attr.label(default = Label(":build-native.sh"), allow_single_file = True),
     },
 )

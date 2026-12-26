@@ -56,7 +56,7 @@ class SourceActionTemplatesTests(unittest.TestCase):
             self.assertNotEqual(source_action_prepare.bootstrap_inventory_digest(archive), expected)
 
     def test_net11_pin_selects_product_and_release_identity(self):
-        pin = json.loads(Path(source_action_prepare.__file__).with_name('pin-linux-arm64-11.json').read_text())
+        pin = json.loads((Path(source_action_prepare.__file__).parents[2] / 'msbuild/source_sdk/pin-linux-arm64-11.json').read_text())
         with tempfile.TemporaryDirectory() as temporary:
             workspace = Path(temporary)
             write_bazel_files(workspace, Path('/rules'), pin=pin)
@@ -88,7 +88,7 @@ class SourceActionTemplatesTests(unittest.TestCase):
         subprocess.run(['bash', '-n'], input=script, text=True, check=True)
 
     def test_managed_extraction_keeps_full_sdk_available(self):
-        pin = json.loads(Path(source_action_prepare.__file__).with_name('pin-linux-arm64-11.json').read_text())
+        pin = json.loads((Path(source_action_prepare.__file__).parents[2] / 'msbuild/source_sdk/pin-linux-arm64-11.json').read_text())
         with tempfile.TemporaryDirectory() as temporary:
             workspace = Path(temporary)
             with self.assertRaisesRegex(ValueError, 'ARM64 SDK 11'):
@@ -112,7 +112,7 @@ class SourceActionTemplatesTests(unittest.TestCase):
     def test_legacy_pin_still_supports_both_native_preparations(self):
         here = Path(source_action_prepare.__file__).parent
         legacy = json.loads((here / 'pin.json').read_text())
-        release = json.loads((here / 'pin-linux-arm64-11.json').read_text())
+        release = json.loads((here.parents[1] / 'msbuild/source_sdk/pin-linux-arm64-11.json').read_text())
         for architecture in ['arm64', 'x64']:
             source_action_prepare.validate_pin_architecture(legacy, architecture)
         source_action_prepare.validate_pin_architecture(release, 'arm64')
@@ -126,7 +126,7 @@ class SourceActionTemplatesTests(unittest.TestCase):
             native.write_bytes(b'fixture')
             digest = hashlib.sha256(b'fixture').hexdigest()
             args = ['prepare', str(root / 'source.tar.gz'), str(root / 'baseline'), str(root / 'out'),
-                    '--architecture=x64', '--pin=' + str(Path(source_action_prepare.__file__).with_name('pin-linux-arm64-11.json')),
+                    '--architecture=x64', '--pin=' + str((Path(source_action_prepare.__file__).parents[2] / 'msbuild/source_sdk/pin-linux-arm64-11.json')),
                     '--native-tools=' + str(native), '--native-tools-sha256=' + digest,
                     '--sandbox=' + str(native), '--sandbox-sha256=' + digest]
             with patch.object(source_action_prepare.platform, 'system', return_value='Linux'), \

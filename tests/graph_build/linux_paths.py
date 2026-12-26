@@ -31,9 +31,9 @@ def main():
             shutil.copytree(source, output / 'workspace', ignore=shutil.ignore_patterns('bin', 'obj'))
             scratch = work / name / 'scratch'
             scratch.mkdir()
-            run('bash', ROOT / 'msbuild/graph-sandbox.sh', SDK,
-                ROOT / 'tools/GraphBuild/bin/Release/net11.0', output,
-                source / 'graph.generated.json', scratch, 'Build')
+            run('env', f'GRAPH_SDK={SDK}', f'GRAPH_RUNNER={ROOT}/tools/GraphBuild/bin/Release/net11.0',
+                f'GRAPH_OUTPUT={output}', f'GRAPH_CONTRACT={source}/graph.generated.json',
+                f'GRAPH_SCRATCH={scratch}', 'GRAPH_TARGET=Build', 'bash', ROOT / 'msbuild/graph-sandbox.sh')
             report = json.loads((output / 'report.json').read_text())
             assert report['evaluatedProjects'] == count, (name, report)
             assert run(DOTNET, output / f'workspace/P{count - 1}/bin/Release/net11.0/P{count - 1}.dll').stdout.strip() == value

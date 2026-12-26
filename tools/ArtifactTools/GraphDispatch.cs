@@ -3,6 +3,12 @@ using System.Diagnostics;
 
 namespace RulesMSBuild.ArtifactTools;
 
+internal sealed record BootstrapRequest(string Dotnet, string Project, string Output, bool PrivateHome, bool PathMap, bool Reuse, string? Packages);
+internal sealed record GraphInput(string Source, string Destination);
+internal sealed record GraphRequest(string Dotnet, string Runner, string Output, string Contract, string Target,
+    string? Sandbox, bool Prepare, string? Prepared, bool Profile, bool Retain, string? Plan,
+    GraphInput[] Inputs, string? PartitionRestore, bool SingleNode, bool ScopedRestore);
+
 internal static class GraphDispatch
 {
     internal static void AddCommands(RootCommand root)
@@ -15,41 +21,16 @@ internal static class GraphDispatch
         install.SetAction(parseResult => Install(parseResult.GetRequiredValue(binary), parseResult.GetRequiredValue(installDest)));
         root.Add(install);
 
-        var graph = CliHost.CreateCommand("graph", "Stage inputs and execute a graph action.", passthrough: true);
-        graph.SetAction(parseResult =>
-        {
-            var graphArgs = parseResult.UnmatchedTokens.ToArray();
-            if (graphArgs is [var manifest] && manifest.StartsWith('@'))
-            {
-                return Graph(File.ReadAllLines(manifest[1..]));
-            }
-            return Graph(graphArgs);
-        });
+        var graph = CliHost.CreateCommand("graph", "Stage inputs and execute a graph action.");
+        var graphRequest = new Argument<string>("request");
+        graph.Add(graphRequest);
+        graph.SetAction(result => Graph(Program.Read(result.GetRequiredValue(graphRequest), ArtifactJson.Default.GraphRequest)));
         root.Add(graph);
 
         var bootstrap = CliHost.CreateCommand("bootstrap", "Build a managed tool project against a local feed.");
-        var dotnet = new Argument<string>("dotnet");
-        var project = new Argument<string>("project");
-        var bootstrapOutput = new Argument<string>("output");
-        var home = new Argument<string>("home");
-        var map = new Argument<string>("map");
-        var reuse = new Argument<string>("reuse");
-        var feed = new Argument<string>("feed");
-        bootstrap.Add(dotnet);
-        bootstrap.Add(project);
-        bootstrap.Add(bootstrapOutput);
-        bootstrap.Add(home);
-        bootstrap.Add(map);
-        bootstrap.Add(reuse);
-        bootstrap.Add(feed);
-        bootstrap.SetAction(parseResult => Bootstrap(
-            parseResult.GetRequiredValue(dotnet),
-            Path.GetFullPath(parseResult.GetRequiredValue(project)),
-            Path.GetFullPath(parseResult.GetRequiredValue(bootstrapOutput)),
-            parseResult.GetRequiredValue(home) == "1",
-            parseResult.GetRequiredValue(map) == "1",
-            parseResult.GetRequiredValue(reuse) == "1",
-            parseResult.GetRequiredValue(feed)));
+        var bootstrapRequest = new Argument<string>("request");
+        bootstrap.Add(bootstrapRequest);
+        bootstrap.SetAction(result => Bootstrap(Program.Read(result.GetRequiredValue(bootstrapRequest), ArtifactJson.Default.BootstrapRequest)));
         root.Add(bootstrap);
 
         var metadata = CliHost.CreateCommand("metadata", "Validate and copy read-only runfiles metadata.", passthrough: true);
@@ -125,16 +106,18 @@ internal static class GraphDispatch
         return start;
     }
 
-    internal static int Bootstrap(string dotnet, string project, string output, bool privateHome, bool map, bool reuse, string packages)
+    private static int Bootstrap(BootstrapRequest request)
     {
+        var project = Path.GetFullPath(request.Project);
+        var output = Path.GetFullPath(request.Output);
         using var directory = new Scratch();
         var scratch = directory.Root;
-        var start = Dotnet(dotnet, scratch);
-        if (privateHome)
+        var start = Dotnet(request.Dotnet, scratch);
+        if (request.PrivateHome)
         {
             start.Environment["HOME"] = start.Environment["TMPDIR"] = scratch;
         }
-        var feed = packages == "-" ? Directory.CreateDirectory(Path.Combine(scratch, "empty")).FullName : Path.GetFullPath(packages);
+        var feed = request.Packages is null ? Directory.CreateDirectory(Path.Combine(scratch, "empty")).FullName : Path.GetFullPath(request.Packages);
         var config = Path.Combine(scratch, "NuGet.Config");
         File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
         var args = start.ArgumentList;
@@ -144,7 +127,7 @@ internal static class GraphDispatch
         {
             args.Add(arg);
         }
-        if (map)
+        if (request.PathMap)
         {
             var repository = Directory.GetParent(project)!.Parent!.Parent!.FullName;
             args.Add($"-p:PathMap={repository}=/_/rules_msbuild%2C{scratch}=/_/bootstrap");
@@ -156,7 +139,7 @@ internal static class GraphDispatch
             start.WorkingDirectory = scratch;
             args.Add("-p:DebugType=None");
         }
-        if (reuse)
+        if (request.Reuse)
         {
             args.Add("-p:UseAppHost=false");
             args.Add("-p:RulesMSBuildCopyEngine=false");
@@ -164,29 +147,34 @@ internal static class GraphDispatch
         return ProcessRunner.Run(start, "Could not start the SDK");
     }
 
-    internal static int Graph(string[] args)
+    private static int Graph(GraphRequest request)
     {
-        if (args is not [var dotnet, var runner, var destination, var manifest, var target, var isolated, var sandbox, var mode, var prepared, var profile, var retain, var plan, ..]
-            || args.Length % 2 != 0 || isolated is not ("0" or "1") || mode is not ("prepare" or "action"))
+        var dotnet = request.Dotnet;
+        var runner = Path.GetFullPath(request.Runner);
+        var manifest = Path.GetFullPath(request.Contract);
+        var target = request.Target;
+        var restore = request.PartitionRestore;
+        if (restore is not (null or "apply" or "create"))
         {
-            throw new ArgumentException("Expected graph action header and source/destination pairs");
+            throw new ArgumentException("Unknown partition Restore mode");
         }
-        using var scratch = new Scratch();
-        var output = Path.GetFullPath(destination);
-        var restore = Environment.GetEnvironmentVariable("RULES_MSBUILD_PARTITION_RESTORE");
-        if (restore == "apply" && prepared == "-")
+        if (restore == "apply" && request.Prepared is null)
         {
             throw new ArgumentException("Partition Restore apply requires prepared assets");
         }
+        using var scratch = new Scratch();
+        var output = Path.GetFullPath(request.Output);
+        var retain = request.Retain ? "1" : "0";
+        var plan = request.Plan is null ? "-" : Path.GetFullPath(request.Plan);
         // Publication moves products on the same volume after MSBuild releases its workspace.
-        using var staging = mode == "action" && target != "DesignTimeBuild" && restore != "create" ? new Scratch(output) : null;
+        using var staging = !request.Prepare && target != "DesignTimeBuild" && restore != "create" ? new Scratch(output) : null;
         var root = restore == "create" ? Path.Combine(scratch.Root, "restore") : staging?.Root ?? output;
         var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
-        for (var i = 12; i < args.Length; i += 2)
+        foreach (var input in request.Inputs)
         {
-            Staging.Input(args[i], workspace, args[i + 1]);
+            Staging.Input(input.Source, workspace, input.Destination);
         }
-        if (isolated == "1")
+        if (request.Sandbox is { } sandbox)
         {
             var bwrap = new ProcessStartInfo("/usr/bin/env");
             var dotnetRoot = Path.GetDirectoryName(Path.GetFullPath(dotnet))!;
@@ -195,12 +183,12 @@ internal static class GraphDispatch
             bwrap.Environment["HOME"] = scratch.Root;
             bwrap.Environment["PATH"] = dotnetRoot + ":/usr/bin:/bin";
             IsolatedDotnet.Apply(bwrap.Environment);
-            if (Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1")
+            if (request.SingleNode)
             {
                 bwrap.Environment["TMPDIR"] = scratch.Root;
             }
-            var preparedPath = prepared == "-" ? "-" : Path.GetFullPath(prepared);
-            if (preparedPath != "-" && OperatingSystem.IsLinux())
+            var preparedPath = request.Prepared is null ? null : Path.GetFullPath(request.Prepared);
+            if (preparedPath is not null && OperatingSystem.IsLinux())
             {
                 var manifestLeaf = Path.Combine(preparedPath, "prepared", "manifest.json");
                 if (File.Exists(manifestLeaf))
@@ -213,21 +201,24 @@ internal static class GraphDispatch
                     }
                 }
             }
-            foreach (var arg in new[]
-            {
-                "bash", Path.GetFullPath(sandbox), dotnetRoot, Path.GetFullPath(runner), root,
-                Path.GetFullPath(manifest), scratch.Root, target, mode,
-                preparedPath, profile
-            })
-            {
-                bwrap.ArgumentList.Add(arg);
-            }
+            bwrap.ArgumentList.Add("bash");
+            bwrap.ArgumentList.Add(Path.GetFullPath(sandbox));
+            bwrap.Environment["GRAPH_SDK"] = dotnetRoot;
+            bwrap.Environment["GRAPH_RUNNER"] = runner;
+            bwrap.Environment["GRAPH_OUTPUT"] = root;
+            bwrap.Environment["GRAPH_CONTRACT"] = manifest;
+            bwrap.Environment["GRAPH_SCRATCH"] = scratch.Root;
+            bwrap.Environment["GRAPH_TARGET"] = target;
+            bwrap.Environment["GRAPH_MODE"] = request.Prepare ? "prepare" : "action";
+            bwrap.Environment["GRAPH_PREPARED"] = preparedPath;
+            bwrap.Environment["GRAPH_PROFILE"] = request.Profile ? "1" : "0";
+            bwrap.Environment["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = request.SingleNode ? "1" : null;
             var code = ProcessRunner.Run(bwrap, "Could not start the SDK");
             if (code != 0)
             {
                 return code;
             }
-            if (mode == "prepare")
+            if (request.Prepare)
             {
                 if (Directory.Exists(workspace))
                 {
@@ -247,9 +238,9 @@ internal static class GraphDispatch
                 publish.Environment["PATH"] = publish.Environment["DOTNET_ROOT"] + ":/usr/bin:/bin";
                 foreach (var arg in new[]
                 {
-                    "exec", Path.Combine(Path.GetFullPath(runner), "GraphBuild.dll"), "publish",
-                    Path.GetFullPath(manifest), staging.Root, output, target, retain,
-                    plan == "-" ? "-" : Path.GetFullPath(plan)
+                    "exec", Path.Combine(runner, "GraphBuild.dll"), "publish",
+                    manifest, staging.Root, output, target, retain,
+                    plan
                 })
                 {
                     publish.ArgumentList.Add(arg);
@@ -262,21 +253,23 @@ internal static class GraphDispatch
         var env = start.Environment;
         env["HOME"] = scratch.Root;
         env["PATH"] = env["DOTNET_ROOT"] + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin");
-        if (Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1")
+        env["RULES_MSBUILD_SCOPED_RESTORE"] = request.ScopedRestore ? "1" : null;
+        env["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = request.SingleNode ? "1" : null;
+        if (request.SingleNode)
         {
             env["TMPDIR"] = scratch.Root;
         }
-        if (profile == "1")
+        if (request.Profile)
         {
             env["RULES_MSBUILD_GRAPH_PROFILE"] = "1";
         }
         if (restore == "apply")
         {
-            env["RULES_MSBUILD_PARTITION_ASSETS"] = Path.GetFullPath(prepared);
+            env["RULES_MSBUILD_PARTITION_ASSETS"] = Path.GetFullPath(request.Prepared!);
         }
         var create = restore == "create";
-        foreach (var arg in new[] { "exec", Path.Combine(Path.GetFullPath(runner), "GraphBuild.dll"),
-            create ? "partition-restore" : "action", workspace, Path.GetFullPath(manifest),
+        foreach (var arg in new[] { "exec", Path.Combine(runner, "GraphBuild.dll"),
+            create ? "partition-restore" : "action", workspace, manifest,
             Path.Combine(create ? scratch.Root : root, "report.json"), create ? output : target })
         {
             start.ArgumentList.Add(arg);
@@ -286,7 +279,7 @@ internal static class GraphDispatch
             start.ArgumentList.Add("--publish");
             start.ArgumentList.Add(output);
             start.ArgumentList.Add(retain);
-            start.ArgumentList.Add(plan == "-" ? "-" : Path.GetFullPath(plan));
+            start.ArgumentList.Add(plan);
         }
         return ProcessRunner.Run(start, "Could not start the SDK");
     }

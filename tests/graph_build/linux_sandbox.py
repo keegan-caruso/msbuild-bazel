@@ -37,8 +37,10 @@ if touch /__rules_msbuild_graph/prepared/prepared/.nuget/should-not-write 2>/dev
         (root / 'prepared/prepared/manifest.json').write_text('{}')
         (root / 'prepared/prepared/.nuget/payload').write_text('original')
         host = os.readlink('/proc/self/ns/pid')
-        subprocess.run(['bash', ROOT / 'msbuild/graph-sandbox.sh', root / 'sdk', root / 'runner', root / 'output',
-                        root / 'contract.json', root / 'scratch', 'Build', 'action', root / 'prepared', '-', '1'], check=True)
+        subprocess.run(['bash', ROOT / 'msbuild/graph-sandbox.sh'], check=True, env=dict(
+            os.environ, GRAPH_SDK=str(root / 'sdk'), GRAPH_RUNNER=str(root / 'runner'),
+            GRAPH_OUTPUT=str(root / 'output'), GRAPH_CONTRACT=str(root / 'contract.json'),
+            GRAPH_SCRATCH=str(root / 'scratch'), GRAPH_TARGET='Build', GRAPH_PREPARED=str(root / 'prepared')))
         current = (root / 'output/self-pid.txt').read_text().strip()
         init = (root / 'output/init-pid.txt').read_text().strip()
         assert current == init and current != host, (host, current, init)

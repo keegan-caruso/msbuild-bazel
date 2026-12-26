@@ -1,9 +1,7 @@
 """Verified archives for the opt-in Windows desktop controls."""
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_repositories.bzl", "sdk_archive")
+load("//msbuild/testing:defs.bzl", "sdk_archive")
 
 SDK = "11.0.100-rc.1.26425.128"
 WPF_TOOLS = {

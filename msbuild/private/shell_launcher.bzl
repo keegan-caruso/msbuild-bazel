@@ -107,8 +107,12 @@ def shell_runfiles(ctx, files = [], transitive_files = None):
 
 def write_shell_script(ctx, output, script):
     """Initialize the pinned runfiles library before the generated script body."""
+    ctx.actions.write(output, "#!/usr/bin/env bash\n" + runfiles_prelude(ctx) + script.removeprefix("#!/usr/bin/env bash\n"), is_executable = True)
+
+def runfiles_prelude(ctx):
+    """Return the runfiles initialization shared by scripts and expanded templates."""
     platform = "windows" if ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]) else "posix"
-    ctx.actions.write(output, "#!/usr/bin/env bash\nreadonly rules_msbuild_platform=" + platform + "\n" + _shell_prelude() + script.removeprefix("#!/usr/bin/env bash\n"), is_executable = True)
+    return "readonly rules_msbuild_platform=" + platform + "\n" + _shell_prelude()
 
 def _shell_prelude():
     return """set -uo pipefail

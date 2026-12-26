@@ -7,9 +7,7 @@ load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuild_graph_test")
 load("//msbuild:native_tools.bzl", "msbuild_native_tools")
 load("//msbuild:sync.bzl", "msbuild_explain", "msbuild_profile")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
+load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
 load(":helpers.bzl", "action", "paths", "request")
 
 ScriptInfo = provider("The original script wrapped by the launcher probe.", fields = ["file"])
@@ -74,6 +72,11 @@ def _unified_native_stable_graph(env, target):
     build = action(target, "MSBuildGraph")
     env.expect.that_str(build.argv[0]).contains("dotnet")
     env.expect.that_str(build.argv[1]).equals("graph")
+    env.expect.that_int(len(build.argv)).equals(3)
+    data = request(target, ".graph-request.json")
+    env.expect.that_str(data["sandbox"]).contains("msbuild/graph-sandbox.sh")
+    env.expect.that_bool(data["prepare"]).equals(False)
+    env.expect.that_collection([item["destination"] for item in data["inputs"]]).contains("tests/analysis/App.csproj")
     env.expect.that_collection(paths(build.inputs)).contains("msbuild/graph-sandbox.sh")
 
 def _diagnostic_unified_native(env, target):

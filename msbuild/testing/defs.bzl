@@ -1,0 +1,26 @@
+"""Internal helpers for repository tests and qualification fixtures."""
+
+load("//msbuild/private:defaults.bzl", _DOTNET_ISOLATED_ENV = "DOTNET_ISOLATED_ENV", _SyncProfileSettingInfo = "SyncProfileSettingInfo")
+load("//msbuild/private:graph_artifacts.bzl", _workspace_selection_args = "workspace_selection_args")
+load("//msbuild/private:native_tools.bzl", _NATIVE_TOOLS = "NATIVE_TOOLS", _build_launcher = "build_launcher")
+load("//msbuild/private:sdk_bootstrap.bzl", _bootstrap_project = "bootstrap_project", _sdk_runner = "sdk_runner", _sdk_runtime = "sdk_runtime", _sdk_runtime_toolchain = "sdk_runtime_toolchain")
+load("//msbuild/private:sdk_components.bzl", _sdk_components = "sdk_components")
+load("//msbuild/private:sdk_repositories.bzl", _sdk_archive = "sdk_archive")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs")
+
+visibility(["//tests/...", "//:__pkg__"])
+
+DOTNET_ISOLATED_ENV = _DOTNET_ISOLATED_ENV
+NATIVE_TOOLS = _NATIVE_TOOLS
+SHELL_TOOLCHAIN = _SHELL_TOOLCHAIN
+SyncProfileSettingInfo = _SyncProfileSettingInfo
+bootstrap_project = _bootstrap_project
+build_launcher = _build_launcher
+sdk_archive = _sdk_archive
+sdk_components = _sdk_components
+sdk_runner = _sdk_runner
+sdk_runtime = _sdk_runtime
+sdk_runtime_toolchain = _sdk_runtime_toolchain
+shell_launcher = _shell_launcher
+shell_launcher_attrs = _shell_launcher_attrs
+workspace_selection_args = _workspace_selection_args

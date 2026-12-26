@@ -1,8 +1,6 @@
 """SDK source producer shared by the public toolchain and qualification workspaces."""
 
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
-
-# buildifier: disable=bzl-visibility
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
 
 NativeDriverInfo = provider("Compiled qualification driver and its execution SDK.", fields = ["runtime", "directory"])

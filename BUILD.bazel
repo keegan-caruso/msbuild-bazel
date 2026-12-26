@@ -35,8 +35,6 @@ _SOURCE_BUILD_FILES = [
     "tests/runtime/native-packages.json",
     "tests/runtime/native_action.bzl",
     "tests/source_sdk/native_overlay/packages.json",
-    "tests/source_sdk/pin-linux-arm64-11.json",
-    "tests/source_sdk/source_action.bzl",
 ]
 
 exports_files(_SOURCE_BUILD_FILES)
@@ -176,6 +174,7 @@ filegroup(
         "//msbuild/source_native:integration_sources",
         "//msbuild/source_runtime:integration_sources",
         "//msbuild/source_sdk:integration_sources",
+        "//msbuild/testing:starlark_sources",
         "//tests/analysis:starlark_sources",
         "//tests/desktop:starlark_sources",
         "//tests/integration:starlark_sources",
