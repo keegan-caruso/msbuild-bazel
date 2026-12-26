@@ -17,7 +17,11 @@ Of 1,784 CSV rows, 228 owner paths map to 227 distinct DLLs. The two C++/CLI pro
 | Native package copies | 2 | PresentationNative from `runtime.win-x64.Microsoft.DotNet.Wpf.DncEng` 11.0.0-preview.2.26270.1 and Ijwhost from `Microsoft.NETCore.App.Host.win-x64` 11.0.0-rc.2.26461.115 |
 | Redistributables | 2 | Installed Windows Kits 10 D3DCompiler_47 and MSVC 14.52.37025 VC145.CRT vcruntime140 |
 
-These origins describe the control binlog. The [desktop graph driver](Build.cs) selects IJW 11.0.0-rc.1.26425.128. The x64 DLL in the archived Windows SDK D3D redist ZIP differs from the control DLL by SHA-256.
+These origins describe the control binlog. The [runtime graph](../desktop11.md#wpf-runtime-graph)
+keeps the same VC145.CRT redistributable while building native code with
+the [14.51 toolset](../desktop11.md#presentationframework-with-ccli).
+It selects IJW 11.0.0-rc.1.26425.128. The x64 DLL in the archived Windows
+SDK D3D redist ZIP differs from the control DLL by SHA-256.
 
 To compare candidate DLLs, add any of the following options. Use dedicated WPF directories.
 
