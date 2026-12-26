@@ -174,7 +174,7 @@ def graph_test_rule(extra_attrs = {}, **options):
     return rule(
         implementation = _test,
         attrs = _RUNTIME_ATTRS | extra_attrs | _TEST_OPTIONS_ATTRS,
-        toolchains = [_TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+        toolchains = ARTIFACT_TOOLCHAINS + [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
         test = True,
         **options
     )

@@ -115,7 +115,7 @@ def _resolve_restore_plan(ctx, tc, runner, prepare):
     selection = select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], tc)
     contract = selection.contract if selection else ctx.file.contract
     scope = _restore_outputs(ctx) if prepare and (cached and ctx.attr.project_packages or shared and not selection) else None
-    restore = ctx.attr.partition_assets if shared or cached else ctx.attr.restore
+    restore = (None if prepare else ctx.attr.partition_assets) if shared or cached else ctx.attr.restore
     prepared = restore[MSBuildGraphRestoreInfo] if restore else None
     if shared and not prepare and (not selection or not prepared):
         fail("share_restore requires a partition plan")
@@ -155,50 +155,53 @@ def _resolve_restore_plan(ctx, tc, runner, prepare):
         restore_root = restore_root,
     )
 
-def _graph_action(ctx, prepare = False):
+def _restore_outputs_layout(ctx, scope):
+    if scope:
+        return struct(output = None, root = scope.root, outputs = scope.outputs, artifacts = None)
+    output = ctx.actions.declare_directory(ctx.label.name + ".restore")
+    return struct(output = output, root = output.path, outputs = [output], artifacts = None)
+
+def _build_outputs(ctx, selection):
+    design_time = ctx.attr.target == "DesignTimeBuild"
+    artifacts = None
+    diagnostics = []
+    intermediates = None
+    prefix = ctx.label.name + ".graph/"
+    report = ctx.actions.declare_file(prefix + "report.json")
+    output = None if ctx.attr.skip_workspace and ctx.attr.split_outputs else ctx.actions.declare_directory(prefix + "workspace")
+    root = report.dirname
+    diagnostics.append(report)
+    if ctx.attr.debug_binlog and not design_time:
+        diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
+    if ctx.attr.retain_intermediates and not design_time:
+        intermediates = ctx.actions.declare_directory(prefix + "intermediates")
+    if ctx.attr.split_outputs:
+        artifacts = declare_artifacts(ctx, prefix, selection)
+        if output:
+            compose_workspace(ctx, output, artifacts)
+    outputs = (artifacts.outputs if artifacts else [output]) + diagnostics + ([intermediates] if intermediates else [])
+    return struct(output = output, root = root, outputs = outputs, artifacts = artifacts, diagnostics = diagnostics, intermediates = intermediates)
+
+def _register_graph(ctx, prepare):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
     if len(runner) != 1:
         fail("runner must provide one graph runner payload")
     plan = _resolve_restore_plan(ctx, tc, runner[0], prepare)
     if plan.skip_prepare:
-        return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
+        return struct(plan = plan, runner = runner, tc = tc)
     shared = plan.shared
     cached = plan.cached
     selection = plan.selection
     contract = plan.contract
     scope = plan.scope
-    prepared = plan.prepared
     restore_inputs = plan.restore_inputs
     restore_root = plan.restore_root
 
-    design_time = ctx.attr.target == "DesignTimeBuild"
-    artifacts = None
-    diagnostics = []
-    intermediates = None
-    if scope:
-        output = None
-        root = scope.root
-        outputs = scope.outputs
-    elif prepare:
-        output = ctx.actions.declare_directory(ctx.label.name + ".restore")
-        root = output.path
-        outputs = [output]
-    else:
-        prefix = ctx.label.name + ".graph/"
-        report = ctx.actions.declare_file(prefix + "report.json")
-        output = None if ctx.attr.skip_workspace and ctx.attr.split_outputs else ctx.actions.declare_directory(prefix + "workspace")
-        root = report.dirname
-        diagnostics.append(report)
-        if ctx.attr.debug_binlog and not design_time:
-            diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
-        if ctx.attr.retain_intermediates and not design_time:
-            intermediates = ctx.actions.declare_directory(prefix + "intermediates")
-        if ctx.attr.split_outputs:
-            artifacts = declare_artifacts(ctx, prefix, selection)
-            if output:
-                compose_workspace(ctx, output, artifacts)
-        outputs = (artifacts.outputs if artifacts else [output]) + diagnostics + ([intermediates] if intermediates else [])
+    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection)
+    root = layout.root
+    outputs = layout.outputs
+    artifacts = layout.artifacts
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
     automatic = (ctx.attr.automatic_sandbox_inputs and
@@ -210,7 +213,7 @@ def _graph_action(ctx, prepare = False):
     if selection and _RunnerSdkInfo in ctx.attr.runner:
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         matching_sdk = sdk.dotnet == tc.dotnet and (sdk.files == tc.sdk or sdk.files.to_list() == tc.sdk.to_list())
-    direct_build = not prepare and (ctx.attr.sandbox_inputs or (automatic and matching_sdk and (shared or getattr(prepared, "scope", None) != None)))
+    direct_build = not prepare and (ctx.attr.sandbox_inputs or (automatic and matching_sdk and (shared or getattr(plan.prepared, "scope", None) != None)))
     coverage_sources = {}
     for dep in ctx.attr.external_projects:
         coverage_sources.update(dep[MSBuildGraphInfo].coverage_sources)
@@ -316,32 +319,50 @@ def _graph_action(ctx, prepare = False):
     unused = artifacts.unused if artifacts else None
     if unused:
         outputs = outputs + [unused]
+    exec_spec = struct(
+        tc = tc,
+        runner = runner[0],
+        args = args,
+        root = root,
+        artifacts = artifacts,
+        matching_sdk = matching_sdk,
+        inputs = action_inputs,
+        outputs = outputs,
+        unused = unused,
+        env = action_env,
+        resources = resources,
+        prepare = prepare,
+    )
     if direct_build:
-        run_direct_graph(ctx, tc, runner[0], contract, root, artifacts, selection, matching_sdk, prepared, action_inputs, outputs, unused, action_env, resources, shared, cached, restore_root)
+        run_direct_graph(ctx, plan, exec_spec)
     else:
-        run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, resources, prepare, shared, cached, scope)
-    if prepare:
-        return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset(runner)), MSBuildGraphRestoreInfo(directory = output, scope = scope, contract = ctx.file.contract, runner = runner[0], sdk = tc.sdk)]
+        run_staged_graph(ctx, plan, exec_spec)
+    return struct(plan = plan, runner = runner, tc = tc, layout = layout, coverage_sources = coverage_sources)
+
+def _restore_action(ctx):
+    action = _register_graph(ctx, prepare = True)
+    if action.plan.skip_prepare:
+        return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = action.runner[0], sdk = action.tc.sdk)]
+    return [DefaultInfo(files = depset(action.layout.outputs)), OutputGroupInfo(runner = depset(action.runner)), MSBuildGraphRestoreInfo(directory = action.layout.output, scope = action.plan.scope, contract = ctx.file.contract, runner = action.runner[0], sdk = action.tc.sdk)]
+
+def _build_action(ctx):
+    action = _register_graph(ctx, prepare = False)
+    layout = action.layout
+    selection = action.plan.selection
+    artifacts = layout.artifacts
+    output = layout.output
+    intermediates = layout.intermediates
     return [
-        DefaultInfo(files = depset(artifacts.outputs if artifacts else (outputs if design_time else [output]))),
-        OutputGroupInfo(runner = depset(runner), workspace = depset([output] if output else []), diagnostics = depset(diagnostics), intermediates = depset([intermediates] if intermediates else [])),
-        MSBuildGraphInfo(target = ctx.attr.target, directory = output, boundary = project_boundary(ctx, selection, artifacts), artifacts = artifacts, intermediates = intermediates, contract = contract, dotnet = tc.dotnet, sdk = tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else (selection.outputs if selection else ctx.attr.project_outputs), coverage_sources = coverage_sources),
+        DefaultInfo(files = depset(artifacts.outputs if artifacts else (layout.outputs if ctx.attr.target == "DesignTimeBuild" else [output]))),
+        OutputGroupInfo(runner = depset(action.runner), workspace = depset([output] if output else []), diagnostics = depset(layout.diagnostics), intermediates = depset([intermediates] if intermediates else [])),
+        MSBuildGraphInfo(target = ctx.attr.target, directory = output, boundary = project_boundary(ctx, selection, artifacts), artifacts = artifacts, intermediates = intermediates, contract = action.plan.contract, dotnet = action.tc.dotnet, sdk = action.tc.sdk, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else (selection.outputs if selection else ctx.attr.project_outputs), coverage_sources = action.coverage_sources),
         coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], dependency_attributes = ["external_projects"], extensions = ["cs"]),
     ]
 
-def _graph(ctx):
-    return _graph_action(ctx)
-
-def _restore(ctx):
-    return _graph_action(ctx, prepare = True)
-
-_GRAPH_ATTRS = {
+_COMMON_GRAPH_ATTRS = {
     "automatic_restore": attr.bool(),
     "cache_restore": attr.bool(),
-    "project_packages": attr.string_list_dict(),
-    "restore_compile_inputs": attr.string_list(),
     "share_restore": attr.bool(),
-    "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "restore": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "contract": attr.label(allow_single_file = [".json"], mandatory = True),
     "contract_json": attr.string(),
@@ -364,8 +385,6 @@ _GRAPH_ATTRS = {
     "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
     "project_inputs": attr.string_list_dict(),
     "srcs_scoped": attr.bool(),
-    "skip_workspace": attr.bool(),
-    "restore_partition": attr.string(),
     "partition_contracts": attr.label(providers = [PartitionContractsInfo]),
     "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
     "project_definitions": attr.string_list(),
@@ -379,20 +398,31 @@ _GRAPH_ATTRS = {
     "publish_outputs": attr.string_list_dict(),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
     "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
-    "optional_restore": attr.bool(default = False),
     "_staged_graph_template": attr.label(default = Label("//msbuild/private:staged_graph.sh.tpl"), allow_single_file = True),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }
 
+_BUILD_ATTRS = {
+    "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
+    "skip_workspace": attr.bool(),
+}
+
+_RESTORE_ATTRS = {
+    "optional_restore": attr.bool(default = False),
+    "project_packages": attr.string_list_dict(),
+    "restore_compile_inputs": attr.string_list(),
+    "restore_partition": attr.string(),
+}
+
 _msbuild_graph = rule(
-    implementation = _graph,
-    attrs = _GRAPH_ATTRS,
+    implementation = _build_action,
+    attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
     toolchains = ["//msbuild:toolchain_type", config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
-    implementation = _restore,
-    attrs = _GRAPH_ATTRS,
+    implementation = _restore_action,
+    attrs = _COMMON_GRAPH_ATTRS | _RESTORE_ATTRS,
     toolchains = ["//msbuild:toolchain_type", config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
 )
 
@@ -479,6 +509,7 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, **kwargs
     entries = kwargs.get("entry_projects", [])
     labels = declare_project_references(name, references) if targets or entries else {}
     project_packages = kwargs.pop("project_packages", {})
+    restore_compile_inputs = kwargs.pop("restore_compile_inputs", [])
     shared_srcs = kwargs.pop("shared_srcs", None)
     project_compile_globs = kwargs.pop("project_compile_globs", {})
     contract_json = kwargs.pop("contract_json", "")
@@ -488,7 +519,7 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, **kwargs
     if kwargs.get("cache_restore"):
         if entries or kwargs.get("external_projects"):
             fail("cache_restore requires whole-graph Build or a partition plan")
-        _msbuild_graph_restore(name = name + "_restore", project_packages = project_packages if targets else {}, **_manual_attrs(kwargs))
+        _msbuild_graph_restore(name = name + "_restore", project_packages = project_packages if targets else {}, restore_compile_inputs = restore_compile_inputs, **_manual_attrs(kwargs))
         kwargs["partition_assets"] = ":" + name + "_restore"
     if targets == None:
         if entries:

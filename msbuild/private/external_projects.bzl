@@ -207,7 +207,7 @@ def select_projects(ctx, graphs, tc):
         fail("Project selection requires plain synchronized SDK projects")
 
     batch = ctx.attr.partition_contracts[PartitionContractsInfo] if ctx.attr.partition_contracts else None
-    target = (ctx.attr.restore_partition or ctx.label.name) if batch else None
+    target = (getattr(ctx.attr, "restore_partition", None) or ctx.label.name) if batch else None
     if batch and target in batch.reachable:
         reachable = batch.reachable[target]
     else:
