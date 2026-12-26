@@ -3,41 +3,34 @@ using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed class AnalyzedGraph(
-    string[] shared,
-    RestoreContract? restore,
-    Dictionary<ProjectGraphNode, string[]> compileGlobs,
-    string[] dynamicPatterns,
-    Dictionary<ProjectGraphNode, string[]> implementationDependencies,
-    Dictionary<ProjectGraphNode, bool> boundaries,
-    bool cachedPackages,
-    bool partitionPackages,
-    Dictionary<ProjectGraphNode, ResolvedGraphInputs>? resolved,
-    IReadOnlyDictionary<string, string>? postBuildContentDigests,
-    Dictionary<string, ProjectContract> declarations,
-    List<KeyValuePair<string, string>> dependencyCopies,
-    bool sandboxLayout,
-    string[] inputDirectories,
-    string[] temporaryDirectories,
-    ProjectBinding[] bindings)
-{
-    internal string[] Shared => shared;
-    internal RestoreContract? Restore => restore;
-    internal Dictionary<ProjectGraphNode, string[]> CompileGlobs => compileGlobs;
-    internal string[] DynamicPatterns => dynamicPatterns;
-    internal Dictionary<ProjectGraphNode, string[]> ImplementationDependencies => implementationDependencies;
-    internal bool CachedPackages => cachedPackages;
-    internal bool PartitionPackages => partitionPackages;
-    internal Dictionary<ProjectGraphNode, ResolvedGraphInputs>? Resolved => resolved;
-    internal IReadOnlyDictionary<string, string>? PostBuildContentDigests => postBuildContentDigests;
-    internal Dictionary<string, ProjectContract> Declarations => declarations;
-    internal List<KeyValuePair<string, string>> DependencyCopies => dependencyCopies;
-    internal bool SandboxLayout => sandboxLayout;
-    internal string[] InputDirectories => inputDirectories;
-    internal string[] TemporaryDirectories => temporaryDirectories;
-    internal ProjectBinding[] Bindings => bindings;
+internal sealed record GraphLayout(
+    string[] Shared, string[] InputDirectories, string[] TemporaryDirectories, ProjectBinding[] Bindings,
+    bool SandboxLayout, Dictionary<ProjectGraphNode, string[]> CompileGlobs, string[] DynamicPatterns);
 
-    internal bool CanUseReferenceBoundary(ProjectGraphNode node) => boundaries[node];
+internal sealed record GraphBoundaries(
+    Dictionary<ProjectGraphNode, string[]> ImplementationDependencies,
+    Dictionary<ProjectGraphNode, bool> ReferenceBoundaries,
+    Dictionary<string, ProjectContract> Declarations,
+    List<KeyValuePair<string, string>> DependencyCopies);
+
+internal sealed record AnalyzedGraph(
+    GraphLayout Layout, GraphBoundaries Boundaries, RestoreContract? Restore,
+    bool CachedPackages, bool PartitionPackages, QualifiedGraph? Qualification)
+{
+    internal string[] Shared => Layout.Shared;
+    internal Dictionary<ProjectGraphNode, string[]> CompileGlobs => Layout.CompileGlobs;
+    internal string[] DynamicPatterns => Layout.DynamicPatterns;
+    internal Dictionary<ProjectGraphNode, string[]> ImplementationDependencies => Boundaries.ImplementationDependencies;
+    internal Dictionary<ProjectGraphNode, ResolvedGraphInputs>? Resolved => Qualification?.Selections;
+    internal IReadOnlyDictionary<string, string>? PostBuildContentDigests => Qualification?.PostBuildContentDigests;
+    internal Dictionary<string, ProjectContract> Declarations => Boundaries.Declarations;
+    internal List<KeyValuePair<string, string>> DependencyCopies => Boundaries.DependencyCopies;
+    internal bool SandboxLayout => Layout.SandboxLayout;
+    internal string[] InputDirectories => Layout.InputDirectories;
+    internal string[] TemporaryDirectories => Layout.TemporaryDirectories;
+    internal ProjectBinding[] Bindings => Layout.Bindings;
+
+    internal bool CanUseReferenceBoundary(ProjectGraphNode node) => Boundaries.ReferenceBoundaries[node];
 }
 
 internal static class GraphBoundaryAnalysis
@@ -188,10 +181,8 @@ internal static class GraphBoundaryAnalysis
         ValidateInferenceEligibility(evaluated, metadata, mappings, partitionPackages, declaredSources, shared, inferReferences);
 
         var qualification = qualificationNodes.Length != 0 ? ResolvedGraphInputs.Build(
-            graph, collection, root, evaluated.SdkRoot, qualificationNodes,
-            node => CompilerProducts(evaluated, node), evaluated.Dependencies,
-            evaluated.Inputs.Values.SelectMany(paths => paths).Concat(shared), evaluated.PackageIdentities,
-            node => evaluated.Inputs[evaluated.Key(node)].Concat(shared), singleNode, inferReferences) : null;
+            evaluated, collection, qualificationNodes, node => CompilerProducts(evaluated, node),
+            shared, singleNode, inferReferences) : null;
         if (qualification is not null)
         {
             evaluated.ClearVerifiedDirectories();
@@ -264,10 +255,10 @@ internal static class GraphBoundaryAnalysis
             .Distinct().Order(StringComparer.Ordinal).ToArray();
 
         return new AnalyzedGraph(
-            shared, restore, compileGlobs, dynamicPatterns, implementationDependencies, boundaries,
-            cachedPackages, partitionPackages, resolved, qualification?.PostBuildContentDigests, declarations,
-            dependencyCopies, sandboxLayout, inputDirectories, temporaryDirectories,
-            metadata.Values.Select(info => info.Binding).ToArray());
+            new(shared, inputDirectories, temporaryDirectories, metadata.Values.Select(info => info.Binding).ToArray(),
+                sandboxLayout, compileGlobs, dynamicPatterns),
+            new(implementationDependencies, boundaries, declarations, dependencyCopies),
+            restore, cachedPackages, partitionPackages, qualification);
     }
 
     private static void ValidateInferenceEligibility(
@@ -549,10 +540,7 @@ internal static class GraphBoundaryAnalysis
             }
             if (copySources is not null)
             {
-                foreach (var destination in selection.DependencyCopies.Keys)
-                {
-                    selection.DependencyCopies[destination] = copySources[destination];
-                }
+                return selection.DependencyCopies.Keys.ToDictionary(destination => destination, destination => copySources[destination], StringComparer.Ordinal);
             }
             return selection.DependencyCopies;
         }

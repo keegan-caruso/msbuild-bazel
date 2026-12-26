@@ -229,7 +229,9 @@ internal static class GraphStarlarkEmitter
             "        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(restore.Inputs) ?? []) + ",\n" +
             (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
 
-    private static (string Arguments, GraphContract Contract, PartitionGraph? PartitionGraph, PartitionPlan? Plan, bool Partitionable, bool AutomaticBuild) BuildSelection(
+    private sealed record Selection(string Arguments, GraphContract Contract, PartitionGraph? PartitionGraph, PartitionPlan? Plan, bool Partitionable, bool AutomaticBuild);
+
+    private static Selection BuildSelection(
         EvaluatedGraph evaluated,
         AnalyzedGraph qualified,
         GraphContract contract,
@@ -245,7 +247,15 @@ internal static class GraphStarlarkEmitter
         var graph = evaluated.Graph;
         PartitionGraph? partitionGraph = null;
         var automaticBuild = false;
-        var selectionArguments = "        partitions = partitions,\n";
+        // Only a single configured SDK project per path can be selected by
+        // path alone. Keep the original source expression for ordinary builds.
+        var partitionable = (!evaluated.PackageBuild || qualified.PartitionPackages) && !evaluated.Solution && qualified.Restore is null &&
+            mappings.EntryProperties.Count == 0 && qualified.Declarations.Count > 1 &&
+            graph.ProjectNodes.Count == runtimeOutputs.Count && graph.ProjectNodes.Count == qualified.Declarations.Count &&
+            graph.ProjectNodes.All(node => node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+                qualified.CanUseReferenceBoundary(node) &&
+                qualified.ImplementationDependencies[node].Length == 0);
+        var selectionArguments = partitionable && !qualified.CachedPackages ? "" : "        partitions = partitions,\n";
         // The opt-in promises that Restore can observe Compile membership but
         // does not read its bytes. Keep definitions and shared inputs content-keyed.
         if (qualified.CachedPackages)
@@ -256,14 +266,6 @@ internal static class GraphStarlarkEmitter
                 StarlarkLiteral.Serialize(compile) + " if cache_restore else [],\n";
         }
 
-        // Only a single configured SDK project per path can be selected by
-        // path alone. Keep the original source expression for ordinary builds.
-        var partitionable = (!evaluated.PackageBuild || qualified.PartitionPackages) && !evaluated.Solution && qualified.Restore is null &&
-            mappings.EntryProperties.Count == 0 && qualified.Declarations.Count > 1 &&
-            graph.ProjectNodes.Count == runtimeOutputs.Count && graph.ProjectNodes.Count == qualified.Declarations.Count &&
-            graph.ProjectNodes.All(node => node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
-                qualified.CanUseReferenceBoundary(node) &&
-                qualified.ImplementationDependencies[node].Length == 0);
         if (partitionable)
         {
             var staticGraphRestoreEligible = false;
@@ -347,7 +349,7 @@ internal static class GraphStarlarkEmitter
             }
             else
             {
-                selectionArguments = (referenceInputs ? "        reference_inputs = share_restore,\n" : "") +
+                selectionArguments += (referenceInputs ? "        reference_inputs = share_restore,\n" : "") +
                     "        share_restore = share_restore,\n        sandbox_inputs = sandbox_inputs,\n" +
                     "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n";
             }
@@ -391,7 +393,7 @@ internal static class GraphStarlarkEmitter
         {
             selectionArguments += "        automatic_restore = automatic,\n";
         }
-        return (selectionArguments, contract, partitionGraph, plan, partitionable, automaticBuild);
+        return new(selectionArguments, contract, partitionGraph, plan, partitionable, automaticBuild);
     }
 
     private static string BuildMacroGuards(bool cachedPackages, bool partitionable, bool automaticDefaults)

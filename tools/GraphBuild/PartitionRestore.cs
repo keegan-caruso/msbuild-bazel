@@ -12,21 +12,41 @@ internal static class PartitionRestore
     private const string Workspace = "__RULES_MSBUILD_WORKSPACE__";
     private const string Sdk = "__RULES_MSBUILD_SDK__";
 
-    internal static void Create(GraphContract contract, string root, string sdk, string output, bool singleNode)
+    internal static void Create(GraphContract contract, string root, string sdk, string output, bool singleNode, bool scopedRestore)
     {
         Validate(contract);
         Restore.Run(contract, root, sdk, singleNode);
-        Transfer(contract, root, sdk, output, capture: true);
+        var paths = new RestorePaths(root, sdk);
+        foreach (var (local, portable) in ProjectAssets(contract, new(root, sdk), output))
+        {
+            paths.Capture(local, portable);
+        }
         if (contract.PackageDigests is { Length: > 0 })
         {
-            TransferPackages(root, sdk, output, contract, capture: true);
+            var packages = Path.Combine(root, ".nuget");
+            var files = PackageFiles(root, Directory.Exists(packages) ? [packages] : []);
+            var selected = LibraryAssets.Select(contract.Projects.Keys, root, files);
+            if (scopedRestore && selected is null)
+            {
+                throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
+            }
+            if (selected is not null)
+            {
+                File.WriteAllBytes(Path.Combine(output, LibraryMarker), []);
+                files = files.Where(relative => LibraryAssets.Keep(relative, selected)).ToArray();
+            }
+            TransferPackages(files, root, output, paths.Capture);
         }
     }
 
-    internal static GraphContract Apply(GraphContract contract, string root, string sdk, string assets, Dictionary<string, string>? links)
+    internal static GraphContract Apply(GraphContract contract, string root, string sdk, string assets, InputLinks? links)
     {
         Validate(contract);
-        Transfer(contract, root, sdk, assets, capture: false, links);
+        var paths = new RestorePaths(root, sdk);
+        foreach (var (local, portable) in ProjectAssets(contract, new(root, sdk, links), assets))
+        {
+            paths.Apply(portable, local);
+        }
         if (contract.PackageDigests is not { Length: > 0 })
         {
             return contract;
@@ -35,7 +55,15 @@ internal static class PartitionRestore
         {
             throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
         }
-        var packages = TransferPackages(root, sdk, assets, contract, capture: false, links);
+        var packageRoot = Path.Combine(assets, ".nuget");
+        // Standalone execution may see other groups' files. Read only owned package roots.
+        var directories = contract.ExternalProjects is not null
+            ? contract.Projects.Keys.Where(project => !contract.ExternalProjects.ContainsKey(project))
+                .SelectMany(project => NuGetLocks.PackagePaths(Path.Combine(root, project))).Distinct(StringComparer.Ordinal)
+                .Select(path => Path.Combine(packageRoot, path))
+            : Directory.Exists(packageRoot) ? [packageRoot] : Array.Empty<string>();
+        var packages = PackageFiles(assets, directories);
+        TransferPackages(packages, assets, root, paths.Apply, File.Exists(Path.Combine(assets, LibraryMarker)) ? links : null);
         return contract with
         {
             SharedInputs = contract.SharedInputs.Concat(packages).ToArray()
@@ -54,48 +82,23 @@ internal static class PartitionRestore
         }
     }
 
-    // Only plain managed libraries can be projected. An imported package
-    // target could read any file, including files from another package.
-    private static List<string> TransferPackages(string root, string sdk, string assets, GraphContract contract, bool capture,
-        Dictionary<string, string>? links = null)
-    {
-        var source = capture ? root : assets;
-        var destination = capture ? assets : root;
-        var packages = Path.Combine(source, ".nuget");
-        // Standalone execution can see other groups' files in the output
-        // tree. Read only the package roots requested by the owned projects.
-        var directories = !capture && contract.ExternalProjects is not null
-            ? contract.Projects.Keys.Where(project => !contract.ExternalProjects.ContainsKey(project))
-                .SelectMany(project => NuGetLocks.PackagePaths(Path.Combine(root, project))).Distinct(StringComparer.Ordinal)
-                .Select(path => Path.Combine(packages, path))
-            : Directory.Exists(packages) ? [packages] : Array.Empty<string>();
-        var files = directories.SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+    private static string[] PackageFiles(string source, IEnumerable<string> directories) =>
+        directories.SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
             .Select(file => RelativePathComponents.LogicalRelative(source, file)).Order(StringComparer.Ordinal).ToArray();
-        var selected = capture ? LibraryAssets.Select(contract.Projects.Keys, root, files) : null;
-        if (capture && selected is null && Environment.GetEnvironmentVariable("RULES_MSBUILD_SCOPED_RESTORE") == "1")
-        {
-            throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
-        }
-        if (selected is not null)
-        {
-            File.WriteAllBytes(Path.Combine(assets, LibraryMarker), []);
-        }
-        var link = !capture && File.Exists(Path.Combine(assets, LibraryMarker));
-        var paths = new List<string>();
+
+    private static void TransferPackages(string[] files, string source, string destination,
+        Action<string, string> relocate, InputLinks? links = null)
+    {
         foreach (var relative in files)
         {
-            if (selected is not null && !LibraryAssets.Keep(relative, selected))
-            {
-                continue;
-            }
             var file = Path.Combine(source, relative);
             var target = Path.Combine(destination, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             if (relative.Split('/') is [".nuget", _, _, ".nupkg.metadata"])
             {
-                Relocate(file, target, root, sdk, capture, json: true);
+                relocate(file, target);
             }
-            else if (link && links is not null && ContractFiles.IsReadOnlyMode(file))
+            else if (links is not null && ContractFiles.IsReadOnlyMode(file))
             {
                 // ContractFiles rechecks these exact link targets and read-only modes after Build.
                 using var timing = GraphProfile.Measure("packageLink", PayloadLength(file));
@@ -107,9 +110,7 @@ internal static class PartitionRestore
                 using var timing = GraphProfile.Measure("packageCopy", PayloadLength(file));
                 File.Copy(file, target);
             }
-            paths.Add(relative);
         }
-        return paths;
     }
 
     private static long PayloadLength(string path)
@@ -122,9 +123,8 @@ internal static class PartitionRestore
         return (file.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? file).Length;
     }
 
-    private static void Transfer(GraphContract contract, string root, string sdk, string assets, bool capture, IReadOnlyDictionary<string, string>? links = null)
+    private static IEnumerable<(string Local, string Portable)> ProjectAssets(GraphContract contract, ContractFiles files, string assets)
     {
-        var files = new ContractFiles(root, sdk, links);
         foreach (var project in contract.Projects.Keys)
         {
             if (contract.OwnedOnly && contract.ExternalProjects!.ContainsKey(project))
@@ -137,37 +137,40 @@ internal static class PartitionRestore
             foreach (var file in new[] { "project.assets.json", name + ".nuget.g.props", name + ".nuget.g.targets" })
             {
                 var local = Path.Combine(directory, file);
-                var portable = Path.Combine(assets, Path.GetRelativePath(root, local));
-                var destination = capture ? portable : local;
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                Relocate(capture ? local : portable, destination, root, sdk, capture, file.EndsWith(".json", StringComparison.Ordinal));
+                yield return (local, Path.Combine(assets, Path.GetRelativePath(files.Root, local)));
             }
         }
     }
 
-    private static void Relocate(string source, string destination, string root, string sdk, bool capture, bool json)
+    private sealed class RestorePaths(string root, string sdk)
     {
-        var text = File.ReadAllText(source);
-        string Encode(string path) => json
-            ? JsonEncodedText.Encode(path, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString()
-            : SecurityElement.Escape(path)!;
-        if (capture)
+        private static string Encode(string path, string source) =>
+            source.EndsWith(".json", StringComparison.Ordinal) || source.EndsWith(".nupkg.metadata", StringComparison.Ordinal)
+                ? JsonEncodedText.Encode(path, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString()
+                : SecurityElement.Escape(path)!;
+
+        internal void Capture(string source, string destination)
         {
+            var text = File.ReadAllText(source);
             if (text.Contains(Workspace, StringComparison.Ordinal) || text.Contains(Sdk, StringComparison.Ordinal))
             {
                 throw new InvalidDataException("Reserved restore placeholder in " + source);
             }
-            var encodedRoot = Encode(root);
-            var encodedSdk = Encode(sdk);
-            text = encodedSdk.Length >= encodedRoot.Length
+            var encodedRoot = Encode(root, source);
+            var encodedSdk = Encode(sdk, source);
+            Write(destination, encodedSdk.Length >= encodedRoot.Length
                 ? text.Replace(encodedSdk, Sdk).Replace(encodedRoot, Workspace)
-                : text.Replace(encodedRoot, Workspace).Replace(encodedSdk, Sdk);
+                : text.Replace(encodedRoot, Workspace).Replace(encodedSdk, Sdk));
         }
-        else
+
+        internal void Apply(string source, string destination) =>
+            Write(destination, File.ReadAllText(source).Replace(Workspace, Encode(root, source)).Replace(Sdk, Encode(sdk, source)));
+
+        private static void Write(string destination, string text)
         {
-            text = text.Replace(Workspace, Encode(root)).Replace(Sdk, Encode(sdk));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            using var writer = new StreamWriter(File.Open(destination, FileMode.CreateNew, FileAccess.Write));
+            writer.Write(text);
         }
-        using var writer = new StreamWriter(File.Open(destination, FileMode.CreateNew, FileAccess.Write));
-        writer.Write(text);
     }
 }

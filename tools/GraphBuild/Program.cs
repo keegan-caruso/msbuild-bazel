@@ -36,13 +36,13 @@ internal static class Program
         publish.Add(pubPlan);
         publish.SetAction(parseResult =>
         {
-            GraphPublication.Publish(
+            GraphPublication.Publish(new(
                 parseResult.GetRequiredValue(pubContract),
                 parseResult.GetRequiredValue(pubStaging),
                 parseResult.GetRequiredValue(pubOutput),
                 parseResult.GetRequiredValue(pubTarget),
                 parseResult.GetRequiredValue(pubRetain) == "1",
-                parseResult.GetValue(pubPlan));
+                parseResult.GetValue(pubPlan) is { } path and not "-" ? path : null));
             return 0;
         });
         root.Add(publish);
@@ -121,10 +121,10 @@ internal static class Program
             var requested = target is null ? "Build" : parseResult.GetRequiredValue(target);
             var request = new GraphRunRequest(name, rootDir, contractPath, reportPath, requested,
                 output is null ? null : parseResult.GetRequiredValue(output));
-            var result = GraphRunner.Run(request, GraphRunOptions.Read(), out var published);
+            var result = GraphRunner.Run(request, GraphRunOptions.TakeFromEnvironment(), out var published);
             if (result == 0 && publishOption is not null && parseResult.GetValue(publishOption) is [var destination, var keep, .. var rest])
             {
-                GraphPublication.Publish(contractPath, Path.GetDirectoryName(reportPath)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0), handoff: published);
+                GraphPublication.Publish(new(contractPath, Path.GetDirectoryName(reportPath)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0) is { } planPath and not "-" ? planPath : null, Handoff: published));
             }
             return result;
         });

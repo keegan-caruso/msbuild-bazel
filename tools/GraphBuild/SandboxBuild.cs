@@ -28,10 +28,10 @@ internal static class SandboxBuild
             }
             var inputs = new SandboxInputs(request.References);
             var result = GraphRunner.Run(new("action", root, contract, Path.Combine(scratch, "report.json")),
-                GraphRunOptions.Read(), out var published, sandboxReferences: inputs);
+                GraphRunOptions.TakeFromEnvironment(), out var published, sandboxReferences: inputs);
             if (result == 0)
             {
-                GraphPublication.Publish(contract, scratch, output, "Build", false, plan, root, inputs, handoff: published);
+                GraphPublication.Publish(new(contract, scratch, output, "Build", false, plan, root, inputs.Links, published));
             }
             return result;
         }
@@ -109,7 +109,7 @@ internal static class SandboxBuild
         return target;
     }
 
-    internal static Dictionary<string, string> Prepare(GraphContract contract, string root, SandboxInputs links, bool restored)
+    internal static InputLinks Prepare(GraphContract contract, string root, SandboxInputs sandbox, bool restored)
     {
         var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         RequireSandbox(normalizedRoot);
@@ -120,7 +120,8 @@ internal static class SandboxBuild
         {
             throw new InvalidDataException("sandbox_inputs requires a plain synchronized SDK selection");
         }
-        var referencePaths = links.Pairs;
+        var links = sandbox.Links;
+        var referencePaths = sandbox.Pairs;
         // SDK probing of implementation assemblies still requires adjacent DLLs.
         var direct = restored && contract.PartitionReferences is not null &&
             contract.ExternalProjects.Values.All(binding => !binding.ResolveDependencies || binding.ReferenceOnly);
@@ -185,7 +186,7 @@ internal static class SandboxBuild
                 ContractFiles.RequireRealParents(normalizedRoot, linkPath, relative, checkedParents);
                 var target = ResolveSandboxLink(normalizedRoot, linkPath, relative, path, sourceInput: false, ref outerRoot);
                 links.Add(relative, target);
-                links.References.Add(relative, linkPath);
+                links.AddReference(relative, linkPath);
             }
             else
             {

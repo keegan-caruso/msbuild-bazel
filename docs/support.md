@@ -26,15 +26,34 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 
 | Suite under `//tests/suites` | Coverage |
 | --- | --- |
-| `fast_unit_tests` | 50 cases from 9 classes in `unit_tests` (automatic CI) |
-| `unit_tests` | 207 xUnit cases in 15 C# classes: ProjectSync/graph (121), ArtifactTools (40), style/toolchain (13), shell/CI (26), launcher staging (7) |
-| `graph_controls` | 29 direct graph fixtures |
-| `portable_tooling` | 151 Python cases in 19 modules |
-| `contributor_tests` | 175 Python cases: source SDK (87), host tooling (67), bootstrap pins (9), benchmark helpers (7), SDK contracts (5) |
+| `fast_unit_tests` | 10 managed test classes including package extraction (automatic CI) |
+| `unit_tests` | 30 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
+| `graph_controls` | Direct graph fixtures |
+| `portable_tooling` | Python checks for graph tooling and desktop qualification helpers |
+| `contributor_tests` | Source SDK, host tooling, bootstrap pins, benchmark helpers and SDK contracts |
 
-All 153 wildcard targets (`//tests/...`), 30 `tests/sdk_repository` tests, and all 13 `//tests/integration:unix` consumers pass on macOS ARM64. On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`complete_remote`, `traversal_remote`, `notargets_remote`, `sdk_remote`) pass against a loopback HTTP cache.
+On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`complete_remote`, `traversal_remote`, `notargets_remote`, `sdk_remote`) pass against a loopback HTTP cache.
 
 On macOS ARM64, `python3 -m unittest discover -s tests/host_tooling -p test_check_dotnet.py` verified that `check-dotnet.sh` stopped both mock workers and their children on SIGINT and SIGTERM, reported each project and skipped Bazel on failure. These checks use stand-ins for the SDK and Bazel.
+
+### Regression coverage on macOS ARM64
+
+With SDK 11.0.100 and Bazel 9.3.3, the following checks passed on macOS ARM64. Bazel reported 197 passing tests, including 114 cached results. All six additional graph checks ran uncached and passed.
+
+```sh
+bash scripts/check.sh
+bash scripts/bazel.sh test //tests/suites:unit_tests //tests/suites:contributor_tests \
+    //tests/suites:portable_tooling //tests/analysis:all //tests/suites:starlark_lint \
+    //tests/integration:quickstart --jobs=2 --local_test_jobs=1 --test_output=errors --keep_going
+bash scripts/bazel.sh test //tests/suites:graph_input_integrity //tests/suites:graph_prepared_restore \
+    //tests/suites:graph_sandbox_inputs //tests/suites:graph_packaging_outputs \
+    //tests/suites:graph_qualify //tests/suites:graph_design_time \
+    --jobs=2 --local_test_jobs=1 --keep_going --test_output=errors
+```
+
+The managed checks cover conditional inner-framework package discovery, Starlark escaping, linked inputs, malformed NuGet metadata, rollback, cancellation and desktop input validation. Desktop tests use SDK MSBuild on macOS. They do not qualify Windows path behavior or the .NET Framework host.
+
+The Unix discovery test verifies that a child holding inherited pipes is terminated after its parent exits. Cleanup after parent exit on Windows remains best effort. Native package assembly with `dpkg-deb` requires Linux. GNU tar headers support long link targets and change the digest of newly assembled toolchains. Existing pinned archives remain unchanged.
 
 ## Core workflows and validation
 

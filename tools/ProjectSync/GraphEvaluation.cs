@@ -7,131 +7,6 @@ using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed class EvaluatedGraph(
-    string root,
-    string sdk,
-    string sdkRoot,
-    string[] entries,
-    bool solution,
-    Dictionary<string, string> properties,
-    Dictionary<string, string> evaluationProperties,
-    bool packageBuild,
-    bool lockedStaticRestore,
-    HashSet<string> packageIdentities,
-    GraphEvaluationWorkspace? restored,
-    ProjectGraph graph,
-    Dictionary<ProjectGraphNode, string> nodeKeys,
-    ConcurrentDictionary<string, string[]> inputs,
-    ConcurrentDictionary<string, string[]> fixedInputs,
-    ConcurrentDictionary<string, string[]> outputs,
-    ConcurrentDictionary<string, string> directoryBuildPaths,
-    ConcurrentDictionary<string, byte> verifiedDirectories,
-    ConcurrentDictionary<string, byte> definitions,
-    ConcurrentDictionary<string, byte> evaluationProducers,
-    ConcurrentDictionary<string, byte> customRestoreDocuments,
-    ConcurrentDictionary<string, byte> compilerSources,
-    ConcurrentDictionary<string, bool> standardNetSdkProjects,
-    ProjectAssetsCache assetsCache,
-    bool standardSdkRestore,
-    bool plainReferences)
-{
-    private readonly Dictionary<ProjectGraphNode, HashSet<ProjectGraphNode>> dependencyClosure = new();
-
-    internal string Root => root;
-    internal string Sdk => sdk;
-    internal string SdkRoot => sdkRoot;
-    internal string[] Entries => entries;
-    internal string Entry => WorkspaceView.Safe(entries[0]);
-    internal bool Solution => solution;
-    internal Dictionary<string, string> Properties => properties;
-    internal Dictionary<string, string> EvaluationProperties => evaluationProperties;
-    internal bool PackageBuild => packageBuild;
-    internal bool LockedStaticRestore => lockedStaticRestore;
-    internal HashSet<string> PackageIdentities => packageIdentities;
-    internal GraphEvaluationWorkspace? Restored => restored;
-    internal ProjectGraph Graph => graph;
-    internal ConcurrentDictionary<string, string[]> Inputs => inputs;
-    internal ConcurrentDictionary<string, string[]> FixedInputs => fixedInputs;
-    internal ConcurrentDictionary<string, string[]> Outputs => outputs;
-    internal ConcurrentDictionary<string, byte> Definitions => definitions;
-    internal ConcurrentDictionary<string, byte> EvaluationProducers => evaluationProducers;
-    internal ConcurrentDictionary<string, byte> CustomRestoreDocuments => customRestoreDocuments;
-    internal ConcurrentDictionary<string, byte> CompilerSources => compilerSources;
-    internal ProjectAssetsCache AssetsCache => assetsCache;
-    internal bool StandardSdkRestore => standardSdkRestore;
-    internal bool PlainReferences => plainReferences;
-
-    internal string Key(ProjectGraphNode node) => nodeKeys[node];
-
-    internal bool IsStandardNetSdk(ProjectGraphNode node) =>
-        standardNetSdkProjects.TryGetValue(node.ProjectInstance.FullPath, out var standard) && standard;
-
-    internal void ClearVerifiedDirectories() => verifiedDirectories.Clear();
-
-    internal string Relative(string path) =>
-        ToRelative(root, path, directoryBuildPaths, verifiedDirectories);
-
-    internal static string ToRelative(
-        string root,
-        string path,
-        ConcurrentDictionary<string, string> directoryBuildPaths,
-        ConcurrentDictionary<string, byte> verifiedDirectories)
-    {
-        if (RelativePathComponents.IsDirectoryBuildProbe(path))
-        {
-            path = directoryBuildPaths.GetOrAdd(path, RelativePathComponents.AuthoredDirectoryBuildPath);
-        }
-        var full = Path.GetFullPath(path);
-        var relative = WorkspaceView.Safe(RelativePathComponents.LogicalRelative(root, full));
-        var parent = Path.GetDirectoryName(full);
-        List<string>? uncheckedParents = null;
-        while (parent is not null && !RelativePathComponents.NativeComparer.Equals(parent, root))
-        {
-            if (verifiedDirectories.ContainsKey(parent))
-            {
-                break;
-            }
-            if (File.Exists(Path.Combine(parent, "BUILD")) || File.Exists(Path.Combine(parent, "BUILD.bazel")))
-            {
-                throw new InvalidDataException("Graph sync requires a root Bazel package: " + relative);
-            }
-            uncheckedParents ??= [];
-            uncheckedParents.Add(parent);
-            parent = Path.GetDirectoryName(parent);
-        }
-        if (uncheckedParents is not null)
-        {
-            foreach (var directory in uncheckedParents)
-            {
-                verifiedDirectories.TryAdd(directory, 0);
-            }
-        }
-        return relative;
-    }
-
-    internal IEnumerable<ProjectGraphNode> Dependencies(ProjectGraphNode node)
-    {
-        if (dependencyClosure.TryGetValue(node, out var existing))
-        {
-            return existing;
-        }
-        var seen = new HashSet<ProjectGraphNode>();
-        var pending = new Stack<ProjectGraphNode>(node.ProjectReferences);
-        while (pending.TryPop(out var dependency))
-        {
-            if (seen.Add(dependency))
-            {
-                foreach (var child in dependency.ProjectReferences)
-                {
-                    pending.Push(child);
-                }
-            }
-        }
-        dependencyClosure.Add(node, seen);
-        return seen;
-    }
-}
-
 internal static class GraphEvaluation
 {
     internal static EvaluatedGraph Evaluate(
@@ -151,17 +26,8 @@ internal static class GraphEvaluation
         var resolveReferences = options.ResolveReferences;
         var declaredSources = options.DeclaredSources;
         var inferReferences = options.InferReferences;
-        var inputs = new ConcurrentDictionary<string, string[]>();
-        var fixedInputs = new ConcurrentDictionary<string, string[]>();
+        var inventory = new EvaluationInventory();
         var deferred = new ConcurrentDictionary<string, List<string>>();
-        var outputs = new ConcurrentDictionary<string, string[]>();
-        var directoryBuildPaths = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
-        var verifiedDirectories = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
-        var definitions = new ConcurrentDictionary<string, byte>();
-        var evaluationProducers = new ConcurrentDictionary<string, byte>();
-        var customRestoreDocuments = new ConcurrentDictionary<string, byte>();
-        var standardNetSdkProjects = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
-        var assetsCache = new ProjectAssetsCache();
         var standardSdkRestore = true;
         // Only an explicit global choice on a single reviewed entry can
         // change the NuGet walk used by both qualification and cached Restore.
@@ -171,9 +37,8 @@ internal static class GraphEvaluation
         var plainReferences = true;
         if (solution)
         {
-            definitions.TryAdd(entries[0], 0);
+            inventory.Definitions.TryAdd(entries[0], 0);
         }
-        var compilerSources = new ConcurrentDictionary<string, byte>();
         var packageIdentities = view?.GraphPackageIdentities(packageBuild) ?? [];
         var evaluationProperties = new Dictionary<string, string>(properties)
         {
@@ -217,12 +82,13 @@ internal static class GraphEvaluation
         }
 
         string Relative(string path) =>
-            EvaluatedGraph.ToRelative(root, path, directoryBuildPaths, verifiedDirectories);
+            EvaluatedGraph.ToRelative(root, path, inventory.DirectoryBuildPaths, inventory.VerifiedDirectories);
 
         bool IsBoundReference(string path) =>
             path.StartsWith(rootPrefix, StringComparison.Ordinal) &&
             view?.Labels.ContainsKey(Relative(path)) == true;
 
+        var context = new InputContext(options, sdkRoot, Relative, IsSdk, IsRestored, IsBoundReference, inventory);
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
         var graph = SyncProfile.Run("graph-evaluation", () => new ProjectGraph(
             entries.Select(path => new ProjectGraphEntryPoint(
@@ -240,7 +106,7 @@ internal static class GraphEvaluation
                     EvaluationContext = evaluationContext
                 });
                 var isStandardNetSdk = project.Xml.Sdk == "Microsoft.NET.Sdk";
-                standardNetSdkProjects[project.FullPath] = isStandardNetSdk;
+                inventory.StandardNetSdkProjects[project.FullPath] = isStandardNetSdk;
                 // ProjectGraph may load several definitions concurrently. An authored
                 // Restore choice or a different SDK disables inference for the graph.
                 if (!isStandardNetSdk ||
@@ -258,16 +124,13 @@ internal static class GraphEvaluation
                 }
                 var relativePath = Relative(path);
                 var (traversal, cpp) = ValidateSupportedProject(project, path, relativePath, mappings, IsSdk, IsRestored, IsBoundReference);
-                ValidatePackageReferences(project, relativePath, packageBuild, packageIdentities, assetsCache);
+                ValidatePackageReferences(project, relativePath, packageBuild, packageIdentities, inventory.AssetsCache);
                 var documents = project.Imports.Select(import => import.ImportedProject).Append(project.Xml)
                     .Where(document => !IsSdk(document.FullPath) && !IsRestored(document.FullPath))
                     .DistinctBy(document => document.FullPath).ToArray();
                 var binding = mappings.ForProject(relativePath, project.GetPropertyValue("TargetFramework"));
                 ValidateTraversalAndInference(project, relativePath, traversal, documents, binding, inferReferences);
-                var (declared, generated) = CollectProjectInputs(
-                    project, relativePath, cpp, documents, binding, mappings, root, sdkRoot, view, inferReferences,
-                    Relative, IsSdk, IsRestored, IsBoundReference,
-                    definitions, evaluationProducers, customRestoreDocuments, compilerSources);
+                var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
 
                 var instance = project.CreateProjectInstance();
                 if (cpp && mappings.CppCliHelpers.TryGetValue(relativePath, out var helper))
@@ -276,30 +139,27 @@ internal static class GraphEvaluation
                 }
                 AnalyzerConfigs.Bound(project, instance, root, sdkRoot);
                 var key = ConfiguredProjectKey.Create(instance);
-                outputs[key] = GraphProjectKind.IsTraversal(instance) ? [] : binding.OutputFiles
+                inventory.Outputs[key] = GraphProjectKind.IsTraversal(instance) ? [] : binding.OutputFiles
                     .SelectMany(value => project.ExpandString(value).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     .Select(value => Relative(Path.GetFullPath(value.Replace('\\', '/'), root)))
                     .Distinct().Order(StringComparer.Ordinal).ToArray();
                 deferred[key] = generated;
                 var sortedDeclared = declared.Order(StringComparer.Ordinal).ToArray();
-                inputs[key] = sortedDeclared;
-                fixedInputs[key] = sortedDeclared;
+                inventory.Inputs[key] = sortedDeclared;
+                inventory.FixedInputs[key] = sortedDeclared;
                 return instance;
             }));
 
-        var nodeKeys = graph.ProjectNodes.ToDictionary(node => node, node => ConfiguredProjectKey.Create(node.ProjectInstance));
         var evaluated = new EvaluatedGraph(
-            root, sdk, sdkRoot, entries, solution, properties, evaluationProperties, packageBuild, lockedStaticRestore,
-            packageIdentities, restored, graph, nodeKeys, inputs, fixedInputs, outputs, directoryBuildPaths,
-            verifiedDirectories, definitions, evaluationProducers, customRestoreDocuments, compilerSources,
-            standardNetSdkProjects, assetsCache, standardSdkRestore, plainReferences);
+            new(options, sdkRoot, solution, properties, evaluationProperties, restored),
+            inventory, new(lockedStaticRestore, packageIdentities, standardSdkRestore, plainReferences), graph);
 
         foreach (var node in graph.ProjectNodes)
         {
             var key = evaluated.Key(node);
-            var files = inputs[key].ToHashSet(StringComparer.Ordinal);
+            var files = inventory.Inputs[key].ToHashSet(StringComparer.Ordinal);
             var produced = evaluated.Dependencies(node).Append(node).SelectMany(dependency =>
-                outputs[evaluated.Key(dependency)].Select(path => Path.Combine(root, path))
+                inventory.Outputs[evaluated.Key(dependency)].Select(path => Path.Combine(root, path))
                     .Append(dependency.ProjectInstance.GetPropertyValue("TargetPath"))).ToHashSet(StringComparer.Ordinal);
             foreach (var path in deferred[key])
             {
@@ -315,7 +175,7 @@ internal static class GraphEvaluation
                 }
                 files.Add(path);
             }
-            inputs[key] = files.Order(StringComparer.Ordinal).ToArray();
+            inventory.Inputs[key] = files.Order(StringComparer.Ordinal).ToArray();
         }
         return evaluated;
     }
@@ -454,26 +314,22 @@ internal static class GraphEvaluation
         }
     }
 
+    private sealed record InputContext(SyncOptions Options, string SdkRoot, Func<string, string> Relative,
+        Func<string, bool> IsSdk, Func<string, bool> IsRestored, Func<string, bool> IsBoundReference, EvaluationInventory Inventory);
+
     private static (HashSet<string> Declared, List<string> Generated) CollectProjectInputs(
         Project project,
         string relativePath,
         bool cpp,
         ProjectRootElement[] documents,
         ProjectBinding binding,
-        GraphMappings mappings,
-        string root,
-        string sdkRoot,
-        WorkspaceView? view,
-        bool inferReferences,
-        Func<string, string> relative,
-        Func<string, bool> isSdk,
-        Func<string, bool> isRestored,
-        Func<string, bool> isBoundReference,
-        ConcurrentDictionary<string, byte> definitions,
-        ConcurrentDictionary<string, byte> evaluationProducers,
-        ConcurrentDictionary<string, byte> customRestoreDocuments,
-        ConcurrentDictionary<string, byte> compilerSources)
+        InputContext context)
     {
+        var (options, sdkRoot, relative, isSdk, isRestored, isBoundReference, inventory) = context;
+        var mappings = options.ResolvedMappings;
+        var view = options.View;
+        var root = options.Root;
+        var inferReferences = options.InferReferences;
         var taskInputs = documents.SelectMany(document => mappings.Inputs(document, relative(document.FullPath), binding)).ToArray();
         string[] fileItems = cpp ? [.. MSBuildPolicy.TrackedFileItemKinds, .. MSBuildPolicy.NativeFileItemKinds] : MSBuildPolicy.TrackedFileItemKinds;
         var unsupportedItems = project.AllEvaluatedItems
@@ -489,12 +345,12 @@ internal static class GraphEvaluation
         foreach (var document in documents.Where(document => document.Targets.Count != 0 || document.UsingTasks.Count != 0 ||
             document.Imports.Count != 0 || document.Children.OfType<ProjectSdkElement>().Any()))
         {
-            customRestoreDocuments.TryAdd(relative(document.FullPath), 0);
+            inventory.CustomRestoreDocuments.TryAdd(relative(document.FullPath), 0);
         }
         var declared = new HashSet<string>(documents.Select(document => relative(document.FullPath)), StringComparer.Ordinal);
         foreach (var document in declared)
         {
-            definitions.TryAdd(document, 0);
+            inventory.Definitions.TryAdd(document, 0);
         }
         // Reviewed evaluation items can contain file globs outside the
         // selected graph. Preserve those members in Build and Restore:
@@ -511,11 +367,11 @@ internal static class GraphEvaluation
                 // Actual imports remain definitions above.
                 if (view?.Labels.ContainsKey(memberPath) == true)
                 {
-                    evaluationProducers.TryAdd(memberPath, 0);
+                    inventory.EvaluationProducers.TryAdd(memberPath, 0);
                 }
                 else
                 {
-                    definitions.TryAdd(memberPath, 0);
+                    inventory.Definitions.TryAdd(memberPath, 0);
                 }
             }
         }
@@ -588,7 +444,7 @@ internal static class GraphEvaluation
             var itemPath = relative(fullPath);
             if (item.ItemType == "Compile")
             {
-                compilerSources.TryAdd(itemPath, 0);
+                inventory.CompilerSources.TryAdd(itemPath, 0);
             }
             else if (inferReferences && itemPath.EndsWith(".cs", StringComparison.Ordinal))
             {

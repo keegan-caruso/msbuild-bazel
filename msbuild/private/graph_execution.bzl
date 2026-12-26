@@ -25,28 +25,30 @@ def _shell_args(ctx, request):
         args.add_all([item["source"], item["destination"]])
     return args
 
-def run_direct_graph(ctx, tc, runner, contract, root, artifacts, selection, matching_sdk, prepared, action_inputs, outputs, unused, action_env, resources, shared, cached, restore_root):
+def run_direct_graph(ctx, plan, exec_spec):
     """Run GraphBuild directly inside a local Bazel symlink sandbox.
 
     Args:
       ctx: Graph rule context.
-      tc: Execution SDK toolchain.
-      runner: GraphBuild runner directory artifact.
-      contract: Selected graph contract file.
-      root: Output directory root path.
-      artifacts: Split artifact layout struct.
-      selection: Partition project selection struct.
-      matching_sdk: Whether runner and execution SDK match.
-      prepared: Optional prepared Restore provider.
-      action_inputs: Action input depset.
-      outputs: Declared output file/directory list.
-      unused: Optional unused_inputs_list file.
-      action_env: Base action environment dict.
-      resources: Bazel resource_set callback.
-      shared: Whether package-free share_restore is enabled.
-      cached: Whether locked cache_restore is enabled.
-      restore_root: Path to prepared Restore assets, or "-".
+      plan: Resolved Restore inputs and project selection.
+      exec_spec: Toolchain, arguments, action inputs, outputs and execution settings.
     """
+    tc = exec_spec.tc
+    runner = exec_spec.runner
+    contract = plan.contract
+    root = exec_spec.root
+    artifacts = exec_spec.artifacts
+    selection = plan.selection
+    matching_sdk = exec_spec.matching_sdk
+    prepared = plan.prepared
+    action_inputs = exec_spec.inputs
+    outputs = exec_spec.outputs
+    unused = exec_spec.unused
+    action_env = exec_spec.env
+    resources = exec_spec.resources
+    shared = plan.shared
+    cached = plan.cached
+    restore_root = plan.restore_root
     if not selection or not matching_sdk or not artifacts or ctx.attr.source_root or ctx.attr.debug_source_root or ctx.attr.target != "Build":
         fail("sandbox_inputs requires an ordinary local partitioned Build with split outputs and the matching SDK")
     if cached and not getattr(prepared, "scope", None):
@@ -84,24 +86,26 @@ def run_direct_graph(ctx, tc, runner, contract, root, artifacts, selection, matc
         mnemonic = "MSBuildGraph",
     )
 
-def run_staged_graph(ctx, tc, args, action_inputs, outputs, unused, action_env, resources, linux_stable_paths, prepare, shared, cached, scope):
+def run_staged_graph(ctx, plan, exec_spec):
     """Run a staged graph or Restore action via BuildLauncher, shell, or Bubblewrap.
 
     Args:
       ctx: Graph rule context.
-      tc: Execution SDK toolchain.
-      args: Named graph request and staging inputs.
-      action_inputs: Action input depset.
-      outputs: Declared output file/directory list.
-      unused: Optional unused_inputs_list file.
-      action_env: Base action environment dict.
-      resources: Bazel resource_set callback.
-      linux_stable_paths: Whether Bubblewrap stable paths are active.
-      prepare: True for Restore preparation, False for Build/Pack/Publish.
-      shared: Whether package-free share_restore is enabled.
-      cached: Whether locked cache_restore is enabled.
-      scope: Optional scoped Restore output layout struct.
+      plan: Resolved Restore inputs and project selection.
+      exec_spec: Toolchain, arguments, action inputs, outputs and execution settings.
     """
+    tc = exec_spec.tc
+    args = exec_spec.args
+    action_inputs = exec_spec.inputs
+    outputs = exec_spec.outputs
+    unused = exec_spec.unused
+    action_env = exec_spec.env
+    resources = exec_spec.resources
+    linux_stable_paths = exec_spec.linux_stable_paths
+    prepare = exec_spec.prepare
+    shared = plan.shared
+    cached = plan.cached
+    scope = plan.scope
     if scope and cached:
         action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
 
