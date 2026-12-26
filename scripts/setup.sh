@@ -21,6 +21,13 @@ if ! command -v shasum >/dev/null && ! command -v sha256sum >/dev/null; then
 fi
 source scripts/toolchain-pins.sh
 mkdir -p .cache/downloads .tools/bin
+temporary=
+cleanup() {
+    if [[ -n "$temporary" ]]; then rm -rf -- "$temporary"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 install_tool() {
     local name="$1" version="$2" url="$3" hash="$4" executable="$5"
     local archive="$REPO_ROOT/.cache/downloads/$hash" stamp="$REPO_ROOT/.tools/$name.sha256"
@@ -29,8 +36,10 @@ install_tool() {
         return
     fi
     if [[ ! -f "$archive" ]]; then
-        curl --fail --location --silent --show-error --retry 3 --connect-timeout 20 --max-time 300 "$url" --output "$archive.partial"
-        mv "$archive.partial" "$archive"
+        temporary="$(mktemp "$archive.partial.XXXXXX")"
+        curl --fail --location --silent --show-error --retry 3 --connect-timeout 20 --max-time 300 "$url" --output "$temporary"
+        mv "$temporary" "$archive"
+        temporary=
     fi
     local digest checksum_output
     checksum_output="$(sha256_file "$archive")"
@@ -41,15 +50,17 @@ install_tool() {
         exit 1
     fi
     if [[ "$name" == dotnet ]]; then
-        local temporary
         temporary="$(mktemp -d "$REPO_ROOT/.tools/dotnet.XXXXXX")"
         "$archive_tar" --no-same-owner -xf "$archive" -C "$temporary"
         rm -rf "$REPO_ROOT/.tools/dotnet"
         mv "$temporary" "$REPO_ROOT/.tools/dotnet"
     else
-        cp "$archive" "$executable"
-        chmod 755 "$executable"
+        temporary="$(mktemp "$executable.partial.XXXXXX")"
+        cp "$archive" "$temporary"
+        chmod 755 "$temporary"
+        mv -f "$temporary" "$executable"
     fi
+    temporary=
     printf '%s\n' "$hash" > "$stamp"
 }
 install_tool dotnet "$dotnet_version" "$dotnet_url" "$dotnet_sha256" "$REPO_ROOT/.tools/dotnet/dotnet$exe_suffix"
