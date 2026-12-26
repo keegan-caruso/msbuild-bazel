@@ -115,7 +115,9 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
         if layout_entries != None:
             request_data["runtimeLayout"] = layout_entries
         ctx.actions.write(request, json.encode(request_data))
-        return windows_launcher(ctx, win_tools, request, runtime_files + [host_inputs.input] + [row.file for row in runtime_data.to_list()], host_inputs.files, depset(runtime_files), ctx.attr.env if test else {})
+        return windows_launcher(ctx, win_tools, request, runtime_files + [host_inputs.input] + [row.file for row in runtime_data.to_list()], host_inputs.files, tool = "artifact_tools", outputs = depset(runtime_files), environment = ctx.attr.env if test else {})
+    if split_inputs != None:
+        fail("Split executable inputs require a compatible Windows native launcher")
     launcher = ctx.actions.declare_file(ctx.label.name)
     setup = ["resolve_runfile " + _quote(_runfile(ctx, row.file)) + "; copy_input \"$RULES_MSBUILD_RESOLVED_RUNFILE\" \"$temporary/\"" + _quote(row.destination) for row in runtime_data.to_list()]
     outputs = ["output_directory " + _quote(path) for path in ctx.attr.test_output_dirs] if test else []
@@ -379,7 +381,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     if use_windows_native:
         files = runtime_files + [host_inputs.input] + data_files
         transitive = depset(transitive = [host_inputs.files] + runner_files)
-        return windows_launcher(ctx, use_windows_native, launch_request, files, transitive, depset(runtime_files), ctx.attr.env)
+        return windows_launcher(ctx, use_windows_native, launch_request, files, transitive, tool = "artifact_tools", outputs = depset(runtime_files), environment = ctx.attr.env)
     native_tools = target_native_tools(ctx)
     if native_tools and unified_native_tools(ctx):
         launcher = ctx.actions.declare_file(ctx.label.name)

@@ -190,6 +190,17 @@ def _unified_cache_restore_package_free(env, targets):
     build = action(targets.app, "MSBuildGraph")
     env.expect.that_str(build.env.get("RULES_MSBUILD_PARTITION_RESTORE", "")).equals("apply")
 
+def _independent_partition(env, targets):
+    restore = paths(action(targets.restore, "MSBuildGraphRestore").inputs)
+    build = paths(action(targets.app, "MSBuildGraph").inputs)
+    env.expect.that_collection(restore).contains("tests/analysis/App.csproj")
+    env.expect.that_collection(restore).not_contains("tests/analysis/Source.cs")
+    env.expect.that_collection(build).contains("tests/analysis/Source.cs")
+    dll = "tests/analysis/independent__app.graph/files/app/App.dll"
+    env.expect.that_collection(paths(targets.project[DefaultInfo].files)).contains_exactly([dll])
+    env.expect.that_collection(paths(action(targets.file, "Symlink").inputs)).contains_exactly([dll])
+    env.expect.that_collection(paths(action(targets.directory, "MSBuildGraphOutput").inputs)).contains(dll)
+
 def _locked_inputs(env, targets):
     prefix = "tests/analysis/locked_restore.restore/"
     restore = action(targets.restore, "MSBuildGraphRestore")
@@ -709,6 +720,26 @@ def graph_tests(name):
         name = name + "_unified_cache_restore_package_free",
         targets = {"restore": ":unified_restore_graph_partition_restore", "app": ":unified_restore_graph__app"},
         impl = _unified_cache_restore_package_free,
+    )
+    msbuild_graph(
+        name = "independent",
+        partitions = groups,
+        share_restore = True,
+        linux_stable_paths = False,
+        shared_srcs = [],
+        project_compile_globs = {"App.csproj": ["Source*.cs"]},
+        **dict(boundary, source_root = "", project_references = {"App.csproj": [], "Library.csproj": []}, project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}, runtime_copies = {})
+    )
+    part = {"graph": ":independent__app", "tags": ["manual"]}
+    msbuild_graph_output(name = "part_project", project = "App.csproj", **part)
+    msbuild_graph_output(name = "part_file", path = "app/App.dll", **part)
+    msbuild_graph_output(name = "part_directory", path = "app", directory = True, **part)
+    msbuild_graph_output(name = "part_missing", path = "app/Other.dll", **part)
+    failure_test(name + "_missing_partition_file", ":part_missing", "no workspace")
+    analysis_test(
+        name = name + "_independent_partition",
+        targets = {"restore": ":independent__app__restore", "app": ":independent__app", "project": ":part_project", "file": ":part_file", "directory": ":part_directory"},
+        impl = _independent_partition,
     )
     msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
     locked = dict(

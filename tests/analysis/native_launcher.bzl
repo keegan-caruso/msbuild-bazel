@@ -107,6 +107,9 @@ def _windows_unified_executable(env, target):
     env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet")
 
 def _windows_legacy_executable(env, target):
+    install = action(target, "MSBuildNativeLauncher")
+    env.expect.that_str(install.argv[0]).contains("launcher-template.txt")
+    env.expect.that_str(install.argv[2]).contains("tests/analysis/dotnet")
     mnemonics = [a.mnemonic for a in target[TestingAspectInfo].actions]
     env.expect.that_collection(mnemonics).contains("MSBuildNativeLauncher")
     env.expect.that_collection(mnemonics).contains("MSBuildGraphRuntime")
@@ -209,15 +212,16 @@ def native_launcher_tests(name):
         },
         impl = _mtp_posix_unified_native,
     )
+    cross_settings = {
+        "//command_line_option:platforms": str(Label(":" + name + "_unix_arm64")),
+        "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix"))],
+        "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_linux_x64"))],
+        str(Label("//msbuild:native_helpers")): False,
+    }
     analysis_test(
         name = name + "_mtp_posix_cross_managed_test",
         target = ":" + name + "_mtp_target_runtime",
-        config_settings = {
-            "//command_line_option:platforms": str(Label(":" + name + "_unix_arm64")),
-            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix"))],
-            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_linux_x64"))],
-            str(Label("//msbuild:native_helpers")): False,
-        },
+        config_settings = cross_settings,
         impl = _mtp_posix_cross_managed_fallback,
     )
     analysis_test(
@@ -263,6 +267,12 @@ def native_launcher_tests(name):
         impl = _diagnostic_unified_native,
     )
     analysis_test(
+        name = name + "_explain_cross_managed_test",
+        target = ":" + name + "_explain",
+        config_settings = cross_settings,
+        impl = _diagnostic_managed_no_sdk,
+    )
+    analysis_test(
         name = name + "_profile_managed_test",
         target = ":" + name + "_profile",
         config_settings = {
@@ -281,6 +291,7 @@ def native_launcher_tests(name):
         "unused_inputs_shell",
         "unified_stable_graph",
         "explain_unified_native",
+        "explain_cross_managed",
         "profile_managed",
         "mtp_posix_unified_native",
         "mtp_posix_cross_managed",
