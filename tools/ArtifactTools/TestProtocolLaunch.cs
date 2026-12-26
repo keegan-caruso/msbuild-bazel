@@ -121,7 +121,7 @@ internal static class TestProtocolLaunch
 
         if (protocol == "application")
         {
-            return TestExecution.Execute(start).ExitCode;
+            return TestExecution.Execute(start, "Application").ExitCode;
         }
         if (protocol == "executable")
         {
@@ -144,7 +144,7 @@ internal static class TestProtocolLaunch
         }
         try
         {
-            var result = TestExecution.Execute(start).ExitCode;
+            var result = TestExecution.Execute(start, "Executable").ExitCode;
             if (result == options.ExpectedExitCode)
             {
                 return 0;

@@ -52,6 +52,11 @@ internal static class Program
     {
         try
         {
+            if (!OperatingSystem.IsWindows() && args is [DiscoveryGroup.Command, .. var discoveryArgs] &&
+                Environment.GetEnvironmentVariable(DiscoveryGroup.Host) is { } discoveryHost)
+            {
+                return DiscoveryGroup.Run(discoveryHost, discoveryArgs);
+            }
             if (Runfiles.TryResolveLaunchRequest(out var requestPath, out var files, out var context))
             {
                 using var input = File.OpenRead(requestPath);
