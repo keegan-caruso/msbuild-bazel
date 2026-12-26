@@ -8,6 +8,7 @@ internal sealed record SyncStageFile(string Path, string File, bool Tree = false
 // a local or standalone action may also see undeclared checkout files.
 internal sealed class PreparedWorkspace : IDisposable
 {
+    private readonly EnvironmentScope environment = new();
     private readonly string scratch = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("sync-prepare-").FullName);
     internal string Output { get; private set; } = "";
     internal bool DirectPackageBuild
@@ -75,14 +76,18 @@ internal sealed class PreparedWorkspace : IDisposable
         Output = Directory.CreateDirectory(Path.GetFullPath(args[1])).FullName;
         var sdk = Path.GetFullPath(args[5]);
         var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
-        Environment.SetEnvironmentVariable("DOTNET_ROOT", dotnetRoot);
-        IsolatedDotnet.ApplyProfileProcess(Path.Combine(scratch, "home"));
-        Environment.SetEnvironmentVariable("PATH", dotnetRoot + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin"));
+        environment.Set("DOTNET_ROOT", dotnetRoot);
+        environment.ApplyProfile(Path.Combine(scratch, "home"));
+        environment.Set("PATH", dotnetRoot + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin"));
         string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
         return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
     }
 
-    public void Dispose() => Directory.Delete(scratch, recursive: true);
+    public void Dispose()
+    {
+        environment.Dispose();
+        Directory.Delete(scratch, recursive: true);
+    }
 }
 
 // Bazel owns cache identity. This tool stages only declared artifacts and publishes

@@ -119,4 +119,16 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
         Write("scripts/toolchain-pins.sh", "");
         Check("Bootstrap pin differs");
     }
+
+    [Fact]
+    public void PinMustBeActiveAndAssignedToTheRightPlatform()
+    {
+        const string path = "scripts/toolchain-pins.sh";
+        var pins = Read(path);
+        var hashes = pins.Split('\n').Where(line => line.TrimStart().StartsWith("dotnet_sha256=", StringComparison.Ordinal)).ToArray();
+        Write(path, pins.Replace(hashes[0], "#" + hashes[0]));
+        Check("Bootstrap pin differs");
+        Write(path, pins.Replace(hashes[0], "PLACEHOLDER").Replace(hashes[1], hashes[0]).Replace("PLACEHOLDER", hashes[1]));
+        Check("Bootstrap pin differs");
+    }
 }

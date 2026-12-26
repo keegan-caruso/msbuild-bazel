@@ -10,10 +10,6 @@ internal static class Program
         {
             Description = "Repository root directory."
         };
-        var command = new Argument<string>("command")
-        {
-            Description = "Tooling command (check or setup-starlark)."
-        };
         var toolchainOnly = new Option<bool>("--toolchain-only")
         {
             Description = "Verify toolchain pins and versions without running buildifier."
@@ -24,22 +20,27 @@ internal static class Program
         };
         var root = CliHost.CreateRoot("Validate repository toolchain pins, SDK/Bazel versions, and Starlark files.");
         root.Add(repository);
-        root.Add(command);
-        root.Add(toolchainOnly);
-        root.Add(check);
-        root.SetAction(parseResult =>
+        var validate = CliHost.CreateCommand("check", "Verify toolchain pins, versions and Starlark.");
+        validate.Add(toolchainOnly);
+        validate.SetAction(result =>
         {
-            Run(
-                parseResult.GetRequiredValue(repository),
-                parseResult.GetRequiredValue(command),
-                parseResult.GetValue(toolchainOnly),
-                parseResult.GetValue(check));
+            Run(result.GetRequiredValue(repository), result.GetValue(toolchainOnly), setup: false, check: true);
             return 0;
         });
+        root.Add(validate);
+        var setup = CliHost.CreateCommand("setup-starlark", "Install the pinned Starlark tools.");
+        setup.Add(check);
+        setup.Add(toolchainOnly);
+        setup.SetAction(result =>
+        {
+            Run(result.GetRequiredValue(repository), result.GetValue(toolchainOnly), setup: true, check: result.GetValue(check));
+            return 0;
+        });
+        root.Add(setup);
         return CliHost.Run(root, args);
     }
 
-    private static void Run(string repository, string command, bool toolchainOnly, bool check)
+    private static void Run(string repository, bool toolchainOnly, bool setup, bool check)
     {
         var root = Host.Real(repository);
         var pins = Json.Read(Path.Combine(root, "scripts/toolchains.json"));
@@ -49,31 +50,55 @@ internal static class Program
             throw new InvalidDataException("Toolchain pins differ");
         }
 
-        var shellPins = File.ReadAllText(Path.Combine(root, "scripts/toolchain-pins.sh")).ReplaceLineEndings("\n");
-        foreach (var name in new[] { "dotnet", "bazelisk" })
+        // Compare the active lines in order. The ARM64 Windows case must
+        // precede the x64 wildcard, even when uname reports x86_64.
+        (string Platform, string Pattern)[] platforms =
+        [
+            ("linux-x64", "Linux:x86_64"),
+            ("linux-arm64", "Linux:aarch64|Linux:arm64"),
+            ("win-arm64", "MINGW*ARM64:x86_64|MSYS_NT*ARM64:x86_64|MINGW*:aarch64|MINGW*:arm64|MSYS_NT*:aarch64|MSYS_NT*:arm64"),
+            ("win-x64", "MINGW*:x86_64|MSYS_NT*:x86_64"),
+            ("osx-arm64", "Darwin:arm64")
+        ];
+        using var lines = File.ReadLines(Path.Combine(root, "scripts/toolchain-pins.sh"))
+            .Select(line => line.Trim()).Where(line => line.Length > 0 && !line.StartsWith('#')).GetEnumerator();
+        void Expect(string expected)
         {
-            foreach (var arch in new[] { "linux-x64", "linux-arm64", "osx-arm64", "win-x64", "win-arm64" })
+            if (!lines.MoveNext() || lines.Current != expected)
+            {
+                throw new InvalidDataException("Bootstrap pin differs from JSON: expected " + expected);
+            }
+        }
+        Expect("case \"$(uname -s):$(uname -m)\" in");
+        foreach (var (arch, pattern) in platforms)
+        {
+            Expect(pattern + ")");
+            foreach (var name in new[] { "dotnet", "bazelisk" })
             {
                 var pin = pins[name]!;
-                var platform = pin["platforms"]?[arch];
-                foreach (var field in new[] { "version", "url", "sha256" })
-                {
-                    var value = (platform?[field] ?? pin[field])!.GetValue<string>();
-                    if (!shellPins.Contains(name + "_" + field + "=" + value + "\n", StringComparison.Ordinal))
-                    {
-                        throw new InvalidDataException("Bootstrap pin differs from JSON: " + name + " " + field);
-                    }
-                }
-                Digest((platform?["sha256"] ?? pin["sha256"])!.GetValue<string>());
-                if (!(platform?["url"] ?? pin["url"])!.GetValue<string>().StartsWith("https://", StringComparison.Ordinal))
+                var platform = arch == "linux-x64" ? pin : pin["platforms"]?[arch];
+                var url = platform.String("url");
+                var hash = platform.String("sha256");
+                Expect(name + "_version=" + pin.String("version"));
+                Expect(name + "_url=" + url);
+                Expect(name + "_sha256=" + hash);
+                Digest(hash);
+                if (!url.StartsWith("https://", StringComparison.Ordinal))
                 {
                     throw new InvalidDataException("HTTPS download required");
                 }
             }
+            Expect(";;");
+        }
+        Expect("*) echo \"Unsupported bootstrap platform\" >&2; return 1 ;;");
+        Expect("esac");
+        if (lines.MoveNext())
+        {
+            throw new InvalidDataException("Bootstrap pin differs from JSON: unexpected trailing statements");
         }
 
         string? verifiedBuildifier = null;
-        if (command == "setup-starlark")
+        if (setup)
         {
             if (toolchainOnly && !check)
             {
@@ -84,17 +109,6 @@ internal static class Program
             {
                 return;
             }
-        }
-        else if (command == "check")
-        {
-            if (check)
-            {
-                throw new ArgumentException("--check is only valid with setup-starlark");
-            }
-        }
-        else
-        {
-            throw new ArgumentException("Unknown tooling command");
         }
 
         var sdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? Path.Combine(root, ".tools/dotnet");

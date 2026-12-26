@@ -65,9 +65,9 @@ internal sealed class FileMaterializer(bool clone, bool profile)
             {
                 if (CloneLinux(output, 0x40049409, input) != 0)
                 {
-                    // ext4 commonly has no reflink support. Do not repeat two
+                    // EXDEV across mounts, or ENOTTY/EOPNOTSUPP. Avoid two
                     // opens and an unsupported ioctl for every staged input.
-                    if (Marshal.GetLastPInvokeError() is 25 or 95)
+                    if (Marshal.GetLastPInvokeError() is 18 or 25 or 95)
                     {
                         Interlocked.Exchange(ref linuxCloneUnsupported, 1);
                     }

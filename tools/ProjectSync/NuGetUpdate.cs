@@ -184,10 +184,11 @@ internal static class NuGetUpdate
                     File.Delete(seed);
                 }
             }
-            IsolatedDotnet.ApplyProfileProcess(home);
+            using var environment = new EnvironmentScope();
+            environment.ApplyProfile(home);
             MSBuildContext.ConfigureEnvironment(engine, disableWorkloadResolver: true);
-            Environment.SetEnvironmentVariable("NUGET_PACKAGES", packageRoot);
-            Environment.SetEnvironmentVariable("NUGET_HTTP_CACHE_PATH", httpCache);
+            environment.Set("NUGET_PACKAGES", packageRoot);
+            environment.Set("NUGET_HTTP_CACHE_PATH", httpCache);
             var restored = finalMetadata.Select(metadata => WorkspaceView.Safe(
                 Path.GetRelativePath(workspace, metadata.ProjectPath).Replace('\\', '/'))).ToHashSet(StringComparer.Ordinal);
             string[] missing;
@@ -416,12 +417,13 @@ internal static class NuGetUpdate
 
     internal static void Publish(Dictionary<string, string> products)
     {
-        var previous = products.Keys.ToDictionary(path => path, path => File.Exists(path) ? File.ReadAllText(path) : null);
+        var previous = new Dictionary<string, byte[]?>(products.Comparer);
         try
         {
             foreach (var (path, content) in products)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                previous.Add(path, File.Exists(path) ? File.ReadAllBytes(path) : null);
                 File.WriteAllText(path, content);
             }
         }
@@ -429,13 +431,13 @@ internal static class NuGetUpdate
         {
             foreach (var (path, content) in previous)
             {
-                if (content is null)
+                if (content is not null)
+                {
+                    File.WriteAllBytes(path, content);
+                }
+                else if (File.Exists(path))
                 {
                     File.Delete(path);
-                }
-                else
-                {
-                    File.WriteAllText(path, content);
                 }
             }
             throw;

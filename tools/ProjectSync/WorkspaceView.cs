@@ -13,6 +13,7 @@ internal sealed record SyncInputs(SyncInput[] Inputs, SyncPackage[] Packages, st
 // consume producer labels and the same logical paths, never this temporary root.
 internal sealed class WorkspaceView : IDisposable
 {
+    private readonly EnvironmentScope environment = new();
     private readonly string? temporary;
     private readonly Dictionary<string, (string Archive, string? Directory)> packageSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Label, HashSet<string> Packages)> packageLocks = new(StringComparer.Ordinal);
@@ -277,8 +278,8 @@ internal sealed class WorkspaceView : IDisposable
             File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
             if (!packageBuild)
             {
-                Environment.SetEnvironmentVariable("NUGET_PACKAGES", packageRoot);
-                Environment.SetEnvironmentVariable("NUGET_HTTP_CACHE_PATH", Path.Combine(stagingRoot, ".http"));
+                view.environment.Set("NUGET_PACKAGES", packageRoot);
+                view.environment.Set("NUGET_HTTP_CACHE_PATH", Path.Combine(stagingRoot, ".http"));
             }
             return view;
         }
@@ -437,6 +438,7 @@ internal sealed class WorkspaceView : IDisposable
 
     public void Dispose()
     {
+        environment.Dispose();
         if (temporary is not null)
         {
             Directory.Delete(temporary, true);

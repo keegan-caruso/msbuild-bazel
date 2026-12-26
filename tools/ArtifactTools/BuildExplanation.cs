@@ -104,57 +104,48 @@ internal static class BuildExplanation
         {
             Directory.CreateDirectory(cache);
             var pending = state + "." + Guid.NewGuid();
-            File.WriteAllText(pending, JsonSerializer.Serialize(history, ArtifactJson.Default.ExplainHistory));
-            File.Move(pending, state, true);
+            try
+            {
+                File.WriteAllText(pending, JsonSerializer.Serialize(history, ArtifactJson.Default.ExplainHistory));
+                File.Move(pending, state, true);
+            }
+            finally
+            {
+                File.Delete(pending);
+            }
         }
         return 0;
     }
 
-    private static IEnumerable<JsonDocument> ReadJsonStream(string path)
+    private static IEnumerable<JsonElement> ReadJsonStream(string path)
     {
-        var bytes = File.ReadAllBytes(path);
-        var offset = 0;
-        while (offset < bytes.Length)
+        using var stream = File.OpenRead(path);
+        foreach (var action in JsonSerializer.DeserializeAsyncEnumerable(stream, ArtifactJson.Default.JsonElement, topLevelValues: true).ToBlockingEnumerable())
         {
-            while (offset < bytes.Length && bytes[offset] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            {
-                offset++;
-            }
-            if (offset >= bytes.Length)
-            {
-                break;
-            }
-            var reader = new Utf8JsonReader(bytes.AsSpan(offset), isFinalBlock: true, state: default);
-            var doc = JsonDocument.ParseValue(ref reader);
-            offset += (int)reader.BytesConsumed;
-            yield return doc;
+            yield return action;
         }
     }
 
     private static void Profile(string path)
     {
         var rows = new Dictionary<(string Action, string Runner, bool Hit), (int Count, decimal Seconds, int Missing)>();
-        foreach (var doc in ReadJsonStream(path))
+        foreach (var action in ReadJsonStream(path))
         {
-            using (doc)
+            var key = (action.GetProperty("mnemonic").GetString()!, action.GetProperty("runner").GetString()!,
+                action.GetProperty("cacheHit").GetBoolean());
+            var row = rows.GetValueOrDefault(key);
+            row.Count++;
+            if (action.TryGetProperty("metrics", out var metrics) && metrics.TryGetProperty("totalTime", out var time)
+                && time.GetString() is string duration && duration.EndsWith('s')
+                && decimal.TryParse(duration.AsSpan(0, duration.Length - 1), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds))
             {
-                var action = doc.RootElement;
-                var key = (action.GetProperty("mnemonic").GetString()!, action.GetProperty("runner").GetString()!,
-                    action.GetProperty("cacheHit").GetBoolean());
-                var row = rows.GetValueOrDefault(key);
-                row.Count++;
-                if (action.TryGetProperty("metrics", out var metrics) && metrics.TryGetProperty("totalTime", out var time)
-                    && time.GetString() is string duration && duration.EndsWith('s')
-                    && decimal.TryParse(duration.AsSpan(0, duration.Length - 1), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds))
-                {
-                    row.Seconds += seconds;
-                }
-                else
-                {
-                    row.Missing++;
-                }
-                rows[key] = row;
+                row.Seconds += seconds;
             }
+            else
+            {
+                row.Missing++;
+            }
+            rows[key] = row;
         }
         if (rows.Count == 0)
         {
@@ -175,54 +166,50 @@ internal static class BuildExplanation
     private static bool Compare(string path, Dictionary<string, Dictionary<string, string>> history, bool report)
     {
         var recorded = false;
-        foreach (var doc in ReadJsonStream(path))
+        foreach (var action in ReadJsonStream(path))
         {
-            using (doc)
+            recorded = true;
+            var outputs = action.GetProperty("listedOutputs");
+            var name = $"{action.GetProperty("mnemonic")} {action.GetProperty("targetLabel")}";
+            var key = name + "\n" + (outputs.GetArrayLength() == 0 ? "" : outputs[0].GetString());
+            var inputs = new Dictionary<string, string>();
+            foreach (var input in action.GetProperty("inputs").EnumerateArray())
             {
-                var action = doc.RootElement;
-                recorded = true;
-                var outputs = action.GetProperty("listedOutputs");
-                var name = $"{action.GetProperty("mnemonic")} {action.GetProperty("targetLabel")}";
-                var key = name + "\n" + (outputs.GetArrayLength() == 0 ? "" : outputs[0].GetString());
-                var inputs = new Dictionary<string, string>();
-                foreach (var input in action.GetProperty("inputs").EnumerateArray())
+                var file = input.GetProperty("path").GetString()!;
+                if (!Path.IsPathRooted(file) && !file.StartsWith("external/", StringComparison.Ordinal)
+                    && !file.StartsWith("bazel-out/", StringComparison.Ordinal) && !file.StartsWith("../", StringComparison.Ordinal)
+                    && input.TryGetProperty("digest", out var digest) && digest.TryGetProperty("hash", out var hash))
                 {
-                    var file = input.GetProperty("path").GetString()!;
-                    if (!Path.IsPathRooted(file) && !file.StartsWith("external/", StringComparison.Ordinal)
-                        && !file.StartsWith("bazel-out/", StringComparison.Ordinal) && !file.StartsWith("../", StringComparison.Ordinal)
-                        && input.TryGetProperty("digest", out var digest) && digest.TryGetProperty("hash", out var hash))
-                    {
-                        inputs[file] = hash.GetString()!;
-                    }
+                    inputs[file] = hash.GetString()!;
                 }
-                history.TryGetValue(key, out var previous);
-                history[key] = inputs;
-                if (!report)
-                {
-                    continue;
-                }
-                var result = action.GetProperty("cacheHit").GetBoolean() ? "cache hit" : "executed";
-                Console.WriteLine($"{name}  {result} ({action.GetProperty("runner")})");
-                if (previous is null)
-                {
-                    Console.WriteLine("  No previous observation for this action.");
-                    continue;
-                }
-                var changes = inputs.Keys.Union(previous.Keys).Order(StringComparer.Ordinal)
-                    .Where(file => inputs.GetValueOrDefault(file) != previous.GetValueOrDefault(file)).ToList();
-                foreach (var file in changes.Take(20))
-                {
-                    var kind = !previous.ContainsKey(file) ? "added" : !inputs.ContainsKey(file) ? "removed" : "changed";
-                    Console.WriteLine($"  {kind} {file}");
-                }
-                if (changes.Count > 20)
-                {
-                    Console.WriteLine($"  and {changes.Count - 20} more");
-                }
-                if (changes.Count == 0 && result == "executed")
-                {
-                    Console.WriteLine("  No workspace input changes observed. Check generated inputs, tools, flags and cache availability.");
-                }
+            }
+            history.TryGetValue(key, out var previous);
+            history[key] = inputs;
+            if (!report)
+            {
+                continue;
+            }
+            var result = action.GetProperty("cacheHit").GetBoolean() ? "cache hit" : "executed";
+            Console.WriteLine($"{name}  {result} ({action.GetProperty("runner")})");
+            if (previous is null)
+            {
+                Console.WriteLine("  No previous observation for this action.");
+                continue;
+            }
+            var changes = inputs.Keys.Union(previous.Keys).Order(StringComparer.Ordinal)
+                .Where(file => inputs.GetValueOrDefault(file) != previous.GetValueOrDefault(file)).ToList();
+            foreach (var file in changes.Take(20))
+            {
+                var kind = !previous.ContainsKey(file) ? "added" : !inputs.ContainsKey(file) ? "removed" : "changed";
+                Console.WriteLine($"  {kind} {file}");
+            }
+            if (changes.Count > 20)
+            {
+                Console.WriteLine($"  and {changes.Count - 20} more");
+            }
+            if (changes.Count == 0 && result == "executed")
+            {
+                Console.WriteLine("  No workspace input changes observed. Check generated inputs, tools, flags and cache availability.");
             }
         }
         if (report && !recorded)
