@@ -53,7 +53,7 @@ internal static class PreparedPackageStaging
 
     private static Dictionary<string, string> ResolveInputs(string root, IEnumerable<string> relatives)
     {
-        var checkedPaths = new HashSet<string>(StringComparer.Ordinal) { root };
+        var checkedPaths = new HashSet<string>(RelativePathComponents.NativeComparer) { root };
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var relative in relatives.Distinct(StringComparer.Ordinal))
         {
@@ -62,8 +62,16 @@ internal static class PreparedPackageStaging
                 throw new InvalidDataException("Expected a workspace-relative path: " + relative);
             }
             var path = Path.GetFullPath(relative, root);
-            for (var current = path; checkedPaths.Add(current); current = Path.GetDirectoryName(current)!)
+            for (string? current = path; !RelativePathComponents.NativeComparer.Equals(current, root); current = Path.GetDirectoryName(current))
             {
+                if (current is null)
+                {
+                    throw new InvalidDataException("Path outside graph root: " + relative);
+                }
+                if (!checkedPaths.Add(current))
+                {
+                    break;
+                }
                 if (new FileInfo(current).LinkTarget is not null || new DirectoryInfo(current).LinkTarget is not null)
                 {
                     throw new InvalidDataException("Symlinks are not supported in graph contracts: " + relative);

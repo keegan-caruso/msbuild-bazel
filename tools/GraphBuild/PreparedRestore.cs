@@ -220,8 +220,12 @@ internal static class PreparedRestore
                     {
                         throw new InvalidDataException("Invalid prepared Restore file: " + relative);
                     }
+                    if (!mounted && Directory.Exists(destination))
+                    {
+                        throw new InvalidDataException("Prepared Restore conflicts with existing workspace directory: " + relative);
+                    }
                     string digest;
-                    if (!mounted && !File.Exists(destination))
+                    if (!mounted && !Path.Exists(destination))
                     {
                         using var copy = GraphProfile.Measure("preparedCopy");
                         var temporary = Path.Combine(staging, Guid.NewGuid().ToString("N"));

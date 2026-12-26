@@ -22,7 +22,9 @@ COMMANDS = json.loads(MANIFEST.read_text())
 
 class BootstrapPaths(unittest.TestCase):
     def bootstrap(self, windows, path_map):
-        command = COMMANDS['mapped_bootstrap' if path_map else 'private_bootstrap']
+        name = ('windows_' if windows else '') + ('mapped_bootstrap' if path_map else 'private_bootstrap')
+        command = COMMANDS[name]
+        action_env = COMMANDS['bootstrap_env'][name]
         with tempfile.TemporaryDirectory(prefix='sdk-bootstrap-') as temporary:
             folder = Path(temporary).resolve()
             dotnet = folder / 'SDK with spaces/dotnet.exe'
@@ -42,7 +44,8 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
 '''
             receipt = folder / 'receipt.json'
             self.assertNotIn('uname', command)
-            environment = dict(os.environ, RECEIPT=str(receipt), rules_msbuild_platform='windows' if windows else 'posix')
+            self.assertEqual(action_env['rules_msbuild_platform'], 'windows' if windows else 'posix')
+            environment = dict(os.environ, RECEIPT=str(receipt), **action_env)
             environment['PROGRAMFILES(X86)'] = '/ambient/programfiles-x86'
             environment.pop('MSYS2_ARG_CONV_EXCL', None)
             subprocess.run(['bash', '-c', prefix + command, '--', *args],
@@ -104,6 +107,11 @@ Path(os.environ['RECEIPT']).write_text(json.dumps({'args':sys.argv[1:],'env':dic
 
 
 class RuntimeResponseFiles(unittest.TestCase):
+    def test_sdk_runtime_declares_multiline_param_file_options(self):
+        text = (ROOT / 'msbuild/private/sdk_bootstrap.bzl').read_text()
+        self.assertIn('args.set_param_file_format("multiline")', text)
+        self.assertIn('args.use_param_file("%s", use_always = True)', text)
+
     def test_lf_and_crlf_preserve_spaced_paths(self):
         for newline in ['\n', '\r\n']:
             with self.subTest(newline=repr(newline)), tempfile.TemporaryDirectory(prefix='sdk-copy-') as temporary:

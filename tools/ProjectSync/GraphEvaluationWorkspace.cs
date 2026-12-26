@@ -69,7 +69,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 using var helperProfile = SyncProfile.Measure("offline-cpp-cli-restore");
                 var metadata = NuGetRestoreMetadata.Read(Root);
                 var restored = metadata.Select(item => RelativePathComponents.LogicalRelative(Root, item.ProjectPath))
-                    .ToHashSet(StringComparer.Ordinal);
+                    .ToHashSet(RelativePathComponents.NativeComparer);
                 var (missing, selected) = NuGetGraph.Evaluate(Root, roots, properties, mappings, restored);
                 if (missing.Length != 0)
                 {
@@ -91,7 +91,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 foreach (var (native, helper) in mappings.CppCliHelpers)
                 {
                     helper.Verify(Root, finalMetadata);
-                    var helperMetadata = finalMetadata.Single(item => RelativePathComponents.LogicalRelative(Root, item.ProjectPath) == helper.Project);
+                    var helperMetadata = finalMetadata.Single(item => RelativePathComponents.NativeComparer.Equals(RelativePathComponents.LogicalRelative(Root, item.ProjectPath), helper.Project));
                     var directory = WorkspaceView.Safe(RelativePathComponents.LogicalRelative(Root, Path.GetDirectoryName(helperMetadata.AssetsPath)!));
                     CppCliOutputPaths.ValidateAssetsDirectory(helper.Project, directory);
                     if (finalMetadata.Any(item => item != helperMetadata && CppCliOutputPaths.Overlaps(directory,

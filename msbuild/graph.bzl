@@ -494,6 +494,9 @@ def _manual_attrs(attrs):
         tags.append("manual")
     return attrs | {"tags": tags}
 
+def _restore_attrs(attrs):
+    return _manual_attrs({key: value for key, value in attrs.items() if key not in _BUILD_ATTRS})
+
 def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_partitions = None, **kwargs):
     """Build one graph or a set of named partitions sharing one runner.
 
@@ -535,7 +538,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     if kwargs.get("cache_restore"):
         if entries or kwargs.get("external_projects"):
             fail("cache_restore requires whole-graph Build or a partition plan")
-        _msbuild_graph_restore(name = name + "_restore", project_packages = project_packages if targets else {}, restore_compile_inputs = restore_compile_inputs, **_manual_attrs(kwargs))
+        _msbuild_graph_restore(name = name + "_restore", project_packages = project_packages if targets else {}, restore_compile_inputs = restore_compile_inputs, **_restore_attrs(kwargs))
         kwargs["partition_assets"] = ":" + name + "_restore"
     if targets == None:
         if entries:
@@ -545,6 +548,10 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         _msbuild_graph(name = name, **kwargs)
         return
 
+    definitions_set = {path: True for path in kwargs.get("project_definitions", [])}
+    project_inputs_map = kwargs.get("project_inputs", {})
+    glob_excludes = ["**/bin/**/*.cs", "**/obj/**/*.cs", "**/bazel-*/**/*.cs", "**/.*/**/*.cs", "**/.*"]
+
     # Disconnected groups have no common Restore work. Reuse each group's
     # selected contract and let Bazel cache its NuGet walk independently.
     independent = kwargs.get("share_restore") and len(targets) > 1 and not any([
@@ -552,7 +559,15 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         for part in targets.values()
     ])
     if kwargs.get("share_restore") and not independent:
-        _msbuild_graph_restore(name = name + "_partition_restore", **_manual_attrs(kwargs))
+        partition_restore = _restore_attrs(kwargs)
+        if shared_srcs != None and not kwargs.get("source_root") and not kwargs.get("input_paths"):
+            # Glob-only sources belong to Build. Keep explicitly shared and project inputs even if a glob matches them.
+            scoped = {path: True for path in shared_srcs}
+            for paths in project_inputs_map.values():
+                for path in paths:
+                    scoped[path] = True
+            partition_restore["srcs"] = sorted(scoped)
+        _msbuild_graph_restore(name = name + "_partition_restore", **partition_restore)
         kwargs["partition_assets"] = ":" + name + "_partition_restore"
 
     # Project the authoritative contract once. Each Build keys only its own file.
@@ -567,9 +582,6 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         **{key: kwargs[key] for key in ["contract", "project_outputs", "project_artifacts", "reference_inputs", "resolve_external_dependencies", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
     )
     kwargs["partition_contracts"] = ":" + name + "__contracts"
-    definitions_set = {path: True for path in kwargs.get("project_definitions", [])}
-    project_inputs_map = kwargs.get("project_inputs", {})
-    glob_excludes = ["**/bin/**/*.cs", "**/obj/**/*.cs", "**/bazel-*/**/*.cs", "**/.*/**/*.cs", "**/.*"]
     for target, selection in targets.items():
         owned_projects = selection.pop("_owned_projects")
         external_paths = selection.pop("_external_paths")
@@ -596,7 +608,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
                 restore_attrs = dict(attrs, srcs = sorted(scoped))
             attrs["srcs"] = sorted(scoped | compile_sources)
         if independent:
-            _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **restore_attrs)
+            _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **_restore_attrs(restore_attrs))
             attrs["partition_assets"] = ":" + target + "__restore"
         if attrs.get("srcs_scoped"):
             attrs["project_inputs"] = {}
@@ -619,6 +631,6 @@ def msbuild_graph_restore(name, linux_stable_paths = None, **kwargs):
     """
 
     # Handwritten Restore and Build calls may share a synchronized attribute dict.
-    for key in ["project_references", "shared_srcs", "project_compile_globs", "contract_json"]:
+    for key in ["project_references", "shared_srcs", "project_compile_globs", "contract_json"] + list(_BUILD_ATTRS):
         kwargs.pop(key, None)
     _msbuild_graph_restore(name = name, linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False, automatic_stable_paths = linux_stable_paths == None, **kwargs)

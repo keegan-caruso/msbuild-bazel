@@ -84,8 +84,12 @@ internal sealed class ContractFiles(string root, string sdk, InputLinks? links =
             throw new InvalidDataException("Expected a workspace-relative path: " + relative);
         }
         var path = Path.GetFullPath(relative, Root);
-        for (var current = path; !RelativePathComponents.NativeComparer.Equals(current, Root); current = Path.GetDirectoryName(current)!)
+        for (string? current = path; !RelativePathComponents.NativeComparer.Equals(current, Root); current = Path.GetDirectoryName(current))
         {
+            if (current is null)
+            {
+                throw new InvalidDataException("Path outside graph root: " + relative);
+            }
             if (IsLink(current))
             {
                 throw new InvalidDataException("Symlinks are not supported in graph contracts: " + relative);
@@ -98,7 +102,7 @@ internal sealed class ContractFiles(string root, string sdk, InputLinks? links =
     // across execution: final verification must discover newly introduced links.
     internal Dictionary<string, string> ResolveInputs(IEnumerable<string> relatives, bool allowInputLinks = true)
     {
-        var checkedPaths = new HashSet<string>(StringComparer.Ordinal) { Root };
+        var checkedPaths = new HashSet<string>(RelativePathComponents.NativeComparer) { Root };
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var relative in relatives.Distinct(StringComparer.Ordinal))
         {
@@ -123,8 +127,16 @@ internal sealed class ContractFiles(string root, string sdk, InputLinks? links =
             }
             else
             {
-                for (var current = path; checkedPaths.Add(current); current = Path.GetDirectoryName(current)!)
+                for (string? current = path; !RelativePathComponents.NativeComparer.Equals(current, Root); current = Path.GetDirectoryName(current))
                 {
+                    if (current is null)
+                    {
+                        throw new InvalidDataException("Path outside graph root: " + relative);
+                    }
+                    if (!checkedPaths.Add(current))
+                    {
+                        break;
+                    }
                     if (IsLink(current))
                     {
                         throw new InvalidDataException("Symlinks are not supported in graph contracts: " + relative);

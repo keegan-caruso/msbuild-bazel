@@ -14,8 +14,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
-from read_only_cache_proxy import ReadOnlyCacheProxy
+from tests.graph_build.read_only_cache_proxy import ReadOnlyCacheProxy
 
 PAYLOAD = b'cross-host body' * 100
 DIGEST = hashlib.sha256(PAYLOAD).hexdigest()

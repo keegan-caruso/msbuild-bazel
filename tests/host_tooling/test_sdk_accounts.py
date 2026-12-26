@@ -2,13 +2,10 @@
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tests/runtime'))
-from native_environment import sdk_account_check
+from tests.runtime.native_environment import sdk_account_check
 
 
 class SdkAccountTests(unittest.TestCase):

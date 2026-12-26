@@ -9,6 +9,24 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class GraphEvaluation
 {
+    private sealed class EvaluationState(
+        bool lockedStaticRestore,
+        HashSet<string> packageIdentities,
+        ConcurrentDictionary<string, List<string>> deferred)
+    {
+        private bool standardSdkRestore = true;
+        private bool plainReferences = true;
+
+        internal bool LockedStaticRestore { get; } = lockedStaticRestore;
+        internal HashSet<string> PackageIdentities { get; } = packageIdentities;
+        internal ConcurrentDictionary<string, List<string>> Deferred { get; } = deferred;
+        internal bool StandardSdkRestore => Volatile.Read(ref standardSdkRestore);
+        internal bool PlainReferences => Volatile.Read(ref plainReferences);
+
+        internal void DisableStandardSdkRestore() => Volatile.Write(ref standardSdkRestore, false);
+        internal void DisablePlainReferences() => Volatile.Write(ref plainReferences, false);
+    }
+
     internal static EvaluatedGraph Evaluate(
         ProjectCollection collection,
         SyncOptions options,
@@ -18,50 +36,77 @@ internal static class GraphEvaluation
         GraphEvaluationWorkspace? restored)
     {
         var root = options.Root;
-        var sdk = options.Sdk;
         var entries = options.Entries;
         var view = options.View;
         var packageBuild = options.PackageBuild;
         var mappings = options.ResolvedMappings;
-        var resolveReferences = options.ResolveReferences;
-        var declaredSources = options.DeclaredSources;
-        var inferReferences = options.InferReferences;
         var inventory = new EvaluationInventory();
-        var deferred = new ConcurrentDictionary<string, List<string>>();
-        var standardSdkRestore = true;
         // Only an explicit global choice on a single reviewed entry can
         // change the NuGet walk used by both qualification and cached Restore.
-        var lockedStaticRestore = packageBuild && resolveReferences && entries.Length == 1 &&
-            declaredSources is not null && view?.DefaultPackageLock is not null &&
+        var lockedStaticRestore = packageBuild && options.ResolveReferences && entries.Length == 1 &&
+            options.DeclaredSources is not null && view?.DefaultPackageLock is not null &&
             mappings.Properties.TryGetValue("RestoreUseStaticGraphEvaluation", out var mode) && mode == "true";
-        var plainReferences = true;
         if (solution)
         {
             inventory.Definitions.TryAdd(entries[0], 0);
         }
         var packageIdentities = view?.GraphPackageIdentities(packageBuild) ?? [];
+        var evaluationProperties = CreateEvaluationProperties(options, sdkRoot, properties);
+        var context = CreateInputContext(options, sdkRoot, restored, inventory);
+        var state = new EvaluationState(lockedStaticRestore, packageIdentities, new ConcurrentDictionary<string, List<string>>());
+        var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
+        var graph = SyncProfile.Run("graph-evaluation", () => new ProjectGraph(
+            entries.Select(path => new ProjectGraphEntryPoint(
+                Path.Combine(root, WorkspaceView.Safe(path)),
+                GraphEntryProperties.For(path, evaluationProperties, mappings.EntryProperties))),
+            collection,
+            (path, globals, projects) => EvaluateProjectNode(path, globals, projects, evaluationContext, context, state)));
+
+        var evaluated = new EvaluatedGraph(
+            new(options, sdkRoot, solution, properties, evaluationProperties, restored),
+            inventory, new(lockedStaticRestore, packageIdentities, state.StandardSdkRestore, state.PlainReferences), graph);
+        ResolveDeferredInputs(evaluated, inventory, state.Deferred);
+        return evaluated;
+    }
+
+    private static Dictionary<string, string> CreateEvaluationProperties(
+        SyncOptions options,
+        string sdkRoot,
+        Dictionary<string, string> properties)
+    {
         var evaluationProperties = new Dictionary<string, string>(properties)
         {
-            ["ImportProjectExtensionProps"] = packageBuild ? "true" : "false",
-            ["ImportProjectExtensionTargets"] = packageBuild ? "true" : "false",
+            ["ImportProjectExtensionProps"] = options.PackageBuild ? "true" : "false",
+            ["ImportProjectExtensionTargets"] = options.PackageBuild ? "true" : "false",
             ["UseSharedCompilation"] = "false",
             // Import selected SDK facts before it initializes NetCoreSdkRoot itself.
-            ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk),
-            ["PathMap"] = root + "=/_/workspace," + sdkRoot + "=/_/sdk"
+            ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(options.Sdk),
+            ["PathMap"] = options.Root + "=/_/workspace," + sdkRoot + "=/_/sdk"
         };
-        foreach (var (name, path) in view?.GraphToolProperties ?? [])
+        foreach (var (name, path) in options.View?.GraphToolProperties ?? [])
         {
             GraphGenerator.ValidateToolProperty(name, evaluationProperties);
-            evaluationProperties.Add(name, GraphEntryProperties.ToolValue(name, Path.Combine(root, path)));
+            evaluationProperties.Add(name, GraphEntryProperties.ToolValue(name, Path.Combine(options.Root, path)));
         }
+        return evaluationProperties;
+    }
 
+    private static InputContext CreateInputContext(
+        SyncOptions options,
+        string sdkRoot,
+        GraphEvaluationWorkspace? restored,
+        EvaluationInventory inventory)
+    {
+        var root = options.Root;
+        var view = options.View;
+        var packageBuild = options.PackageBuild;
+        var mappings = options.ResolvedMappings;
         var helperOutputs = restored is null || restored.HelperAssetsDirectories.Count == 0
             ? null
             : restored.HelperAssetsDirectories
                 .SelectMany(pair => CppCliOutputPaths.Outputs(mappings.CppCliHelpers[pair.Key].Project, pair.Value)
                     .Concat(restored.HelperReferenceCaches[pair.Key]))
                 .ToHashSet(StringComparer.Ordinal);
-
         var sdkPrefix = sdkRoot + Path.DirectorySeparatorChar;
         var rootPrefix = root + Path.DirectorySeparatorChar;
 
@@ -88,84 +133,102 @@ internal static class GraphEvaluation
             path.StartsWith(rootPrefix, StringComparison.Ordinal) &&
             view?.Labels.ContainsKey(Relative(path)) == true;
 
-        var context = new InputContext(options, sdkRoot, Relative, IsSdk, IsRestored, IsBoundReference, inventory);
-        var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
-        var graph = SyncProfile.Run("graph-evaluation", () => new ProjectGraph(
-            entries.Select(path => new ProjectGraphEntryPoint(
-                Path.Combine(root, WorkspaceView.Safe(path)),
-                GraphEntryProperties.For(path, evaluationProperties, mappings.EntryProperties))),
-            collection,
-            (path, globals, projects) =>
-            {
-                var project = Project.FromFile(path, new ProjectOptions
-                {
-                    GlobalProperties = globals,
-                    ProjectCollection = projects,
-                    // Graph builds do not need IDE-only items from inactive conditions.
-                    LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
-                    EvaluationContext = evaluationContext
-                });
-                var isStandardNetSdk = project.Xml.Sdk == "Microsoft.NET.Sdk";
-                inventory.StandardNetSdkProjects[project.FullPath] = isStandardNetSdk;
-                // ProjectGraph may load several definitions concurrently. An authored
-                // Restore choice or a different SDK disables inference for the graph.
-                if (!isStandardNetSdk ||
-                    project.GetProperty("RestoreUseStaticGraphEvaluation") is { } setting &&
-                        !(setting.IsGlobalProperty && (setting.EvaluatedValue.Equals("false", StringComparison.OrdinalIgnoreCase) ||
-                            lockedStaticRestore && setting.EvaluatedValue == "true")) ||
-                    project.Xml.Properties.Any(property => property.Name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)) ||
-                    !packageBuild && project.GetItems("PackageReference").Count != 0)
-                {
-                    Volatile.Write(ref standardSdkRestore, false);
-                }
-                if (project.Xml.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) && item.Metadata.Count != 0))
-                {
-                    Volatile.Write(ref plainReferences, false);
-                }
-                var relativePath = Relative(path);
-                var (traversal, cpp) = ValidateSupportedProject(project, path, relativePath, mappings, IsSdk, IsRestored, IsBoundReference);
-                ValidatePackageReferences(project, relativePath, packageBuild, packageIdentities, inventory.AssetsCache);
-                var documents = project.Imports.Select(import => import.ImportedProject).Append(project.Xml)
-                    .Where(document => !IsSdk(document.FullPath) && !IsRestored(document.FullPath))
-                    .DistinctBy(document => document.FullPath).ToArray();
-                var binding = mappings.ForProject(relativePath, project.GetPropertyValue("TargetFramework"));
-                ValidateTraversalAndInference(project, relativePath, traversal, documents, binding, inferReferences);
-                var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
+        return new InputContext(options, sdkRoot, Relative, IsSdk, IsRestored, IsBoundReference, inventory);
+    }
 
-                var instance = project.CreateProjectInstance();
-                if (cpp && mappings.CppCliHelpers.TryGetValue(relativePath, out var helper))
-                {
-                    helper.ValidateNode(root, instance);
-                }
-                AnalyzerConfigs.Bound(project, instance, root, sdkRoot);
-                var key = ConfiguredProjectKey.Create(instance);
-                inventory.Outputs[key] = GraphProjectKind.IsTraversal(instance) ? [] : binding.OutputFiles
-                    .SelectMany(value => project.ExpandString(value).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    .Select(value => Relative(Path.GetFullPath(value.Replace('\\', '/'), root)))
-                    .Distinct().Order(StringComparer.Ordinal).ToArray();
-                deferred[key] = generated;
-                var sortedDeclared = declared.Order(StringComparer.Ordinal).ToArray();
-                inventory.Inputs[key] = sortedDeclared;
-                inventory.FixedInputs[key] = sortedDeclared;
-                return instance;
-            }));
+    private static Microsoft.Build.Execution.ProjectInstance EvaluateProjectNode(
+        string path,
+        Dictionary<string, string> globals,
+        ProjectCollection projects,
+        EvaluationContext evaluationContext,
+        InputContext context,
+        EvaluationState state)
+    {
+        var (options, sdkRoot, relative, isSdk, isRestored, isBoundReference, inventory) = context;
+        var root = options.Root;
+        var mappings = options.ResolvedMappings;
+        var project = Project.FromFile(path, new ProjectOptions
+        {
+            GlobalProperties = globals,
+            ProjectCollection = projects,
+            // Graph builds do not need IDE-only items from inactive conditions.
+            LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
+            EvaluationContext = evaluationContext
+        });
+        var isStandardNetSdk = project.Xml.Sdk == "Microsoft.NET.Sdk";
+        inventory.StandardNetSdkProjects[project.FullPath] = isStandardNetSdk;
+        // ProjectGraph may load several definitions concurrently. An authored
+        // Restore choice or a different SDK disables inference for the graph.
+        if (!isStandardNetSdk ||
+            project.GetProperty("RestoreUseStaticGraphEvaluation") is { } setting &&
+                !(setting.IsGlobalProperty && (setting.EvaluatedValue.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+                    state.LockedStaticRestore && setting.EvaluatedValue == "true")) ||
+            project.Xml.Properties.Any(property => property.Name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)) ||
+            !options.PackageBuild && project.GetItems("PackageReference").Count != 0)
+        {
+            state.DisableStandardSdkRestore();
+        }
+        if (project.Xml.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) && item.Metadata.Count != 0))
+        {
+            state.DisablePlainReferences();
+        }
+        var relativePath = relative(path);
+        var (traversal, cpp) = ValidateSupportedProject(project, path, relativePath, mappings, isSdk, isRestored, isBoundReference);
+        ValidatePackageReferences(project, relativePath, options.PackageBuild, state.PackageIdentities, inventory.AssetsCache);
+        var documents = project.Imports.Select(import => import.ImportedProject).Append(project.Xml)
+            .Where(document => !isSdk(document.FullPath) && !isRestored(document.FullPath))
+            .DistinctBy(document => document.FullPath).ToArray();
+        var binding = mappings.ForProject(relativePath, project.GetPropertyValue("TargetFramework"));
+        ValidateTraversalAndInference(project, relativePath, traversal, documents, binding, options.InferReferences);
+        var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
 
-        var evaluated = new EvaluatedGraph(
-            new(options, sdkRoot, solution, properties, evaluationProperties, restored),
-            inventory, new(lockedStaticRestore, packageIdentities, standardSdkRestore, plainReferences), graph);
+        var instance = project.CreateProjectInstance();
+        if (cpp && mappings.CppCliHelpers.TryGetValue(relativePath, out var helper))
+        {
+            helper.ValidateNode(root, instance);
+        }
+        AnalyzerConfigs.Bound(project, instance, root, sdkRoot);
+        var key = ConfiguredProjectKey.Create(instance);
+        inventory.Outputs[key] = GraphProjectKind.IsTraversal(instance) ? [] : binding.OutputFiles
+            .SelectMany(value => project.ExpandString(value).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Select(value => relative(Path.GetFullPath(value.Replace('\\', '/'), root)))
+            .Distinct().Order(StringComparer.Ordinal).ToArray();
+        state.Deferred[key] = generated;
+        var sortedDeclared = declared.Order(StringComparer.Ordinal).ToArray();
+        inventory.Inputs[key] = sortedDeclared;
+        inventory.FixedInputs[key] = sortedDeclared;
+        return instance;
+    }
 
-        foreach (var node in graph.ProjectNodes)
+    private static void ResolveDeferredInputs(
+        EvaluatedGraph evaluated,
+        EvaluationInventory inventory,
+        ConcurrentDictionary<string, List<string>> deferred)
+    {
+        var root = evaluated.Root;
+        foreach (var node in evaluated.Graph.ProjectNodes)
         {
             var key = evaluated.Key(node);
             var files = inventory.Inputs[key].ToHashSet(StringComparer.Ordinal);
-            var produced = evaluated.Dependencies(node).Append(node).SelectMany(dependency =>
-                inventory.Outputs[evaluated.Key(dependency)].Select(path => Path.Combine(root, path))
-                    .Append(dependency.ProjectInstance.GetPropertyValue("TargetPath"))).ToHashSet(StringComparer.Ordinal);
+            var produced = new HashSet<string>(RelativePathComponents.NativeComparer);
+            foreach (var dependency in evaluated.Dependencies(node).Append(node))
+            {
+                produced.UnionWith(inventory.Outputs[evaluated.Key(dependency)]);
+                var targetPath = dependency.ProjectInstance.GetPropertyValue("TargetPath");
+                if (Path.IsPathRooted(targetPath))
+                {
+                    var relativeTarget = RelativePathComponents.LogicalRelative(root, targetPath);
+                    if (!Path.IsPathRooted(relativeTarget) && !relativeTarget.StartsWith("../", StringComparison.Ordinal) && relativeTarget != "..")
+                    {
+                        produced.Add(relativeTarget);
+                    }
+                }
+            }
             foreach (var path in deferred[key])
             {
                 // ProjectReference outputs are scheduled by MSBuild. They are
                 // dependency results, never source files copied from a prior build.
-                if (produced.Contains(Path.Combine(root, path)))
+                if (produced.Contains(path))
                 {
                     continue;
                 }
@@ -177,7 +240,6 @@ internal static class GraphEvaluation
             }
             inventory.Inputs[key] = files.Order(StringComparer.Ordinal).ToArray();
         }
-        return evaluated;
     }
 
     private static bool ImplicitPackageIsLocked(Project project, string id, HashSet<string> identities, ProjectAssetsCache assetsCache)
@@ -325,15 +387,23 @@ internal static class GraphEvaluation
         ProjectBinding binding,
         InputContext context)
     {
-        var (options, sdkRoot, relative, isSdk, isRestored, isBoundReference, inventory) = context;
-        var mappings = options.ResolvedMappings;
-        var view = options.View;
-        var root = options.Root;
-        var inferReferences = options.InferReferences;
-        var taskInputs = documents.SelectMany(document => mappings.Inputs(document, relative(document.FullPath), binding)).ToArray();
         string[] fileItems = cpp ? [.. MSBuildPolicy.TrackedFileItemKinds, .. MSBuildPolicy.NativeFileItemKinds] : MSBuildPolicy.TrackedFileItemKinds;
+        ValidateItemKinds(project, relativePath, cpp, fileItems, binding, context);
+        var declared = CollectDeclaredInputs(project, documents, binding, context);
+        var generated = CollectGeneratedInputs(project, fileItems, binding, context);
+        return (declared, generated);
+    }
+
+    private static void ValidateItemKinds(
+        Project project,
+        string relativePath,
+        bool cpp,
+        string[] fileItems,
+        ProjectBinding binding,
+        InputContext context)
+    {
         var unsupportedItems = project.AllEvaluatedItems
-            .Where(item => !isSdk(item.Xml.ContainingProject.FullPath) && !isRestored(item.Xml.ContainingProject.FullPath))
+            .Where(item => !context.IsSdk(item.Xml.ContainingProject.FullPath) && !context.IsRestored(item.Xml.ContainingProject.FullPath))
             .Select(item => item.ItemType).Distinct(StringComparer.Ordinal)
             .Where(type => !fileItems.Contains(type, cpp ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) && !binding.InputItems.ContainsKey(type) &&
                 !binding.EvaluationItems.Contains(type, StringComparer.Ordinal) && type is not "PackageReference" and not "PackageVersion" and not "GlobalPackageReference" and not "ProjectReference" and not "InternalsVisibleTo" and not "Using" and not "FrameworkReference" and not "Reference" and not "AssemblyAttribute")
@@ -342,6 +412,19 @@ internal static class GraphEvaluation
         {
             throw new InvalidDataException("Graph sync item requires contract transfer in " + relativePath + ": " + string.Join(", ", unsupportedItems));
         }
+    }
+
+    private static HashSet<string> CollectDeclaredInputs(
+        Project project,
+        ProjectRootElement[] documents,
+        ProjectBinding binding,
+        InputContext context)
+    {
+        var (options, _, relative, isSdk, isRestored, isBoundReference, inventory) = context;
+        var mappings = options.ResolvedMappings;
+        var view = options.View;
+        var root = options.Root;
+        var taskInputs = documents.SelectMany(document => mappings.Inputs(document, relative(document.FullPath), binding)).ToArray();
         foreach (var document in documents.Where(document => document.Targets.Count != 0 || document.UsingTasks.Count != 0 ||
             document.Imports.Count != 0 || document.Children.OfType<ProjectSdkElement>().Any()))
         {
@@ -399,7 +482,19 @@ internal static class GraphEvaluation
         declared.UnionWith(project.GetItems("Reference").Select(reference => reference.GetMetadataValue("HintPath") is { Length: > 0 } hint ? hint : reference.EvaluatedInclude)
             .Select(value => Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(project.FullPath)!))
             .Where(isBoundReference).Select(relative));
+        return declared;
+    }
 
+    private static List<string> CollectGeneratedInputs(
+        Project project,
+        string[] fileItems,
+        ProjectBinding binding,
+        InputContext context)
+    {
+        var (options, sdkRoot, relative, isSdk, isRestored, _, inventory) = context;
+        var view = options.View;
+        var root = options.Root;
+        var inferReferences = options.InferReferences;
         var generated = new List<string>();
         foreach (var item in fileItems.Concat(binding.InputItems.Keys).SelectMany(project.GetItems))
         {
@@ -456,6 +551,6 @@ internal static class GraphEvaluation
             }
             generated.Add(itemPath);
         }
-        return (declared, generated);
+        return generated;
     }
 }

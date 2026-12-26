@@ -62,12 +62,25 @@ def locked_state(base, kind, *, create=False, identity_fn=None):
     """Keep the same lock from the first state read through the last write."""
     import fcntl
 
-    fresh = create and not base.exists()
-    if fresh:
-        base.mkdir(parents=True, mode=0o700)
-    with (base / 'setup.lock').open('a+') as lock:
+    state_path = base / 'setup.json'
+    lock_path = base / 'setup.lock'
+    fresh = False
+    raced = False
+    if create and not base.exists():
+        try:
+            base.mkdir(parents=True, mode=0o700)
+            fresh = True
+        except FileExistsError:
+            raced = True
+    if not fresh:
+        if not base.is_dir():
+            if not base.exists():
+                raise ValueError('Output directory does not exist: ' + str(base))
+            raise ValueError('Refusing to resume an unowned output directory')
+        if not state_path.is_file() and not (raced and lock_path.is_file()):
+            raise ValueError('Refusing to resume an unowned output directory')
+    with lock_path.open('a+') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        state_path = base / 'setup.json'
         if fresh:
             yield None
             return

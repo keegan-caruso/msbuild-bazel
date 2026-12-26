@@ -1,11 +1,8 @@
 """Qualification parity must preserve case counts and failed outcomes."""
 from collections import Counter
-from pathlib import Path
-import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'runtime'))
-from case_names import normalize, shuffled
+from tests.runtime.case_names import normalize, shuffled
 
 
 class CaseNamesTests(unittest.TestCase):

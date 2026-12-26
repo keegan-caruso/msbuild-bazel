@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.source_runtime import native
+from scripts.source_runtime.recipes import read_recipe
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT/'scripts'))
-from source_runtime.recipes import read_recipe
-from source_runtime import native
 sys.path.insert(0, str(ROOT/'tests/graph_build/upstream'))
 from runtime_product_declarations import declare_product
 from runtime_product_test import sdk_absent_system_arguments
