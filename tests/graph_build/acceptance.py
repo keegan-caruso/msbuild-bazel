@@ -27,7 +27,7 @@ def main():
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=False)
-    # Windows keeps the standalone SDK controls until the dev suite is qualified there.
+    # Windows runs the same classes from the standalone Release assembly.
     if sys.platform in ("linux", "darwin"):
         targets = ["//tests/suites:graph_" + name for name in DIRECT]
         check(args.directory, "graph", bazel_startup("test", *targets, "--jobs=2", "--local_test_jobs=1",
@@ -37,7 +37,11 @@ def main():
         assembly = ROOT / 'tests/managed/bin/Release/net11.0/ManagedTests.dll'
         for name in DIRECT:
             case = 'Graph' + name.title().replace('_', '')
-            check(args.directory, name, [str(sdk / 'dotnet.exe'), str(assembly), '-parallelMode', 'none', '-class', case])
+            report = args.directory.resolve() / (name + '.xml')
+            check(args.directory, name, [str(sdk / 'dotnet.exe'), str(assembly), '-parallelMode', 'none',
+                                         '-class', case, '-result-junit', str(report)])
+            if '<testcase ' not in report.read_text(encoding='utf-8'):
+                raise SystemExit(f'{case} selected no tests: {report}')
     for name in NESTED:
         check(args.directory, name, [sys.executable, str(ROOT / "tests/graph_build" / (name + ".py"))])
     # The integration wrapper opens its runner and workspace through physical runfiles.

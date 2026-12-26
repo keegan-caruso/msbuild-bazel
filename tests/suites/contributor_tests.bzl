@@ -1,7 +1,7 @@
 """Fast source SDK controls and contributor script tests."""
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load(":test_support.bzl", "dotnet_test")
+load(":test_support.bzl", "fixture_test")
 
 _SDK = "tests/source_sdk/"
 _GRAPH = "tests/graph_build/"
@@ -87,7 +87,6 @@ _INPUTS = {
         "tests/source_sdk/native_overlay/packages-amd64.json",
     ],
     "source_sdk/source_action_recovery": [_FIXTURE_HOST, _SDK + "source_action_recovery.py"],
-    "bootstrap/toolchain_pins": ["scripts/toolchain_pins.py", "scripts/toolchain-pins.sh", "scripts/toolchains.json"],
 }
 
 def contributor_tests(name = "contributor_tests"):
@@ -109,16 +108,23 @@ def contributor_tests(name = "contributor_tests"):
             "//msbuild/private:sync_preparation.bzl",
         ],
     )
-    suites = {"sdk_contracts": [":sdk_contracts_sdk_bootstrap"]}
+    sh_test(
+        name = "bootstrap_toolchain_pins",
+        srcs = ["check_bootstrap_pins.sh"],
+        data = ["//:scripts/toolchain-pins.sh"],
+        size = "small",
+    )
+    suites = {
+        "bootstrap": [":bootstrap_toolchain_pins"],
+        "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
+    }
     for key, data in _INPUTS.items():
         directory, stem = key.split("/")
         target = directory + "_" + stem
-        dotnet_test(
+        fixture_test(
             name = target,
             src = "tests/%s/test_%s.py" % (directory, stem),
             data = data,
-            unittest = True,
-            sdk = False,
         )
         suites.setdefault(directory, []).append(":" + target)
     for directory, tests in suites.items():

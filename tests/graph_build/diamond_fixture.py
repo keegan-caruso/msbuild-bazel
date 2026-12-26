@@ -6,8 +6,6 @@ import shutil
 from fixture_host import digest, iter_execution_log as execution_records, sdk_declaration
 from qualify import ROOT
 
-SYNC = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
-
 
 def fixture(root):
     root.mkdir()

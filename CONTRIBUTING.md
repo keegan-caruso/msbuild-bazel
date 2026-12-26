@@ -6,7 +6,9 @@ Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild 
 
 Run `bash scripts/setup.sh` to install pinned Bazelisk. You can skip setup if Bazelisk is already on `PATH`. The launcher prefers `RULES_MSBUILD_BAZEL`, then `RULES_MSBUILD_BAZELISK`, then the local installation, then `PATH`. It keeps the caller’s workspace and selects Bazel 9.3.3 from the rules checkout. Use `USE_BAZEL_VERSION` for experiments.
 
-Run one suite or one target from the rules checkout on macOS or Linux. Bazel fetches Python 3.14, the SDK pinned by `global.json` and the locked xUnit archives as needed. Bazel also needs a C++ toolchain to analyze the Python launcher. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu. No prior Release build is required.
+Run a suite or target from the rules checkout on macOS or Linux. The unit and direct graph tests share the SDK pinned by `global.json` and locked xUnit archives. Bazel fetches both. No prior Release build or host Python is required.
+
+Portable tooling and contributor suites also use Bazel-managed Python 3.14. Its launcher requires a C++ toolchain. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu.
 
 ```sh
 bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors
@@ -17,7 +19,7 @@ bash scripts/bazel.sh test //tests/suites:contributor_tests --jobs=2 --local_tes
 bash scripts/bazel.sh test //tests/suites:managed_SyncInputs --test_output=errors
 ```
 
-The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit class has a `managed_<ClassName>` target and writes JUnit XML. Add new classes and their input files in [managed.bzl](tests/suites/managed.bzl). When changing packages, update [the lockfile](tests/managed/packages.lock.json) and [the archive manifest](tests/managed/nuget.lock.json). For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md#bazel-test-suites).
+The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit class has a `managed_<ClassName>` target and writes JUnit XML. Direct graph checks also keep their `graph_<name>` labels, such as `//tests/suites:graph_private_assets`. Add new classes and their input files in [managed.bzl](tests/suites/managed.bzl). When changing packages, update [the lockfile](tests/managed/packages.lock.json) and [the archive manifest](tests/managed/nuget.lock.json). For a fresh run add `--nocache_test_results`. See [coverage and limits](docs/support.md#bazel-test-suites).
 
 ## Checks
 
@@ -45,7 +47,7 @@ export RULES_MSBUILD_GRAPHBUILD="$PWD/bazel-bin/tests/suites/GraphBuild.tool/Gra
 python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
 ```
 
-On Windows without the Bazel dev suite, run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). Run a focused class with `bash scripts/test-managed.sh -class Observations`.
+On Windows without the Bazel dev suite, run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). For example, `bash scripts/test-managed.sh -class Observations` builds the Release test assembly and runs one class. Run this before Windows graph acceptance, which invokes `tests/managed/bin/Release/net11.0/ManagedTests.dll` directly.
 
 Calibrate a partition benchmark with `bash scripts/bazel.sh run //tests/suites:dotnet -- run --file tests/graph_build/partition_profile.cs -- DIRECTORY [--edits FILE]`.
 
@@ -67,7 +69,7 @@ The disposable runner copies a read-only source mount and saves reports in `arti
 
 ## Integration tests
 
-Run one consumer with `bash scripts/bazel.sh test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite groups the 13 macOS and Linux consumers. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
+Run one consumer with `bash scripts/bazel.sh test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite includes the `external_projects`, `package_locks` and `package_sdks` consumers. The `prepared_package_sdks` case requires the qualified Linux ARM64 guest. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
 
 Declare each case once in [BUILD.bazel](tests/integration/BUILD.bazel). The [integration macro](tests/integration/integration.bzl) uses `rules_bazel_integration_test` to supply the pinned Bazel binary and fixture. Use [steps](tests/integration/steps.bzl) for ordered edits and commands. For output comparisons, process control or structured assertions, add a method to the [shared C# runner](tests/integration/Scenario.cs) and register it in [Dispatch.cs](tests/integration/scenarios/Dispatch.cs). The runner extracts the rules archive beside an independent consumer and shuts down its private Bazel server on exit.
 

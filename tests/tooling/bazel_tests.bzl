@@ -1,6 +1,6 @@
 """Offline tooling checks with a separate runfiles closure per test module."""
 
-load("//tests/suites:test_support.bzl", "dotnet_test")
+load("//tests/suites:test_support.bzl", "fixture_test")
 
 _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
@@ -57,7 +57,7 @@ _RECIPES = [
 
 _TESTS = {
     "test_case_names": ["tests/runtime/case_names.py"],
-    "test_desktop_harness": _DESKTOP_HARNESS,
+    "test_desktop_harness": _DESKTOP_HARNESS + [".bazelversion"],
     "test_fixture_cleanup": [_FIXTURE_HOST],
     "test_graph_editor": ["examples/graph-editor/export.py"],
     "test_jit_handoff": [_UPSTREAM + "runtime_jit_public_consumer.py"],
@@ -149,13 +149,11 @@ _TESTS = {
 def tooling_tests(name = "portable_tooling"):
     """Register portable unit tests in the test package."""
     for stem, data in _TESTS.items():
-        dotnet_test(
+        fixture_test(
             name = "tooling_" + stem,
             src = "tests/tooling/" + stem + ".py",
             data = data,
-            tools = [],
             sdk = stem in ["test_graph_editor", "test_winforms_source", "test_wpf_consumer", "test_wpf_inventory"],
-            unittest = True,
         )
 
     native.test_suite(
