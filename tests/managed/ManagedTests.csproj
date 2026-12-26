@@ -12,7 +12,7 @@
     <Using Include="Xunit" />
     <Compile Include="../../tools/IsolatedDotnet.cs;../../tools/ArtifactTools/Staging.cs;../../tools/RelativePathComponents.cs;../../tools/Runfiles.cs;../../tools/FileDigests.cs;../../tools/MSBuildPolicy.cs;../../tools/CppCliOutputPaths.cs;../../tools/GraphContract.cs;../../tools/GraphSourcePattern.cs;../../tools/NuGetLocks.cs" />
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.0" />
-    <Compile Include="../../tools/ProjectSync/FileObservation.cs;../../tools/OutputOwnershipIndex.cs;../../tools/GraphBuild/OutputOwnership.cs;../../tools/NoLinkTree.cs;../../tools/ConfiguredProjectKey.cs" />
+    <Compile Include="../../tools/ProjectSync/FileObservation.cs;../../tools/ProjectSync/NuGetRestoreMetadata.cs;../../tools/OutputOwnershipIndex.cs;../../tools/GraphBuild/OutputOwnership.cs;../../tools/NoLinkTree.cs;../../tools/ConfiguredProjectKey.cs" />
     <Reference Include="Microsoft.Build" HintPath="$(MSBuildBinPath)/Microsoft.Build.dll" />
     <Reference Include="Microsoft.Build.Framework" HintPath="$(MSBuildBinPath)/Microsoft.Build.Framework.dll" />
   </ItemGroup>

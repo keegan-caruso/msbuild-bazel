@@ -6,26 +6,9 @@ namespace RulesMSBuild.ProjectSync;
 // Extract owned values before disposing the document; no assets DOM is retained.
 internal sealed record NuGetRestoreMetadata(string ProjectPath, string[] ConfigFilePaths, string[] Targets, string AssetsPath)
 {
-    internal static NuGetRestoreMetadata[] Read(
-        string workspace,
-        Dictionary<string, (DateTime LastWriteTimeUtc, long Length, NuGetRestoreMetadata Value)>? cache = null) =>
-        Directory.GetFiles(workspace, "project.assets.json", SearchOption.AllDirectories).Select(assets =>
-        {
-            if (cache is not null)
-            {
-                var info = new FileInfo(assets);
-                if (cache.TryGetValue(assets, out var cached) &&
-                    cached.LastWriteTimeUtc == info.LastWriteTimeUtc &&
-                    cached.Length == info.Length)
-                {
-                    return cached.Value;
-                }
-                var parsed = Parse(assets);
-                cache[assets] = (info.LastWriteTimeUtc, info.Length, parsed);
-                return parsed;
-            }
-            return Parse(assets);
-        }).ToArray();
+    // Each Restore can rewrite equal-length assets within one filesystem clock tick.
+    internal static NuGetRestoreMetadata[] Read(string workspace) =>
+        Directory.EnumerateFiles(workspace, "project.assets.json", SearchOption.AllDirectories).Select(Parse).ToArray();
 
     private static NuGetRestoreMetadata Parse(string assets)
     {
