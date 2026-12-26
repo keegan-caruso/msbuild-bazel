@@ -237,31 +237,32 @@ internal static class CppCliRestore
         {
             return false;
         }
-        if (!System.IO.Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-            .All(path => outputRelatives.Contains(RelativePathComponents.LogicalRelative(files.Root, path))))
+        var roots = helpers.Values.SelectMany(helper => new[] { helper.Directory, helper.RestoreDirectory }).ToArray();
+        try
+        {
+            foreach (var (path, isDirectory) in NoLinkTree.Entries(directory, "Linked C++/CLI helper Restore output: "))
+            {
+                var relative = RelativePathComponents.LogicalRelative(files.Root, path);
+                if (!isDirectory)
+                {
+                    if (!outputRelatives.Contains(relative))
+                    {
+                        return false;
+                    }
+                    continue;
+                }
+                var prefix = relative + "/";
+                if (!outputRelatives.Any(output => output.StartsWith(prefix, StringComparison.Ordinal)) &&
+                    !roots.Any(root => relative == root || relative.StartsWith(root + "/", StringComparison.Ordinal)))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        catch (InvalidDataException)
         {
             return false;
         }
-        var subdirs = System.IO.Directory.EnumerateDirectories(directory, "*", SearchOption.AllDirectories).ToArray();
-        if (subdirs.Length == 0)
-        {
-            return true;
-        }
-        files.ResolveInputs(subdirs.Select(path => RelativePathComponents.LogicalRelative(files.Root, path)), allowInputLinks: false);
-        var resolvedOutputs = files.ResolveInputs(outputRelatives, allowInputLinks: false).Values.ToArray();
-        var resolvedRoots = files.ResolveInputs(
-            helpers.Values.SelectMany(helper => new[] { helper.Directory, helper.RestoreDirectory }),
-            allowInputLinks: false).Values.ToArray();
-        foreach (var path in subdirs)
-        {
-            var prefix = path + Path.DirectorySeparatorChar;
-            var matched = resolvedOutputs.Any(output => output.StartsWith(prefix, StringComparison.Ordinal)) ||
-                resolvedRoots.Any(root => path == root || path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
-            if (!matched)
-            {
-                return false;
-            }
-        }
-        return true;
     }
 }

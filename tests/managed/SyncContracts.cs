@@ -271,6 +271,15 @@ public sealed class SyncContracts : SyncFixture
     }
 
     [Fact]
+    public void PrivateViewRejectsDanglingDirectoryLinks()
+    {
+        Write("inputs.json", """{"inputs":[],"packages":[],"packageLock":null}""");
+        Directory.CreateSymbolicLink(PathOf("dangling"), PathOf("missing"));
+        string[] flags = ["--inputs", PathOf("inputs.json"), "--runfiles", Root];
+        Assert.Contains("Directory symlink requires explicit sync inputs", Sync(flags: flags, success: false));
+    }
+
+    [Fact]
     public void CompileGlobsRemainConfigurationSpecific()
     {
         MultiFrameworkGroup();

@@ -24,15 +24,20 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
 
     internal static void RequireRealParents(string root, string fullPath, string diagnosticPath, HashSet<string> checkedPaths)
     {
-        for (var current = Path.GetDirectoryName(fullPath)!; checkedPaths.Add(current); current = Path.GetDirectoryName(current)!)
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        for (var current = Path.GetDirectoryName(fullPath); !string.Equals(current, root, comparison); current = Path.GetDirectoryName(current))
         {
+            if (current is null)
+            {
+                throw new InvalidDataException("Path outside graph root: " + diagnosticPath);
+            }
+            if (!checkedPaths.Add(current))
+            {
+                break;
+            }
             if (IsLink(current))
             {
                 throw new InvalidDataException("Symlinks are not supported in graph contracts: " + diagnosticPath);
-            }
-            if (string.Equals(current, root, StringComparison.Ordinal))
-            {
-                break;
             }
         }
     }

@@ -157,7 +157,11 @@ internal static class PartitionRestore
             {
                 throw new InvalidDataException("Reserved restore placeholder in " + source);
             }
-            text = text.Replace(Encode(root), Workspace).Replace(Encode(sdk), Sdk);
+            var encodedRoot = Encode(root);
+            var encodedSdk = Encode(sdk);
+            text = encodedSdk.Length >= encodedRoot.Length
+                ? text.Replace(encodedSdk, Sdk).Replace(encodedRoot, Workspace)
+                : text.Replace(encodedRoot, Workspace).Replace(encodedSdk, Sdk);
         }
         else
         {
