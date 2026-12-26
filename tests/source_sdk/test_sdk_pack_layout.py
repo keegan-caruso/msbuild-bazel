@@ -72,7 +72,7 @@ class SdkPackLayoutTests(unittest.TestCase):
                 layout(Path('/tmp/control'), packs, excluded)
 
     def test_actual_extraction_rejects_missing_or_undeclared_packs(self):
-        for archived in [['Ref', 'ILCompiler'], ['Ref'], ['Ref', 'ILCompiler', 'NewPack'], ['Ref', 'ILCompiler', '.hidden'], ['Ref', 'ILCompiler', 'file:.hidden']]:
+        for archived in [['Ref', 'ILCompiler'], ['Ref', 'ilcompiler'], ['Ref'], ['Ref', 'ILCompiler', 'NewPack'], ['Ref', 'ILCompiler', '.hidden'], ['Ref', 'ILCompiler', 'file:.hidden']]:
             with self.subTest(archived=archived), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 _, action = layout(root, ['Ref', 'ILCompiler'], ['ILCompiler'])
@@ -88,7 +88,6 @@ class SdkPackLayoutTests(unittest.TestCase):
                     # A legacy whole-tree extraction has no required pack list.
                     _, legacy = layout(root, [], [])
                     extract(legacy).check_returncode()
-
 
     def test_lean_extraction_rejects_broken_roslyn_links(self):
         with tempfile.TemporaryDirectory() as temporary:

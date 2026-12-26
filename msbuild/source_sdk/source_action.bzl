@@ -278,21 +278,24 @@ while test "$#" -gt 0; do
     mkdir -p "$root/$destination"
     "$zipper" x "$package" -d "$root/$destination"
 done
-# Each expected name is unique and validated at analysis. Counting every child,
-# including dotfiles, then checking each expected path also rejects extra files.
+# Compare the names returned by the directory itself, even on case-insensitive
+# filesystems. Analysis guarantees unique, space-free names in both lists.
 shopt -s dotglob nullglob
 check_inventory() {
-    local dir="$root/$1" name
+    local dir="$root/$1" entry name
     local entries=("$dir"/*) expected=($2 $3)
     if [[ -L "$dir" || ! -d "$dir" || ${#entries[@]} -ne ${#expected[@]} ]]; then
         echo "Unexpected SDK inventory in $dir" >&2
         exit 1
     fi
-    for name in $2; do
-        [[ -f "$dir/$name" && ! -L "$dir/$name" ]] || { echo "Expected regular SDK file $dir/$name" >&2; exit 1; }
-    done
-    for name in $3; do
-        [[ -d "$dir/$name" && ! -L "$dir/$name" ]] || { echo "Expected SDK directory $dir/$name" >&2; exit 1; }
+    for entry in "${entries[@]}"; do
+        name="${entry##*/}"
+        if [[ ! -L "$entry" && "$name" != *" "* ]]; then
+            [[ -f "$entry" && " $2 " == *" $name "* ]] && continue
+            [[ -d "$entry" && " $3 " == *" $name "* ]] && continue
+        fi
+        echo "Unexpected SDK entry: $entry" >&2
+        exit 1
     done
 }
 if [[ "$framework_mode" == split ]]; then check_inventory shared "" "Microsoft.NETCore.App Microsoft.AspNetCore.App"; fi
