@@ -5,7 +5,6 @@ starts the same workflow interactively; edit workspace/Library/Value.cs or use
 Ctrl+R. The generated callback rebuilds through Bazel, never SDK Csc.
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,13 +17,7 @@ import sys
 import time
 from xml.sax.saxutils import escape, quoteattr
 
-from fixture_host import bazel_environment, bazel_startup, sdk_declaration
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+from fixture_host import ROOT, bazel_environment, bazel_startup, digest, sdk_declaration
 
 
 def artifacts(root):

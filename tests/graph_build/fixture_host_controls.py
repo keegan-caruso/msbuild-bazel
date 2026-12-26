@@ -56,13 +56,14 @@ class FixtureHost(unittest.TestCase):
             self.assertEqual(fixture_host.bazel_environment()['USE_BAZEL_VERSION'], '9.3.3')
 
     def test_ordinary_fixture_sdk_supports_native_windows_architectures(self):
-        with patch.object(fixture_sdk.platform, 'system', return_value='Windows'), patch.object(fixture_sdk.platform, 'machine') as machine:
+        with patch.object(fixture_host.platform, 'system', return_value='Windows'), patch.object(fixture_host.platform, 'machine') as machine:
             for architecture, platform in [('AMD64', 'win-x64'), ('ARM64', 'win-arm64')]:
                 machine.return_value = architecture
-                self.assertIn('platforms=["' + platform + '"]', fixture_sdk.sdk_declarations(version='11.0.100'))
+                self.assertIn('platforms=["' + platform + '"]', fixture_host.sdk_declarations(version='11.0.100'))
+                self.assertEqual(fixture_sdk.sdk_declarations(version='11.0.100'), fixture_host.sdk_declarations(version='11.0.100'))
             machine.return_value = 'unknown'
             with self.assertRaisesRegex(ValueError, 'Unsupported fixture SDK platform'):
-                fixture_sdk.sdk_declarations()
+                fixture_host.sdk_declarations()
 
 
 if __name__ == '__main__':

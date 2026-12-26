@@ -7,12 +7,12 @@ covers the three test/dependency compilation projects, not another 481-node runt
 """
 import argparse
 import ast
-import hashlib
 import json
 import os
 import shutil
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 import time
 import uuid
@@ -20,10 +20,11 @@ import uuid
 from runtime_jit_prepare import CODE, ENTRY, PINNED, TEST_OUTPUT
 
 ROOT = Path(__file__).resolve().parents[3]
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
 
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+from fixture_host import digest
 
 
 def inventory(root):

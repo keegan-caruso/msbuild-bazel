@@ -1,13 +1,12 @@
 """Reviewed custom tasks consume generated Bazel inputs through graph sync."""
 
-import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
+from fixture_host import bazel_environment, bazel_startup, digest, sdk_declaration
 from qualify import DOTNET, ROOT, SDK, run
 
 
@@ -41,21 +40,23 @@ def main():
         (workspace / 'App/Program.cs').write_text('#if GRAPH_PROBE\nSystem.Console.WriteLine(Generated.Value);\n#else\n#error Missing graph property\n#endif')
         (workspace / 'value.txt').write_text('41')
         mapping = {'projectDefaults': {'properties': {'GraphProbe': 'true'}, 'inputItems': {'Schema': ['Mode']}, 'documents': {'App/App.csproj': {
-            'sha256': hashlib.sha256(project.read_bytes()).hexdigest(), 'targets': ['GenerateCode', 'RequireProbe'],
+            'sha256': digest(project), 'targets': ['GenerateCode', 'RequireProbe'],
             'tasks': ['Generate'], 'inputs': ['tools/Task.dll']}}}}
         (workspace / 'mappings.json').write_text(json.dumps(mapping))
         (workspace / 'MODULE.bazel').write_text('module(name="graph_mappings")\n'
             'bazel_dep(name="rules_msbuild",version="0.0.0")\n'
             f'local_path_override(module_name="rules_msbuild",path={json.dumps(str(ROOT))})\n'
             'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
-            'dotnet.sdk(name="dotnet",global_json="//:global.json")\nuse_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n')
+            + sdk_declaration(global_json='//:global.json')
+            + 'use_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n')
         authored = ('load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")\n'
             'genrule(name="task",srcs=["Task.dll"],outs=["generated/Task.dll"],cmd="cp $(location Task.dll) $@")\n'
             'msbuild_sync(name="sync",package_build=True,projects=["App/App.csproj"],mappings="mappings.json",inputs={":task":"tools/Task.dll"})\n')
         (workspace / 'BUILD.bazel').write_text(authored)
-        command = [str(ROOT / 'scripts/bazel-launcher.sh'), f'--output_base={root / "bazel"}']
+        command = bazel_startup('--ignore_all_rc_files', f'--output_base={root / "bazel"}')
+        env = bazel_environment()
         def bazel(*arguments, success=True):
-            result = subprocess.run(command + list(arguments), cwd=workspace, env=os.environ, text=True, capture_output=True)
+            result = subprocess.run(command + list(arguments), cwd=workspace, env=env, text=True, capture_output=True)
             assert (result.returncode == 0) == success, result.stdout + result.stderr
             return result.stdout + result.stderr
         try:

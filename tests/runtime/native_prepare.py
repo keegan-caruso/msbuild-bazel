@@ -4,7 +4,6 @@ Setup may inspect the qualified container; the build action has no network or
 access to its source checkout or tool installation. Runtime choices stay here.
 """
 import argparse
-import hashlib
 import json
 import os
 import posixpath
@@ -12,9 +11,15 @@ import platform
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1] / 'graph_build')
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
+
+from fixture_host import digest
 from native_driver import write_contract
 from native_environment import build_prefix
 from native_version import version_inputs
@@ -40,7 +45,7 @@ here = Path(__file__).resolve().parent
 commit = '60629d14374c56f1cb51819049ad1fa529307f8d'
 temporary = None
 if source.is_file():
-    source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
+    source_sha256 = digest(source)
     assert source_sha256 == '4fae24371e108a046d7bfd30785e9a2f4400552b165b70300a72f855370da3de', 'Pinned runtime source archive changed'
     temporary = tempfile.TemporaryDirectory(prefix='runtime-native-source-')
     prefixes = ['src/coreclr/', 'src/native/', 'eng/native/', 'eng/common/native/', 'eng/Versions.props']
@@ -56,12 +61,6 @@ else:
     source_sha256 = None
     paths = subprocess.check_output(['git','ls-files','src/coreclr','src/native','eng/native','eng/common/native','eng/Versions.props'],cwd=source,text=True).splitlines()
 
-
-def digest(path):
-    h = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024*1024), b''): h.update(block)
-    return h.hexdigest()
 
 def normalize(entry):
     entry.uid=entry.gid=entry.mtime=0

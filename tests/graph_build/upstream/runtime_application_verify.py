@@ -6,8 +6,15 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
+
+from fixture_host import digest
 
 
 def main():
@@ -28,8 +35,6 @@ def main():
     expected = {shared + '/' + name: graph / producer['path'] for name, producer in manifest['managed'].items()}
     expected.update({producer['path']: root / 'bazel-bin' / producer['producer'] / 'runtime.generated' / name
                      for name, producer in manifest['native'].items()})
-    def digest(path):
-        return hashlib.sha256(path.read_bytes()).hexdigest()
     actual = {str(path.relative_to(host)): digest(path) for path in host.rglob('*') if path.is_file()
               and (path.suffix in ['.dll', '.so'] or path.name in manifest['native'])}
     assert actual == {name: digest(path) for name, path in expected.items()}, 'Framework differs from declared source producers'

@@ -9,10 +9,9 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
-import time
 
-from source_action_recovery import actions, digest
+from bazel_runner import run_remote_test
+from source_action_recovery import digest
 
 
 def sdk_digest(workspace):
@@ -34,24 +33,11 @@ def main():
     reports = []
 
     def run(name, cwd, expected, recovery=False, forced=False):
-        log = folder / (name + '.execution.json')
-        base = folder / 'recovery-base' if recovery else args.output_base.resolve()
-        command = [os.environ['RULES_MSBUILD_BAZEL'], '--batch', '--host_jvm_args=-Xmx1024m',
-                   '--output_base=' + str(base)]
-        if recovery:
-            command.append('--output_user_root=' + str(folder / 'recovery-user'))
-        command.extend(['--ignore_all_rc_files', 'test', '//:smoke', '--jobs=1',
-                        '--lockfile_mode=off', '--disk_cache=', '--remote_cache=' + args.cache,
-                        '--remote_upload_local_results=' + str(not recovery).lower(),
-                        '--remote_cache_async=false', '--remote_download_outputs=all',
-                        '--test_output=all', '--execution_log_json_file=' + str(log)])
-        if forced:
-            command.append('--nocache_test_results')
-        started = time.perf_counter()
-        with (folder / (name + '.log')).open('w') as output:
-            result = subprocess.run(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT, timeout=3600)
-        assert result.returncode == expected, folder / (name + '.log')
-        rows = actions(log)
+        returncode, elapsed, rows = run_remote_test(
+            folder, name, cwd, '//:smoke',
+            output_base=args.output_base, cache=args.cache,
+            expected=expected, recovery=recovery, forced=forced, timeout=3600,
+        )
         producers = [row for row in rows if row['mnemonic'] == 'SourceComponentBuild']
         assert all(row['cacheHit'] for row in producers), producers
         if recovery and not forced:
@@ -63,11 +49,11 @@ def main():
             assert tests and all(not row['cacheHit'] for row in tests), tests
             assert all(row['cacheHit'] for row in rows if row not in tests), rows
         assert sdk_digest(cwd) == expected_sdk
-        reports.append({'case': name, 'wallSeconds': round(time.perf_counter() - started, 2),
-                        'exitCode': result.returncode, 'actions': rows})
+        reports.append({'case': name, 'wallSeconds': round(elapsed, 2),
+                        'exitCode': returncode, 'actions': rows})
         (folder / 'report.json').write_text(json.dumps({'sdkBundleSha256': expected_sdk,
                                                        'runs': reports}, indent=2) + '\n')
-        print(name, result.returncode, reports[-1]['wallSeconds'], flush=True)
+        print(name, returncode, reports[-1]['wallSeconds'], flush=True)
 
     library, app = workspace / 'SdkLib.cs', workspace / 'SdkSmoke.cs'
     run('baseline', workspace, 0)

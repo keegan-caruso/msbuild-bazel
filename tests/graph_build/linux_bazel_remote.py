@@ -1,7 +1,6 @@
 """Public Bazel actions recover from HTTP across fresh output bases."""
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +9,7 @@ import subprocess
 import tempfile
 import uuid
 
-from linux_prepared_restore import actions
+from fixture_host import bazel_environment, bazel_startup, digest, read_execution_log
 from qualify import DOTNET, ROOT, SDK, fixture, run
 
 
@@ -52,22 +51,22 @@ def main():
                 (root / 'P0/Code.cs').write_text('public class P0 { public static int Value() => 2; }')
             output = base / ('bazel-' + version + '-' + str(step))
             log = base / (phase + '.json')
-            command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--batch', '--output_base=' + str(output),
+            command = bazel_startup('--batch', '--ignore_all_rc_files', '--output_base=' + str(output)) + [
                        'run', '//:app', '--spawn_strategy=' + args.spawn_strategy,
                        '--remote_cache=' + args.remote_cache, '--disk_cache=', '--remote_cache_async=false',
                        '--execution_log_json_file=' + str(log),
                        '--remote_accept_cached=false' if phase == 'seed' else '--remote_upload_local_results=false']
-            result = subprocess.run(command, cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=version), text=True, capture_output=True)
+            result = subprocess.run(command, cwd=root, env=bazel_environment(USE_BAZEL_VERSION=version), text=True, capture_output=True)
             assert result.returncode == 0, result.stdout + result.stderr
             assert result.stdout.strip().endswith(str(value)), result.stdout
             report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
-            graph = [row for row in actions(log) if row.get('mnemonic') == 'MSBuildGraph']
+            graph = [row for row in read_execution_log(log) if row.get('mnemonic') == 'MSBuildGraph']
             assert len(graph) == 1 and bool(graph[0].get('cacheHit')) == (phase == 'recover'), graph
             assert report['evaluatedProjects'] == 3, report
             if phase == 'recover':
                 continue
             payload = next((output / 'execroot/_main/bazel-out').glob('*-exec*/bin/**/*.runner/GraphBuild.dll'))
-            digests.append(hashlib.sha256(payload.read_bytes()).hexdigest())
+            digests.append(digest(payload))
             print(version, value, json.dumps(report), flush=True)
         assert len(set(digests)) == 1, 'Runner identity must not depend on bootstrap output paths'
         print(json.dumps({'phase': args.phase, 'runnerDigests': digests}), flush=True)

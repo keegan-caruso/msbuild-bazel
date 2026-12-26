@@ -25,6 +25,14 @@ class DesktopHarnessTests(unittest.TestCase):
         sample = self.root / 'sample.bin'
         sample.write_bytes(b'hello-desktop')
         self.assertEqual(harness.digest(sample), hashlib.sha256(b'hello-desktop').hexdigest())
+        self.assertEqual(fixture_host.digest(sample), hashlib.sha256(b'hello-desktop').hexdigest())
+        large = self.root / 'large.bin'
+        payload = b'0123456789abcdef' * 100000
+        large.write_bytes(payload)
+        self.assertEqual(fixture_host.digest(large), hashlib.sha256(payload).hexdigest())
+        empty = self.root / 'empty.bin'
+        empty.write_bytes(b'')
+        self.assertEqual(fixture_host.digest(empty), hashlib.sha256(b'').hexdigest())
         self.assertEqual(str(harness.relative('ref/Foo.dll')), 'ref/Foo.dll')
         for bad in ['', '/abs', 'a\\b', 'C:/x', '../up', 'a/./b', 'a//b']:
             with self.assertRaises(ValueError, msg=bad):
@@ -55,6 +63,38 @@ class DesktopHarnessTests(unittest.TestCase):
         self.assertEqual(harness.sdk_version(fake), '11.0.999')
         self.assertEqual(harness.python_pins(fake), ('2.1.0', '3.15'))
 
+    def test_iter_and_read_execution_log(self):
+        empty = self.root / 'empty.json'
+        empty.write_text('', encoding='utf-8')
+        self.assertEqual(list(fixture_host.iter_execution_log(empty)), [])
+        self.assertEqual(fixture_host.read_execution_log(empty), [])
+
+        whitespace = self.root / 'ws.json'
+        whitespace.write_text('   \n\t\r\n  ', encoding='utf-8')
+        self.assertEqual(list(fixture_host.iter_execution_log(whitespace)), [])
+
+        multi = self.root / 'multi.json'
+        expected = [
+            {'mnemonic': 'MSBuildGraph', 'cacheHit': False},
+            {'mnemonic': 'TestRunner', 'cacheHit': True, 'nested': {'list': [1, 2]}},
+            {'mnemonic': 'Genrule', 'text': 'a}b{c'},
+        ]
+        multi.write_text(
+            '  ' + json.dumps(expected[0]) + json.dumps(expected[1]) + '\n\n\t' + json.dumps(expected[2]) + ' \n',
+            encoding='utf-8',
+        )
+        self.assertEqual(list(fixture_host.iter_execution_log(multi)), expected)
+        self.assertEqual(fixture_host.read_execution_log(multi), expected)
+
+        invalid = self.root / 'invalid.json'
+        invalid.write_text('{"mnemonic": "MSBuildGraph"}\n{broken', encoding='utf-8')
+        stream = fixture_host.iter_execution_log(invalid)
+        self.assertEqual(next(stream), {'mnemonic': 'MSBuildGraph'})
+        with self.assertRaises(json.JSONDecodeError):
+            next(stream)
+        with self.assertRaises(json.JSONDecodeError):
+            fixture_host.read_execution_log(invalid)
+
     def test_bazel_workspace_logs_receipts_traces_and_never_masks_failure(self):
         workspace = self.root / 'app'
         workspace.mkdir()
@@ -72,7 +112,7 @@ class DesktopHarnessTests(unittest.TestCase):
 
         with patch.object(fixture_host, 'bazel_startup', side_effect=lambda *a: ['bazel', *a]), \
                 patch.object(fixture_host, 'bazel_environment', return_value={'ENV': '1'}), \
-                patch.object(harness.subprocess, 'run', side_effect=fake_run):
+                patch.object(fixture_host.subprocess, 'run', side_effect=fake_run):
             with self.assertRaisesRegex(RuntimeError, 'fail-step'):
                 with harness.BazelWorkspace(workspace, self.root / 'base', flags=['--jobs=2'], trace=True) as ws:
                     ws.bazel('sync', 'run', '//:sync')

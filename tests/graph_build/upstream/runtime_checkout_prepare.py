@@ -5,25 +5,22 @@ inputs. Native tools remain an explicitly hashed Linux ARM64 filesystem bundle;
 this does not bootstrap the compiler distribution or the entire runtime repository.
 """
 import argparse
-import hashlib
 import json
 import os
 import shutil
 from pathlib import Path
 import subprocess
+import sys
 
 from runtime_prepare import COMMIT, SOURCE_SHA256
 
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
 
-
-def digest(path):
-    value = hashlib.sha256()
-    with path.open('rb') as source:
-        for block in iter(lambda: source.read(1024 * 1024), b''):
-            value.update(block)
-    return value.hexdigest()
+from fixture_host import digest
 
 
 def main():

@@ -6,7 +6,7 @@ import shutil
 import xml.etree.ElementTree as ET
 
 from desktop_edits import run_matrix, summarize
-from linux_action_recovery import rows
+from fixture_host import read_execution_log
 import winforms_direct as direct
 import winforms_source as source
 
@@ -88,7 +88,7 @@ def seed(producer, work):
     direct.prepare(producer, app)
     source.run_prepared(app, disk_cache=work / 'cache')
     for name, role in [('sync', 'framework'), ('build', 'app')]:
-        stats = summarize(rows(app / (name + '.execution.json')))
+        stats = summarize(read_execution_log(app / (name + '.execution.json')))
         print(name, stats, flush=True)
         if stats['graphs'] != {role: 'built'}:
             raise ValueError('Expected an uncached ' + role + ' graph')

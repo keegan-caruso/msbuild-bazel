@@ -7,17 +7,16 @@ SDK. Keeps logs/reports in FRESH_OUTPUT and shuts down its own Bazel server.
 """
 import argparse
 import functools
-import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
 from pathlib import Path
 import shutil
 import stat
 import subprocess
 import threading
 
-ROOT = Path(__file__).resolve().parents[2]
+from fixture_host import BazelWorkspace, ROOT, bazel_environment, digest
+
 FIXTURE = ROOT / 'tests/fixtures/blazor-wasm'
 
 
@@ -87,18 +86,11 @@ def main():
     shutil.copytree(FIXTURE, workspace)
     module = workspace / 'MODULE.bazel'
     module.write_text(module.read_text().replace('RULES_PATH', str(ROOT)))
-    env = dict(os.environ)
-    startup = [str(ROOT / 'scripts/bazel-launcher.sh'), '--ignore_all_rc_files', f'--output_base={base / "bazel"}']
-
-    def bazel(name, *arguments):
-        with (base / (name + '.log')).open('w') as log:
-            result = subprocess.run(startup + list(arguments), cwd=workspace, env=env, stdout=log, stderr=subprocess.STDOUT)
-        assert result.returncode == 0, f'{name} failed: {base / (name + ".log")}'
-
+    env = bazel_environment()
     results = []
-    try:
-        bazel('sync', 'run', '//:sync', '--jobs=2', '--remote_cache=', '--disk_cache=')
-        bazel('sync-check', 'run', '//:sync', '--jobs=2', '--', '--check')
+    with BazelWorkspace(workspace, base / 'bazel', log_dir=base, write_receipts=False) as ws:
+        ws.bazel('sync', 'run', '//:sync', '--jobs=2', '--remote_cache=', '--disk_cache=')
+        ws.bazel('sync-check', 'run', '//:sync', '--jobs=2', '--', '--check')
         build = workspace / 'BUILD.bazel'
         build.write_text(build.read_text() + '\nload(":graph.generated.bzl", "app_graph")\napp_graph(name="build", profile_build=True)\n')
         original_dll = None
@@ -106,14 +98,14 @@ def main():
             if label == 'wasm-v2':
                 source = workspace / 'App/Counter.razor'
                 source.write_text(source.read_text().replace('wasm-v1', 'wasm-v2'))
-            bazel(label, 'build', '//:build', '--jobs=2', '--remote_cache=', '--disk_cache=',
-                  f'--execution_log_json_file={base / (label + "-execution.json")}')
+            ws.bazel(label, 'build', '//:build', '--jobs=2', '--remote_cache=', '--disk_cache=',
+                     f'--execution_log_json_file={base / (label + "-execution.json")}')
             graph = workspace / 'bazel-bin/build.graph'
             report = json.loads((graph / 'report.json').read_text())
             assert report['compilerTasks'] == 1, report
             (base / (label + '-graph.json')).write_text(json.dumps(report, indent=2) + '\n')
             staged = graph / 'workspace'
-            dll = hashlib.sha256((staged / 'App/bin/Release/net11.0/App.dll').read_bytes()).hexdigest()
+            dll = digest(staged / 'App/bin/Release/net11.0/App.dll')
             if original_dll is not None:
                 assert dll != original_dll, 'Razor edit did not change managed bytes'
             original_dll = dll
@@ -137,11 +129,9 @@ def main():
                 compilerTasks=report['compilerTasks'], browser=browser['browser'], architecture=browser['architecture'],
                 managedCount=browser['managedCount'], wasmResponses=sum(row['url'].endswith('.wasm') for row in browser['requests'])))
             print(f"PASS: {label}, graph compile, Wasm architecture, two managed browser clicks", flush=True)
-        bazel('edited-sync-check', 'run', '//:sync', '--jobs=2', '--', '--check')
-        (base / 'summary.json').write_text(json.dumps(dict(sdk='11.0.100', bazel=env.get('USE_BAZEL_VERSION') or (ROOT / '.bazelversion').read_text().strip(),
+        ws.bazel('edited-sync-check', 'run', '//:sync', '--jobs=2', '--', '--check')
+        (base / 'summary.json').write_text(json.dumps(dict(sdk='11.0.100', bazel=env['USE_BAZEL_VERSION'],
             packages=len(json.loads((workspace / 'nuget.lock.json').read_text())['packages']), runs=results), indent=2) + '\n')
-    finally:
-        bazel('shutdown', 'shutdown')
 
 
 if __name__ == '__main__':

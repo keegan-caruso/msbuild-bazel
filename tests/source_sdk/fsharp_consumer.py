@@ -2,11 +2,10 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
 import shutil
-import subprocess
 
+from bazel_runner import bazel_binary, run_logged
 from source_action_recovery import actions, check_direct_sdk
 
 
@@ -26,7 +25,6 @@ def main():
     (workspace / 'MODULE.bazel').write_text(template.replace('"../.."', json.dumps(str(rules))))
 
     def bazel(label, command, target, *options, base='base', success=True):
-        binary = os.environ.get('RULES_MSBUILD_BAZEL', str(rules / 'scripts/bazel-launcher.sh'))
         flags = [
             '--batch', '--host_jvm_args=-Xmx1024m',
             '--output_base=' + str(root / base),
@@ -35,14 +33,11 @@ def main():
             '--remote_upload_local_results=false',
             '--disk_cache=' + str(root / 'disk-cache'),
         ]
-        log_path = root / (label + '.log')
-        with log_path.open('w') as log:
-            result = subprocess.run([binary, *flags, *options], cwd=workspace, stdout=log,
-                                    stderr=subprocess.STDOUT, timeout=7200)
-        text = log_path.read_text()
-        if success is not None and (result.returncode == 0) != success:
-            raise RuntimeError(label + '\n' + text[-5000:])
-        return result.returncode, text
+        returncode, _, text = run_logged(
+            root, label, [bazel_binary(), *flags, *options], workspace,
+            expected_success=success, timeout=7200,
+        )
+        return returncode, text
 
     sync_log = root / 'sync.execution.json'
     bazel('sync', 'run', '//:sync', '--execution_log_json_file=' + str(sync_log))

@@ -16,8 +16,15 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import urllib.parse
+
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from fixture_host import digest as file_digest, read_execution_log
 
 
 class Cache(ThreadingHTTPServer):
@@ -118,13 +125,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def rows(path):
-    data, result, decoder = path.read_text(encoding='utf-8'), [], json.JSONDecoder()
-    while data.strip():
-        data = data.lstrip()
-        item, size = decoder.raw_decode(data)
-        result.append(item)
-        data = data[size:]
-    return result
+    return read_execution_log(path)
 
 
 def tree(root):
@@ -137,11 +138,7 @@ def tree(root):
             if path.is_symlink():
                 result[relative] = {'link': os.readlink(path)}
             elif path.is_file():
-                h = hashlib.sha256()
-                with path.open('rb') as source:
-                    for chunk in iter(lambda: source.read(1024 * 1024), b''):
-                        h.update(chunk)
-                result[relative] = {'sha256': h.hexdigest(), 'mode': info.st_mode & 0o777}
+                result[relative] = {'sha256': file_digest(path), 'mode': info.st_mode & 0o777}
             elif path.is_dir():
                 result[relative] = {'directory': True, 'mode': info.st_mode & 0o777}
             else:

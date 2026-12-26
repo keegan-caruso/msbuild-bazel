@@ -58,6 +58,7 @@ def prepare(seed, vmr, work):
         shutil.copyfile(HERE / name, work / name)
     helpers = [HERE / name for name in ['component_outputs.py', 'inventory.py', 'source_action_prepare.py']]
     helpers.append(HERE.parent / 'runtime/native_environment.py')
+    helpers.append(HERE.parent / 'graph_build/fixture_host.py')
     for name, dependencies in nodes.items():
         prefix = work / ('component_' + name)
         built = [item['Identity'] for item in graph['nodes'][name]['Items']['BuiltSdkPackage']]

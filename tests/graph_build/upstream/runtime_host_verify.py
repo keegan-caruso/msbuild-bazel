@@ -1,12 +1,18 @@
 """Verify graph/native host products and execute a probe with the SDK absent."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
+
+from fixture_host import digest
 
 
 def main():
@@ -27,8 +33,6 @@ def main():
         'System.Private.CoreLib.dll': graph / 'artifacts/bin/coreclr/linux.arm64.Release/IL/System.Private.CoreLib.dll',
         'System.Runtime.dll': graph / 'artifacts/bin/System.Runtime/Release/net10.0/System.Runtime.dll',
     }
-    def digest(path):
-        return hashlib.sha256(path.read_bytes()).hexdigest()
     expected = {name: digest(path) for name, path in products.items()}
     assert expected == {name: digest(host / name) for name in expected}
     binaries = {p.name for p in host.iterdir() if p.is_file() and (p.suffix in ['.dll', '.so'] or p.name == 'corerun')}

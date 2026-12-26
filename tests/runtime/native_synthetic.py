@@ -10,6 +10,12 @@ import sys
 import tarfile
 import tempfile
 
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1] / 'graph_build')
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
+
+from fixture_host import read_execution_log
+
 
 def component_archive_control():
     # Updated native inputs already contain bootstrap headers. Composing a
@@ -71,9 +77,7 @@ def run(name,success=True,value=7):
     with (report/(name+'.log')).open('w') as stream:
         p=subprocess.run(start+['build','//native:runtime','--jobs=2','--strategy=MSBuildGraph=linux-sandbox','--disk_cache='+str(report/'cache'),'--execution_log_json_file='+str(log)],cwd=workspace,stdout=stream,stderr=subprocess.STDOUT,timeout=240)
     assert (p.returncode==0)==success,(name,(report/(name+'.log')).read_text()[-5000:])
-    rows=[];text=log.read_text();decoder=json.JSONDecoder()
-    while text.strip():
-        row,end=decoder.raw_decode(text.lstrip());text=text.lstrip()[end:];rows.append(row)
+    rows=read_execution_log(log)
     ran=[r['targetLabel'] for r in rows if r.get('mnemonic')=='RuntimeNative' and not r.get('cacheHit')]
     if success:
         library=workspace/'bazel-bin/native/runtime.generated'/library_name

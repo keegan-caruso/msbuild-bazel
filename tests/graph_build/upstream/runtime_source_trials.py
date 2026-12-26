@@ -19,9 +19,11 @@ from urllib.request import url2pathname
 import uuid
 import zipfile
 
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
 
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+from fixture_host import digest
 
 
 def replace_input(path, data, attributes=None):
