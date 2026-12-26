@@ -85,7 +85,7 @@ internal sealed class EvaluatedGraph(
         var relative = WorkspaceView.Safe(RelativePathComponents.LogicalRelative(root, full));
         var parent = Path.GetDirectoryName(full);
         List<string>? uncheckedParents = null;
-        while (parent is not null && !string.Equals(parent, root, StringComparison.Ordinal))
+        while (parent is not null && !RelativePathComponents.NativeComparer.Equals(parent, root))
         {
             if (verifiedDirectories.ContainsKey(parent))
             {
@@ -345,7 +345,7 @@ internal static class GraphEvaluation
             project.GetPropertyValue("UsingMicrosoftNoTargetsSdk").Equals("true", StringComparison.OrdinalIgnoreCase);
         var il = Path.GetExtension(path) == ".ilproj" && sdkNames.Contains("Microsoft.NET.Sdk.IL", StringComparer.Ordinal) &&
             project.GetPropertyValue("Language") == "IL";
-        var cpp = Path.GetExtension(path) == ".vcxproj";
+        var cpp = CppHelperBinding.IsNativeProject(path);
         var cli = cpp && project.GetPropertyValue("CLRSupport") == "NetCore" && project.GetPropertyValue("ConfigurationType") == "DynamicLibrary";
         if (cpp && ((!cli && !mappings.CppCliHelpers.ContainsKey(relativePath)) ||
             project.GetPropertyValue("TargetPath").Length == 0 || !project.Targets.ContainsKey("Build")))

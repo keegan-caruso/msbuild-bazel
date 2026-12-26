@@ -24,8 +24,7 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
 
     internal static void RequireRealParents(string root, string fullPath, string diagnosticPath, HashSet<string> checkedPaths)
     {
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        for (var current = Path.GetDirectoryName(fullPath); !string.Equals(current, root, comparison); current = Path.GetDirectoryName(current))
+        for (var current = Path.GetDirectoryName(fullPath); !RelativePathComponents.NativeComparer.Equals(current, root); current = Path.GetDirectoryName(current))
         {
             if (current is null)
             {
@@ -68,7 +67,7 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
             throw new InvalidDataException("Expected a workspace-relative path: " + relative);
         }
         var path = Path.GetFullPath(relative, Root);
-        for (var current = path; current != Root; current = Path.GetDirectoryName(current)!)
+        for (var current = path; !RelativePathComponents.NativeComparer.Equals(current, Root); current = Path.GetDirectoryName(current)!)
         {
             if (IsLink(current))
             {

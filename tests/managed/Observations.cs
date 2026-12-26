@@ -12,6 +12,16 @@ public sealed class Observations : ToolFixture
     private static bool Overlap(string left, string right) => left == right || left.StartsWith(right + "/", StringComparison.Ordinal) || right.StartsWith(left + "/", StringComparison.Ordinal);
 
     [Fact]
+    public void LogicalRunfileParentsPreserveSeparatorsAndNativeComparisonsRespectHost()
+    {
+        Assert.Equal("bin/Release/net11.0", RelativePathComponents.LogicalParent("bin/Release/net11.0/Library.dll"));
+        Assert.Null(RelativePathComponents.LogicalParent("Library.dll"));
+        Assert.Equal(OperatingSystem.IsWindows(), RelativePathComponents.NativeComparer.Equals("Repo/App", "repo/app"));
+        CppCliOutputPaths.ValidateContract("Bridge.VCXPROJ", "obj/CppCliSupport/CppClrSupport_Bridge.csproj",
+            new string('a', 64), "net11.0", "win-x64", "Invalid helper: ");
+    }
+
+    [Fact]
     public void DigestEncodingsModesAndMutation()
     {
         var path = Path.GetTempFileName();

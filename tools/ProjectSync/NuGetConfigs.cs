@@ -10,18 +10,18 @@ internal static class NuGetConfigs
         }
     }
 
-    internal static SortedDictionary<string, string> Capture(string workspace, IEnumerable<string> configPaths, string source, string home, Dictionary<string, string> originals)
+    internal static SortedDictionary<string, string> Capture(string workspace, IEnumerable<string> configPaths, string home, Dictionary<string, string> originals)
     {
         var configs = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var item in configPaths)
         {
             var path = Path.GetFullPath(item);
-            if (path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            if (path.StartsWith(home + Path.DirectorySeparatorChar, RelativePathComponents.NativeComparison))
             {
                 // Only NuGet's defaults created inside this update's private home.
                 continue;
             }
-            if (!path.StartsWith(workspace + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            if (!path.StartsWith(workspace + Path.DirectorySeparatorChar, RelativePathComponents.NativeComparison))
             {
                 throw new InvalidDataException("NuGet Restore read configuration outside the workspace; existing locks were left unchanged: " + path);
             }
@@ -38,7 +38,7 @@ internal static class NuGetConfigs
                 }
                 relative = WorkspaceView.Safe(Path.GetRelativePath(workspace, files[0]).Replace('\\', '/'));
             }
-            if (!originals.TryGetValue(Path.Combine(source, relative), out var digest))
+            if (!originals.TryGetValue(relative, out var digest))
             {
                 throw new InvalidDataException("NuGet Restore read an unauthored config; existing locks were left unchanged: " + relative);
             }

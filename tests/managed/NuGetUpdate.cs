@@ -582,6 +582,24 @@ public sealed class NuGetUpdate : ToolFixture
     }
 
     [Fact]
+    public void RestoreKeepsNestedConfigAndLockPathsLogical()
+    {
+        Write("NuGet.Config", EmptySources);
+        Write("src/lib/NuGet.Config", EmptySources);
+        Write("src/lib/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        var args = Update(Root, "src/lib/App.csproj");
+        ExpectSuccess(args);
+        var manifest = JsonNode.Parse(Read("nuget.lock.json"))!;
+        Assert.NotNull(manifest["configDigests"]!["src/lib/NuGet.Config"]);
+        Assert.Contains("src/lib/packages.lock.json", manifest["lockFiles"]!.AsArray().Select(item => item!.GetValue<string>()));
+        ExpectSuccess([.. args, "--check"]);
+    }
+
+    [Fact]
     public void RestorePreservesAuthoredConfigSpellingAndChecksContents()
     {
         Write("nuget.config", EmptySources);

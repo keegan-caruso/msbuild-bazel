@@ -12,6 +12,8 @@ internal static class CppHelperBinding
     internal const string CppCliTarget = "CppCliHelper";
     internal const string CppTarget = "CppHelper";
 
+    internal static bool IsNativeProject(string path) => Path.GetExtension(path).Equals(".vcxproj", StringComparison.OrdinalIgnoreCase);
+
     internal static bool HasHelperTarget(ProjectInstance project) =>
         project.Targets.ContainsKey(CppCliTarget) || project.Targets.ContainsKey(CppTarget);
 
@@ -49,7 +51,7 @@ internal static class CppHelperBinding
         }
         var directory = Path.GetFullPath(intermediate, Path.GetDirectoryName(node.FullPath)!);
         var expected = Path.Combine(directory, native ? "CppSupport" : "CppCliSupport", Path.GetFileName(project));
-        if (project != RelativePathComponents.LogicalRelative(root, expected))
+        if (!RelativePathComponents.NativeComparer.Equals(project, RelativePathComponents.LogicalRelative(root, expected)))
         {
             throw new InvalidDataException("C++/CLI helper does not match evaluated project: " + node.FullPath);
         }
@@ -75,7 +77,7 @@ internal static class CppCliOutputPaths
         string runtimeIdentifier,
         string errorPrefix)
     {
-        if (!RelativePathComponents.IsSafeRelative(native) || Path.GetExtension(native) != ".vcxproj" ||
+        if (!RelativePathComponents.IsSafeRelative(native) || !CppHelperBinding.IsNativeProject(native) ||
             string.IsNullOrEmpty(project) || !RelativePathComponents.IsSafeRelative(project) ||
             !project.Split('/').Contains("obj") ||
             sha256 is not { Length: 64 } || !sha256.All(char.IsAsciiHexDigit) ||
