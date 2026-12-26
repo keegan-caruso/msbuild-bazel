@@ -25,7 +25,7 @@ public sealed class ShellSetup : ToolFixture
     {
         Write(".bazelversion", "9.3.3\n");
         Directory.CreateDirectory(PathOf("scripts"));
-        foreach (var script in new[] { "setup.sh", "env.sh", "dotnet.sh", "check.sh", "bazel-launcher.sh" })
+        foreach (var script in new[] { "setup.sh", "env.sh", "dotnet.sh", "bazel-launcher.sh" })
             File.Copy(Path.Combine(Repository, "scripts", script), PathOf("scripts", script));
 
         void Link(string name) => File.CreateSymbolicLink(PathOf("commands", name),

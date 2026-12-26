@@ -17,14 +17,9 @@ The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit clas
 
 ## Checks
 
-```sh
-bash scripts/setup.sh
-bash scripts/validation.sh common
-bash scripts/validation.sh version
-bash scripts/validation.sh acceptance /tmp/fresh-graph-acceptance
-```
+Setup acquires pinned contributor tools. `//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`buildifier`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (toolchain pins, SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
 
-Setup acquires pinned contributor tools. Checks cover shell/Starlark/pins, owned .NET formatting/warnings/unit tests, and rule contracts. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
+On Windows without the Bazel dev suite, run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). Run a focused class with `bash scripts/test-managed.sh -class Observations`.
 
 ## Integration tests
 
@@ -47,4 +42,4 @@ Describe the problem, change, checks, and limits. Bug reports need a small repro
 
 ## Source releases
 
-From the intended release commit, run `bash scripts/package-release.sh NEW_DIRECTORY`. This requires Git, Bash, tar and OpenSSL. The source archive contains tracked files at HEAD. The BCR archive contains the registry entry including the exact source digest. Before publishing, test a copy of the registry with its source URL pointing at the local archive. Build `//:layout` from a clean copy of `.bcr/smoke` with both registry flags. Repeat the quickstart through the public asset URL after uploading both archives to the corresponding GitHub release. Keep existing assets unchanged. Submit new registry versions separately following the [BCR guidelines](https://github.com/bazelbuild/bazel-central-registry/blob/main/docs/README.md).
+From a clean checkout of the intended release commit, run `bash scripts/bazel.sh build //tests/suites:release_bundle`. The output directory (`bazel-bin/tests/suites/release_bundle`) contains the deterministic source archive, the BCR registry archive (including the exact source digest), and `SHA256SUMS`. Before publishing, test a copy of the registry with its source URL pointing at the local archive. Build `//:layout` from a clean copy of `.bcr/smoke` with both registry flags. Repeat the quickstart through the public asset URL after uploading both archives to the corresponding GitHub release. Keep existing assets unchanged. Submit new registry versions separately following the [BCR guidelines](https://github.com/bazelbuild/bazel-central-registry/blob/main/docs/README.md).

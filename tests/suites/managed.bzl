@@ -5,7 +5,6 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 _CASES = {
     "Bootstrap": [],
     "LauncherStaging": [],
-    "CiDispatch": [],
     "ShellSetup": [],
     "Artifacts": ["ArtifactTools"],
     "GraphOutputs": ["ArtifactTools"],
@@ -34,12 +33,10 @@ _CASES = {
 _DATA = {
     "Bootstrap": ["//:.bazelrc", "//:scripts/env.sh", "//:scripts/bazel-launcher.sh", "//:scripts/bazel.sh"],
     "LauncherStaging": ["//msbuild/private:defaults.bzl"],
-    "CiDispatch": ["//:scripts/ci-linux.sh", "//:scripts/env.sh", "//:scripts/validation.sh"],
     "ShellSetup": ["//:scripts/" + f for f in [
         "setup.sh",
         "env.sh",
         "dotnet.sh",
-        "check.sh",
         "bazel-launcher.sh",
     ]],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
