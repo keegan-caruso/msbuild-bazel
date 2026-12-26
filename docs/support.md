@@ -30,7 +30,7 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 | `unit_tests` | 29 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
 | `dotnet_checks` | `-warnaserror` Release build and `dotnet format` verification for all four tools |
 | `repo_checks` | `dotnet_checks`, `starlark_lint`, `shell_syntax`, `unit_tests`, `portable_tooling`, and `contributor_tests` |
-| `graph_controls` | Direct graph fixtures |
+| `graph_controls` | Direct graph and evaluation checks in the shared xUnit assembly, with the original `graph_*` labels |
 | `portable_tooling` | Python checks for graph tooling and desktop qualification helpers |
 | `contributor_tests` | Source SDK, host tooling, bootstrap pins, benchmark helpers and SDK contracts |
 
@@ -44,18 +44,21 @@ In a separate directory, `bash scripts/setup.sh --with-dotnet` installed both to
 
 ### Regression coverage on macOS ARM64
 
-With SDK 11.0.100 and Bazel 9.3.3, the following checks passed on macOS ARM64 (`//tests/suites:repo_checks`, `//tests/analysis:all`, `//tests/integration:execution_requirements`, `//tests/integration:sdk_repository`, `//tests/integration:quickstart`, and the six additional graph checks).
+Bazel 9.3.3 and SDK 11.0.100 passed 233 repository, analysis and direct graph targets on macOS ARM64. The final run executed 46 targets and reused 187 cached results. The direct fixtures run without Python. Portable tooling and contributor suites still use Bazel-managed Python.
 
 ```sh
 bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all \
-    --jobs=2 --local_test_jobs=1 --test_output=errors --keep_going
-bash scripts/bazel.sh test //tests/integration:execution_requirements \
-    //tests/integration:sdk_repository //tests/integration:quickstart \
-    --test_output=errors
-bash scripts/bazel.sh test //tests/suites:graph_input_integrity //tests/suites:graph_prepared_restore \
-    //tests/suites:graph_sandbox_inputs //tests/suites:graph_packaging_outputs \
-    //tests/suites:graph_qualify //tests/suites:graph_design_time \
-    --jobs=2 --local_test_jobs=1 --keep_going --test_output=errors
+    //tests/suites:graph_controls --jobs=4 --local_test_jobs=4 --test_output=errors --keep_going
+```
+
+The producer and consumer checks cover reference selection, stale schemas and missing DLLs. Fresh outputs matched raw MSBuild for mixed frameworks and for source, resource, metadata and property edits. The partition calibration command and its predecessor produced equivalent JSON on four synthetic runs. These local checks do not verify remote cache reuse.
+
+Ten nested integration targets passed across three runs in disposable consumer workspaces. The generated-package check used the pinned .NET 11 SDK, verified a producer edit and rejected missing output, incorrect identity and a source archive. The Linux ARM64 prepared package SDK and Arcade workflows were outside this run. The design-time check resolves staged references and edited sources without compiling the incomplete app. The package-lock case verifies that sync rejects an incomplete dependency closure even when an ambient feed contains the missing package.
+
+```sh
+bash scripts/bazel.sh test //tests/integration:{execution_requirements,sdk_repository,quickstart} \
+    //tests/integration:{design_time,external_projects,generated_package,package_locks,package_sdks} \
+    --test_output=errors --keep_going
 ```
 
 The managed checks cover conditional inner-framework package discovery, Starlark escaping, linked inputs, malformed NuGet metadata, rollback, cancellation and desktop input validation. Desktop tests use SDK MSBuild on macOS. They do not qualify Windows path behavior or the .NET Framework host.
@@ -205,7 +208,7 @@ On macOS ARM64, `bash scripts/bazel.sh test //tests/suites:managed_SyncInputs //
 
 ### Graph editor snapshots
 
-On macOS ARM64, `DesignTimeBuild` (`tests/graph_build/design_time.py --bazel`) exports compiler inputs without compiling DLLs. Interactive Zed 1.28.1 + `csharp-ls` 0.29.0 verified hover, cross-project Go to Definition, preprocessor-symbol switching, and unsaved edits; the exporter now emits `graph.slnx` verified by MSBuild and `csharp-ls` canary loads. Manual refresh only (no writeback, analyzers, designers, or Windows launcher qualification). See [examples/graph-editor/README.md](../examples/graph-editor/README.md).
+On macOS ARM64, `DesignTimeBuild` (`//tests/integration:design_time`) exports compiler inputs without compiling DLLs. Interactive Zed 1.28.1 + `csharp-ls` 0.29.0 verified hover, cross-project Go to Definition, preprocessor-symbol switching, and unsaved edits; the exporter now emits `graph.slnx` verified by MSBuild and `csharp-ls` canary loads. Manual refresh only (no writeback, analyzers, designers, or Windows launcher qualification). See [examples/graph-editor/README.md](../examples/graph-editor/README.md).
 
 ### Local Debug watch and hot reload
 

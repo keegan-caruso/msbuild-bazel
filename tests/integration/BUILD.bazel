@@ -355,7 +355,9 @@ test_suite(
     name = "unix",
     tags = ["manual"],
     tests = [
+        ":design_time",
         ":external_projects",
+        ":generated_package",
         ":graph_layouts",
         ":init",
         ":init_tests",
@@ -385,5 +387,9 @@ integration(
 )
 
 integration(name = "external_projects")
+
+integration(name = "design_time")
+
+integration(name = "generated_package")
 
 integration(name = "package_locks")

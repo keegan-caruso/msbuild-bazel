@@ -2,6 +2,63 @@ using System.IO.Compression;
 
 internal sealed partial class Scenario
 {
+    private void GeneratedPackage()
+    {
+        if (OperatingSystem.IsWindows())
+            Replace(ModuleFile, "global_json = ", $"platforms = [\"{Rid}\"], global_json = ");
+        void Project(string folder, string project, string code, params string[] extraOutputs)
+        {
+            var files = new { Inputs = new[] { project, code }, OutputDirectories = new[] { "bin/Release/net11.0", "obj/Release/net11.0" }.Concat(extraOutputs) };
+            Write(folder + "/contract.json", JsonSerializer.Serialize(new
+            {
+                Version = 1, Entry = project, SdkVersion = Json("global.json")["sdk"]!["version"]!.ToString(),
+                Properties = new { Configuration = "Release" }, SharedInputs = Array.Empty<string>(),
+                Projects = new Dictionary<string, object> { [project] = files }
+            }));
+        }
+        const string producer = "producer/Producer.csproj";
+        Write(producer, """
+            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>
+            <PackageId>Source.Package</PackageId><Version>1.0.0</Version><GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+            <PackageOutputPath>bin/packages/</PackageOutputPath></PropertyGroup></Project>
+            """);
+        Write("producer/Value.cs", "public static class SourceValue { public static int Get() => 7; }");
+        Project("producer", "Producer.csproj", "Value.cs", "bin/packages");
+        Write("producer/BUILD.bazel", """
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_output","msbuild_generated_nuget_package")
+            msbuild_graph(name="build",contract="contract.json",source_root="producer",srcs=["Producer.csproj","Value.cs"])
+            msbuild_graph_output(name="pack",graph=":build",path="bin/packages/Source.Package.1.0.0.nupkg")
+            msbuild_generated_nuget_package(name="package",package_id="Source.Package",version="1.0.0",archive=":pack",visibility=["//visibility:public"])
+            """);
+        Write("App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+            <ItemGroup><PackageReference Include="Source.Package" Version="1.0.0" /></ItemGroup></Project>
+            """);
+        Write("App/Program.cs", """System.Console.WriteLine("SOURCE_PACKAGE="+SourceValue.Get());""");
+        Project("App", "App.csproj", "Program.cs");
+        Write("App/BUILD.bazel", """
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_binary","msbuild_package_lock")
+            msbuild_package_lock(name="lock",packages=["//producer:package"])
+            msbuild_graph(name="build",contract="contract.json",source_root="App",srcs=["App.csproj","Program.cs"],package_lock=":lock",project_outputs={"App.csproj|net11.0":["bin/Release/net11.0","App.dll","Exe"]})
+            msbuild_graph_binary(name="app",graph=":build",project="App.csproj")
+            """);
+        const string app = "//App:app";
+        Contains(Bazel("run", app), "SOURCE_PACKAGE=7");
+        Replace("producer/Value.cs", "=> 7", "=> 9");
+        Contains(Bazel("run", app), "SOURCE_PACKAGE=9");
+        Replace(producer, "Source.Package", "Wrong.Package");
+        Contains(Fails("run", app), "Missing graph output");
+        Replace(producer, "Wrong.Package", "Source.Package");
+        Replace(producer, ">true</GeneratePackageOnBuild>", ">false</GeneratePackageOnBuild>");
+        Contains(Fails("run", app), "Missing graph output");
+        Replace(producer, ">false</GeneratePackageOnBuild>", ">true</GeneratePackageOnBuild>");
+        Replace("producer/BUILD.bazel", "package_id=\"Source.Package\"", "package_id=\"Wrong.Package\"");
+        Contains(Fails("build", "//producer:package"), "Package identity differs from lock");
+        Write("producer/source.nupkg", "not an action output");
+        Replace("producer/BUILD.bazel", "archive=\":pack\"", "archive=\"source.nupkg\"");
+        Contains(Fails("run", app), "must be Bazel action outputs");
+    }
+
     private void PackageLocks()
     {
         string archives = Path.Combine(Consumer, "packages"), host = Path.GetFullPath(Env("INTEGRATION_HOST"), runfiles);

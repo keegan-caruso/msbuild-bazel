@@ -31,6 +31,7 @@ internal sealed partial class Scenario
             case "cached_sync": CachedSync(); break;
             case "catalog_web": CatalogWeb(); break;
             case "compiler_inputs": CompilerInputs(); break;
+            case "design_time": DesignTime(); break;
             case "dynamic_sources": DynamicSources(); break;
             case "evaluation_reuse": EvaluationReuse(); break;
             case "evaluation_transfer": EvaluationTransfer(); break;
@@ -50,6 +51,7 @@ internal sealed partial class Scenario
             case "nuget_shared_projects": NugetSharedProjects(); break;
             case "nuget_update": NugetUpdate(); break;
             case "pack_publish_hooks": PackPublishHooks(); break;
+            case "generated_package": GeneratedPackage(); break;
             case "package_locks": PackageLocks(); break;
             case "package_sdks": PackageSdks(); break;
             case "package_copies": PackageCopies(); break;
