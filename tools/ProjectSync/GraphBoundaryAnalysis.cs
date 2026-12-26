@@ -42,22 +42,52 @@ internal static class GraphBoundaryAnalysis
         string[] OutputDirectories,
         string[] TemporaryDirectories);
 
+    private sealed record PartitionBoundarySelection(
+        Lazy<HashSet<ProjectGraphNode>> ImplementationReferenceNodes,
+        Dictionary<ProjectGraphNode, bool> Boundaries,
+        Dictionary<ProjectGraphNode, string[]> ImplementationDependencies,
+        ProjectGraphNode[] QualificationNodes,
+        bool CachedPackages,
+        bool PartitionPackages);
+
     internal static AnalyzedGraph Analyze(
         EvaluatedGraph evaluated,
         ProjectCollection collection,
         SyncOptions options)
     {
-        var outputRoot = options.OutputRoot;
+        var shared = CollectSharedInputs(evaluated, options);
+        var metadata = CollectNodeMetadata(evaluated, options.ResolvedMappings);
+        var restore = CreateRestoreContract(evaluated, metadata, options, ref shared);
+        var (compileGlobs, dynamicPatterns) = ResolveCompileGlobs(evaluated, metadata, shared, restore, options);
+        var selection = SelectPartitionBoundaries(evaluated, metadata, restore, dynamicPatterns, options);
+
+        ValidateInferenceEligibility(evaluated, metadata, options.ResolvedMappings, selection.PartitionPackages, options.DeclaredSources, shared, options.InferReferences);
+
+        var qualification = selection.QualificationNodes.Length != 0 ? ResolvedGraphInputs.Build(
+            evaluated, collection, selection.QualificationNodes, node => CompilerProducts(evaluated, node),
+            shared, options.SingleNode, options.InferReferences) : null;
+        if (qualification is not null)
+        {
+            evaluated.ClearVerifiedDirectories();
+        }
+        var copySources = selection.PartitionPackages ? qualification!.CopySources() : null;
+        var (declarations, sandboxLayout, dependencyCopies) = BuildProjectDeclarations(
+            evaluated, metadata, compileGlobs, selection, qualification?.Selections, copySources);
+        var (inputDirectories, temporaryDirectories) = CollectWorkspaceDirectories(evaluated, metadata, options.View);
+
+        return new AnalyzedGraph(
+            new(shared, inputDirectories, temporaryDirectories, metadata.Values.Select(info => info.Binding).ToArray(),
+                sandboxLayout, compileGlobs, dynamicPatterns),
+            new(selection.ImplementationDependencies, selection.Boundaries, declarations, dependencyCopies),
+            restore, selection.CachedPackages, selection.PartitionPackages, qualification);
+    }
+
+    private static string[] CollectSharedInputs(EvaluatedGraph evaluated, SyncOptions options)
+    {
+        var root = evaluated.Root;
         var view = options.View;
         var packageInputs = options.PackageInputs;
-        var mappings = options.ResolvedMappings;
-        var resolveReferences = options.ResolveReferences;
-        var singleNode = options.SingleNode;
-        var declaredSources = options.DeclaredSources;
-        var inferReferences = options.InferReferences;
-        var graph = evaluated.Graph;
-        var root = evaluated.Root;
-        var nativeLocks = graph.ProjectNodes.Select(node => NuGetLocks.ForProject(node.ProjectInstance.FullPath))
+        var nativeLocks = evaluated.Graph.ProjectNodes.Select(node => NuGetLocks.ForProject(node.ProjectInstance.FullPath))
             .Where(File.Exists).Select(evaluated.Relative).Distinct();
         foreach (var nativeLock in nativeLocks)
         {
@@ -82,9 +112,15 @@ internal static class GraphBoundaryAnalysis
         {
             throw new InvalidDataException("Build-only producer content cannot be a package task input");
         }
+        return shared;
+    }
 
-        var metadata = new Dictionary<ProjectGraphNode, NodeMetadata>(graph.ProjectNodes.Count);
-        foreach (var node in graph.ProjectNodes)
+    private static Dictionary<ProjectGraphNode, NodeMetadata> CollectNodeMetadata(
+        EvaluatedGraph evaluated,
+        GraphMappings mappings)
+    {
+        var metadata = new Dictionary<ProjectGraphNode, NodeMetadata>(evaluated.Graph.ProjectNodes.Count);
+        foreach (var node in evaluated.Graph.ProjectNodes)
         {
             var project = node.ProjectInstance;
             var relativePath = evaluated.Relative(project.FullPath);
@@ -109,9 +145,18 @@ internal static class GraphBoundaryAnalysis
                 .ToArray();
             metadata.Add(node, new NodeMetadata(relativePath, targetFramework, binding, nodeOutputs, nodeTemps));
         }
+        return metadata;
+    }
 
+    private static RestoreContract? CreateRestoreContract(
+        EvaluatedGraph evaluated,
+        Dictionary<ProjectGraphNode, NodeMetadata> metadata,
+        SyncOptions options,
+        ref string[] shared)
+    {
+        var view = options.View;
         var restore = GraphRestoreGenerator.Create(
-            graph,
+            evaluated.Graph,
             node => metadata[node].Binding,
             evaluated.IsStandardNetSdk,
             evaluated.Definitions.Keys,
@@ -132,13 +177,23 @@ internal static class GraphBoundaryAnalysis
                 .Distinct().Order(StringComparer.Ordinal).ToArray();
             foreach (var path in restore.Inputs)
             {
-                if (!File.Exists(Path.Combine(root, path)))
+                if (!File.Exists(Path.Combine(evaluated.Root, path)))
                 {
                     throw new InvalidDataException("Missing declared Restore input: " + path);
                 }
             }
         }
+        return restore;
+    }
 
+    private static (Dictionary<ProjectGraphNode, string[]> CompileGlobs, string[] DynamicPatterns) ResolveCompileGlobs(
+        EvaluatedGraph evaluated,
+        Dictionary<ProjectGraphNode, NodeMetadata> metadata,
+        string[] shared,
+        RestoreContract? restore,
+        SyncOptions options)
+    {
+        var graph = evaluated.Graph;
         var hasAnyCompileGlobs = metadata.Values.Any(info => info.Binding.CompileGlobs.Length != 0);
         var globOutputDirectories = !hasAnyCompileGlobs ? [] : graph.ProjectNodes
             .SelectMany(node => metadata[node].OutputDirectories.Concat(metadata[node].TemporaryDirectories))
@@ -146,19 +201,31 @@ internal static class GraphBoundaryAnalysis
         var reservedForGlobs = shared.Concat(evaluated.Definitions.Keys).Concat(restore?.Inputs ?? []).Concat(restore?.Outputs ?? []).ToArray();
         var allOutputFiles = evaluated.Outputs.Values.SelectMany(paths => paths).ToArray();
         var compileGlobs = graph.ProjectNodes.ToDictionary(node => node, node => CompileGlobs.Qualify(
-            outputRoot, root, node.ProjectInstance,
+            options.OutputRoot, evaluated.Root, node.ProjectInstance,
             metadata[node].Binding,
             evaluated.FixedInputs[evaluated.Key(node)],
             reservedForGlobs,
-            allOutputFiles, globOutputDirectories, (view?.Labels ?? []).Keys, declaredSources));
+            allOutputFiles, globOutputDirectories, (options.View?.Labels ?? []).Keys, options.DeclaredSources));
         var dynamicPatterns = compileGlobs.Values.SelectMany(patterns => patterns).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return (compileGlobs, dynamicPatterns);
+    }
 
+    private static PartitionBoundarySelection SelectPartitionBoundaries(
+        EvaluatedGraph evaluated,
+        Dictionary<ProjectGraphNode, NodeMetadata> metadata,
+        RestoreContract? restore,
+        string[] dynamicPatterns,
+        SyncOptions options)
+    {
+        var graph = evaluated.Graph;
+        var view = options.View;
+        var mappings = options.ResolvedMappings;
         var implementationReferenceNodes = new Lazy<HashSet<ProjectGraphNode>>(() => GraphProjectKind.ImplementationReferenceNodes(graph));
         var boundaries = new Dictionary<ProjectGraphNode, bool>();
         // Qualification executes SDK targets that can mutate ProjectReference items.
         // Export implementation roles from the original static graph.
         var implementationDependencies = graph.ProjectNodes.ToDictionary(node => node, node => ImplementationDependencies(evaluated, metadata, node));
-        var qualificationNodes = resolveReferences ? graph.ProjectNodes.Where(node =>
+        var qualificationNodes = options.ResolveReferences ? graph.ProjectNodes.Where(node =>
             node.ProjectInstance.GetPropertyValue("Language") == "C#" &&
             CanUseReferenceBoundary(evaluated, metadata, implementationReferenceNodes, boundaries, node)).ToArray() : [];
 
@@ -178,24 +245,29 @@ internal static class GraphBoundaryAnalysis
                 node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
             graph.ProjectNodes.Select(node => metadata[node].TargetFramework).Distinct().Count() == 1;
 
-        ValidateInferenceEligibility(evaluated, metadata, mappings, partitionPackages, declaredSources, shared, inferReferences);
+        return new PartitionBoundarySelection(
+            implementationReferenceNodes,
+            boundaries,
+            implementationDependencies,
+            qualificationNodes,
+            cachedPackages,
+            partitionPackages);
+    }
 
-        var qualification = qualificationNodes.Length != 0 ? ResolvedGraphInputs.Build(
-            evaluated, collection, qualificationNodes, node => CompilerProducts(evaluated, node),
-            shared, singleNode, inferReferences) : null;
-        if (qualification is not null)
-        {
-            evaluated.ClearVerifiedDirectories();
-        }
-        var resolved = qualification?.Selections;
-        var copySources = partitionPackages ? qualification!.CopySources() : null;
-        var packaging = new PackagingOutputs(graph, evaluated.Relative);
-
+    private static (Dictionary<string, ProjectContract> Declarations, bool SandboxLayout, List<KeyValuePair<string, string>> DependencyCopies) BuildProjectDeclarations(
+        EvaluatedGraph evaluated,
+        Dictionary<ProjectGraphNode, NodeMetadata> metadata,
+        Dictionary<ProjectGraphNode, string[]> compileGlobs,
+        PartitionBoundarySelection selection,
+        Dictionary<ProjectGraphNode, ResolvedGraphInputs>? resolved,
+        Dictionary<string, string>? copySources)
+    {
+        var packaging = new PackagingOutputs(evaluated.Graph, evaluated.Relative);
         var declarations = new Dictionary<string, ProjectContract>(StringComparer.Ordinal);
         var sandboxFolders = new HashSet<string>(StringComparer.Ordinal);
         var sandboxLayout = true;
         var dependencyCopies = new List<KeyValuePair<string, string>>();
-        foreach (var group in graph.ProjectNodes.GroupBy(node => metadata[node].RelativePath)
+        foreach (var group in evaluated.Graph.ProjectNodes.GroupBy(node => metadata[node].RelativePath)
             .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             // Including the union makes an absent global property explicit. This
@@ -206,7 +278,7 @@ internal static class GraphBoundaryAnalysis
             var configurations = group.OrderBy(evaluated.Key, StringComparer.Ordinal).Select(node =>
             {
                 var info = metadata[node];
-                var useBoundary = CanUseReferenceBoundary(evaluated, metadata, implementationReferenceNodes, boundaries, node);
+                var useBoundary = CanUseReferenceBoundary(evaluated, metadata, selection.ImplementationReferenceNodes, selection.Boundaries, node);
                 var key = evaluated.Key(node);
                 var outputs = evaluated.Outputs[key];
                 var packFiles = packaging.PackFiles(node, outputs);
@@ -222,9 +294,9 @@ internal static class GraphBoundaryAnalysis
                     ReferenceBoundary: useBoundary,
                     DependencyCopies: useBoundary ? DependencyCopies(evaluated, metadata, resolved, copySources, node) : new Dictionary<string, string>(),
                     OutputFiles: outputs,
-                    ImplementationDependencies: implementationDependencies[node],
+                    ImplementationDependencies: selection.ImplementationDependencies[node],
                     CompilerReference: CompilerReference(evaluated, metadata, node),
-                    CompilerReferences: CompilerReferences(evaluated, metadata, implementationReferenceNodes, boundaries, resolved, node),
+                    CompilerReferences: CompilerReferences(evaluated, metadata, selection.ImplementationReferenceNodes, selection.Boundaries, resolved, node),
                     CompilerReferencesComplete: resolved?.ContainsKey(node) == true || info.Binding.CompilerReferencesComplete,
                     CompileGlobs: globs.Length == 0 ? null : globs,
                     PackOutputFiles: packFiles.Length == 0 ? null : packFiles,
@@ -238,27 +310,29 @@ internal static class GraphBoundaryAnalysis
             }
             declarations.Add(group.Key, new ProjectContract([], [], Configurations: configurations));
         }
+        return (declarations, sandboxLayout, dependencyCopies);
+    }
 
+    private static (string[] InputDirectories, string[] TemporaryDirectories) CollectWorkspaceDirectories(
+        EvaluatedGraph evaluated,
+        Dictionary<ProjectGraphNode, NodeMetadata> metadata,
+        WorkspaceView? view)
+    {
         var inputDirectories = metadata.Values.SelectMany(info => info.Binding.InputDirectories)
             .Concat(view?.InputTrees.Keys.AsEnumerable() ?? [])
             .Select(WorkspaceView.Safe).Distinct().Order(StringComparer.Ordinal).ToArray();
         foreach (var directory in inputDirectories)
         {
-            if (!Directory.Exists(Path.Combine(root, directory)))
+            if (!Directory.Exists(Path.Combine(evaluated.Root, directory)))
             {
                 throw new InvalidDataException("Declared input directory must exist during sync: " + directory);
             }
         }
-        var temporaryDirectories = graph.ProjectNodes
+        var temporaryDirectories = evaluated.Graph.ProjectNodes
             .Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
             .SelectMany(node => metadata[node].TemporaryDirectories)
             .Distinct().Order(StringComparer.Ordinal).ToArray();
-
-        return new AnalyzedGraph(
-            new(shared, inputDirectories, temporaryDirectories, metadata.Values.Select(info => info.Binding).ToArray(),
-                sandboxLayout, compileGlobs, dynamicPatterns),
-            new(implementationDependencies, boundaries, declarations, dependencyCopies),
-            restore, cachedPackages, partitionPackages, qualification);
+        return (inputDirectories, temporaryDirectories);
     }
 
     private static void ValidateInferenceEligibility(

@@ -40,7 +40,7 @@ internal sealed record CppCliHelper(string Project, string Sha256, string Target
         var path = Path.Combine(root, Project);
         CppCliOutputPaths.VerifyHelperDigest(path, Sha256, Project);
 
-        var matches = metadata.Where(item => RelativePathComponents.LogicalRelative(root, item.ProjectPath) == Project).ToArray();
+        var matches = metadata.Where(item => RelativePathComponents.NativeComparer.Equals(RelativePathComponents.LogicalRelative(root, item.ProjectPath), Project)).ToArray();
         if (matches.Length != 1 || !CppCliOutputPaths.HasExpectedTargets(matches[0].Targets, TargetFramework, RuntimeIdentifier))
         {
             throw new InvalidDataException("Missing or incompatible C++/CLI helper assets: " + Project);

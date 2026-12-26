@@ -109,182 +109,238 @@ internal sealed class WorkspaceView : IDisposable
         var view = new WorkspaceView(stagingRoot, ownedTemporary, inputs.PackageLock, isPackageBuildWorkspace: packageBuild);
         try
         {
-            var configName = Directory.EnumerateFiles(root).Select(Path.GetFileName)
-                .FirstOrDefault(name => name!.Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase)) ?? "NuGet.Config";
-            var hadAuthoredConfig = File.Exists(Path.Combine(root, configName));
-            if (!inPlacePackageBuild)
-            {
-                CopyWorkspaceEntries(root, stagingRoot, packageBuild ? WorkspaceCopyPolicy.Package : WorkspaceCopyPolicy.Evaluation);
-            }
+            var (configName, hadAuthoredConfig) = StageWorkspaceRoot(root, stagingRoot, packageBuild, inPlacePackageBuild);
             var createdDirs = new HashSet<string>(StringComparer.Ordinal) { stagingRoot };
-            foreach (var input in inputs.Inputs)
-            {
-                view.HasBuildInputs |= input.BuildOnly;
-                var path = Safe(input.Path);
-                if (path.Split('/').Any(p => p is ".git" or ".nuget") || !view.producerRoots.TryAdd(input.Label, path))
-                {
-                    throw new InvalidDataException("Duplicate or reserved sync input: " + path);
-                }
-                var source = resolver.Resolve(input.Runfile);
-                var destination = Path.Combine(stagingRoot, path);
-                if ((!inPlacePackageBuild && Path.Exists(Path.Combine(root, path))) || Path.Exists(destination) || (input.Directory ? !Directory.Exists(source) : !File.Exists(source)))
-                {
-                    throw new InvalidDataException("Missing producer or colliding source input: " + path);
-                }
-                if (input.Directory)
-                {
-                    source = PhysicalPath(source);
-                    var treeFiles = new List<string>();
-                    var treeDirectories = new List<string>();
-                    foreach (var (file, isDirectory) in ProducerEntries(source))
-                    {
-                        var relative = Safe(path + "/" + Path.GetRelativePath(source, file).Replace('\\', '/'));
-                        if (relative.Split('/').Any(p => p is ".git" or ".nuget") || !view.Labels.TryAdd(relative, input.Label))
-                        {
-                            throw new InvalidDataException("Duplicate or reserved sync input: " + relative);
-                        }
-                        var target = Path.Combine(stagingRoot, relative);
-                        if (isDirectory)
-                        {
-                            if (createdDirs.Add(target))
-                            {
-                                Directory.CreateDirectory(target);
-                            }
-                            treeDirectories.Add(relative);
-                        }
-                        else
-                        {
-                            var parent = Path.GetDirectoryName(target)!;
-                            if (createdDirs.Add(parent))
-                            {
-                                Directory.CreateDirectory(parent);
-                            }
-                            SyncFiles.Copy(file, target, ensureDirectory: false);
-                            treeFiles.Add(relative);
-                            if (input.BuildOnly)
-                            {
-                                view.buildInputs.Add(relative);
-                            }
-                        }
-                    }
-                    if (createdDirs.Add(destination))
-                    {
-                        Directory.CreateDirectory(destination);
-                    }
-                    view.InputTrees.Add(path, new InputTreeContract(
-                        treeFiles.Order(StringComparer.Ordinal).ToArray(),
-                        treeDirectories.Order(StringComparer.Ordinal).ToArray()));
-                }
-                else
-                {
-                    if (!view.Labels.TryAdd(path, input.Label))
-                    {
-                        throw new InvalidDataException("Duplicate sync input: " + path);
-                    }
-                    var parent = Path.GetDirectoryName(destination)!;
-                    if (createdDirs.Add(parent))
-                    {
-                        Directory.CreateDirectory(parent);
-                    }
-                    if (packageBuild)
-                    {
-                        SyncFiles.Copy(source, destination, ensureDirectory: false);
-                    }
-                    else
-                    {
-                        File.CreateSymbolicLink(destination, source);
-                    }
-                    if (input.BuildOnly)
-                    {
-                        view.buildInputs.Add(path);
-                    }
-                }
-            }
-            foreach (var binding in inputs.Bindings ?? [])
-            {
-                if (binding.Closure)
-                {
-                    System.Xml.XmlConvert.VerifyNCName(binding.Property);
-                    var relative = ".graph-tools/" + view.GraphBindingLabels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    if (binding.Runfiles.Length != 1 || !view.GraphToolProperties.TryAdd(binding.Property, relative + "/" + Safe(binding.Entry)))
-                    {
-                        throw new InvalidDataException("Duplicate or ambiguous graph tool binding: " + binding.Property);
-                    }
-                    var source = resolver.Resolve(binding.Runfiles[0]);
-                    foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-                    {
-                        var destination = Path.Combine(stagingRoot, relative, Safe(RelativePathComponents.LogicalRelative(source, file)));
-                        var parent = Path.GetDirectoryName(destination)!;
-                        if (createdDirs.Add(parent))
-                        {
-                            Directory.CreateDirectory(parent);
-                        }
-                        SyncFiles.Copy(file, destination, ensureDirectory: false);
-                    }
-                    view.GraphBindingLabels.Add(binding.Label);
-                }
-                string? BindingPath(string path)
-                {
-                    try
-                    {
-                        return resolver.Resolve(Safe(path) + "/" + Safe(binding.Entry));
-                    }
-                    catch (FileNotFoundException)
-                    {
-                        return null;
-                    }
-                }
-                var paths = binding.Runfiles.Select(BindingPath).OfType<string>().Where(File.Exists).ToArray();
-                if (paths.Length != 1 || !view.bindings.Add(LabelKey(binding.Label)))
-                {
-                    throw new InvalidDataException("Ambiguous or missing evaluation tool: " + binding.Label);
-                }
-            }
-            var packageRoot = Path.Combine(stagingRoot, ".nuget", "packages");
-            if (!packageBuild)
-            {
-                Directory.CreateDirectory(packageRoot);
-            }
-            foreach (var package in inputs.Packages)
-            {
-                var identity = Safe(package.Id.ToLowerInvariant() + "/" + package.Version.ToLowerInvariant());
-                var source = resolver.Resolve(package.Runfile);
-                var name = identity.Replace('/', '.') + ".nupkg";
-                var archive = package.Archive ? source : Path.Combine(source, name);
-                var present = package.Archive ? File.Exists(source) && Path.GetFileName(source) == name : Directory.Exists(source);
-                if (!present || !view.packageSources.TryAdd(identity, (archive, package.Archive ? null : source)))
-                {
-                    throw new InvalidDataException("Missing or conflicting SDK package: " + identity);
-                }
-            }
-            foreach (var packageLock in inputs.PackageLocks ?? (inputs.PackageLock is null ? [] : new[] { new SyncPackageLock(inputs.PackageLock, view.packageSources.Keys.ToArray()) }))
-            {
-                var members = packageLock.Packages.Select(p => Safe(p.ToLowerInvariant())).ToHashSet(StringComparer.Ordinal);
-                if (members.Any(p => !view.packageSources.ContainsKey(p)) || !view.packageLocks.TryAdd(LabelKey(packageLock.Label), members))
-                {
-                    throw new InvalidDataException("Missing or conflicting sync package lock: " + packageLock.Label);
-                }
-            }
-            view.StagePackageLock(packageRoot);
-            // A missing SDK must not fall back to a user's feeds/cache.
-            if (!hadAuthoredConfig)
-            {
-                view.evaluationOnly.Add(configName);
-            }
-            var config = Path.Combine(stagingRoot, configName);
-            File.Delete(config);
-            File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
-            if (!packageBuild)
-            {
-                view.environment.Set("NUGET_PACKAGES", packageRoot);
-                view.environment.Set("NUGET_HTTP_CACHE_PATH", Path.Combine(stagingRoot, ".http"));
-            }
+            StageProducerArtifacts(view, root, stagingRoot, inputs.Inputs, resolver, packageBuild, inPlacePackageBuild, createdDirs);
+            StageGraphTools(view, stagingRoot, inputs.Bindings, resolver, createdDirs);
+            StagePackageSources(view, stagingRoot, inputs, resolver, packageBuild, configName, hadAuthoredConfig);
             return view;
         }
         catch
         {
             view.Dispose();
             throw;
+        }
+    }
+
+    private static (string ConfigName, bool HadAuthoredConfig) StageWorkspaceRoot(
+        string root,
+        string stagingRoot,
+        bool packageBuild,
+        bool inPlacePackageBuild)
+    {
+        var configName = Directory.EnumerateFiles(root).Select(Path.GetFileName)
+            .FirstOrDefault(name => name!.Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase)) ?? "NuGet.Config";
+        var hadAuthoredConfig = File.Exists(Path.Combine(root, configName));
+        if (!inPlacePackageBuild)
+        {
+            CopyWorkspaceEntries(root, stagingRoot, packageBuild ? WorkspaceCopyPolicy.Package : WorkspaceCopyPolicy.Evaluation);
+        }
+        return (configName, hadAuthoredConfig);
+    }
+
+    private static void StageProducerArtifacts(
+        WorkspaceView view,
+        string root,
+        string stagingRoot,
+        SyncInput[] inputs,
+        Runfiles resolver,
+        bool packageBuild,
+        bool inPlacePackageBuild,
+        HashSet<string> createdDirs)
+    {
+        foreach (var input in inputs)
+        {
+            view.HasBuildInputs |= input.BuildOnly;
+            var path = Safe(input.Path);
+            if (path.Split('/').Any(p => p is ".git" or ".nuget") || !view.producerRoots.TryAdd(input.Label, path))
+            {
+                throw new InvalidDataException("Duplicate or reserved sync input: " + path);
+            }
+            var source = resolver.Resolve(input.Runfile);
+            var destination = Path.Combine(stagingRoot, path);
+            if ((!inPlacePackageBuild && Path.Exists(Path.Combine(root, path))) || Path.Exists(destination) || (input.Directory ? !Directory.Exists(source) : !File.Exists(source)))
+            {
+                throw new InvalidDataException("Missing producer or colliding source input: " + path);
+            }
+            if (input.Directory)
+            {
+                StageProducerDirectory(view, stagingRoot, input, path, PhysicalPath(source), destination, createdDirs);
+            }
+            else
+            {
+                if (!view.Labels.TryAdd(path, input.Label))
+                {
+                    throw new InvalidDataException("Duplicate sync input: " + path);
+                }
+                var parent = Path.GetDirectoryName(destination)!;
+                if (createdDirs.Add(parent))
+                {
+                    Directory.CreateDirectory(parent);
+                }
+                if (packageBuild)
+                {
+                    SyncFiles.Copy(source, destination, ensureDirectory: false);
+                }
+                else
+                {
+                    File.CreateSymbolicLink(destination, source);
+                }
+                if (input.BuildOnly)
+                {
+                    view.buildInputs.Add(path);
+                }
+            }
+        }
+    }
+
+    private static void StageProducerDirectory(
+        WorkspaceView view,
+        string stagingRoot,
+        SyncInput input,
+        string path,
+        string source,
+        string destination,
+        HashSet<string> createdDirs)
+    {
+        var treeFiles = new List<string>();
+        var treeDirectories = new List<string>();
+        foreach (var (file, isDirectory) in ProducerEntries(source))
+        {
+            var relative = Safe(path + "/" + Path.GetRelativePath(source, file).Replace('\\', '/'));
+            if (relative.Split('/').Any(p => p is ".git" or ".nuget") || !view.Labels.TryAdd(relative, input.Label))
+            {
+                throw new InvalidDataException("Duplicate or reserved sync input: " + relative);
+            }
+            var target = Path.Combine(stagingRoot, relative);
+            if (isDirectory)
+            {
+                if (createdDirs.Add(target))
+                {
+                    Directory.CreateDirectory(target);
+                }
+                treeDirectories.Add(relative);
+            }
+            else
+            {
+                var parent = Path.GetDirectoryName(target)!;
+                if (createdDirs.Add(parent))
+                {
+                    Directory.CreateDirectory(parent);
+                }
+                SyncFiles.Copy(file, target, ensureDirectory: false);
+                treeFiles.Add(relative);
+                if (input.BuildOnly)
+                {
+                    view.buildInputs.Add(relative);
+                }
+            }
+        }
+        if (createdDirs.Add(destination))
+        {
+            Directory.CreateDirectory(destination);
+        }
+        view.InputTrees.Add(path, new InputTreeContract(
+            treeFiles.Order(StringComparer.Ordinal).ToArray(),
+            treeDirectories.Order(StringComparer.Ordinal).ToArray()));
+    }
+
+    private static void StageGraphTools(
+        WorkspaceView view,
+        string stagingRoot,
+        SyncBinding[]? bindings,
+        Runfiles resolver,
+        HashSet<string> createdDirs)
+    {
+        foreach (var binding in bindings ?? [])
+        {
+            if (binding.Closure)
+            {
+                System.Xml.XmlConvert.VerifyNCName(binding.Property);
+                var relative = ".graph-tools/" + view.GraphBindingLabels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (binding.Runfiles.Length != 1 || !view.GraphToolProperties.TryAdd(binding.Property, relative + "/" + Safe(binding.Entry)))
+                {
+                    throw new InvalidDataException("Duplicate or ambiguous graph tool binding: " + binding.Property);
+                }
+                var source = resolver.Resolve(binding.Runfiles[0]);
+                foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                {
+                    var destination = Path.Combine(stagingRoot, relative, Safe(RelativePathComponents.LogicalRelative(source, file)));
+                    var parent = Path.GetDirectoryName(destination)!;
+                    if (createdDirs.Add(parent))
+                    {
+                        Directory.CreateDirectory(parent);
+                    }
+                    SyncFiles.Copy(file, destination, ensureDirectory: false);
+                }
+                view.GraphBindingLabels.Add(binding.Label);
+            }
+            string? BindingPath(string path)
+            {
+                try
+                {
+                    return resolver.Resolve(Safe(path) + "/" + Safe(binding.Entry));
+                }
+                catch (FileNotFoundException)
+                {
+                    return null;
+                }
+            }
+            var paths = binding.Runfiles.Select(BindingPath).OfType<string>().Where(File.Exists).ToArray();
+            if (paths.Length != 1 || !view.bindings.Add(LabelKey(binding.Label)))
+            {
+                throw new InvalidDataException("Ambiguous or missing evaluation tool: " + binding.Label);
+            }
+        }
+    }
+
+    private static void StagePackageSources(
+        WorkspaceView view,
+        string stagingRoot,
+        SyncInputs inputs,
+        Runfiles resolver,
+        bool packageBuild,
+        string configName,
+        bool hadAuthoredConfig)
+    {
+        var packageRoot = Path.Combine(stagingRoot, ".nuget", "packages");
+        if (!packageBuild)
+        {
+            Directory.CreateDirectory(packageRoot);
+        }
+        foreach (var package in inputs.Packages)
+        {
+            var identity = Safe(package.Id.ToLowerInvariant() + "/" + package.Version.ToLowerInvariant());
+            var source = resolver.Resolve(package.Runfile);
+            var name = identity.Replace('/', '.') + ".nupkg";
+            var archive = package.Archive ? source : Path.Combine(source, name);
+            var present = package.Archive ? File.Exists(source) && Path.GetFileName(source) == name : Directory.Exists(source);
+            if (!present || !view.packageSources.TryAdd(identity, (archive, package.Archive ? null : source)))
+            {
+                throw new InvalidDataException("Missing or conflicting SDK package: " + identity);
+            }
+        }
+        foreach (var packageLock in inputs.PackageLocks ?? (inputs.PackageLock is null ? [] : new[] { new SyncPackageLock(inputs.PackageLock, view.packageSources.Keys.ToArray()) }))
+        {
+            var members = packageLock.Packages.Select(p => Safe(p.ToLowerInvariant())).ToHashSet(StringComparer.Ordinal);
+            if (members.Any(p => !view.packageSources.ContainsKey(p)) || !view.packageLocks.TryAdd(LabelKey(packageLock.Label), members))
+            {
+                throw new InvalidDataException("Missing or conflicting sync package lock: " + packageLock.Label);
+            }
+        }
+        view.StagePackageLock(packageRoot);
+        // A missing SDK must not fall back to a user's feeds/cache.
+        if (!hadAuthoredConfig)
+        {
+            view.evaluationOnly.Add(configName);
+        }
+        var config = Path.Combine(stagingRoot, configName);
+        File.Delete(config);
+        File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
+        if (!packageBuild)
+        {
+            view.environment.Set("NUGET_PACKAGES", packageRoot);
+            view.environment.Set("NUGET_HTTP_CACHE_PATH", Path.Combine(stagingRoot, ".http"));
         }
     }
 

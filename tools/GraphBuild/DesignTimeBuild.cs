@@ -61,8 +61,7 @@ internal static class DesignTimeBuild
         }
         inputs.VerifyUnchangedInputs();
         var sdk = inputs.Files.Sdk;
-        string Normalize(string value) => value.Replace(root, "{workspace}", StringComparison.Ordinal)
-            .Replace(sdk, "{sdk}", StringComparison.Ordinal);
+        string Normalize(string value) => NormalizePath(value, root, sdk);
         var projects = graph.ProjectNodes.OrderBy(inputs.Relative, StringComparer.Ordinal).Select(node =>
         {
             var state = result.ResultsByNode.TryGetValue(node, out var build) ? build.ProjectStateAfterBuild : null;
@@ -94,4 +93,9 @@ internal static class DesignTimeBuild
         }, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
+
+    internal static string NormalizePath(string value, string root, string sdk) =>
+        sdk.Length >= root.Length
+            ? value.Replace(sdk, "{sdk}", StringComparison.Ordinal).Replace(root, "{workspace}", StringComparison.Ordinal)
+            : value.Replace(root, "{workspace}", StringComparison.Ordinal).Replace(sdk, "{sdk}", StringComparison.Ordinal);
 }

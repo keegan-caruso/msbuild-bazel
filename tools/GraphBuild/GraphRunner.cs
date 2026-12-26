@@ -17,6 +17,11 @@ internal static class GraphRunner
         return RunBound(request, options, sandboxReferences, rawContract, selectedSdk.Path, out published);
     }
 
+    private sealed record BuildExecutionOutcome(
+        int TemporaryDirectoriesRemoved,
+        MSBuildEvaluationCounter? Evaluation,
+        IReadOnlyDictionary<string, string> VerifiedRelativeDigests);
+
     // The JIT can load MSBuild types before the first instruction in this method.
     private static int RunBound(GraphRunRequest request, GraphRunOptions options,
         SandboxInputs? sandboxReferences, GraphContract rawContract, string sdk,
@@ -24,26 +29,14 @@ internal static class GraphRunner
     {
         published = null;
         var contract = rawContract;
-        var preparedPath = options.Prepared;
         var root = request.Root;
         var report = Path.GetFullPath(request.Report);
         var destination = request.Output is null ? null : Path.GetFullPath(request.Output);
-        using var workspace = new ShortDirectory(root, workingDirectory: true);
-        root = Directory.GetCurrentDirectory();
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences, options.PartitionAssets is not null);
         var sandboxInputCount = links?.Count - sandboxReferences?.Links.References.Count;
         var contractFiles = new ContractFiles(root, sdkRoot, links);
-        var verifiedDigests = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (path, digest) in contract.DefinitionDigests ?? [])
-        {
-            var source = contractFiles.ResolveInput(path);
-            if (!File.Exists(source) || ContractFiles.Digest(source) != digest)
-            {
-                throw new InvalidDataException("Graph definition changed; rerun sync: " + path + ". Run your sync target (bazel run //:sync).");
-            }
-            verifiedDigests[path] = ContractFiles.InputDigest(source, digest);
-        }
+        var verifiedDigests = VerifyDefinitionDigests(contract, contractFiles);
         MSBuildContext.ConfigureEnvironment(sdk);
         // Resolve package SDKs and key preparation against the same owned package root.
         Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(root, ".nuget"));
@@ -68,44 +61,28 @@ internal static class GraphRunner
         if (request.Mode == "prepare")
         {
             PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode, verifiedDigests, options.TrustedSdk);
-            File.WriteAllText(report, JsonSerializer.Serialize(new
-            {
-                prepared = true
-            }));
+            File.WriteAllText(report, "{}");
             return 0;
         }
-        RestoredInputs? prepared = null;
-        if (request.Mode == "action")
-        {
-            if (options.PartitionAssets is { } assets)
-            {
-                contract = PartitionReferences.Prepare(contract);
-                if (contract.PackageDigests is { Length: > 0 })
-                {
-                    links ??= new();
-                }
-                contract = PartitionRestore.Apply(contract, root, sdkRoot, Path.GetFullPath(assets), links);
-            }
-            else if (preparedPath is null)
-            {
-                contract = Restore.Run(contract, root, sdkRoot, options.SingleNode || engine.ForceSingleNodeRestore, verifiedDigests: verifiedDigests);
-                // Stable locked partitions restore the complete reachable closure,
-                // then compile only the projects owned by this Bazel action.
-                if (contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
-                {
-                    contract = PartitionReferences.Prepare(contract);
-                }
-            }
-            else
-            {
-                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, preparedPath, verifiedDigests, options.TrustedSdk);
-                contract = prepared.Contract.ForTarget(target);
-            }
-        }
+        RestoredInputs? prepared;
+        (contract, prepared) = PrepareRestore(
+            request, options, restoreContract, contract, engine, root, sdkRoot, ref links, verifiedDigests);
         var designTime = target == "DesignTimeBuild";
         if (designTime)
         {
             contract = DesignTimeBuild.Configure(contract);
+        }
+        if (target == "Pack")
+        {
+            // Let NuGet stamp both the package and its symbols at ZIP's epoch
+            // before any signing steps. Never rewrite an existing archive.
+            contract = contract with
+            {
+                Properties = new(contract.Properties, StringComparer.OrdinalIgnoreCase)
+                {
+                    ["DeterministicTimestamp"] = "1980-01-01T00:00:00Z"
+                }
+            };
         }
         using var inputs = new GraphInputs(
             contract, new GraphEvaluationOptions(
@@ -123,74 +100,14 @@ internal static class GraphRunner
         }
         if (request.Mode is "build" or "action")
         {
-            TemporaryOutputs temporaryOutputs;
-            {
-                temporaryOutputs = new TemporaryOutputs(contract, inputs);
-            }
-            if (target is not ("Build" or "Pack" or "Publish"))
-            {
-                throw new InvalidDataException("The graph runner currently qualifies Build, Pack and Publish; execute tests through Bazel test actions");
-            }
-            foreach (var directory in inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories))
-            {
-                if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any() &&
-                    !CppCliRestore.ContainsOnlyHelperOutputs(contract, contractFiles, directory))
-                {
-                    throw new InvalidDataException("Graph execution requires empty declared output directories: " + directory);
-                }
-            }
-            foreach (var path in inputs.Graph.ProjectNodes.SelectMany(inputs.DeclaredOutputFiles))
-            {
-                if (Path.Exists(path))
-                {
-                    throw new InvalidDataException("Graph execution requires absent declared output files: " + path);
-                }
-            }
-            if (contract.ExternalProjects is { Count: > 0 } external)
-            {
-                if (target != "Build")
-                {
-                    throw new InvalidDataException("External projects require an ordinary Build");
-                }
-                if (inputs.OwnedOnly)
-                {
-                    PartitionReferences.Stage(inputs, contract, external);
-                }
-                else
-                {
-                    ExternalProjects.Stage(inputs, external);
-                }
-            }
-            var outcome = engine.Execute(contract, inputs, target, report, options);
-            if (!outcome.Succeeded)
+            var execution = ExecuteAndVerify(contract, inputs, contractFiles, engine, target, report, options);
+            if (execution is null)
             {
                 return 1;
             }
-            inputs.VerifyUnchangedInputs();
-            CppCliRestore.Verify(contract, contractFiles);
-            var temporaryDirectoriesRemoved = outcome.DiscardTemporaryOutputs(temporaryOutputs);
-            inputs.VerifyPackagingOutputs(target);
-            var verification = new GraphVerification(inputs, temporaryOutputs);
-            outcome.Verify(verification, inputs);
-            var buildEvaluation = outcome.Evaluation;
-            var intermediates = GraphPublication.Intermediates(inputs, target).ToArray();
-            published = new PublishedGraphState(rawContract, intermediates, verification.VerifiedRelativeDigests);
-            File.WriteAllText(report, JsonSerializer.Serialize(new
-            {
-                intermediates,
-                externalProjects = contract.ExternalProjects?.Keys,
-                evaluatedProjects = inputs.Graph.ProjectNodes.Count,
-                ownedOnly = inputs.OwnedOnly,
-                sandboxInputCount,
-                directReferenceCount = sandboxReferences?.Links.References.Count,
-                preparedRestore = prepared is not null,
-                partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
-                cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
-                temporaryDirectoriesRemoved,
-                buildNodeEvaluations = buildEvaluation?.Evaluations,
-                compilerTasks = buildEvaluation?.CompilerTasks,
-                compilerProjects = buildEvaluation?.CompilerProjects,
-            }));
+            published = WriteReportAndPublish(
+                rawContract, contract, inputs, target, report, options, sandboxInputCount,
+                sandboxReferences, prepared, execution);
             return 0;
         }
         File.WriteAllText(report, JsonSerializer.Serialize(inputs.Graph.ProjectNodes.Select(node => new
@@ -199,5 +116,160 @@ internal static class GraphRunner
             properties = node.ProjectInstance.GlobalProperties,
         }), new JsonSerializerOptions { WriteIndented = true }));
         return 0;
+    }
+
+    private static Dictionary<string, string> VerifyDefinitionDigests(GraphContract contract, ContractFiles contractFiles)
+    {
+        var verifiedDigests = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (path, digest) in contract.DefinitionDigests ?? [])
+        {
+            var source = contractFiles.ResolveInput(path);
+            if (!File.Exists(source) || ContractFiles.Digest(source) != digest)
+            {
+                throw new InvalidDataException("Graph definition changed; rerun sync: " + path + ". Run your sync target (bazel run //:sync).");
+            }
+            verifiedDigests[path] = ContractFiles.InputDigest(source, digest);
+        }
+        return verifiedDigests;
+    }
+
+    private static (GraphContract Contract, RestoredInputs? Prepared) PrepareRestore(
+        GraphRunRequest request,
+        GraphRunOptions options,
+        GraphContract restoreContract,
+        GraphContract contract,
+        IGraphBuildEngine engine,
+        string root,
+        string sdkRoot,
+        ref InputLinks? links,
+        Dictionary<string, string> verifiedDigests)
+    {
+        RestoredInputs? prepared = null;
+        if (request.Mode == "action")
+        {
+            if (options.PartitionAssets is { } assets)
+            {
+                contract = PartitionReferences.Prepare(contract);
+                if (contract.PackageDigests is { Length: > 0 })
+                {
+                    links ??= new();
+                }
+                contract = PartitionRestore.Apply(contract, root, sdkRoot, Path.GetFullPath(assets), links);
+            }
+            else if (options.Prepared is null)
+            {
+                contract = Restore.Run(contract, root, sdkRoot, options.SingleNode || engine.ForceSingleNodeRestore,
+                    verifiedDigests: verifiedDigests);
+                // Qualified partitions restore the complete reachable closure,
+                // then compile only the projects owned by this Bazel action.
+                if (contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
+                {
+                    contract = PartitionReferences.Prepare(contract);
+                }
+            }
+            else
+            {
+                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, options.Prepared, verifiedDigests, options.TrustedSdk);
+                contract = prepared.Contract.ForTarget(request.Target);
+            }
+        }
+        return (contract, prepared);
+    }
+
+    private static BuildExecutionOutcome? ExecuteAndVerify(
+        GraphContract contract,
+        GraphInputs inputs,
+        ContractFiles contractFiles,
+        IGraphBuildEngine engine,
+        string target,
+        string report,
+        GraphRunOptions options)
+    {
+        var temporaryOutputs = new TemporaryOutputs(contract, inputs);
+        if (target is not ("Build" or "Pack" or "Publish"))
+        {
+            throw new InvalidDataException("The graph runner currently qualifies Build, Pack and Publish; execute tests through Bazel test actions");
+        }
+        foreach (var directory in inputs.Graph.ProjectNodes.SelectMany(inputs.OutputDirectories))
+        {
+            if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any() &&
+                !CppCliRestore.ContainsOnlyHelperOutputs(contract, contractFiles, directory))
+            {
+                throw new InvalidDataException("Graph execution requires empty declared output directories: " + directory);
+            }
+        }
+        foreach (var path in inputs.Graph.ProjectNodes.SelectMany(inputs.DeclaredOutputFiles))
+        {
+            if (Path.Exists(path))
+            {
+                throw new InvalidDataException("Graph execution requires absent declared output files: " + path);
+            }
+        }
+        if (contract.ExternalProjects is { Count: > 0 } external)
+        {
+            if (target != "Build")
+            {
+                throw new InvalidDataException("External projects require an ordinary Build");
+            }
+            if (inputs.OwnedOnly)
+            {
+                PartitionReferences.Stage(inputs, contract, external);
+            }
+            else
+            {
+                ExternalProjects.Stage(inputs, external);
+            }
+        }
+        var outcome = engine.Execute(contract, inputs, target, report, options);
+        if (!outcome.Succeeded)
+        {
+            return null;
+        }
+        inputs.VerifyUnchangedInputs();
+        CppCliRestore.Verify(contract, contractFiles);
+        var temporaryDirectoriesRemoved = outcome.DiscardTemporaryOutputs(temporaryOutputs);
+        inputs.VerifyPackagingOutputs(target);
+        var verification = new GraphVerification(inputs, temporaryOutputs);
+        outcome.Verify(verification, inputs);
+        return new BuildExecutionOutcome(
+            temporaryDirectoriesRemoved,
+            outcome.Evaluation,
+            verification.VerifiedRelativeDigests);
+    }
+
+    private static PublishedGraphState WriteReportAndPublish(
+        GraphContract rawContract,
+        GraphContract contract,
+        GraphInputs inputs,
+        string target,
+        string report,
+        GraphRunOptions options,
+        int? sandboxInputCount,
+        SandboxInputs? sandboxReferences,
+        RestoredInputs? prepared,
+        BuildExecutionOutcome execution)
+    {
+        var intermediates = GraphPublication.Intermediates(inputs, target)
+            .OrderBy(item => item.Directory, StringComparer.Ordinal)
+            .ThenBy(item => item.Reference, StringComparer.Ordinal)
+            .ThenBy(item => item.PublishDirectory, StringComparer.Ordinal)
+            .ToArray();
+        var buildEvaluation = execution.Evaluation;
+        File.WriteAllText(report, JsonSerializer.Serialize(new
+        {
+            intermediates,
+            externalProjects = contract.ExternalProjects?.Keys.Order(StringComparer.Ordinal),
+            evaluatedProjects = inputs.Graph.ProjectNodes.Count,
+            ownedOnly = inputs.OwnedOnly,
+            sandboxInputCount,
+            directReferenceCount = sandboxReferences?.Links.References.Count,
+            preparedRestore = prepared is not null,
+            partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
+            cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
+            temporaryDirectoriesRemoved = execution.TemporaryDirectoriesRemoved,
+            buildNodeEvaluations = buildEvaluation?.Evaluations,
+            compilerTasks = buildEvaluation?.CompilerTasks,
+        }));
+        return new PublishedGraphState(rawContract, intermediates, execution.VerifiedRelativeDigests);
     }
 }
