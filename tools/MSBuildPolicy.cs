@@ -49,6 +49,17 @@ internal static class MSBuildPolicy
         .. NonCompileItemKinds,
     ];
 
+    internal static readonly string[] NativeFileItemKinds =
+    [
+        "ClCompile",
+        "ClInclude",
+    ];
+
+    internal static bool IsIgnoredWorkspaceEntry(string name, bool isDirectory, bool includeGeneratedToolDirs = true) =>
+        name is ".git" or ".tools" or ".cache" or ".nuget" or "bin" or "obj" ||
+        (includeGeneratedToolDirs && name is ".package-source" or ".cli") ||
+        (isDirectory && name.StartsWith("bazel-", StringComparison.Ordinal));
+
     internal static bool IsOwnedBuildProperty(string name) =>
         BuildRunnerProperties.Contains(name, StringComparer.OrdinalIgnoreCase);
 

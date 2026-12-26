@@ -1,12 +1,14 @@
-using System.Text.Json;
-
 namespace RulesMSBuild;
 
 // Use NuGet's resolved targets, including transitive dependencies and every
 // project in the graph. Keep whole selected folders for XML docs and symbols.
 internal static class LibraryAssets
 {
-    internal static HashSet<string>? Select(IEnumerable<string> projects, string root, IEnumerable<string> files)
+    internal static HashSet<string>? Select(
+        IEnumerable<string> projects,
+        string root,
+        IEnumerable<string> files,
+        ProjectAssetsCache? cache = null)
     {
         if (!files.All(IsLibraryFile))
         {
@@ -22,53 +24,15 @@ internal static class LibraryAssets
             {
                 return null;
             }
-            using var stream = File.OpenRead(Path.Combine(directory, "project.assets.json"));
-            using var document = JsonDocument.Parse(stream);
-            if (document.RootElement.GetProperty("version").GetInt32() is not (3 or 4))
+            var assetsPath = Path.Combine(directory, "project.assets.json");
+            var summary = cache is not null ? cache.Get(assetsPath) : ProjectAssetsSummary.Read(assetsPath);
+            if (summary.LibraryAssetFolders is null)
             {
                 return null;
             }
-            var libraries = document.RootElement.GetProperty("libraries");
-            foreach (var target in document.RootElement.GetProperty("targets").EnumerateObject())
-            {
-                foreach (var item in target.Value.EnumerateObject())
-                {
-                    if (item.Value.GetProperty("type").GetString() == "package" && !AddFolders(item, libraries, selected))
-                    {
-                        return null;
-                    }
-                }
-            }
+            selected.UnionWith(summary.LibraryAssetFolders);
         }
         return selected.Count == 0 ? null : selected;
-    }
-
-    private static bool AddFolders(JsonProperty item, JsonElement libraries, HashSet<string> selected)
-    {
-        if (!libraries.GetProperty(item.Name).TryGetProperty("path", out var path) || path.GetString() is not { } package)
-        {
-            return false;
-        }
-        foreach (var group in item.Value.EnumerateObject())
-        {
-            if (group.Name is "type" or "dependencies" or "frameworkAssemblies" or "frameworkReferences")
-            {
-                continue;
-            }
-            if (group.Name is not ("compile" or "runtime"))
-            {
-                return false;
-            }
-            foreach (var asset in group.Value.EnumerateObject())
-            {
-                if (asset.Name.Split('/') is not ["lib" or "ref", _, _])
-                {
-                    return false;
-                }
-                selected.Add(".nuget/" + package + "/" + Path.GetDirectoryName(asset.Name));
-            }
-        }
-        return true;
     }
 
     private static bool IsLibraryFile(string path) => path.Split('/') switch
@@ -82,6 +46,6 @@ internal static class LibraryAssets
 
     internal static bool Keep(string path, HashSet<string> selected) =>
         path.Split('/') is [".nuget", _, _, "lib" or "ref", _, _]
-            ? selected.Contains(Path.GetDirectoryName(path)!)
+            ? selected.Contains(Path.GetDirectoryName(path)!.Replace('\\', '/'))
             : !path.EndsWith(".nupkg", StringComparison.OrdinalIgnoreCase);
 }

@@ -323,7 +323,7 @@ internal sealed class WorkspaceView : IDisposable
         .SelectMany(path => Labels.TryGetValue(path, out var label) ? new[] { label } : producerRoots.Where(pair => pair.Value == path || path.StartsWith(pair.Value + "/", StringComparison.Ordinal)).Select(pair => pair.Key))
         .Distinct(StringComparer.Ordinal).ToDictionary(label => label, label => producerRoots[label], StringComparer.Ordinal);
 
-    private static IEnumerable<string> ProducerEntries(string root) => NoLinkTree.Entries(root, "Producer tree symlinks are unsupported: ", ordered: true);
+    private static IEnumerable<string> ProducerEntries(string root) => NoLinkTree.Entries(root, "Producer tree symlinks are unsupported: ", ordered: true).Select(entry => entry.Path);
     public void Dispose()
     {
         if (temporary is not null)

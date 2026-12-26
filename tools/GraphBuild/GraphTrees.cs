@@ -33,5 +33,5 @@ internal static class GraphTrees
         }
     }
 
-    private static IEnumerable<string> Members(string root) => NoLinkTree.Entries(root, "Input tree symlinks are unsupported: ");
+    private static IEnumerable<string> Members(string root) => NoLinkTree.Entries(root, "Input tree symlinks are unsupported: ").Select(entry => entry.Path);
 }

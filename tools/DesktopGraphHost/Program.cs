@@ -13,6 +13,25 @@ using Microsoft.Build.Logging;
 
 internal static class Program
 {
+    internal const string RestorePhase = "_BazelCppRestore";
+    internal const string CppCliTarget = "CppCliHelper";
+    internal const string CppTarget = "CppHelper";
+
+    internal static readonly string[] TrackedFileItemKinds = new[]
+    {
+        "Compile",
+        "EmbeddedResource",
+        "Content",
+        "None",
+        "AdditionalFiles",
+        "Analyzer",
+        "EditorConfigFiles",
+        "GlobalAnalyzerConfigFiles",
+        "RazorGenerate",
+        "ClCompile",
+        "ClInclude"
+    };
+
     private static Dictionary<string, string> Properties(XElement node) =>
         node.Elements("Property").ToDictionary(p => (string)p.Attribute("Name"), p => p.Value, StringComparer.OrdinalIgnoreCase);
 
@@ -43,7 +62,7 @@ internal static class Program
         // and portable GraphBuild). Graph Build requests clear the marker so
         // native initial targets always execute during compilation.
         var nativeRestore = request.Name == "Helper";
-        Environment.SetEnvironmentVariable("_BazelCppRestore", nativeRestore ? "true" : null);
+        Environment.SetEnvironmentVariable(RestorePhase, nativeRestore ? "true" : null);
         var expected = request.Elements("Node").ToArray();
         var root = expected.Single(n => (bool)n.Attribute("Entry"));
         var globals = Properties(root);
@@ -88,8 +107,8 @@ internal static class Program
         using var manager = new BuildManager();
         if (request.Name == "Helper")
         {
-            var target = (string)request.Attribute("Target") ?? "CppCliHelper";
-            if (target != "CppCliHelper" && target != "CppHelper")
+            var target = (string)request.Attribute("Target") ?? CppCliTarget;
+            if (target != CppCliTarget && target != CppTarget)
             {
                 throw new InvalidDataException("Unknown desktop helper target");
             }
@@ -147,8 +166,7 @@ internal static class Program
             {
                 Check(path);
             }
-            foreach (var kind in new[] { "Compile", "ClCompile", "ClInclude", "EmbeddedResource", "Content", "None", "AdditionalFiles",
-                "Analyzer", "EditorConfigFiles", "GlobalAnalyzerConfigFiles", "RazorGenerate" })
+            foreach (var kind in TrackedFileItemKinds)
             {
                 foreach (var item in instance.GetItems(kind))
                 {

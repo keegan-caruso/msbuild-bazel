@@ -124,7 +124,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     outputs.UnionWith(referenceCaches);
                     foreach (var outputRoot in new[] { Path.GetDirectoryName(helper.Project)!.Replace('\\', '/'), directory }.Distinct(StringComparer.Ordinal))
                     {
-                        foreach (var output in NoLinkTree.Entries(Path.Combine(Root, outputRoot), "Linked C++/CLI helper Restore output: "))
+                        foreach (var output in NoLinkTree.Entries(Path.Combine(Root, outputRoot), "Linked C++/CLI helper Restore output: ").Select(entry => entry.Path))
                         {
                             var relative = RelativePathComponents.LogicalRelative(Root, output);
                             if (!Directory.Exists(output) && !outputs.Contains(relative))

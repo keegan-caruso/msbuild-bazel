@@ -25,10 +25,22 @@ internal sealed record GraphContract(
     [property: JsonPropertyOrder(12), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, CppCliHelperContract>? CppCliHelpers = null,
     [property: JsonPropertyOrder(0), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GeneratedBy = null)
 {
+    public const int MaxVersion = 13;
+
     [JsonIgnore]
     internal bool OwnedOnly
     {
         get; init;
+    }
+
+    internal void RequireVersion(int minVersion, string feature)
+    {
+        if (Version < minVersion || Version > MaxVersion)
+        {
+            throw new InvalidDataException(minVersion == MaxVersion
+                ? $"{feature} require graph contract version {MaxVersion}"
+                : $"{feature} require graph contract version {minVersion}..{MaxVersion}");
+        }
     }
 
     // Select before validating ownership, computing fingerprints or staging
@@ -65,10 +77,10 @@ internal sealed record CppCliHelperContract(
     string? AssetsDirectory = null,
     string[]? ReferenceCaches = null)
 {
-    internal string Lock => Path.Combine(Path.GetDirectoryName(Project)!, "packages.lock.json").Replace('\\', '/');
-    internal string Directory => Path.GetDirectoryName(Project)!.Replace('\\', '/');
+    internal string Lock => CppCliOutputPaths.StagedLockPath(Project);
+    internal string Directory => CppCliOutputPaths.HelperDirectory(Project);
     internal string RestoreDirectory => AssetsDirectory ?? Directory + "/obj";
-    internal static string StableLock(string native) => NuGetLocks.Named(native).Replace('\\', '/');
+    internal static string StableLock(string native) => CppCliOutputPaths.StableLockPath(native);
 
     internal string[] RequiredOutputs => CppCliOutputPaths.Outputs(Project, RestoreDirectory);
     internal string[] Outputs => [.. RequiredOutputs, .. ReferenceCaches ?? []];
@@ -118,7 +130,23 @@ internal sealed record ProjectContract(
     [property: JsonPropertyOrder(7), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CompilerReference = null,
     [property: JsonPropertyOrder(8), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? CompilerReferences = null,
     [property: JsonPropertyOrder(9), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CompilerReferencesComplete = false,
-    [property: JsonPropertyOrder(10), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? CompileGlobs = null);
+    [property: JsonPropertyOrder(10), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? CompileGlobs = null)
+{
+    internal IEnumerable<string> AllInputs() =>
+        Inputs.Concat((Configurations ?? []).SelectMany(configuration => configuration.Inputs));
+
+    internal IEnumerable<string> AllOutputDirectories() =>
+        OutputDirectories.Concat((Configurations ?? []).SelectMany(configuration => configuration.OutputDirectories));
+
+    internal IEnumerable<string> AllOutputFiles() =>
+        (OutputFiles ?? []).Concat((Configurations ?? []).SelectMany(configuration => configuration.OutputFiles ?? []));
+
+    internal IEnumerable<string> AllCompileGlobs() =>
+        (CompileGlobs ?? []).Concat((Configurations ?? []).SelectMany(configuration => configuration.CompileGlobs ?? []));
+
+    internal IEnumerable<KeyValuePair<string, string>> AllDependencyCopies() =>
+        (DependencyCopies ?? []).Concat((Configurations ?? []).SelectMany(configuration => configuration.DependencyCopies ?? []));
+}
 
 // Selectors match global properties, including an empty value for an absent
 // property (for example the outer node of a multi-targeted project).

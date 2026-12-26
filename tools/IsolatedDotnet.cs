@@ -33,6 +33,68 @@ internal static class IsolatedDotnet
         }
     }
 
+    internal static Dictionary<string, string> CreateProfileEnvironment(
+        string home,
+        bool includeTemp = false,
+        string? nugetPackages = null,
+        bool? isWindows = null)
+    {
+        var windows = isWindows ?? OperatingSystem.IsWindows();
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["HOME"] = home,
+            ["DOTNET_CLI_HOME"] = home,
+        };
+        if (windows)
+        {
+            environment["USERPROFILE"] = home;
+            if (includeTemp)
+            {
+                environment["TEMP"] = home;
+                environment["TMP"] = home;
+                environment["SystemTemp"] = home;
+            }
+            environment["APPDATA"] = Path.Combine(home, "AppData", "Roaming");
+            environment["LOCALAPPDATA"] = Path.Combine(home, "AppData", "Local");
+            environment["PROGRAMFILES"] = Path.Combine(home, "PROGRAMFILES");
+            environment["PROGRAMFILES(X86)"] = Path.Combine(home, "programfiles-x86");
+        }
+        foreach (var directory in environment.Values)
+        {
+            Directory.CreateDirectory(directory);
+        }
+        if (nugetPackages is not null)
+        {
+            environment["NUGET_PACKAGES"] = nugetPackages;
+        }
+        return environment;
+    }
+
+    internal static void ApplyProfile(
+        IDictionary<string, string?> environment,
+        string home,
+        bool includeTemp = false,
+        string? nugetPackages = null,
+        bool? isWindows = null)
+    {
+        foreach (var (name, value) in CreateProfileEnvironment(home, includeTemp, nugetPackages, isWindows))
+        {
+            environment[name] = value;
+        }
+    }
+
+    internal static void ApplyProfileProcess(
+        string home,
+        bool includeTemp = false,
+        string? nugetPackages = null,
+        bool? isWindows = null)
+    {
+        foreach (var (name, value) in CreateProfileEnvironment(home, includeTemp, nugetPackages, isWindows))
+        {
+            Environment.SetEnvironmentVariable(name, value);
+        }
+    }
+
     internal static void ApplyWindowsProfile(IDictionary<string, string?> environment, string scratch, bool isWindows)
     {
         if (!isWindows)
@@ -40,17 +102,6 @@ internal static class IsolatedDotnet
             return;
         }
 
-        environment["USERPROFILE"] = environment["TEMP"] = environment["TMP"] = environment["SystemTemp"] = scratch;
-        foreach (var (name, folder) in new[]
-        {
-            ("APPDATA", "APPDATA"),
-            ("LOCALAPPDATA", "LOCALAPPDATA"),
-            ("PROGRAMFILES", "PROGRAMFILES"),
-            ("PROGRAMFILES(X86)", "programfiles-x86"),
-        })
-        {
-            environment[name] = Directory.CreateDirectory(Path.Combine(scratch, folder)).FullName;
-        }
-        environment["NUGET_PACKAGES"] = Path.Combine(scratch, "packages");
+        ApplyProfile(environment, scratch, includeTemp: true, nugetPackages: Path.Combine(scratch, "packages"), isWindows: true);
     }
 }

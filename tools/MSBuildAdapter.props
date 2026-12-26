@@ -6,6 +6,9 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)ConfiguredProjectKey.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)CppCliOutputPaths.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)FileDigests.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MSBuildContext.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MSBuildEvaluationCounter.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)SdkDirectory.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ShortDirectory.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)RelativePathComponents.cs" />
