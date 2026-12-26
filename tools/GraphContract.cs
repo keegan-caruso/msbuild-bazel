@@ -132,6 +132,16 @@ internal sealed record ProjectContract(
     [property: JsonPropertyOrder(9), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CompilerReferencesComplete = false,
     [property: JsonPropertyOrder(10), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? CompileGlobs = null)
 {
+    // The two wire formats use different property orders and default handling.
+    // Keep the configured-to-flat projection here so every runner selects the same fields.
+    internal ProjectContract SelectConfiguration(ProjectConfiguration selected) => new(
+        Inputs.Concat(selected.Inputs).Distinct(StringComparer.Ordinal).ToArray(),
+        selected.OutputDirectories, selected.ReferenceBoundary, selected.DependencyCopies,
+        OutputFiles: selected.OutputFiles, ImplementationDependencies: selected.ImplementationDependencies,
+        CompilerReference: selected.CompilerReference, CompilerReferences: selected.CompilerReferences,
+        CompilerReferencesComplete: selected.CompilerReferencesComplete,
+        CompileGlobs: (CompileGlobs ?? []).Concat(selected.CompileGlobs ?? []).ToArray());
+
     internal IEnumerable<string> AllInputs() =>
         Inputs.Concat((Configurations ?? []).SelectMany(configuration => configuration.Inputs));
 
@@ -173,7 +183,7 @@ internal sealed record ProjectConfiguration(
         },
         "Publish" when PublishDirectory is not null => this with
         {
-            OutputDirectories = [.. OutputDirectories, PublishDirectory]
+            OutputDirectories = OutputDirectories.Append(PublishDirectory).Distinct(StringComparer.Ordinal).ToArray()
         },
         _ => this
     };

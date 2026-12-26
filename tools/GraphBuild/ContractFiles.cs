@@ -5,13 +5,30 @@ namespace RulesMSBuild.GraphBuild;
 
 // Retain the logical contract paths for output verification and publication.
 // Only declared generated inputs may redirect to a file in bazel-out.
-internal sealed class SandboxInputs(string[] pairs) : Dictionary<string, string>(StringComparer.Ordinal)
+internal sealed class InputLinks
 {
-    internal string[] Pairs => pairs;
-    internal Dictionary<string, string> References { get; } = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> targets = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> references = new(StringComparer.Ordinal);
+    private readonly HashSet<string> paths = new(StringComparer.Ordinal);
+
+    internal int Count => targets.Count;
+    internal IReadOnlyDictionary<string, string> References => references;
+    internal bool IsReference(string path) => paths.Contains(path);
+    internal bool TryGetValue(string relative, out string target) => targets.TryGetValue(relative, out target!);
+    internal void Add(string relative, string target) => targets.Add(relative, target);
+    internal void AddReference(string relative, string path)
+    {
+        references.Add(relative, path);
+        paths.Add(path);
+    }
 }
 
-internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary<string, string>? links = null)
+internal sealed record SandboxInputs(string[] Pairs)
+{
+    internal InputLinks Links { get; } = new();
+}
+
+internal sealed class ContractFiles(string root, string sdk, InputLinks? links = null)
 {
     private static readonly JsonSerializerOptions SmallHashOptions = new() { DefaultBufferSize = 256 };
 
@@ -51,14 +68,14 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
 
     internal bool IsExternalReference(string path) =>
         path.StartsWith(Path.Combine(Root, ".graph-refs") + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-        links is SandboxInputs sandbox && sandbox.References.ContainsValue(path);
+        links?.IsReference(path) == true;
 
     internal bool IsReadOnlyLink(string relative) =>
         links is not null && links.TryGetValue(relative, out var target) && IsReadOnlyMode(target);
 
     internal string Resolve(string relative)
     {
-        if (links is SandboxInputs sandbox && sandbox.References.ContainsKey(relative))
+        if (links?.References.ContainsKey(relative) == true)
         {
             return ResolveInput(relative);
         }
@@ -92,7 +109,7 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
             var path = Path.GetFullPath(relative, Root);
             if (allowInputLinks && links is not null && links.TryGetValue(relative, out var target))
             {
-                if (links is SandboxInputs sandbox && sandbox.References.TryGetValue(relative, out var generated))
+                if (links.References.TryGetValue(relative, out var generated))
                 {
                     path = generated;
                 }

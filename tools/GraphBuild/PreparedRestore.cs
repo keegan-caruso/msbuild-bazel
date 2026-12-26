@@ -15,8 +15,8 @@ internal static class PreparedRestore
     private const int AllowedUnixModeMask = 0x1FF;
     private static readonly Lazy<string> AssemblyDigest = new(() => ContractFiles.Digest(typeof(PreparedRestore).Assembly.Location));
 
-    private static string ResolveSdkDigest(GraphContract contract, string sdk) =>
-        Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_TRUSTED_SDK") == "1"
+    private static string ResolveSdkDigest(GraphContract contract, string sdk, bool trustedSdk) =>
+        trustedSdk
             ? "bazel-sdk:" + contract.SdkVersion
             : ContractFiles.TreeDigest(sdk, parallelism: 4);
 
@@ -26,7 +26,7 @@ internal static class PreparedRestore
         string sdk,
         string destination,
         bool singleNode,
-        IReadOnlyDictionary<string, string>? verifiedDigests = null)
+        IReadOnlyDictionary<string, string>? verifiedDigests = null, bool trustedSdk = false)
     {
         var files = new ContractFiles(root, sdk);
         Validate(contract, files);
@@ -47,7 +47,7 @@ internal static class PreparedRestore
             Directory.CreateDirectory(files.Resolve(directory));
         }
         GraphTrees.Verify(contract, files);
-        var sdkDigest = ResolveSdkDigest(contract, sdk);
+        var sdkDigest = ResolveSdkDigest(contract, sdk, trustedSdk);
         if (contract.Restore!.Outputs.Any(path => File.Exists(files.Resolve(path))) ||
             (Directory.Exists(Path.Combine(root, ".nuget")) && Directory.EnumerateFileSystemEntries(Path.Combine(root, ".nuget")).Any()))
         {
@@ -153,7 +153,7 @@ internal static class PreparedRestore
         string root,
         string sdk,
         string source,
-        IReadOnlyDictionary<string, string>? verifiedDigests = null)
+        IReadOnlyDictionary<string, string>? verifiedDigests = null, bool trustedSdk = false)
     {
         var files = new ContractFiles(root, sdk);
         {
@@ -166,7 +166,7 @@ internal static class PreparedRestore
         }
         string sdkDigest;
         {
-            sdkDigest = ResolveSdkDigest(contract, sdk);
+            sdkDigest = ResolveSdkDigest(contract, sdk, trustedSdk);
         }
         var restoreInputDigests = new Dictionary<string, string>(StringComparer.Ordinal);
         string key;
