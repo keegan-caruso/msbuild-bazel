@@ -27,21 +27,36 @@ internal static class NativeToolchainArchive
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         using var stream = File.Create(output);
-        using var writer = new TarWriter(stream, TarEntryFormat.Ustar);
-        var emitted = new HashSet<string>(StringComparer.Ordinal);
-        var emittedDirs = new HashSet<string>(StringComparer.Ordinal);
+        using var writer = new TarWriter(stream, TarEntryFormat.Gnu);
+        var archive = new ArchiveWriter(writer, root);
+        archive.AddTree(root);
+        if (extras is { HasAny: true })
+        {
+            archive.AddDirectories(extras.EmptyDirs ?? []);
+            archive.AddFiles(extras);
+            archive.AddLinks(extras.Symlinks ?? []);
+        }
+    }
 
-        UstarTarEntry CreateEntry(TarEntryType type, string name, UnixFileMode mode) => new(type, name)
+    [SupportedOSPlatform("linux")]
+    private sealed class ArchiveWriter(TarWriter writer, string root)
+    {
+        private readonly HashSet<string> emitted = new(StringComparer.Ordinal);
+        private readonly HashSet<string> emittedDirs = new(StringComparer.Ordinal);
+
+        private static GnuTarEntry CreateEntry(TarEntryType type, string name, UnixFileMode mode) => new(type, name)
         {
             Uid = 0,
             Gid = 0,
             UserName = "",
             GroupName = "",
+            AccessTime = DateTimeOffset.UnixEpoch,
+            ChangeTime = DateTimeOffset.UnixEpoch,
             ModificationTime = DateTimeOffset.UnixEpoch,
             Mode = mode
         };
 
-        void EnsureParentDirs(string path)
+        private void EnsureParentDirs(string path)
         {
             for (var slash = path.IndexOf('/'); slash >= 0; slash = path.IndexOf('/', slash + 1))
             {
@@ -59,7 +74,7 @@ internal static class NativeToolchainArchive
             }
         }
 
-        void Add(string directory)
+        internal void AddTree(string directory)
         {
             foreach (var path in Directory.EnumerateFileSystemEntries(directory).Order(StringComparer.Ordinal))
             {
@@ -81,7 +96,7 @@ internal static class NativeToolchainArchive
                 {
                     emittedDirs.Add(name);
                     writer.WriteEntry(entry);
-                    Add(path);
+                    AddTree(path);
                 }
                 else
                 {
@@ -92,86 +107,100 @@ internal static class NativeToolchainArchive
             }
         }
 
-        Add(root);
-        if (extras is null || !extras.HasAny)
+        internal void AddDirectories(string[] directories)
         {
-            return;
+            foreach (var rawDir in directories.Order(StringComparer.Ordinal))
+            {
+                var dir = Staging.Safe(rawDir);
+                EnsureParentDirs(dir);
+                if (emittedDirs.Contains(dir))
+                {
+                    continue;
+                }
+                if (!emitted.Add(dir))
+                {
+                    throw new InvalidDataException("Duplicate archive directory: " + dir);
+                }
+                emittedDirs.Add(dir);
+                writer.WriteEntry(CreateEntry(TarEntryType.Directory, dir, DirMode755));
+            }
         }
 
-        foreach (var rawDir in (extras.EmptyDirs ?? []).Order(StringComparer.Ordinal))
+        internal void AddFiles(NativeToolchainArchiveExtras extras)
         {
-            var dir = Staging.Safe(rawDir);
-            EnsureParentDirs(dir);
-            if (emittedDirs.Contains(dir))
+            var synthesized = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var (rawPath, content) in extras.Files ?? [])
             {
-                continue;
+                var name = Staging.Safe(rawPath);
+                if (!synthesized.TryAdd(name, Encoding.UTF8.GetBytes(content)))
+                {
+                    throw new InvalidDataException("Duplicate archive file: " + name);
+                }
             }
-            if (!emitted.Add(dir))
+            if (extras.CaCertificatesBundle is { Length: > 0 } rawBundle)
             {
-                throw new InvalidDataException("Duplicate archive directory: " + dir);
+                var bundleName = Staging.Safe(rawBundle);
+                if (!synthesized.TryAdd(bundleName, CollectCaCertificates(root)))
+                {
+                    throw new InvalidDataException("Duplicate archive file: " + bundleName);
+                }
             }
-            emittedDirs.Add(dir);
-            writer.WriteEntry(CreateEntry(TarEntryType.Directory, dir, DirMode755));
+            foreach (var (name, bytes) in synthesized)
+            {
+                EnsureParentDirs(name);
+                if (!emitted.Add(name))
+                {
+                    throw new InvalidDataException("Duplicate archive file: " + name);
+                }
+                var entry = CreateEntry(TarEntryType.RegularFile, name, FileMode644);
+                using var data = new MemoryStream(bytes, writable: false);
+                entry.DataStream = data;
+                writer.WriteEntry(entry);
+            }
         }
 
-        var synthesized = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var (rawPath, content) in extras.Files ?? [])
+        internal void AddLinks(Dictionary<string, string> links)
         {
-            var name = Staging.Safe(rawPath);
-            if (!synthesized.TryAdd(name, Encoding.UTF8.GetBytes(content)))
+            foreach (var (rawPath, target) in links.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
-                throw new InvalidDataException("Duplicate archive file: " + name);
+                var name = Staging.Safe(rawPath);
+                if (string.IsNullOrEmpty(target) || target.StartsWith('/') || target.IndexOfAny(['\0', '\r', '\n']) >= 0)
+                {
+                    throw new InvalidDataException("Unsafe archive symlink target: " + name);
+                }
+                var resolvedTarget = Path.GetRelativePath(
+                    "/__pkgroot__",
+                    Path.GetFullPath(Path.Combine("/__pkgroot__", Path.GetDirectoryName(name) ?? "", target))).Replace(Path.DirectorySeparatorChar, '/');
+                if (resolvedTarget is ".." || resolvedTarget.StartsWith("../", StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException("Archive symlink escapes root: " + name);
+                }
+                EnsureParentDirs(name);
+                if (!emitted.Add(name))
+                {
+                    throw new InvalidDataException("Duplicate archive symlink: " + name);
+                }
+                var entry = CreateEntry(TarEntryType.SymbolicLink, name, (UnixFileMode)0x1ff);
+                entry.LinkName = target;
+                writer.WriteEntry(entry);
             }
         }
-        if (extras.CaCertificatesBundle is { Length: > 0 } rawBundle)
-        {
-            var bundleName = Staging.Safe(rawBundle);
-            if (!synthesized.TryAdd(bundleName, CollectCaCertificates(root)))
-            {
-                throw new InvalidDataException("Duplicate archive file: " + bundleName);
-            }
-        }
-        foreach (var (name, bytes) in synthesized)
-        {
-            EnsureParentDirs(name);
-            if (!emitted.Add(name))
-            {
-                throw new InvalidDataException("Duplicate archive file: " + name);
-            }
-            var entry = CreateEntry(TarEntryType.RegularFile, name, FileMode644);
-            using var data = new MemoryStream(bytes, writable: false);
-            entry.DataStream = data;
-            writer.WriteEntry(entry);
-        }
+    }
 
-        foreach (var (rawPath, target) in (extras.Symlinks ?? []).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+    internal static string ResolveContainedLink(string physicalRoot, string path)
+    {
+        var physical = PreparedPackageStaging.RealPath(path);
+        var relative = Path.GetRelativePath(physicalRoot, physical);
+        if (relative is ".." || relative.StartsWith("../", StringComparison.Ordinal) || !Path.Exists(physical))
         {
-            var name = Staging.Safe(rawPath);
-            if (string.IsNullOrEmpty(target) || target.StartsWith('/') || target.IndexOfAny(['\0', '\r', '\n']) >= 0)
-            {
-                throw new InvalidDataException("Unsafe archive symlink target: " + name);
-            }
-            var resolvedTarget = Path.GetRelativePath(
-                "/__pkgroot__",
-                Path.GetFullPath(Path.Combine("/__pkgroot__", Path.GetDirectoryName(name) ?? "", target))).Replace(Path.DirectorySeparatorChar, '/');
-            if (resolvedTarget is ".." || resolvedTarget.StartsWith("../", StringComparison.Ordinal))
-            {
-                throw new InvalidDataException("Archive symlink escapes root: " + name);
-            }
-            EnsureParentDirs(name);
-            if (!emitted.Add(name))
-            {
-                throw new InvalidDataException("Duplicate archive symlink: " + name);
-            }
-            var entry = CreateEntry(TarEntryType.SymbolicLink, name, (UnixFileMode)0x1ff);
-            entry.LinkName = target;
-            writer.WriteEntry(entry);
+            throw new InvalidDataException("Native toolchain link escapes or is dangling: " + path);
         }
+        return physical;
     }
 
     private static byte[] CollectCaCertificates(string root)
     {
-        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var fullRoot = PreparedPackageStaging.RealPath(root);
         var certsRoot = Path.Combine(fullRoot, "usr", "share", "ca-certificates");
         if (!Directory.Exists(certsRoot))
         {
@@ -180,29 +209,17 @@ internal static class NativeToolchainArchive
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var ancestors = new HashSet<string>(StringComparer.Ordinal);
 
-        string ResolveWithinRoot(string path)
+        void Walk(string physical, string prefix)
         {
-            var physical = PreparedPackageStaging.RealPath(path);
-            var relative = Path.GetRelativePath(fullRoot, physical).Replace(Path.DirectorySeparatorChar, '/');
-            if (relative is ".." || relative.StartsWith("../", StringComparison.Ordinal))
-            {
-                throw new InvalidDataException("CA certificate link escapes toolchain root: " + path);
-            }
-            return physical;
-        }
-
-        void Walk(string directory, string prefix)
-        {
-            var physical = ResolveWithinRoot(directory);
             if (!ancestors.Add(physical))
             {
-                throw new InvalidDataException("Cyclic CA certificate directory: " + directory);
+                throw new InvalidDataException("Cyclic CA certificate directory: " + physical);
             }
             foreach (var entry in Directory.EnumerateFileSystemEntries(physical).Order(StringComparer.Ordinal))
             {
                 var name = Path.GetFileName(entry);
                 var logical = prefix.Length == 0 ? name : prefix + "/" + name;
-                var target = ResolveWithinRoot(entry);
+                var target = ResolveContainedLink(fullRoot, entry);
                 if (Directory.Exists(target))
                 {
                     Walk(target, logical);
@@ -215,12 +232,16 @@ internal static class NativeToolchainArchive
             ancestors.Remove(physical);
         }
 
-        Walk(certsRoot, "");
+        Walk(ResolveContainedLink(fullRoot, certsRoot), "");
         using var bundle = new MemoryStream();
         foreach (var path in files.Values)
         {
             using var cert = File.OpenRead(path);
             cert.CopyTo(bundle);
+            if (bundle.Length > 0 && bundle.GetBuffer()[bundle.Length - 1] != (byte)'\n')
+            {
+                bundle.WriteByte((byte)'\n');
+            }
         }
         if (bundle.Length == 0)
         {

@@ -17,6 +17,7 @@ class NativeAssemblyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.object(assembly.subprocess, 'run'):
             output = Path(temporary)
             command = assembly.probe(output, 'x64', sdk=True)
+            self.assertIn("ELF 64-bit.*x86-64", (output / 'probe/probe.sh').read_text())
             self.assertEqual(command[0], str(output / 'bwrap'))
             self.assertIn('--unshare-all', command)
 
@@ -25,7 +26,8 @@ class NativeAssemblyTests(unittest.TestCase):
         policy = types.SimpleNamespace(select_sandbox=select)
         with tempfile.TemporaryDirectory() as temporary, patch.object(assembly.subprocess, 'run'), patch.dict('sys.modules', system_bwrap=policy):
             output = Path(temporary)
-            command = assembly.probe(output, 'x64', sdk=True, system_bwrap=True)
+            command = assembly.probe(output, 'arm64', sdk=True, system_bwrap=True)
+            self.assertIn("ELF 64-bit.*aarch64", (output / 'probe/probe.sh').read_text())
             select.assert_called_once_with(output / 'bwrap', system_bwrap=True)
             self.assertEqual(command[0], str(Path('/usr/bin/bwrap')))
             self.assertIn('--unshare-all', command)

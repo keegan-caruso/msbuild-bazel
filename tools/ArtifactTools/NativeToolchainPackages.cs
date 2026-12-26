@@ -1,6 +1,8 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -27,6 +29,12 @@ internal static class NativeToolchainPackages
             throw new PlatformNotSupportedException("Native AOT package assembly currently requires Linux");
         }
 
+        AssembleLinux(request);
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static void AssembleLinux(NativeToolchainPackagesRequest request)
+    {
         var complete = request.Manifest is null;
         var excluded = (request.ExcludePrefixes ?? []).Select(Staging.Safe).ToArray();
         if (!complete && excluded.Length != 0)
@@ -74,29 +82,7 @@ internal static class NativeToolchainPackages
             Checksums.RequireSha256Hex(package.Sha256, "Invalid SHA-256 for native package " + package.Name);
             Checksums.VerifyFileSha256(package.Archive, package.Sha256, "Native package differs from locked SHA-256: " + package.Name);
 
-            var extract = new ProcessStartInfo("/usr/bin/dpkg-deb") { RedirectStandardOutput = true, RedirectStandardError = true };
-            extract.ArgumentList.Add("--fsys-tarfile");
-            extract.ArgumentList.Add(Path.GetFullPath(package.Archive));
-            using var process = Process.Start(extract) ?? throw new InvalidDataException("Could not start dpkg-deb");
-            var errorTask = process.StandardError.ReadToEndAsync();
-            var outputStream = process.StandardOutput.BaseStream;
-            using (var tar = new TarReader(outputStream, leaveOpen: true))
-            {
-                while (tar.GetNextEntry() is { } entry)
-                {
-                    CopySelected(entry, output, selected, copied, complete, excluded, notices);
-                }
-            }
-
-            // TarReader stops at the archive end marker; dpkg-deb may still
-            // write padding. Drain the pipe before closing it.
-            outputStream.CopyTo(Stream.Null);
-
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-            {
-                throw new InvalidDataException("Could not read native package " + package.Name + ": " + errorTask.Result);
-            }
+            ReadPackage(package, entry => CopySelected(entry, output, selected, copied, complete, excluded, notices));
         }
 
         if (!copied.SetEquals(selected))
@@ -131,39 +117,18 @@ internal static class NativeToolchainPackages
             }
         }
 
+        var physicalRoot = PreparedPackageStaging.RealPath(output);
         foreach (var relative in copied)
         {
             var path = Path.Combine(output, relative);
-            var info = new FileInfo(path);
-            if (info.LinkTarget is null)
+            if (new FileInfo(path).LinkTarget is not null)
             {
-                continue;
+                NativeToolchainArchive.ResolveContainedLink(physicalRoot, path);
             }
-
-            var resolved = info.ResolveLinkTarget(returnFinalTarget: true);
-            var relativeTarget = resolved is null ? ".." : Path.GetRelativePath(output, resolved.FullName);
-            if (relativeTarget is ".." || relativeTarget.StartsWith("../", StringComparison.Ordinal) || resolved is null || !File.Exists(resolved.FullName) && !Directory.Exists(resolved.FullName))
+            else if (relative.EndsWith(".so", StringComparison.Ordinal))
             {
-                throw new InvalidDataException("Native toolchain link escapes or is dangling: " + relative);
+                RewriteLinkerScript(path);
             }
-        }
-
-        // Package paths under /lib are merged into usr/lib above. GNU linker
-        // scripts retain absolute /lib references, which would escape this
-        // declared sysroot unless their paths use the same mapping.
-        foreach (var relative in copied.Where(path => path.EndsWith(".so", StringComparison.Ordinal)))
-        {
-            var path = Path.Combine(output, relative);
-            using var stream = File.OpenRead(path);
-            var prefix = new byte[16];
-            if (stream.Read(prefix) != prefix.Length || !prefix.AsSpan().SequenceEqual("/* GNU ld script"u8))
-            {
-                continue;
-            }
-
-            stream.Close();
-            var script = File.ReadAllText(path);
-            File.WriteAllText(path, script.Replace(" /lib/", " /usr/lib/", StringComparison.Ordinal));
         }
 
         if (!Directory.Exists(Path.Combine(output, "usr")) || !Directory.Exists(Path.Combine(output, "etc")))
@@ -194,6 +159,69 @@ internal static class NativeToolchainPackages
         else if (extras.HasAny)
         {
             throw new InvalidDataException("Native toolchain archive extras require archive output");
+        }
+    }
+
+    private static void ReadPackage(NativeToolchainPackage package, Action<TarEntry> copy)
+    {
+        var extract = new ProcessStartInfo("/usr/bin/dpkg-deb") { RedirectStandardOutput = true, RedirectStandardError = true };
+        extract.ArgumentList.Add("--fsys-tarfile");
+        extract.ArgumentList.Add(Path.GetFullPath(package.Archive));
+        using var process = Process.Start(extract) ?? throw new InvalidDataException("Could not start dpkg-deb");
+        var errorTask = process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.BaseStream;
+        string error;
+        try
+        {
+            using var tar = new TarReader(output, leaveOpen: true);
+            while (tar.GetNextEntry() is { } entry)
+            {
+                copy(entry);
+            }
+            // TarReader stops at the end marker. Drain any dpkg-deb padding.
+            output.CopyTo(Stream.Null);
+            process.WaitForExit();
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or AggregateException or Win32Exception)
+                {
+                    // A child may already have exited. Close the pipe to unblock remaining writers.
+                }
+                output.Dispose();
+                process.WaitForExit();
+            }
+            error = errorTask.GetAwaiter().GetResult();
+        }
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidDataException("Could not read native package " + package.Name + ": " + error);
+        }
+    }
+
+    private static void RewriteLinkerScript(string path)
+    {
+        // Packages merge /lib into usr/lib. Keep absolute references in the declared sysroot.
+        ReadOnlySpan<byte> header = "/* GNU ld script"u8;
+        Span<byte> prefix = stackalloc byte[header.Length];
+        using (var stream = File.OpenRead(path))
+        {
+            if (stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false) != prefix.Length || !prefix.SequenceEqual(header))
+            {
+                return;
+            }
+        }
+        var script = File.ReadAllText(path);
+        var rewritten = Regex.Replace(script, @"(?<=^|[\s(,])/lib/", "/usr/lib/");
+        if (rewritten != script)
+        {
+            File.WriteAllText(path, rewritten);
         }
     }
 

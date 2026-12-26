@@ -502,7 +502,7 @@ public sealed class Artifacts : ArtifactFixture
 
     private static void RequireAssembler()
     {
-        Assert.SkipUnless(!OperatingSystem.IsWindows() &&
+        Assert.SkipUnless(OperatingSystem.IsLinux() &&
             (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
                 .Any(dir => File.Exists(Path.Combine(dir, "dpkg-deb"))), "Linux package assembler");
     }
@@ -526,7 +526,7 @@ public sealed class Artifacts : ArtifactFixture
         Write("deb/DEBIAN/control", "Package: fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: fixture\nDescription: native layout control\n");
         var files = new Dictionary<string, string>
         {
-            ["usr/lib/fixture/libc.so"] = "/* GNU ld script\nGROUP ( /lib/fixture/libc.so.6 /usr/lib/fixture/libc_nonshared.a )\n",
+            ["usr/lib/fixture/libc.so"] = "/* GNU ld script\nGROUP (/lib/fixture/libc.so.6\t/lib/fixture/libc.so.6 /usr/lib/fixture/libc_nonshared.a )\n",
             ["lib/fixture/libc.so.6"] = "locked native payload",
             ["usr/lib/fixture/libc_nonshared.a"] = "locked static payload",
             ["usr/share/doc/fixture/copyright"] = "fixture license",
@@ -545,7 +545,8 @@ public sealed class Artifacts : ArtifactFixture
         var packages = new[] { Deb("fixture", "fixture") };
         var request = new { packages, manifest = PathOf("files.manifest"), output = PathOf("native") };
         Invoke(Packages, request);
-        Assert.Contains(" /usr/lib/fixture/libc.so.6", Read("native/usr/lib/fixture/libc.so"));
+        Assert.Contains("GROUP (/usr/lib/fixture/libc.so.6\t/usr/lib/fixture/libc.so.6 /usr/lib/fixture/libc_nonshared.a )",
+            Read("native/usr/lib/fixture/libc.so"));
         ExpectBytes(files["lib/fixture/libc.so.6"], "native/usr/lib/fixture/libc.so.6");
 
         var archive = PathOf("tools.tar");
@@ -587,6 +588,49 @@ public sealed class Artifacts : ArtifactFixture
             }));
         Write("fixture.deb", "changed package");
         Assert.Contains("locked SHA-256", Reject(Packages, request with { output = PathOf("bad") }));
+    }
+
+    [Fact]
+    public void NativePackageArchiveHandlesLinkedRootAndLongLinks()
+    {
+        RequireAssembler();
+        Write("deb/DEBIAN/control", "Package: fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: fixture\nDescription: archive control\n");
+        Write("deb/usr/share/doc/fixture/copyright", "notice");
+        Write("deb/usr/share/ca-certificates/a.crt", "first");
+        Write("deb/usr/share/ca-certificates/b.crt", "second\n");
+        Write("deb/etc/script", "/* GNU ld script */ GROUP (/lib/unchanged)");
+        var target = "usr/share/" + new string('x', 96);
+        Write("deb/" + target, "payload");
+        Directory.CreateDirectory(PathOf("physical"));
+        Directory.CreateSymbolicLink(PathOf("alias"), "physical");
+        var packages = new[] { Deb("fixture", "fixture") };
+        foreach (var name in new[] { "one", "two" })
+        {
+            Invoke(Packages, new
+            {
+                packages, manifest = (string?)null, output = PathOf("alias", name), archive = PathOf(name + ".tar"),
+                symlinks = new Dictionary<string, string> { ["usr/lib/alias.so"] = "etc/script" },
+                archiveSymlinks = new Dictionary<string, string> { ["long"] = target },
+                caCertificatesBundle = "etc/bundle"
+            });
+            ExpectBytes("/* GNU ld script */ GROUP (/lib/unchanged)", $"physical/{name}/etc/script");
+        }
+        Assert.Equal(File.ReadAllBytes(PathOf("one.tar")), File.ReadAllBytes(PathOf("two.tar")));
+        using var tar = new TarReader(File.OpenRead(PathOf("one.tar")));
+        string? link = null;
+        string? bundle = null;
+        while (tar.GetNextEntry() is { } entry)
+        {
+            if (entry.Name == "long")
+                link = entry.LinkName;
+            if (entry.Name == "etc/bundle")
+            {
+                using var reader = new StreamReader(entry.DataStream!, leaveOpen: true);
+                bundle = reader.ReadToEnd();
+            }
+        }
+        Assert.Equal(target, link);
+        Assert.Equal("first\nsecond\n", bundle);
     }
 
     [Fact]
