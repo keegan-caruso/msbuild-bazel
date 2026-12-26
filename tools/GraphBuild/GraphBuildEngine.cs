@@ -7,7 +7,11 @@ internal sealed record GraphBuildOutcome(
     bool Succeeded,
     MSBuildEvaluationCounter? Evaluation,
     Func<TemporaryOutputs, int> DiscardTemporaryOutputs,
-    Action<GraphVerification, GraphInputs> Verify);
+    Action<GraphVerification, GraphInputs> Verify)
+{
+    internal static GraphBuildOutcome Failed(MSBuildEvaluationCounter? evaluation = null) =>
+        new(false, evaluation, _ => 0, (_, _) => { });
+}
 
 internal interface IGraphBuildEngine
 {
@@ -70,12 +74,18 @@ internal sealed class InProcGraphBuildEngine : IGraphBuildEngine
         var result = manager.Build(parameters, new GraphBuildRequestData(inputs.Graph, [target], null, flags));
         if (result.OverallResult != BuildResultCode.Success)
         {
-            Console.Error.WriteLine(result.Exception);
+            if (result.Exception is not null)
+            {
+                Console.Error.WriteLine(result.Exception);
+            }
             foreach (var pair in result.ResultsByNode)
             {
-                Console.Error.WriteLine(pair.Key.ProjectInstance.FullPath + ": " + pair.Value.Exception);
+                if (pair.Value.Exception is not null)
+                {
+                    Console.Error.WriteLine(pair.Key.ProjectInstance.FullPath + ": " + pair.Value.Exception);
+                }
             }
-            return new GraphBuildOutcome(false, buildEvaluation, _ => 0, (_, _) => { });
+            return GraphBuildOutcome.Failed(buildEvaluation);
         }
         if (contract.ExternalProjects is { Count: > 0 } producers)
         {
@@ -111,6 +121,10 @@ internal sealed class DesktopGraphBuildEngine(string host) : IGraphBuildEngine
             inputs,
             contract.SdkVersion,
             options.Profile ? Path.ChangeExtension(reportPath, ".binlog") : null);
+        if (desktop is null)
+        {
+            return GraphBuildOutcome.Failed();
+        }
         return new GraphBuildOutcome(
             true,
             Evaluation: null,

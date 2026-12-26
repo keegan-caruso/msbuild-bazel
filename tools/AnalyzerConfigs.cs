@@ -1,3 +1,6 @@
+using System;
+using System.IO;
+using System.Linq;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Execution;
 
@@ -19,13 +22,17 @@ internal static class AnalyzerConfigs
 
     private static bool IsAmbient(string document, string path, string root, string sdkRoot)
     {
-        if (!document.StartsWith(Path.TrimEndingDirectorySeparator(sdkRoot) + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+        static string Prefix(string directory) =>
+            directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        var sdkPrefix = Prefix(sdkRoot);
+        if (!document.StartsWith(sdkPrefix, StringComparison.Ordinal) ||
             Path.GetFileName(document) != "Microsoft.Managed.Core.targets")
         {
             return false;
         }
-        return path.Length != 0 && !path.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
-            !path.StartsWith(Path.TrimEndingDirectorySeparator(sdkRoot) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        return path.Length != 0 && !path.StartsWith(Prefix(root), StringComparison.Ordinal) &&
+            !path.StartsWith(sdkPrefix, StringComparison.Ordinal);
     }
 
     internal static void Bound(ProjectInstance instance, string root, string sdkRoot)
