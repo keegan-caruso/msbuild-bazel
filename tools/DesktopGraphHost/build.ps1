@@ -8,6 +8,6 @@ if ((Test-Path $hostExe) -or (Test-Path "$hostExe.config")) {
     throw 'Use a fresh desktop host layout'
 }
 & "$bin\Roslyn\csc.exe" /nologo /target:exe /platform:x64 /deterministic /langversion:latest "/out:$hostExe" `
-    "/reference:$x64\Microsoft.Build.dll" "/reference:$x64\Microsoft.Build.Framework.dll" "$PSScriptRoot\Program.cs"
+    "/reference:$x64\Microsoft.Build.dll" "/reference:$x64\Microsoft.Build.Framework.dll" "$PSScriptRoot\Program.cs" "$PSScriptRoot\..\AnalyzerConfigs.cs"
 if ($LASTEXITCODE) { throw 'DesktopGraphHost compilation failed' }
 Copy-Item "$x64\MSBuild.exe.config" "$hostExe.config"

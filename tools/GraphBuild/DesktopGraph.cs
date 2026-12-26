@@ -27,13 +27,13 @@ internal static class DesktopGraph
         return contract.Properties["DesktopGraphHost"];
     }
 
-    internal static Dictionary<ProjectGraphNode, string[]> Build(string host, GraphInputs inputs, string sdkVersion, string? binlog = null)
+    internal static Dictionary<ProjectGraphNode, string[]>? Build(string host, GraphInputs inputs, string sdkVersion, string? binlog = null)
     {
         var files = inputs.Files;
         var nodes = inputs.Graph.ProjectNodes.ToArray();
         var ids = nodes.Select((node, id) => (node, id)).ToDictionary(pair => pair.node, pair => pair.id);
         var entry = inputs.Graph.EntryPointNodes.Single();
-        var request = new XElement("Graph", new XAttribute("Sdk", files.Sdk),
+        var request = new XElement("Graph", new XAttribute("Sdk", files.Sdk), new XAttribute("Root", files.Root),
             binlog is null ? null : new XAttribute("Binlog", binlog),
             inputs.SharedFiles.Select(path => new XElement("File", path)), nodes.Select(node =>
             new XElement("Node", new XAttribute("Id", ids[node]), new XAttribute("Entry", node == entry),
@@ -45,6 +45,10 @@ internal static class DesktopGraph
                 node.ProjectReferences.Select(reference => new XElement("Edge", ids[reference])))));
         var platformVersion = ResolvePlatformVersion(entry.ProjectInstance.GlobalProperties, nodes);
         var response = Run(host, files, sdkVersion, request, entry.ProjectInstance.GlobalProperties, platformVersion);
+        if (response is null)
+        {
+            return null;
+        }
         var results = response.Elements("Node").ToDictionary(
             item => nodes[(int)item.Attribute("Id")!], item => item.Elements("Reference").Select(r => r.Value).ToArray());
         if (results.Count != nodes.Length)
@@ -61,7 +65,10 @@ internal static class DesktopGraph
         var request = new XElement("Helper", new XAttribute("Sdk", files.Sdk), new XAttribute("Target", target),
             new XElement("Node", new XAttribute("Entry", true), new XAttribute("Path", files.Resolve(native)),
                 properties.Select(p => new XElement("Property", new XAttribute("Name", p.Key), p.Value))));
-        Run(host, files, sdkVersion, request, properties, ResolvePlatformVersion(properties, []));
+        if (Run(host, files, sdkVersion, request, properties, ResolvePlatformVersion(properties, [])) is null)
+        {
+            throw new InvalidOperationException("DesktopGraphHost helper Restore failed: " + native);
+        }
     }
 
     private static string? ResolvePlatformVersion(IDictionary<string, string> properties, ProjectGraphNode[] nodes)
@@ -81,7 +88,7 @@ internal static class DesktopGraph
         return null;
     }
 
-    private static XElement Run(string host, ContractFiles files, string sdkVersion, XElement request, IDictionary<string, string> properties, string? platformVersion)
+    private static XElement? Run(string host, ContractFiles files, string sdkVersion, XElement request, IDictionary<string, string> properties, string? platformVersion)
     {
         var directory = Directory.CreateTempSubdirectory();
         try
@@ -132,7 +139,8 @@ internal static class DesktopGraph
             process.WaitForExit();
             if (process.ExitCode != 0)
             {
-                throw new InvalidOperationException("DesktopGraphHost failed: " + process.ExitCode);
+                Console.Error.WriteLine("DesktopGraphHost failed: " + process.ExitCode);
+                return null;
             }
             return XElement.Load(output);
         }

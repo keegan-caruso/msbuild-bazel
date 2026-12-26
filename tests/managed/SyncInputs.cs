@@ -149,8 +149,7 @@ public sealed class SyncInputs : SyncFixture
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
     }
 
-    [Fact]
-    public void DesktopHostExposesRestoreOnlyToStandaloneNativeHelper()
+    private void CompileDesktopHost()
     {
         // Exercise the same host source with the portable SDK's MSBuild tasks.
         Write("host/Host.csproj", """
@@ -163,9 +162,64 @@ public sealed class SyncInputs : SyncFixture
               </ItemGroup>
             </Project>
             """);
+        File.Copy(Path.Combine(Repository, "tools/AnalyzerConfigs.cs"), PathOf("host/AnalyzerConfigs.cs"));
         File.Copy(Path.Combine(Repository, "tools/DesktopGraphHost/Program.cs"), PathOf("host/Program.cs"));
         var compiled = Run(Dotnet, ["build", "host/Host.csproj", "-c", "Release"], Root);
         Assert.True(compiled.Code == 0, compiled.Stdout + compiled.Stderr);
+    }
+
+    [Fact]
+    public void DesktopHostBoundsOnlySdkDiscoveredAnalyzerConfigs()
+    {
+        CompileDesktopHost();
+        Write(".editorconfig", "root = true");
+        Write(".globalconfig", "is_global = true");
+        Write("sdk/Microsoft.Managed.Core.targets", """
+            <Project>
+              <ItemGroup>
+                <EditorConfigFiles Include="../.editorconfig" />
+                <GlobalAnalyzerConfigFiles Include="../.globalconfig" />
+                <EditorConfigFiles Include=".editorconfig" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write("workspace/.editorconfig", "root = true");
+        Write("workspace/request.xml", $$"""
+            <Graph Sdk="{{PathOf("sdk")}}" Root="{{PathOf("workspace")}}">
+              <File>{{PathOf("sdk/Microsoft.Managed.Core.targets")}}</File>
+              <Node Entry="true" Id="0" References="false" Path="{{PathOf("workspace/Native.vcxproj")}}" Target="">
+                <Property Name="IsGraphBuild">true</Property>
+                <File>{{PathOf("workspace/.editorconfig")}}</File>
+              </Node>
+            </Graph>
+            """);
+        (int Code, string Stdout, string Stderr) Build(string authored)
+        {
+            Write("workspace/Native.vcxproj", $$"""
+                <Project>
+                  <Import Project="../sdk/Microsoft.Managed.Core.targets" />
+                  {{authored}}
+                  <Target Name="Build">
+                    <WriteLinesToFile File="configs" Lines="@(EditorConfigFiles);@(GlobalAnalyzerConfigFiles)" Overwrite="true" />
+                  </Target>
+                </Project>
+                """);
+            return Run(Dotnet, [PathOf("host/bin/Release/net11.0/Host.dll"), "request.xml", "result.xml"], PathOf("workspace"),
+                new Dictionary<string, string?> { ["MSBUILD_EXE_PATH"] = Path.Combine(SelectedSdk, "MSBuild.dll") });
+        }
+
+        var result = Build("");
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        Assert.Equal(".editorconfig", Read("workspace/configs").Trim());
+        var invalid = Build("""<ItemGroup><EditorConfigFiles Include="../.editorconfig" /></ItemGroup>""");
+        Assert.NotEqual(0, invalid.Code);
+        Assert.Contains("Undeclared desktop input: " + PathOf(".editorconfig"), invalid.Stderr);
+    }
+
+    [Fact]
+    public void DesktopHostExposesRestoreOnlyToStandaloneNativeHelper()
+    {
+        CompileDesktopHost();
         const string owner = "Native.vcxproj";
         Write(owner, """
             <Project InitialTargets="Generate;Other">
@@ -182,7 +236,7 @@ public sealed class SyncInputs : SyncFixture
         {
             string request = target == "Build" ? "Graph" : "Helper";
             Write("request.xml", $$"""
-                <{{request}} Sdk="{{SDK}}" Target="{{target}}">
+                <{{request}} Sdk="{{SDK}}" Root="{{Root}}" Target="{{target}}">
                   <Node Entry="true" Id="0" References="false" Path="{{PathOf(owner)}}" Target="">
                     <Property Name="VCTargetsPath">tools</Property>
                     <Property Name="RestoreLockedMode">true</Property>

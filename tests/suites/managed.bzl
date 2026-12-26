@@ -29,7 +29,7 @@ _DATA = {
         "bazel-launcher.sh",
     ]],
     "CodeStyle": ["//:.editorconfig", "//:global.json", "//tools:Directory.Build.props"],
-    "SyncInputs": ["//tools:DesktopGraphHost/Program.cs"],
+    "SyncInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],
 }
 
 def managed_tests(name):
