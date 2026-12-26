@@ -66,10 +66,11 @@ clang-18 /source/basic.c -o /source/basic
 /source/basic
 '''
     if sdk:
+        elf_machine = {'arm64': 'aarch64', 'x64': 'x86-64'}[architecture]
         script += sdk_account_check()
-        script += '''
+        script += f'''
 for tool in file cpio python lldb-18 msgfmt localedef pigz time curl; do command -v "$tool"; done
-file /usr/bin/file | grep 'ELF 64-bit.*x86-64'
+file /usr/bin/file | grep 'ELF 64-bit.*{elf_machine}'
 python --version
 lldb-18 --version
 pkg-config --modversion libbrotlidec
@@ -77,7 +78,7 @@ for tool in /usr/bin/file /usr/bin/clang-18 /usr/bin/lldb-18; do
  ldd "$tool" > /source/ldd-$(basename "$tool").txt
  ! grep 'not found' /source/ldd-$(basename "$tool").txt
 done
-printf '#include <brotli/decode.h>\\nint main(void){return BrotliDecoderVersion() == 0;}\\n' > /source/brotli.c
+printf '#include <brotli/decode.h>\\nint main(void){{return BrotliDecoderVersion() == 0;}}\\n' > /source/brotli.c
 clang-18 /source/brotli.c -lbrotlidec -o /source/brotli
 /source/brotli
 test -s /etc/ssl/certs/ca-certificates.crt
@@ -115,7 +116,7 @@ def main():
         if platform.system() != 'Linux':
             raise ValueError('Native package assembly requires Ubuntu 26.04')
         release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line)
-        if platform.system() != 'Linux' or release.get('ID', '').strip('"') != 'ubuntu' or release.get('VERSION_ID', '').strip('"') != '26.04':
+        if release.get('ID', '').strip('"') != 'ubuntu' or release.get('VERSION_ID', '').strip('"') != '26.04':
             raise ValueError('Native package assembly requires Ubuntu 26.04')
         if not Path('/usr/bin/dpkg-deb').is_file():
             raise ValueError('Native package assembly requires /usr/bin/dpkg-deb')
