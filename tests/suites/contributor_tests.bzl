@@ -1,5 +1,6 @@
 """Fast source SDK controls and contributor script tests."""
 
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":test_support.bzl", "dotnet_test")
 
 _SDK = "tests/source_sdk/"
@@ -27,14 +28,6 @@ _NATIVE = ["global.json", "tests/runtime/native_driver.py", "tests/runtime/nativ
 _RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "linux_action_recovery.py"]
 
 _INPUTS = {
-    "sdk_contracts/sdk_bootstrap": [
-        "//msbuild:graph-sandbox.sh",
-        "//tests/analysis:sdk_commands",
-        "//msbuild/private:defaults.bzl",
-        "//msbuild/private:graph_execution.bzl",
-        "//msbuild/private:sdk_bootstrap.bzl",
-        "//msbuild/private:sync_preparation.bzl",
-    ],
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/run.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/archive_inputs": _COMPONENT,
@@ -103,7 +96,20 @@ def contributor_tests(name = "contributor_tests"):
     Args:
         name: Aggregate suite for all groups.
     """
-    suites = {}
+    sh_test(
+        name = "sdk_contracts_sdk_bootstrap",
+        srcs = ["//tests/analysis:sdk_bootstrap.sh"],
+        args = ["$(rootpath //tests/analysis:sdk_commands)"],
+        data = [
+            "//tests/analysis:sdk_commands",
+            "//msbuild:graph-sandbox.sh",
+            "//msbuild/private:defaults.bzl",
+            "//msbuild/private:graph_execution.bzl",
+            "//msbuild/private:sdk_bootstrap.bzl",
+            "//msbuild/private:sync_preparation.bzl",
+        ],
+    )
+    suites = {"sdk_contracts": [":sdk_contracts_sdk_bootstrap"]}
     for key, data in _INPUTS.items():
         directory, stem = key.split("/")
         target = directory + "_" + stem
