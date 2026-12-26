@@ -1,10 +1,13 @@
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Execution;
+using Microsoft.Build.Framework;
 using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed record QualifiedGraph(Dictionary<ProjectGraphNode, ResolvedGraphInputs> Selections)
+internal sealed record QualifiedGraph(
+    Dictionary<ProjectGraphNode, ResolvedGraphInputs> Selections,
+    IReadOnlyDictionary<string, string> PostBuildContentDigests)
 {
     // The SDK can probe a transitive assembly beside an intermediate DLL.
     // Follow qualified copies to the actual producer across partition boundaries.
@@ -53,13 +56,13 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 var value = project.GetPropertyValue(name);
                 if (value.Length != 0)
                 {
-                    WorkspaceView.Safe(Path.GetRelativePath(root, Path.TrimEndingDirectorySeparator(Full(project, value))).Replace('\\', '/'));
+                    WorkspaceView.Safe(Path.GetRelativePath(root, PackagingOutputs.OutputDirectory(project, name)).Replace('\\', '/'));
                 }
             }
         }
         var declared = inputs.ToHashSet(StringComparer.Ordinal);
         var digests = declared.ToDictionary(path => path, path => Digest(Path.Combine(root, path)), StringComparer.Ordinal);
-        var counter = !SyncProfile.Enabled && !inferReferences ? null : new QualificationCounter();
+        var counter = !SyncProfile.Enabled && !inferReferences ? null : new MSBuildEvaluationCounter(trackCompilerTiming: false, verbosity: LoggerVerbosity.Quiet);
         var oldDirectory = Directory.GetCurrentDirectory();
         var oldPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         GraphBuildResult result;
@@ -77,7 +80,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 // Task assemblies remain mapped in an in-process Windows node.
                 // Dispose worker nodes before deleting the private package tree.
                 DisableInProcNode = OperatingSystem.IsWindows() && !singleNode,
-                Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)]
+                Loggers = [new Microsoft.Build.Logging.ConsoleLogger(LoggerVerbosity.Minimal)]
             };
             if (counter is not null)
             {
@@ -104,12 +107,12 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             Console.Error.WriteLine("PROJECT_SYNC_EVALUATION " + System.Text.Json.JsonSerializer.Serialize(new
             {
                 workerEvaluations = counter.Evaluations,
-                compilations = counter.Compilations,
+                compilations = counter.CompilerTasks,
                 productFiles = productsOnDisk.Length,
                 productBytes = productsOnDisk.Sum(path => new FileInfo(path).Length)
             }));
         }
-        if (inferReferences && counter!.Compilations != 0)
+        if (inferReferences && counter!.CompilerTasks != 0)
         {
             throw new InvalidDataException("Package resolution unexpectedly invoked a compiler");
         }
@@ -118,18 +121,28 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             throw new InvalidDataException("Compiler input qualification Build failed: " + result.Exception);
         }
         // Observe each file once again after Build; never reuse pre-Build facts.
+        var postBuildContentDigests = new Dictionary<string, string>(digests.Count, StringComparer.Ordinal);
+        var postBuildObservations = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (path, digest) in digests)
         {
-            if (!File.Exists(Path.Combine(root, path)) || Digest(Path.Combine(root, path)) != digest)
+            var fullPath = Path.Combine(root, path);
+            if (!File.Exists(fullPath))
             {
                 throw new InvalidDataException("Qualification Build modified a declared input: " + path);
             }
+            var observed = FileObservation.Read(fullPath);
+            if (observed.Digest != digest)
+            {
+                throw new InvalidDataException("Qualification Build modified a declared input: " + path);
+            }
+            postBuildContentDigests[path] = observed.ContentDigest;
+            postBuildObservations[fullPath] = observed.Digest;
         }
         // Qualification reads owned compiler/copy products; do not traverse
         // links created by targets when deriving the published contract.
         foreach (var directory in graph.ProjectNodes.SelectMany(node => new[] { "OutputPath", "IntermediateOutputPath" }
-            .Select(node.ProjectInstance.GetPropertyValue).Where(path => path.Length != 0)
-            .Select(path => Path.TrimEndingDirectorySeparator(Full(node.ProjectInstance, path))))
+            .Where(name => node.ProjectInstance.GetPropertyValue(name).Length != 0)
+            .Select(name => PackagingOutputs.OutputDirectory(node.ProjectInstance, name)))
             .Distinct(StringComparer.Ordinal))
         {
             if (Path.Exists(directory))
@@ -143,11 +156,21 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 group => group.Select(pair => pair.node).Distinct().ToArray(), StringComparer.Ordinal);
         var copyOwners = new OutputOwnershipIndex<ProjectGraphNode>(
             graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
-                .SelectMany(node => new[] { "OutputPath", "IntermediateOutputPath" }.Select(node.ProjectInstance.GetPropertyValue)
-                    .Where(value => value.Length != 0).Select(value => (node, Path.TrimEndingDirectorySeparator(Full(node.ProjectInstance, value))))),
+                .SelectMany(node => new[] { "OutputPath", "IntermediateOutputPath" }
+                    .Where(name => node.ProjectInstance.GetPropertyValue(name).Length != 0)
+                    .Select(name => (node, PackagingOutputs.OutputDirectory(node.ProjectInstance, name)))),
             graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
                 .SelectMany(node => products(node).Select(path => (node, path))));
         var selections = new Dictionary<ProjectGraphNode, ResolvedGraphInputs>();
+        string PostBuildDigest(string fullPath)
+        {
+            if (!postBuildObservations.TryGetValue(fullPath, out var value))
+            {
+                value = Digest(fullPath);
+                postBuildObservations[fullPath] = value;
+            }
+            return value;
+        }
         foreach (var node in selected)
         {
             // ResolveLockFileCopyLocalFiles runs only on entry points. The other
@@ -260,7 +283,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                     {
                         continue;
                     }
-                    if (Path.ChangeExtension(copied, ".dll") == target || Digest(source) != Digest(copied))
+                    if (Path.ChangeExtension(copied, ".dll") == target || PostBuildDigest(source) != PostBuildDigest(copied))
                     {
                         throw new InvalidDataException("Resolved dependency copy conflicts with consumer output: " + copied);
                     }
@@ -277,7 +300,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             }
             selections.Add(node, new(references, copies));
         }
-        return new(selections);
+        return new(selections, postBuildContentDigests);
 
         string Relative(string path) => WorkspaceView.Safe(Path.GetRelativePath(root, path).Replace('\\', '/'));
         bool IsSdk(string path) => path.StartsWith(sdkRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);

@@ -26,7 +26,7 @@ internal static class PackageSdks
             var version = sdk.Value.GetString()?.ToLowerInvariant() ?? "";
             foreach (var part in new[] { id, version })
             {
-                if (part.Length == 0 || part is "." or ".." || part.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '-' and not '_'))
+                if (part is "." or ".." || !RelativePathComponents.IsSimpleAsciiName(part))
                 {
                     throw new InvalidDataException("Package SDK requires an exact ID/version: " + sdk.Name);
                 }

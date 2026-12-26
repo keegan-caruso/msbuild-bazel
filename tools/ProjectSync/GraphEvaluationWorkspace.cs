@@ -1,10 +1,10 @@
-using System.Diagnostics;
-
 namespace RulesMSBuild.ProjectSync;
 
 // Package evaluation runs only in an owned copy, never through source symlinks.
 internal sealed class GraphEvaluationWorkspace : IDisposable
 {
+    private readonly bool ownedRoot;
+
     internal string Root
     {
         get;
@@ -15,28 +15,49 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
     internal GraphEvaluationWorkspace(string source, string sdk, IEnumerable<string> entries,
         Dictionary<string, string> properties, WorkspaceView view, Dictionary<string, string>? toolProperties, GraphMappings mappings, bool singleNode)
     {
-        Root = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("graph-sync-").FullName);
+        ownedRoot = !view.IsPackageBuildWorkspace;
+        Root = ownedRoot
+            ? WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("graph-sync-").FullName)
+            : source;
         using var profile = SyncProfile.Measure("offline-preparation");
         try
         {
-            using (SyncProfile.Measure("workspace-copy"))
+            if (ownedRoot)
             {
-                Copy(source, Root);
-            }
-            // Bound artifacts remain inputs even when their logical path contains
-            // bin/obj, which ordinary authored-source copying excludes.
-            foreach (var path in view.ProducerRoots.Concat(view.Labels.Keys).Distinct(StringComparer.Ordinal))
-            {
-                var target = Path.Combine(Root, path);
-                if (Directory.Exists(Path.Combine(source, path)))
+                using (SyncProfile.Measure("workspace-copy"))
                 {
-                    Directory.CreateDirectory(target);
-                    continue;
+                    WorkspaceView.CopyWorkspaceEntries(
+                        source,
+                        Root,
+                        copyFiles: true,
+                        skipGeneratedFiles: true,
+                        skipNuGetConfig: false,
+                        exemptGraphTools: true,
+                        symlinkError: "Graph sync directory symlink requires an explicit input: ");
                 }
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                if (!File.Exists(target))
+                // Bound artifacts remain inputs even when their logical path contains
+                // bin/obj, which ordinary authored-source copying excludes.
+                var createdDirs = new HashSet<string>(StringComparer.Ordinal) { Root };
+                foreach (var path in view.ProducerRoots.Concat(view.Labels.Keys).Distinct(StringComparer.Ordinal))
                 {
-                    SyncFiles.Copy(Path.Combine(source, path), target);
+                    var target = Path.Combine(Root, path);
+                    if (Directory.Exists(Path.Combine(source, path)))
+                    {
+                        if (createdDirs.Add(target))
+                        {
+                            Directory.CreateDirectory(target);
+                        }
+                        continue;
+                    }
+                    var parent = Path.GetDirectoryName(target)!;
+                    if (createdDirs.Add(parent))
+                    {
+                        Directory.CreateDirectory(parent);
+                    }
+                    if (!File.Exists(target))
+                    {
+                        SyncFiles.Copy(Path.Combine(source, path), target, ensureDirectory: false);
+                    }
                 }
             }
             properties = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk) };
@@ -51,7 +72,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             foreach (var archive in view.GraphPackageArchives())
             {
                 var destination = Path.Combine(feed, Path.GetFileName(archive));
-                SyncFiles.Copy(archive, destination);
+                SyncFiles.Copy(archive, destination, ensureDirectory: false);
             }
             var config = Path.Combine(feed, "NuGet.Config");
             File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
@@ -59,14 +80,12 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(Root, ".nuget"));
             using var packageSdks = RulesMSBuild.PackageSdks.Prepare(Root);
             var roots = entries.Select(WorkspaceView.Safe).ToArray();
-            var start = new ProcessStartInfo(Path.Combine(sdkRoot, "dotnet")) { WorkingDirectory = Root };
-            if (mappings.CppCliHelpers.Count != 0)
-            {
-                start.Environment[CppHelperBinding.RestorePhase] = "true";
-            }
+            var start = OfflineRestore.CreateStartInfo(sdkRoot, Root, cppRestorePhase: mappings.CppCliHelpers.Count != 0);
             start.Environment["DOTNET_ROOT"] = sdkRoot;
             start.Environment["DOTNET_CLI_HOME"] = Path.Combine(Root, ".cli");
-            IsolatedDotnet.Apply(start.Environment);
+            bool HasLockFiles() => Directory.EnumerateFiles(Root, "*.lock.json", SearchOption.AllDirectories).Any(NuGetLocks.IsLockFile);
+            Dictionary<string, string> RestoreProperties(string entry) =>
+                OfflineRestore.EntryProperties(Root, entry, properties, mappings.EntryProperties, bundledVersionsProps: null, HasLockFiles);
             using (SyncProfile.Measure("offline-restore"))
             {
                 if (OfflineRestore.Run(start, config, feed, roots, RestoreProperties, singleNode) != 0)
@@ -78,7 +97,8 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             if (mappings.CppCliHelpers.Count != 0)
             {
                 using var helperProfile = SyncProfile.Measure("offline-cpp-cli-restore");
-                var metadata = NuGetRestoreMetadata.Read(Root);
+                var metadataCache = new Dictionary<string, (DateTime LastWriteTimeUtc, long Length, NuGetRestoreMetadata Value)>(StringComparer.Ordinal);
+                var metadata = NuGetRestoreMetadata.Read(Root, metadataCache);
                 var restored = metadata.Select(item => RelativePathComponents.LogicalRelative(Root, item.ProjectPath))
                     .ToHashSet(StringComparer.Ordinal);
                 var (missing, selected) = NuGetGraph.Evaluate(Root, roots, properties, mappings, restored);
@@ -99,7 +119,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                 {
                     throw new InvalidDataException("Graph sync offline C++/CLI helper Restore failed");
                 }
-                var finalMetadata = NuGetRestoreMetadata.Read(Root);
+                var finalMetadata = NuGetRestoreMetadata.Read(Root, metadataCache);
                 foreach (var (native, helper) in mappings.CppCliHelpers)
                 {
                     helper.Verify(Root, finalMetadata);
@@ -109,29 +129,24 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     if (finalMetadata.Any(item => item != helperMetadata && CppCliOutputPaths.Overlaps(directory,
                         RelativePathComponents.LogicalRelative(Root, Path.GetDirectoryName(item.AssetsPath)!))) ||
                         mappings.CppCliHelpers.Any(pair => pair.Key != native &&
-                            CppCliOutputPaths.Overlaps(directory, Path.GetDirectoryName(pair.Value.Project)!.Replace('\\', '/'))))
+                            CppCliOutputPaths.Overlaps(directory, CppCliOutputPaths.HelperDirectory(pair.Value.Project))))
                     {
                         throw new InvalidDataException("Overlapping C++/CLI helper assets directory: " + directory);
                     }
-                    var outputs = CppCliOutputPaths.Outputs(helper.Project, directory).ToHashSet(StringComparer.Ordinal);
-                    foreach (var output in outputs)
-                    {
-                        if (!File.Exists(Path.Combine(Root, output)))
-                        {
-                            throw new InvalidDataException("Missing C++/CLI helper Restore output: " + output);
-                        }
-                    }
+                    var requiredOutputs = CppCliOutputPaths.Outputs(helper.Project, directory);
+                    CppCliOutputPaths.VerifyRequiredOutputs(requiredOutputs, path => Path.Combine(Root, path));
+                    var outputs = requiredOutputs.ToHashSet(StringComparer.Ordinal);
                     var referenceCaches = NoLinkTree.Files(Path.Combine(Root, directory), "Linked C++/CLI helper Restore output: ")
                         .Where(path => CppCliOutputPaths.IsReferenceCache(helper.Project, path))
                         .Select(path => RelativePathComponents.LogicalRelative(Root, path)).Order(StringComparer.Ordinal).ToArray();
                     CppCliOutputPaths.ValidateReferenceCaches(helper.Project, directory, referenceCaches);
                     outputs.UnionWith(referenceCaches);
-                    foreach (var outputRoot in new[] { Path.GetDirectoryName(helper.Project)!.Replace('\\', '/'), directory }.Distinct(StringComparer.Ordinal))
+                    foreach (var outputRoot in new[] { CppCliOutputPaths.HelperDirectory(helper.Project), directory }.Distinct(StringComparer.Ordinal))
                     {
-                        foreach (var output in NoLinkTree.Entries(Path.Combine(Root, outputRoot), "Linked C++/CLI helper Restore output: "))
+                        foreach (var (output, isDirectory) in NoLinkTree.Entries(Path.Combine(Root, outputRoot), "Linked C++/CLI helper Restore output: "))
                         {
                             var relative = RelativePathComponents.LogicalRelative(Root, output);
-                            if (!Directory.Exists(output) && !outputs.Contains(relative))
+                            if (!isDirectory && !outputs.Contains(relative))
                             {
                                 throw new InvalidDataException("Undeclared C++/CLI helper Restore output: " + relative);
                             }
@@ -143,19 +158,6 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             }
 
             packageSdks?.Dispose();
-
-            Dictionary<string, string> RestoreProperties(string entry)
-            {
-                // Restore all authored frameworks, even when Build selects one.
-                var selected = GraphEntryProperties.For(entry, properties, mappings.EntryProperties);
-                selected.Remove("TargetFramework");
-                if (File.Exists(NuGetLocks.ForProject(Path.Combine(Root, entry))) ||
-                    GraphSolutions.IsSolution(entry) && Directory.EnumerateFiles(Root, "*.lock.json", SearchOption.AllDirectories).Any(NuGetLocks.IsLockFile))
-                {
-                    selected["RestoreLockedMode"] = "true";
-                }
-                return selected;
-            }
         }
         catch
         {
@@ -164,36 +166,11 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
         }
     }
 
-    private static void Copy(string source, string destination, bool top = true, bool tool = false)
-    {
-        foreach (var path in Directory.EnumerateFileSystemEntries(source))
-        {
-            var name = Path.GetFileName(path);
-            if (!tool && (top && name is ("graph.generated.json" or "graph.generated.bzl") || name is ".git" or ".tools" or ".cache" or ".nuget" or ".package-source" or ".cli" or "bin" or "obj" || name.StartsWith("bazel-", StringComparison.Ordinal) && Directory.Exists(path)))
-            {
-                continue;
-            }
-            var target = Path.Combine(destination, name);
-            if (Directory.Exists(path))
-            {
-                if (new DirectoryInfo(path).LinkTarget is not null)
-                {
-                    throw new InvalidDataException("Graph sync directory symlink requires an explicit input: " + path);
-                }
-                Directory.CreateDirectory(target);
-                // Tool closures are already staged declared inputs. Their bin/obj
-                // directories are inputs, unlike authored project outputs.
-                Copy(path, target, false, tool || top && name == ".graph-tools");
-            }
-            else
-            {
-                SyncFiles.Copy(path, target);
-            }
-        }
-    }
-
     public void Dispose()
     {
-        Directory.Delete(Root, true);
+        if (ownedRoot)
+        {
+            Directory.Delete(Root, true);
+        }
     }
 }

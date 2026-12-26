@@ -93,7 +93,7 @@ internal static class GraphStarlarkEmitter
         }
         return graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) &&
             node.ProjectInstance.GetPropertyValue("TargetFramework").Length != 0)
-            .OrderBy(node => ConfiguredProjectKey.Create(node.ProjectInstance), StringComparer.Ordinal)
+            .OrderBy(evaluated.Key, StringComparer.Ordinal)
             .ToDictionary(
                 node => evaluated.Relative(node.ProjectInstance.FullPath) + "|" + node.ProjectInstance.GetPropertyValue("TargetFramework"),
                 node => new[]
@@ -209,7 +209,7 @@ internal static class GraphStarlarkEmitter
         evaluated.Graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) &&
             node.ProjectInstance.GetPropertyValue("TargetFramework").Length != 0 &&
             node.ProjectInstance.GetPropertyValue("PublishDir").Length != 0)
-            .OrderBy(node => ConfiguredProjectKey.Create(node.ProjectInstance), StringComparer.Ordinal)
+            .OrderBy(evaluated.Key, StringComparer.Ordinal)
             .ToDictionary(
                 node => evaluated.Relative(node.ProjectInstance.FullPath) + "|" + node.ProjectInstance.GetPropertyValue("TargetFramework"),
                 node => new[]
@@ -292,12 +292,7 @@ internal static class GraphStarlarkEmitter
             foreach (var node in graph.ProjectNodes)
             {
                 var path = evaluated.Relative(node.ProjectInstance.FullPath);
-                var files = evaluated.Inputs[ConfiguredProjectKey.Create(node.ProjectInstance)];
-                var globs = qualified.CompileGlobs[node];
-                if (globs.Length > 0)
-                {
-                    files = files.Where(file => !globs.Any(pattern => GraphSourcePattern.Matches(pattern, file))).ToArray();
-                }
+                var files = qualified.Declarations[path].Configurations![0].Inputs;
                 // Shared lock files remain inputs even outside the selected closure.
                 projectInputs.Add(path, qualified.CachedPackages ? files.Except(qualified.Shared, StringComparer.Ordinal).ToArray() : files);
                 projectReferences.Add(path, node.ProjectReferences.Select(child => evaluated.Relative(child.ProjectInstance.FullPath))
@@ -346,7 +341,7 @@ internal static class GraphStarlarkEmitter
             if (qualified.CachedPackages)
             {
                 selectionArguments += "        sandbox_inputs = sandbox_inputs,\n";
-                var projectPackages = projectInputs.Keys.ToDictionary(path => path, path => NuGetLocks.PackagePaths(Path.Combine(evaluated.Root, path)));
+                var projectPackages = projectInputs.Keys.ToDictionary(path => path, path => NuGetLocks.PackagePaths(Path.Combine(evaluated.Root, path), evaluated.AssetsCache));
                 selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(projectPackages) + " if " + selected + " else {},\n";
                 selectionArguments += referenceInputs ? "        reference_inputs = cache_restore,\n" : "";
             }

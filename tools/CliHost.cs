@@ -39,6 +39,20 @@ internal static class CliHost
         return command;
     }
 
+    internal static void RejectUnknownOptions(Argument<string[]> argument, string errorPrefix = "Unknown or incomplete option: ")
+    {
+        argument.Validators.Add(result =>
+        {
+            foreach (var token in result.Tokens)
+            {
+                if (token.Value.StartsWith("--", StringComparison.Ordinal))
+                {
+                    result.AddError(errorPrefix + token.Value);
+                }
+            }
+        });
+    }
+
     internal static int Run(RootCommand root, string[] args)
     {
         try

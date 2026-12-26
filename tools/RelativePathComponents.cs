@@ -30,6 +30,9 @@ internal static class RelativePathComponents
         return OperatingSystem.IsWindows() ? relative.Replace('\\', '/') : relative;
     }
 
+    internal static bool IsSimpleAsciiName(string value) =>
+        value.Length != 0 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
+
     internal static bool IsSafeRelative(string path) => IsSafeRelative(path, OperatingSystem.IsWindows());
 
     internal static bool IsSafeRelative(string path, bool windows)

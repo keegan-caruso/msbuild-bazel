@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Evaluation.Context;
@@ -10,17 +11,26 @@ internal sealed class GraphInputs : IDisposable
 {
     private readonly ProjectCollection collection;
     private readonly OutputOwnership<ProjectGraphNode> ownership;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string[]> imports = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<ProjectInstance, string[]> imports = new(ReferenceEqualityComparer.Instance);
+    private readonly PartitionReferenceCache partitionReferenceCache = new();
     private readonly GraphContract contract;
     private readonly Dictionary<string, string> inputDigests;
+    private readonly HashSet<string> readOnlyLinks = new(StringComparer.Ordinal);
     private readonly bool readOnlyPackages;
     private readonly Dictionary<string, string> resolvedInputs;
     private readonly HashSet<string> sharedPaths;
     private readonly Dictionary<string, string> helperOutputs;
+    private readonly HashSet<string> helperOutputPaths;
     private readonly Dictionary<string, string[]> packagePathAliases;
+    private readonly Dictionary<string, bool> verifiedPackageAliases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> packageAliasDigests = new(StringComparer.Ordinal);
     private readonly Dictionary<ProjectGraphNode, ProjectContract> projects = [];
+    private readonly Dictionary<ProjectGraphNode, string[]> nodeOutputDirectories = [];
+    private readonly Dictionary<ProjectGraphNode, string[]> nodeDeclaredOutputFiles = [];
+    private readonly Dictionary<ProjectGraphNode, string[]> nodeCompilerProducts = [];
     private readonly List<ProjectConfiguration> packaging = [];
     private readonly Lazy<HashSet<ProjectGraphNode>> implementationReferenceNodes;
+    private readonly HashSet<string> declaredRestore;
     internal double EvaluationSeconds
     {
         get;
@@ -40,21 +50,34 @@ internal sealed class GraphInputs : IDisposable
     internal ProjectCollection Collection => collection;
     internal bool OwnedOnly => contract.OwnedOnly;
 
-    internal GraphInputs(GraphContract contract, string root, string sdkRoot, bool restored = false, RestoredInputs? prepared = null, string? debugSourceRoot = null, IReadOnlyDictionary<string, string>? links = null, IReadOnlyDictionary<string, string>? verifiedDigests = null)
+    internal GraphInputs(
+        GraphContract contract,
+        string root,
+        string sdkRoot,
+        bool restored = false,
+        RestoredInputs? prepared = null,
+        string? debugSourceRoot = null,
+        IReadOnlyDictionary<string, string>? links = null,
+        IReadOnlyDictionary<string, string>? verifiedDigests = null,
+        bool captureInputDigests = true)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Files = new(root, sdkRoot, links);
         helperOutputs = Files.ResolveInputs((contract.CppCliHelpers ?? []).Values.SelectMany(helper => helper.Outputs)
             .Where(path => File.Exists(Files.Resolve(path))));
+        helperOutputPaths = helperOutputs.Values.ToHashSet(StringComparer.Ordinal);
         GraphTrees.Verify(contract, Files);
         contract = CompileGlobInputs.Expand(contract, Files);
         this.contract = contract;
+        declaredRestore = (contract.Restore?.Outputs ?? []).ToHashSet(StringComparer.Ordinal);
         string sdk;
         Dictionary<string, string> properties;
         EvaluationContext evaluationContext;
+        Dictionary<string, string> resolvedShared;
         using (GraphProfile.Measure("evaluationSetup"))
         {
-            sharedPaths = Files.ResolveInputs(contract.SharedInputs).Values.ToHashSet(StringComparer.Ordinal);
+            resolvedShared = Files.ResolveInputs(contract.SharedInputs);
+            sharedPaths = resolvedShared.Values.ToHashSet(StringComparer.Ordinal);
             packagePathAliases = sharedPaths.Where(path => path.StartsWith(Path.Combine(Files.Root, ".nuget") + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                 .GroupBy(path => path, StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
             foreach (var path in sharedPaths)
@@ -64,9 +87,9 @@ internal sealed class GraphInputs : IDisposable
                     throw new InvalidDataException("Declared graph input is missing: " + path);
                 }
             }
-            if (contract.Version is < 1 or > 13 || contract.Projects.Count == 0)
+            if (contract.Version is < 1 or > GraphContract.MaxVersion || contract.Projects.Count == 0)
             {
-                throw new InvalidDataException("Expected graph contract version 1..13 with explicit project inputs and outputs");
+                throw new InvalidDataException($"Expected graph contract version 1..{GraphContract.MaxVersion} with explicit project inputs and outputs");
             }
             sdk = Path.Combine(sdkRoot, "sdk", contract.SdkVersion);
             if (!Directory.Exists(sdk))
@@ -117,7 +140,7 @@ internal sealed class GraphInputs : IDisposable
                     var imported = instance.ImportPaths;
                     if (OwnedOnly)
                     {
-                        PartitionReferences.Bind(instance, contract, Files);
+                        PartitionReferences.Bind(instance, contract, Files, partitionReferenceCache);
                     }
                     if (external)
                     {
@@ -128,7 +151,7 @@ internal sealed class GraphInputs : IDisposable
                     instance.TranslateEntireState = true;
                     using (GraphProfile.Measure("importCapture"))
                     {
-                        imports[ConfiguredProjectKey.Create(instance)] = imported.Distinct().ToArray();
+                        imports[instance] = imported.Distinct().ToArray();
                     }
                     return instance;
                 });
@@ -150,9 +173,22 @@ internal sealed class GraphInputs : IDisposable
             }
         }
         readOnlyPackages = prepared?.ReadOnlyPackages == true;
+        Dictionary<string, string> outputPaths;
         using (GraphProfile.Measure("inputPathValidation"))
         {
-            resolvedInputs = Files.ResolveInputs(contract.SharedInputs.Concat(projects.Values.SelectMany(p => p.Inputs)));
+            resolvedInputs = new Dictionary<string, string>(resolvedShared, StringComparer.Ordinal);
+            var projectOnly = projects.Values.SelectMany(p => p.Inputs).Where(path => !resolvedShared.ContainsKey(path));
+            foreach (var (relative, resolved) in Files.ResolveInputs(projectOnly))
+            {
+                resolvedInputs[relative] = resolved;
+            }
+            outputPaths = Files.ResolveInputs(projects.Values.SelectMany(project => project.OutputDirectories.Concat(project.OutputFiles ?? [])), allowInputLinks: false);
+            foreach (var node in Graph.ProjectNodes)
+            {
+                var declaration = For(node);
+                nodeOutputDirectories[node] = declaration.OutputDirectories.Select(path => outputPaths[path]).ToArray();
+                nodeDeclaredOutputFiles[node] = (declaration.OutputFiles ?? []).Select(path => outputPaths[path]).ToArray();
+            }
         }
         using (GraphProfile.Measure("nodeValidation"))
         {
@@ -163,10 +199,9 @@ internal sealed class GraphInputs : IDisposable
         }
         using (GraphProfile.Measure("outputOwnershipIndex"))
         {
-            var outputPaths = Files.ResolveInputs(projects.Values.SelectMany(project => project.OutputDirectories.Concat(project.OutputFiles ?? [])), allowInputLinks: false);
             ownership = new(Files.Root,
-                Graph.ProjectNodes.SelectMany(node => For(node).OutputDirectories.Select(path => (node, outputPaths[path]))),
-                Graph.ProjectNodes.SelectMany(node => (For(node).OutputFiles ?? []).Select(path => (node, outputPaths[path]))),
+                Graph.ProjectNodes.SelectMany(node => nodeOutputDirectories[node].Select(path => (node, path))),
+                Graph.ProjectNodes.SelectMany(node => nodeDeclaredOutputFiles[node].Select(path => (node, path))),
                 resolvedInputs.Values);
         }
         using (GraphProfile.Measure("outputOwnershipValidation"))
@@ -175,8 +210,21 @@ internal sealed class GraphInputs : IDisposable
         }
         EvaluationSeconds = timer.Elapsed.TotalSeconds;
         timer.Restart();
-        inputDigests = resolvedInputs.Concat(helperOutputs).DistinctBy(pair => pair.Key).ToDictionary(pair => pair.Key,
-            pair => prepared?.Digests.GetValueOrDefault(pair.Key) ?? verifiedDigests?.GetValueOrDefault(pair.Key) ?? ContractFiles.InputDigest(pair.Value), StringComparer.Ordinal);
+        inputDigests = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (captureInputDigests)
+        {
+            foreach (var (relative, physical) in resolvedInputs.Concat(helperOutputs).DistinctBy(pair => pair.Key))
+            {
+                if (Files.IsReadOnlyLink(relative))
+                {
+                    readOnlyLinks.Add(relative);
+                    continue;
+                }
+                inputDigests[relative] = prepared?.Digests.GetValueOrDefault(relative) ??
+                    verifiedDigests?.GetValueOrDefault(relative) ??
+                    ContractFiles.InputDigest(physical);
+            }
+        }
         InputHashSeconds = timer.Elapsed.TotalSeconds;
     }
 
@@ -197,9 +245,9 @@ internal sealed class GraphInputs : IDisposable
         {
             return project;
         }
-        if (contract.Version is < 2 or > 13 || project.OutputDirectories.Length != 0 || project.OutputFiles?.Length > 0 || project.ReferenceBoundary || project.DependencyCopies?.Count > 0 || project.ImplementationDependencies?.Length > 0 || project.CompilerReference is not null || project.CompilerReferences?.Count > 0 || project.CompilerReferencesComplete)
+        if (contract.Version is < 2 or > GraphContract.MaxVersion || project.OutputDirectories.Length != 0 || project.OutputFiles?.Length > 0 || project.ReferenceBoundary || project.DependencyCopies?.Count > 0 || project.ImplementationDependencies?.Length > 0 || project.CompilerReference is not null || project.CompilerReferences?.Count > 0 || project.CompilerReferencesComplete)
         {
-            throw new InvalidDataException("Configured projects require version 2..13 and configuration-owned outputs: " + Relative(node));
+            throw new InvalidDataException($"Configured projects require version 2..{GraphContract.MaxVersion} and configuration-owned outputs: " + Relative(node));
         }
         var matches = project.Configurations.Where(configuration => configuration.Properties.Count != 0 &&
             configuration.Properties.All(property =>
@@ -216,20 +264,26 @@ internal sealed class GraphInputs : IDisposable
         return new ProjectContract(project.Inputs.Concat(selected.Inputs).Distinct().ToArray(),
             selected.OutputDirectories, selected.ReferenceBoundary, selected.DependencyCopies, OutputFiles: selected.OutputFiles, ImplementationDependencies: selected.ImplementationDependencies, CompilerReference: selected.CompilerReference, CompilerReferences: selected.CompilerReferences, CompilerReferencesComplete: selected.CompilerReferencesComplete, CompileGlobs: (project.CompileGlobs ?? []).Concat(selected.CompileGlobs ?? []).ToArray());
     }
+
     private ProjectContract RestoreInputs(ProjectGraphNode node, ProjectContract project)
     {
         var instance = node.ProjectInstance;
+        var relativeNode = Relative(node);
         var assets = instance.GetPropertyValue("ProjectAssetsFile");
         var extensions = instance.GetPropertyValue("MSBuildProjectExtensionsPath");
         // VC imports set an extensions directory even when only the verified
         // helper owns NuGet assets. Traversal projects can omit both paths.
-        if (contract.CppCliHelpers?.TryGetValue(Relative(node), out var helper) == true)
+        if (contract.CppCliHelpers?.TryGetValue(relativeNode, out var helper) == true)
         {
             CppHelperBinding.ValidateNode(Files.Root, instance, helper.Project, helper.TargetFramework, helper.RuntimeIdentifier);
             if (assets.Length == 0)
             {
                 return project;
             }
+        }
+        else if (Path.GetExtension(relativeNode) == ".vcxproj" && CppHelperBinding.HasHelperTarget(instance))
+        {
+            throw new InvalidDataException("Missing C++/CLI helper contract: " + relativeNode);
         }
         if (assets.Length == 0 && extensions.Length == 0)
         {
@@ -253,8 +307,7 @@ internal sealed class GraphInputs : IDisposable
         var diagnostics = new[] { Path.GetFileName(instance.FullPath) + ".nuget.dgspec.json", "project.nuget.cache" }
             .Select(name => Path.Combine(Path.GetFullPath(extensions, directory), name))
             .Where(File.Exists).Select(path => RelativePathComponents.LogicalRelative(Files.Root, path));
-        var declaredRestore = (contract.Restore?.Outputs ?? []).ToHashSet(StringComparer.Ordinal);
-        var sharedImports = imports[ConfiguredProjectKey.Create(instance)].Select(path => RelativePathComponents.LogicalRelative(Files.Root, path))
+        var sharedImports = imports[instance].Select(path => RelativePathComponents.LogicalRelative(Files.Root, path))
             .Where(declaredRestore.Contains);
         return project with
         {
@@ -263,7 +316,7 @@ internal sealed class GraphInputs : IDisposable
     }
 
     internal string Relative(ProjectGraphNode node) => RelativePathComponents.LogicalRelative(Files.Root, node.ProjectInstance.FullPath);
-    internal IEnumerable<string> OutputDirectories(ProjectGraphNode node) => For(node).OutputDirectories.Select(Files.Resolve);
+    internal IEnumerable<string> OutputDirectories(ProjectGraphNode node) => nodeOutputDirectories[node];
     internal IEnumerable<string> PublishDirectories => packaging.Select(configuration => configuration.PublishDirectory).OfType<string>().Select(Files.Resolve);
 
     // Outer multi-targeting projects and NoBuild handoffs may bypass snapshot
@@ -292,12 +345,20 @@ internal sealed class GraphInputs : IDisposable
         }
     }
 
-    internal IEnumerable<string> DeclaredOutputFiles(ProjectGraphNode node) => (For(node).OutputFiles ?? []).Select(Files.Resolve);
-    private IEnumerable<string> CompilerProducts(ProjectGraphNode node) =>
-        new[] { "TargetPath", "TargetRefPath" }.Select(node.ProjectInstance.GetPropertyValue).Where(value => value.Length != 0)
-            .Select(value => Path.GetFullPath(value.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!))
-            .Where(value => OutputDirectories(node).Any(directory => value.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
-            .Concat(DeclaredOutputFiles(node));
+    internal IEnumerable<string> DeclaredOutputFiles(ProjectGraphNode node) => nodeDeclaredOutputFiles[node];
+
+    private IEnumerable<string> CompilerProducts(ProjectGraphNode node)
+    {
+        if (!nodeCompilerProducts.TryGetValue(node, out var cached))
+        {
+            cached = RulesMSBuild.GraphCompilerReferences.CompilerProducts(
+                node.ProjectInstance,
+                nodeOutputDirectories[node],
+                nodeDeclaredOutputFiles[node]).ToArray();
+            nodeCompilerProducts[node] = cached;
+        }
+        return cached;
+    }
 
     // A complete inventory is reviewed at sync and checked against the SDK's
     // resolved compiler inputs before publishing each newly built snapshot.
@@ -362,10 +423,17 @@ internal sealed class GraphInputs : IDisposable
         {
             ReadOnlyPackageTree.RequireReadOnly(Path.Combine(Files.Root, ".nuget"));
         }
-        var currentPaths = Files.ResolveInputs(inputDigests.Keys);
+        var currentPaths = Files.ResolveInputs(inputDigests.Keys.Concat(readOnlyLinks));
+        foreach (var relative in readOnlyLinks)
+        {
+            if (!Files.IsReadOnlyLink(relative))
+            {
+                throw new InvalidDataException("Build modified a declared input: " + relative);
+            }
+        }
         foreach (var (relative, digest) in inputDigests)
         {
-            if ((readOnlyPackages && ReadOnlyPackageTree.Contains(relative)) || Files.IsReadOnlyLink(relative))
+            if (readOnlyPackages && ReadOnlyPackageTree.Contains(relative))
             {
                 continue;
             }
@@ -378,22 +446,30 @@ internal sealed class GraphInputs : IDisposable
 
     private void Validate(ProjectGraphNode node)
     {
-        if (For(node).ReferenceBoundary && implementationReferenceNodes.Value.Contains(node))
+        var relative = Relative(node);
+        if (Path.GetExtension(relative) == ".vcxproj" &&
+            contract.CppCliHelpers?.ContainsKey(relative) != true &&
+            CppHelperBinding.HasHelperTarget(node.ProjectInstance))
         {
-            throw new InvalidDataException("F# and C++/CLI graphs require implementation dependency fingerprints: " + Relative(node));
+            throw new InvalidDataException("Missing C++/CLI helper contract: " + relative);
         }
-        if (contract.Version < 3 && For(node).ImplementationDependencies?.Length > 0)
+        var declaration = For(node);
+        if (declaration.ReferenceBoundary && implementationReferenceNodes.Value.Contains(node))
         {
-            throw new InvalidDataException("Implementation dependencies require graph contract version 3");
+            throw new InvalidDataException("F# and C++/CLI graphs require implementation dependency fingerprints: " + relative);
         }
-        if (For(node).CompilerReferencesComplete && (contract.Version < 10 || !For(node).ReferenceBoundary))
+        if (declaration.ImplementationDependencies?.Length > 0)
+        {
+            contract.RequireVersion(3, "Implementation dependencies");
+        }
+        if (declaration.CompilerReferencesComplete && (contract.Version < 10 || !declaration.ReferenceBoundary))
         {
             throw new InvalidDataException("Complete compiler references require graph contract version 10 and a reviewed reference boundary");
         }
-        var compilerReference = For(node).CompilerReference;
-        foreach (var (producer, artifact) in For(node).CompilerReferences ?? [])
+        var compilerReference = declaration.CompilerReference;
+        foreach (var (producer, artifact) in declaration.CompilerReferences ?? [])
         {
-            if (contract.Version < 8 || !For(node).ReferenceBoundary)
+            if (contract.Version < 8 || !declaration.ReferenceBoundary)
             {
                 throw new InvalidDataException("Consumer compiler references require graph contract version 8 and a reviewed reference boundary");
             }
@@ -406,13 +482,10 @@ internal sealed class GraphInputs : IDisposable
         }
         if (compilerReference is not null)
         {
-            if (contract.Version < 7)
-            {
-                throw new InvalidDataException("Compiler references require graph contract version 7");
-            }
+            contract.RequireVersion(7, "Compiler references");
             RulesMSBuild.GraphCompilerReferences.Validate(node, Files.Resolve(compilerReference), CompilerProducts);
         }
-        foreach (var dependency in For(node).ImplementationDependencies ?? [])
+        foreach (var dependency in declaration.ImplementationDependencies ?? [])
         {
             Files.Resolve(dependency);
             if (!node.ProjectReferences.Any(reference => Relative(reference) == dependency))
@@ -420,14 +493,16 @@ internal sealed class GraphInputs : IDisposable
                 throw new InvalidDataException("Implementation dependency must be a direct ProjectReference: " + dependency);
             }
         }
-        CompileGlobInputs.Validate(node.ProjectInstance, For(node), Files);
-        var allowed = For(node).Inputs.Select(path => resolvedInputs[path]).ToHashSet(StringComparer.Ordinal);
+        CompileGlobInputs.Validate(node.ProjectInstance, declaration, Files);
+        var allowed = declaration.Inputs.Select(path => resolvedInputs[path]).ToHashSet(StringComparer.Ordinal);
+        var sdkPrefix = Files.Sdk + Path.DirectorySeparatorChar;
+        var projectDir = Path.GetDirectoryName(node.ProjectInstance.FullPath)!;
         Require(node.ProjectInstance.FullPath);
-        foreach (var path in imports[ConfiguredProjectKey.Create(node.ProjectInstance)])
+        foreach (var path in imports[node.ProjectInstance])
         {
             // SDK imports are covered by the SDK tree. NuGet-generated imports
             // must be explicitly declared just like authored props and targets.
-            if (!path.StartsWith(Files.Sdk + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            if (!path.StartsWith(sdkPrefix, StringComparison.Ordinal))
             {
                 Require(path);
             }
@@ -436,8 +511,8 @@ internal sealed class GraphInputs : IDisposable
         {
             foreach (var item in node.ProjectInstance.GetItems(kind))
             {
-                var path = Path.GetFullPath(item.EvaluatedInclude.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!);
-                if (File.Exists(path) && !path.StartsWith(Files.Sdk + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                var path = Path.GetFullPath(item.EvaluatedInclude.Replace('\\', '/'), projectDir);
+                if (!path.StartsWith(sdkPrefix, StringComparison.Ordinal) && File.Exists(path))
                 {
                     Require(path);
                 }
@@ -446,8 +521,8 @@ internal sealed class GraphInputs : IDisposable
         var signingKey = node.ProjectInstance.GetPropertyValue("AssemblyOriginatorKeyFile");
         if (signingKey.Length != 0)
         {
-            var path = Path.GetFullPath(signingKey.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!);
-            if (!path.StartsWith(Files.Sdk + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            var path = Path.GetFullPath(signingKey.Replace('\\', '/'), projectDir);
+            if (!path.StartsWith(sdkPrefix, StringComparison.Ordinal))
             {
                 Require(path);
             }
@@ -455,7 +530,7 @@ internal sealed class GraphInputs : IDisposable
         var assets = node.ProjectInstance.GetPropertyValue("ProjectAssetsFile");
         if (assets.Length != 0)
         {
-            var path = Path.GetFullPath(assets, Path.GetDirectoryName(node.ProjectInstance.FullPath)!);
+            var path = Path.GetFullPath(assets, projectDir);
             if (File.Exists(path))
             {
                 Require(path);
@@ -470,7 +545,7 @@ internal sealed class GraphInputs : IDisposable
         }
         void Require(string path)
         {
-            if (!allowed.Contains(path) && !sharedPaths.Contains(path) && !helperOutputs.Values.Contains(path, StringComparer.Ordinal))
+            if (!allowed.Contains(path) && !sharedPaths.Contains(path) && !helperOutputPaths.Contains(path))
             {
                 if (RelativePathComponents.IsDirectoryBuildProbe(path))
                 {
@@ -483,14 +558,39 @@ internal sealed class GraphInputs : IDisposable
                 // Some SDK resolvers return Sdk/Sdk.props for archives containing
                 // sdk/Sdk.props on case-insensitive filesystems. Require matching
                 // bytes from the declared package; never accept a case-only match.
-                if (File.Exists(path) && packagePathAliases.TryGetValue(path, out var aliases) &&
-                    aliases.Any(alias => ContractFiles.Digest(alias) == ContractFiles.Digest(path)))
+                if (IsVerifiedPackageAlias(path))
                 {
                     return;
                 }
-                throw new InvalidDataException("Undeclared graph input for " + Relative(node) + ": " + RelativePathComponents.LogicalRelative(Files.Root, path));
+                throw new InvalidDataException("Undeclared graph input for " + relative + ": " + RelativePathComponents.LogicalRelative(Files.Root, path));
             }
         }
+    }
+
+    private bool IsVerifiedPackageAlias(string path)
+    {
+        if (verifiedPackageAliases.TryGetValue(path, out var matched))
+        {
+            return matched;
+        }
+        matched = false;
+        if (packagePathAliases.TryGetValue(path, out var aliases) && File.Exists(path))
+        {
+            var pathDigest = GetAliasDigest(path);
+            matched = aliases.Any(alias => GetAliasDigest(alias) == pathDigest);
+        }
+        verifiedPackageAliases[path] = matched;
+        return matched;
+    }
+
+    private string GetAliasDigest(string path)
+    {
+        if (!packageAliasDigests.TryGetValue(path, out var digest))
+        {
+            digest = ContractFiles.Digest(path);
+            packageAliasDigests[path] = digest;
+        }
+        return digest;
     }
 
     public void Dispose() => collection.Dispose();

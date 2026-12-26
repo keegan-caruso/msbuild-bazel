@@ -18,20 +18,39 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
     internal string Root { get; } = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
     internal string Sdk { get; } = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdk));
 
+    internal static bool IsLink(string path) =>
+        new FileInfo(path).LinkTarget is not null ||
+        (OperatingSystem.IsWindows() && new DirectoryInfo(path).LinkTarget is not null);
+
+    internal static void RequireRealParents(string root, string fullPath, string diagnosticPath, HashSet<string> checkedPaths)
+    {
+        for (var current = Path.GetDirectoryName(fullPath)!; checkedPaths.Add(current); current = Path.GetDirectoryName(current)!)
+        {
+            if (IsLink(current))
+            {
+                throw new InvalidDataException("Symlinks are not supported in graph contracts: " + diagnosticPath);
+            }
+            if (string.Equals(current, root, StringComparison.Ordinal))
+            {
+                break;
+            }
+        }
+    }
+
+    internal static int UnixMode(string path) => OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(path);
+
+    internal static bool IsReadOnlyMode(string path) =>
+        !OperatingSystem.IsWindows() &&
+        (File.GetUnixFileMode(path) & (UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0;
+
     internal string ResolveInput(string relative) => links is null ? Resolve(relative) : ResolveInputs([relative])[relative];
 
     internal bool IsExternalReference(string path) =>
         path.StartsWith(Path.Combine(Root, ".graph-refs") + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
         links is SandboxInputs sandbox && sandbox.References.ContainsValue(path);
 
-    internal bool IsReadOnlyLink(string relative)
-    {
-        if (OperatingSystem.IsWindows() || links is null || !links.TryGetValue(relative, out var target))
-        {
-            return false;
-        }
-        return (File.GetUnixFileMode(target) & (UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0;
-    }
+    internal bool IsReadOnlyLink(string relative) =>
+        links is not null && links.TryGetValue(relative, out var target) && IsReadOnlyMode(target);
 
     internal string Resolve(string relative)
     {
@@ -46,7 +65,7 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
         var path = Path.GetFullPath(relative, Root);
         for (var current = path; current != Root; current = Path.GetDirectoryName(current)!)
         {
-            if (new FileInfo(current).LinkTarget is not null || new DirectoryInfo(current).LinkTarget is not null)
+            if (IsLink(current))
             {
                 throw new InvalidDataException("Symlinks are not supported in graph contracts: " + relative);
             }
@@ -67,7 +86,6 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
                 throw new InvalidDataException("Expected a workspace-relative path: " + relative);
             }
             var path = Path.GetFullPath(relative, Root);
-            var first = path;
             if (allowInputLinks && links is not null && links.TryGetValue(relative, out var target))
             {
                 if (links is SandboxInputs sandbox && sandbox.References.TryGetValue(relative, out var generated))
@@ -80,13 +98,16 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
                 {
                     throw new InvalidDataException("Sandbox input link changed: " + relative);
                 }
-                first = Path.GetDirectoryName(path)!;
+                RequireRealParents(Root, path, relative, checkedPaths);
             }
-            for (var current = first; checkedPaths.Add(current); current = Path.GetDirectoryName(current)!)
+            else
             {
-                if (new FileInfo(current).LinkTarget is not null || new DirectoryInfo(current).LinkTarget is not null)
+                for (var current = path; checkedPaths.Add(current); current = Path.GetDirectoryName(current)!)
                 {
-                    throw new InvalidDataException("Symlinks are not supported in graph contracts: " + relative);
+                    if (IsLink(current))
+                    {
+                        throw new InvalidDataException("Symlinks are not supported in graph contracts: " + relative);
+                    }
                 }
             }
             paths.Add(relative, path);
@@ -97,19 +118,22 @@ internal sealed class ContractFiles(string root, string sdk, IReadOnlyDictionary
     internal static string Digest(string path)
     {
         using var timing = GraphProfile.Measure("fileHash");
-        using var stream = File.OpenRead(path);
         if (GraphProfile.Enabled)
         {
             // FileInfo.Length on a symbolic link counts the link text.
-            GraphProfile.RecordBytes("fileHash", stream.Length);
+            var digest = FileDigests.Sha256Lower(path, out var bytes);
+            GraphProfile.RecordBytes("fileHash", bytes);
+            return digest;
         }
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
+        return FileDigests.Sha256Lower(path);
     }
 
-    internal static string InputDigest(string path) => InputDigest(path, Digest(path));
+    internal static string InputDigest(string path) => InputDigest(Digest(path), UnixMode(path));
 
-    internal static string InputDigest(string path, string contentDigest) => Hash([contentDigest, OperatingSystem.IsWindows() ? "" :
-        ((int)(File.GetUnixFileMode(path) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute))).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+    internal static string InputDigest(string path, string contentDigest) => InputDigest(contentDigest, UnixMode(path));
+
+    internal static string InputDigest(string contentDigest, int mode) => Hash([contentDigest, OperatingSystem.IsWindows() ? "" :
+        (mode & 0x49).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
 
     internal static string Hash(IEnumerable<string> records)
     {

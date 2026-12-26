@@ -1,3 +1,4 @@
+using RulesMSBuild;
 using RulesMSBuild.GraphBuild;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
@@ -21,7 +22,7 @@ var graph = new ProjectGraph([new ProjectGraphEntryPoint(Path.Combine(args[0], "
     instance.TranslateEntireState = args[2] == "full";
     return instance;
 });
-var counter = new BuildEvaluationCounter();
+var counter = new MSBuildEvaluationCounter();
 using var manager = new BuildManager();
 var result = manager.Build(new BuildParameters(collection) { MaxNodeCount = 2, DisableInProcNode = true, EnableNodeReuse = false, Loggers = [counter] }, new GraphBuildRequestData(graph, ["Build"]));
 if (result.OverallResult != BuildResultCode.Success) throw new Exception("Build failed: " + result.Exception);

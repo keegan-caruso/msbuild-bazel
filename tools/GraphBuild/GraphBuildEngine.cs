@@ -5,7 +5,7 @@ namespace RulesMSBuild.GraphBuild;
 
 internal sealed record GraphBuildOutcome(
     bool Succeeded,
-    BuildEvaluationCounter? Evaluation,
+    MSBuildEvaluationCounter? Evaluation,
     Func<TemporaryOutputs, int> DiscardTemporaryOutputs,
     Action<GraphVerification, GraphInputs> Verify);
 
@@ -44,7 +44,7 @@ internal sealed class InProcGraphBuildEngine : IGraphBuildEngine
         GraphRunOptions options)
     {
         var buildEvaluation = options.Profile || contract.ExternalProjects is not null
-            ? new BuildEvaluationCounter()
+            ? new MSBuildEvaluationCounter(trackCompilerTiming: GraphProfile.Enabled)
             : null;
         var parameters = new BuildParameters(inputs.Collection)
         {

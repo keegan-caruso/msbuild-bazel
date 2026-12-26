@@ -74,7 +74,13 @@ internal static class GraphEntryProperties
         return root;
     }
 
-    private static void ValidateCompiler(string root, string marker)
+    internal static string ReadVcToolsVersion(string vsInstallDir)
+    {
+        var marker = Path.Combine(vsInstallDir, "VC", "Auxiliary", "Build", "Microsoft.VCToolsVersion.default.txt");
+        return ReadVcToolsVersionFromMarker(marker);
+    }
+
+    private static string ReadVcToolsVersionFromMarker(string marker)
     {
         var value = File.ReadAllText(marker).Trim();
         if (!Version.TryParse(value, out var version) || version.Major != 14 || version.Build < 0 || version.Revision >= 0 ||
@@ -82,6 +88,12 @@ internal static class GraphEntryProperties
         {
             throw new InvalidDataException("VSInstallDir requires an MSVC version in major.minor.build form in its declared marker");
         }
+        return value;
+    }
+
+    private static void ValidateCompiler(string root, string marker)
+    {
+        var value = ReadVcToolsVersionFromMarker(marker);
         // Minimum x64 C++/CLI layout checks, not a complete compiler dependency
         // inventory. The declared closure must carry every consumed tool file.
         string[] required = ["bin/Hostx64/x64/cl.exe", "bin/Hostx64/x64/link.exe", "bin/Hostx64/x64/c1xx.dll",

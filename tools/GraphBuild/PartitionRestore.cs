@@ -95,10 +95,9 @@ internal static class PartitionRestore
             {
                 Relocate(file, target, root, sdk, capture, json: true);
             }
-            else if (link && links is not null && !OperatingSystem.IsWindows() &&
-                (File.GetUnixFileMode(file) & (UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0)
+            else if (link && links is not null && ContractFiles.IsReadOnlyMode(file))
             {
-                // ContractFiles rechecks these exact leaves and their contents after Build.
+                // ContractFiles rechecks these exact link targets and read-only modes after Build.
                 using var timing = GraphProfile.Measure("packageLink", PayloadLength(file));
                 File.CreateSymbolicLink(target, file);
                 links.Add(relative, file);

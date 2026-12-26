@@ -8,6 +8,7 @@ using Microsoft.Build.Execution;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Graph;
 using Microsoft.Build.Logging;
+using RulesMSBuild;
 using RulesMSBuild.GraphBuild;
 
 // Qualification only: a reviewed SDK fixture in one retained evaluator. This is
@@ -95,7 +96,7 @@ Dictionary<string, string> Build(bool reuse, out int evaluations, out double eva
         evaluationSeconds = timer.Elapsed.TotalSeconds;
         allocated = GC.GetTotalAllocatedBytes(true) - before;
         evaluations = session.Evaluations;
-        var counter = new BuildEvaluationCounter();
+        var counter = new MSBuildEvaluationCounter();
         using var manager = new BuildManager();
         var result = manager.Build(new BuildParameters(session.Collection) { MaxNodeCount = 2, DisableInProcNode = true, EnableNodeReuse = false, Loggers = [counter, new ConsoleLogger(LoggerVerbosity.Minimal)] }, new GraphBuildRequestData(graph, ["Build"]));
         if (result.OverallResult != BuildResultCode.Success || counter.Evaluations != 0)

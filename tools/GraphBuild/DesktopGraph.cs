@@ -100,9 +100,7 @@ internal static class DesktopGraph
             env["OS"] = "Windows_NT";
             // Desktop NuGet uses the Windows known folder. Without an existing
             // profile tree its migration stamp can land beside the helper.
-            env["USERPROFILE"] = directory.FullName;
-            env["LOCALAPPDATA"] = Directory.CreateDirectory(Path.Combine(directory.FullName, "AppData", "Local")).FullName;
-            env["APPDATA"] = Directory.CreateDirectory(Path.Combine(directory.FullName, "AppData", "Roaming")).FullName;
+            IsolatedDotnet.ApplyProfile(env, directory.FullName);
             // A desktop override leaks into nested .NET task hosts and selects MSBuild.exe inside the SDK.
             env.Remove("MSBUILD_EXE_PATH");
             env.Remove("INCLUDE");
@@ -116,7 +114,7 @@ internal static class DesktopGraph
             var search = new List<string>();
             if (properties.TryGetValue("VSInstallDir", out var vs))
             {
-                var version = File.ReadAllText(Path.Combine(vs, "VC", "Auxiliary", "Build", "Microsoft.VCToolsVersion.default.txt")).Trim();
+                var version = GraphEntryProperties.ReadVcToolsVersion(vs);
                 search.Add(Path.Combine(vs, "VC", "Tools", "MSVC", version, "bin", "Hostx64", "x64"));
             }
             if (properties.TryGetValue("WindowsSdkDir", out var kits) && platformVersion is not null)

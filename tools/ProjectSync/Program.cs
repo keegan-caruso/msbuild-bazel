@@ -123,16 +123,7 @@ internal static class Program
             Description = "Workspace-relative entry project or solution paths.",
             Arity = ArgumentArity.OneOrMore
         };
-        projectsArg.Validators.Add(result =>
-        {
-            foreach (var token in result.Tokens)
-            {
-                if (token.Value.StartsWith("--", StringComparison.Ordinal))
-                {
-                    result.AddError("Unknown or incomplete option: " + token.Value);
-                }
-            }
-        });
+        CliHost.RejectUnknownOptions(projectsArg);
         var checkOpt = new Option<bool>("--check");
         var partitionReportOpt = new Option<bool>("--partition-report");
         var packageBuildOpt = new Option<bool>("--package-build");
@@ -184,7 +175,13 @@ internal static class Program
             // Consume the runner setting before MSBuild imports environment variables as properties.
             var singleNode = Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1";
             Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE", null);
-            using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.Create(rootPath, inputs, runfiles));
+            var packageBuild = parseResult.GetValue(packageBuildOpt);
+            using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.Create(
+                rootPath,
+                inputs,
+                runfiles,
+                packageBuild: packageBuild,
+                inPlacePackageBuild: packageBuild && preparation?.DirectPackageBuild == true));
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");
@@ -198,7 +195,7 @@ internal static class Program
                 Configuration: configuration,
                 Framework: framework,
                 View: view,
-                PackageBuild: parseResult.GetValue(packageBuildOpt),
+                PackageBuild: packageBuild,
                 PackageInputs: packageInputs,
                 Mappings: new GraphMappings(mappings),
                 ResolveReferences: parseResult.GetValue(resolveReferencesOpt),
@@ -217,17 +214,14 @@ internal static class Program
     {
         var sdkDirectory = new SdkDirectory(OperatingSystem.IsWindows() ? sdkArgument : WorkspaceView.PhysicalPath(sdkArgument));
         var sdk = sdkDirectory.Path;
-        System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (context, name) => File.Exists(Path.Combine(sdk, name.Name + ".dll")) ? context.LoadFromAssemblyPath(Path.Combine(sdk, name.Name + ".dll")) : null;
-        Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(sdk))!, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
-        Environment.SetEnvironmentVariable("MSBuildEnableWorkloadResolver", "false");
-        Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
-        Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
+        MSBuildContext.Bind(sdk);
+        MSBuildContext.ConfigureEnvironment(sdk, disableWorkloadResolver: true);
         return sdkDirectory;
     }
 
     private static string ValidateSimpleName(string option, string value)
     {
-        if (value.Length == 0 || value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '_' and not '-'))
+        if (!RelativePathComponents.IsSimpleAsciiName(value))
         {
             throw new ArgumentException(option + " requires a nonempty name using letters, digits, dots, underscores or hyphens");
         }
