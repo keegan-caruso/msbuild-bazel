@@ -19,7 +19,7 @@ internal static class TestProtocolLaunch
     internal static int Run(TestProtocolRequest request, string[] args, Runfiles? runfiles = null)
     {
         var protocol = request.TestOptions.Protocol;
-        if (protocol == "executable" && runfiles != null)
+        if (protocol == "executable")
         {
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TESTBRIDGE_TEST_ONLY")) ||
                 Environment.GetEnvironmentVariable("TEST_TOTAL_SHARDS") is not (null or "" or "0" or "1") ||
@@ -28,7 +28,7 @@ internal static class TestProtocolLaunch
                 throw new InvalidDataException("Executable tests do not support filtering or sharding");
             }
         }
-        else if (protocol != "application" || runfiles == null)
+        else if (protocol != "application")
         {
             TestExecution.Validate(request.TestOptions);
         }

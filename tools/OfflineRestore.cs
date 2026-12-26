@@ -92,6 +92,7 @@ internal static class OfflineRestore
                         .Select(property => GraphEntryProperties.Assignment(property.Key, property.Value))))));
                 new XDocument(new XElement("Project", new XElement("Target", new XAttribute("Name", "Restore"), requests))).Save(project);
             }
+            start.ArgumentList.Clear();
             foreach (var argument in new[] { "restore", project, "--configfile", config, "--source", feed, "--packages", Path.Combine(root, ".nuget") })
             {
                 start.ArgumentList.Add(argument);

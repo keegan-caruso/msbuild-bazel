@@ -3,6 +3,7 @@ namespace RulesMSBuild.ProjectSync;
 // Package evaluation runs only in an owned copy, never through source symlinks.
 internal sealed class GraphEvaluationWorkspace : IDisposable
 {
+    private readonly EnvironmentScope environment = new();
     private readonly bool ownedRoot;
 
     internal string Root
@@ -77,7 +78,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             var config = Path.Combine(feed, "NuGet.Config");
             File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
             // Package SDK resolution happens before generated NuGet imports.
-            Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(Root, ".nuget"));
+            environment.Set("NUGET_PACKAGES", Path.Combine(Root, ".nuget"));
             using var packageSdks = RulesMSBuild.PackageSdks.Prepare(Root);
             var roots = entries.Select(WorkspaceView.Safe).ToArray();
             var start = OfflineRestore.CreateStartInfo(sdkRoot, Root, cppRestorePhase: mappings.CppCliHelpers.Count != 0);
@@ -112,7 +113,6 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     selected[native]["RestorePackagesWithLockFile"] = "true";
                     selected[native]["NETCoreSdkBundledVersionsProps"] = properties["NETCoreSdkBundledVersionsProps"];
                 }
-                start.ArgumentList.Clear();
                 if (OfflineRestore.Run(start, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode,
                     helperTarget: entry => CppHelperBinding.Target(entry, mappings.CppCliHelpers[entry].Project)) != 0)
                 {
@@ -155,8 +155,6 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                     HelperReferenceCaches.Add(native, referenceCaches);
                 }
             }
-
-            packageSdks?.Dispose();
         }
         catch
         {
@@ -167,6 +165,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
 
     public void Dispose()
     {
+        environment.Dispose();
         if (ownedRoot)
         {
             Directory.Delete(Root, true);

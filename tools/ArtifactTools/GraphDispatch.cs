@@ -174,6 +174,10 @@ internal static class GraphDispatch
         using var scratch = new Scratch();
         var output = Path.GetFullPath(destination);
         var restore = Environment.GetEnvironmentVariable("RULES_MSBUILD_PARTITION_RESTORE");
+        if (restore == "apply" && prepared == "-")
+        {
+            throw new ArgumentException("Partition Restore apply requires prepared assets");
+        }
         // Publication moves products on the same volume after MSBuild releases its workspace.
         using var staging = mode == "action" && target != "DesignTimeBuild" && restore != "create" ? new Scratch(output) : null;
         var root = restore == "create" ? Path.Combine(scratch.Root, "restore") : staging?.Root ?? output;

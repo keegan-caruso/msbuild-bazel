@@ -16,6 +16,7 @@ namespace RulesMSBuild.ArtifactTools;
 [JsonSerializable(typeof(Dictionary<string, RuntimeAssembly>), TypeInfoPropertyName = "ManagedAssets")]
 [JsonSerializable(typeof(Dictionary<string, RuntimeNative>), TypeInfoPropertyName = "NativeAssets")]
 [JsonSerializable(typeof(JsonObject))]
+[JsonSerializable(typeof(System.Text.Json.JsonElement))]
 [JsonSerializable(typeof(PackageRequest[]))]
 [JsonSerializable(typeof(Package.Receipt))]
 [JsonSerializable(typeof(List<Package.Receipt>), TypeInfoPropertyName = "Receipts")]

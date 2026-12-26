@@ -54,19 +54,30 @@ internal static class Program
         {
             if (Runfiles.TryResolveLaunchRequest(out var requestPath, out var files, out var context))
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(requestPath));
-                if (doc.RootElement.TryGetProperty("mode", out _))
+                using var input = File.OpenRead(requestPath);
+                using var doc = JsonDocument.Parse(input);
+                var request = doc.RootElement;
+                switch (request.TryGetProperty("mode", out _), request.TryGetProperty("command", out _), request.TryGetProperty("testOptions", out _))
                 {
-                    return ProcessRunner.Run(SyncLaunch.Configure(requestPath, files, context, args), "Could not start the SDK");
+                    case (true, false, false):
+                        var sync = request.Deserialize(ArtifactJson.Default.SyncLaunch)!;
+                        return ProcessRunner.Run(sync.Configure(files, context, args), "Could not start the SDK");
+                    case (false, true, false):
+                        var diagnostic = request.Deserialize(ArtifactJson.Default.DiagnosticLaunch)!;
+                        var profile = diagnostic.Command switch
+                        {
+                            "profile" => true,
+                            "explain" => false,
+                            _ => throw new InvalidDataException("Unknown diagnostic command: " + diagnostic.Command)
+                        };
+                        var workspace = Environment.GetEnvironmentVariable("BUILD_WORKSPACE_DIRECTORY")
+                            ?? throw new InvalidOperationException("Run with bazel run");
+                        return BuildExplanation.Run(workspace, diagnostic.Target, args, profile);
+                    case (false, false, true):
+                        return TestProtocolLaunch.Run(request.Deserialize(ArtifactJson.Default.TestProtocolRequest)!, args, files);
+                    default:
+                        throw new InvalidDataException("Missing or ambiguous launch request type");
                 }
-                if (doc.RootElement.TryGetProperty("command", out _))
-                {
-                    var diagnostic = Read(requestPath, ArtifactJson.Default.DiagnosticLaunch);
-                    var workspace = Environment.GetEnvironmentVariable("BUILD_WORKSPACE_DIRECTORY")
-                        ?? throw new InvalidOperationException("Run with bazel run");
-                    return BuildExplanation.Run(workspace, diagnostic.Target, args, diagnostic.Command == "profile");
-                }
-                return TestProtocolLaunch.Run(Read(requestPath, ArtifactJson.Default.TestProtocolRequest), args, files);
             }
         }
         catch (Exception error)
@@ -208,7 +219,7 @@ internal static class Program
         });
         root.Add(nativePackages);
 
-        var testProtocol = CliHost.CreateCommand("test-protocol", "Execute an MTP or VSTest test suite.", passthrough: true);
+        var testProtocol = CliHost.CreateCommand("test-protocol", "Run an application, executable test, MTP or VSTest suite.", passthrough: true);
         var testReq = new Argument<string>("request");
         testProtocol.Add(testReq);
         testProtocol.SetAction(parseResult => TestProtocolLaunch.Run(
