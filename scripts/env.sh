@@ -24,3 +24,22 @@ case "$(uname -s)" in
 esac
 export USE_BAZEL_VERSION="${USE_BAZEL_VERSION:-$(cat "$REPO_ROOT/.bazelversion")}"
 export BAZELISK_HOME="${BAZELISK_HOME:-$REPO_ROOT/.cache/bazelisk}"
+
+sha256_file() {
+    if command -v shasum >/dev/null; then
+        shasum -a 256 "$@"
+    elif command -v sha256sum >/dev/null; then
+        sha256sum "$@" </dev/null
+    else
+        echo 'Missing shasum or sha256sum' >&2
+        return 1
+    fi
+}
+
+native_tool_suffix() {
+    case "${1:?runtime identifier required}" in
+        win-x64|win-arm64) printf '.exe\n' ;;
+        linux-x64|linux-arm64|osx-arm64) ;;
+        *) echo "Unsupported native tool platform: $1" >&2; return 1 ;;
+    esac
+}

@@ -8,7 +8,13 @@ if [[ $# -lt 2 ]]; then
 fi
 cd "$REPO_ROOT"
 version="$("$DOTNET_ROOT/dotnet" --version)"
+version="${version%$'\r'}"
 sdk="$DOTNET_ROOT/sdk/$version"
+major="${version%%.*}"
 bash "$REPO_ROOT/scripts/dotnet.sh" build "$REPO_ROOT/tools/ProjectSync/ProjectSync.csproj" --configuration Release --nologo >&2
-payload="$(bash "$REPO_ROOT/scripts/dotnet.sh" msbuild "$REPO_ROOT/tools/ProjectSync/ProjectSync.csproj" -property:Configuration=Release --nologo -getProperty:TargetPath)"
+payload="$REPO_ROOT/tools/ProjectSync/bin/Release/net${major}.0/ProjectSync.dll"
+if [[ ! -f "$payload" ]]; then
+    payload="$(bash "$REPO_ROOT/scripts/dotnet.sh" msbuild "$REPO_ROOT/tools/ProjectSync/ProjectSync.csproj" -property:Configuration=Release --nologo -getProperty:TargetPath)"
+    payload="${payload%$'\r'}"
+fi
 exec "$DOTNET_ROOT/dotnet" "$payload" "$1" "$sdk" "${@:2}"
