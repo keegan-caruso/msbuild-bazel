@@ -281,7 +281,7 @@ internal sealed class GraphInputs : IDisposable
                 return project;
             }
         }
-        else if (Path.GetExtension(relativeNode) == ".vcxproj" && CppHelperBinding.HasHelperTarget(instance))
+        else if (CppHelperBinding.IsNativeProject(relativeNode) && CppHelperBinding.HasHelperTarget(instance))
         {
             throw new InvalidDataException("Missing C++/CLI helper contract: " + relativeNode);
         }
@@ -447,7 +447,7 @@ internal sealed class GraphInputs : IDisposable
     private void Validate(ProjectGraphNode node)
     {
         var relative = Relative(node);
-        if (Path.GetExtension(relative) == ".vcxproj" &&
+        if (CppHelperBinding.IsNativeProject(relative) &&
             contract.CppCliHelpers?.ContainsKey(relative) != true &&
             CppHelperBinding.HasHelperTarget(node.ProjectInstance))
         {

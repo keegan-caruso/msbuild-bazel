@@ -60,7 +60,7 @@ internal sealed class Mappings
         foreach (var project in mappings.Projects.Keys)
         {
             WorkspaceView.Safe(project);
-            if (Path.GetExtension(project) is not (".csproj" or ".vbproj" or ".fsproj" or ".proj" or ".ilproj" or ".vcxproj"))
+            if (Path.GetExtension(project) is not (".csproj" or ".vbproj" or ".fsproj" or ".proj" or ".ilproj") && !CppHelperBinding.IsNativeProject(project))
             {
                 throw new InvalidDataException("Expected a workspace-relative .csproj, .vbproj, .fsproj, .proj, .ilproj or .vcxproj: " + project);
             }

@@ -99,7 +99,7 @@ internal static class CppCliRestore
             var native = RelativePathComponents.LogicalRelative(root, project.FullPath);
             if (!helpers.TryGetValue(native, out var helper))
             {
-                if (Path.GetExtension(native) == ".vcxproj" && CppHelperBinding.HasHelperTarget(project))
+                if (CppHelperBinding.IsNativeProject(native) && CppHelperBinding.HasHelperTarget(project))
                 {
                     throw new InvalidDataException("Missing C++/CLI helper contract: " + native);
                 }
@@ -114,7 +114,7 @@ internal static class CppCliRestore
             properties["RestoreLockedMode"] = "true";
             properties["RestorePackagesWithLockFile"] = "true";
             selected.Add(native, properties);
-            foreach (var other in graph.ProjectNodes.Where(other => other.ProjectInstance.FullPath != project.FullPath))
+            foreach (var other in graph.ProjectNodes.Where(other => !RelativePathComponents.NativeComparer.Equals(other.ProjectInstance.FullPath, project.FullPath)))
             {
                 foreach (var name in new[] { "OutputPath", "IntermediateOutputPath" })
                 {
@@ -201,17 +201,17 @@ internal static class CppCliRestore
             }
             using var assets = JsonDocument.Parse(File.ReadAllText(files.Resolve(helper.RestoreDirectory + "/project.assets.json")));
             var restore = assets.RootElement.GetProperty("project").GetProperty("restore");
-            if (restore.GetProperty("projectPath").GetString() != project ||
+            if (!RelativePathComponents.NativeComparer.Equals(restore.GetProperty("projectPath").GetString(), project) ||
                 !restore.GetProperty("configFilePaths").EnumerateArray().Select(path => path.GetString())
-                    .SequenceEqual([files.Resolve(".package-source/NuGet.Config")]) ||
+                    .SequenceEqual([files.Resolve(".package-source/NuGet.Config")], RelativePathComponents.NativeComparer) ||
                 !restore.GetProperty("sources").EnumerateObject().Select(source => Path.TrimEndingDirectorySeparator(source.Name))
-                    .SequenceEqual([files.Resolve(".package-source")]) ||
+                    .SequenceEqual([files.Resolve(".package-source")], RelativePathComponents.NativeComparer) ||
                 !CppCliOutputPaths.HasExpectedTargets(
                     assets.RootElement.GetProperty("targets").EnumerateObject().Select(target => target.Name),
                     helper.TargetFramework,
                     helper.RuntimeIdentifier) ||
                 !assets.RootElement.GetProperty("packageFolders").EnumerateObject().Select(folder => Path.TrimEndingDirectorySeparator(folder.Name))
-                    .SequenceEqual([Path.Combine(files.Root, ".nuget")]))
+                    .SequenceEqual([Path.Combine(files.Root, ".nuget")], RelativePathComponents.NativeComparer))
             {
                 throw new InvalidDataException("Missing or incompatible C++/CLI helper assets: " + helper.Project);
             }
@@ -232,7 +232,7 @@ internal static class CppCliRestore
         {
             return false;
         }
-        var outputRelatives = helpers.Values.SelectMany(helper => helper.Outputs).ToHashSet(StringComparer.Ordinal);
+        var outputRelatives = helpers.Values.SelectMany(helper => helper.Outputs).ToHashSet(RelativePathComponents.NativeComparer);
         if (outputRelatives.Count == 0)
         {
             return false;
@@ -252,8 +252,8 @@ internal static class CppCliRestore
                     continue;
                 }
                 var prefix = relative + "/";
-                if (!outputRelatives.Any(output => output.StartsWith(prefix, StringComparison.Ordinal)) &&
-                    !roots.Any(root => relative == root || relative.StartsWith(root + "/", StringComparison.Ordinal)))
+                if (!outputRelatives.Any(output => output.StartsWith(prefix, RelativePathComponents.NativeComparison)) &&
+                    !roots.Any(root => RelativePathComponents.NativeComparer.Equals(relative, root) || relative.StartsWith(root + "/", RelativePathComponents.NativeComparison)))
                 {
                     return false;
                 }

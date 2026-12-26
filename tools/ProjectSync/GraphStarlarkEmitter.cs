@@ -199,7 +199,7 @@ internal static class GraphStarlarkEmitter
                     continue;
                 }
                 runfiles[info[0]] = qualified.DependencyCopies.Where(pair => pair.Value.StartsWith(".nuget/", StringComparison.Ordinal) &&
-                    Path.GetDirectoryName(pair.Key) == info[0]).Select(pair => Path.GetFileName(pair.Key)).Order(StringComparer.Ordinal).ToArray();
+                    RelativePathComponents.LogicalParent(pair.Key) == info[0]).Select(pair => Path.GetFileName(pair.Key)).Order(StringComparer.Ordinal).ToArray();
             }
         }
         return runfiles;
