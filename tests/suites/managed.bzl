@@ -3,6 +3,17 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _CASES = {
+    "GraphInvalidation": ["GraphBuild", "ProjectSync"],
+    "GraphReplay": ["GraphBuild"],
+    "GraphSigning": ["GraphBuild", "ProjectSync"],
+    "GraphSourceGroups": ["GraphBuild"],
+    "GraphReviewedDependencies": ["GraphBuild", "ProjectSync"],
+    "GraphEvaluationReuse": [],
+    "GraphWeb": ["GraphBuild", "ProjectSync"],
+    "GraphInitialTargets": ["GraphBuild"],
+    "GraphResourceState": ["GraphBuild"],
+    "GraphProfiling": ["GraphBuild"],
+    "GraphReferenceRoles": ["GraphBuild", "ProjectSync"],
     "AppleContainer": [],
     "Bootstrap": [],
     "LauncherStaging": [],
@@ -35,6 +46,8 @@ _CASES = {
 }
 
 _DATA = {
+    "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
+    "GraphReviewedDependencies": ["//:tests/graph_build/ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
     "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
     "Bootstrap": ["//:.bazelrc", "//:scripts/bazel.sh"],
     "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],

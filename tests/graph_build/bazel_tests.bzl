@@ -13,10 +13,8 @@ _TOOLS = {
     "consumer_references": _SYNC,
     "design_time": _GRAPH,
     "entry_properties": _SYNC,
-    "initial_targets": _GRAPH,
     "input_directories": _SYNC,
     "input_integrity": _GRAPH,
-    "invalidation": _SYNC,
     "managed_inputs": _SYNC,
     "output_files": _SYNC,
     "output_ownership": _SYNC,
@@ -24,18 +22,10 @@ _TOOLS = {
     "packaging_outputs": _SYNC + ["ArtifactTools"],
     "prepared_restore": _GRAPH,
     "private_assets": _GRAPH,
-    "profiling": _GRAPH,
     "qualify": _GRAPH,
-    "reference_roles": _SYNC,
-    "replay": _GRAPH,
-    "resource_state": _GRAPH,
-    "reviewed_dependencies": _SYNC,
     "runfiles": ["ProjectSync", "ArtifactTools"],
     "sandbox_inputs": _GRAPH,
-    "signing": _SYNC,
-    "source_groups": _GRAPH,
     "temporary_outputs": _SYNC,
-    "web": _SYNC,
 }
 
 _RAW_GRAPH = [
@@ -55,10 +45,6 @@ _DATA = {
         _DIR + "OutputOwnership.cs.txt",
         "//tools/GraphBuild:sources",
     ],
-    "reviewed_dependencies": [
-        _DIR + "ShortDirectory.cs.txt",
-        "//tools:ShortDirectory.cs",
-    ],
     "runfiles": [
         _DIR + "Runfiles.cs.txt",
         "//tools:RelativePathComponents.cs",
@@ -73,6 +59,20 @@ def graph_tests(name = "graph_controls"):
         name: Name of the suite containing the individual graph tests.
     """
     tests = []
+    for stem, case in {
+        "initial_targets": "GraphInitialTargets",
+        "invalidation": "GraphInvalidation",
+        "profiling": "GraphProfiling",
+        "reference_roles": "GraphReferenceRoles",
+        "replay": "GraphReplay",
+        "reviewed_dependencies": "GraphReviewedDependencies",
+        "resource_state": "GraphResourceState",
+        "signing": "GraphSigning",
+        "source_groups": "GraphSourceGroups",
+        "web": "GraphWeb",
+    }.items():
+        native.test_suite(name = "graph_" + stem, tests = [":managed_" + case])
+        tests.append(":graph_" + stem)
     for stem, tools in _TOOLS.items():
         target = "graph_" + stem
         helpers = [] if stem == "qualify" else [_DIR + "qualify.py"]

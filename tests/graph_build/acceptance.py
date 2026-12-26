@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DIRECT = ["qualify", "sandbox_inputs", "runfiles", "design_time", "reviewed_dependencies",
           "source_groups", "output_ownership", "signing", "private_assets", "packaging_outputs"]
 NESTED = ["tools", "native_tools", "protocols", "executable_smoke", "executable_launcher"]
+MANAGED = {"reviewed_dependencies": "GraphReviewedDependencies", "signing": "GraphSigning", "source_groups": "GraphSourceGroups"}
 
 
 def check(directory, name, command):
@@ -36,7 +37,12 @@ def main():
     else:
         standalone = DIRECT + NESTED
     for name in standalone:
-        check(args.directory, name, [sys.executable, str(ROOT / "tests/graph_build" / (name + ".py"))])
+        if name in MANAGED:
+            sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
+            check(args.directory, name, [str(sdk / 'dotnet.exe'), str(ROOT / 'tests/managed/bin/Release/net11.0/ManagedTests.dll'),
+                                         '-parallelMode', 'none', '-class', MANAGED[name]])
+        else:
+            check(args.directory, name, [sys.executable, str(ROOT / "tests/graph_build" / (name + ".py"))])
     # The integration wrapper opens its runner and workspace through physical runfiles.
     command = bazel_startup("--windows_enable_symlinks", "test", "--enable_runfiles") if os.name == "nt" else bazel_startup("test")
     check(args.directory, "quickstart", [*command, "//tests/integration:quickstart", "//tests/integration:package_sdks", "--test_output=errors"])
