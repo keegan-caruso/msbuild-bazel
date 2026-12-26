@@ -41,7 +41,7 @@ internal static class GraphRunner
         root = Directory.GetCurrentDirectory();
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences, options.PartitionAssets is not null);
-        var sandboxInputCount = links?.Count - sandboxReferences?.References.Count;
+        var sandboxInputCount = links?.Count - sandboxReferences?.Links.References.Count;
         var contractFiles = new ContractFiles(root, sdkRoot, links);
         var verifiedDigests = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (path, digest) in contract.DefinitionDigests ?? [])
@@ -71,12 +71,12 @@ internal static class GraphRunner
         GraphDirectories.Prepare(contract, contractFiles, create: request.Mode is "action" or "prepare" or "partition-restore");
         if (request.Mode == "partition-restore")
         {
-            PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode);
+            PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode, options.ScopedRestore);
             return 0;
         }
         if (request.Mode == "prepare")
         {
-            PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode, verifiedDigests);
+            PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode, verifiedDigests, options.TrustedSdk);
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
                 preparationSeconds = totalTimer.Elapsed.TotalSeconds
@@ -92,7 +92,7 @@ internal static class GraphRunner
                 contract = PartitionReferences.Prepare(contract);
                 if (contract.PackageDigests is { Length: > 0 })
                 {
-                    links ??= new(StringComparer.Ordinal);
+                    links ??= new();
                 }
                 contract = PartitionRestore.Apply(contract, root, sdkRoot, Path.GetFullPath(assets), links);
             }
@@ -108,7 +108,7 @@ internal static class GraphRunner
             }
             else
             {
-                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, preparedPath, readOnlyPackages, verifiedDigests);
+                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, preparedPath, readOnlyPackages, verifiedDigests, options.TrustedSdk);
                 contract = prepared.Contract.ForTarget(target);
             }
         }
@@ -119,15 +119,15 @@ internal static class GraphRunner
             contract = DesignTimeBuild.Configure(contract);
         }
         using var inputs = new GraphInputs(
-            contract,
+            contract, new GraphEvaluationOptions(
             root,
             sdkRoot,
-            restored: request.Mode == "action",
-            prepared: prepared,
-            debugSourceRoot: options.DebugSourceRoot,
-            links: links,
-            verifiedDigests: verifiedDigests,
-            captureInputDigests: request.Mode != "inspect");
+            Restored: request.Mode == "action",
+            Prepared: prepared,
+            DebugSourceRoot: options.DebugSourceRoot,
+            Links: links,
+            VerifiedDigests: verifiedDigests,
+            CaptureInputDigests: request.Mode != "inspect"));
         if (designTime)
         {
             return DesignTimeBuild.Run(inputs, root, report);
@@ -198,7 +198,7 @@ internal static class GraphRunner
                 evaluatedProjects = inputs.Graph.ProjectNodes.Count,
                 ownedOnly = inputs.OwnedOnly,
                 sandboxInputCount,
-                directReferenceCount = sandboxReferences?.References.Count,
+                directReferenceCount = sandboxReferences?.Links.References.Count,
                 operations = GraphProfile.Report,
                 restoreSeconds = restoreTimer.Elapsed.TotalSeconds,
                 preparedRestore = prepared is not null,

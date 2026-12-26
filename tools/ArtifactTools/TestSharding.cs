@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -25,7 +24,7 @@ internal static class TestSharding
         return (total, index);
     }
 
-    internal static bool Configure(ProcessStartInfo start, TestOptions options, string stagingRoot)
+    internal static bool Configure(ProcessStartInfo start, TestOptions options, string stagingRoot, TestProtocol protocol)
     {
         if (Configuration() is not { } shard)
         {
@@ -51,72 +50,15 @@ internal static class TestSharding
         {
             discovery.Environment[pair.Key] = pair.Value;
         }
-        var arguments = start.ArgumentList.ToArray();
         var list = Path.Combine(stagingRoot, "discovered-tests.txt");
-        for (var i = 0; i < arguments.Length; i++)
-        {
-            var argument = arguments[i];
-            if (options.Protocol == "mtp" && argument is "--report-trx" or "--report-trx-filename" or "--results-directory")
-            {
-                if (argument != "--report-trx")
-                {
-                    i++;
-                }
-                continue;
-            }
-            if (options.Protocol == "vstest" && (argument.StartsWith("/Logger:", StringComparison.OrdinalIgnoreCase) || argument.StartsWith("/ResultsDirectory:", StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-            if (argument == "--" && options.Protocol == "vstest")
-            {
-                discovery.ArgumentList.Add("/ListFullyQualifiedTests");
-                discovery.ArgumentList.Add("/ListTestsTargetPath:" + list);
-            }
-            discovery.ArgumentList.Add(argument);
-        }
-        if (options.Protocol == "mtp")
-        {
-            discovery.ArgumentList.Add("--list-tests");
-            discovery.ArgumentList.Add("json");
-            discovery.ArgumentList.Add("--no-banner");
-        }
+        protocol.Discover(start, discovery, list);
         var result = TestExecution.Execute(discovery, "Test discovery", discovery: true);
         if (result.ExitCode != 0)
         {
             throw new InvalidDataException("Test shard discovery failed (MTP requires structured JSON discovery in version 2.3 or later): " + result.Error + result.Output);
         }
-        string[] names;
-        var identities = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (options.Protocol == "mtp")
-        {
-            using var document = JsonDocument.Parse(result.Output);
-            if (document.RootElement.GetProperty("schemaVersion").GetInt32() != 1)
-            {
-                throw new InvalidDataException("Unsupported MTP discovery schema");
-            }
-            foreach (var test in document.RootElement.GetProperty("tests").EnumerateArray())
-            {
-                var uid = test.GetProperty("uid").GetString() ?? throw new InvalidDataException("Missing discovered test UID");
-                var name = test.GetProperty("displayName").GetString() ?? throw new InvalidDataException("Missing discovered test display name");
-                if (identities.TryGetValue(uid, out var previous) && previous != name)
-                {
-                    throw new InvalidDataException("Conflicting discovered test UID");
-                }
-                identities[uid] = name;
-            }
-            if (identities.Values.Any(string.IsNullOrWhiteSpace))
-            {
-                throw new InvalidDataException("Missing discovered test display name");
-            }
-            names = identities.Keys.ToArray();
-        }
-        else
-        {
-            // VSTest filters are case-insensitive; group equivalent names on
-            // the same shard, including parameterized cases sharing one FQN.
-            names = File.ReadAllLines(list).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        }
+        var identities = protocol.ReadTests(result.Output, list);
+        var names = identities.Keys.ToArray();
         if (names.Any(name => string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['\0', '\r', '\n']) >= 0))
         {
             throw new InvalidDataException("Invalid discovered test name");
@@ -125,7 +67,7 @@ internal static class TestSharding
         {
             File.WriteAllText(status, "");
         }
-        if (options.Protocol == "vstest" && names.Length == 0 &&
+        if (protocol is VsTestProtocol && names.Length == 0 &&
             start.ArgumentList.Any(argument => argument.StartsWith("/TestCaseFilter:", StringComparison.OrdinalIgnoreCase)))
         {
             // Some adapters expose data rows only during execution. A filtered
@@ -142,65 +84,14 @@ internal static class TestSharding
         // Framework UIDs may include the physical assembly path, which differs
         // in each shard's private staging directory. Partition by display name;
         // colliding display names stay together, but execute every distinct UID.
-        var selected = names.Where(name => Partition(options.Protocol == "mtp" ? identities[name] : name.ToUpperInvariant(), total) == index)
+        var selected = names.Where(name => Partition(identities[name], total) == index)
             .Order(StringComparer.Ordinal).ToArray();
         Console.WriteLine("Bazel shard " + index + "/" + total + ": selected " + selected.Length + " of " + names.Length + " discovered test identities");
         if (selected.Length == 0)
         {
             return false;
         }
-        if (options.Protocol == "mtp")
-        {
-            // Discovery applied the caller's framework filter already. Select
-            // only the resulting UIDs rather than combining incompatible filters.
-            if (options.FilterArgument.Length != 0)
-            {
-                var prefix = options.FilterArgument + "=";
-                for (var i = start.ArgumentList.Count - 1; i >= 0; i--)
-                {
-                    if (start.ArgumentList[i].StartsWith(prefix, StringComparison.Ordinal))
-                    {
-                        start.ArgumentList.RemoveAt(i);
-                    }
-                    else if (start.ArgumentList[i] == options.FilterArgument)
-                    {
-                        if (i + 1 == start.ArgumentList.Count)
-                        {
-                            throw new InvalidDataException("Missing MTP filter value");
-                        }
-                        start.ArgumentList.RemoveAt(i + 1);
-                        start.ArgumentList.RemoveAt(i);
-                    }
-                }
-            }
-            start.ArgumentList.Add("--filter-uid");
-            foreach (var name in selected)
-            {
-                start.ArgumentList.Add(name);
-            }
-        }
-        else
-        {
-            var selectedFilter = "(" + string.Join('|', selected.Select(name => "FullyQualifiedName=" + Escape(name))) + ")";
-            var existing = start.ArgumentList.Select((value, position) => (value, position))
-                .Where(argument => argument.value.StartsWith("/TestCaseFilter:", StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (existing.Length > 1)
-            {
-                throw new InvalidDataException("Multiple VSTest filters are not supported");
-            }
-            if (existing.Length == 1)
-            {
-                // Parameterized rows can share an FQN but differ in display
-                // name or traits. Keep the caller's constraint at execution.
-                var original = existing[0].value["/TestCaseFilter:".Length..];
-                start.ArgumentList[existing[0].position] = "/TestCaseFilter:(" + original + ")&" + selectedFilter;
-            }
-            else
-            {
-                var position = start.ArgumentList.IndexOf("--");
-                start.ArgumentList.Insert(position < 0 ? start.ArgumentList.Count : position, "/TestCaseFilter:" + selectedFilter);
-            }
-        }
+        protocol.Select(start, options, selected);
         return true;
     }
 
@@ -209,6 +100,4 @@ internal static class TestSharding
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes(identity));
         return (int)(BinaryPrimitives.ReadUInt32BigEndian(digest) % (uint)total);
     }
-
-    private static string Escape(string value) => string.Concat(value.Select(character => "\\()&|=!~".Contains(character) ? "\\" + character : character.ToString()));
 }

@@ -11,10 +11,7 @@ internal sealed class PreparedWorkspace : IDisposable
     private readonly EnvironmentScope environment = new();
     private readonly string scratch = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("sync-prepare-").FullName);
     internal string Output { get; private set; } = "";
-    internal bool DirectPackageBuild
-    {
-        get; private set;
-    }
+    private string sourceManifest = "";
     internal HashSet<string> Sources { get; } = new(StringComparer.Ordinal);
 
     internal string[] Configure(string[] args)
@@ -29,14 +26,23 @@ internal sealed class PreparedWorkspace : IDisposable
         {
             PreparedSync.StageRunfiles(args[2], runfiles);
         }
-        var trailingArgs = args.Skip(6).ToArray();
-        var inferReferences = trailingArgs.Contains("--infer-references", StringComparer.Ordinal);
-        var packageBuild = trailingArgs.Contains("--package-build", StringComparer.Ordinal);
-        DirectPackageBuild = packageBuild;
+        sourceManifest = args[0];
+        Output = Path.GetFullPath(args[1]);
+        var sdk = Path.GetFullPath(args[5]);
+        var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
+        environment.Set("DOTNET_ROOT", dotnetRoot);
+        environment.ApplyProfile(Path.Combine(scratch, "home"));
+        environment.Set("PATH", dotnetRoot + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin"));
+        string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
+        return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
+    }
+
+    internal void ProjectSources(string root, bool packageBuild, bool inferReferences)
+    {
         using (SyncProfile.Measure("declared-source-projection"))
         {
             var createdDirs = new HashSet<string>(StringComparer.Ordinal) { root };
-            foreach (var line in File.ReadLines(args[0]))
+            foreach (var line in File.ReadLines(sourceManifest))
             {
                 var path = WorkspaceView.Safe(line);
                 var membershipOnly = inferReferences && path.EndsWith(".cs", StringComparison.Ordinal);
@@ -73,14 +79,7 @@ internal sealed class PreparedWorkspace : IDisposable
         {
             throw new InvalidDataException("Missing declared sync sources");
         }
-        Output = Directory.CreateDirectory(Path.GetFullPath(args[1])).FullName;
-        var sdk = Path.GetFullPath(args[5]);
-        var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
-        environment.Set("DOTNET_ROOT", dotnetRoot);
-        environment.ApplyProfile(Path.Combine(scratch, "home"));
-        environment.Set("PATH", dotnetRoot + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin"));
-        string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
-        return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
+        Directory.CreateDirectory(Output);
     }
 
     public void Dispose()

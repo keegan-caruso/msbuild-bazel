@@ -12,6 +12,10 @@ internal sealed record PublishedGraphState(
     IntermediateOutput[] Intermediates,
     IReadOnlyDictionary<string, string> OutputDigests);
 
+internal sealed record PublicationRequest(
+    string ContractPath, string Staging, string Output, string TargetName, bool RetainIntermediates,
+    string? PlanPath = null, string? SandboxRoot = null, InputLinks? Inputs = null, PublishedGraphState? Handoff = null);
+
 internal static class GraphPublication
 {
     internal static IEnumerable<IntermediateOutput> Intermediates(GraphInputs inputs, string target)
@@ -55,22 +59,14 @@ internal static class GraphPublication
     private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null,
         Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null);
 
-    internal static void Publish(
-        string contractPath,
-        string staging,
-        string output,
-        string targetName,
-        bool retainIntermediates,
-        string? planPath = null,
-        string? sandboxRoot = null,
-        SandboxInputs? inputs = null,
-        PublishedGraphState? handoff = null)
+    internal static void Publish(PublicationRequest request)
     {
+        var (contractPath, staging, output, targetName, retainIntermediates, planPath, sandboxRoot, inputs, handoff) = request;
         var contract = handoff?.Contract
             ?? JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
             ?? throw new InvalidDataException("Missing graph publication contract");
         var source = new ContractFiles(sandboxRoot ?? Path.Combine(staging, "workspace"), staging, inputs);
-        var split = planPath is not (null or "-");
+        var split = planPath is not null;
         if (!split && contract.ExternalProjects is { Count: > 0 })
         {
             throw new InvalidDataException("External project publication requires split outputs");
@@ -138,64 +134,7 @@ internal static class GraphPublication
             {
                 throw new InvalidDataException("Split outputs require Build");
             }
-            // Partition only the products already selected by the ownership contract.
-            // A stale plan cannot promote staged inputs or private intermediates.
-            var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(planPath!))
-                ?? throw new InvalidDataException("Missing artifact publication plan");
-            var planFiles = plan.Files.ToHashSet(StringComparer.Ordinal);
-            var artifacts = new ContractFiles(Path.Combine(output, "files"), output);
-            var extras = new ContractFiles(Path.Combine(output, "extras"), output);
-            foreach (var file in plan.Files)
-            {
-                MoveFile(products, artifacts, file, required: true);
-            }
-            var identityCache = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (plan.References is { Length: > 0 })
-            {
-                var references = new ContractFiles(Path.Combine(output, "references"), output);
-                foreach (var implementation in plan.References)
-                {
-                    if (!planFiles.Contains(implementation) || !implementation.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidDataException("Undeclared assembly reference source: " + implementation);
-                    }
-                    var destination = references.Resolve(implementation + ".json");
-                    var implDir = Path.GetDirectoryName(implementation)!.Replace('\\', '/');
-                    var candidates = plan.Copies?.GetValueOrDefault(implDir) ?? [];
-                    var versions = new Dictionary<string, string>();
-                    foreach (var (child, reference) in plan.Versions?.GetValueOrDefault(implementation) ?? [])
-                    {
-                        if (contract.ExternalProjects?.TryGetValue(child, out var binding) == true)
-                        {
-                            versions[child] = PartitionReferences.RuntimeIdentity(source.Resolve(binding.ReferenceInput), identityCache);
-                        }
-                        else if (planFiles.Contains(reference))
-                        {
-                            versions[child] = PartitionReferences.RuntimeIdentity(artifacts.Resolve(reference), identityCache);
-                        }
-                    }
-                    PartitionReferences.WriteDependencies(artifacts.Resolve(implementation), candidates, destination, versions);
-                }
-            }
-            if (plan.Indirect is { Count: > 0 })
-            {
-                File.WriteAllLines(Path.Combine(output, "unused.txt"), PartitionReferences.Unused(contract, source, plan.Indirect, identityCache));
-            }
-            foreach (var directory in plan.Directories)
-            {
-                var destination = extras.Resolve(directory);
-                // Bazel may have pre-created this empty tree artifact.
-                if (Directory.Exists(destination))
-                {
-                    Directory.Delete(destination);
-                }
-                MoveDirectory(products, extras, directory);
-                Directory.CreateDirectory(destination);
-            }
-            if (plan.Copies is { Count: > 0 } || contract.ExternalProjects is { Count: > 0 })
-            {
-                CompactCopies(contract, plan, source, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output), handoff?.OutputDigests);
-            }
+            PublishSplit(request, contract, source, products);
         }
         if (retainIntermediates)
         {
@@ -213,6 +152,82 @@ internal static class GraphPublication
             {
                 File.Move(path, Path.Combine(output, name));
             }
+        }
+    }
+
+    private static void PublishSplit(PublicationRequest request, GraphContract contract, ContractFiles source, ContractFiles products)
+    {
+        var output = request.Output;
+        // Partition only the products already selected by the ownership contract.
+        // A stale plan cannot promote staged inputs or private intermediates.
+        var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(request.PlanPath!))
+            ?? throw new InvalidDataException("Missing artifact publication plan");
+        var artifacts = new ContractFiles(Path.Combine(output, "files"), output);
+        var extras = new ContractFiles(Path.Combine(output, "extras"), output);
+        foreach (var file in plan.Files)
+        {
+            MoveFile(products, artifacts, file, required: true);
+        }
+        PublishReferences(plan, contract, source, artifacts, output);
+        foreach (var directory in plan.Directories)
+        {
+            var destination = extras.Resolve(directory);
+            // Bazel may have pre-created this empty tree artifact.
+            if (Directory.Exists(destination))
+            {
+                Directory.Delete(destination);
+            }
+            MoveDirectory(products, extras, directory);
+            Directory.CreateDirectory(destination);
+        }
+        if (plan.Copies is { Count: > 0 } || contract.ExternalProjects is { Count: > 0 })
+        {
+            CompactCopies(contract, plan, source, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output), request.Handoff?.OutputDigests);
+        }
+    }
+
+    private static void PublishReferences(Plan plan, GraphContract contract, ContractFiles source, ContractFiles artifacts, string output)
+    {
+        if (plan.Versions?.Keys.Except(plan.References ?? [], StringComparer.Ordinal).FirstOrDefault() is { } unknown)
+        {
+            throw new InvalidDataException("Undeclared versioned assembly: " + unknown);
+        }
+        var planFiles = plan.Files.ToHashSet(StringComparer.Ordinal);
+        var identityCache = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (plan.References is { Length: > 0 })
+        {
+            var references = new ContractFiles(Path.Combine(output, "references"), output);
+            foreach (var implementation in plan.References)
+            {
+                if (!planFiles.Contains(implementation) || !implementation.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("Undeclared assembly reference source: " + implementation);
+                }
+                var destination = references.Resolve(implementation + ".json");
+                var implDir = Path.GetDirectoryName(implementation)!.Replace('\\', '/');
+                var candidates = plan.Copies?.GetValueOrDefault(implDir) ?? [];
+                var versions = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (child, reference) in plan.Versions?.GetValueOrDefault(implementation) ?? [])
+                {
+                    if (contract.ExternalProjects?.TryGetValue(child, out var binding) == true)
+                    {
+                        versions[child] = PartitionMetadata.RuntimeIdentity(source.Resolve(binding.ReferenceInput), identityCache);
+                    }
+                    else if (planFiles.Contains(reference))
+                    {
+                        versions[child] = PartitionMetadata.RuntimeIdentity(artifacts.Resolve(reference), identityCache);
+                    }
+                    else
+                    {
+                        throw new InvalidDataException("Undeclared assembly version source: " + reference);
+                    }
+                }
+                PartitionMetadata.WriteDependencies(artifacts.Resolve(implementation), candidates, destination, versions);
+            }
+        }
+        if (plan.Indirect is { Count: > 0 })
+        {
+            File.WriteAllLines(Path.Combine(output, "unused.txt"), PartitionMetadata.Unused(contract, source, plan.Indirect, identityCache));
         }
     }
 

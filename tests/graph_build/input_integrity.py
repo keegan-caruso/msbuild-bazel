@@ -53,7 +53,8 @@ def main():
             '<Project Sdk="Microsoft.NET.Sdk">'
             f'<Import Project="{ROOT}/tools/MSBuildAdapter.props" />'
             '<PropertyGroup><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>'
-            f'<ItemGroup><Compile Include="{ROOT}/tools/GraphBuild/*.cs" '
+            f'<ItemGroup><Compile Include="{ROOT}/tools/PreparedPackageStaging.cs" />'
+            f'<Compile Include="{ROOT}/tools/GraphBuild/*.cs" '
             f'Exclude="{ROOT}/tools/GraphBuild/Program.cs" /></ItemGroup></Project>')
         (harness / 'Program.cs').write_text('''
 using System.Security.Cryptography;
@@ -61,6 +62,23 @@ using System.Text;
 using System.Text.Json;
 using RulesMSBuild;
 using RulesMSBuild.GraphBuild;
+var configuration = new ProjectConfiguration(new(), [], ["bin"], PublishDirectory: "bin");
+if (configuration.ForTarget("Publish").OutputDirectories.Length != 1)
+    throw new Exception("Duplicate Publish output directory");
+foreach (var configurations in new[] { Array.Empty<ProjectConfiguration>(), new[] { configuration, configuration } })
+{
+    try
+    {
+        PartitionReferences.Configuration(new ProjectContract([], [], Configurations: configurations), "a.csproj");
+        throw new Exception("Ambiguous partition configuration accepted");
+    }
+    catch (InvalidDataException) { }
+}
+GraphProfile.Reset(false);
+GraphProfile.RecordBytes("disabled", 1);
+GraphProfile.Enabled = true;
+if (JsonSerializer.Serialize(GraphProfile.Report) != "{}") throw new Exception("Disabled profiling collected data");
+GraphProfile.Reset(false);
 foreach (var path in new[] { "", ".", "..", "/", "/absolute", "a/", "a//b", "a/./b", "a/../b", "../outside", "a\\\\b" })
 {
     if (RelativePathComponents.IsSafeRelative(path)) throw new Exception("Unsafe path components accepted");

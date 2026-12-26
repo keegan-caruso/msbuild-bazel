@@ -15,6 +15,7 @@ internal sealed record QualifiedGraph(
     {
         var sources = Selections.Values.SelectMany(selection => selection.DependencyCopies)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var resolved = new Dictionary<string, string>(sources.Count, StringComparer.Ordinal);
         foreach (var (destination, source) in sources)
         {
             var producer = source;
@@ -26,9 +27,9 @@ internal sealed record QualifiedGraph(
                 }
                 producer = next;
             }
-            sources[destination] = producer;
+            resolved.Add(destination, producer);
         }
-        return sources;
+        return resolved;
     }
 }
 
@@ -36,11 +37,13 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
 {
     // Evaluation cannot predict reference selection performed by SDK/custom targets.
     // Qualify once in the private offline workspace; ordinary builds use the contract.
-    internal static QualifiedGraph Build(ProjectGraph graph, ProjectCollection collection,
-        string root, string sdkRoot, ProjectGraphNode[] selected, Func<ProjectGraphNode, IEnumerable<string>> products,
-        Func<ProjectGraphNode, IEnumerable<ProjectGraphNode>> dependencies, IEnumerable<string> inputs, HashSet<string> packages,
-        Func<ProjectGraphNode, IEnumerable<string>> consumerInputs, bool singleNode = false, bool inferReferences = false)
+    internal static QualifiedGraph Build(EvaluatedGraph evaluation, ProjectCollection collection,
+        ProjectGraphNode[] selected, Func<ProjectGraphNode, IEnumerable<string>> products,
+        string[] shared, bool singleNode, bool inferReferences)
     {
+        var graph = evaluation.Graph;
+        var root = evaluation.Root;
+        var inputs = evaluation.Inputs.Values.SelectMany(paths => paths).Concat(shared);
         using var profile = SyncProfile.Measure("compiler-inventory");
         if (selected.Length == 0)
         {
@@ -62,6 +65,13 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         }
         var declared = inputs.ToHashSet(StringComparer.Ordinal);
         var digests = declared.ToDictionary(path => path, path => Digest(Path.Combine(root, path)), StringComparer.Ordinal);
+        var result = RunQualification(graph, collection, root, singleNode, inferReferences);
+        var (postBuildContentDigests, postBuildObservations) = VerifyQualification(graph, root, digests);
+        return SelectInputs(evaluation, selected, products, shared, inferReferences, result, postBuildContentDigests, postBuildObservations);
+    }
+
+    private static GraphBuildResult RunQualification(ProjectGraph graph, ProjectCollection collection, string root, bool singleNode, bool inferReferences)
+    {
         var counter = !SyncProfile.Enabled && !inferReferences ? null : new MSBuildEvaluationCounter(trackCompilerTiming: false, verbosity: LoggerVerbosity.Quiet);
         var oldDirectory = Directory.GetCurrentDirectory();
         var oldPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
@@ -120,6 +130,12 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         {
             throw new InvalidDataException("Compiler input qualification Build failed: " + result.Exception);
         }
+        return result;
+    }
+
+    private static (Dictionary<string, string> Content, Dictionary<string, string> Observations) VerifyQualification(
+        ProjectGraph graph, string root, Dictionary<string, string> digests)
+    {
         // Observe each file once again after Build; never reuse pre-Build facts.
         var postBuildContentDigests = new Dictionary<string, string>(digests.Count, StringComparer.Ordinal);
         var postBuildObservations = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -150,27 +166,16 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 _ = NoLinkTree.Entries(directory, "Qualification output symlink: ").Count();
             }
         }
-        var owners = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance))
-            .SelectMany(node => products(node).Where(path => Path.GetExtension(path) == ".dll").Select(path => (path, node)))
-            .GroupBy(pair => pair.path, StringComparer.Ordinal).ToDictionary(group => group.Key,
-                group => group.Select(pair => pair.node).Distinct().ToArray(), StringComparer.Ordinal);
-        var copyOwners = new OutputOwnershipIndex<ProjectGraphNode>(
-            graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
-                .SelectMany(node => new[] { "OutputPath", "IntermediateOutputPath" }
-                    .Where(name => node.ProjectInstance.GetPropertyValue(name).Length != 0)
-                    .Select(name => (node, PackagingOutputs.OutputDirectory(node.ProjectInstance, name)))),
-            graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
-                .SelectMany(node => products(node).Select(path => (node, path))));
+        return (postBuildContentDigests, postBuildObservations);
+    }
+
+    private static QualifiedGraph SelectInputs(EvaluatedGraph evaluation, ProjectGraphNode[] selected,
+        Func<ProjectGraphNode, IEnumerable<string>> products, string[] shared, bool inferReferences, GraphBuildResult result,
+        Dictionary<string, string> postBuildContentDigests, Dictionary<string, string> postBuildObservations)
+    {
+        var graph = evaluation.Graph;
+        var resolver = new ProductResolver(evaluation, products, postBuildObservations);
         var selections = new Dictionary<ProjectGraphNode, ResolvedGraphInputs>();
-        string PostBuildDigest(string fullPath)
-        {
-            if (!postBuildObservations.TryGetValue(fullPath, out var value))
-            {
-                value = Digest(fullPath);
-                postBuildObservations[fullPath] = value;
-            }
-            return value;
-        }
         foreach (var node in selected)
         {
             // ResolveLockFileCopyLocalFiles runs only on entry points. The other
@@ -178,9 +183,47 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             var evaluated = inferReferences && !graph.EntryPointNodes.Contains(node)
                 ? node.ProjectInstance : result.ResultsByNode.GetValueOrDefault(node)?.ProjectStateAfterBuild;
             var state = QualificationState.From(evaluated
-                ?? throw new InvalidDataException("Missing resolved compiler state: " + Relative(node.ProjectInstance.FullPath)));
-            var closure = dependencies(node).ToHashSet();
-            var allowed = consumerInputs(node).ToHashSet(StringComparer.Ordinal);
+                ?? throw new InvalidDataException("Missing resolved compiler state: " + resolver.Relative(node.ProjectInstance.FullPath)));
+            var closure = evaluation.Dependencies(node).ToHashSet();
+            var allowed = evaluation.Inputs[evaluation.Key(node)].Concat(shared).ToHashSet(StringComparer.Ordinal);
+            selections.Add(node, resolver.Select(node, state, closure, allowed, inferReferences));
+        }
+        return new(selections, postBuildContentDigests);
+    }
+
+    private sealed class ProductResolver
+    {
+        private readonly string root;
+        private readonly string sdkRoot;
+        private readonly HashSet<string> packages;
+        private readonly Dictionary<string, string> postBuildObservations;
+        private readonly Dictionary<string, ProjectGraphNode[]> owners;
+        private readonly OutputOwnershipIndex<ProjectGraphNode> copyOwners;
+
+        internal ProductResolver(EvaluatedGraph evaluation, Func<ProjectGraphNode, IEnumerable<string>> products,
+            Dictionary<string, string> observations)
+        {
+            root = evaluation.Root;
+            sdkRoot = evaluation.SdkRoot;
+            packages = evaluation.PackageIdentities;
+            postBuildObservations = observations;
+            var graph = evaluation.Graph;
+            owners = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance))
+                .SelectMany(node => products(node).Where(path => Path.GetExtension(path) == ".dll").Select(path => (path, node)))
+                .GroupBy(pair => pair.path, StringComparer.Ordinal).ToDictionary(group => group.Key,
+                    group => group.Select(pair => pair.node).Distinct().ToArray(), StringComparer.Ordinal);
+            copyOwners = new OutputOwnershipIndex<ProjectGraphNode>(
+                graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
+                    .SelectMany(node => new[] { "OutputPath", "IntermediateOutputPath" }
+                        .Where(name => node.ProjectInstance.GetPropertyValue(name).Length != 0)
+                        .Select(name => (node, PackagingOutputs.OutputDirectory(node.ProjectInstance, name)))),
+                graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance) || GraphProjectKind.IsNoTargets(node.ProjectInstance))
+                    .SelectMany(node => products(node).Select(path => (node, path))));
+        }
+
+        internal ResolvedGraphInputs Select(ProjectGraphNode node, QualificationState state, HashSet<ProjectGraphNode> closure,
+            HashSet<string> allowed, bool inferReferences)
+        {
             // Out-of-process result state can omit FullPath. Resolve its item
             // and property values against the original configured graph node.
             var project = node.ProjectInstance;
@@ -211,49 +254,8 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             var destinations = publish.Length == 0 ? [output] : new[] { output, Full(project, publish) }.Distinct().ToArray();
             if (inferReferences)
             {
-                foreach (var item in state.Copies)
-                {
-                    var file = Full(project, item.Include);
-                    if (!IsPackage(file) || !File.Exists(file) || item.Subdirectory.Length != 0 || Path.GetExtension(file) != ".dll")
-                    {
-                        throw new InvalidDataException("Expected a managed package copy: " + file);
-                    }
-                    AddCopy(file);
-                }
-                // The compiler takes direct reference assemblies. The runtime
-                // layout includes the entire closure, with direct copies first.
-                var direct = node.ProjectReferences.OrderBy(producer => producer.ProjectInstance.FullPath, StringComparer.Ordinal).ToArray();
-                foreach (var producer in direct)
-                {
-                    references.Add(Relative(producer.ProjectInstance.FullPath), Relative(producer.ProjectInstance.GetPropertyValue("TargetRefPath")));
-                }
-                var pending = new Queue<ProjectGraphNode>(direct);
-                while (pending.TryDequeue(out var dependency))
-                {
-                    if (closure.Remove(dependency))
-                    {
-                        var assembly = dependency.ProjectInstance.GetPropertyValue("TargetPath");
-                        AddCopy(assembly);
-                        AddCopy(Path.ChangeExtension(assembly, ".pdb"));
-                        foreach (var child in dependency.ProjectReferences)
-                        {
-                            pending.Enqueue(child);
-                        }
-                    }
-                }
-                void AddCopy(string file)
-                {
-                    foreach (var directory in destinations)
-                    {
-                        var destination = Path.Combine(directory, Path.GetFileName(file));
-                        if (Path.ChangeExtension(destination, ".dll") == target || !copies.TryAdd(Relative(destination), Relative(file)))
-                        {
-                            throw new InvalidDataException("Conflicting inferred dependency copy: " + destination);
-                        }
-                    }
-                }
-                selections.Add(node, new(references, copies));
-                continue;
+                AddInferredCopies(node, state, closure, references, copies, target, destinations);
+                return new(references, copies);
             }
             foreach (var item in state.Copies)
             {
@@ -298,13 +300,69 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                     }
                 }
             }
-            selections.Add(node, new(references, copies));
+            return new(references, copies);
         }
-        return new(selections, postBuildContentDigests);
 
-        string Relative(string path) => WorkspaceView.Safe(Path.GetRelativePath(root, path).Replace('\\', '/'));
-        bool IsSdk(string path) => path.StartsWith(sdkRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-        bool IsPackage(string path)
+        private void AddInferredCopies(ProjectGraphNode node, QualificationState state, HashSet<ProjectGraphNode> closure,
+            Dictionary<string, string> references, Dictionary<string, string> copies, string target, string[] destinations)
+        {
+            var project = node.ProjectInstance;
+            foreach (var item in state.Copies)
+            {
+                var file = Full(project, item.Include);
+                if (!IsPackage(file) || !File.Exists(file) || item.Subdirectory.Length != 0 || Path.GetExtension(file) != ".dll")
+                {
+                    throw new InvalidDataException("Expected a managed package copy: " + file);
+                }
+                AddCopy(file);
+            }
+            // The compiler takes direct reference assemblies. The runtime
+            // layout includes the entire closure, with direct copies first.
+            var direct = node.ProjectReferences.OrderBy(producer => producer.ProjectInstance.FullPath, StringComparer.Ordinal).ToArray();
+            foreach (var producer in direct)
+            {
+                references.Add(Relative(producer.ProjectInstance.FullPath), Relative(producer.ProjectInstance.GetPropertyValue("TargetRefPath")));
+            }
+            var pending = new Queue<ProjectGraphNode>(direct);
+            while (pending.TryDequeue(out var dependency))
+            {
+                if (closure.Remove(dependency))
+                {
+                    var assembly = dependency.ProjectInstance.GetPropertyValue("TargetPath");
+                    AddCopy(assembly);
+                    AddCopy(Path.ChangeExtension(assembly, ".pdb"));
+                    foreach (var child in dependency.ProjectReferences)
+                    {
+                        pending.Enqueue(child);
+                    }
+                }
+            }
+            void AddCopy(string file)
+            {
+                foreach (var directory in destinations)
+                {
+                    var destination = Path.Combine(directory, Path.GetFileName(file));
+                    if (Path.ChangeExtension(destination, ".dll") == target || !copies.TryAdd(Relative(destination), Relative(file)))
+                    {
+                        throw new InvalidDataException("Conflicting inferred dependency copy: " + destination);
+                    }
+                }
+            }
+        }
+
+        private string PostBuildDigest(string fullPath)
+        {
+            if (!postBuildObservations.TryGetValue(fullPath, out var value))
+            {
+                value = Digest(fullPath);
+                postBuildObservations[fullPath] = value;
+            }
+            return value;
+        }
+
+        internal string Relative(string path) => WorkspaceView.Safe(Path.GetRelativePath(root, path).Replace('\\', '/'));
+        private bool IsSdk(string path) => path.StartsWith(sdkRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        private bool IsPackage(string path)
         {
             if (!path.StartsWith(Path.Combine(root, ".nuget") + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             {
@@ -313,7 +371,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             var parts = Relative(path).Split('/');
             return parts.Length >= 4 && packages.Contains(parts[1] + "/" + parts[2]);
         }
-        ProjectGraphNode? Owner(string path, HashSet<ProjectGraphNode> closure)
+        private ProjectGraphNode? Owner(string path, HashSet<ProjectGraphNode> closure)
         {
             if (!owners.TryGetValue(path, out var candidates))
             {
@@ -326,7 +384,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             }
             return matches[0];
         }
-        bool IsDependencyOutput(string path, HashSet<ProjectGraphNode> closure)
+        private bool IsDependencyOutput(string path, HashSet<ProjectGraphNode> closure)
         {
             // Transitive copy items may name an already composed dependency
             // layout (B/bin/C.dll), rather than C's original TargetPath.

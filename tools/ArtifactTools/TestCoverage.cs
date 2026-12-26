@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
@@ -32,33 +31,6 @@ internal sealed class TestCoverage(TestOptions options, string reports, string d
         // A failed collector must not leave an earlier invocation's report.
         coverage.WriteEmpty();
         return coverage;
-    }
-
-    internal void Configure(ProcessStartInfo start, string protocol)
-    {
-        if (protocol == "mtp")
-        {
-            foreach (var argument in start.ArgumentList)
-            {
-                if (argument.StartsWith("--coverlet", StringComparison.Ordinal))
-                {
-                    throw new InvalidDataException("Coverlet options are controlled by the Bazel coverage adapter");
-                }
-            }
-            foreach (var argument in new[] { "--coverlet", "--coverlet-output-format", "lcov", "--coverlet-file-prefix", "bazel", "--coverlet-exclude-assemblies-without-sources", "None" })
-            {
-                start.ArgumentList.Add(argument);
-            }
-        }
-        else
-        {
-            if (start.ArgumentList.Any(argument => new[] { "/collect", "--collect" }.Contains(argument.Split(':', '=')[0], StringComparer.OrdinalIgnoreCase)))
-            {
-                throw new InvalidDataException("Coverage collection is controlled by the Bazel coverage adapter");
-            }
-            var position = start.ArgumentList.IndexOf("--");
-            start.ArgumentList.Insert(position < 0 ? start.ArgumentList.Count : position, "/Collect:XPlat Code Coverage;Format=lcov;ExcludeAssembliesWithoutSources=None");
-        }
     }
 
     internal void WriteEmpty()
