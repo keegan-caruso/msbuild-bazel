@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using RulesMSBuild;
 
 public sealed class SyncInputs : SyncFixture
 {
@@ -206,6 +208,23 @@ public sealed class SyncInputs : SyncFixture
         Assert.Equal("true", Read("helper").Trim());
         Invoke("Build");
         Assert.Equal("generator", Read("generated").Trim());
+    }
+
+    [Fact]
+    public void DesktopGraphHostConstantsMatchSharedPolicy()
+    {
+        var source = File.ReadAllText(Path.Combine(Repository, "tools/DesktopGraphHost/Program.cs"));
+        Assert.Contains($"RestorePhase = \"{CppHelperBinding.RestorePhase}\"", source);
+        Assert.Contains($"CppCliTarget = \"{CppHelperBinding.CppCliTarget}\"", source);
+        Assert.Contains($"CppTarget = \"{CppHelperBinding.CppTarget}\"", source);
+
+        var block = Regex.Match(source, @"TrackedFileItemKinds\s*=\s*new\[\]\s*\{(?<body>[^}]+)\}", RegexOptions.Singleline);
+        Assert.True(block.Success, "Missing TrackedFileItemKinds in DesktopGraphHost/Program.cs");
+        var hostKinds = Regex.Matches(block.Groups["body"].Value, @"""([^""]+)""")
+            .Select(match => match.Groups[1].Value)
+            .ToArray();
+        var sharedKinds = MSBuildPolicy.TrackedFileItemKinds.Concat(MSBuildPolicy.NativeFileItemKinds).ToArray();
+        Assert.Equal(sharedKinds, hostKinds);
     }
 
     [Fact]

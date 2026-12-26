@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.Text.Json;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
+using Microsoft.Build.Evaluation.Context;
 using Microsoft.Build.Exceptions;
 using Microsoft.Build.Execution;
 
@@ -175,6 +176,8 @@ internal static class WorkspaceInit
             ["ImportProjectExtensionTargets"] = "false"
         };
         using var collection = new ProjectCollection();
+        var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
+        var loadedProjects = new Dictionary<string, Project>(StringComparer.Ordinal);
         var explicitSelection = entries.Count != 0;
         var candidates = explicitSelection ? entries.ToArray() : (solution is null ? Discover(root) : SolutionEntries(root, solution)).Order(StringComparer.Ordinal).ToArray();
         var unsupported = candidates.Where(path => Path.GetExtension(path) is not (".csproj" or ".fsproj" or ".vbproj")).ToArray();
@@ -189,7 +192,16 @@ internal static class WorkspaceInit
         var options = new Dictionary<string, Dictionary<string, string>>();
         foreach (var path in candidates)
         {
-            var project = collection.LoadProject(Path.Combine(root, path), GraphEntryProperties.For(path, properties, mappings.EntryProperties), null);
+            var fullPath = Path.Combine(root, path);
+            var entryGlobals = GraphEntryProperties.For(path, properties, mappings.EntryProperties);
+            var project = Project.FromFile(fullPath, new ProjectOptions
+            {
+                GlobalProperties = entryGlobals,
+                ProjectCollection = collection,
+                LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
+                EvaluationContext = evaluationContext
+            });
+            loadedProjects[ConfiguredProjectKey.Create(fullPath, entryGlobals)] = project;
             var executable = project.GetPropertyValue("OutputType") is "Exe" or "WinExe";
             var name = Path.GetFileNameWithoutExtension(path);
             var test = explicitSelection ? path != entries[0] : name == "Tests" || name.EndsWith(".Tests", StringComparison.Ordinal);
@@ -251,7 +263,7 @@ internal static class WorkspaceInit
         {
             throw new ArgumentException("Each project can be selected only once");
         }
-        var hasPackages = HasPackages(root, entries, properties, mappings);
+        var hasPackages = HasPackages(root, entries, properties, mappings, collection, evaluationContext, loadedProjects);
         var build = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
             load(":graph.generated.bzl", "app_graph")
@@ -339,16 +351,57 @@ internal static class WorkspaceInit
         return null;
     }
 
-    private static bool HasPackages(string root, List<string> entries, Dictionary<string, string> properties, GraphMappings mappings)
+    private static bool HasPackages(
+        string root,
+        List<string> entries,
+        Dictionary<string, string> properties,
+        GraphMappings mappings,
+        ProjectCollection collection,
+        EvaluationContext evaluationContext,
+        Dictionary<string, Project> loadedProjects)
     {
-        using var projects = new ProjectCollection();
+        var hasProjectReferences = false;
+        foreach (var entry in entries)
+        {
+            var fullPath = Path.Combine(root, entry);
+            var entryGlobals = GraphEntryProperties.For(entry, properties, mappings.EntryProperties);
+            if (loadedProjects.TryGetValue(ConfiguredProjectKey.Create(fullPath, entryGlobals), out var loaded))
+            {
+                if (loaded.GetItems("PackageReference").Count != 0)
+                {
+                    return true;
+                }
+                if (loaded.GetItems("ProjectReference").Count != 0)
+                {
+                    hasProjectReferences = true;
+                }
+            }
+            else
+            {
+                hasProjectReferences = true;
+            }
+        }
+        if (!hasProjectReferences)
+        {
+            return false;
+        }
         var graph = new Microsoft.Build.Graph.ProjectGraph(entries.Select(path =>
             new Microsoft.Build.Graph.ProjectGraphEntryPoint(Path.Combine(root, path),
-                GraphEntryProperties.For(path, properties, mappings.EntryProperties))), projects, (path, globals, collection) =>
+                GraphEntryProperties.For(path, properties, mappings.EntryProperties))), collection, (path, globals, projCollection) =>
             {
+                if (loadedProjects.TryGetValue(ConfiguredProjectKey.Create(path, globals), out var existing))
+                {
+                    return existing.CreateProjectInstance();
+                }
                 try
                 {
-                    return ProjectInstance.FromFile(path, new ProjectOptions { GlobalProperties = globals, ProjectCollection = collection });
+                    return ProjectInstance.FromFile(path, new ProjectOptions
+                    {
+                        GlobalProperties = globals,
+                        ProjectCollection = projCollection,
+                        LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
+                        EvaluationContext = evaluationContext
+                    });
                 }
                 catch (InvalidProjectFileException error) when (Path.GetExtension(path) == ".vcxproj")
                 {
@@ -388,7 +441,7 @@ internal static class WorkspaceInit
                     var path = $"{id}/{package.version}/{id}.{package.version}.nupkg";
                     return new SyncPackage(package.id, package.version, path, Archive: true);
                 }).ToArray();
-                using var view = WorkspaceView.CreateBound(workspace, new SyncInputs([], archives, "@nuget//:packages"), new Runfiles(packageRoot));
+                using var view = WorkspaceView.CreateBound(workspace, new SyncInputs([], archives, "@nuget//:packages"), new Runfiles(packageRoot), packageBuild: true);
                 GraphGenerator.Run(new SyncOptions(
                     Root: view.Root,
                     Sdk: sdk,
@@ -446,7 +499,7 @@ internal static class WorkspaceInit
                 }
                 if (item is DirectoryInfo)
                 {
-                    if (item.Name is not ("bin" or "obj" or "node_modules"))
+                    if (!MSBuildPolicy.IsIgnoredWorkspaceEntry(item.Name, isDirectory: true) && item.Name != "node_modules")
                     {
                         pending.Push(item.FullName);
                     }

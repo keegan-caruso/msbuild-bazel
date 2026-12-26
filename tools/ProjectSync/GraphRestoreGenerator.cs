@@ -4,18 +4,27 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class GraphRestoreGenerator
 {
-    internal static RestoreContract? Create(ProjectGraph graph, GraphMappings mappings, IEnumerable<string> definitions,
-        IEnumerable<string> shared, Func<string, string> relative, string[] buildInputs, bool hasBuildInputs, bool closed = false, IEnumerable<string>? conservativeInputs = null, bool standardDocuments = false)
+    internal static RestoreContract? Create(
+        ProjectGraph graph,
+        Func<ProjectGraphNode, ProjectBinding> bindingFor,
+        Func<ProjectGraphNode, bool> isStandardNetSdk,
+        IEnumerable<string> definitions,
+        IEnumerable<string> shared,
+        Func<string, string> relative,
+        string[] buildInputs,
+        bool hasBuildInputs,
+        bool closed = false,
+        IEnumerable<string>? conservativeInputs = null,
+        bool standardDocuments = false)
     {
-        var nodes = graph.ProjectNodes.Select(node => (node, binding: mappings.ForProject(relative(node.ProjectInstance.FullPath),
-            node.ProjectInstance.GetPropertyValue("TargetFramework")))).ToArray();
+        var nodes = graph.ProjectNodes.Select(node => (node, binding: bindingFor(node))).ToArray();
         // Infer only bundled standard SDK Restore with no authored hooks or
         // package tasks. Reviewed custom workflows retain their explicit contract.
         var inferred = closed && standardDocuments && nodes.Any(pair => pair.binding.PreparedRestore is null) && nodes.All(pair => pair.binding.PreparedRestore != false &&
             pair.binding.Documents.Count == 0 && pair.binding.InputItems.Count == 0 && pair.binding.CompileGlobs.Length == 0 &&
             pair.binding.OutputFiles.Length == 0 && pair.binding.InputDirectories.Length == 0 &&
             pair.node.ProjectInstance.GetItems("PackageReference").Count == 0 &&
-            System.Xml.Linq.XDocument.Load(pair.node.ProjectInstance.FullPath).Root?.Attribute("Sdk")?.Value == "Microsoft.NET.Sdk");
+            isStandardNetSdk(pair.node));
         bool Prepared((ProjectGraphNode node, ProjectBinding binding) pair) => pair.binding.PreparedRestore ?? inferred;
         if (!nodes.Any(Prepared))
         {

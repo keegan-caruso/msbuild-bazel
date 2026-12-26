@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-
 namespace RulesMSBuild.ProjectSync;
 
 internal static class NuGetConfigs
@@ -44,8 +42,7 @@ internal static class NuGetConfigs
             {
                 throw new InvalidDataException("NuGet Restore read an unauthored config; existing locks were left unchanged: " + relative);
             }
-            using var stream = File.OpenRead(path);
-            if (Convert.ToHexString(SHA256.HashData(stream)) != digest)
+            if (FileDigests.Sha256Upper(path) != digest)
             {
                 throw new InvalidDataException("NuGet config changed in the update workspace; existing locks were left unchanged: " + relative);
             }

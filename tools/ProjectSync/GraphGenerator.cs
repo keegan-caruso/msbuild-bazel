@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Build.Evaluation;
 
@@ -101,7 +100,7 @@ internal static class GraphGenerator
             Projects: qualified.Declarations,
             DefinitionDigests: evaluated.Definitions.Keys.Order(StringComparer.Ordinal).ToDictionary(
                 path => path,
-                path => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(evaluated.Root, path))))),
+                path => qualified.PostBuildContentDigests?.GetValueOrDefault(path) ?? FileDigests.Sha256Lower(Path.Combine(evaluated.Root, path))),
             Entries: evaluated.Entries,
             PackageDigests: view?.GraphPackageDigests() ?? [],
             ToolProperties: view?.GraphToolProperties ?? [],
@@ -120,8 +119,7 @@ internal static class GraphGenerator
         WorkspaceView? view,
         GraphMappings mappings)
     {
-        var bindings = evaluated.Graph.ProjectNodes.Select(node =>
-            mappings.ForProject(evaluated.Relative(node.ProjectInstance.FullPath), node.ProjectInstance.GetPropertyValue("TargetFramework"))).ToArray();
+        var bindings = qualified.Bindings;
         if (view?.HasBuildInputs == true)
         {
             return 13;

@@ -6,11 +6,9 @@ namespace RulesMSBuild.ProjectSync;
 // project may supply the package closure for the corresponding native node.
 internal sealed record CppCliHelper(string Project, string Sha256, string TargetFramework, string RuntimeIdentifier)
 {
-    internal static string LockPath(string native) =>
-        NuGetLocks.Named(native).Replace('\\', '/');
+    internal static string LockPath(string native) => CppCliOutputPaths.StableLockPath(native);
 
-    internal string StagedLockPath() =>
-        Path.Combine(Path.GetDirectoryName(Project)!, "packages.lock.json").Replace('\\', '/');
+    internal string StagedLockPath() => CppCliOutputPaths.StagedLockPath(Project);
 
     internal void StageLock(string root, string native)
     {
@@ -26,14 +24,12 @@ internal sealed record CppCliHelper(string Project, string Sha256, string Target
 
     internal void Validate(string native)
     {
-        if (Path.GetExtension(WorkspaceView.Safe(native)) != ".vcxproj" ||
-            string.IsNullOrEmpty(Project) || !WorkspaceView.Safe(Project).Split('/').Contains("obj") ||
-            Sha256 is not { Length: 64 } || !Sha256.All(char.IsAsciiHexDigit) ||
-            string.IsNullOrEmpty(TargetFramework) || string.IsNullOrEmpty(RuntimeIdentifier))
+        WorkspaceView.Safe(native);
+        if (!string.IsNullOrEmpty(Project))
         {
-            throw new InvalidDataException("Invalid C++/CLI helper binding: " + native);
+            WorkspaceView.Safe(Project);
         }
-        CppHelperBinding.Target(native, Project);
+        CppCliOutputPaths.ValidateContract(native, Project, Sha256, TargetFramework, RuntimeIdentifier, "Invalid C++/CLI helper binding: ");
     }
 
     internal void ValidateNode(string root, ProjectInstance node) =>
@@ -42,14 +38,10 @@ internal sealed record CppCliHelper(string Project, string Sha256, string Target
     internal void Verify(string root, NuGetRestoreMetadata[] metadata)
     {
         var path = Path.Combine(root, Project);
-        if (!File.Exists(path) || !NuGetUpdate.Digest(path).Equals(Sha256, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException("Generated C++/CLI helper digest mismatch: " + Project);
-        }
+        CppCliOutputPaths.VerifyHelperDigest(path, Sha256, Project);
 
         var matches = metadata.Where(item => RelativePathComponents.LogicalRelative(root, item.ProjectPath) == Project).ToArray();
-        if (matches.Length != 1 || !matches[0].Targets.ToHashSet(StringComparer.Ordinal).SetEquals(
-            [TargetFramework, TargetFramework + "/" + RuntimeIdentifier]))
+        if (matches.Length != 1 || !CppCliOutputPaths.HasExpectedTargets(matches[0].Targets, TargetFramework, RuntimeIdentifier))
         {
             throw new InvalidDataException("Missing or incompatible C++/CLI helper assets: " + Project);
         }
