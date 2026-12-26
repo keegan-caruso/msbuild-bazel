@@ -10,16 +10,12 @@ trap 'rm -rf "$context_dir"' EXIT
 mkdir "$context_dir/scripts"
 cp "$repo_root/containers/toolchain.Dockerfile" "$context_dir/Dockerfile"
 cp "$repo_root/global.json" "$repo_root/.bazelversion" "$context_dir/"
-for name in setup.sh toolchain-pins.sh toolchains.json env.sh bazel-launcher.sh check.sh dotnet.sh bazel.sh tooling.sh starlark-tools.json; do
+for name in setup.sh toolchain-pins.sh toolchains.json env.sh bazel-launcher.sh dotnet.sh bazel.sh; do
     cp "$repo_root/scripts/$name" "$context_dir/scripts/"
 done
-mkdir -p "$context_dir/tools/Tooling"
-cp "$repo_root/.editorconfig" "$context_dir/"
-cp "$repo_root/tools/Directory.Build.props" "$context_dir/tools/"
-cp "$repo_root/tools/Tooling/"*.cs "$repo_root/tools/Tooling/Tooling.csproj" "$context_dir/tools/Tooling/"
 # Transfer nested inputs as one archive; Apple container 1.4.1 may omit nested
 # files from its directory context transfer. The archive remains content-addressed.
-COPYFILE_DISABLE=1 tar -C "$context_dir" -cf "$context_dir/payload.tar" scripts tools .editorconfig global.json .bazelversion
+COPYFILE_DISABLE=1 tar -C "$context_dir" -cf "$context_dir/payload.tar" scripts global.json .bazelversion
 image_dir="$repo_root/.cache/apple-container/$arch"
 mkdir -p "$image_dir"
 tag="rules_msbuild-toolchain:$arch"

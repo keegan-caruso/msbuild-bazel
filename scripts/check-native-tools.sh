@@ -24,6 +24,6 @@ for notice in LICENSE THIRD_PARTY_NOTICES.md dotnet.txt dotnet-notices.txt runti
 done
 tools="$root/release/bin"
 tool="$tools/Tooling$(native_tool_suffix "$rid")"
-RULES_MSBUILD_NATIVE_TOOLING="$tool" bash scripts/check.sh
+"$tool" "$REPO_ROOT" check --toolchain-only
 "${RULES_MSBUILD_PYTHON:-python3}" tests/graph_build/native_aot.py "$root/probe" "$tools" "$rid" \
     --archive "$archive"

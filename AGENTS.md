@@ -13,8 +13,8 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 ## Commands
 
 - Install/refresh pinned tools (network required for missing downloads): `bash scripts/setup.sh`
-- Validate scaffold and tracked Starlark: `bash scripts/check.sh`
-- Validate owned .NET style, warnings, and fixture-policy isolation: `bash scripts/check-dotnet.sh`
+- Validate tracked Starlark, shell syntax, owned .NET style/warnings, unit/tooling tests, and analysis contracts: `bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors`
+- Validate nested execution-requirement and SDK repository contracts: `bash scripts/bazel.sh test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors`
 - Run graph acceptance (after building graph runner): `python3 tests/graph_build/acceptance.py /tmp/new-acceptance-directory`
 - Run .NET / Bazel: `bash scripts/dotnet.sh <args>` / `bash scripts/bazel.sh <args>`
 - Review changes: `git diff --check` and `git diff`

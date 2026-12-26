@@ -330,6 +330,27 @@ integration(name = "init_tests")
     ]
 ]
 
+integration(
+    name = "execution_requirements",
+    inherit = ["USE_BAZEL_VERSION"],
+)
+
+integration(name = "sdk_extension")
+
+integration(name = "runtime_repository")
+
+integration(name = "windows_archives")
+
+test_suite(
+    name = "sdk_repository",
+    tags = ["manual"],
+    tests = [
+        ":runtime_repository",
+        ":sdk_extension",
+        ":windows_archives",
+    ],
+)
+
 test_suite(
     name = "unix",
     tags = ["manual"],

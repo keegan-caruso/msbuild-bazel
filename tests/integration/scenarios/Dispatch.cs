@@ -34,6 +34,7 @@ internal sealed partial class Scenario
             case "dynamic_sources": DynamicSources(); break;
             case "evaluation_reuse": EvaluationReuse(); break;
             case "evaluation_transfer": EvaluationTransfer(); break;
+            case "execution_requirements": ExecutionRequirements(); break;
             case "graph_layouts": GraphLayouts(); break;
             case "il_sdk": IlSdk(); break;
             case "init": Init(); break;
@@ -53,6 +54,8 @@ internal sealed partial class Scenario
             case "resolved_inputs": ResolvedInputs(); break;
             case "restore_inputs": RestoreInputs(); break;
             case "runtime_lock": RuntimeLock(); break;
+            case "runtime_repository": RuntimeRepositoryTests(); break;
+            case "sdk_extension": SdkExtensionTests(); break;
             case "sdk_lock": SdkLock(); break;
             case "sdk_policy": SdkPolicy(); break;
             case "sdk_versions": SdkVersions(); break;
@@ -62,6 +65,7 @@ internal sealed partial class Scenario
             case "source_sdk": SourceSdk(); break;
             case "traversal": Traversal(); break;
             case "visual_basic": VisualBasic(); break;
+            case "windows_archives": WindowsArchivesTests(); break;
             case "worker_sdk": WorkerSdk(); break;
             default: throw new ArgumentException(name);
         }

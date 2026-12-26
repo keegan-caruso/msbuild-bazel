@@ -21,16 +21,15 @@ The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit clas
 
 ```sh
 bash scripts/setup.sh
-bash scripts/validation.sh common
-bash scripts/validation.sh version
-bash scripts/validation.sh acceptance /tmp/fresh-graph-acceptance
+git diff --check
+bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors
+bash scripts/bazel.sh test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors
+python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
 ```
 
-Setup acquires pinned contributor tools. Checks cover shell/Starlark/pins, owned .NET formatting/warnings/unit tests, and rule contracts. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
+Setup acquires pinned contributor tools. `//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`buildifier`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (benchmarks, toolchain pins, source SDK, SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`. Baseline: Bazel 9.3.3 (`USE_BAZEL_VERSION` overrides `.bazelversion` for experiments; other versions are unqualified). Use wrappers and explicit `RULES_MSBUILD_BAZELISK` / `RULES_MSBUILD_DOTNET_ROOT` overrides (the latter selects contributor tooling, not an application SDK repository).
 
-On macOS and Linux, `common` runs benchmark, toolchain pin and source SDK controls through Bazel. It calls `scripts/check-dotnet.sh` to build and check the tools and run the C# and Python tooling suites. The `version` phase includes SDK repository tests that invoke Bazel in fresh workspaces. Graph acceptance groups ten Bazel targets into `graph.log` and runs six nested-build probes and quickstart separately.
-
-On Windows, `check-dotnet.sh` uses host Python discovery and [the standalone xUnit runner](scripts/test-managed.sh). The runner requires Release builds of the four tools and NuGet access or already cached locked packages. After building the tools, run a focused class with `bash scripts/test-managed.sh -class Observations`.
+On Windows without the Bazel dev suite, run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). Run a focused class with `bash scripts/test-managed.sh -class Observations`.
 
 Host checks use `python3` by default. For the standalone tooling and partition checks, set `RULES_MSBUILD_PYTHON` to another Python 3 executable when needed, including `python.exe` on Windows.
 
@@ -40,7 +39,7 @@ Host checks use `python3` by default. For the standalone tooling and partition c
 bash scripts/build-apple-container-image.sh
 export RULES_MSBUILD_CONTAINER_IMAGE="$(cat .cache/apple-container/arm64/image.ref)"
 bash scripts/run-apple-container.sh bash -lc '
-  bash scripts/check-dotnet.sh &&
+  bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors &&
   python3 tests/graph_build/acceptance.py /evidence/acceptance
 '
 ```
@@ -70,4 +69,4 @@ Describe the problem, change, checks, and limits. Bug reports need a small repro
 
 Update the module version, `.bcr/metadata.json` and smoke dependency together. Run the fast unit tests, analysis tests, native helper comparison and downloaded-SDK quickstart. For Bazel or SDK updates repeat the affected platform and cache checks in [support](docs/support.md) before expanding the supported matrix.
 
-From the intended release commit, run `bash scripts/package-release.sh NEW_DIRECTORY`. This requires Git, Bash, tar and OpenSSL. The source archive contains tracked files at HEAD. The BCR archive contains the registry entry including the exact source digest. Before publishing, test a copy of the registry with its source URL pointing at the local archive. Build `//:layout` from a clean copy of `.bcr/smoke` with both [registry flags](docs/api.md#pin-update-and-roll-back-the-rules). Repeat the quickstart through the public asset URL after uploading both archives to the corresponding GitHub release. Keep existing assets unchanged. Submit new registry versions separately following the [BCR guidelines](https://github.com/bazelbuild/bazel-central-registry/blob/main/docs/README.md).
+From a clean checkout of the intended release commit, run `bash scripts/bazel.sh build //tests/suites:release_bundle`. The output directory (`bazel-bin/tests/suites/release_bundle`) contains the deterministic source archive, the BCR registry archive (including the exact source digest), and `SHA256SUMS`. Before publishing, test a copy of the registry with its source URL pointing at the local archive. Build `//:layout` from a clean copy of `.bcr/smoke` with both [registry flags](docs/api.md#pin-update-and-roll-back-the-rules). Repeat the quickstart through the public asset URL after uploading both archives to the corresponding GitHub release. Keep existing assets unchanged. Submit new registry versions separately following the [BCR guidelines](https://github.com/bazelbuild/bazel-central-registry/blob/main/docs/README.md).

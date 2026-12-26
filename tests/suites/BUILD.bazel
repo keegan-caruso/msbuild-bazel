@@ -35,18 +35,12 @@ test_suite(
     tests = [":managed_CodeStyle"],
 )
 
-test_suite(
-    name = "ci_tests",
-    tests = [":managed_CiDispatch"],
-)
-
 # Explicit opt-in keeps slower classes out of pull request checks.
 test_suite(
     name = "fast_unit_tests",
     tests = [
         ":managed_AppleContainer",
         ":managed_Bootstrap",
-        ":managed_CiDispatch",
         ":managed_Coverage",
         ":managed_GraphOutputs",
         ":managed_LauncherStaging",
@@ -131,11 +125,27 @@ test_suite(
     ],
 )
 
+test_suite(
+    name = "repo_checks",
+    tests = [
+        ":contributor_tests",
+        ":dotnet_checks",
+        ":portable_tooling",
+        ":shell_syntax",
+        ":starlark_lint",
+        ":unit_tests",
+    ],
+)
+
 native_tools_bundle(
     name = "native_tools",
     srcs = [
         "//tools/ArtifactTools:sources",
         "//tools/Tooling:sources",
+    ],
+    license_files = [
+        "//:LICENSE",
+        "//:THIRD_PARTY_NOTICES.md",
     ],
     projects = [
         "//tools/ArtifactTools:ArtifactTools.csproj",
@@ -146,7 +156,11 @@ native_tools_bundle(
 
 release_bundle(
     name = "release_bundle",
-    srcs = ["//:integration_rule_sources"],
+    srcs = [
+        "//:LICENSE",
+        "//:THIRD_PARTY_NOTICES.md",
+        "//:integration_rule_sources",
+    ],
     metadata = "//:.bcr/metadata.json",
     module_file = "//:MODULE.bazel",
     presubmit = "//:.bcr/presubmit.yml",

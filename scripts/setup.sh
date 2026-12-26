@@ -70,4 +70,3 @@ case "${1:-}" in
     *) echo 'Usage: setup.sh [--toolchain-only]' >&2; exit 2 ;;
 esac
 for script in scripts/*.sh; do bash -n "$script"; done
-bash scripts/tooling.sh setup-starlark --check ${1:+"$1"}

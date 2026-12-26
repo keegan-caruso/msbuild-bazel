@@ -26,25 +26,26 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 
 | Suite under `//tests/suites` | Coverage |
 | --- | --- |
-| `fast_unit_tests` | 10 managed test classes including package extraction (automatic CI) |
-| `unit_tests` | 30 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
+| `fast_unit_tests` | 12 managed test classes including package extraction (automatic CI) |
+| `unit_tests` | 29 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
+| `dotnet_checks` | `-warnaserror` Release build and `dotnet format` verification for all four tools |
+| `repo_checks` | `dotnet_checks`, `starlark_lint`, `shell_syntax`, `unit_tests`, `portable_tooling`, and `contributor_tests` |
 | `graph_controls` | Direct graph fixtures |
 | `portable_tooling` | Python checks for graph tooling and desktop qualification helpers |
 | `contributor_tests` | Source SDK, host tooling, bootstrap pins, benchmark helpers and SDK contracts |
 
 On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`complete_remote`, `traversal_remote`, `notargets_remote`, `sdk_remote`) pass against a loopback HTTP cache.
 
-On macOS ARM64, `python3 -m unittest discover -s tests/host_tooling -p test_check_dotnet.py` verified that `check-dotnet.sh` stopped both mock workers and their children on SIGINT and SIGTERM, reported each project and skipped Bazel on failure. These checks use stand-ins for the SDK and Bazel.
-
 ### Regression coverage on macOS ARM64
 
-With SDK 11.0.100 and Bazel 9.3.3, the following checks passed on macOS ARM64. Bazel reported 197 passing tests, including 114 cached results. All six additional graph checks ran uncached and passed.
+With SDK 11.0.100 and Bazel 9.3.3, the following checks passed on macOS ARM64 (`//tests/suites:repo_checks`, `//tests/analysis:all`, `//tests/integration:execution_requirements`, `//tests/integration:sdk_repository`, `//tests/integration:quickstart`, and the six additional graph checks).
 
 ```sh
-bash scripts/check.sh
-bash scripts/bazel.sh test //tests/suites:unit_tests //tests/suites:contributor_tests \
-    //tests/suites:portable_tooling //tests/analysis:all //tests/suites:starlark_lint \
-    //tests/integration:quickstart --jobs=2 --local_test_jobs=1 --test_output=errors --keep_going
+bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all \
+    --jobs=2 --local_test_jobs=1 --test_output=errors --keep_going
+bash scripts/bazel.sh test //tests/integration:execution_requirements \
+    //tests/integration:sdk_repository //tests/integration:quickstart \
+    --test_output=errors
 bash scripts/bazel.sh test //tests/suites:graph_input_integrity //tests/suites:graph_prepared_restore \
     //tests/suites:graph_sandbox_inputs //tests/suites:graph_packaging_outputs \
     //tests/suites:graph_qualify //tests/suites:graph_design_time \
@@ -131,7 +132,7 @@ Qualified via native integration suites and standalone probes (SDKs 8/9 unsuppor
 | **Avalonia Desktop 12.2.0** | macOS ARM64 (`tests/graph_build/avalonia.py`): compiled XAML, AppKit window, button clicks, edit rebuild | Requires graphical login session |
 | **Blazor WebAssembly** | macOS ARM64 (`tests/graph_build/blazor_wasm.py`): 26 locked archives, headless Chrome Wasm counter & Razor edit | Interpreter Build only; Publish/AOT/trimming/hot reload unqualified |
 | **Blazor Server** | Historical pre-retirement macOS ARM64 run verified SSR + `StartCircuit` via retired plugin; current `tests/graph_build/blazor.py` runs fresh `GraphBuild action` | Post-retirement rerun unrecorded; browser events/Publish outside scope |
-| **SDK & runtime locks** | `sdk_locks`, `runtime_locks` on Ubuntu 26.04 ARM64 + 30 `tests/sdk_repository` checks | Verified release metadata and `MODULE.bazel.lock` |
+| **SDK & runtime locks** | `sdk_locks`, `runtime_locks` on Ubuntu 26.04 ARM64 + `//tests/integration:sdk_repository` checks | Verified release metadata and `MODULE.bazel.lock` |
 
 ### Windows desktop
 
