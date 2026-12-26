@@ -1,6 +1,6 @@
 """Native Windows entry points for generated Bash launchers."""
 
-load(":paths.bzl", "runfile")
+load(":paths.bzl", "quote", "runfile")
 
 SHELL_TOOLCHAIN = Label("@rules_shell//shell:toolchain_type")
 
@@ -8,9 +8,59 @@ def shell_launcher_attrs():
     return {
         "_launcher_x64": attr.label(default = Label("@platforms//cpu:x86_64")),
         "_launcher_arm64": attr.label(default = Label("@platforms//cpu:aarch64")),
+        "_launcher_linux_constraint": attr.label(default = Label("@platforms//os:linux")),
+        "_launcher_osx_constraint": attr.label(default = Label("@platforms//os:osx")),
         "_launcher_windows_constraint": attr.label(default = Label("@platforms//os:windows")),
         "_shell_runfiles_dep": attr.label(default = Label("@rules_shell//shell/runfiles")),
     }
+
+def resolve_host_inputs(host, allow_direct = True):
+    """Select either the in-place runfiles host or the staged runtime directory.
+
+    Args:
+        host: MSBuildRuntimeInfo provider.
+        allow_direct: Whether to prefer runfiles_host when present.
+
+    Returns:
+        Struct with direct (or None), input File, and transitive files depset.
+    """
+    direct = getattr(host, "runfiles_host", None) if allow_direct else None
+    return struct(
+        direct = direct,
+        input = direct.dotnet if direct else host.directory,
+        files = direct.files if direct else host.files,
+    )
+
+def bash_dotnet_host_prelude(ctx, host_input, direct, entry_point, root_var = "host_root", native_root_var = "native_host_root", exe_var = "dotnet", native_exe_var = None, on_missing = "", export_dotnet_root = True):
+    """Emit Bash lines that resolve a declared .NET host and set DOTNET_ROOT.
+
+    Args:
+        ctx: Rule context.
+        host_input: Host executable (when direct) or runtime directory.
+        direct: Truthy when host_input is the executable inside the host root.
+        entry_point: Host executable basename or relative path.
+        root_var: Shell variable name for the POSIX host root directory.
+        native_root_var: Shell variable name for the native host root directory.
+        exe_var: Shell variable name for the POSIX host executable path.
+        native_exe_var: Optional shell variable name for the native host executable path.
+        on_missing: Optional shell fallback appended to resolve_runfile.
+        export_dotnet_root: Whether to export DOTNET_ROOT immediately.
+
+    Returns:
+        Newline-joined Bash snippet.
+    """
+    suffix = "%/*" if direct else ""
+    lines = [
+        "resolve_runfile %s%s" % (quote(runfile(ctx, host_input)), " " + on_missing if on_missing else ""),
+        '%s="${RULES_MSBUILD_RESOLVED_RUNFILE%s}"' % (root_var, suffix),
+        '%s="${RULES_MSBUILD_NATIVE_RUNFILE%s}"' % (native_root_var, suffix),
+        '%s="$%s/"%s' % (exe_var, root_var, quote(entry_point)),
+    ]
+    if native_exe_var:
+        lines.append('%s="$%s/"%s' % (native_exe_var, native_root_var, quote(entry_point)))
+    if export_dotnet_root:
+        lines.append('export DOTNET_ROOT="$%s" DOTNET_MULTILEVEL_LOOKUP=0' % native_root_var)
+    return "\n".join(lines)
 
 def shell_launcher(ctx, script):
     """Return the original script or a Windows PE launcher for its runfile.

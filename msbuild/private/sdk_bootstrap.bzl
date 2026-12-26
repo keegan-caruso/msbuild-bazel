@@ -6,6 +6,7 @@ load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components")
 
+
 _RUNNER_FILES = [
     "ArtifactTools.dll",
     "ArtifactTools.deps.json",
@@ -132,7 +133,7 @@ done
         version = ctx.attr.version,
         # Consumers that can use the declared host in place need no runtime
         # tree action. Directory consumers still request the output above.
-        runfiles_host = struct(dotnet = ctx.executable.dotnet, files = depset(files + [ctx.executable.dotnet])) if ctx.attr.runtime_only else None,
+        runfiles_host = struct(dotnet = ctx.executable.dotnet, files = depset(files + [ctx.executable.dotnet])),
         environment = {},
         files = depset([output]),
     )]

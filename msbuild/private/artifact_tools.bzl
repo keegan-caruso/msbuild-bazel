@@ -5,7 +5,7 @@ load(":paths.bzl", "TOOLCHAIN", "runfile")
 OPTIONAL_SDK_TOOLCHAIN = config_common.toolchain_type(TOOLCHAIN, mandatory = False)
 ARTIFACT_TOOLCHAINS = [OPTIONAL_SDK_TOOLCHAIN]
 
-def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, launcher = False, **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -23,3 +23,14 @@ def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, **
     inputs = inputs + [sdk.runner]
     transitive = transitive + [sdk.runtime, sdk.runner_support]
     ctx.actions.run(executable = executable, arguments = arguments, inputs = depset(inputs, transitive = transitive), **kwargs)
+
+_OS_CONSTRAINTS = {
+    "linux": "_launcher_linux_constraint",
+    "osx": "_launcher_osx_constraint",
+    "win": "_launcher_windows_constraint",
+}
+
+_CPU_CONSTRAINTS = {
+    "x64": "_launcher_x64",
+    "arm64": "_launcher_arm64",
+}
