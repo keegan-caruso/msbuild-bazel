@@ -35,7 +35,7 @@ internal static class CompileGlobs
                 ? DeclaredMembers(compiled, declaredSources)
                 : compiled.Members(root, checkPackages: true);
             if (members.Any(path => Path.GetFileName(path).StartsWith('.') ||
-                    (declaredSources is null && SourceGlobs.IsAuthoredLink(root, path, declaredSources))) ||
+                    (declaredSources is null && SourceGlobs.IsAuthoredLink(root, path))) ||
                 !members.ToHashSet(StringComparer.Ordinal).SetEquals(compiler.Where(compiled.Matches)) ||
                 other.Any(compiled.Matches))
             {

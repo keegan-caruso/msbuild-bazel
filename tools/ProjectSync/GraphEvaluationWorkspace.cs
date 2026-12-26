@@ -36,30 +36,6 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
                         exemptGraphTools: true,
                         symlinkError: "Graph sync directory symlink requires an explicit input: ");
                 }
-                // Bound artifacts remain inputs even when their logical path contains
-                // bin/obj, which ordinary authored-source copying excludes.
-                var createdDirs = new HashSet<string>(StringComparer.Ordinal) { Root };
-                foreach (var path in view.ProducerRoots.Concat(view.Labels.Keys).Distinct(StringComparer.Ordinal))
-                {
-                    var target = Path.Combine(Root, path);
-                    if (Directory.Exists(Path.Combine(source, path)))
-                    {
-                        if (createdDirs.Add(target))
-                        {
-                            Directory.CreateDirectory(target);
-                        }
-                        continue;
-                    }
-                    var parent = Path.GetDirectoryName(target)!;
-                    if (createdDirs.Add(parent))
-                    {
-                        Directory.CreateDirectory(parent);
-                    }
-                    if (!File.Exists(target))
-                    {
-                        SyncFiles.Copy(Path.Combine(source, path), target, ensureDirectory: false);
-                    }
-                }
             }
             properties = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk) };
             var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;

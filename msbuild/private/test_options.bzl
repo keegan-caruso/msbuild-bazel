@@ -14,7 +14,6 @@ TEST_OPTIONS_ATTRS = {
     "allow_empty_tests": attr.bool(),
     "env": attr.string_dict(),
     "test_diagnostics": attr.bool(),
-    "test_output_type": attr.string(default = "library", values = ["library", "exe"]),
     "test_output_dirs": attr.string_list(),
     "test_working_directory": attr.string(),
     "test_sdk_runner": attr.bool(doc = "Launch VSTest from the registered SDK."),

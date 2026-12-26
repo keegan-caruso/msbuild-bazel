@@ -205,7 +205,7 @@ internal static class GraphDispatch
                 var manifestLeaf = Path.Combine(preparedPath, "prepared", "manifest.json");
                 if (File.Exists(manifestLeaf))
                 {
-                    var preparedDir = Path.GetDirectoryName(PreparedPackageStaging.RealPath(manifestLeaf))!;
+                    var preparedDir = Path.GetDirectoryName(PathResolution.RealPath(manifestLeaf))!;
                     if (Directory.Exists(Path.Combine(preparedDir, ".nuget")))
                     {
                         PreparedPackageStaging.StagePackages(preparedDir, Path.Combine(scratch.Root, "staged"));

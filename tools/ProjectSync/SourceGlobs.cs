@@ -56,7 +56,7 @@ internal sealed record SourceGlobs(string Declaration, string Expression, string
             }
             // Bazel's compound *.cs pattern does not match dot-prefixed files.
             if (!matches.SequenceEqual(wanted) || matches.Any(path => Path.GetFileName(path).StartsWith('.') ||
-                (declaredSources is null && IsAuthoredLink(root, path, declaredSources))))
+                (declaredSources is null && IsAuthoredLink(root, path))))
             {
                 continue;
             }
@@ -82,14 +82,8 @@ internal sealed record SourceGlobs(string Declaration, string Expression, string
             : new("", literal, "");
     }
 
-    // Only the exact links created for Bazel's declared source list represent
-    // ordinary files. Keep rejecting authored links during local sync.
-    internal static bool IsAuthoredLink(string root, string path, IReadOnlySet<string>? declaredSources)
-    {
-        var file = Path.Combine(root, path);
-        return (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 &&
-            (declaredSources?.Contains(path) != true || new FileInfo(file).LinkTarget != Path.GetFullPath(path));
-    }
+    internal static bool IsAuthoredLink(string root, string path) =>
+        (File.GetAttributes(Path.Combine(root, path)) & FileAttributes.ReparsePoint) != 0;
 
     internal static bool HasPackageOrLink(
         string root,

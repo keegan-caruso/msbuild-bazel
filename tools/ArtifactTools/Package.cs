@@ -76,7 +76,7 @@ internal static class Package
             using var source = new FileStream(request.Archive, FileMode.Open, FileAccess.Read, FileShare.Read);
             // Only extraction needs a private snapshot. Staging inside the output
             // directory preserves TOCTOU protection while allowing atomic rename.
-            var (archiveHash, contentHash) = Checksums.StreamSha256AndSha512(source, staged);
+            var (archiveHash, contentHash) = FileDigests.Sha256And512Lower(source, staged);
             if (!request.Generated && Convert.FromBase64String(request.ContentHash).Length != 64)
             {
                 throw new InvalidDataException("Invalid NuGet content hash");

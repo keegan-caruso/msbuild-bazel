@@ -183,7 +183,7 @@ def graph_test_rule(extra_attrs = {}, **options):
     """
     return rule(
         implementation = _test,
-        attrs = dict(_RUNTIME_ATTRS | extra_attrs, **{key: value for key, value in _TEST_OPTIONS_ATTRS.items() if key != "test_output_type"}),
+        attrs = _RUNTIME_ATTRS | extra_attrs | _TEST_OPTIONS_ATTRS,
         toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
         test = True,
         **options

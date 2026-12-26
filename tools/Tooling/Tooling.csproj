@@ -5,6 +5,8 @@
     <PlatformTarget Condition="'$(PublishAot)' == 'true'">AnyCPU</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../FileDigests.cs" />
+    <Compile Include="../PathResolution.cs" />
     <Compile Include="../CliHost.cs" />
     <Reference Include="System.CommandLine" HintPath="$(MSBuildBinPath)/System.CommandLine.dll" Private="true" />
   </ItemGroup>

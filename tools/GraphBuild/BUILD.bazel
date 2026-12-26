@@ -9,6 +9,7 @@ filegroup(
     name = "sources",
     srcs = glob(["*.cs"]) + [
         "GraphBuild.csproj",
+        "//tools:PreparedPackageStaging.cs",
         "//tools:msbuild_adapter_sources",
     ],
     visibility = ["//visibility:public"],

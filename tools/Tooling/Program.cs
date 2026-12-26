@@ -42,7 +42,7 @@ internal static class Program
 
     private static void Run(string repository, bool toolchainOnly, bool setup, bool check)
     {
-        var root = Host.Real(repository);
+        var root = PathResolution.RealPath(repository);
         var pins = Json.Read(Path.Combine(root, "scripts/toolchains.json"));
         var version = Json.Read(Path.Combine(root, "global.json"))["sdk"]!.String("version");
         if (pins["dotnet"]!.String("version") != version)

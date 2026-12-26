@@ -9,8 +9,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
-from fixture_sdk import sdk_declarations
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "graph_build"))
+from fixture_host import sdk_declarations
 
 RULES = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])

@@ -16,7 +16,7 @@ internal static class Program
         stagePackages.Add(packagesArg);
         stagePackages.SetAction(parseResult =>
         {
-            PreparedRestore.StagePackages(parseResult.GetRequiredValue(preparedArg), parseResult.GetRequiredValue(packagesArg));
+            PreparedPackageStaging.StagePackages(parseResult.GetRequiredValue(preparedArg), parseResult.GetRequiredValue(packagesArg));
             return 0;
         });
         root.Add(stagePackages);
