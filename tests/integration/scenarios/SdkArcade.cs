@@ -127,5 +127,22 @@ internal sealed partial class Scenario
             """);
         Contains(Bazel(["run", "//:package_app", ..options]), "PACKAGE:1");
         Bazel(["test", "//:package_test", ..options, "--test_output=errors"]);
+        var source = Read(LibraryCode);
+        Replace(LibraryCode, "Value() => 1", "Value() => 9");
+        Contains(Bazel(["run", "//:package_app", ..options]), "PACKAGE:9");
+        Write(LibraryCode, source);
+        Contains(Bazel(["run", "//:package_app", ..options]), "PACKAGE:1");
+
+        // Verify the generated archive boundary independently of producer compilation.
+        var valid = Read(BuildFile);
+        Write(BuildFile, valid.Replace("package_id=\"Library\"", "package_id=\"Wrong.Library\""));
+        Contains(Fails(["run", "//:package_app", ..options]), "Package identity differs from lock");
+        Write(BuildFile, valid.Replace("path=\"artifacts/packages/Release/Shipping/Library.1.2.4-dev.nupkg\"",
+            "path=\"artifacts/packages/Release/Shipping/missing.nupkg\""));
+        Contains(Fails(["run", "//:package_app", ..options]), "Missing graph output");
+        Write(BuildFile, valid.Replace("archive=\":library_package\"", "archive=\"Library/Library.csproj\""));
+        Contains(Fails(["run", "//:package_app", ..options]), "must be Bazel action outputs");
+        Write(BuildFile, valid);
+        Bazel(["test", "//:package_test", ..options, "--test_output=errors"]);
     }
 }
