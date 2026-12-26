@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from external_projects import SYNC, execution_records, fixture, hashes
+from diamond_fixture import SYNC, execution_records, fixture, hashes
 from fixture_host import bazel_environment, bazel_startup
 from qualify import DOTNET, SDK, run
 
