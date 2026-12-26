@@ -1,20 +1,22 @@
+using System.Collections.Concurrent;
 using Microsoft.Build.Framework;
 
-namespace RulesMSBuild.GraphBuild;
+namespace RulesMSBuild;
 
 // Graph evaluation happens before BuildManager starts. Events here count fresh
 // evaluations performed by build nodes after receiving the evaluated instances.
-internal sealed class BuildEvaluationCounter : ILogger
+internal sealed class MSBuildEvaluationCounter(bool trackCompilerTiming = false, LoggerVerbosity verbosity = LoggerVerbosity.Diagnostic) : ILogger
 {
     private long evaluations;
     private long compilerTasks;
     private long compilerTicks;
+    private readonly ConcurrentDictionary<string, int> compilerProjects = new(StringComparer.Ordinal);
+
     internal double CompilerSeconds => TimeSpan.FromTicks(Interlocked.Read(ref compilerTicks)).TotalSeconds;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> compilerProjects = new(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, int> CompilerProjects => compilerProjects;
     internal long CompilerTasks => Interlocked.Read(ref compilerTasks);
     internal long Evaluations => Interlocked.Read(ref evaluations);
-    public LoggerVerbosity Verbosity { get; set; } = LoggerVerbosity.Diagnostic;
+    public LoggerVerbosity Verbosity { get; set; } = verbosity;
     public string? Parameters
     {
         get; set;
@@ -24,8 +26,8 @@ internal sealed class BuildEvaluationCounter : ILogger
     {
         // Use event timestamps because log delivery can lag behind execution.
         // Concurrent task durations add up to more than wall time.
-        var starts = GraphProfile.Enabled
-            ? new System.Collections.Concurrent.ConcurrentDictionary<BuildEventContext, DateTime>()
+        var starts = trackCompilerTiming
+            ? new ConcurrentDictionary<BuildEventContext, DateTime>()
             : null;
         if (starts is not null)
         {

@@ -135,10 +135,10 @@ internal static class Program
                 runnerArgs = [name, rootDir, contractPath, reportPath];
             }
 
-            var result = GraphRunner.Run(runnerArgs, GraphRunOptions.Read());
+            var result = GraphRunner.Run(runnerArgs, GraphRunOptions.Read(), out var published);
             if (result == 0 && publishOption is not null && parseResult.GetValue(publishOption) is [var destination, var keep, .. var rest])
             {
-                GraphPublication.Publish(contractPath, Path.GetDirectoryName(reportPath)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0));
+                GraphPublication.Publish(contractPath, Path.GetDirectoryName(reportPath)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0), handoff: published);
             }
             return result;
         });

@@ -56,12 +56,12 @@ internal sealed partial class Scenario
         var name = reuse ? "EvaluationReuse" : "EvaluationTransfer";
         Directory.CreateDirectory(probe);
         Copy($"{IntegrationDir}/{name}.cs.txt", probe + "/Program.cs");
-        foreach (var source in new[] { "BuildEvaluationCounter.cs", "GraphProfile.cs" })
-            Copy(Rules + "/tools/GraphBuild/" + source, probe + "/" + source);
+        Copy(Rules + "/tools/MSBuildEvaluationCounter.cs", probe + "/MSBuildEvaluationCounter.cs");
+        Copy(Rules + "/tools/GraphBuild/GraphProfile.cs", probe + "/GraphProfile.cs");
         var libraries = new List<string> { "Microsoft.Build", "Microsoft.Build.Framework" };
         if (reuse)
         {
-            foreach (var path in new[] { "GraphBuild/ContractFiles.cs", "RelativePathComponents.cs" })
+            foreach (var path in new[] { "FileDigests.cs", "GraphBuild/ContractFiles.cs", "RelativePathComponents.cs" })
                 Copy(Rules + "/tools/" + path, probe + "/" + Path.GetFileName(path));
             libraries.Add("Microsoft.Build.Utilities.Core");
         }

@@ -1,6 +1,8 @@
-using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
+using Microsoft.Build.Evaluation.Context;
+using Microsoft.Build.Execution;
 using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.GraphBuild;
@@ -32,36 +34,39 @@ internal static class CppCliRestore
         }
     }
 
-    internal static GraphContract Run(GraphContract contract, string root, string sdk, string config, string feed, bool singleNode)
+    internal static GraphContract Run(
+        GraphContract contract,
+        string root,
+        string sdk,
+        string config,
+        string feed,
+        bool singleNode,
+        IDictionary<string, string>? verifiedDigests = null)
     {
-        if (contract.CppCliHelpers is not { Count: > 0 } && !contract.Projects.Keys.Any(path => Path.GetExtension(path) == ".vcxproj"))
+        if (contract.CppCliHelpers is not { Count: > 0 } helpers)
         {
             return contract;
         }
         var files = new ContractFiles(root, sdk);
-        var helpers = contract.CppCliHelpers ?? [];
         var locks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var authored = contract.SharedInputs.Concat((contract.DefinitionDigests ?? []).Keys).Concat(contract.Projects.Keys)
+            .Concat(contract.Projects.Values.SelectMany(project => project.AllInputs()))
+            .ToArray();
         foreach (var (native, helper) in helpers)
         {
             files.Resolve(native);
             files.Resolve(helper.Project);
-            CppHelperBinding.Target(native, helper.Project);
+            CppCliOutputPaths.ValidateContract(native, helper.Project, helper.Sha256, helper.TargetFramework, helper.RuntimeIdentifier, "Invalid or conflicting C++/CLI helper contract: ");
             files.Resolve(helper.RestoreDirectory);
             CppCliOutputPaths.ValidateAssetsDirectory(helper.Project, helper.RestoreDirectory);
             CppCliOutputPaths.ValidateReferenceCaches(helper.Project, helper.RestoreDirectory, helper.ReferenceCaches ?? []);
             var stable = CppCliHelperContract.StableLock(native);
-            if (!contract.Projects.ContainsKey(native) || Path.GetExtension(native) != ".vcxproj" ||
-                !helper.Project.Split('/').Contains("obj") ||
-                helper.Sha256 is not { Length: 64 } || !helper.Sha256.All(char.IsAsciiHexDigit) ||
-                string.IsNullOrEmpty(helper.TargetFramework) || string.IsNullOrEmpty(helper.RuntimeIdentifier) ||
+            if (!contract.Projects.ContainsKey(native) ||
                 !locks.Add(helper.Lock) || !locks.Add(stable) ||
                 !contract.SharedInputs.Contains(stable, StringComparer.Ordinal) || contract.DefinitionDigests?.ContainsKey(stable) != true)
             {
                 throw new InvalidDataException("Invalid or conflicting C++/CLI helper contract: " + native);
             }
-            var authored = contract.SharedInputs.Concat((contract.DefinitionDigests ?? []).Keys).Concat(contract.Projects.Keys)
-                .Concat(contract.Projects.Values.SelectMany(project => project.Inputs.Concat(
-                    (project.Configurations ?? []).SelectMany(configuration => configuration.Inputs))));
             if (authored.Any(path => CppCliOutputPaths.Overlaps(helper.RestoreDirectory, path)) ||
                 helpers.Any(pair => pair.Key != native && (CppCliOutputPaths.Overlaps(helper.RestoreDirectory, pair.Value.Directory) ||
                     CppCliOutputPaths.Overlaps(helper.RestoreDirectory, pair.Value.RestoreDirectory))))
@@ -70,6 +75,7 @@ internal static class CppCliRestore
             }
         }
         using var collection = new ProjectCollection();
+        var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
         var defaults = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase)
         {
             ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk, contract.SdkVersion)
@@ -79,7 +85,13 @@ internal static class CppCliRestore
             var properties = GraphEntryProperties.For(entry, defaults, contract.EntryProperties ?? []);
             properties.Remove("TargetFramework");
             return new ProjectGraphEntryPoint(files.Resolve(entry), properties);
-        }), collection, null);
+        }), collection, (path, globals, projects) => ProjectInstance.FromFile(path, new ProjectOptions
+        {
+            GlobalProperties = globals,
+            ProjectCollection = projects,
+            LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
+            EvaluationContext = evaluationContext
+        }));
         var selected = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         foreach (var node in graph.ProjectNodes)
         {
@@ -87,7 +99,7 @@ internal static class CppCliRestore
             var native = RelativePathComponents.LogicalRelative(root, project.FullPath);
             if (!helpers.TryGetValue(native, out var helper))
             {
-                if (Path.GetExtension(native) == ".vcxproj" && (project.Targets.ContainsKey("CppCliHelper") || project.Targets.ContainsKey("CppHelper")))
+                if (Path.GetExtension(native) == ".vcxproj" && CppHelperBinding.HasHelperTarget(project))
                 {
                     throw new InvalidDataException("Missing C++/CLI helper contract: " + native);
                 }
@@ -119,10 +131,6 @@ internal static class CppCliRestore
         {
             throw new InvalidDataException("C++/CLI helper outside the selected graph");
         }
-        if (helpers.Count == 0)
-        {
-            return contract;
-        }
         foreach (var (native, helper) in helpers)
         {
             if (Path.Exists(files.Resolve(helper.RestoreDirectory)))
@@ -138,18 +146,7 @@ internal static class CppCliRestore
             File.Copy(files.Resolve(CppCliHelperContract.StableLock(native)), files.Resolve(helper.Lock));
         }
         using var timing = GraphProfile.Measure("cppCliRestore");
-        var build = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase)
-        {
-            ["RestoreLockedMode"] = "true",
-            ["RestorePackagesWithLockFile"] = "true",
-            ["RestoreSources"] = feed,
-            ["RestoreConfigFile"] = config,
-            ["RestorePackagesPath"] = Path.Combine(root, ".nuget"),
-            ["RestoreFallbackFolders"] = "",
-            ["RestoreAdditionalProjectSources"] = "",
-            ["RestoreAdditionalProjectFallbackFolders"] = "",
-            ["NuGetAudit"] = "false"
-        };
+        var build = OfflineRestore.BuildProperties(contract.Properties, feed, config, Path.Combine(root, ".nuget"));
         string HelperTarget(string entry) => CppHelperBinding.Target(entry, helpers[entry].Project);
         if (DesktopGraph.Host(contract) is { } host)
         {
@@ -164,38 +161,43 @@ internal static class CppCliRestore
         }
         else
         {
-            var process = new ProcessStartInfo(Path.Combine(sdk, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
-            {
-                WorkingDirectory = root,
-                UseShellExecute = false
-            };
-            process.Environment[CppHelperBinding.RestorePhase] = "true";
-            IsolatedDotnet.Apply(process.Environment);
+            var process = OfflineRestore.CreateStartInfo(sdk, root, cppRestorePhase: true);
             if (OfflineRestore.Run(process, config, feed, selected.Keys.ToArray(), entry => selected[entry], singleNode, helperTarget: HelperTarget) != 0)
             {
                 throw new InvalidOperationException("Offline C++/CLI helper Restore failed");
             }
         }
-        Verify(contract, files);
+        Verify(contract, files, verifiedDigests);
         return contract with
         {
             Properties = build
         };
     }
 
-    internal static void Verify(GraphContract contract, ContractFiles files)
+    internal static void Verify(GraphContract contract, ContractFiles files, IDictionary<string, string>? verifiedDigests = null)
     {
         foreach (var (native, helper) in contract.CppCliHelpers ?? [])
         {
             var project = files.Resolve(helper.Project);
-            if (!File.Exists(project) || !ContractFiles.Digest(project).Equals(helper.Sha256, StringComparison.OrdinalIgnoreCase))
+            var projectDigest = CppCliOutputPaths.VerifyHelperDigest(project, helper.Sha256, helper.Project);
+            if (verifiedDigests is not null)
             {
-                throw new InvalidDataException("Generated C++/CLI helper digest mismatch: " + helper.Project);
+                verifiedDigests[helper.Project] = ContractFiles.InputDigest(project, projectDigest);
             }
-            if (!File.Exists(files.Resolve(helper.Lock)) || ContractFiles.Digest(files.Resolve(helper.Lock)) !=
-                ContractFiles.Digest(files.Resolve(CppCliHelperContract.StableLock(native))))
+            var lockPath = files.Resolve(helper.Lock);
+            var stableLockPath = files.Resolve(CppCliHelperContract.StableLock(native));
+            if (!File.Exists(lockPath))
             {
                 throw new InvalidDataException("C++/CLI helper lock changed: " + helper.Lock);
+            }
+            var lockDigest = ContractFiles.Digest(lockPath);
+            if (lockDigest != ContractFiles.Digest(stableLockPath))
+            {
+                throw new InvalidDataException("C++/CLI helper lock changed: " + helper.Lock);
+            }
+            if (verifiedDigests is not null)
+            {
+                verifiedDigests[helper.Lock] = ContractFiles.InputDigest(lockPath, lockDigest);
             }
             using var assets = JsonDocument.Parse(File.ReadAllText(files.Resolve(helper.RestoreDirectory + "/project.assets.json")));
             var restore = assets.RootElement.GetProperty("project").GetProperty("restore");
@@ -204,21 +206,16 @@ internal static class CppCliRestore
                     .SequenceEqual([files.Resolve(".package-source/NuGet.Config")]) ||
                 !restore.GetProperty("sources").EnumerateObject().Select(source => Path.TrimEndingDirectorySeparator(source.Name))
                     .SequenceEqual([files.Resolve(".package-source")]) ||
-                !assets.RootElement.GetProperty("targets").EnumerateObject().Select(target => target.Name).ToHashSet(StringComparer.Ordinal)
-                    .SetEquals([helper.TargetFramework, helper.TargetFramework + "/" + helper.RuntimeIdentifier]) ||
+                !CppCliOutputPaths.HasExpectedTargets(
+                    assets.RootElement.GetProperty("targets").EnumerateObject().Select(target => target.Name),
+                    helper.TargetFramework,
+                    helper.RuntimeIdentifier) ||
                 !assets.RootElement.GetProperty("packageFolders").EnumerateObject().Select(folder => Path.TrimEndingDirectorySeparator(folder.Name))
                     .SequenceEqual([Path.Combine(files.Root, ".nuget")]))
             {
                 throw new InvalidDataException("Missing or incompatible C++/CLI helper assets: " + helper.Project);
             }
-            var outputs = helper.Outputs.ToHashSet(StringComparer.Ordinal);
-            foreach (var output in helper.RequiredOutputs)
-            {
-                if (!File.Exists(files.Resolve(output)))
-                {
-                    throw new InvalidDataException("Missing C++/CLI helper Restore output: " + output);
-                }
-            }
+            CppCliOutputPaths.VerifyRequiredOutputs(helper.RequiredOutputs, files.Resolve);
             foreach (var directory in new[] { helper.Directory, helper.RestoreDirectory }.Distinct(StringComparer.Ordinal))
             {
                 if (!ContainsOnlyHelperOutputs(contract, files, files.Resolve(directory)))
@@ -231,15 +228,40 @@ internal static class CppCliRestore
 
     internal static bool ContainsOnlyHelperOutputs(GraphContract contract, ContractFiles files, string directory)
     {
-        var outputs = (contract.CppCliHelpers ?? []).Values.SelectMany(helper => helper.Outputs).ToHashSet(StringComparer.Ordinal);
-        return outputs.Count != 0 && System.IO.Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-            .All(path => outputs.Contains(RelativePathComponents.LogicalRelative(files.Root, path))) &&
-            System.IO.Directory.EnumerateDirectories(directory, "*", SearchOption.AllDirectories).All(path =>
+        if (contract.CppCliHelpers is not { Count: > 0 } helpers)
+        {
+            return false;
+        }
+        var outputRelatives = helpers.Values.SelectMany(helper => helper.Outputs).ToHashSet(StringComparer.Ordinal);
+        if (outputRelatives.Count == 0)
+        {
+            return false;
+        }
+        if (!System.IO.Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .All(path => outputRelatives.Contains(RelativePathComponents.LogicalRelative(files.Root, path))))
+        {
+            return false;
+        }
+        var subdirs = System.IO.Directory.EnumerateDirectories(directory, "*", SearchOption.AllDirectories).ToArray();
+        if (subdirs.Length == 0)
+        {
+            return true;
+        }
+        files.ResolveInputs(subdirs.Select(path => RelativePathComponents.LogicalRelative(files.Root, path)), allowInputLinks: false);
+        var resolvedOutputs = files.ResolveInputs(outputRelatives, allowInputLinks: false).Values.ToArray();
+        var resolvedRoots = files.ResolveInputs(
+            helpers.Values.SelectMany(helper => new[] { helper.Directory, helper.RestoreDirectory }),
+            allowInputLinks: false).Values.ToArray();
+        foreach (var path in subdirs)
+        {
+            var prefix = path + Path.DirectorySeparatorChar;
+            var matched = resolvedOutputs.Any(output => output.StartsWith(prefix, StringComparison.Ordinal)) ||
+                resolvedRoots.Any(root => path == root || path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            if (!matched)
             {
-                files.Resolve(RelativePathComponents.LogicalRelative(files.Root, path));
-                return outputs.Any(output => files.Resolve(output).StartsWith(path + Path.DirectorySeparatorChar, StringComparison.Ordinal)) ||
-                    (contract.CppCliHelpers ?? []).Values.SelectMany(helper => new[] { helper.Directory, helper.RestoreDirectory })
-                        .Any(root => path == files.Resolve(root) || path.StartsWith(files.Resolve(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal));
-            });
+                return false;
+            }
+        }
+        return true;
     }
 }

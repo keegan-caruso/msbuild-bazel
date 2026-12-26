@@ -17,6 +17,7 @@ internal static class GraphTools
                 throw new InvalidDataException("Graph tool bindings changed; rerun sync");
             }
         }
+        var toolFiles = new List<string>();
         foreach (var (name, path) in contract.ToolProperties ?? [])
         {
             System.Xml.XmlConvert.VerifyNCName(name);
@@ -38,9 +39,13 @@ internal static class GraphTools
             foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
             {
                 var relative = RelativePathComponents.LogicalRelative(root, file);
-                files.Resolve(relative);
+                toolFiles.Add(relative);
                 inputs.Add(relative);
             }
+        }
+        if (toolFiles.Count > 0)
+        {
+            files.ResolveInputs(toolFiles, allowInputLinks: false);
         }
         return contract with
         {

@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
 
@@ -27,14 +26,11 @@ internal static class NuGetArchives
             var id = metadata.Elements().Single(element => element.Name.LocalName == "id").Value;
             // NuGet's installed directory already uses normalized, lowercase versions.
             var version = Path.GetFileName(Path.GetDirectoryName(archive)!);
-            if (!Safe(id) || !Safe(version))
+            if (!RelativePathComponents.IsSimpleAsciiName(id) || !RelativePathComponents.IsSimpleAsciiName(version))
             {
                 throw new InvalidDataException("Unsafe NuGet identity");
             }
-            using var bytes = File.OpenRead(archive);
-            var sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
-            bytes.Position = 0;
-            var contentHash = Convert.ToBase64String(SHA512.HashData(bytes));
+            var (sha256, contentHash) = FileDigests.Sha256And512Lower(archive);
             if (File.ReadAllText(archive + ".sha512").Trim() != contentHash)
             {
                 throw new InvalidDataException("NuGet archive differs from its restored archive hash: " + id);
@@ -78,8 +74,8 @@ internal static class NuGetArchives
             var temporary = target + "." + Guid.NewGuid().ToString("N") + ".partial";
             try
             {
-                File.Copy(source, temporary);
-                if (!Matches(temporary, archive))
+                var (sha256, sha512) = FileDigests.CopyAndSha256And512Lower(source, temporary);
+                if (sha256 != archive.sha256 || sha512 != archive.archiveSha512)
                 {
                     throw new InvalidDataException("NuGet archive changed during export: " + name);
                 }
@@ -94,13 +90,9 @@ internal static class NuGetArchives
 
     private static bool Matches(string path, NuGetArchive archive)
     {
-        using var stream = File.OpenRead(path);
-        var sha256 = Convert.ToHexStringLower(SHA256.HashData(stream));
-        stream.Position = 0;
-        return sha256 == archive.sha256 && Convert.ToBase64String(SHA512.HashData(stream)) == archive.archiveSha512;
+        var (sha256, sha512) = FileDigests.Sha256And512Lower(path);
+        return sha256 == archive.sha256 && sha512 == archive.archiveSha512;
     }
-
-    private static bool Safe(string value) => value.Length != 0 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
     private static void ValidateUrl(string value)
     {

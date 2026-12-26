@@ -46,4 +46,21 @@ internal static class GraphProjectKind
 
     internal static bool HasAssembly(ProjectInstance project) =>
         !IsTraversal(project) && !IsNoTargets(project) && project.GetPropertyValue("TargetPath").Length != 0;
+
+    internal static string? ReferenceAssemblyPath(ProjectInstance project)
+    {
+        var directory = Path.GetDirectoryName(project.FullPath)!;
+        var reference = project.GetPropertyValue("TargetRefPath");
+        if (reference.Length != 0)
+        {
+            return Path.GetFullPath(reference.Replace('\\', '/'), directory);
+        }
+        var target = project.GetPropertyValue("TargetPath");
+        if (target.Length == 0)
+        {
+            return null;
+        }
+        var intermediate = project.GetPropertyValue("IntermediateOutputPath");
+        return Path.GetFullPath(Path.Combine(intermediate.Replace('\\', '/'), "ref", Path.GetFileName(target.Replace('\\', '/'))), directory);
+    }
 }

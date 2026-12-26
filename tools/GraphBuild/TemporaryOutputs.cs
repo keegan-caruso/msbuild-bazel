@@ -14,11 +14,11 @@ internal sealed class TemporaryOutputs
     {
         this.inputs = inputs;
         relatives = contract.TemporaryDirectories ?? [];
-        if (relatives.Length != 0 && contract.Version is not (5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13))
+        if (relatives.Length != 0)
         {
-            throw new InvalidDataException("Temporary directories require graph contract version 5, 6, 7, 8, 9, 10, 11, 12 or 13");
+            contract.RequireVersion(5, "Temporary directories");
         }
-        paths = relatives.Select(inputs.Files.Resolve).Distinct(StringComparer.Ordinal).ToArray();
+        paths = relatives.Length == 0 ? [] : inputs.Files.ResolveInputs(relatives, allowInputLinks: false).Values.ToArray();
         if (paths.Length == 0)
         {
             return;

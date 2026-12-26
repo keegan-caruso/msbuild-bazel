@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace RulesMSBuild.GraphBuild;
 
 internal enum RestoreMode
@@ -46,7 +44,13 @@ internal static class Restore
         return new RestorePlan(RestoreMode.PerEntry, entries);
     }
 
-    internal static GraphContract Run(GraphContract contract, string root, string sdkRoot, bool singleNode)
+    internal static GraphContract Run(
+        GraphContract contract,
+        string root,
+        string sdkRoot,
+        bool singleNode,
+        IReadOnlyDictionary<string, string>? packageContentDigests = null,
+        IDictionary<string, string>? verifiedDigests = null)
     {
         if (contract.Properties.Keys.Any(MSBuildPolicy.IsOwnedRestoreProperty))
         {
@@ -56,7 +60,8 @@ internal static class Restore
         var source = Path.Combine(root, ".package-source");
         Directory.CreateDirectory(source);
         if (contract.PackageDigests is not null && !Directory.GetFiles(source, "*.nupkg")
-            .Select(ContractFiles.Digest).Order(StringComparer.Ordinal).SequenceEqual(contract.PackageDigests.Order(StringComparer.Ordinal)))
+            .Select(path => packageContentDigests?.GetValueOrDefault(path) ?? ContractFiles.Digest(path))
+            .Order(StringComparer.Ordinal).SequenceEqual(contract.PackageDigests.Order(StringComparer.Ordinal)))
         {
             throw new InvalidDataException("Graph package set changed; run your graph-mode sync target before building");
         }
@@ -64,30 +69,14 @@ internal static class Restore
         var config = Path.Combine(source, "NuGet.Config");
         File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
         var plan = ResolvePlan(contract, root);
-        Dictionary<string, string> RestoreProperties(string entry)
-        {
-            var selected = GraphEntryProperties.For(entry, contract.Properties, contract.EntryProperties ?? []);
-            selected.Remove("TargetFramework");
-            selected["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdkRoot, contract.SdkVersion);
-            if (File.Exists(NuGetLocks.ForProject(Path.Combine(root, entry))) ||
-                GraphSolutions.IsSolution(entry) && contract.SharedInputs.Any(NuGetLocks.IsLockFile))
-            {
-                selected["RestoreLockedMode"] = "true";
-            }
-            return selected;
-        }
+        var bundledVersionsProps = MSBuildPolicy.BundledVersionsProps(sdkRoot, contract.SdkVersion);
+        bool HasSharedLockFiles() => contract.SharedInputs.Any(NuGetLocks.IsLockFile);
+        Dictionary<string, string> RestoreProperties(string entry) =>
+            OfflineRestore.EntryProperties(root, entry, contract.Properties, contract.EntryProperties ?? [], bundledVersionsProps, HasSharedLockFiles);
 
         void Invoke(string[] roots, string operation, string? option = null)
         {
-            var process = new ProcessStartInfo(Path.Combine(sdkRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
-            {
-                WorkingDirectory = root,
-                UseShellExecute = false,
-            };
-            if (contract.CppCliHelpers is { Count: > 0 })
-            {
-                process.Environment[CppHelperBinding.RestorePhase] = "true";
-            }
+            var process = OfflineRestore.CreateStartInfo(sdkRoot, root, cppRestorePhase: contract.CppCliHelpers is { Count: > 0 });
             using var timing = GraphProfile.Measure(operation);
             if (OfflineRestore.Run(process, config, source, roots, RestoreProperties, singleNode, option) != 0)
             {
@@ -113,7 +102,7 @@ internal static class Restore
                 }
                 break;
         }
-        contract = CppCliRestore.Run(contract, root, sdkRoot, config, source, singleNode);
+        contract = CppCliRestore.Run(contract, root, sdkRoot, config, source, singleNode, verifiedDigests);
         var packageFiles = Directory.Exists(packages) ? Directory.GetFiles(packages, "*", SearchOption.AllDirectories)
             .Select(path => RelativePathComponents.LogicalRelative(root, path)) : [];
         return contract with

@@ -8,13 +8,13 @@ internal static class SyncFiles
 {
     private static readonly FileMaterializer Materializer = new(true, Environment.GetEnvironmentVariable("RULES_MSBUILD_SYNC_PROFILE") == "1");
 
-    internal static void Copy(string source, string destination, bool overwrite = false)
+    internal static void Copy(string source, string destination, bool overwrite = false, bool ensureDirectory = true)
     {
         if (!overwrite && Path.Exists(destination))
         {
             throw new IOException("Sync copy destination already exists: " + destination);
         }
-        Materializer.Copy(source, destination);
+        Materializer.Copy(source, destination, ensureDirectory);
         if (OperatingSystem.IsWindows())
         {
             // File.Copy preserves the Bazel output's read-only attribute. Only

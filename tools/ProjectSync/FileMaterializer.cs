@@ -14,10 +14,13 @@ internal sealed class FileMaterializer(bool clone, bool profile)
     private int linuxCloneUnsupported;
     internal object? Report => profile ? new { seconds = (double)ticks / Stopwatch.Frequency, copies, clones, fallbacks, bytes } : null;
 
-    internal void Copy(string source, string destination)
+    internal void Copy(string source, string destination, bool ensureDirectory = true)
     {
         var start = profile ? Stopwatch.GetTimestamp() : 0;
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        if (ensureDirectory)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        }
         if (clone)
         {
             File.Delete(destination);

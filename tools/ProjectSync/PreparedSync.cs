@@ -10,6 +10,10 @@ internal sealed class PreparedWorkspace : IDisposable
 {
     private readonly string scratch = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("sync-prepare-").FullName);
     internal string Output { get; private set; } = "";
+    internal bool DirectPackageBuild
+    {
+        get; private set;
+    }
     internal HashSet<string> Sources { get; } = new(StringComparer.Ordinal);
 
     internal string[] Configure(string[] args)
@@ -24,9 +28,13 @@ internal sealed class PreparedWorkspace : IDisposable
         {
             PreparedSync.StageRunfiles(args[2], runfiles);
         }
+        var trailingArgs = args.Skip(6).ToArray();
+        var inferReferences = trailingArgs.Contains("--infer-references", StringComparer.Ordinal);
+        var packageBuild = trailingArgs.Contains("--package-build", StringComparer.Ordinal);
+        DirectPackageBuild = packageBuild;
         using (SyncProfile.Measure("declared-source-projection"))
         {
-            var inferReferences = args.Skip(6).Contains("--infer-references");
+            var createdDirs = new HashSet<string>(StringComparer.Ordinal) { root };
             foreach (var line in File.ReadLines(args[0]))
             {
                 var path = WorkspaceView.Safe(line);
@@ -36,7 +44,11 @@ internal sealed class PreparedWorkspace : IDisposable
                     throw new InvalidDataException("Invalid declared sync source: " + path);
                 }
                 var target = Path.Combine(root, path);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                var parent = Path.GetDirectoryName(target)!;
+                if (createdDirs.Add(parent))
+                {
+                    Directory.CreateDirectory(parent);
+                }
                 if (membershipOnly)
                 {
                     // Preserve SDK glob and Exists() behavior even outside a sandbox.
@@ -44,9 +56,11 @@ internal sealed class PreparedWorkspace : IDisposable
                     continue;
                 }
                 // Restore and qualification still run only on private writable copies.
-                if (OperatingSystem.IsWindows())
+                // When --package-build is active, materialize once directly into the
+                // evaluation/restore root instead of symlinking and copying again later.
+                if (packageBuild || OperatingSystem.IsWindows())
                 {
-                    SyncFiles.Copy(path, target);
+                    SyncFiles.Copy(path, target, ensureDirectory: false);
                 }
                 else
                 {
@@ -62,23 +76,7 @@ internal sealed class PreparedWorkspace : IDisposable
         var sdk = Path.GetFullPath(args[5]);
         var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         Environment.SetEnvironmentVariable("DOTNET_ROOT", dotnetRoot);
-        Environment.SetEnvironmentVariable("DOTNET_CLI_HOME", Path.Combine(scratch, "home"));
-        Environment.SetEnvironmentVariable("HOME", Path.Combine(scratch, "home"));
-        if (OperatingSystem.IsWindows())
-        {
-            // NuGet probes machine settings in both Program Files trees even with an empty package feed.
-            foreach (var (variable, folder) in new[]
-            {
-                ("PROGRAMFILES", "PROGRAMFILES"),
-                ("PROGRAMFILES(X86)", "programfiles-x86"),
-                ("APPDATA", "APPDATA"),
-                ("LOCALAPPDATA", "LOCALAPPDATA"),
-                ("USERPROFILE", "USERPROFILE"),
-            })
-            {
-                Environment.SetEnvironmentVariable(variable, Directory.CreateDirectory(Path.Combine(scratch, folder)).FullName);
-            }
-        }
+        IsolatedDotnet.ApplyProfileProcess(Path.Combine(scratch, "home"));
         Environment.SetEnvironmentVariable("PATH", dotnetRoot + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin"));
         string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
         return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
@@ -184,7 +182,7 @@ internal static class PreparedSync
                         }
                     }
                 }
-                SyncFiles.Copy(entry, destination);
+                SyncFiles.Copy(entry, destination, ensureDirectory: false);
             }
         }
     }

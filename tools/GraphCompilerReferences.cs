@@ -1,3 +1,4 @@
+using Microsoft.Build.Execution;
 using Microsoft.Build.Graph;
 
 namespace RulesMSBuild;
@@ -6,6 +7,33 @@ namespace RulesMSBuild;
 // The declaration identifies an existing producer; it does not change compilation.
 internal static class GraphCompilerReferences
 {
+    internal static IEnumerable<string> CompilerProducts(
+        ProjectInstance project,
+        IEnumerable<string> outputDirectories,
+        IEnumerable<string> declaredOutputFiles)
+    {
+        var directory = Path.GetDirectoryName(project.FullPath)!;
+        var prefixes = outputDirectories
+            .Select(dir => Path.TrimEndingDirectorySeparator(dir) + Path.DirectorySeparatorChar)
+            .ToArray();
+        foreach (var property in new[] { "TargetPath", "TargetRefPath" })
+        {
+            var value = project.GetPropertyValue(property);
+            if (value.Length == 0)
+            {
+                continue;
+            }
+            var full = Path.GetFullPath(value.Replace('\\', '/'), directory);
+            if (prefixes.Any(prefix => full.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                yield return full;
+            }
+        }
+        foreach (var file in declaredOutputFiles)
+        {
+            yield return file;
+        }
+    }
     internal static void Validate(ProjectGraphNode node, string? path, Func<ProjectGraphNode, IEnumerable<string>> products)
     {
         if (path is null)

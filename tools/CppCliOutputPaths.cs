@@ -9,17 +9,22 @@ internal static class CppHelperBinding
     // Restore-only signal for reviewed native imports. Never inherit this
     // from the invoking shell during project evaluation or compilation.
     internal const string RestorePhase = "_BazelCppRestore";
+    internal const string CppCliTarget = "CppCliHelper";
+    internal const string CppTarget = "CppHelper";
+
+    internal static bool HasHelperTarget(ProjectInstance project) =>
+        project.Targets.ContainsKey(CppCliTarget) || project.Targets.ContainsKey(CppTarget);
 
     internal static string Target(string owner, string project)
     {
         var name = Path.GetFileNameWithoutExtension(owner);
         if (project.EndsWith($"/CppCliSupport/CppClrSupport_{name}.csproj", StringComparison.Ordinal))
         {
-            return "CppCliHelper";
+            return CppCliTarget;
         }
         if (project.EndsWith($"/CppSupport/CppSupport_{name}.csproj", StringComparison.Ordinal))
         {
-            return "CppHelper";
+            return CppTarget;
         }
         throw new InvalidDataException("Invalid C++/CLI helper binding: " + owner);
     }
@@ -27,7 +32,7 @@ internal static class CppHelperBinding
     internal static void ValidateNode(string root, ProjectInstance node, string project, string framework, string rid)
     {
         var target = Target(node.FullPath, project);
-        var native = target == "CppHelper";
+        var native = target == CppTarget;
         var intermediate = node.GetPropertyValue("IntermediateOutputPath");
         var matches = native
             ? node.GetPropertyValue("CLRSupport") == "false" && node.GetPropertyValue("ManagedCxx") == "false" &&
@@ -55,8 +60,62 @@ internal static class CppHelperBinding
 // Keep it below the helper's obj root and reject broad parent ownership.
 internal static class CppCliOutputPaths
 {
+    internal static string StableLockPath(string native) => NuGetLocks.Named(native).Replace('\\', '/');
+
+    internal static string HelperDirectory(string project) => Path.GetDirectoryName(project)!.Replace('\\', '/');
+
+    internal static string StagedLockPath(string project) =>
+        Path.Combine(Path.GetDirectoryName(project)!, "packages.lock.json").Replace('\\', '/');
+
+    internal static void ValidateContract(
+        string native,
+        string project,
+        string sha256,
+        string targetFramework,
+        string runtimeIdentifier,
+        string errorPrefix)
+    {
+        if (!RelativePathComponents.IsSafeRelative(native) || Path.GetExtension(native) != ".vcxproj" ||
+            string.IsNullOrEmpty(project) || !RelativePathComponents.IsSafeRelative(project) ||
+            !project.Split('/').Contains("obj") ||
+            sha256 is not { Length: 64 } || !sha256.All(char.IsAsciiHexDigit) ||
+            string.IsNullOrEmpty(targetFramework) || string.IsNullOrEmpty(runtimeIdentifier))
+        {
+            throw new InvalidDataException(errorPrefix + native);
+        }
+        CppHelperBinding.Target(native, project);
+    }
+
+    internal static bool HasExpectedTargets(IEnumerable<string> targets, string targetFramework, string runtimeIdentifier) =>
+        targets.ToHashSet(StringComparer.Ordinal).SetEquals([targetFramework, targetFramework + "/" + runtimeIdentifier]);
+
+    internal static string VerifyHelperDigest(string path, string expectedSha256, string logicalProject)
+    {
+        if (!File.Exists(path))
+        {
+            throw new InvalidDataException("Generated C++/CLI helper digest mismatch: " + logicalProject);
+        }
+        var digest = FileDigests.Sha256Lower(path);
+        if (!digest.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Generated C++/CLI helper digest mismatch: " + logicalProject);
+        }
+        return digest;
+    }
+
+    internal static void VerifyRequiredOutputs(IEnumerable<string> requiredOutputs, Func<string, string> resolve)
+    {
+        foreach (var output in requiredOutputs)
+        {
+            if (!File.Exists(resolve(output)))
+            {
+                throw new InvalidDataException("Missing C++/CLI helper Restore output: " + output);
+            }
+        }
+    }
+
     internal static string[] Outputs(string project, string directory) => [project,
-        Path.Combine(Path.GetDirectoryName(project)!, "packages.lock.json").Replace('\\', '/'),
+        StagedLockPath(project),
         directory + "/project.assets.json",
         directory + "/" + Path.GetFileName(project) + ".nuget.g.props",
         directory + "/" + Path.GetFileName(project) + ".nuget.g.targets",
@@ -82,7 +141,7 @@ internal static class CppCliOutputPaths
         var parts = project.Split('/');
         var index = Array.LastIndexOf(parts, "obj");
         var root = string.Join('/', parts.Take(index + 1));
-        var projectDirectory = Path.GetDirectoryName(project)!.Replace('\\', '/');
+        var projectDirectory = HelperDirectory(project);
         if (!RelativePathComponents.IsSafeRelative(project) || !RelativePathComponents.IsSafeRelative(directory) ||
             index < 0 || !directory.StartsWith(root + "/", StringComparison.Ordinal) ||
             directory != projectDirectory && projectDirectory.StartsWith(directory + "/", StringComparison.Ordinal))

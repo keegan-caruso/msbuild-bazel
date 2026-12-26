@@ -1,6 +1,5 @@
 using System.CommandLine;
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace RulesMSBuild.ProjectSync;
@@ -39,16 +38,7 @@ internal static class NuGetUpdate
         var workspaceArg = new Argument<string>("workspace");
         var sdkArg = new Argument<string>("sdk-root");
         var projectsArg = new Argument<string[]>("projects") { Arity = ArgumentArity.OneOrMore };
-        projectsArg.Validators.Add(result =>
-        {
-            foreach (var token in result.Tokens)
-            {
-                if (token.Value.StartsWith("--", StringComparison.Ordinal))
-                {
-                    result.AddError("Unknown NuGet update option: " + token.Value);
-                }
-            }
-        });
+        CliHost.RejectUnknownOptions(projectsArg, "Unknown NuGet update option: ");
         var outputOpt = new Option<string>("--output") { DefaultValueFactory = _ => "nuget.lock.json" };
         var configurationOpt = new Option<string>("--configuration") { DefaultValueFactory = _ => "Release" };
         var sdkVersionOpt = new Option<string?>("--sdk-version");
@@ -117,7 +107,8 @@ internal static class NuGetUpdate
         var persistentHttpCache = options.PersistentHttpCache;
         var framework = options.Framework;
         var check = options.Check;
-        if (projects.Count == 0 || configuration.Length == 0 || new[] { configuration, framework }.Any(value => value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '_' and not '-')))
+        if (projects.Count == 0 || !RelativePathComponents.IsSimpleAsciiName(configuration) ||
+            (framework.Length != 0 && !RelativePathComponents.IsSimpleAsciiName(framework)))
         {
             throw new ArgumentException("NuGet update requires entry projects and a simple configuration name");
         }
@@ -127,8 +118,7 @@ internal static class NuGetUpdate
         {
             throw new InvalidDataException("Selected SDK version is missing: " + version);
         }
-        System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (context, name) => File.Exists(Path.Combine(engine, name.Name + ".dll"))
-            ? context.LoadFromAssemblyPath(Path.Combine(engine, name.Name + ".dll")) : null;
+        MSBuildContext.Bind(engine);
         var mappings = new GraphMappings(mappingPath is null ? null : Path.GetFullPath(mappingPath, source));
         var properties = new Dictionary<string, string>(mappings.Properties, StringComparer.OrdinalIgnoreCase) { ["Configuration"] = configuration };
         if (framework.Length != 0)
@@ -171,15 +161,19 @@ internal static class NuGetUpdate
             NuGetConfigs.RequireRoot(workspace);
             var seeds = NuGetLocks.SeedSharedDirectories(workspace);
             var packageRoot = Path.Combine(scratch, "packages");
+            var home = Path.Combine(scratch, "home");
             var locks = new SortedDictionary<string, string>(StringComparer.Ordinal);
             var lockOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var metadataCache = new Dictionary<string, (DateTime LastWriteTimeUtc, long Length, NuGetRestoreMetadata Value)>(StringComparer.Ordinal);
+            NuGetRestoreMetadata[] finalMetadata = [];
+            SortedDictionary<string, string>? configDigests = null;
             foreach (var project in projects.Distinct())
             {
                 await Restore(sdk, workspace, packageRoot, project, GraphEntryProperties.For(project, properties, mappings.EntryProperties),
-                    scratch, engine, httpCache, cppRestore: mappings.CppCliHelpers.Count != 0);
-                var metadata = NuGetRestoreMetadata.Read(workspace);
-                CaptureLocks(workspace, metadata, locks, lockOwners);
-                NuGetConfigs.Capture(workspace, metadata, source, Path.Combine(scratch, "home"), originals);
+                    scratch, home, engine, httpCache, cppRestore: mappings.CppCliHelpers.Count != 0);
+                finalMetadata = NuGetRestoreMetadata.Read(workspace, metadataCache);
+                CaptureLocks(workspace, finalMetadata, locks, lockOwners);
+                configDigests = NuGetConfigs.Capture(workspace, finalMetadata, source, home, originals);
             }
             // Unselected siblings have no published lock. Remove only our placeholders
             // before default SDK globs can capture them as graph inputs.
@@ -190,17 +184,10 @@ internal static class NuGetUpdate
                     File.Delete(seed);
                 }
             }
-            foreach (var (name, value) in PrivateProfile(scratch))
-            {
-                Environment.SetEnvironmentVariable(name, value);
-            }
-            Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(engine, "MSBuild.dll"));
-            Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(engine, "Sdks"));
-            Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(sdk, "dotnet"));
+            IsolatedDotnet.ApplyProfileProcess(home);
+            MSBuildContext.ConfigureEnvironment(engine, disableWorkloadResolver: true);
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", packageRoot);
             Environment.SetEnvironmentVariable("NUGET_HTTP_CACHE_PATH", httpCache);
-            Environment.SetEnvironmentVariable("MSBuildEnableWorkloadResolver", "false");
-            var finalMetadata = NuGetRestoreMetadata.Read(workspace);
             var restored = finalMetadata.Select(metadata => WorkspaceView.Safe(
                 Path.GetRelativePath(workspace, metadata.ProjectPath).Replace('\\', '/'))).ToHashSet(StringComparer.Ordinal);
             string[] missing;
@@ -242,10 +229,10 @@ internal static class NuGetUpdate
                     {
                         helper.StageLock(workspace, native);
                     }
-                    await Restore(sdk, workspace, packageRoot, native, helperProperties[native], scratch, engine, httpCache, helper, locked: check);
+                    await Restore(sdk, workspace, packageRoot, native, helperProperties[native], scratch, home, engine, httpCache, helper, locked: check);
                     helperLocks.Add(helper.Project, stable);
                 }
-                finalMetadata = NuGetRestoreMetadata.Read(workspace);
+                finalMetadata = NuGetRestoreMetadata.Read(workspace, metadataCache);
                 foreach (var helper in mappings.CppCliHelpers.Values)
                 {
                     helper.Verify(workspace, finalMetadata);
@@ -256,6 +243,7 @@ internal static class NuGetUpdate
                 {
                     File.WriteAllText(Path.Combine(workspace, stable), locks[stable]);
                 }
+                configDigests = NuGetConfigs.Capture(workspace, finalMetadata, source, home, originals);
             }
             var packages = await NuGetArchives.Read(packageRoot);
             var manifest = JsonSerializer.Serialize(new
@@ -268,7 +256,7 @@ internal static class NuGetUpdate
                 // Record authored configuration intent, including the build-only framework.
                 properties,
                 entryProperties = mappings.EntryProperties,
-                configDigests = NuGetConfigs.Capture(workspace, finalMetadata, source, Path.Combine(scratch, "home"), originals),
+                configDigests = configDigests ?? NuGetConfigs.Capture(workspace, finalMetadata, source, home, originals),
                 lockFiles = locks.Keys.ToArray(),
                 packages,
             }, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
@@ -322,43 +310,14 @@ internal static class NuGetUpdate
         return Path.Combine(root, "rules-msbuild", "nuget-http");
     }
 
-    private static Dictionary<string, string> PrivateProfile(string scratch)
-    {
-        var home = Path.Combine(scratch, "home");
-        var environment = new Dictionary<string, string>
-        {
-            ["HOME"] = home,
-            ["DOTNET_CLI_HOME"] = home
-        };
-        // NuGet reads the Windows roaming profile independently of HOME.
-        if (OperatingSystem.IsWindows())
-        {
-            // NuGet probes ProgramFiles(x86) first for machine-wide settings.
-            environment["PROGRAMFILES(X86)"] = Path.Combine(home, "ProgramFilesX86");
-            environment["PROGRAMFILES"] = Path.Combine(home, "ProgramFiles");
-            environment["USERPROFILE"] = home;
-            environment["APPDATA"] = Path.Combine(home, "AppData", "Roaming");
-            environment["LOCALAPPDATA"] = Path.Combine(home, "AppData", "Local");
-        }
-        foreach (var directory in environment.Values)
-        {
-            Directory.CreateDirectory(directory);
-        }
-        return environment;
-    }
-
     private static async Task Restore(string sdk, string workspace, string packages, string project, Dictionary<string, string> properties,
-        string scratch, string engine, string httpCache, CppCliHelper? helper = null, bool locked = false, bool cppRestore = false)
+        string scratch, string home, string engine, string httpCache, CppCliHelper? helper = null, bool locked = false, bool cppRestore = false)
     {
         if (!File.Exists(Path.Combine(workspace, project)))
         {
             throw new InvalidDataException("Missing entry project: " + project);
         }
-        var start = new ProcessStartInfo(Path.Combine(sdk, "dotnet")) { WorkingDirectory = workspace, UseShellExecute = false };
-        if (cppRestore || helper is not null)
-        {
-            start.Environment[CppHelperBinding.RestorePhase] = "true";
-        }
+        var start = OfflineRestore.CreateStartInfo(sdk, workspace, cppRestorePhase: cppRestore || helper is not null);
         string[] command = helper is not null
             ? ["msbuild", project, "-t:" + CppHelperBinding.Target(project, helper.Project), GraphEntryProperties.Argument("RestorePackagesPath", packages), "-p:RestoreForce=true"]
             : ["restore", project, "--packages", packages, "--force-evaluate"];
@@ -373,7 +332,6 @@ internal static class NuGetUpdate
         {
             start.ArgumentList.Add(GraphEntryProperties.Argument(name, value));
         }
-        IsolatedDotnet.Apply(start.Environment);
         foreach (var (name, value) in new Dictionary<string, string>
         {
             ["DOTNET_ROOT"] = sdk,
@@ -385,10 +343,7 @@ internal static class NuGetUpdate
         {
             start.Environment[name] = value;
         }
-        foreach (var (name, value) in PrivateProfile(scratch))
-        {
-            start.Environment[name] = value;
-        }
+        IsolatedDotnet.ApplyProfile(start.Environment, home);
         using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start NuGet Restore");
         await child.WaitForExitAsync();
         if (child.ExitCode != 0)
@@ -422,35 +377,31 @@ internal static class NuGetUpdate
         }
     }
 
-    internal static string Digest(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
-    }
+    internal static string Digest(string path) => FileDigests.Sha256Upper(path);
 
     internal static void Copy(string source, string destination, Dictionary<string, string> originals)
     {
         foreach (var path in Directory.EnumerateFileSystemEntries(source))
         {
             var name = Path.GetFileName(path);
-            if (name is ".git" or ".tools" or ".cache" or ".nuget" or ".package-source" or ".cli" or "bin" or "obj" || name.StartsWith("bazel-", StringComparison.Ordinal) && Directory.Exists(path))
+            var isDirectory = Directory.Exists(path);
+            if (MSBuildPolicy.IsIgnoredWorkspaceEntry(name, isDirectory))
             {
                 continue;
             }
-            if (new FileInfo(path).LinkTarget is not null)
+            if (new FileInfo(path).LinkTarget is not null || (OperatingSystem.IsWindows() && isDirectory && new DirectoryInfo(path).LinkTarget is not null))
             {
                 throw new InvalidDataException("NuGet update requires authored files without symlinks: " + path);
             }
             var target = Path.Combine(destination, name);
-            if (Directory.Exists(path))
+            if (isDirectory)
             {
                 Directory.CreateDirectory(target);
                 Copy(path, target, originals);
             }
             else
             {
-                File.Copy(path, target);
-                originals.Add(path, Digest(target));
+                originals.Add(path, FileDigests.CopyAndSha256Upper(path, target));
             }
         }
     }

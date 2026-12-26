@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Build.Construction;
 
 namespace RulesMSBuild.ProjectSync;
@@ -7,6 +8,7 @@ namespace RulesMSBuild.ProjectSync;
 internal sealed class GraphMappings
 {
     private readonly Mappings mappings;
+    private readonly ConcurrentDictionary<(string FullPath, ProjectBinding Binding), string[]> verifiedInputs = new();
 
     internal GraphMappings(string? path)
     {
@@ -31,7 +33,10 @@ internal sealed class GraphMappings
         return binding.FrameworkOverrides.GetValueOrDefault(framework) ?? binding;
     }
 
-    internal static IEnumerable<string> Inputs(ProjectRootElement document, string logical, ProjectBinding binding)
+    internal string[] Inputs(ProjectRootElement document, string logical, ProjectBinding binding) =>
+        verifiedInputs.GetOrAdd((document.FullPath, binding), _ => ComputeInputs(document, logical, binding));
+
+    private static string[] ComputeInputs(ProjectRootElement document, string logical, ProjectBinding binding)
     {
         if (!binding.Documents.TryGetValue(logical, out var contract))
         {
@@ -41,12 +46,12 @@ internal sealed class GraphMappings
             }
             return [];
         }
-        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(document.FullPath)));
+        var digest = FileDigests.Sha256Lower(document.FullPath);
         if (contract.Sha256 != digest || !document.Targets.Select(target => target.Name).ToHashSet(StringComparer.Ordinal).SetEquals(contract.Targets) ||
             !document.UsingTasks.Select(task => task.TaskName).ToHashSet(StringComparer.Ordinal).SetEquals(contract.Tasks))
         {
             throw new InvalidDataException("Custom document contract changed: " + logical);
         }
-        return contract.Inputs.Select(WorkspaceView.Safe);
+        return contract.Inputs.Select(WorkspaceView.Safe).ToArray();
     }
 }
