@@ -4,19 +4,19 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class Program
 {
-    public static int Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
         try
         {
             Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
-            return Execute(args, preparation: null);
+            return await Execute(args, preparation: null);
         }
         finally
         {
         }
     }
 
-    private static int Execute(string[] args, PreparedWorkspace? preparation)
+    private static async Task<int> Execute(string[] args, PreparedWorkspace? preparation)
     {
         var root = CliHost.CreateRoot("Synchronize MSBuild projects into Bazel graph contracts and Starlark declarations.");
 
@@ -27,10 +27,10 @@ internal static class Program
             var initSdk = new Argument<string>("sdk-directory");
             init.Add(initWorkspace);
             init.Add(initSdk);
-            init.SetAction(parseResult =>
+            init.SetAction(async (parseResult, _) =>
             {
                 using var sdkDirectory = ConfigureSdk(parseResult.GetRequiredValue(initSdk));
-                WorkspaceInit.Run(
+                await WorkspaceInit.Run(
                     WorkspaceView.PhysicalPath(parseResult.GetRequiredValue(initWorkspace)),
                     sdkDirectory.Path,
                     parseResult.UnmatchedTokens.ToArray());
@@ -96,7 +96,7 @@ internal static class Program
             prepare.Add(inputsArg);
             prepare.Add(mappingsArg);
             prepare.Add(sdkArg);
-            prepare.SetAction(parseResult =>
+            prepare.SetAction(async (parseResult, _) =>
             {
                 using var preparedWorkspace = new PreparedWorkspace();
                 var configured = preparedWorkspace.Configure([
@@ -108,7 +108,7 @@ internal static class Program
                     parseResult.GetRequiredValue(sdkArg),
                     .. parseResult.UnmatchedTokens
                 ]);
-                return Execute(configured, preparedWorkspace);
+                return await Execute(configured, preparedWorkspace);
             });
             root.Add(prepare);
         }
@@ -172,12 +172,15 @@ internal static class Program
             var singleNode = Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1";
             Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE", null);
             var packageBuild = parseResult.GetValue(packageBuildOpt);
+            var inferReferences = parseResult.GetValue(inferReferencesOpt);
+            preparation?.ProjectSources(rootPath, packageBuild, inferReferences);
+            var staging = !packageBuild ? WorkspaceStagingMode.Evaluation :
+                preparation is null ? WorkspaceStagingMode.PackageCopy : WorkspaceStagingMode.PreparedPackage;
             using var view = WorkspaceView.Create(
                 rootPath,
                 inputs,
                 runfiles,
-                packageBuild: packageBuild,
-                inPlacePackageBuild: packageBuild && preparation?.DirectPackageBuild == true);
+                staging);
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");
@@ -199,11 +202,11 @@ internal static class Program
                 SingleNode: singleNode,
                 PartitionReport: parseResult.GetValue(partitionReportOpt),
                 DeclaredSources: preparation?.Sources,
-                InferReferences: parseResult.GetValue(inferReferencesOpt)));
+                InferReferences: inferReferences));
             return 0;
         });
 
-        return CliHost.Run(root, args);
+        return await CliHost.RunAsync(root, args);
     }
 
     private static SdkDirectory ConfigureSdk(string sdkArgument)

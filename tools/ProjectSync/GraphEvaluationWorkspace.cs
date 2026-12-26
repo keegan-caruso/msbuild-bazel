@@ -25,14 +25,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             if (ownedRoot)
             {
                 {
-                    WorkspaceView.CopyWorkspaceEntries(
-                        source,
-                        Root,
-                        copyFiles: true,
-                        skipGeneratedFiles: true,
-                        skipNuGetConfig: false,
-                        exemptGraphTools: true,
-                        symlinkError: "Graph sync directory symlink requires an explicit input: ");
+                    WorkspaceView.CopyWorkspaceEntries(source, Root, WorkspaceCopyPolicy.Restore);
                 }
             }
             properties = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk) };

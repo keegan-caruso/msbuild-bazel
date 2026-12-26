@@ -3,6 +3,18 @@ using System.Text.Json.Serialization;
 
 namespace RulesMSBuild.ProjectSync;
 
+internal enum WorkspaceStagingMode
+{
+    Evaluation, PackageCopy, PreparedPackage
+}
+
+internal sealed record WorkspaceCopyPolicy(bool CopyFiles, bool SkipNuGetConfig, string SymlinkError)
+{
+    internal static WorkspaceCopyPolicy Evaluation { get; } = new(false, true, "Directory symlink requires explicit sync inputs: ");
+    internal static WorkspaceCopyPolicy Package { get; } = new(true, true, "Graph sync directory symlink requires an explicit input: ");
+    internal static WorkspaceCopyPolicy Restore { get; } = Package with { SkipNuGetConfig = false };
+}
+
 internal sealed record SyncInput(string Path, string Label, string Runfile, bool Directory = false, bool BuildOnly = false);
 internal sealed record SyncPackage(string Id, string Version, string Runfile, bool Archive = false);
 internal sealed record SyncBinding(string Label, string Property, string[] Runfiles, string Entry, bool Closure = false);
@@ -67,8 +79,7 @@ internal sealed class WorkspaceView : IDisposable
         string root,
         string? manifest,
         string? runfiles,
-        bool packageBuild = false,
-        bool inPlacePackageBuild = false)
+        WorkspaceStagingMode mode = WorkspaceStagingMode.Evaluation)
     {
         if (manifest is null)
         {
@@ -80,16 +91,17 @@ internal sealed class WorkspaceView : IDisposable
         }
         var resolver = new Runfiles(runfiles);
         var inputs = JsonSerializer.Deserialize<SyncInputs>(File.ReadAllText(manifest), new JsonSerializerOptions { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow }) ?? throw new InvalidDataException("Empty sync input manifest");
-        return CreateBound(root, inputs, resolver, packageBuild, inPlacePackageBuild);
+        return CreateBound(root, inputs, resolver, mode);
     }
 
     internal static WorkspaceView CreateBound(
         string root,
         SyncInputs inputs,
         Runfiles resolver,
-        bool packageBuild = false,
-        bool inPlacePackageBuild = false)
+        WorkspaceStagingMode mode = WorkspaceStagingMode.Evaluation)
     {
+        var packageBuild = mode != WorkspaceStagingMode.Evaluation;
+        var inPlacePackageBuild = mode == WorkspaceStagingMode.PreparedPackage;
         var stagingRoot = inPlacePackageBuild
             ? root
             : PhysicalPath(Directory.CreateTempSubdirectory("msbuild-sync-").FullName);
@@ -102,16 +114,7 @@ internal sealed class WorkspaceView : IDisposable
             var hadAuthoredConfig = File.Exists(Path.Combine(root, configName));
             if (!inPlacePackageBuild)
             {
-                CopyWorkspaceEntries(
-                    root,
-                    stagingRoot,
-                    copyFiles: packageBuild,
-                    skipGeneratedFiles: packageBuild,
-                    skipNuGetConfig: true,
-                    exemptGraphTools: packageBuild,
-                    symlinkError: packageBuild
-                        ? "Graph sync directory symlink requires an explicit input: "
-                        : "Directory symlink requires explicit sync inputs: ");
+                CopyWorkspaceEntries(root, stagingRoot, packageBuild ? WorkspaceCopyPolicy.Package : WorkspaceCopyPolicy.Evaluation);
             }
             var createdDirs = new HashSet<string>(StringComparer.Ordinal) { stagingRoot };
             foreach (var input in inputs.Inputs)
@@ -340,11 +343,7 @@ internal sealed class WorkspaceView : IDisposable
     internal static void CopyWorkspaceEntries(
         string source,
         string destination,
-        bool copyFiles,
-        bool skipGeneratedFiles,
-        bool skipNuGetConfig,
-        bool exemptGraphTools,
-        string symlinkError,
+        WorkspaceCopyPolicy policy,
         bool top = true,
         bool inToolTree = false)
     {
@@ -355,15 +354,15 @@ internal sealed class WorkspaceView : IDisposable
             var isDirectory = (attributes & FileAttributes.Directory) != 0;
             if (!inToolTree)
             {
-                if (MSBuildPolicy.IsIgnoredWorkspaceEntry(name, isDirectory, includeGeneratedToolDirs: skipGeneratedFiles))
+                if (MSBuildPolicy.IsIgnoredWorkspaceEntry(name, isDirectory, includeGeneratedToolDirs: policy.CopyFiles))
                 {
                     continue;
                 }
-                if (skipGeneratedFiles && top && name is (GraphStarlarkEmitter.ContractName or GraphStarlarkEmitter.BuildName))
+                if (policy.CopyFiles && top && name is (GraphStarlarkEmitter.ContractName or GraphStarlarkEmitter.BuildName))
                 {
                     continue;
                 }
-                if (skipNuGetConfig && name.Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase))
+                if (policy.SkipNuGetConfig && name.Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -372,7 +371,7 @@ internal sealed class WorkspaceView : IDisposable
             if ((attributes & FileAttributes.ReparsePoint) != 0 &&
                 (isDirectory || File.ResolveLinkTarget(entry, returnFinalTarget: true) is not { Exists: true }))
             {
-                throw new InvalidDataException(symlinkError + entry);
+                throw new InvalidDataException(policy.SymlinkError + entry);
             }
             var target = Path.Combine(destination, name);
             if (isDirectory)
@@ -383,15 +382,11 @@ internal sealed class WorkspaceView : IDisposable
                 CopyWorkspaceEntries(
                     entry,
                     target,
-                    copyFiles,
-                    skipGeneratedFiles,
-                    skipNuGetConfig,
-                    exemptGraphTools,
-                    symlinkError,
+                    policy,
                     top: false,
-                    inToolTree: inToolTree || (exemptGraphTools && top && name == ".graph-tools"));
+                    inToolTree: inToolTree || (policy.CopyFiles && top && name == ".graph-tools"));
             }
-            else if (copyFiles)
+            else if (policy.CopyFiles)
             {
                 SyncFiles.Copy(entry, target, ensureDirectory: false);
             }

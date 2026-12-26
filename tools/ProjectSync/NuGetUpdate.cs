@@ -7,6 +7,8 @@ namespace RulesMSBuild.ProjectSync;
 // NuGet resolves in an owned workspace. Builds consume only the resulting locks.
 internal static class NuGetUpdate
 {
+    internal sealed record PreparedUpdate(string Workspace, string PackageRoot, NuGetArchive[] Packages, Dictionary<string, string> Products);
+
     private sealed record Options(
         string Workspace,
         string SdkRoot,
@@ -25,9 +27,9 @@ internal static class NuGetUpdate
     {
         var command = CliHost.CreateCommand("nuget-update", "Resolve NuGet packages and write native lock files and nuget.lock.json.");
         var (bind, _) = Configure(command);
-        command.SetAction(parseResult =>
+        command.SetAction(async (parseResult, _) =>
         {
-            Execute(bind(parseResult), prepare: null).GetAwaiter().GetResult();
+            await Execute(bind(parseResult), prepare: null);
             return 0;
         });
         return command;
@@ -79,7 +81,7 @@ internal static class NuGetUpdate
         return (Bind, command);
     }
 
-    internal static Task Run(string[] args, Action<string, string, NuGetArchive[], Dictionary<string, string>>? prepare = null)
+    internal static Task Run(string[] args, Action<PreparedUpdate>? prepare = null)
     {
         var root = CliHost.CreateRoot("Resolve NuGet packages.");
         var (bind, _) = Configure(root);
@@ -91,7 +93,7 @@ internal static class NuGetUpdate
         return Execute(bind(parseResult), prepare);
     }
 
-    private static async Task Execute(Options options, Action<string, string, NuGetArchive[], Dictionary<string, string>>? prepare)
+    private static async Task Execute(Options options, Action<PreparedUpdate>? prepare)
     {
         var source = WorkspaceView.PhysicalPath(options.Workspace);
         // Init passes its selected SDK view. Keep MSBuild imports under the same root
@@ -266,26 +268,8 @@ internal static class NuGetUpdate
             {
                 throw new InvalidDataException("NuGet manifest overlaps a project lockfile");
             }
-            prepare?.Invoke(workspace, packageRoot, packages, products);
-            foreach (var (relative, digest) in originals)
-            {
-                var path = Path.Combine(source, relative);
-                if (!File.Exists(path) || Digest(path) != digest)
-                {
-                    throw new InvalidDataException("Input changed during NuGet update: " + relative);
-                }
-            }
-            if (check)
-            {
-                if (products.Any(pair => !File.Exists(pair.Key) || File.ReadAllText(pair.Key) != pair.Value))
-                {
-                    throw new InvalidDataException("NuGet locks are stale; run the update target");
-                }
-            }
-            else
-            {
-                Publish(products);
-            }
+            prepare?.Invoke(new(workspace, packageRoot, packages, products));
+            VerifyAndPublish(source, originals, products, check);
             if (distdir is not null)
             {
                 NuGetArchives.Export(packageRoot, packages, distdir);
@@ -295,6 +279,29 @@ internal static class NuGetUpdate
         finally
         {
             Directory.Delete(scratch, true);
+        }
+    }
+
+    private static void VerifyAndPublish(string source, Dictionary<string, string> originals, Dictionary<string, string> products, bool check)
+    {
+        foreach (var (relative, digest) in originals)
+        {
+            var path = Path.Combine(source, relative);
+            if (!File.Exists(path) || Digest(path) != digest)
+            {
+                throw new InvalidDataException("Input changed during NuGet update: " + relative);
+            }
+        }
+        if (check)
+        {
+            if (products.Any(pair => !File.Exists(pair.Key) || File.ReadAllText(pair.Key) != pair.Value))
+            {
+                throw new InvalidDataException("NuGet locks are stale; run the update target");
+            }
+        }
+        else
+        {
+            Publish(products);
         }
     }
 

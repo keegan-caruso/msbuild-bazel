@@ -53,6 +53,19 @@ internal static class CliHost
         });
     }
 
+    internal static async Task<int> RunAsync(RootCommand root, string[] args)
+    {
+        try
+        {
+            return await root.Parse(args, Parser).InvokeAsync(Invocation);
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 1;
+        }
+    }
+
     internal static int Run(RootCommand root, string[] args)
     {
         try

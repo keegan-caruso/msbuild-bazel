@@ -13,7 +13,7 @@ internal static class WorkspaceInit
     private sealed record Description(string Build, string[] Entries, bool HasPackages, string Command,
         bool HasTests, string? MappingPath, GraphMappings Mappings);
 
-    internal static void Run(string root, string sdk, string[] args)
+    internal static async Task Run(string root, string sdk, string[] args)
     {
         string[] outputs = ["graph.generated.json", "graph.generated.bzl", "BUILD.bazel"];
         foreach (var name in outputs.Append("BUILD"))
@@ -31,7 +31,7 @@ internal static class WorkspaceInit
             File.WriteAllText(Path.Combine(stage.FullName, "BUILD.bazel"), description.Build);
             if (description.HasPackages)
             {
-                PreparePackages(root, sdk, outputs, stage.FullName, description);
+                await PreparePackages(root, sdk, outputs, stage.FullName, description);
             }
             else
             {
@@ -102,50 +102,7 @@ internal static class WorkspaceInit
     private static Description Describe(string root, string sdk, string[] args)
     {
         var selection = args;
-        var initCommand = CliHost.CreateRoot("Initialize a Bazel MSBuild workspace.");
-        var mappingsOption = new Option<string[]>("--mappings") { DefaultValueFactory = _ => [] };
-        var workspaceOption = new Option<bool>("--workspace");
-        var solutionOption = new Option<string?>("--solution");
-        var projectOption = new Option<string?>("--project");
-        var testOption = new Option<string[]>("--test") { DefaultValueFactory = _ => [] };
-        initCommand.Add(mappingsOption);
-        initCommand.Add(workspaceOption);
-        initCommand.Add(solutionOption);
-        initCommand.Add(projectOption);
-        initCommand.Add(testOption);
-
-        var parsed = initCommand.Parse(args, CliHost.Parser);
-        if (parsed.Errors.Count > 0)
-        {
-            throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
-        }
-
-        var mappingValues = parsed.GetValue(mappingsOption) ?? [];
-        if (mappingValues.Length > 1)
-        {
-            throw new ArgumentException("Specify --mappings once with a workspace-relative JSON file");
-        }
-        string? mappingPath = null;
-        if (mappingValues.Length == 1)
-        {
-            mappingPath = WorkspaceView.Safe(mappingValues[0]);
-            if (!mappingPath.EndsWith(".json", StringComparison.Ordinal) || mappingPath.Contains(':') || mappingPath.StartsWith('@'))
-            {
-                throw new ArgumentException("Expected a workspace-relative .json mapping file");
-            }
-        }
-
-        var workspaceFlag = parsed.GetValue(workspaceOption);
-        var solutionValue = parsed.GetValue(solutionOption);
-        var projectValue = parsed.GetValue(projectOption);
-        var testValues = parsed.GetValue(testOption) ?? [];
-        var modeCount = (workspaceFlag ? 1 : 0) + (solutionValue is not null ? 1 : 0) + (projectValue is not null ? 1 : 0);
-        if (modeCount > 1 || (testValues.Length > 0 && projectValue is null))
-        {
-            throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
-        }
-        var workspace = workspaceFlag || solutionValue is not null;
-
+        var (mappingPath, workspace, solutionValue, projectValue, testValues) = ParseSelection(args);
         var mappings = new GraphMappings(mappingPath is null ? null : Path.Combine(root, mappingPath));
         var solution = solutionValue is null ? null : WorkspaceView.Safe(solutionValue);
         var entries = new List<string>();
@@ -264,6 +221,64 @@ internal static class WorkspaceInit
             throw new ArgumentException("Each project can be selected only once");
         }
         var hasPackages = HasPackages(root, entries, properties, mappings, collection, evaluationContext, loadedProjects);
+        var build = RenderBuild(global, workspace, entries, applications, libraries, tests, mappingPath, options, hasPackages);
+        var command = workspace ? "bazel build //:workspace" : applications.Count == 0 ? "bazel build //:app" : "bazel run //:app";
+        return new Description(Stamp(build, selection), entries.ToArray(), hasPackages, command, tests.Count != 0, mappingPath, mappings);
+    }
+
+    private sealed record Selection(string? MappingPath, bool Workspace, string? Solution, string? Project, string[] Tests);
+
+    private static Selection ParseSelection(string[] args)
+    {
+        var initCommand = CliHost.CreateRoot("Initialize a Bazel MSBuild workspace.");
+        var mappingsOption = new Option<string[]>("--mappings") { DefaultValueFactory = _ => [] };
+        var workspaceOption = new Option<bool>("--workspace");
+        var solutionOption = new Option<string?>("--solution");
+        var projectOption = new Option<string?>("--project");
+        var testOption = new Option<string[]>("--test") { DefaultValueFactory = _ => [] };
+        initCommand.Add(mappingsOption);
+        initCommand.Add(workspaceOption);
+        initCommand.Add(solutionOption);
+        initCommand.Add(projectOption);
+        initCommand.Add(testOption);
+
+        var parsed = initCommand.Parse(args, CliHost.Parser);
+        if (parsed.Errors.Count > 0)
+        {
+            throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
+        }
+
+        var mappingValues = parsed.GetValue(mappingsOption) ?? [];
+        if (mappingValues.Length > 1)
+        {
+            throw new ArgumentException("Specify --mappings once with a workspace-relative JSON file");
+        }
+        string? mappingPath = null;
+        if (mappingValues.Length == 1)
+        {
+            mappingPath = WorkspaceView.Safe(mappingValues[0]);
+            if (!mappingPath.EndsWith(".json", StringComparison.Ordinal) || mappingPath.Contains(':') || mappingPath.StartsWith('@'))
+            {
+                throw new ArgumentException("Expected a workspace-relative .json mapping file");
+            }
+        }
+
+        var workspaceFlag = parsed.GetValue(workspaceOption);
+        var solutionValue = parsed.GetValue(solutionOption);
+        var projectValue = parsed.GetValue(projectOption);
+        var testValues = parsed.GetValue(testOption) ?? [];
+        var modeCount = (workspaceFlag ? 1 : 0) + (solutionValue is not null ? 1 : 0) + (projectValue is not null ? 1 : 0);
+        if (modeCount > 1 || (testValues.Length > 0 && projectValue is null))
+        {
+            throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
+        }
+        var workspace = workspaceFlag || solutionValue is not null;
+        return new(mappingPath, workspace, solutionValue, projectValue, testValues);
+    }
+
+    private static string RenderBuild(bool global, bool workspace, List<string> entries, List<string> applications, List<string> libraries,
+        List<string> tests, string? mappingPath, Dictionary<string, Dictionary<string, string>> options, bool hasPackages)
+    {
         var build = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
             load(":graph.generated.bzl", "app_graph")
@@ -323,9 +338,7 @@ internal static class WorkspaceInit
             build += "    package_lock = \"@nuget//:packages\",\n";
         }
         build += ")\n";
-
-        var command = workspace ? "bazel build //:workspace" : applications.Count == 0 ? "bazel build //:app" : "bazel run //:app";
-        return new Description(Stamp(build, selection), entries.ToArray(), hasPackages, command, tests.Count != 0, mappingPath, mappings);
+        return build;
     }
 
     private static string? TestProtocol(Project project, string path)
@@ -416,7 +429,7 @@ internal static class WorkspaceInit
         return graph.ProjectNodes.Any(node => node.ProjectInstance.GetItems("PackageReference").Count != 0);
     }
 
-    private static void PreparePackages(string root, string sdk, string[] outputs, string stage, Description description)
+    private static async Task PreparePackages(string root, string sdk, string[] outputs, string stage, Description description)
     {
         const string registration = """
 
@@ -435,16 +448,17 @@ internal static class WorkspaceInit
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         var entries = description.Entries;
         string[] mappingArgs = description.MappingPath is null ? [] : ["--mappings", description.MappingPath];
-        NuGetUpdate.Run([root, sdkRoot, .. entries, "--sdk-version", Path.GetFileName(sdk), .. mappingArgs],
-            (workspace, packageRoot, packages, products) =>
+        await NuGetUpdate.Run([root, sdkRoot, .. entries, "--sdk-version", Path.GetFileName(sdk), .. mappingArgs],
+            update =>
             {
+                var (workspace, packageRoot, packages, products) = update;
                 var archives = packages.Select(package =>
                 {
                     var id = package.id.ToLowerInvariant();
                     var path = $"{id}/{package.version}/{id}.{package.version}.nupkg";
                     return new SyncPackage(package.id, package.version, path, Archive: true);
                 }).ToArray();
-                using var view = WorkspaceView.CreateBound(workspace, new SyncInputs([], archives, "@nuget//:packages"), new Runfiles(packageRoot), packageBuild: true);
+                using var view = WorkspaceView.CreateBound(workspace, new SyncInputs([], archives, "@nuget//:packages"), new Runfiles(packageRoot), WorkspaceStagingMode.PackageCopy);
                 GraphGenerator.Run(new SyncOptions(
                     Root: view.Root,
                     Sdk: sdk,
@@ -468,7 +482,7 @@ internal static class WorkspaceInit
                     }
                 }
                 products.Add(module, original + "\n" + registration + "\n");
-            }).GetAwaiter().GetResult();
+            });
     }
 
     private static IEnumerable<string> SolutionEntries(string root, string solution)
