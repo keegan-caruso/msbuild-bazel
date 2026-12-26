@@ -108,7 +108,7 @@ def _runtime_layout(ctx):
         inputs = products + [graph.contract, request] + ctx.files.native + ctx.files.data,
         outputs = [output],
         # Released helpers predate the ASP.NET Core framework dependency.
-        managed = ctx.attr.framework_name == "Microsoft.AspNetCore.App",
+        mode = "unified" if ctx.attr.framework_name == "Microsoft.AspNetCore.App" else "artifact_tools",
         mnemonic = "MSBuildRuntimeLayout",
     )
     identity = MSBuildProductInfo(

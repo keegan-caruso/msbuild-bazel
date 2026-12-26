@@ -146,7 +146,7 @@ def _write_contracts(ctx, plans):
         inputs = [ctx.file.contract, plan],
         outputs = plans.keys(),
         # Released native-v0.1.1 helpers predate contract selection.
-        managed = True,
+        mode = "unified",
         mnemonic = "MSBuildGraphContract",
     )
 

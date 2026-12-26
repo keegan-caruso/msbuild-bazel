@@ -1,7 +1,7 @@
 """Local project synchronization, invoked explicitly with bazel run."""
 
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "SyncProfileSettingInfo", "shell_env_exports")
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "unified_native_tools", "windows_launcher", "windows_tools")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -265,8 +265,8 @@ def _diagnostic_impl(ctx):
     command = ctx.attr.command
     target = ctx.attr.target
     win_tools = windows_tools(ctx)
-    if unified_native_tools(ctx):
-        tools = ctx.toolchains[Label("//msbuild:native_tools_type")]
+    tools = target_native_tools(ctx)
+    if tools and unified_native_tools(ctx):
         if win_tools:
             request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
             ctx.actions.write(request, json.encode({"command": command, "target": target}))

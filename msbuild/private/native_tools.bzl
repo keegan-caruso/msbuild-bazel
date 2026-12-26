@@ -21,7 +21,7 @@ def unified_artifact_tools(ctx):
     tools = ctx.toolchains[_TYPE]
     return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
 
-def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, launcher = False, **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -29,14 +29,16 @@ def artifact_action(ctx, arguments, inputs, transitive = [], managed = False, la
         arguments: ArtifactTools command and parameters.
         inputs: Direct request and data files.
         transitive: Additional input depsets.
-        managed: Require the in-tree helper for features absent from legacy releases.
-        launcher: Prefer tools.launcher (BuildLauncher on legacy releases, unified ArtifactTools on newer releases).
+        mode: Select "artifact_tools", "launcher", or "unified" for commands that
+            require unified native tools or the in-tree managed helper.
         **kwargs: Remaining ctx.actions.run options.
     """
     tools = ctx.toolchains[_TYPE]
-    if tools and launcher:
+    if mode not in ["artifact_tools", "launcher", "unified"]:
+        fail("Unknown ArtifactTools action mode: " + repr(mode))
+    if tools and mode == "launcher":
         executable = tools.launcher
-    elif tools and (not managed or getattr(tools, "unified", False)):
+    elif tools and (mode != "unified" or getattr(tools, "unified", False)):
         executable = tools.artifact_tools
     else:
         sdk = ctx.toolchains[TOOLCHAIN]
@@ -93,7 +95,7 @@ def windows_tools(ctx):
     tools = target_native_tools(ctx)
     return tools if tools and tools.rid.startswith("win-") else None
 
-def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, environment = {}, tool = None):
+def windows_launcher(ctx, tools, request, inputs, transitive, tool, outputs = None, environment = {}):
     """Expose an unchanged PE and its runfile request to Bazel run or test.
 
     Args:
@@ -102,9 +104,9 @@ def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, en
         request: Launch configuration file.
         inputs: Runfile inputs.
         transitive: Additional runfile depset.
+        tool: Explicit native helper ("artifact_tools" or "launcher").
         outputs: Default rule outputs if distinct from the launcher.
         environment: Extra test environment.
-        tool: Explicit native helper ("artifact_tools" or "launcher").
 
     Returns:
         Executable and launch environment providers.
@@ -112,10 +114,10 @@ def windows_launcher(ctx, tools, request, inputs, transitive, outputs = None, en
     executable = ctx.actions.declare_file(ctx.label.name + ".exe")
     if tool == "launcher":
         source = tools.launcher
-    elif tool == "artifact_tools" or outputs != None:
+    elif tool == "artifact_tools":
         source = tools.artifact_tools
     else:
-        source = tools.launcher
+        fail("Unknown Windows launcher tool: " + repr(tool))
     ctx.actions.run(
         executable = tools.launcher,
         arguments = ["install", source.path, executable.path],

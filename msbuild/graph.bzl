@@ -530,23 +530,28 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         external_paths = selection.pop("_external_paths")
         roots = [labels[path] for path in selection["entry_projects"]]
         attrs = _manual_attrs(kwargs | selection)
+        restore_attrs = attrs
         if shared_srcs != None and not kwargs.get("source_root") and not kwargs.get("input_paths"):
             scoped = {path: True for path in shared_srcs}
+            compile_sources = {}
             for project in owned_projects:
                 globs = project_compile_globs.get(project, [])
                 for path in project_inputs_map.get(project, []):
                     scoped[path] = True
                 if globs:
                     for matched in native.glob(globs, exclude = glob_excludes, allow_empty = True):
-                        scoped[matched] = True
+                        compile_sources[matched] = True
             for project in external_paths:
                 for path in project_inputs_map.get(project, []):
                     if path in definitions_set:
                         scoped[path] = True
-            attrs["srcs"] = sorted(scoped)
             attrs["srcs_scoped"] = True
+            if independent:
+                # Glob-only sources belong to Build. Keep explicitly shared inputs even if a glob matches them.
+                restore_attrs = dict(attrs, srcs = sorted(scoped))
+            attrs["srcs"] = sorted(scoped | compile_sources)
         if independent:
-            _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **attrs)
+            _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **restore_attrs)
             attrs["partition_assets"] = ":" + target + "__restore"
         if attrs.get("srcs_scoped"):
             attrs["project_inputs"] = {}

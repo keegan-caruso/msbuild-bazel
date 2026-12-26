@@ -27,7 +27,7 @@ def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
         arguments = ["copy", graph.directory.path + "/" + directory, output.path, assembly],
         inputs = [graph.directory],
         outputs = [output],
-        launcher = True,
+        mode = "launcher",
         mnemonic = mnemonic,
     )
     return output
@@ -71,7 +71,7 @@ def _native_runtime(ctx, graph, directory, assembly, data):
         arguments = ["metadata", tree.path, index.path if index else "", json.encode(sorted(copies)), original.path, entry.dirname] + [f.basename for f in metadata],
         inputs = [tree, original] + ([index] if index else []),
         outputs = metadata + [entry],
-        launcher = True,
+        mode = "launcher",
         mnemonic = "MSBuildRunfilesMetadata",
     )
     files[assembly] = entry
@@ -261,8 +261,6 @@ msbuild_graph_layouts = rule(
 def _output(ctx):
     restore = MSBuildGraphRestoreInfo in ctx.attr.graph
     graph = ctx.attr.graph[MSBuildGraphRestoreInfo] if restore else ctx.attr.graph[MSBuildGraphInfo]
-    if graph.directory == None:
-        fail("This Restore target does not expose a single output tree")
     tree = graph.directory
     if ctx.attr.intermediate:
         if restore or not graph.intermediates:
@@ -291,6 +289,10 @@ def _output(ctx):
     if artifacts and ctx.attr.directory and path in artifacts.runtime:
         compose_artifacts(ctx, output, runtime_inputs(artifacts, path, "."), "MSBuildGraphOutput")
         return [DefaultInfo(files = depset([output]))]
+    if tree == None:
+        if restore:
+            fail("This Restore target does not expose a single output tree")
+        fail("This partition has no workspace. Select a declared product or export the path from the aggregate graph.")
     workspace = tree.path + ("/prepared" if restore else "")
     request = ctx.actions.declare_file(ctx.label.name + ".output.json")
     ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": workspace, "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
