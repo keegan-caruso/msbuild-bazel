@@ -20,6 +20,7 @@ _TEMPLATES = _COMPONENT + ["//msbuild/source_sdk:source_action.bzl", "//msbuild/
     "pin.json",
     "pin-linux-x64.json",
     "runtime_strip.bzl",
+    "sdk_declarations.bzl",
     "sdk-layout-linux-arm64-11.json",
     "sdk_zstd.py",
 ]]
@@ -31,10 +32,14 @@ _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/archive_inputs": _COMPONENT,
-    "source_sdk/bootstrap_preparation": [_FIXTURE_HOST, _SDK + "acquire_x64.py", _SDK + "prepare_x64_bootstrap.py", _SDK + "inventory.py"],
+    "source_sdk/bootstrap_preparation": [_SDK + "prepare_x64_bootstrap.py"] + [
+        "scripts/source_runtime/" + file + ".py"
+        for file in ["__init__", "acquisition", "common", "state"]
+    ],
     "source_sdk/component_graph_prepare": _COMPONENT_GRAPH,
     "source_sdk/component_sdk11": _COMPONENT_GRAPH + _BENCH + [
         _SDK + "component_sdk11.py",
+        _SDK + "test_source_action_prepare.py",
         _SDK + "component_action.bzl",
         _SDK + "component_outputs.py",
         _SDK + "evaluate_graph.py",
@@ -44,8 +49,8 @@ _INPUTS = {
     "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl"],
     "source_sdk/sdk_benchmark": _TEMPLATES + _BENCH,
     "source_sdk/sdk_pack_layout": ["//msbuild/source_sdk:source_action.bzl"],
-    "source_sdk/sdk_zstd": _TEMPLATES + [_SDK + "test_sdk_pack_layout.py"],
-    "source_sdk/source_action_prepare": _TEMPLATES + [_SDK + "acquire_x64.py"],
+    "source_sdk/sdk_zstd": _TEMPLATES + [_SDK + "test_sdk_pack_layout.py", _SDK + "test_source_action_prepare.py"],
+    "source_sdk/source_action_prepare": _TEMPLATES,
     "host_tooling/cross_host_recovery": _RECOVERY + [_GRAPH + "cross_host_recovery.py", _GRAPH + "private_http_cache.py"],
     "host_tooling/linux_action_recovery": _RECOVERY,
     "host_tooling/native_environment": _NATIVE + [
@@ -114,7 +119,20 @@ def contributor_tests(name = "contributor_tests"):
         data = ["//:scripts/toolchain-pins.sh"],
         size = "small",
     )
+    fixture_test(
+        name = "runtime_native_preparation",
+        src = "tests/runtime/native_preparation_controls.py",
+        data = [
+            _FIXTURE_HOST,
+            "//:native_preparation_sources",
+            "tests/runtime/native_driver.py",
+            "tests/runtime/native_environment.py",
+            "tests/runtime/native_prepare.py",
+            "tests/runtime/native_version.py",
+        ],
+    )
     suites = {
+        "runtime": [":runtime_native_preparation"],
         "bootstrap": [":bootstrap_toolchain_pins"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
     }

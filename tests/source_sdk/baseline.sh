@@ -21,7 +21,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 if [[ "$architecture" == x64 ]]; then
     [[ $# -eq 3 ]] || { echo 'x64 baseline requires the pinned acquisition directory' >&2; exit 2; }
     acquisition="$(cd -- "$3" && pwd)"
-    python3 "$here/acquire_x64.py" "$acquisition" --verify
+    python3 "$here/prepare_x64_bootstrap.py" "$acquisition" --verify
     [[ ! -e "$source_root/.dotnet" ]] || { echo 'Use a fresh source tree for x64 bootstrap staging' >&2; exit 2; }
     mkdir "$source_root/.dotnet"
     tar -xzf "$acquisition/dotnet-sdk-10.0.100-rc.2.25502.107-linux-x64.tar.gz" -C "$source_root/.dotnet"

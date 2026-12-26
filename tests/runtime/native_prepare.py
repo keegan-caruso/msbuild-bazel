@@ -24,6 +24,7 @@ from fixture_host import digest
 from native_driver import COMMIT, build_recipe, write_driver, write_build
 from native_version import version_inputs
 
+
 def prepare_native(args):
     assert platform.system() == 'Linux' and platform.machine() == 'aarch64', 'Qualified environment is Linux ARM64'
     source, workspace = args.source.resolve(), args.workspace.resolve()
@@ -49,7 +50,6 @@ def prepare_native(args):
         assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=source,text=True).strip()==commit
         source_sha256 = None
         paths = subprocess.check_output(['git','ls-files','src/coreclr','src/native','eng/native','eng/common/native','eng/Versions.props'],cwd=source,text=True).splitlines()
-
 
     def normalize(entry):
         entry.uid=entry.gid=entry.mtime=0

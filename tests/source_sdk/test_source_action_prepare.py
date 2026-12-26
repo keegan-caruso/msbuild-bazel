@@ -2,9 +2,6 @@
 import ast
 import hashlib
 import io
-import threading
-from concurrent.futures import ThreadPoolExecutor
-from acquire_x64 import download, verify
 import json
 import os
 from pathlib import Path
@@ -12,11 +9,11 @@ import subprocess
 import tempfile
 import tarfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 import source_action_prepare
 
 from source_action_prepare import platform_configuration, validate_bootstrap_host, write_bazel_files
-from types import SimpleNamespace
 
 
 def declared_targets(workspace):
@@ -30,11 +27,9 @@ def declared_targets(workspace):
              'stripped_runtime', 'msbuild_sdk', 'msbuild_graph_runner', 'msbuild_graph', 'msbuild_graph_test']
     scope = {name: rule(name) for name in names}
     scope['native'] = SimpleNamespace(filegroup=rule('filegroup'))
+    scope['load'] = lambda *args: None
     for name in ['sdk_declarations.bzl', 'BUILD.bazel']:
-        tree = ast.parse((workspace / name).read_text(), filename=name)
-        tree.body = [node for node in tree.body if not (isinstance(node, ast.Expr)
-                     and isinstance(node.value, ast.Call) and getattr(node.value.func, 'id', '') == 'load')]
-        exec(compile(tree, name, 'exec'), scope)
+        exec(compile((workspace / name).read_text(), name, 'exec'), scope)
     return targets
 
 
@@ -173,29 +168,6 @@ class SourceActionTemplatesTests(unittest.TestCase):
                         source_action_prepare.main()
                 self.assertFalse(output.exists())
 
-    def test_identical_concurrent_downloads_publish_once_and_preserve_stale_partials(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            destination = root / 'sdk.tar.gz'
-            stale = root / 'sdk.tar.gz.partial'
-            stale.write_bytes(b'other run')
-            pin = {'bytes': 8, 'sha256': hashlib.sha256(b'original').hexdigest(), 'url': 'https://fixture.invalid/sdk'}
-            barrier = threading.Barrier(2)
-            def response(*args, **kwargs):
-                barrier.wait(timeout=5)
-                return io.BytesIO(b'original')
-            with patch('acquire_x64.urllib.request.urlopen', side_effect=response), ThreadPoolExecutor(2) as pool:
-                results = [pool.submit(download, destination, pin) for _ in range(2)]
-                for result in results:
-                    result.result(timeout=10)
-            self.assertEqual(destination.read_bytes(), b'original')
-            self.assertEqual(stale.read_bytes(), b'other run')
-            self.assertEqual(set(root.iterdir()), {destination, stale})
-            destination.write_bytes(b'corrupt!')
-            with self.assertRaisesRegex(ValueError, 'identity mismatch'):
-                download(destination, pin)
-            self.assertEqual(destination.read_bytes(), b'corrupt!')
-
     def test_build_script_passes_selected_architecture_to_native_boundary(self):
         for architecture in ['arm64', 'x64']:
             with patch.object(source_action_prepare, 'build_prefix', return_value='# native boundary\n') as prefix:
@@ -238,16 +210,6 @@ class SourceActionTemplatesTests(unittest.TestCase):
             self.assertEqual(targets['graph'], dict(rule='msbuild_graph', runner=':runner', contract='app-contract.json',
                              srcs=['App.csproj', 'App.cs'], project_outputs={'App.csproj|net10.0': ['bin/Release/net10.0', 'App.dll', 'Exe']}))
             self.assertEqual(targets['produced']['runtime_identifier'], 'linux-arm64')
-
-    def test_acquired_bootstrap_rejects_changed_bytes(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            archive = Path(temporary) / 'sdk.tar.gz'
-            archive.write_bytes(b'original')
-            pin = {'bytes': 8, 'sha256': hashlib.sha256(b'original').hexdigest()}
-            verify(archive, pin)
-            archive.write_bytes(b'corrupt!')
-            with self.assertRaisesRegex(ValueError, 'identity mismatch'):
-                verify(archive, pin)
 
     def test_bootstrap_elf_must_match_selected_architecture(self):
         with tempfile.TemporaryDirectory() as temporary:

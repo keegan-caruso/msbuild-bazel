@@ -2,13 +2,47 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
+import tempfile
 
-from acquire_x64 import verify
-from inventory import digest
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from source_runtime.acquisition import acquire_archives
+from source_runtime.state import digest
+
+
+def verify(path, pin):
+    if not path.is_file() or path.stat().st_size != pin['bytes'] or digest(path) != pin['sha256']:
+        raise ValueError('Acquisition identity mismatch: ' + str(path))
+
+
+def acquire(directory, pins, verify_only=False):
+    missing = {}
+    for key in ['bootstrapSdk', 'previouslySourceBuiltArtifacts', 'controllerSdk']:
+        pin = pins[key]
+        path = directory / pin['url'].rsplit('/', 1)[1]
+        if verify_only or path.exists():
+            verify(path, pin)
+        else:
+            missing[path.name] = pin
+    if not missing:
+        return
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as temporary:
+        base = Path(temporary)
+        for name, source in acquire_archives(base, missing).items():
+            # Publish a private copy atomically, never a writable link into the cache.
+            staged = base / name
+            shutil.copyfile(source, staged)
+            verify(staged, missing[name])
+            try:
+                os.link(staged, directory / name)
+            except FileExistsError:
+                verify(directory / name, missing[name])
 
 
 def prepare(source, pin):
@@ -71,10 +105,16 @@ def prepare(source, pin):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('source', type=Path)
+    parser.add_argument('directory', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--acquire', action='store_true', help='Fetch the pinned x64 inputs with Bazel')
+    mode.add_argument('--verify', action='store_true', help='Verify existing inputs offline')
     args = parser.parse_args()
     pin = json.loads(Path(__file__).with_name('pin-linux-x64.json').read_text())
-    print(json.dumps(prepare(args.source.resolve(), pin), indent=2))
+    if args.acquire or args.verify:
+        acquire(args.directory.resolve(), pin, args.verify)
+    else:
+        print(json.dumps(prepare(args.directory.resolve(), pin), indent=2))
 
 
 if __name__ == '__main__':

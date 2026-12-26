@@ -10,7 +10,7 @@ import unittest
 
 
 def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_files=None,
-           sdk_directories=None, managed_only=False, keep_dotnet_tools=False):
+           sdk_directories=None, managed_only=False, keep_dotnet_tools=False, lean=()):
     """Run the Starlark implementation's Python-compatible body with action capture."""
     source = (Path(__file__).parents[2] / 'msbuild/source_sdk/source_action.bzl').read_text()
     node = next(node for node in ast.parse(source).body
@@ -23,7 +23,7 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
         path = root / name
         return SimpleNamespace(path=str(path), dirname=str(path.parent))
     ctx = SimpleNamespace(label=SimpleNamespace(name='layout'),
-                          attr=SimpleNamespace(lean_format_exclusions=[], managed_only=managed_only, keep_dotnet_tools=keep_dotnet_tools,
+                          attr=SimpleNamespace(lean_format_exclusions=list(lean), managed_only=managed_only, keep_dotnet_tools=keep_dotnet_tools,
                                                pack_names=packs, native_aot_packs=native_aot,
                                                split_frameworks=split_frameworks, packages={},
                                                sdk_version=sdk_version, sdk_files=sdk_files or [],
@@ -32,7 +32,15 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
                           files=SimpleNamespace(packages=[]),
                           actions=SimpleNamespace(declare_file=declare, declare_directory=declare,
                                                   run_shell=lambda **kw: calls.append(kw)))
-    return namespace['_sdk_layout'](ctx), calls[0]
+    groups = namespace['_sdk_layout'](ctx)
+    # Full, split, managed and lean gzip layouts all work without host Python.
+    calls[0]['command'] = 'python3() { return 99; }\n' + calls[0]['command']
+    return groups, calls[0]
+
+
+def extract(action):
+    return subprocess.run(['bash', '-c', action['command'], '--', *action['arguments']],
+                          env=action['env'], capture_output=True, text=True)
 
 
 class SdkPackLayoutTests(unittest.TestCase):
@@ -73,24 +81,33 @@ class SdkPackLayoutTests(unittest.TestCase):
                         entry = tarfile.TarInfo('packs/' + (name[5:] if name.startswith('file:') else name + '/payload'))
                         entry.size = 7
                         archive.addfile(entry, io.BytesIO(b'payload'))
-                result = subprocess.run(['bash', '-c', action['command'], '--', *action['arguments']],
-                                        capture_output=True, text=True)
+                result = extract(action)
                 self.assertEqual(result.returncode == 0, archived == ['Ref', 'ILCompiler'], result.stderr)
                 self.assertEqual((root / 'layout/packs/Ref/payload').read_bytes(), b'payload')
+                if archived == ['Ref']:
+                    # A legacy whole-tree extraction has no required pack list.
+                    _, legacy = layout(root, [], [])
+                    extract(legacy).check_returncode()
 
 
-    def test_legacy_layout_does_not_require_inventory_python(self):
+    def test_lean_extraction_rejects_broken_roslyn_links(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            _, action = layout(root, [], [])
+            _, action = layout(root, ['Ref'], [], True, '11.0.100', [],
+                               ['DotnetTools', 'FSharp', 'Roslyn'], True, True, ['task.dll'])
             with tarfile.open(root / 'sdk.tar.gz', 'w:gz') as archive:
-                entry = tarfile.TarInfo('packs/Ref/payload')
-                entry.size = 7
-                archive.addfile(entry, io.BytesIO(b'payload'))
-            command = 'python3() { return 99; }\n' + action['command']
-            result = subprocess.run(['bash', '-c', command, '--', *action['arguments']],
-                                    capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
+                for path in ['shared/Microsoft.NETCore.App', 'shared/Microsoft.AspNetCore.App',
+                             'packs/Ref', 'sdk/11.0.100/FSharp', 'sdk/11.0.100/DotnetTools']:
+                    entry = tarfile.TarInfo(path)
+                    entry.type, entry.mode = tarfile.DIRTYPE, 0o755
+                    archive.addfile(entry)
+                archive.addfile(tarfile.TarInfo('sdk/11.0.100/DotnetTools/dotnet-format/task.dll'))
+                link = tarfile.TarInfo('sdk/11.0.100/Roslyn/task.dll')
+                link.type, link.linkname = tarfile.SYMTYPE, '../DotnetTools/dotnet-format/task.dll'
+                archive.addfile(link)
+            result = extract(action)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Broken SDK link', result.stderr)
 
     def test_framework_inventory_rejects_hidden_files_and_directories(self):
         for unexpected in ['', '.hidden', '.hidden/payload']:
@@ -105,8 +122,7 @@ class SdkPackLayoutTests(unittest.TestCase):
                         entry = tarfile.TarInfo(name)
                         entry.size = 7
                         archive.addfile(entry, io.BytesIO(b'payload'))
-                result = subprocess.run(['bash', '-c', action['command'], '--', *action['arguments']],
-                                        capture_output=True, text=True)
+                result = extract(action)
                 self.assertEqual(result.returncode == 0, not unexpected, result.stderr)
 
 class SdkCompilerLayoutTests(unittest.TestCase):
@@ -145,8 +161,7 @@ class SdkCompilerLayoutTests(unittest.TestCase):
                         entry.mode = 0o755
                         archive.addfile(entry)
                         archive.addfile(tarfile.TarInfo(prefix + name + '/nested/payload'))
-                result = subprocess.run(['bash', '-c', action['command'], '--', *action['arguments']],
-                                        capture_output=True, text=True)
+                result = extract(action)
                 self.assertEqual(result.returncode == 0, not missing, result.stderr)
                 if not missing:
                     for name in skipped:
@@ -211,8 +226,7 @@ class SdkCompilerLayoutTests(unittest.TestCase):
                         else:
                             entry.size = 7
                             archive.addfile(entry, io.BytesIO(b'payload'))
-                result = subprocess.run(['bash', '-c', action['command'], '--', *action['arguments']],
-                                        capture_output=True, text=True)
+                result = extract(action)
                 self.assertEqual(result.returncode == 0, mutation == 'valid', result.stderr)
                 if mutation == 'valid':
                     self.assertEqual((root / 'layout/sdk/11.0.100/DotnetTools/payload').read_bytes(), b'payload')

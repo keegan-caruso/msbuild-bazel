@@ -258,14 +258,15 @@ def _sdk_layout(ctx):
     frameworks = directories[1:1 + len(shared)]
     ctx.actions.run_shell(
         inputs = [ctx.file.archive] + ctx.files.packages,
+        tools = [ctx.file._zipper] if ctx.attr.packages else [],
         outputs = files + directories,
         env = {"CHECK_SDK_LINKS": "1"} if lean else {},
-        arguments = [ctx.file.archive.path, dotnet.dirname, "split" if ctx.attr.split_frameworks else "full", " ".join(pack_names), sdk_version, " ".join(sdk_files), " ".join(sdk_directories), " ".join(exclusions)] + [value for package, destination in ctx.attr.packages.items() for value in [package.files.to_list()[0].path, destination]],
+        arguments = [ctx.file.archive.path, dotnet.dirname, "split" if ctx.attr.split_frameworks else "full", " ".join(pack_names), sdk_version, " ".join(sdk_files), " ".join(sdk_directories), " ".join(exclusions), ctx.file._zipper.path if ctx.attr.packages else ""] + [value for package, destination in ctx.attr.packages.items() for value in [package.files.to_list()[0].path, destination]],
         command = """set -euo pipefail
 archive="$1"; root="$2"; framework_mode="$3"; declared_packs="$4"; sdk_version="$5"; sdk_files="$6"; sdk_directories="$7"; shift 7
 # Only validated path components occur in these patterns. Never glob them in the shell.
 read -r -a tar_options <<< "--no-same-owner $1"
-shift
+zipper="$2"; shift 2
 mkdir -p "$root"
 case "$archive" in
     *.tar.zst) python3 -c 'from compression import zstd; import shutil, sys; shutil.copyfileobj(zstd.open(sys.argv[1], "rb"), sys.stdout.buffer)' "$archive" | tar "${tar_options[@]}" -xf - -C "$root" ;;
@@ -274,40 +275,36 @@ esac
 for directory in host shared sdk packs sdk-manifests templates library-packs metadata; do mkdir -p "$root/$directory"; done
 while test "$#" -gt 0; do
     package="$1"; destination="$2"; shift 2
-    python3 -m zipfile -e "$package" "$root/$destination"
+    mkdir -p "$root/$destination"
+    "$zipper" x "$package" -d "$root/$destination"
 done
-if test "$framework_mode" = split || test -n "$declared_packs" || test -n "$sdk_version"; then
-python3 - "$root" "$framework_mode" "$declared_packs" "$sdk_version" "$sdk_files" "$sdk_directories" <<'PYTHON'
-from pathlib import Path
-import os
-import sys
-root = Path(sys.argv[1])
-def check(directory, expected):
-    children = {entry.name: entry for entry in (root / directory).iterdir()}
-    if set(children) != set(expected):
-        raise ValueError("Unexpected " + directory + " inventory: " + repr(sorted(children)))
-    if any(not entry.is_dir() or entry.is_symlink() for entry in children.values()):
-        raise ValueError("Expected ordinary directories in " + directory)
-if sys.argv[2] == "split":
-    check("shared", ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"])
-if sys.argv[3]:
-    check("packs", sys.argv[3].split())
-if sys.argv[4]:
-    version = sys.argv[4]
-    check("sdk", [version])
-    sdk = root / "sdk" / version
-    files, directories = sys.argv[5].split(), sys.argv[6].split()
-    children = {entry.name: entry for entry in sdk.iterdir()}
-    if set(children) != set(files + directories):
-        raise ValueError("Unexpected SDK inventory: " + repr(sorted(children)))
-    for name, entry in children.items():
-        if entry.is_symlink() or (not entry.is_file() if name in files else not entry.is_dir()):
-            raise ValueError("Unexpected SDK entry type: " + name)
-if os.environ.get("CHECK_SDK_LINKS"):
-    for entry in root.rglob("*"):
-        if entry.is_symlink() and not entry.exists():
-            raise ValueError("Broken SDK link: " + str(entry))
-PYTHON
+# Each expected name is unique and validated at analysis. Counting every child,
+# including dotfiles, then checking each expected path also rejects extra files.
+shopt -s dotglob nullglob
+check_inventory() {
+    local dir="$root/$1" name
+    local entries=("$dir"/*) expected=($2 $3)
+    if [[ -L "$dir" || ! -d "$dir" || ${#entries[@]} -ne ${#expected[@]} ]]; then
+        echo "Unexpected SDK inventory in $dir" >&2
+        exit 1
+    fi
+    for name in $2; do
+        [[ -f "$dir/$name" && ! -L "$dir/$name" ]] || { echo "Expected regular SDK file $dir/$name" >&2; exit 1; }
+    done
+    for name in $3; do
+        [[ -d "$dir/$name" && ! -L "$dir/$name" ]] || { echo "Expected SDK directory $dir/$name" >&2; exit 1; }
+    done
+}
+if [[ "$framework_mode" == split ]]; then check_inventory shared "" "Microsoft.NETCore.App Microsoft.AspNetCore.App"; fi
+if [[ -n "$declared_packs" ]]; then check_inventory packs "" "$declared_packs"; fi
+if [[ -n "$sdk_version" ]]; then
+    check_inventory sdk "" "$sdk_version"
+    check_inventory "sdk/$sdk_version" "$sdk_files" "$sdk_directories"
+fi
+if [[ -n "${CHECK_SDK_LINKS:-}" ]]; then
+    find "$root" -type l -print0 | while IFS= read -r -d '' link; do
+        [[ -e "$link" ]] || { echo "Broken SDK link: $link" >&2; exit 1; }
+    done
 fi
 """,
         mnemonic = "SourceSdkLayout",
@@ -329,6 +326,7 @@ sdk_layout = rule(
     attrs = {
         "archive": attr.label(allow_single_file = [".tar.gz", ".tar.zst"], mandatory = True, cfg = "exec"),
         "packages": attr.label_keyed_string_dict(allow_files = [".nupkg"]),
+        "_zipper": attr.label(default = Label("@bazel_tools//tools/zip:zipper"), allow_single_file = True, cfg = "exec"),
         "split_frameworks": attr.bool(),
         "pack_names": attr.string_list(doc = "Exact pack directory inventory. Empty preserves the complete packs tree."),
         "native_aot_packs": attr.string_list(doc = "Pack directories omitted from the managed output group."),

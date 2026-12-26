@@ -40,7 +40,9 @@ class NativePreparationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / 'native'
             source.mkdir()
-            files = {'artifacts/obj/_version.h': b'generated product 10.0.0',
+            files = {'eng/native/version/_version.h': b'00,00,00,00000 "0.0.0"',
+                'eng/native/version/runtime_version.h': b'MajorVersion 0\nRuntimeProductVersion 0.0.0-dev\n',
+                'artifacts/obj/_version.h': b'generated product 10.0.0',
                 'artifacts/obj/runtime_version.h': b'generated runtime 10.0.0',
                 'build-native.sh': b'old', 'src/native/keep.txt': b'authored'}
             with tarfile.open(source / 'source.tar', 'w') as archive:
@@ -57,7 +59,7 @@ class NativePreparationTests(unittest.TestCase):
                     str(source), str(output), component, '--ninja'], check=True)
                 with tarfile.open(output / 'source.tar') as archive:
                     self.assertTrue(all(count == 1 for count in Counter(member.name for member in archive).values()))
-                    for name in ['artifacts/obj/_version.h', 'artifacts/obj/runtime_version.h', 'src/native/keep.txt']:
+                    for name in files.keys() - {'build-native.sh'}:
                         self.assertEqual(archive.extractfile(name).read(), files[name])
                     script = archive.extractfile('build-native.sh').read()
                     self.assertIn(b'-ninja', script)

@@ -90,6 +90,14 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 
 All current .NET 11 source builds target **Ubuntu 26.04 ARM64** (4 CPUs, 11–12 GiB RAM, Bubblewrap + nested namespaces, UID/GID 0 or 1000). Unsigned developer outputs only; signing and upstream test-suite parity are unqualified.
 
+### SDK and runtime preparation checks
+
+Run `bash scripts/bazel.sh test //tests/suites:source_sdk_tests //tests/suites:runtime_native_preparation //tests/suites:host_tooling_source_runtime`. The [x64 bootstrap helper](../tests/source_sdk/LINUX_X64.md) and Linux runtime setup share Bazel's pinned downloader. SDK qualification workspaces now load a shared target macro. Existing benchmark workspaces with inline targets still work.
+
+On Ubuntu 26.04 ARM64 with Bazel 9.3.3, small fixtures verified repository-cache recovery after removing the source archives, rejection of a changed digest, and an SDK layout package edit followed by a disk-cache hit in a fresh workspace. The gzip layout checks need Bash and tar. The optional zstd experiment still needs Python 3.14 and libzstd 1.5.7.
+
+In a prepared native fixture, `python3 tests/runtime/native_synthetic.py WORKSPACE NEW_REPORT_DIRECTORY` passed ten controls with Clang 18.1.8 and Bubblewrap. Source, header and compiler edits reran the action. All three reversions hit the disk cache. A missing header failed and the corrected input rebuilt. These checks cover local preparation and synthetic products. Full VMR, CoreCLR, native x64 and cross-host builds were outside this run.
+
 ### .NET 11 VMR on Ubuntu ARM64
 
 - **Direct VMR SDK (`dotnet.source_sdk`):** Builds SDK 11.0.100 + Core/ASP.NET 11.0.0 from signed VMR `297acf93` directly into `@dotnet//:layout` without an archive step; optional `@dotnet//:archive` matches layout paths, modes, and symlinks. `tests/source_sdk/consumer_scenarios.py` passed Pack, package consumption, Razor rendering, and Publish/run. `@dotnet//:doctor` checks prerequisites and disk usage without building the VMR.
