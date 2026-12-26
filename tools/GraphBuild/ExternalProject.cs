@@ -4,6 +4,38 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class ExternalProjects
 {
+    internal static void StageDependencyCopies(
+        ContractFiles files,
+        ExternalProject binding,
+        IReadOnlyDictionary<string, string>? copies,
+        IReadOnlyDictionary<string, ExternalProject> products,
+        string destinationPrefix,
+        Func<string, bool>? isAllowedDestination,
+        string errorPrefix)
+    {
+        var names = JsonSerializer.Deserialize<string[]>(File.ReadAllText(files.Resolve(binding.IndexPath)))
+            ?? throw new InvalidDataException("Missing external copy index");
+        var slash = binding.Implementation.LastIndexOf('/');
+        var directoryPrefix = slash < 0 ? "" : binding.Implementation[..(slash + 1)];
+        foreach (var name in names)
+        {
+            if (!name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var destination = directoryPrefix + name;
+            var target = files.Resolve(destinationPrefix + destination);
+            if (Path.GetFileName(name) != name ||
+                (isAllowedDestination is not null && !isAllowedDestination(target)) ||
+                copies?.GetValueOrDefault(destination) is not { } source ||
+                !products.TryGetValue(source, out var dependency))
+            {
+                throw new InvalidDataException(errorPrefix + destination);
+            }
+            File.Copy(files.Resolve(dependency.InputPath), target);
+        }
+    }
+
     internal static void Stage(GraphInputs inputs, Dictionary<string, ExternalProject> external)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -30,7 +62,7 @@ internal static class ExternalProjects
             {
                 throw new InvalidDataException("External project configuration mismatch: " + relative);
             }
-            if ((binding.Symbols.Length > 0 && binding.Symbols != Path.ChangeExtension(binding.Implementation, ".pdb")) ||
+            if ((binding.Symbols.Length > 0 && binding.Symbols != Path.ChangeExtension(binding.Implementation, ".pdb").Replace('\\', '/')) ||
                 project.GetPropertyValue("ProduceReferenceAssembly").Equals("true", StringComparison.OrdinalIgnoreCase) !=
                 (binding.Reference.Length != 0) || project.GetPropertyValue("DocumentationFile").Length != 0 ||
                 project.GetItems("PackageReference").Count != 0 || project.GetItems("ProjectReference").Any(item =>
@@ -63,23 +95,14 @@ internal static class ExternalProjects
                 // ResolveAssemblyReference probes beside the implementation when
                 // transitive ProjectReferences are disabled. Only expose copies
                 // actually selected by the producer and allowed by its contract.
-                var names = JsonSerializer.Deserialize<string[]>(File.ReadAllText(inputs.Files.Resolve(binding.IndexPath)))
-                    ?? throw new InvalidDataException("Missing external copy index");
-                foreach (var name in names)
-                {
-                    if (!name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-                    var destination = binding.Implementation[..(binding.Implementation.LastIndexOf('/') + 1)] + name;
-                    if (Path.GetFileName(name) != name || !inputs.OwnsOutput(node, inputs.Files.Resolve(destination)) ||
-                        inputs.For(node).DependencyCopies?.GetValueOrDefault(destination) is not { } producer ||
-                        !byPath.TryGetValue(producer, out var dependency))
-                    {
-                        throw new InvalidDataException("Unexpected external dependency copy: " + destination);
-                    }
-                    File.Copy(inputs.Files.Resolve(dependency.InputPath), inputs.Files.Resolve(destination));
-                }
+                StageDependencyCopies(
+                    inputs.Files,
+                    binding,
+                    inputs.For(node).DependencyCopies,
+                    byPath,
+                    destinationPrefix: "",
+                    isAllowedDestination: target => inputs.OwnsOutput(node, target),
+                    errorPrefix: "Unexpected external dependency copy: ");
             }
         }
         if (!seen.SetEquals(external.Keys))

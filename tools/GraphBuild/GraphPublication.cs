@@ -7,6 +7,11 @@ namespace RulesMSBuild.GraphBuild;
 // contract-owned outputs, never authorize additional paths from the staging tree.
 internal sealed record IntermediateOutput(string Directory, string? Reference, string? PublishDirectory);
 
+internal sealed record PublishedGraphState(
+    GraphContract Contract,
+    IntermediateOutput[] Intermediates,
+    IReadOnlyDictionary<string, string> OutputDigests);
+
 internal static class GraphPublication
 {
     internal static IEnumerable<IntermediateOutput> Intermediates(GraphInputs inputs, string target)
@@ -37,11 +42,10 @@ internal static class GraphPublication
             {
                 continue;
             }
-            var reference = Relative("TargetRefPath");
-            if (reference is null && Relative("TargetPath") is { } assembly)
-            {
-                reference = intermediate + "/ref/" + Path.GetFileName(assembly);
-            }
+            var referenceFull = GraphProjectKind.ReferenceAssemblyPath(project);
+            var reference = referenceFull is null
+                ? null
+                : RelativePathComponents.LogicalRelative(inputs.Files.Root, Path.TrimEndingDirectorySeparator(referenceFull));
             yield return new(intermediate, reference, publish);
         }
     }
@@ -51,9 +55,19 @@ internal static class GraphPublication
     private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null,
         Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null);
 
-    internal static void Publish(string contractPath, string staging, string output, string targetName, bool retainIntermediates, string? planPath = null, string? sandboxRoot = null, SandboxInputs? inputs = null)
+    internal static void Publish(
+        string contractPath,
+        string staging,
+        string output,
+        string targetName,
+        bool retainIntermediates,
+        string? planPath = null,
+        string? sandboxRoot = null,
+        SandboxInputs? inputs = null,
+        PublishedGraphState? handoff = null)
     {
-        var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
+        var contract = handoff?.Contract
+            ?? JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(contractPath))
             ?? throw new InvalidDataException("Missing graph publication contract");
         var source = new ContractFiles(sandboxRoot ?? Path.Combine(staging, "workspace"), staging, inputs);
         var split = planPath is not (null or "-");
@@ -71,20 +85,24 @@ internal static class GraphPublication
             {
                 continue;
             }
-            directories.UnionWith(project.OutputDirectories);
-            files.UnionWith(project.OutputFiles ?? []);
-            foreach (var configuration in project.Configurations ?? [])
-            {
-                directories.UnionWith(configuration.OutputDirectories);
-                files.UnionWith(configuration.OutputFiles ?? []);
-            }
+            directories.UnionWith(project.AllOutputDirectories());
+            files.UnionWith(project.AllOutputFiles());
         }
 
-        var reportPath = Path.Combine(staging, "report.json");
-        var report = JsonSerializer.Deserialize<Report>(File.ReadAllText(reportPath))
-            ?? throw new InvalidDataException("Missing graph publication report");
+        IntermediateOutput[] intermediateItems;
+        if (handoff is not null)
+        {
+            intermediateItems = handoff.Intermediates;
+        }
+        else
+        {
+            var reportPath = Path.Combine(staging, "report.json");
+            var report = JsonSerializer.Deserialize<Report>(File.ReadAllText(reportPath))
+                ?? throw new InvalidDataException("Missing graph publication report");
+            intermediateItems = report.intermediates ?? [];
+        }
         var intermediateRoots = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in report.intermediates ?? [])
+        foreach (var item in intermediateItems)
         {
             if (!directories.Contains(item.Directory))
             {
@@ -124,37 +142,44 @@ internal static class GraphPublication
             // A stale plan cannot promote staged inputs or private intermediates.
             var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(planPath!))
                 ?? throw new InvalidDataException("Missing artifact publication plan");
+            var planFiles = plan.Files.ToHashSet(StringComparer.Ordinal);
             var artifacts = new ContractFiles(Path.Combine(output, "files"), output);
             var extras = new ContractFiles(Path.Combine(output, "extras"), output);
             foreach (var file in plan.Files)
             {
                 MoveFile(products, artifacts, file, required: true);
             }
-            foreach (var implementation in plan.References ?? [])
+            var identityCache = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (plan.References is { Length: > 0 })
             {
-                if (!plan.Files.Contains(implementation) || !implementation.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                var references = new ContractFiles(Path.Combine(output, "references"), output);
+                foreach (var implementation in plan.References)
                 {
-                    throw new InvalidDataException("Undeclared assembly reference source: " + implementation);
-                }
-                var destination = new ContractFiles(Path.Combine(output, "references"), output).Resolve(implementation + ".json");
-                var candidates = plan.Copies?.GetValueOrDefault(Path.GetDirectoryName(implementation)!) ?? [];
-                var versions = new Dictionary<string, string>();
-                foreach (var (child, reference) in plan.Versions?.GetValueOrDefault(implementation) ?? [])
-                {
-                    if (contract.ExternalProjects?.TryGetValue(child, out var binding) == true)
+                    if (!planFiles.Contains(implementation) || !implementation.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                     {
-                        versions[child] = PartitionReferences.RuntimeIdentity(source.Resolve(binding.ReferenceInput));
+                        throw new InvalidDataException("Undeclared assembly reference source: " + implementation);
                     }
-                    else if (plan.Files.Contains(reference))
+                    var destination = references.Resolve(implementation + ".json");
+                    var implDir = Path.GetDirectoryName(implementation)!.Replace('\\', '/');
+                    var candidates = plan.Copies?.GetValueOrDefault(implDir) ?? [];
+                    var versions = new Dictionary<string, string>();
+                    foreach (var (child, reference) in plan.Versions?.GetValueOrDefault(implementation) ?? [])
                     {
-                        versions[child] = PartitionReferences.RuntimeIdentity(artifacts.Resolve(reference));
+                        if (contract.ExternalProjects?.TryGetValue(child, out var binding) == true)
+                        {
+                            versions[child] = PartitionReferences.RuntimeIdentity(source.Resolve(binding.ReferenceInput), identityCache);
+                        }
+                        else if (planFiles.Contains(reference))
+                        {
+                            versions[child] = PartitionReferences.RuntimeIdentity(artifacts.Resolve(reference), identityCache);
+                        }
                     }
+                    PartitionReferences.WriteDependencies(artifacts.Resolve(implementation), candidates, destination, versions);
                 }
-                PartitionReferences.WriteDependencies(artifacts.Resolve(implementation), candidates, destination, versions);
             }
             if (plan.Indirect is { Count: > 0 })
             {
-                File.WriteAllLines(Path.Combine(output, "unused.txt"), PartitionReferences.Unused(contract, source, plan.Indirect));
+                File.WriteAllLines(Path.Combine(output, "unused.txt"), PartitionReferences.Unused(contract, source, plan.Indirect, identityCache));
             }
             foreach (var directory in plan.Directories)
             {
@@ -169,7 +194,7 @@ internal static class GraphPublication
             }
             if (plan.Copies is { Count: > 0 } || contract.ExternalProjects is { Count: > 0 })
             {
-                CompactCopies(contract, plan, source, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output));
+                CompactCopies(contract, plan, source, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output), handoff?.OutputDigests);
             }
         }
         if (retainIntermediates)
@@ -193,20 +218,24 @@ internal static class GraphPublication
 
     // Candidates from sync are an upper bound. Record only copies that were
     // actually produced and can be replaced without changing the SDK layout.
-    private static void CompactCopies(GraphContract contract, Plan plan, ContractFiles workspace, ContractFiles artifacts, ContractFiles extras, ContractFiles indexes)
+    private static void CompactCopies(
+        GraphContract contract,
+        Plan plan,
+        ContractFiles workspace,
+        ContractFiles artifacts,
+        ContractFiles extras,
+        ContractFiles indexes,
+        IReadOnlyDictionary<string, string>? verifiedDigests)
     {
         var declared = new HashSet<KeyValuePair<string, string>>();
         foreach (var project in contract.Projects.Values)
         {
-            declared.UnionWith(project.DependencyCopies ?? []);
-            foreach (var configuration in project.Configurations ?? [])
-            {
-                declared.UnionWith(configuration.DependencyCopies ?? []);
-            }
+            declared.UnionWith(project.AllDependencyCopies());
         }
         var directories = plan.Directories.ToHashSet(StringComparer.Ordinal);
         var sources = artifacts.ResolveInputs(plan.Files);
         var digests = new Dictionary<string, string>(StringComparer.Ordinal);
+        var externalDigests = new Dictionary<string, string>(StringComparer.Ordinal);
         var external = new Dictionary<string, ExternalProject>(StringComparer.Ordinal);
         var required = new HashSet<string>(StringComparer.Ordinal);
         if (contract.ExternalProjects is { Count: > 0 } bindings)
@@ -229,6 +258,16 @@ internal static class GraphPublication
                 }
             }
         }
+        string ExternalDigest(ExternalProject binding)
+        {
+            if (!externalDigests.TryGetValue(binding.InputPath, out var digest))
+            {
+                digest = verifiedDigests?.GetValueOrDefault(binding.InputPath)
+                    ?? ContractFiles.Digest(workspace.Resolve(binding.InputPath));
+                externalDigests.Add(binding.InputPath, digest);
+            }
+            return digest;
+        }
         foreach (var (directory, candidates) in plan.Copies ?? [])
         {
             var matched = new SortedSet<string>(StringComparer.Ordinal);
@@ -246,9 +285,10 @@ internal static class GraphPublication
                     required.Remove(destination);
                     if (File.Exists(copy))
                     {
+                        var copyDigest = verifiedDigests?.GetValueOrDefault(destination) ?? ContractFiles.Digest(copy);
                         // The compiler-facing DLL is private to this action. The
                         // layout uses the producer's real DLL and associated PDB.
-                        if (source != binding.Implementation || ContractFiles.Digest(copy) != ContractFiles.Digest(workspace.Resolve(binding.InputPath)))
+                        if (source != binding.Implementation || copyDigest != ExternalDigest(binding))
                         {
                             throw new InvalidDataException("Unexpected external runtime copy: " + destination);
                         }
@@ -272,9 +312,11 @@ internal static class GraphPublication
                 }
                 if (!digests.TryGetValue(source, out var digest))
                 {
-                    digests.Add(source, digest = ContractFiles.Digest(original));
+                    digest = verifiedDigests?.GetValueOrDefault(source) ?? ContractFiles.Digest(original);
+                    digests.Add(source, digest);
                 }
-                if (ContractFiles.Digest(copy) == digest)
+                var actualCopyDigest = verifiedDigests?.GetValueOrDefault(destination) ?? ContractFiles.Digest(copy);
+                if (actualCopyDigest == digest)
                 {
                     File.Delete(copy);
                     matched.Add(name);

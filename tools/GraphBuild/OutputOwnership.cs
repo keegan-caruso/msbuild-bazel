@@ -5,7 +5,6 @@ namespace RulesMSBuild.GraphBuild;
 internal sealed class OutputOwnership<TOwner> where TOwner : class
 {
     private readonly string root;
-    private readonly OutputOwnershipIndex<TOwner> ownership;
     private readonly Dictionary<string, TOwner> directories;
     private readonly Dictionary<string, TOwner> files;
     private readonly string[] inputs;
@@ -13,12 +12,11 @@ internal sealed class OutputOwnership<TOwner> where TOwner : class
     internal OutputOwnership(string root, IEnumerable<(TOwner owner, string path)> directories,
         IEnumerable<(TOwner owner, string path)> files, IEnumerable<string> inputs)
     {
-        ownership = new OutputOwnershipIndex<TOwner>(directories, files);
         // Keep execution's fail-fast diagnostics and exact-path restrictions.
         this.root = OutputOwnershipIndex<TOwner>.CanonicalPath(root);
         this.inputs = inputs.Select(OutputOwnershipIndex<TOwner>.CanonicalPath).Distinct(OutputOwnershipIndex<TOwner>.PathComparer).Order(OutputOwnershipIndex<TOwner>.PathComparer).ToArray();
-        this.directories = SingleOwners(ownership.Directories, "Overlapping output directories: ");
-        this.files = SingleOwners(ownership.Files, "Overlapping output file ownership: ");
+        this.directories = BuildSingleOwners(directories, "Overlapping output directories: ");
+        this.files = BuildSingleOwners(files, "Overlapping output file ownership: ");
     }
 
     internal void Validate()
@@ -55,7 +53,22 @@ internal sealed class OutputOwnership<TOwner> where TOwner : class
         }
     }
 
-    internal TOwner? Owner(string path) => ownership.Owners(path, root).FirstOrDefault();
+    internal TOwner? Owner(string path)
+    {
+        var canonical = OutputOwnershipIndex<TOwner>.CanonicalPath(path);
+        if (files.TryGetValue(canonical, out var exact))
+        {
+            return exact;
+        }
+        foreach (var parent in Parents(canonical))
+        {
+            if (directories.TryGetValue(parent, out var owner))
+            {
+                return owner;
+            }
+        }
+        return null;
+    }
 
     private bool ContainsInput(string directory)
     {
@@ -72,6 +85,24 @@ internal sealed class OutputOwnership<TOwner> where TOwner : class
 
     private IEnumerable<string> Parents(string path) => OutputOwnershipIndex<TOwner>.Parents(path, root);
 
-    private static Dictionary<string, TOwner> SingleOwners(IReadOnlyDictionary<string, IReadOnlySet<TOwner>> index, string message) =>
-        index.ToDictionary(pair => pair.Key, pair => pair.Value.Count == 1 ? pair.Value.Single() : throw new InvalidDataException(message + pair.Key), OutputOwnershipIndex<TOwner>.PathComparer);
+    private static Dictionary<string, TOwner> BuildSingleOwners(IEnumerable<(TOwner owner, string path)> entries, string message)
+    {
+        var map = new Dictionary<string, TOwner>(OutputOwnershipIndex<TOwner>.PathComparer);
+        foreach (var (owner, rawPath) in entries)
+        {
+            var path = OutputOwnershipIndex<TOwner>.CanonicalPath(rawPath);
+            if (map.TryGetValue(path, out var existing))
+            {
+                if (!ReferenceEquals(existing, owner))
+                {
+                    throw new InvalidDataException(message + path);
+                }
+            }
+            else
+            {
+                map.Add(path, owner);
+            }
+        }
+        return map;
+    }
 }

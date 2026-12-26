@@ -9,7 +9,11 @@ internal sealed class GraphVerification(GraphInputs inputs, TemporaryOutputs tem
     private readonly Dictionary<ProjectGraphNode, string[]> outputDirectories = inputs.Graph.ProjectNodes.ToDictionary(node => node, node => inputs.OutputDirectories(node).ToArray());
     private readonly ConcurrentDictionary<ProjectGraphNode, HashSet<ProjectGraphNode>> dependencies = new();
     private readonly ConcurrentDictionary<ProjectGraphNode, HashSet<string>> dependencyCopyNames = new();
+    private readonly ConcurrentDictionary<ProjectGraphNode, string> configuredKeys = new();
     private readonly ConcurrentDictionary<string, Lazy<string>> outputDigests = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> relativeOutputDigests = new(StringComparer.Ordinal);
+
+    internal IReadOnlyDictionary<string, string> VerifiedRelativeDigests => relativeOutputDigests;
 
     internal void VerifyFreshBuild(GraphBuildResult result)
     {
@@ -48,10 +52,14 @@ internal sealed class GraphVerification(GraphInputs inputs, TemporaryOutputs tem
             {
                 var source = inputs.Files.ResolveInput(producer);
                 var immutable = inputs.IsDeclaredCopyInput(source);
-                if ((!IsDependencyOutput(node, source) && !immutable) || OutputDigest(source) != OutputDigest(file))
+                var sourceDigest = OutputDigest(source);
+                var copyDigest = OutputDigest(file);
+                if ((!IsDependencyOutput(node, source) && !immutable) || sourceDigest != copyDigest)
                 {
                     throw new InvalidDataException("Declared dependency copy does not match its producer: " + relative);
                 }
+                relativeOutputDigests[producer] = sourceDigest;
+                relativeOutputDigests[relative] = copyDigest;
             }
         }
     }
@@ -82,7 +90,7 @@ internal sealed class GraphVerification(GraphInputs inputs, TemporaryOutputs tem
                 ? DependencyNodes(reference).Where(dependency => GraphProjectKind.HasAssembly(dependency.ProjectInstance) || GraphProjectKind.IsNoTargets(dependency.ProjectInstance))
                 : new[] { reference }).Distinct();
         }
-        foreach (var reference in references.OrderBy(n => ConfiguredProjectKey.Create(n.ProjectInstance), StringComparer.Ordinal))
+        foreach (var reference in references.OrderBy(ConfiguredKey, StringComparer.Ordinal))
         {
             var authored = node.ProjectInstance.GetItems("ProjectReference").Where(item =>
                 Path.GetFullPath(item.EvaluatedInclude.Replace('\\', '/'), Path.GetDirectoryName(node.ProjectInstance.FullPath)!) == reference.ProjectInstance.FullPath);
@@ -107,13 +115,8 @@ internal sealed class GraphVerification(GraphInputs inputs, TemporaryOutputs tem
                     }
                     continue;
                 }
-                var path = project.GetPropertyValue("TargetRefPath");
-                if (path.Length == 0)
-                {
-                    path = Path.Combine(project.GetPropertyValue("IntermediateOutputPath"), "ref", Path.GetFileName(TargetPath(reference)));
-                }
-                path = Path.GetFullPath(path, Path.GetDirectoryName(project.FullPath)!);
-                if (!File.Exists(path))
+                var path = GraphProjectKind.ReferenceAssemblyPath(project);
+                if (path is null || !File.Exists(path))
                 {
                     path = TargetPath(reference);
                 }
@@ -124,6 +127,9 @@ internal sealed class GraphVerification(GraphInputs inputs, TemporaryOutputs tem
             }
         }
     }
+
+    private string ConfiguredKey(ProjectGraphNode node) =>
+        configuredKeys.GetOrAdd(node, static current => ConfiguredProjectKey.Create(current.ProjectInstance));
 
     private void ValidateCopyOwnership(ProjectGraphNode node, string relative)
     {

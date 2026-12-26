@@ -27,10 +27,10 @@ internal static class SandboxBuild
             }
             var inputs = new SandboxInputs(args[firstReference..]);
             var result = GraphRunner.Run(["action", root, contract, Path.Combine(scratch, "report.json"), "Build"],
-                GraphRunOptions.Read(), sandboxReferences: inputs);
+                GraphRunOptions.Read(), out var published, sandboxReferences: inputs);
             if (result == 0)
             {
-                GraphPublication.Publish(contract, scratch, output, "Build", false, plan, root, inputs);
+                GraphPublication.Publish(contract, scratch, output, "Build", false, plan, root, inputs, handoff: published);
             }
             return result;
         }
@@ -66,18 +66,6 @@ internal static class SandboxBuild
             }
         }
         throw new InvalidDataException("sandbox_inputs requires a local Bazel sandbox");
-    }
-
-    private static void RequireRealParents(string root, string relative, string diagnosticPath)
-    {
-        var full = Path.GetFullPath(relative, root);
-        for (var current = Path.GetDirectoryName(full)!; current != root; current = Path.GetDirectoryName(current)!)
-        {
-            if (new FileInfo(current).LinkTarget is not null || new DirectoryInfo(current).LinkTarget is not null)
-            {
-                throw new InvalidDataException("Symlinks are not supported in graph contracts: " + diagnosticPath);
-            }
-        }
     }
 
     private static string ResolveSandboxLink(string root, string linkPath, string diagnosticPath, string expectedSuffix, bool sourceInput, ref string? outerRoot)
@@ -168,6 +156,7 @@ internal static class SandboxBuild
         }
         inputs.ExceptWith(references);
         string? outerRoot = null;
+        var checkedParents = new HashSet<string>(StringComparer.Ordinal) { normalizedRoot };
         foreach (var relative in inputs)
         {
             if (!RelativePathComponents.IsSafeRelative(relative) || relative.StartsWith("bazel-out/", StringComparison.Ordinal) ||
@@ -175,11 +164,11 @@ internal static class SandboxBuild
             {
                 throw new InvalidDataException("Unsafe sandbox input: " + relative);
             }
-            RequireRealParents(normalizedRoot, relative, relative);
-            var target = ResolveSandboxLink(normalizedRoot, Path.Combine(normalizedRoot, relative), relative, relative, sourceInput: true, ref outerRoot);
+            var linkPath = Path.Combine(normalizedRoot, relative);
+            ContractFiles.RequireRealParents(normalizedRoot, linkPath, relative, checkedParents);
+            var target = ResolveSandboxLink(normalizedRoot, linkPath, relative, relative, sourceInput: true, ref outerRoot);
             links.Add(relative, target);
         }
-        files.ResolveInputs(links.Keys);
         for (var i = 0; i < referencePaths.Length; i += 2)
         {
             var path = referencePaths[i];
@@ -191,8 +180,8 @@ internal static class SandboxBuild
             }
             if (direct)
             {
-                RequireRealParents(normalizedRoot, path, relative);
                 var linkPath = Path.Combine(normalizedRoot, path);
+                ContractFiles.RequireRealParents(normalizedRoot, linkPath, relative, checkedParents);
                 var target = ResolveSandboxLink(normalizedRoot, linkPath, relative, path, sourceInput: false, ref outerRoot);
                 links.Add(relative, target);
                 links.References.Add(relative, linkPath);
@@ -206,7 +195,6 @@ internal static class SandboxBuild
         {
             throw new InvalidDataException("Missing sandbox references");
         }
-        files.ResolveInputs(links.References.Keys);
         foreach (var (relative, source) in copies)
         {
             var destination = files.Resolve(relative);

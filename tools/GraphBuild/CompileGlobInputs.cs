@@ -8,33 +8,29 @@ internal static class CompileGlobInputs
 {
     internal static GraphContract Expand(GraphContract contract, ContractFiles files)
     {
-        var patterns = contract.Projects.Values.SelectMany(project => (project.CompileGlobs ?? [])
-            .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.CompileGlobs ?? [])))
+        var patterns = contract.Projects.Values.SelectMany(project => project.AllCompileGlobs())
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         if (patterns.Length == 0)
         {
             return contract;
         }
-        if (contract.Version is not (11 or 12 or 13))
-        {
-            throw new InvalidDataException("Compile globs require graph contract version 11, 12 or 13");
-        }
-        var reserved = contract.SharedInputs.Concat((contract.DefinitionDigests ?? []).Keys)
-            .Concat(contract.Restore?.Inputs ?? []).Concat(contract.Restore?.Outputs ?? []);
-        var outputs = contract.Projects.Values.SelectMany(project => (project.OutputFiles ?? [])
-            .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.OutputFiles ?? [])));
-        var directories = contract.Projects.Values.SelectMany(project => project.OutputDirectories
-            .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.OutputDirectories)))
-            .Concat(contract.TemporaryDirectories ?? []);
+        contract.RequireVersion(11, "Compile globs");
+        var reservedAndOutputs = contract.SharedInputs.Concat((contract.DefinitionDigests ?? []).Keys)
+            .Concat(contract.Restore?.Inputs ?? []).Concat(contract.Restore?.Outputs ?? [])
+            .Concat(contract.Projects.Values.SelectMany(project => project.AllOutputFiles()))
+            .ToArray();
+        var directories = contract.Projects.Values.SelectMany(project => project.AllOutputDirectories())
+            .Concat(contract.TemporaryDirectories ?? [])
+            .ToArray();
         var members = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var pattern in patterns)
         {
-            if (reserved.Concat(outputs).Any(path => GraphSourcePattern.Matches(pattern, path)) ||
-                directories.Any(path => GraphSourcePattern.OverlapsDirectory(pattern, path)))
+            var compiled = GraphSourcePattern.Compile(pattern);
+            if (reservedAndOutputs.Any(compiled.Matches) || directories.Any(compiled.OverlapsDirectory))
             {
                 throw new InvalidDataException("Compile glob overlaps definitions, Restore or owned outputs: " + pattern);
             }
-            members.Add(pattern, Members(pattern, files));
+            members.Add(pattern, Members(compiled, files));
         }
         string[] Inputs(string[] explicitInputs, string[]? globs) => explicitInputs.Concat((globs ?? [])
             .SelectMany(pattern => members[pattern])).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
@@ -57,44 +53,48 @@ internal static class CompileGlobInputs
     internal static void VerifyUnchanged(GraphContract contract, ContractFiles files)
     {
         var projects = contract.Projects.Values;
-        var patterns = projects.SelectMany(project => (project.CompileGlobs ?? [])
-            .Concat((project.Configurations ?? []).SelectMany(configuration => configuration.CompileGlobs ?? []))).Distinct(StringComparer.Ordinal).ToArray();
+        var patterns = projects.SelectMany(project => project.AllCompileGlobs()).Distinct(StringComparer.Ordinal).ToArray();
         if (patterns.Length == 0)
         {
             return;
         }
-        var inputs = projects.SelectMany(project => project.Inputs.Concat((project.Configurations ?? []).SelectMany(configuration => configuration.Inputs)))
-            .ToHashSet(StringComparer.Ordinal);
+        var inputs = projects.SelectMany(project => project.AllInputs()).ToHashSet(StringComparer.Ordinal);
         foreach (var pattern in patterns)
         {
-            if (!Members(pattern, files).ToHashSet(StringComparer.Ordinal).SetEquals(inputs.Where(path => GraphSourcePattern.Matches(pattern, path))))
+            var compiled = GraphSourcePattern.Compile(pattern);
+            if (!Members(compiled, files).ToHashSet(StringComparer.Ordinal).SetEquals(inputs.Where(compiled.Matches)))
             {
                 throw new InvalidDataException("Build modified Compile glob membership: " + pattern);
             }
         }
     }
 
-    private static string[] Members(string pattern, ContractFiles files)
+    private static string[] Members(CompiledGraphSourcePattern compiled, ContractFiles files)
     {
-        var directory = GraphSourcePattern.Directory(pattern);
-        if (directory.Length != 0)
+        if (compiled.Directory.Length != 0)
         {
-            files.Resolve(directory);
+            files.Resolve(compiled.Directory);
         }
-        return GraphSourcePattern.Members(files.Root, pattern);
+        return compiled.Members(files.Root);
     }
 
     internal static void Validate(ProjectInstance instance, ProjectContract contract, ContractFiles files)
     {
-        foreach (var pattern in contract.CompileGlobs ?? [])
+        if (contract.CompileGlobs is not { Length: > 0 } globs)
         {
-            string Relative(string path) => RelativePathComponents.LogicalRelative(files.Root, Path.GetFullPath(path.Replace('\\', '/'), Path.GetDirectoryName(instance.FullPath)!)).Replace('\\', '/');
-            var actual = instance.GetItems("Compile").Select(item => Relative(item.EvaluatedInclude))
-                .Where(path => GraphSourcePattern.Matches(pattern, path)).ToHashSet(StringComparer.Ordinal);
-            var expected = contract.Inputs.Where(path => GraphSourcePattern.Matches(pattern, path)).ToHashSet(StringComparer.Ordinal);
-            var other = MSBuildPolicy.NonCompileItemKinds
-                .SelectMany(instance.GetItems).Select(item => Relative(item.EvaluatedInclude));
-            if (!actual.SetEquals(expected) || other.Any(path => GraphSourcePattern.Matches(pattern, path)))
+            return;
+        }
+        var projectDir = Path.GetDirectoryName(instance.FullPath)!;
+        string Relative(string path) => RelativePathComponents.LogicalRelative(files.Root, Path.GetFullPath(path.Replace('\\', '/'), projectDir));
+        var compileItems = instance.GetItems("Compile").Select(item => Relative(item.EvaluatedInclude)).ToArray();
+        var other = MSBuildPolicy.NonCompileItemKinds
+            .SelectMany(instance.GetItems).Select(item => Relative(item.EvaluatedInclude)).ToArray();
+        foreach (var pattern in globs)
+        {
+            var compiled = GraphSourcePattern.Compile(pattern);
+            var actual = compileItems.Where(compiled.Matches).ToHashSet(StringComparer.Ordinal);
+            var expected = contract.Inputs.Where(compiled.Matches).ToHashSet(StringComparer.Ordinal);
+            if (!actual.SetEquals(expected) || other.Any(compiled.Matches))
             {
                 throw new InvalidDataException("Compile glob no longer selects only Compile items; rerun sync: " + pattern);
             }
