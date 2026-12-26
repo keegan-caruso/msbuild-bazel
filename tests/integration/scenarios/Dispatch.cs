@@ -50,6 +50,7 @@ internal sealed partial class Scenario
             case "nuget_shared_projects": NugetSharedProjects(); break;
             case "nuget_update": NugetUpdate(); break;
             case "pack_publish_hooks": PackPublishHooks(); break;
+            case "package_locks": PackageLocks(); break;
             case "package_sdks": PackageSdks(); break;
             case "package_copies": PackageCopies(); break;
             case "preparation": Preparation(); break;

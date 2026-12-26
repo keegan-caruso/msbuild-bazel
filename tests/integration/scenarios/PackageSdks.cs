@@ -50,7 +50,7 @@ internal sealed partial class Scenario
         bool requested = prepared;
         prepared = false;
         Sync();
-        Contains(Bazel("run", "//:app"), "\ndeclared SDK\n");
+        Contains(Bazel("run", "//:app").Replace("\r\n", "\n"), "\ndeclared SDK\n");
         ConfigUnchanged();
         if (requested)
         {
@@ -58,11 +58,11 @@ internal sealed partial class Scenario
             Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true,"preparedRestore":true}}""");
             Sync();
             Check(Json(Contract)["Restore"] != null, "Missing prepared Restore contract");
-            Contains(Bazel("run", "//:app"), "\ndeclared SDK\n");
+            Contains(Bazel("run", "//:app").Replace("\r\n", "\n"), "\ndeclared SDK\n");
             Check((bool?)Json(GraphReport)["preparedRestore"] == true, "Restore was not prepared");
             Replace("App/Program.cs", "declared SDK", "edited SDK");
             string events = Path.Combine(Temp, "package-sdk-body.bep");
-            Contains(Bazel("run", "//:app", "--build_event_json_file=" + events), "\nedited SDK\n");
+            Contains(Bazel("run", "//:app", "--build_event_json_file=" + events).Replace("\r\n", "\n"), "\nedited SDK\n");
             var metrics = File.ReadLines(events).Select(line => JsonNode.Parse(line)).First(n => n?["buildMetrics"] != null)!["buildMetrics"]!["actionSummary"]!;
             Check(metrics["actionData"]!.AsArray().Where(a => (string?)a!["mnemonic"] == "MSBuildGraphRestore")
                 .Sum(a => (int?)a!["actionsExecuted"] ?? 0) == 0, "Body edit repeated package-SDK Restore");

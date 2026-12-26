@@ -364,6 +364,7 @@ test_suite(
         ":nuget_hierarchy",
         ":nuget_shared_projects",
         ":nuget_update",
+        ":package_locks",
         ":package_sdks",
         ":quickstart",
         ":solutions",
@@ -384,3 +385,5 @@ integration(
 )
 
 integration(name = "external_projects")
+
+integration(name = "package_locks")
