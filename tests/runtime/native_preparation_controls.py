@@ -53,7 +53,7 @@ class NativePreparationTests(unittest.TestCase):
             (source / 'Task.csproj').write_text('<Project/>')
             for component in ['host', 'support', 'crypto', 'compression']:
                 output = Path(temporary) / component
-                subprocess.run([sys.executable, str(Path(__file__).with_name('native_component_prepare.py')),
+                subprocess.run([sys.executable, str(Path(__file__).with_name('native_prepare.py')), 'component',
                     str(source), str(output), component, '--ninja'], check=True)
                 with tarfile.open(output / 'source.tar') as archive:
                     self.assertTrue(all(count == 1 for count in Counter(member.name for member in archive).values()))

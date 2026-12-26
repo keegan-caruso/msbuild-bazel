@@ -39,7 +39,7 @@ def component_archive_control():
         (native / 'Task.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"/>')
         for component in ['host', 'crypto', 'compression', 'support']:
             output = root / component
-            subprocess.run([sys.executable, str(Path(__file__).with_name('native_component_prepare.py')),
+            subprocess.run([sys.executable, str(Path(__file__).with_name('native_prepare.py')), 'component',
                             str(native), str(output), component, '--jobs', '4', '--ninja'], check=True)
             with tarfile.open(output / 'source.tar') as archive:
                 assert all(count == 1 for count in Counter(member.name for member in archive).values())

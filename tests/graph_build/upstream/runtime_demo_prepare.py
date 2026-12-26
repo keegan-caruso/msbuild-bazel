@@ -231,9 +231,11 @@ def main():
             '--slice=runtime-suites'], owned=managed)
         native.mkdir(exist_ok=True)
         step('native', [sys.executable, str(ROOT / 'tests/runtime/native_prepare.py'), str(source), str(native), '--ninja', '--jobs=4'], owned=native / 'native')
+        sys.path.insert(0, str(ROOT / 'tests/runtime'))
+        from native_prepare import prepare_component
         for component, name in [('support', 'native_support'), ('host', 'host'), ('crypto', 'crypto'), ('compression', 'compression')]:
-            step('native-' + component, [sys.executable, str(ROOT / 'tests/runtime/native_component_prepare.py'),
-                str(native / 'native'), str(native / name), component, '--ninja', '--jobs=4'], owned=native / name)
+            step('native-' + component, lambda log, component=component, name=name:
+                prepare_component(native / 'native', native / name, component, jobs=4, ninja=True), owned=native / name)
         workspace = preparation / 'workspace'
         runner = BASE / 'vstest.nupkg'
         if not runner.exists():
