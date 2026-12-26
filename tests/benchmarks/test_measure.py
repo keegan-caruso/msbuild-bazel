@@ -7,8 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from benchmarks.measure import command
-from benchmarks.run import summarize
+from benchmarks.measure import command, summarize
 from benchmarks.snapshot import snapshot
 
 

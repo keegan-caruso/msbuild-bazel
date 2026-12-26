@@ -28,7 +28,7 @@ _NATIVE = ["global.json", "tests/runtime/native_driver.py", "tests/runtime/nativ
 _RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "linux_action_recovery.py"]
 
 _INPUTS = {
-    "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/run.py", "benchmarks/snapshot.py"],
+    "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/archive_inputs": _COMPONENT,
     "source_sdk/bootstrap_preparation": [_FIXTURE_HOST, _SDK + "acquire_x64.py", _SDK + "prepare_x64_bootstrap.py", _SDK + "inventory.py"],

@@ -1,4 +1,4 @@
-"""Freeze a prepared BUILD workspace for bazel-bench's independent git clones."""
+"""Freeze a prepared BUILD workspace for independent git clones."""
 import argparse
 from pathlib import Path
 import shutil
