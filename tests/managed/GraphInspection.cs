@@ -58,7 +58,7 @@ public sealed class GraphDesignTime() : GraphFixture(nested: true)
                 Assert.True(outputs.Contains(reference) || File.Exists(reference.Replace("{workspace}", Root).Replace("{sdk}", SDK)), reference);
         }
         Assert.Equal(["P0/P0.csproj", "P1/P1.csproj"], Strings(projects[2], "projectReferences"));
-        var reader = new Utf8JsonReader(File.ReadAllBytes(PathOf("report.json")));
+        var reader = new Utf8JsonReader(JsonSerializer.SerializeToUtf8Bytes(report));
         while (reader.Read())
             if (reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String)
                 foreach (string prefix in new[] { Root, SDK })

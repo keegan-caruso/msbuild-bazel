@@ -159,7 +159,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
         byte[] Export(string product, string name, bool success = true)
         {
             string output = "exports/" + Path.GetFileName(product);
-            File.Delete(PathOf(output));
+            if (File.Exists(PathOf(output))) File.Delete(PathOf(output));
             Json("export.json", new { contract = PathOf(contract), workspace = PathOf(published + "/workspace"), path = product, target = name, output = PathOf(output) });
             string result = Invoke(ArtifactRunner, success, "graph-output", PathOf("export.json"));
             if (!success) { Assert.Contains("Graph output is not declared", result); return []; }
