@@ -47,11 +47,23 @@ The upstream solutions retain their original settings.
 
 ## PresentationFramework with C++/CLI
 
-Use Windows x64, the VS 2026 prerequisites above (MSVC 14.52.37025,
-Windows SDK 10.0.26100.0 under `%ProgramFiles(x86)%\Windows Kits\10`, and
-.NET Framework 4.x targets under `%WINDIR%\Microsoft.NET\Framework\v4.0.30319`),
-Git Bash, Bazelisk, SDK 11.0.100 and a short, unused work directory. From
-the rules checkout in PowerShell, set `DOTNET_ROOT` to the SDK root and
+Use Windows x64, the VS 2026 prerequisites above, Git Bash, Bazelisk,
+SDK 11.0.100 and a short, unused work directory. Keep Windows SDK
+10.0.26100.0 under `%ProgramFiles(x86)%\Windows Kits\10` and .NET Framework
+4.x targets under `%WINDIR%\Microsoft.NET\Framework\v4.0.30319`.
+
+The PresentationFramework and runtime graphs use
+`VC\Tools\MSVC\14.51.36231` under the supplied VS root.
+Include the x64 tools, C++/CLI, ATL, MFC, CRT sources and both Desktop and
+Store CRT libraries. Check the file versions in `bin\Hostx64\x64` even if
+the folder name matches. The 14.51 x64 tools in the
+[VS 2026 18.11.1 release](https://learn.microsoft.com/en-us/visualstudio/releases/2026/release-history)
+include `cl.exe` and `c2.dll` 19.51.36260.0 and `link.exe` 14.51.36260.0.
+The driver rejects other versions before restoring packages.
+The driver sets `VCToolsVersion` and writes the default toolset marker
+only in its private VS copy. Leave the installed VS default unchanged.
+
+From the rules checkout in PowerShell, set `DOTNET_ROOT` to the SDK root and
 `BAZEL_SH` to Git's bash.exe. Adjust the VS installation and Bazelisk paths.
 
 ```powershell
@@ -118,8 +130,11 @@ without running a window or measuring Bazel invalidation.
 ## WPF runtime graph
 
 Use the [PresentationFramework prerequisites](#presentationframework-with-ccli)
-and a fresh work directory. Install the x64 VC145.CRT and Windows SDK
-D3D redistributables. Run from the rules checkout with the same SDK,
+and a fresh work directory. Install the Windows SDK D3D redistributable.
+The runtime graph also requires
+`VC\Redist\MSVC\14.52.37025\x64\Microsoft.VC145.CRT\vcruntime140.dll`
+under the VS root. The runtime graph pins this copy independently of the
+14.51 compiler. Run from the rules checkout with the same SDK,
 Bazelisk and WindowsBase mapping. Set `$products` to the pinned
 [control CSV](wpf/inventory.md).
 

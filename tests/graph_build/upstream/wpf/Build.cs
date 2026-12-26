@@ -114,9 +114,30 @@ Dictionary<string, string?> IsolatedEnv(string prefix)
     foreach (var dir in env.Values) Directory.CreateDirectory(dir!);
     return env;
 }
+// Pin the compiler independently of both the installed VS default and the
+// redistributable. Only this private layout is used by the graph and Tracker.
+const string msvcVersion = "14.51.36231";
+const string redistVersion = "14.52.37025";
+const string compiler = "VC/Tools/MSVC/" + msvcVersion + "/";
+const string markerFile = "VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt";
+var stagedVs = Combine(feed, "vs");
+Tree(vs, stagedVs, false, "VC/Auxiliary/Build", compiler + "bin/Hostx64/x64", compiler + "include",
+    compiler + "lib/x64", compiler + "atlmfc/include", compiler + "atlmfc/lib/x64", compiler + "crt/src");
+foreach (var (file, expected) in new[] { ("cl.exe", "19.51.36260.0"), ("c2.dll", "19.51.36260.0"), ("link.exe", "14.51.36260.0") })
+{
+    var path = Combine(stagedVs, compiler, "bin/Hostx64/x64", file);
+    var actual = FileVersionInfo.GetVersionInfo(path).FileVersion;
+    if (actual != expected)
+        throw new InvalidDataException($"Expected MSVC {msvcVersion} {file} build {expected}, found {actual} at {path}");
+    Console.WriteLine($"MSVC {msvcVersion} {file} {actual}");
+}
+File.WriteAllText(Combine(stagedVs, markerFile), msvcVersion);
+
 JsonNode Read(string path) => JsonNode.Parse(File.ReadAllText(path))!;
 var mapping = Read("tests/graph_build/upstream/wpf/native.json");
 var defaults = mapping["projectDefaults"]!;
+defaults["properties"]!["VCToolsVersion"] = msvcVersion;
+defaults["properties"]!["VCToolsRedistVersion"] = redistVersion;
 var managed = Read(args[3])["projectDefaults"]!;
 var docs = defaults["documents"]!.AsObject();
 foreach (var pair in managed["documents"]!.AsObject()) docs.Add(pair.Key, pair.Value!.DeepClone());
@@ -189,21 +210,14 @@ lockEnv["VCTargetsPath"] = GetFullPath(Combine(vs, vc)) + "\\";
 Run(root, dotnet, lockEnv, sync, "nuget-update", root, rc, entry, "--sdk-version", version, "--mappings", locks, "--distdir", feed);
 
 Tree(vs, Combine(feed, "vc"), false, vc);
-const string msvcVersion = "14.52.37025";
-var defaultMsvc = File.ReadAllText(Combine(vs, "VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt")).Trim();
-if (defaultMsvc != msvcVersion)
-    throw new InvalidDataException($"Expected MSVC default toolset {msvcVersion}, found {defaultMsvc}");
-const string compiler = "VC/Tools/MSVC/" + msvcVersion + "/";
-Tree(vs, Combine(feed, "vs"), false, "VC/Auxiliary/Build", compiler + "bin/Hostx64/x64", compiler + "include",
-    compiler + "lib/x64", compiler + "atlmfc/include", compiler + "atlmfc/lib/x64", compiler + "crt/src");
 var kits = Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Windows Kits/10");
 const string kit = "10.0.26100.0";
 Tree(kits, Combine(feed, "windows"), false, "DesignTime", "Include/" + kit, "Lib/" + kit, "bin/" + kit + "/x64", "UnionMetadata/" + kit, "References/" + kit);
-const string redist = "VC/Redist/MSVC/" + msvcVersion + "/x64/Microsoft.VC145.CRT/vcruntime140.dll";
+const string redist = "VC/Redist/MSVC/" + redistVersion + "/x64/Microsoft.VC145.CRT/vcruntime140.dll";
 const string d3d = "Redist/D3D/x64/D3DCompiler_47.dll";
 if (full)
 {
-    Copy(Combine(vs, redist), Combine(feed, "vs", redist));
+    Copy(Combine(vs, redist), Combine(stagedVs, redist));
     Copy(Combine(kits, d3d), Combine(feed, "windows", d3d));
 }
 Tree(kits, Combine(feed, "crt"), false, "DesignTime", "Include/" + kit + "/ucrt", "Lib/" + kit + "/ucrt/x64");
@@ -268,7 +282,7 @@ config.Save(hostConfig);
     ("vc", "VCTargetsPath", vc + "/Microsoft.Cpp.Default.props"),
     ("windows", "WindowsSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props"),
     ("crt", "UniversalCRTSdkDir", "DesignTime/CommonConfiguration/Neutral/ucrt.props"),
-    ("vs", "VSInstallDir", "VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt"),
+    ("vs", "VSInstallDir", markerFile),
     ("perl", "PerlCommand", "perl/bin/perl.exe"),
     ("factory", "TaskFactoryAssemblyToUse", "Microsoft.Build.Tasks.Core.dll"),
     ("host", "DesktopGraphHost", bin + "/amd64/DesktopGraphHost.exe"),
