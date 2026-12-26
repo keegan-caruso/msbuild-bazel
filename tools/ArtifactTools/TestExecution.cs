@@ -182,7 +182,7 @@ internal static class TestExecution
                 return 0;
             }
             coverage?.Configure(start, protocol);
-            exitCode = Execute(start).ExitCode;
+            exitCode = Execute(start, "Test run").ExitCode;
             var result = Report(report, xml, exitCode, options.AllowEmpty, protocol == "mtp", watch.Elapsed);
             coverage?.Finish(empty: result.TestCount == 0);
             return result.ExitCode;
@@ -195,13 +195,8 @@ internal static class TestExecution
         }
     }
 
-    internal static (int ExitCode, string Output, string Error) Execute(ProcessStartInfo start) =>
-        ProcessRunner.Execute(
-            start,
-            startError: "Test process could not start",
-            cancelError: "Test run cancelled",
-            streamTimeout: TimeSpan.FromSeconds(5),
-            streamTimeoutError: "Test discovery output streams remained open after process exit");
+    internal static (int ExitCode, string Output, string Error) Execute(ProcessStartInfo start, string operation, bool discovery = false) =>
+        ProcessRunner.Execute(start, operation + " could not start", operation, TimeSpan.FromSeconds(5), discovery);
 
     private static void Add(ProcessStartInfo start, params string[] arguments)
     {

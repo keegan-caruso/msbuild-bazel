@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -8,50 +9,68 @@ internal static class ProcessRunner
     internal static int Run(ProcessStartInfo start, string startError = "Could not start process") =>
         Execute(start, startError).ExitCode;
 
+    internal static void TryKillTree(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception error) when (error is InvalidOperationException or AggregateException or Win32Exception)
+        {
+            // Processes may exit during enumeration. Never throw out of a signal handler.
+        }
+    }
+
     internal static (int ExitCode, string Output, string Error) Execute(
         ProcessStartInfo start,
         string startError = "Could not start process",
-        string? cancelError = null,
+        string operation = "Process",
         TimeSpan? streamTimeout = null,
-        string? streamTimeoutError = null)
+        bool discovery = false)
     {
         var cancelled = 0;
+        var privateGroup = discovery && !OperatingSystem.IsWindows();
+        if (privateGroup)
+        {
+            DiscoveryGroup.Wrap(start);
+        }
         using var process = Process.Start(start) ?? throw new InvalidOperationException(startError);
         var output = start.RedirectStandardOutput ? process.StandardOutput.ReadToEndAsync() : Task.FromResult("");
         var error = start.RedirectStandardError ? process.StandardError.ReadToEndAsync() : Task.FromResult("");
+        void Stop()
+        {
+            if (privateGroup)
+            {
+                DiscoveryGroup.TryKill(process.Id);
+            }
+            TryKillTree(process);
+        }
         void Cancel(PosixSignalContext context)
         {
             context.Cancel = true;
-            Interlocked.Exchange(ref cancelled, 1);
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (InvalidOperationException) when (process.HasExited)
-            {
-                // Completed concurrently with cancellation.
-            }
+            Interlocked.CompareExchange(ref cancelled, (int)context.Signal, 0);
+            Stop();
         }
-        using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Cancel);
-        using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Cancel);
-        process.WaitForExit();
-        if (cancelled != 0 && cancelError is not null)
+        // Unregister before accepting a successful exit. A late signal must also
+        // prevent the next operation (for example, publishing a staged graph).
+        bool drained;
+        using (PosixSignalRegistration.Create(PosixSignal.SIGTERM, Cancel))
+        using (PosixSignalRegistration.Create(PosixSignal.SIGINT, Cancel))
         {
-            throw new InvalidDataException(cancelError);
-        }
-        if (streamTimeout is { } timeout)
-        {
-            if (!Task.WhenAll(output, error).Wait(timeout))
+            process.WaitForExit();
+            drained = Task.WhenAll(output, error).Wait(streamTimeout ?? Timeout.InfiniteTimeSpan);
+            if (!drained)
             {
-                throw new InvalidDataException(streamTimeoutError ?? "Process output streams remained open after exit");
+                Stop();
             }
         }
-        else
+        if (cancelled != 0)
         {
-            Task.WaitAll(output, error);
+            throw new InvalidDataException($"{operation} cancelled by {(PosixSignal)cancelled}");
+        }
+        if (!drained)
+        {
+            throw new InvalidDataException(operation + " output streams remained open after process exit");
         }
         return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
     }

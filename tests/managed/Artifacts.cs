@@ -50,12 +50,29 @@ public abstract class ArtifactFixture : ToolFixture
                 process.Kill();
                 Assert.Fail("ArtifactTools exceeded the discovery lifecycle budget.");
             }
+            if (!OperatingSystem.IsWindows())
+            {
+                var pid = int.Parse(File.ReadAllText(Path.Combine(directory, "pid")));
+                Assert.True(SpinWait.SpinUntil(() =>
+                {
+                    try
+                    {
+                        using var child = Process.GetProcessById(pid);
+                        return child.HasExited;
+                    }
+                    catch (ArgumentException)
+                    {
+                        return true;
+                    }
+                }, 2000), "Discovery left a process holding the output pipe.");
+            }
         }
         finally
         {
             File.WriteAllText(Path.Combine(directory, "release"), "");
-            Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "done")), 5000),
-                "Fixture child did not acknowledge release.");
+            if (OperatingSystem.IsWindows())
+                Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "done")), 5000),
+                    "Fixture child did not acknowledge release.");
         }
         return (process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
     }
@@ -167,6 +184,7 @@ public sealed class Artifacts : ArtifactFixture
                     WorkingDirectory = dir
                 };
                 using var child = Process.Start(start)!;
+                File.WriteAllText(Path.Combine(dir, "pid"), child.Id.ToString());
                 return 0;
             }
             var host = Environment.GetEnvironmentVariable("DOTNET_ROOT");
@@ -253,7 +271,7 @@ public sealed class Artifacts : ArtifactFixture
                 ["TEST_TOTAL_SHARDS"] = "2", ["TEST_SHARD_INDEX"] = "0",
                 ["DISCOVERY_PIPE_HOLD"] = child, ["CHILD_APP"] = assembly
             });
-            Assert.Contains("output streams remained open after process exit", log);
+            Assert.Contains("Test discovery output streams remained open after process exit", log);
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15));
             Assert.Empty(Directory.EnumerateFileSystemEntries(temp));
             foreach (var file in sources)
@@ -833,6 +851,28 @@ public sealed class Artifacts : ArtifactFixture
         }
         Assert.Equal("declared", Read("build/receipt"));
         Assert.False(Directory.Exists(PathOf("restore tree/workspace")));
+    }
+
+    [Theory]
+    [InlineData("INT")]
+    [InlineData("TERM")]
+    public void DiagnosticBuildAbortsOnSignal(string signal)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        Write("bazel", $"""
+            #!/bin/sh
+            sleep 0.1
+            kill -{signal} "$PPID"
+            exec sleep 5
+            """);
+        var bazel = PathOf("bazel");
+        File.SetUnixFileMode(bazel, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var (code, _, stderr) = Run(Dotnet, [ArtifactRunner, "explain", Root, "//:app"],
+            env: new Dictionary<string, string?> { ["RULES_MSBUILD_BAZEL"] = bazel });
+        Assert.NotEqual(0, code);
+        Assert.Contains("Process cancelled by SIG" + signal, stderr);
     }
 
     [Fact]
