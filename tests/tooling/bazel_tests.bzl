@@ -2,7 +2,37 @@
 
 load("//tests/suites:test_support.bzl", "dotnet_test")
 
-_UPSTREAM = "tests/graph_build/upstream/"
+_GRAPH = "tests/graph_build/"
+_UPSTREAM = _GRAPH + "upstream/"
+_FIXTURE_HOST = _GRAPH + "fixture_host.py"
+
+_DESKTOP_HARNESS = [
+    _GRAPH + "desktop_harness.py",
+    _FIXTURE_HOST,
+]
+
+_WINFORMS_SOURCE = _DESKTOP_HARNESS + [
+    _GRAPH + "winforms_source.py",
+]
+
+_WINFORMS_LAYOUTS = _WINFORMS_SOURCE + [
+    _GRAPH + "WinFormsConsumer.cs.txt",
+    _GRAPH + "winforms_layout_verify.py",
+    _GRAPH + "winforms_layouts.py",
+]
+
+_WINFORMS_LIVE = _WINFORMS_LAYOUTS + [
+    _GRAPH + "desktop_edits.py",
+    _GRAPH + "winforms_direct.py",
+    _GRAPH + "winforms_inventory.py",
+    _GRAPH + "winforms_live_products.py",
+    _UPSTREAM + "winforms-live-products.json",
+]
+
+_DESKTOP_PACK_COMMON = [
+    "//tests/desktop/packs:Directory.Build.props",
+    "//tests/desktop/packs:PackMetadata.cs.txt",
+]
 
 _RUNTIME_COMMON = [
     "scripts/source_runtime/__init__.py",
@@ -24,8 +54,8 @@ _RECIPES = [
 
 _TESTS = {
     "test_case_names": ["tests/runtime/case_names.py"],
-    "test_desktop_harness": ["tests/graph_build/desktop_harness.py", "tests/graph_build/fixture_host.py"],
-    "test_fixture_cleanup": ["tests/graph_build/fixture_host.py"],
+    "test_desktop_harness": _DESKTOP_HARNESS,
+    "test_fixture_cleanup": [_FIXTURE_HOST],
     "test_graph_editor": ["examples/graph-editor/export.py"],
     "test_jit_handoff": [_UPSTREAM + "runtime_jit_public_consumer.py"],
     "test_native_assembly": [
@@ -33,6 +63,7 @@ _TESTS = {
         "tests/runtime/native_environment.py",
     ],
     "test_runtime_ci_measurement": [
+        _FIXTURE_HOST,
         _UPSTREAM + "runtime_benchmark.py",
         _UPSTREAM + "runtime_ci_compare.py",
         _UPSTREAM + "runtime_ci_raw.py",
@@ -45,10 +76,12 @@ _TESTS = {
     ],
     "test_runtime_demo_lifecycle": _RUNTIME_COMMON + ["scripts/setup-runtime-demo.py"],
     "test_runtime_demo_setup": [
+        _FIXTURE_HOST,
         _UPSTREAM + "runtime_demo_prepare.py",
         _UPSTREAM + "runtime_prepare.py",
     ],
     "test_runtime_product_recovery": _RUNTIME_COMMON + [
+        _FIXTURE_HOST,
         _UPSTREAM + "runtime_complete_remote.py",
         _UPSTREAM + "runtime_jit_public_consumer.py",
         _UPSTREAM + "runtime_product_recovery.py",
@@ -62,7 +95,10 @@ _TESTS = {
         "examples/source-runtime-app/contract.json",
         "examples/source-runtime-app/runtime_product.bzl",
     ],
-    "test_runtime_source_trials": [_UPSTREAM + "runtime_source_trials.py"],
+    "test_runtime_source_trials": [
+        _FIXTURE_HOST,
+        _UPSTREAM + "runtime_source_trials.py",
+    ],
     "test_runtime_x64": _PRODUCT + _RECIPES + _RUNTIME_COMMON + [
         "//:native_preparation_sources",
         "global.json",
@@ -75,65 +111,33 @@ _TESTS = {
         "tests/runtime/native_driver.py",
         "tests/runtime/native_environment.py",
     ],
-    "test_winforms_layouts": ["tests/graph_build/desktop_harness.py", "tests/graph_build/winforms_layouts.py", "tests/graph_build/winforms_layout_verify.py", "tests/graph_build/winforms_source.py", "tests/graph_build/WinFormsConsumer.cs.txt"],
-    "test_winforms_live_products": [
-        "tests/graph_build/desktop_edits.py",
-        "tests/graph_build/desktop_harness.py",
-        "tests/graph_build/desktop_suites.py",
-        "tests/graph_build/fixture_host.py",
-        "tests/graph_build/linux_action_recovery.py",
-        "tests/graph_build/winforms_edits.py",
-        "tests/graph_build/WinFormsConsumer.cs.txt",
-        "tests/graph_build/winforms_compare.py",
-        "tests/graph_build/winforms_direct.py",
-        "tests/graph_build/winforms_layouts.py",
-        "tests/graph_build/winforms_layout_verify.py",
-        "tests/graph_build/winforms_live_products.py",
-        "tests/graph_build/winforms_inventory.py",
-        "tests/graph_build/winforms_source.py",
-        "tests/graph_build/winforms_suites.py",
-        "tests/graph_build/upstream/winforms-live-products.json",
+    "test_winforms_layouts": _WINFORMS_LAYOUTS,
+    "test_winforms_live_products": _WINFORMS_LIVE + [
+        _GRAPH + "desktop_suites.py",
+        _GRAPH + "winforms_compare.py",
+        _GRAPH + "winforms_edits.py",
+        _GRAPH + "winforms_suites.py",
     ],
-    "test_winforms_inventory": ["tests/graph_build/desktop_harness.py", "tests/graph_build/winforms_inventory.py", "tests/graph_build/winforms_source.py"],
-    "test_winforms_source": [
-        "tests/graph_build/desktop_harness.py",
-        "tests/graph_build/winforms_source.py",
-        "tests/graph_build/WinFormsConsumer.cs.txt",
-        "//tests/desktop/packs:Directory.Build.props",
-        "//tests/desktop/packs:PackMetadata.cs.txt",
+    "test_winforms_inventory": _WINFORMS_SOURCE + [_GRAPH + "winforms_inventory.py"],
+    "test_winforms_source": _WINFORMS_SOURCE + [_GRAPH + "WinFormsConsumer.cs.txt"] + _DESKTOP_PACK_COMMON + [
         "//tests/desktop/packs:WinFormsPacks.cs.txt",
         "//tests/desktop/packs:WinFormsPacks.csproj",
     ],
-    "test_wpf_consumer": [
-        "tests/graph_build/WinFormsConsumer.cs.txt",
-        "tests/graph_build/WpfConsumer.cs.txt",
-        "tests/graph_build/desktop_edits.py",
-        "tests/graph_build/desktop_harness.py",
-        "tests/graph_build/fixture_host.py",
-        "tests/graph_build/linux_action_recovery.py",
-        "tests/graph_build/upstream/winforms-live-products.json",
-        "tests/graph_build/winforms_direct.py",
-        "tests/graph_build/winforms_inventory.py",
-        "tests/graph_build/winforms_layout_verify.py",
-        "tests/graph_build/winforms_layouts.py",
-        "tests/graph_build/winforms_live_products.py",
-        "tests/graph_build/winforms_source.py",
-        "tests/graph_build/wpf_consumer.py",
-        "tests/graph_build/wpf_edits.py",
+    "test_wpf_consumer": _WINFORMS_LIVE + [
+        _GRAPH + "WpfConsumer.cs.txt",
+        _GRAPH + "wpf_consumer.py",
+        _GRAPH + "wpf_edits.py",
         "//tests/desktop/packs:wpf.json",
     ],
-    "test_wpf_inventory": [
-        "tests/graph_build/desktop_harness.py",
-        "tests/graph_build/desktop_suites.py",
-        "tests/graph_build/upstream/wpf/Build.cs",
-        "tests/graph_build/upstream/wpf/Runtime.cs",
-        "tests/graph_build/upstream/wpf/Verify.cs",
-        "tests/graph_build/wpf_suites.py",
-        "tests/graph_build/wpf_inventory.py",
-        "tests/graph_build/winforms_inventory.py",
-        "tests/graph_build/winforms_source.py",
-        "//tests/desktop/packs:Directory.Build.props",
-        "//tests/desktop/packs:PackMetadata.cs.txt",
+    "test_wpf_inventory": _WINFORMS_SOURCE + [
+        _GRAPH + "desktop_suites.py",
+        _GRAPH + "winforms_inventory.py",
+        _GRAPH + "wpf_inventory.py",
+        _GRAPH + "wpf_suites.py",
+        _UPSTREAM + "wpf/Build.cs",
+        _UPSTREAM + "wpf/Runtime.cs",
+        _UPSTREAM + "wpf/Verify.cs",
+    ] + _DESKTOP_PACK_COMMON + [
         "//tests/desktop/packs:WpfPacks.cs.txt",
         "//tests/desktop/packs:WpfPacks.csproj",
         "//tests/desktop/packs:wpf.json",

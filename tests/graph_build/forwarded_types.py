@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import uuid
 
-ROOT = Path(__file__).resolve().parents[2]
+from fixture_host import ROOT, bazel_environment, bazel_startup, digest as file_digest
 
 
 def main():
@@ -20,7 +20,7 @@ def main():
     assert not base.exists()
     root.mkdir(parents=True, exist_ok=False)
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
-    env = dict(os.environ)
+    env = bazel_environment()
     project = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><DefaultItemExcludes>$(DefaultItemExcludes);request.txt</DefaultItemExcludes></PropertyGroup><ItemGroup><AdditionalFiles Include="types.txt" /><ForwardedType Include="$([System.IO.File]::ReadAllText(\'$(MSBuildProjectDirectory)/types.txt\'))"><Namespace>Qualification</Namespace></ForwardedType></ItemGroup><Import Project="Gen.targets" /></Project>'
     (root / 'Probe.csproj').write_text(project)
     (root / 'types.txt').write_text('Generated')
@@ -63,7 +63,8 @@ def main():
     (root / 'BUILD.bazel').write_text('load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner")\n'
         'msbuild_graph_runner(name="runner")\nmsbuild_graph(name="graph",runner=":runner",contract="graph.generated.json",srcs=' +
         json.dumps(inputs + ['request.txt']) + ',linux_stable_paths=True)\n')
-    bazel = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base), 'build', '//:graph', '--jobs=1',
+    startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(base))
+    bazel = startup + ['build', '//:graph', '--jobs=1',
         '--strategy=MSBuildGraph=linux-sandbox', '--disk_cache=', '--remote_cache=']
     rows = []
     try:
@@ -78,12 +79,13 @@ def main():
             assert report['evaluatedProjects'] == 1, report
             output = artifact / 'workspace'
             assert 'public class ' + generated + ' ' in (output / 'obj/Release/net11.0/Forwarded.cs').read_text()
-            digest = hashlib.sha256((output / 'bin/Release/net11.0/Probe.dll').read_bytes()).hexdigest()
+            digest = file_digest(output / 'bin/Release/net11.0/Probe.dll')
             rows.append(dict(case=label, assemblySha256=digest))
         assert rows[0]['assemblySha256'] != rows[1]['assemblySha256'] and rows[0]['assemblySha256'] == rows[2]['assemblySha256']
         root.with_name(root.name + '-summary.json').write_text(json.dumps(dict(rows=rows, changedDocumentRejected=True), indent=2) + '\n')
     finally:
         (root / 'types.txt').write_text('Generated')
+        subprocess.run(startup + ['shutdown'], cwd=root, env=env, capture_output=True)
     print('PASS: metadata-driven generation, edit, restoration and document guard', flush=True)
 
 

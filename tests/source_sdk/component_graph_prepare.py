@@ -195,10 +195,11 @@ def main():
         else:
             path.write_bytes(data)
     helpers = [here / name for name in ['component_outputs.py', 'inventory.py', 'source_action_prepare.py']]
+    helpers.append(here.parent / 'graph_build/fixture_host.py')
     source_symbols = '"native_driver"'
     component_symbols = '"source_component", "component_package", "sdk_component_layout"' if args.sdk_consumer else '"source_component", "component_package"'
     build = ['load(":source_action.bzl", %s)' % source_symbols, 'load(":component_action.bzl", %s)' % component_symbols,
-             'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_generated_nuget_package", "msbuild_package_lock", "msbuild_graph", "msbuild_graph_runner", "msbuild_graph_test")']
+             'load("@rules_msbuild//msbuild:defs.bzl", "msbuild_generated_nuget_package", "msbuild_package_lock", "msbuild_graph", "msbuild_graph_test")']
     if args.sdk_consumer:
         build.append('load("@rules_msbuild//msbuild:sdk.bzl", "msbuild_sdk")')
     build.append('native_driver(name="driver",driver_sdk="@controller//:sdk_host",driver_project="Driver.csproj",driver_source="Driver.cs")')
@@ -234,8 +235,7 @@ def main():
             'sdk_component_layout(name="layout",component=":sdk")',
             'filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")',
             'msbuild_sdk(name="produced",dotnet=":dotnet",files=[":layout"],sdk_version="10.0.100",runtime_version="10.0.0",runtime_identifier="linux-arm64")',
-            'msbuild_graph_runner(name="sdk_runner")',
-            'msbuild_graph(name="sdk_graph",runner=":sdk_runner",contract="sdk-contract.json",srcs=["SdkLib.csproj","SdkLib.cs","SdkSmoke.csproj","SdkSmoke.cs"],project_outputs={"SdkSmoke.csproj|net10.0":["bin/Release/net10.0","SdkSmoke.dll","Exe"]})',
+            'msbuild_graph(name="sdk_graph",contract="sdk-contract.json",srcs=["SdkLib.csproj","SdkLib.cs","SdkSmoke.csproj","SdkSmoke.cs"],project_outputs={"SdkSmoke.csproj|net10.0":["bin/Release/net10.0","SdkSmoke.dll","Exe"]})',
             'msbuild_graph_test(name="smoke",graph=":sdk_graph",project="SdkSmoke.csproj")',
         ])
         consumer_files = {
@@ -263,8 +263,7 @@ def main():
             'component_package(name="commandline_archive",component=":command-line-api",member="artifacts/packages/Release/Shipping/command-line-api/System.CommandLine.2.0.0.nupkg")',
             'msbuild_generated_nuget_package(name="package",package_id="System.CommandLine",version="2.0.0",archive=":commandline_archive")',
             'msbuild_package_lock(name="lock",packages=[":package"])',
-            'msbuild_graph_runner(name="consumer_runner")',
-            'msbuild_graph(name="consumer_graph",runner=":consumer_runner",contract="consumer-contract.json",srcs=["App.csproj","App.cs"],package_lock=":lock",project_outputs={"App.csproj|net10.0":["bin/App/Release/net10.0","App.dll","Exe"]})',
+            'msbuild_graph(name="consumer_graph",contract="consumer-contract.json",srcs=["App.csproj","App.cs"],package_lock=":lock",project_outputs={"App.csproj|net10.0":["bin/App/Release/net10.0","App.dll","Exe"]})',
             'msbuild_graph_test(name="consumer",graph=":consumer_graph",project="App.csproj")',
         ])
         if not (work / 'App.csproj').exists():

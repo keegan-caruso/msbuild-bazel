@@ -1,6 +1,5 @@
 """Compare quickstart products from ordinary local and remote Linux or Windows actions."""
 import argparse
-import hashlib
 import json
 import platform
 from pathlib import Path
@@ -9,21 +8,7 @@ import stat
 import subprocess
 import uuid
 
-from fixture_host import WINDOWS, sdk_declaration
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def execution_records(path):
-    decoder = json.JSONDecoder()
-    data = path.read_text()
-    offset = 0
-    while offset < len(data):
-        if data[offset].isspace():
-            offset += 1
-            continue
-        record, offset = decoder.raw_decode(data, offset)
-        yield record
+from fixture_host import ROOT, WINDOWS, digest, iter_execution_log, sdk_declaration
 
 
 def products(workspace):
@@ -34,7 +19,7 @@ def products(workspace):
     for path in files:
         if path.is_file():
             manifest[path.relative_to(workspace).as_posix()] = [
-                hashlib.sha256(path.read_bytes()).hexdigest(),
+                digest(path),
                 stat.S_IMODE(path.stat().st_mode),
             ]
     for required in ('Library/bin/Release/net11.0/Library.dll', 'App/bin/Release/net11.0/App.dll',
@@ -49,7 +34,7 @@ def register_native(client, tools):
     hashes = {}
     target = client / 'ArtifactTools'
     shutil.copy2(tools / 'ArtifactTools', target)
-    hashes['ArtifactTools'] = hashlib.sha256(target.read_bytes()).hexdigest()
+    hashes['ArtifactTools'] = digest(target)
     build = client / 'BUILD.bazel'
     build.write_text('load("@rules_msbuild//msbuild:native_tools.bzl", "msbuild_native_tools")\n' +
                      build.read_text() +
@@ -61,7 +46,7 @@ def register_native(client, tools):
 
 
 def validate(log, strategy, cold, native, *, launcher='ArtifactTools'):
-    rows = list(execution_records(log))
+    rows = list(iter_execution_log(log))
     graph, = [r for r in rows if r['mnemonic'] == 'MSBuildGraph']
     if not any(r['mnemonic'] == 'TestRunner' for r in rows):
         raise ValueError(f'{log}: missing test')

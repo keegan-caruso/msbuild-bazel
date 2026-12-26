@@ -5,12 +5,10 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import tarfile
-import time
 
+from bazel_runner import run_remote_test
 from inventory import digest
-from source_action_recovery import actions
 
 
 def edit_archive(archive, code):
@@ -47,20 +45,11 @@ def main():
     reports = []
 
     def run(name, directory, expected, recovery=False):
-        log = folder / (name + '.execution.json')
-        base = folder / 'recovery-base' if recovery else args.output_base.resolve()
-        command = [os.environ['RULES_MSBUILD_BAZEL'], '--batch', '--host_jvm_args=-Xmx1024m', '--output_base=' + str(base)]
-        if recovery:
-            command.append('--output_user_root=' + str(folder / 'recovery-user'))
-        command.extend(['--ignore_all_rc_files', 'test', '//:consumer', '--jobs=1', '--lockfile_mode=off', '--disk_cache=',
-                        '--remote_cache=' + args.cache, '--remote_upload_local_results=' + str(not recovery).lower(),
-                        '--remote_cache_async=false', '--remote_download_outputs=all', '--test_output=all',
-                        '--execution_log_json_file=' + str(log)])
-        started = time.perf_counter()
-        with (folder / (name + '.log')).open('w') as output:
-            result = subprocess.run(command, cwd=directory, stdout=output, stderr=subprocess.STDOUT, timeout=1800)
-        assert result.returncode == expected, folder / (name + '.log')
-        rows = actions(log)
+        returncode, elapsed, rows = run_remote_test(
+            folder, name, directory, '//:consumer',
+            output_base=args.output_base, cache=args.cache,
+            expected=expected, recovery=recovery, timeout=1800,
+        )
         built = [row['targetLabel'] for row in rows if row['mnemonic'] == 'SourceComponentBuild' and not row['cacheHit']]
         if name in {'body-edit', 'api-edit'}:
             assert built == ['//:command-line-api'], built
@@ -73,9 +62,9 @@ def main():
                   for component in [*producer_hashes, 'command-line-api']}
         if recovery:
             assert hashes == reports[-1]['outputHashes'], hashes
-        reports.append({'case': name, 'exitCode': result.returncode, 'wallSeconds': time.perf_counter() - started, 'actions': rows, 'outputHashes': hashes})
+        reports.append({'case': name, 'exitCode': returncode, 'wallSeconds': elapsed, 'actions': rows, 'outputHashes': hashes})
         (folder / 'report.json').write_text(json.dumps({'runs': reports, 'unchangedProducerHashes': producer_hashes}, indent=2) + '\n')
-        print(name, result.returncode, round(reports[-1]['wallSeconds'], 2), flush=True)
+        print(name, returncode, round(reports[-1]['wallSeconds'], 2), flush=True)
 
     run('baseline', workspace, 0)
     body = original.replace('Options.Add(new VersionOption());', '// Body-edit probe omits the default version option.')

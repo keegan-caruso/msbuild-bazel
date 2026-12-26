@@ -10,18 +10,10 @@ import subprocess
 import tempfile
 import uuid
 
+from fixture_host import bazel_environment, bazel_startup, read_execution_log
 from qualify import DOTNET, ROOT, SDK, fixture, run
 
-
-def actions(path):
-    text = path.read_text()
-    decoder = json.JSONDecoder()
-    rows = []
-    while text.strip():
-        row, end = decoder.raw_decode(text.lstrip())
-        text = text.lstrip()[end:]
-        rows.append(row)
-    return rows
+actions = read_execution_log
 
 
 def main():
@@ -104,12 +96,13 @@ def main():
             if args.generated and name == 'props':
                 sync()
             execution = base / (name + '.execution.json')
-            command = [str(ROOT / 'scripts/bazel-launcher.sh'), '--output_base=' + str(base / 'bazel'),
-                'run', '//:app', '--spawn_strategy=linux-sandbox', '--jobs=2',
+            startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(base / 'bazel'))
+            env = bazel_environment(USE_BAZEL_VERSION=args.version)
+            command = startup + ['run', '//:app', '--spawn_strategy=linux-sandbox', '--jobs=2',
                 '--execution_log_json_file=' + str(execution)]
             if name == 'seed':
-                cleanup.callback(lambda: subprocess.run(command[:2] + ['shutdown'], cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=args.version), capture_output=True))
-            result = subprocess.run(command, cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=args.version), text=True, capture_output=True)
+                cleanup.callback(lambda: subprocess.run(startup + ['shutdown'], cwd=root, env=env, capture_output=True))
+            result = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
             assert result.returncode == 0, result.stdout + result.stderr
             assert result.stdout.strip().endswith(str(value)), result.stdout
             report = json.loads((root / 'bazel-bin/graph.graph/report.json').read_text())
@@ -124,7 +117,7 @@ def main():
         if args.package:
             props = root / 'Directory.Build.props'
             props.write_text(props.read_text().replace('</PropertyGroup>', '<AttemptPackageWrite>true</AttemptPackageWrite></PropertyGroup>'))
-            result = subprocess.run(command, cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=args.version), text=True, capture_output=True)
+            result = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
             assert result.returncode != 0 and 'Read-only file system' in result.stdout + result.stderr, result.stdout + result.stderr
         print('PASS: native sandbox, cached Restore on body edits, configuration refresh, executable output and selected package controls')
 

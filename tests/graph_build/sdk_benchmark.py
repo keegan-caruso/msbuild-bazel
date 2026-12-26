@@ -2,7 +2,6 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,20 +11,12 @@ import sys
 import time
 from threading import Event
 
-from fixture_host import ROOT, bazel_environment, bazel_startup
+from fixture_host import ROOT, bazel_environment, bazel_startup, digest
 from process_memory import sample_tree
 
 SOURCE = ROOT / 'tests/source_sdk'
 MAC_PIN = json.loads((ROOT / 'scripts/toolchains.json').read_text())['dotnet']['platforms']['osx-arm64']['sha256']
 VMR_PIN = '993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85'
-
-
-def digest(path):
-    sha = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            sha.update(block)
-    return sha.hexdigest()
 
 
 def archive_sdk(root, archive, managed, *, core_only=False, lean=False):

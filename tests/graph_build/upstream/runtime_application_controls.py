@@ -1,11 +1,17 @@
 """Qualify ordinary-app caching, runtime body edits and deliberate app failure."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import uuid
+
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
+
+from fixture_host import digest
 
 
 def main():
@@ -31,8 +37,6 @@ def main():
     implementation, app_source = root / mutation['implementation'], root / 'app/Program.cs'
     originals = {path: path.read_bytes() for path in [implementation, app_source]}
     rows = []
-    def digest(path):
-        return hashlib.sha256(path.read_bytes()).hexdigest()
     def binaries():
         host = root / 'bazel-bin/app_source_runtime.layout'
         return {str(path.relative_to(host)): digest(path) for path in host.rglob('*') if path.is_file()

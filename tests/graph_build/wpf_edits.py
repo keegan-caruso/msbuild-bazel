@@ -7,9 +7,8 @@ import subprocess
 import time
 
 from desktop_edits import edit, run_matrix, summarize
-from fixture_host import ROOT
-from linux_action_recovery import rows
 from desktop_harness import digest, require_windows
+from fixture_host import ROOT, read_execution_log
 import wpf_consumer as consumer
 
 PEER = 'src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Automation/Peers/ButtonAutomationPeer.cs'
@@ -65,7 +64,7 @@ def check_seed(app):
     if not exits.get('missing-product') or any(exits.get(key) != 0 for key in ['sync', 'build', 'sync-check', 'app', 'copied-app']):
         raise ValueError('Expected a successful standalone consumer and missing-product control')
     for name, role in [('sync', 'framework'), ('build', 'app')]:
-        stats = summarize(rows(app / (name + '.execution.json')))
+        stats = summarize(read_execution_log(app / (name + '.execution.json')))
         print('seed', name, stats, flush=True)
         if stats['graphs'] != {role: 'built'}:
             raise ValueError('Expected an uncached ' + role + ' graph')

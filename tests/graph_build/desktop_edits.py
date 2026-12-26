@@ -1,12 +1,10 @@
 """Shared Bazel action, output and recovery checks for Windows desktop edits."""
 from contextlib import contextmanager
 import json
-from pathlib import Path
 import subprocess
-import time
 
-from fixture_host import bazel_environment, bazel_startup
-from linux_action_recovery import rows
+from desktop_harness import BazelWorkspace
+from fixture_host import bazel_environment, bazel_startup, read_execution_log
 
 
 @contextmanager
@@ -65,27 +63,39 @@ def check_phase(phase, actions, hashes, baseline):
 def run_matrix(*, work, app, base, targets, flags, edits, inspect_build, inspect_launch, producer_check, setup=None):
     report = {}
 
+    def make_workspace(output_base, *, batch=False):
+        return BazelWorkspace(
+            app,
+            output_base,
+            flags=flags,
+            startup_flags=['--batch'] if batch else (),
+            timeout=3000,
+            log_dir=work,
+            write_receipts=False,
+            startup_fn=bazel_startup,
+            env_fn=bazel_environment,
+            runner=subprocess.run,
+        )
+
+    ws = make_workspace(base)
+
     def command(name, *args, cwd=app, batch=False, split_stderr=False):
-        startup = bazel_startup('--ignore_all_rc_files', '--output_base=' + str(work / 's' if batch else base))
-        started = time.monotonic()
-        result = subprocess.run(startup + (['--batch'] if batch else []) + list(args), cwd=cwd, env=bazel_environment(),
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE if split_stderr else subprocess.STDOUT, timeout=3000)
-        elapsed = round(time.monotonic() - started, 3)
-        (work / (name + '.log')).write_bytes(result.stdout + (result.stderr or b''))
-        if result.returncode:
-            raise RuntimeError('See ' + name + '.log')
-        return result.stdout.decode(errors='replace'), elapsed
+        target = make_workspace(work / 's', batch=True) if batch else ws
+        output = target.bazel(name, *args, cwd=cwd, split_stderr=split_stderr, include_flags=False)
+        return output, target.receipts[-1]['seconds']
 
     def phase(name):
         trace = work / (name + '.execution.json')
-        _, seconds = command(name, 'build', *targets, *flags, '--execution_log_json_file=' + str(trace))
-        stats = summarize(rows(trace))
-        output = Path(command(name + '-bin', 'info', 'bazel-bin', *flags, split_stderr=True)[0].strip().splitlines()[-1])
+        ws.bazel(name, 'build', *targets, extra=['--execution_log_json_file=' + str(trace)])
+        seconds = ws.receipts[-1]['seconds']
+        stats = summarize(read_execution_log(trace))
+        output = ws.bazel_bin(name + '-bin')
         manifest, hashes = inspect_build(output)
-        launch, run_seconds = command(name + '-app', 'run', '//:app', *flags)
+        launch = ws.bazel(name + '-app', 'run', '//:app')
+        run_seconds = ws.receipts[-1]['seconds']
         behavior = inspect_launch(name, launch, manifest)
-        _, sync_seconds = command(name + '-check', 'run', '//:sync', *flags, '--', '--check')
+        ws.bazel(name + '-check', 'run', '//:sync', extra=['--', '--check'])
+        sync_seconds = ws.receipts[-1]['seconds']
         report[name] = dict(stats, buildSeconds=seconds, launchSeconds=run_seconds, syncSeconds=sync_seconds,
                             hashes=hashes, behavior=behavior)
         (work / 'measurements.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
@@ -103,14 +113,14 @@ def run_matrix(*, work, app, base, targets, flags, edits, inspect_build, inspect
                 if name == 'framework':
                     producer_check(command)
             phase(name + '-revert')
-        command('shutdown', 'shutdown')
+        ws.bazel('shutdown', 'shutdown', include_flags=False)
         fresh = work / 'fresh'
         if fresh.exists():
             raise ValueError('Recovery requires a fresh output base')
-        base = fresh
+        ws = make_workspace(fresh)
         phase('recovery')
     finally:
         try:
-            command('final-shutdown', 'shutdown')
+            ws.bazel('final-shutdown', 'shutdown', include_flags=False)
         except RuntimeError:
             pass

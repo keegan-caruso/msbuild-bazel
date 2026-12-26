@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from bazel_runner import bazel_binary
 from source_action_recovery import actions, check_direct_sdk
 
 
@@ -28,7 +29,7 @@ def main():
 
     module = (rules / 'examples/source-sdk-app/MODULE.bazel').read_text()
     (fixture / 'MODULE.bazel').write_text(module.replace('"../.."', '"../msbuild-bazel"'))
-    bazel = os.environ.get('RULES_MSBUILD_BAZEL', str(rules / 'scripts/bazel-launcher.sh'))
+    bazel = bazel_binary()
     subprocess.run([bazel, 'build', '//tests/integration:rules_archive'], cwd=rules, check=True)
     env = dict(os.environ, SDK_CACHE_URL=args.cache_url, BIT_WORKSPACE_DIR=str(fixture), BIT_BAZEL_BINARY=bazel,
                TEST_TMPDIR=str(output), RULES_ARCHIVE=str(rules / 'bazel-bin/tests/integration/rules.tar'))

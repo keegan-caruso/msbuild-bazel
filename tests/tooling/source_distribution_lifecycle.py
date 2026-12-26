@@ -8,8 +8,14 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+_GRAPH_BUILD = str(ROOT / 'tests/graph_build')
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
+
+from fixture_host import read_execution_log
 
 
 def run(command, cwd, log=None):
@@ -84,11 +90,7 @@ genrule(name="identity",outs=["identity.txt"],cmd="printf '%s' " + LIFECYCLE_TES
             run(base + ['build', '//:identity', '--jobs=1', '--disk_cache=' + str(cache),
                         '--remote_cache=', '--execution_log_json_file=' + str(execution)], consumer, folder / (phase + '.build.log'))
             actual = (consumer / 'bazel-bin/identity.txt').read_text()
-            rows, text, decoder = [], execution.read_text(), json.JSONDecoder()
-            while text.strip():
-                value, size = decoder.raw_decode(text.lstrip())
-                text = text.lstrip()[size:]
-                rows.append(value)
+            rows = read_execution_log(execution)
             actions = [row for row in rows if row.get('mnemonic') == 'Genrule']
             if actual != expected or len(actions) != 1 or bool(actions[0].get('cacheHit')) != hit:
                 raise AssertionError(f'{phase}: output={actual!r}, genrule={actions!r}')

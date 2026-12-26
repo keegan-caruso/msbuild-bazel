@@ -24,20 +24,17 @@ import xml.etree.ElementTree as ET
 from runtime_suite_verify import proofs
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / 'tests/runtime'))
+for _directory in (Path(__file__).resolve().parents[1], ROOT / 'tests/runtime'):
+    if str(_directory) not in sys.path:
+        sys.path.insert(0, str(_directory))
 from case_names import normalize
+from fixture_host import digest as file_digest, iter_execution_log
 
 
 def graph_actions(path, mnemonics=('MSBuildGraph', 'MSBuildGraphRestore')):
-    # Keep only graph/cache summaries. Decode at offsets, avoiding repeated
-    # copies of the large log and retention of every SDK/test input inventory.
-    text, decoder, selected, position = path.read_text(), json.JSONDecoder(), [], 0
-    while position < len(text):
-        while position < len(text) and text[position].isspace():
-            position += 1
-        if position == len(text):
-            break
-        row, position = decoder.raw_decode(text, position)
+    # Keep only graph/cache summaries, avoiding retention of every SDK/test input inventory.
+    selected = []
+    for row in iter_execution_log(path):
         if mnemonics is None or row.get('mnemonic') in mnemonics:
             selected.append({key: row.get(key) for key in ['mnemonic', 'targetLabel', 'listedOutputs', 'cacheHit', 'runner', 'status', 'metrics']})
     return selected

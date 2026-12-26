@@ -2,16 +2,19 @@
 
 load(":test_support.bzl", "dotnet_test")
 
-_COMPONENT = [
-    "tests/source_sdk/inventory.py",
-    "tests/source_sdk/source_action_prepare.py",
-    "tests/runtime/native_environment.py",
-]
-
 _SDK = "tests/source_sdk/"
 _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
-_BENCH = ["scripts/toolchains.json", "global.json", ".bazelversion"] + [_GRAPH + file for file in ["fixture_host.py", "process_memory.py", "sdk_benchmark.py"]]
+_FIXTURE_HOST = _GRAPH + "fixture_host.py"
+
+_COMPONENT = [
+    _FIXTURE_HOST,
+    _SDK + "inventory.py",
+    _SDK + "source_action_prepare.py",
+    "tests/runtime/native_environment.py",
+]
+
+_BENCH = ["scripts/toolchains.json", "global.json", ".bazelversion"] + [_GRAPH + file for file in ["process_memory.py", "sdk_benchmark.py"]]
 _TEMPLATES = _COMPONENT + [_SDK + file for file in [
     "pin.json",
     "pin-linux-arm64-11.json",
@@ -23,7 +26,7 @@ _TEMPLATES = _COMPONENT + [_SDK + file for file in [
 ]]
 _COMPONENT_GRAPH = _TEMPLATES + [_SDK + "component_graph_prepare.py", _SDK + "component_sources.py"]
 _NATIVE = ["global.json", "tests/runtime/native_driver.py", "tests/runtime/native-packages.json", "tests/runtime/native-packages-x64.json", "tests/runtime/native-packages-sdk-x64.json", "tests/runtime/native-packages-shared-x64.json", "//:native_preparation_sources", "tests/runtime/native_environment.py"]
-_RECOVERY = ["scripts/shared-cache-guest-relay.py", _GRAPH + "linux_action_recovery.py"]
+_RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "linux_action_recovery.py"]
 
 _INPUTS = {
     "sdk_contracts/sdk_bootstrap": [
@@ -38,7 +41,7 @@ _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/run.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/archive_inputs": _COMPONENT,
-    "source_sdk/bootstrap_preparation": [_SDK + "acquire_x64.py", _SDK + "prepare_x64_bootstrap.py", _SDK + "inventory.py"],
+    "source_sdk/bootstrap_preparation": [_FIXTURE_HOST, _SDK + "acquire_x64.py", _SDK + "prepare_x64_bootstrap.py", _SDK + "inventory.py"],
     "source_sdk/component_graph_prepare": _COMPONENT_GRAPH,
     "source_sdk/component_sdk11": _COMPONENT_GRAPH + _BENCH + [
         _SDK + "component_sdk11.py",
@@ -47,7 +50,7 @@ _INPUTS = {
         _SDK + "evaluate_graph.py",
         "//:native_preparation_sources",
     ],
-    "source_sdk/consumer_scenarios": [_SDK + "consumer_scenarios.py", _SDK + "source_action_recovery.py"],
+    "source_sdk/consumer_scenarios": [_FIXTURE_HOST, _SDK + "consumer_scenarios.py", _SDK + "source_action_recovery.py"],
     "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl"],
     "source_sdk/sdk_benchmark": _TEMPLATES + _BENCH,
     "source_sdk/sdk_pack_layout": [_SDK + "source_action.bzl"],
@@ -69,6 +72,7 @@ _INPUTS = {
     "host_tooling/shared_cache_guest_relay": ["scripts/shared-cache-guest-relay.py"],
     "host_tooling/source_runtime": _NATIVE + [
         ".bazelversion",
+        _FIXTURE_HOST,
         "scripts/setup-source-runtime.py",
         "scripts/shared-cache-guest-relay.py",
         _UPSTREAM + "runtime_test_documents.json",
@@ -84,13 +88,13 @@ _INPUTS = {
     ],
     "source_sdk/component_outputs": _COMPONENT + ["tests/source_sdk/component_outputs.py"],
     "source_sdk/component_sources": _COMPONENT + ["tests/source_sdk/component_sources.py"],
-    "source_sdk/inventory": ["tests/source_sdk/inventory.py"],
+    "source_sdk/inventory": [_FIXTURE_HOST, _SDK + "inventory.py"],
     "source_sdk/native_overlay": [
         "tests/source_sdk/native_overlay/install.py",
         "tests/source_sdk/native_overlay/packages.json",
         "tests/source_sdk/native_overlay/packages-amd64.json",
     ],
-    "source_sdk/source_action_recovery": ["tests/source_sdk/source_action_recovery.py"],
+    "source_sdk/source_action_recovery": [_FIXTURE_HOST, _SDK + "source_action_recovery.py"],
     "bootstrap/toolchain_pins": ["scripts/toolchain_pins.py", "scripts/toolchain-pins.sh", "scripts/toolchains.json"],
 }
 

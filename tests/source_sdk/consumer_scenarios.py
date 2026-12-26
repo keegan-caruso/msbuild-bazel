@@ -113,19 +113,18 @@ publish_host = rule(
 )
 ''')
 put('BUILD.bazel', '\n'.join([
- 'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_output","msbuild_graph_test","msbuild_generated_nuget_package","msbuild_package_lock","msbuild_graph_layout")',
+ 'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_output","msbuild_graph_test","msbuild_generated_nuget_package","msbuild_package_lock","msbuild_graph_layout")',
  'load(":publish_host.bzl","publish_host")',
  'publish_host(name="publish_host",graph=":publish_graph")',
- 'msbuild_graph_runner(name="runner")',
- 'msbuild_graph(name="pack_graph",target="Pack",runner=":runner",contract="pack.json",source_root="scenarios",srcs='+json.dumps(pack_inputs)+')',
+ 'msbuild_graph(name="pack_graph",target="Pack",contract="pack.json",source_root="scenarios",srcs='+json.dumps(pack_inputs)+')',
  'msbuild_graph_output(name="pack",graph=":pack_graph",path="bin/Package/packages/SourceSdk.Package.1.0.0.nupkg")',
  'msbuild_generated_nuget_package(name="package",package_id="SourceSdk.Package",version="1.0.0",archive=":pack")',
  'msbuild_package_lock(name="lock",packages=[":package"])',
- 'msbuild_graph(name="package_graph",runner=":runner",contract="package-app.json",source_root="scenarios",srcs='+json.dumps(app_inputs)+',package_lock=":lock",project_outputs={"PackageApp.csproj|{tfm}":["bin/PackageApp/Release/{tfm}","PackageApp.dll","Exe"]})',
+ 'msbuild_graph(name="package_graph",contract="package-app.json",source_root="scenarios",srcs='+json.dumps(app_inputs)+',package_lock=":lock",project_outputs={"PackageApp.csproj|{tfm}":["bin/PackageApp/Release/{tfm}","PackageApp.dll","Exe"]})',
  'msbuild_graph_test(name="package_test",graph=":package_graph",project="PackageApp.csproj")',
- 'msbuild_graph(name="razor_graph",runner=":runner",contract="razor.json",source_root="scenarios",srcs='+json.dumps(razor_inputs)+',project_outputs={"RazorApp.csproj|{tfm}":["bin/RazorApp/Release/{tfm}","RazorApp.dll","Exe"]})',
+ 'msbuild_graph(name="razor_graph",contract="razor.json",source_root="scenarios",srcs='+json.dumps(razor_inputs)+',project_outputs={"RazorApp.csproj|{tfm}":["bin/RazorApp/Release/{tfm}","RazorApp.dll","Exe"]})',
  'msbuild_graph_test(name="razor_test",graph=":razor_graph",project="RazorApp.csproj")',
- 'msbuild_graph(name="publish_graph",target="Publish",runner=":runner",contract="publish.json",source_root="scenarios",srcs='+json.dumps(publish_inputs)+',publish_outputs={"Publish.csproj|{tfm}":["bin/Publish/publish","Publish.dll","Exe"]})',
+ 'msbuild_graph(name="publish_graph",target="Publish",contract="publish.json",source_root="scenarios",srcs='+json.dumps(publish_inputs)+',publish_outputs={"Publish.csproj|{tfm}":["bin/Publish/publish","Publish.dll","Exe"]})',
  'msbuild_graph_layout(name="publish",graph=":publish_graph",project="Publish.csproj")','']))
 base = ([launcher] + a.bazel_startup_option + (['--batch'] if a.batch else []) +
         ['--output_base=' + str(a.output_base.resolve() if a.output_base else folder / 'base'), '--ignore_all_rc_files'])

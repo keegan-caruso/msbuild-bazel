@@ -3,13 +3,13 @@
 import base64
 import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import zipfile
 
+from fixture_host import bazel_environment, bazel_startup, digest as file_digest, sdk_declaration
 from qualify import DOTNET, ROOT, run
 
 
@@ -39,15 +39,16 @@ def main():
             'module(name="graph_devex")\nbazel_dep(name="rules_msbuild",version="0.0.0")\n'
             f'local_path_override(module_name="rules_msbuild",path={json.dumps(str(ROOT))})\n'
             'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
-            'dotnet.sdk(name="dotnet",global_json="//:global.json")\n'
-            'use_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n')
+            + sdk_declaration(global_json='//:global.json')
+            + 'use_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n')
         app = workspace / 'App'
         app.mkdir()
         (app / 'Code.cs').write_text('#if DEBUG\nSystem.Console.WriteLine(Api.Value);\n#else\n#error Expected Debug\n#endif')
-        prefix = [str(ROOT / 'scripts/bazel-launcher.sh'), f'--output_base={directory / "bazel"}']
+        prefix = bazel_startup('--ignore_all_rc_files', f'--output_base={directory / "bazel"}')
+        env = bazel_environment()
 
         def bazel(*args, success=True):
-            result = subprocess.run(prefix + list(args), cwd=workspace, env=os.environ, text=True, capture_output=True)
+            result = subprocess.run(prefix + list(args), cwd=workspace, env=env, text=True, capture_output=True)
             assert (result.returncode == 0) == success, result.stdout + result.stderr
             return result.stdout + result.stderr
 
@@ -118,7 +119,7 @@ def main():
             # Graph consumers must retain the package provider's hash verification.
             build_file = workspace / 'BUILD.bazel'
             valid_build = build_file.read_text()
-            digest = hashlib.sha256((archives / 'Api.2.0.0.nupkg').read_bytes()).hexdigest()
+            digest = file_digest(archives / 'Api.2.0.0.nupkg')
             build_file.write_text(valid_build.replace(digest, '0' * 64))
             assert 'Package archive differs from locked archive hash' in bazel('build', '//:graph', success=False)
             build_file.write_text(valid_build)

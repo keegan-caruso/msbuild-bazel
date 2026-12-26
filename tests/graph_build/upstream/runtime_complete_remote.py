@@ -4,27 +4,25 @@ Use declared runtime inputs, a new output base, and an independent relocated
 consumer container. Stop the producer before running the consumer.
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import time
 import uuid
 
 from runtime_qualify import capture_outputs
 
 ROOT = Path(__file__).resolve().parents[3]
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
 
+from fixture_host import digest, read_execution_log
 
-def spawns(path):
-    text, decoder, result = path.read_text(), json.JSONDecoder(), []
-    while text.strip():
-        row, end = decoder.raw_decode(text.lstrip())
-        text = text.lstrip()[end:]
-        result.append(row)
-    return result
+spawns = read_execution_log
 
 
 def main():
@@ -60,7 +58,7 @@ def main():
     seed = json.loads(args.seed_evidence.read_text()) if args.seed_evidence else None
     if seed:
         assert seed['machine'] != socket.gethostname() and seed['workspace'] != str(root), 'Require an independent relocated consumer'
-        assert seed['contractSha256'] == hashlib.sha256((root / 'graph.generated.json').read_bytes()).hexdigest()
+        assert seed['contractSha256'] == digest(root / 'graph.generated.json')
     mutation = json.loads(Path(__file__).with_name('runtime_source_host_edit.json').read_text()) if args.edits else None
     originals = {path: (root / path).read_bytes() for path in [mutation['implementation'], mutation['reference']]} if mutation else {}
     edit_token = uuid.uuid4().hex
@@ -132,7 +130,7 @@ def main():
                   for row in restore + graph}
         record = dict(case=label, seconds=seconds, profiled=profile, machine=socket.gethostname(), workspace=str(root),
                       configuredNodes=len(nodes), compilationNodes=count, files=files, report=report, phases=phases,
-                      contractSha256=hashlib.sha256((root / 'graph.generated.json').read_bytes()).hexdigest(),
+                      contractSha256=digest(root / 'graph.generated.json'),
                       reportIsCached=whole, scope='Restore plus graph recovery; acquisition separately reported; no runtime suite/RBE claim')
         if edit:
             record['editToken'] = edit_token

@@ -5,20 +5,20 @@ The native archive must come from assemble-native-toolchain.py --architecture=x6
 """
 
 import argparse
-import hashlib
 import json
 import platform
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[2]
+_GRAPH_BUILD = str(ROOT / "tests/graph_build")
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
 
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+from fixture_host import digest
 
 
 def main():

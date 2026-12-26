@@ -5,31 +5,25 @@ Uses a new workspace and empty Bazel roots on the same Linux machine. Input
 archives are hard-linked to conserve disk; edited app files are replaced atomically.
 """
 import argparse
-import hashlib
 import json
 import os
 import re
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1] / 'graph_build')
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
 
-def digest(path):
-    value = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            value.update(block)
-    return value.hexdigest()
+from fixture_host import digest, iter_execution_log
 
 
 def actions(path, include_test_details=False):
-    data = path.read_text()
-    decoder = json.JSONDecoder()
     result = []
-    while data.strip():
-        row, end = decoder.raw_decode(data.lstrip())
-        data = data.lstrip()[end:]
+    for row in iter_execution_log(path):
         summary = {key: row.get(key) for key in ['mnemonic', 'targetLabel', 'cacheHit', 'commandArgs']}
         if include_test_details and row.get('mnemonic') == 'TestRunner' and row.get('commandArgs') and \
                 row['commandArgs'][0].endswith('/test-setup.sh'):

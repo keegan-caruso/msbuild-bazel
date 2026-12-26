@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 import zipfile
@@ -21,14 +22,11 @@ from runtime_recovered_tests import edited_sources, normalize
 from runtime_suite_verify import proofs, trx_cases
 
 ROOT = Path(__file__).resolve().parents[3]
+_GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
 
-
-def digest(path):
-    value = hashlib.sha256()
-    with path.open('rb') as source:
-        for block in iter(lambda: source.read(1024 * 1024), b''):
-            value.update(block)
-    return value.hexdigest()
+from fixture_host import digest
 
 
 def clean_products(raw, contract):

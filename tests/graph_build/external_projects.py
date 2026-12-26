@@ -1,13 +1,12 @@
 """Exercise the external project boundary with real SDK builds and Bazel actions."""
 
-import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
-from fixture_host import bazel_environment, bazel_startup, sdk_declaration
+from fixture_host import bazel_environment, bazel_startup, digest, iter_execution_log, sdk_declaration
 from qualify import DOTNET, ROOT, SDK, run
 
 SYNC = ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll'
@@ -47,17 +46,8 @@ def fixture(root):
 
 
 def hashes(directory):
-    return {file.relative_to(directory): hashlib.sha256(file.read_bytes()).digest()
+    return {file.relative_to(directory): digest(file)
             for file in directory.rglob('*') if file.is_file()}
-
-
-def execution_records(trace):
-    text = trace.read_text().lstrip()
-    decoder = json.JSONDecoder()
-    while text:
-        record, end = decoder.raw_decode(text)
-        yield record
-        text = text[end:].lstrip()
 
 
 def check(base):
@@ -81,7 +71,7 @@ def check(base):
         assert hashes(output / 'control.layout') == hashes(output / 'delivery.layout'), name
         assert run(DOTNET, output / 'delivery.layout/App.dll').stdout.strip() == str(expected)
         actions = set()
-        for record in execution_records(trace):
+        for record in iter_execution_log(trace):
             if record['mnemonic'] != 'MSBuildGraph' or record.get('cacheHit'):
                 continue
             graph = record['listedOutputs'][0].split('.graph/')[0].rsplit('/', 1)[-1]

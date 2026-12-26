@@ -7,16 +7,20 @@ it does not qualify the complete upstream reference-package build.
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 from urllib.request import urlopen
 
+from bazel_runner import run_logged, startup_base
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT/'tests'))
-from fixture_sdk import sdk_declarations
+_GRAPH_BUILD = str(ROOT / 'tests/graph_build')
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
+
+from fixture_host import bazel_environment, digest, sdk_declarations
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('inputs',type=Path)
@@ -36,7 +40,7 @@ if a.acquire:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
 for name, expected in pin['noTargetsInputHashes'].items():
-    assert hashlib.sha256((a.inputs/name).read_bytes()).hexdigest() == expected, name
+    assert digest(a.inputs/name) == expected, name
 folder = a.directory.resolve()
 w = folder/'src'
 w.mkdir(parents=True,exist_ok=False)
@@ -54,27 +58,26 @@ producer = w/'producer/Microsoft.Build.NoTargets.3.7.0.csproj'
 producer.write_text(producer.read_text().replace('</Project>','<Import Project="../bindings/pack.targets" /></Project>'))
 inputs = sorted(str(p.relative_to(w)) for p in (w/'producer').rglob('*') if p.is_file())+['bindings/pack.targets','bindings/ManualNuspec.targets']
 (w/'producer-contract.json').write_text(json.dumps(dict(Version=1,Entry='producer/Microsoft.Build.NoTargets.3.7.0.csproj',SdkVersion='10.0.400',Properties={'Configuration':'Release','DisableImplicitFrameworkReferences':'true','TargetFramework':'netstandard2.0','BaseIntermediateOutputPath':'../intermediate/'},SharedInputs=['bindings/pack.targets','bindings/ManualNuspec.targets'],Projects={'producer/Microsoft.Build.NoTargets.3.7.0.csproj':dict(Inputs=[p for p in inputs if p.startswith('producer/')],OutputDirectories=['producer/bin/packages','intermediate/Release/netstandard2.0','intermediate/text-pack'])})))
-(w/'BUILD.bazel').write_text('load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_output","msbuild_generated_nuget_package")\nmsbuild_graph_runner(name="runner")\nmsbuild_graph(name="package_graph",target="Pack",runner=":runner",contract="producer-contract.json",srcs='+json.dumps(inputs)+')\nmsbuild_graph_output(name="pack",graph=":package_graph",path="producer/bin/packages/Microsoft.Build.NoTargets.3.7.0.nupkg")\nmsbuild_generated_nuget_package(name="package",package_id="Microsoft.Build.NoTargets",version="3.7.0",archive=":pack",visibility=["//visibility:public"])\n')
+(w/'BUILD.bazel').write_text('load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_output","msbuild_generated_nuget_package")\nmsbuild_graph(name="package_graph",target="Pack",contract="producer-contract.json",srcs='+json.dumps(inputs)+')\nmsbuild_graph_output(name="pack",graph=":package_graph",path="producer/bin/packages/Microsoft.Build.NoTargets.3.7.0.nupkg")\nmsbuild_generated_nuget_package(name="package",package_id="Microsoft.Build.NoTargets",version="3.7.0",archive=":pack",visibility=["//visibility:public"])\n')
 (w/'consumer').mkdir()
 (w/'consumer/Consumer.csproj').write_text('''<Project Sdk="Microsoft.Build.NoTargets/3.7.0"><PropertyGroup><TargetFramework>net10.0</TargetFramework><ProofFile>out/proof.txt</ProofFile></PropertyGroup><Target Name="VerifySourceSdk" BeforeTargets="Build"><Error Condition="'$(UsingMicrosoftNoTargetsSdk)' != 'true'" Text="Source SDK was not imported"/><WriteLinesToFile File="$(ProofFile)" Lines="SOURCE_NOTARGETS=$(UsingMicrosoftNoTargetsSdk)" Overwrite="true" /></Target></Project>''')
 (w/'consumer/contract.json').write_text(json.dumps(dict(Version=1,Entry='Consumer.csproj',SdkVersion='10.0.400',Properties={'Configuration':'Release'},SharedInputs=[],Projects={'Consumer.csproj':dict(Inputs=['Consumer.csproj'],OutputDirectories=['out'])})))
-(w/'consumer/BUILD.bazel').write_text('''load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_output","msbuild_package_lock")
+(w/'consumer/BUILD.bazel').write_text('''load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_output","msbuild_package_lock")
 msbuild_package_lock(name="lock",packages=["//:package"])
-msbuild_graph_runner(name="runner")
-msbuild_graph(name="graph",runner=":runner",contract="contract.json",source_root="consumer",srcs=["Consumer.csproj"],package_lock=":lock")
+msbuild_graph(name="graph",contract="contract.json",source_root="consumer",srcs=["Consumer.csproj"],package_lock=":lock")
 msbuild_graph_output(name="proof",graph=":graph",path="out/proof.txt")
 ''')
-base=[os.environ['RULES_MSBUILD_BAZEL'],'--output_base='+str(folder/'base'),'--ignore_all_rc_files']
+base = startup_base(folder / 'base')
+env = bazel_environment()
 cases = []
 
 
 def build(case, expected_success=True):
-    result = subprocess.run(base + ['build', '//consumer:proof', '--jobs=2', '--lockfile_mode=off'],
-                            cwd=w, capture_output=True, text=True, timeout=600)
-    log = result.stdout + result.stderr
-    (folder / (case + '.log')).write_text(log)
-    assert (result.returncode == 0) == expected_success, str(folder / (case + '.log'))
-    cases.append({'case': case, 'exitCode': result.returncode})
+    returncode, _, log = run_logged(
+        folder, case, base + ['build', '//consumer:proof', '--jobs=2', '--lockfile_mode=off'],
+        w, expected_success=expected_success, timeout=600, env=env,
+    )
+    cases.append({'case': case, 'exitCode': returncode})
     return log
 
 
@@ -96,4 +99,4 @@ try:
     (folder / 'report.json').write_text(json.dumps({'cases': cases}, indent=2) + '\n')
     print(json.dumps(cases, indent=2))
 finally:
-    subprocess.run(base + ['shutdown'], cwd=w, check=True)
+    subprocess.run(base + ['shutdown'], cwd=w, env=env, check=True)

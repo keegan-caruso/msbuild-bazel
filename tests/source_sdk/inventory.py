@@ -4,18 +4,17 @@ Qualification tooling only. Source builds and production orchestration stay in
 upstream MSBuild and Bazel. Conditions are retained verbatim for later evaluation.
 """
 import argparse
-import hashlib
 import json
 from pathlib import Path
+import sys
 import xml.etree.ElementTree as ET
 
+_HERE = Path(__file__).resolve().parent
+_GRAPH_BUILD = _HERE if (_HERE / 'fixture_host.py').is_file() else _HERE.parent / 'graph_build'
+if str(_GRAPH_BUILD) not in sys.path:
+    sys.path.insert(0, str(_GRAPH_BUILD))
 
-def digest(path):
-    result = hashlib.sha256()
-    with path.open('rb') as source:
-        for block in iter(lambda: source.read(1024 * 1024), b''):
-            result.update(block)
-    return result.hexdigest()
+from fixture_host import digest
 
 
 def repository_references(path):
