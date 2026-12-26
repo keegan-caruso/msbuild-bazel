@@ -154,6 +154,7 @@ def _test(ctx):
     return _runtime(ctx, test = True) + [coverage_common.instrumented_files_info(ctx, dependency_attributes = ["graph"])]
 
 _RUNTIME_ATTRS = {
+    "_project_launch_template": attr.label(default = Label("//msbuild/private:project_launch.sh.tpl"), allow_single_file = True),
     "automatic_runfiles": attr.bool(),
     "native_runfiles": attr.bool(doc = "Use a read-only POSIX split runtime in Bazel runfiles."),
     "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),

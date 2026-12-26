@@ -5,8 +5,15 @@ if [[ $OSTYPE != linux* || ! -x /usr/bin/bwrap ]]; then
     echo 'linux_stable_paths requires Linux and /usr/bin/bwrap' >&2
     exit 1
 fi
-sdk=$(dirname "$(realpath "$1/dotnet")"); runner=$(dirname "$(realpath "$2/GraphBuild.dll")"); output=$(realpath "$3")
-contract=$(realpath "$4"); scratch=$(realpath "$5"); target=$6; mode=${7:-action}; prepared=${8:--}
+# Both the JSON dispatcher and the staged Bash launcher provide these named fields.
+sdk=$(dirname "$(realpath "$GRAPH_SDK/dotnet")")
+runner=$(dirname "$(realpath "$GRAPH_RUNNER/GraphBuild.dll")")
+output=$(realpath "$GRAPH_OUTPUT")
+contract=$(realpath "$GRAPH_CONTRACT")
+scratch=$(realpath "$GRAPH_SCRATCH")
+target=$GRAPH_TARGET
+mode=${GRAPH_MODE:-action}
+prepared=${GRAPH_PREPARED:--}
 # MSBuild falls back to the SDK for LocalAppData when this folder is absent.
 # Create the private layout before the CLR/MSBuild can cache that choice.
 mkdir -p "$scratch/.local/share"
@@ -58,7 +65,7 @@ args+=(--bind "$scratch" "$base/scratch")
 for key in RULES_MSBUILD_GRAPH_SINGLE_NODE; do
     if value=$(printenv "$key"); then args+=(--setenv "$key" "$value"); fi
 done
-if [[ ${9:-0} == 1 ]]; then args+=(--setenv RULES_MSBUILD_GRAPH_PROFILE 1); fi
+if [[ ${GRAPH_PROFILE:-0} == 1 ]]; then args+=(--setenv RULES_MSBUILD_GRAPH_PROFILE 1); fi
 destination="$target"
 if [[ $mode == prepare ]]; then destination="$base/output/prepared"; fi
 exec /usr/bin/bwrap "${args[@]}" -- "$base/sdk/dotnet" exec "$base/runner/GraphBuild.dll" \

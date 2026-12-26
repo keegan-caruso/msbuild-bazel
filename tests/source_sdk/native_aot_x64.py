@@ -45,7 +45,7 @@ def main():
         if digest(destination) != expected:
             raise ValueError("Workspace archive SHA256 mismatch: " + str(destination))
     shutil.copyfile(
-        ROOT / "tests/source_sdk/source_action.bzl", w / "source_action.bzl"
+        ROOT / "msbuild/source_sdk/source_action.bzl", w / "source_action.bzl"
     )
     fixtures = Path(__file__).with_suffix("")
 

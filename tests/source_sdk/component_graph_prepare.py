@@ -73,7 +73,7 @@ def script(component, dependencies, built_sdks, *, sdk11=False):
     projects = ';'.join('/source/repo-projects/' + name + '.proj' for name in dependencies)
     common = '--configuration Release --arch arm64 --official-build-id 20251023.11 --branding rtm /p:Publish=false --source-repository https://github.com/dotnet/dotnet --source-version b0f34d51fccc69fd334253924abd8d6853fad7aa'
     if sdk11:
-        pin = json.loads(Path(__file__).with_name('pin-linux-arm64-11.json').read_text())
+        pin = json.loads((Path(__file__).parents[2] / 'msbuild/source_sdk/pin-linux-arm64-11.json').read_text())
         common = ('--configuration Release --arch arm64 --official-build-id ' +
                   pin['releaseManifest']['officialBuildId'] +
                   ' /p:Publish=false --source-repository ' + pin['sourceRepository'] +
@@ -179,7 +179,7 @@ def main():
     module += ('\nregister_toolchains("//:produced_registered", "//:produced_runtime_registered")\n'
                if args.sdk_consumer else '\nregister_toolchains("@controller//:all")\n')
     fixed_inputs = {"Driver.cs": (here.parents[1] / 'tests/runtime/NativeBuild.cs.txt').read_bytes(),
-                    "source_action.bzl": (here / 'source_action.bzl').read_bytes(),
+                    "source_action.bzl": (here.parents[1] / 'msbuild/source_sdk/source_action.bzl').read_bytes(),
                     "component_action.bzl": (here / 'component_action.bzl').read_bytes(),
                     "MODULE.bazel": module.encode()}
     for name, data in fixed_inputs.items():

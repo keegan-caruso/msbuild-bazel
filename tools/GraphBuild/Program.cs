@@ -59,13 +59,12 @@ internal static class Program
         sandboxAction.SetAction(parseResult =>
         {
             IsolatedDotnet.ApplyProcess();
-            return SandboxBuild.Run([
+            return SandboxBuild.Run(new(
                 parseResult.GetRequiredValue(sandboxSdk),
                 parseResult.GetRequiredValue(sandboxContract),
                 parseResult.GetRequiredValue(sandboxOutput),
                 parseResult.GetRequiredValue(sandboxPlan),
-                .. parseResult.UnmatchedTokens
-            ]);
+                parseResult.UnmatchedTokens.ToArray()));
         });
         root.Add(sandboxAction);
 
@@ -119,23 +118,10 @@ internal static class Program
             var rootDir = parseResult.GetRequiredValue(workspace);
             var contractPath = parseResult.GetRequiredValue(contract);
             var reportPath = parseResult.GetRequiredValue(report);
-            string[] runnerArgs;
-            string requested = "Build";
-            if (output is not null)
-            {
-                runnerArgs = [name, rootDir, contractPath, reportPath, parseResult.GetRequiredValue(output)];
-            }
-            else if (target is not null)
-            {
-                requested = parseResult.GetRequiredValue(target);
-                runnerArgs = [name, rootDir, contractPath, reportPath, requested];
-            }
-            else
-            {
-                runnerArgs = [name, rootDir, contractPath, reportPath];
-            }
-
-            var result = GraphRunner.Run(runnerArgs, GraphRunOptions.Read(), out var published);
+            var requested = target is null ? "Build" : parseResult.GetRequiredValue(target);
+            var request = new GraphRunRequest(name, rootDir, contractPath, reportPath, requested,
+                output is null ? null : parseResult.GetRequiredValue(output));
+            var result = GraphRunner.Run(request, GraphRunOptions.Read(), out var published);
             if (result == 0 && publishOption is not null && parseResult.GetValue(publishOption) is [var destination, var keep, .. var rest])
             {
                 GraphPublication.Publish(contractPath, Path.GetDirectoryName(reportPath)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0), handoff: published);

@@ -50,7 +50,7 @@ In the Linux ARM64 guest, set `rules` to the absolute checkout path and `native`
 work=$(mktemp -d)
 python3 "$rules/tests/source_sdk/source_action_prepare.py" \
   "$PWD/source.tar.gz" "$PWD/vmr" "$work/workspace" \
-  --pin="$rules/tests/source_sdk/pin-linux-arm64-11.json" \
+  --pin="$rules/msbuild/source_sdk/pin-linux-arm64-11.json" \
   --native-tools="$native" \
   --native-tools-sha256=1854d067717cba3afe85c01e166e2a2c7d95c4dafea89e172b69da8b536c874a
 (

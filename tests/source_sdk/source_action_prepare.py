@@ -297,7 +297,7 @@ def main():
     shutil.copy2(a.sandbox or '/usr/bin/bwrap', w / 'bwrap')
     if a.sandbox and digest(w / 'bwrap') != a.sandbox_sha256:
         raise ValueError('Sandbox changed while staging')
-    shutil.copyfile(here / 'source_action.bzl', w / 'source_action.bzl')
+    shutil.copyfile(here.parents[1] / 'msbuild/source_sdk/source_action.bzl', w / 'source_action.bzl')
     shutil.copyfile(rules / 'tests/runtime/NativeBuild.cs.txt', w / 'Driver.cs')
     (w / 'Driver.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><Nullable>enable</Nullable></PropertyGroup></Project>')
     write_bazel_files(w, rules, a.architecture, a.system_bwrap, pin, zstd=a.sdk_zstd, managed_only=a.managed_only)

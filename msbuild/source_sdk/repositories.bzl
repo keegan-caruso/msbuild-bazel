@@ -9,7 +9,7 @@ _FEEDS = {
     "dotnet-public": "45bacae2-5efb-47c8-91e5-8ec20c22b4f8",
 }
 _FLAT = "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/%s/nuget/v3/flat2/"
-_PIN = Label("//:tests/source_sdk/pin-linux-arm64-11.json")
+_PIN = Label(":pin-linux-arm64-11.json")
 
 def _inputs(ctx):
     pin = json.decode(ctx.read(ctx.attr._pin))

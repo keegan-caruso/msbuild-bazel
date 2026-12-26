@@ -224,8 +224,20 @@ def _graph_action(ctx, prepare = False):
     sources = []
     args = None
     if not direct_build:
-        args = ctx.actions.args()
-        args.add_all([tc.dotnet.path, runner[0].path, root, contract.path, ctx.attr.target, "1" if linux_stable_paths else "0", ctx.file._linux_stable_paths.path if linux_stable_paths else "-", "prepare" if prepare else "action", restore_root, "1" if ctx.attr.profile_build else "0", "1" if ctx.attr.retain_intermediates else "0", artifacts.plan.path if artifacts else "-"])
+        args = {
+            "dotnet": tc.dotnet.path,
+            "runner": runner[0].path,
+            "output": root,
+            "contract": contract.path,
+            "target": ctx.attr.target,
+            "sandbox": ctx.file._linux_stable_paths.path if linux_stable_paths else None,
+            "prepare": prepare,
+            "prepared": restore_root if restore_root != "-" else None,
+            "profile": ctx.attr.profile_build,
+            "retain": ctx.attr.retain_intermediates,
+            "plan": artifacts.plan.path if artifacts else None,
+            "inputs": [],
+        }
 
     def stage(file, destination):
         # The native launcher reads one argument per line.
@@ -233,7 +245,7 @@ def _graph_action(ctx, prepare = False):
             fail("Line break in graph staging path: " + repr(destination))
         sources.append(file)
         if args != None:
-            args.add_all([file.path, destination])
+            args["inputs"].append({"source": file.path, "destination": destination})
 
     if selection:
         for destination, artifact in selection.compiler_inputs.items():
@@ -257,7 +269,7 @@ def _graph_action(ctx, prepare = False):
             fail("Graph source requires a safe workspace-relative destination: " + relative)
         if relative in compile_only:
             # Keep Exists() and Compile globs stable without keying the action on source bytes.
-            args.add_all(["", relative])
+            args["inputs"].append({"source": "", "destination": relative})
             continue
         stage(file, relative)
         if file.extension == "cs":
@@ -377,6 +389,7 @@ _GRAPH_ATTRS = {
     "automatic_stable_paths": attr.bool(default = True),
     "optional_restore": attr.bool(default = False),
     "linux_stable_paths": attr.bool(default = False, doc = "Use bubblewrap on Linux for stable graph paths."),
+    "_staged_graph_template": attr.label(default = Label("//msbuild/private:staged_graph.sh.tpl"), allow_single_file = True),
     "_linux_stable_paths": attr.label(default = "//msbuild:graph-sandbox.sh", allow_single_file = True),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }

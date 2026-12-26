@@ -5,12 +5,7 @@ load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo", "MSBuildRuntimeInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_graph_test", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool", "msbuild_tool")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:defaults.bzl", "SyncProfileSettingInfo")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runner", "sdk_runtime")
+load("//msbuild/testing:defs.bzl", "SyncProfileSettingInfo", "sdk_runner", "sdk_runtime")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 _NativeToolsProbeInfo = provider("Whether native helper tools resolved in this configuration.", fields = ["enabled"])

@@ -12,7 +12,7 @@ import unittest
 def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_files=None,
            sdk_directories=None, managed_only=False, keep_dotnet_tools=False):
     """Run the Starlark implementation's Python-compatible body with action capture."""
-    source = Path(__file__).with_name('source_action.bzl').read_text()
+    source = (Path(__file__).parents[2] / 'msbuild/source_sdk/source_action.bzl').read_text()
     node = next(node for node in ast.parse(source).body
                 if isinstance(node, ast.FunctionDef) and node.name == '_sdk_layout')
     namespace = dict(depset=list, DefaultInfo=lambda **kw: kw, OutputGroupInfo=lambda **kw: kw,

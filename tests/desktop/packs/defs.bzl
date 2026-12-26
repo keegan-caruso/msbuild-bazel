@@ -1,10 +1,6 @@
 """Compose and inspect unpacked Windows Desktop trees using the registered SDK."""
 
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
-
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
+load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
 
 _SDK = Label("//msbuild:toolchain_type")
 

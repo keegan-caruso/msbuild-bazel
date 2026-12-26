@@ -3,7 +3,7 @@
 load(":native_tools.bzl", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
-load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "shell_launcher", "shell_runfiles", "write_shell_script")
+load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_launcher", "shell_runfiles", "write_shell_script")
 
 def _split_layout_entries(ctx, runtime, split_inputs):
     if split_inputs == None:
@@ -135,183 +135,35 @@ input="${RULES_MSBUILD_RESOLVED_RUNFILE%%/*}" """ % _quote(_runfile(ctx, app_fil
     else:
         resolve = """resolve_runfile %s
 input="$RULES_MSBUILD_RESOLVED_RUNFILE" """ % _quote(_runfile(ctx, runtime))
-    script = """#!/usr/bin/env bash
-set -euo pipefail
-fail() { echo "msbuild launcher: $*" >&2; exit 1; }
-%s
-%s
-temporary=''
-child=''
-private_group=0
-output=''
-copy_output() {
-  local source="$temporary/$1" target="$output/files/$1"
-  [[ -d "$source" ]] || return 0
-  mkdir -p -- "$target" && cp -R -- "$source/." "$target/"
-}
-kill_tree() {
-  local descendant
-  for descendant in $(ps -axo pid=,ppid= | awk -v parent="$1" '$2 == parent { print $1 }'); do
-    kill_tree "$descendant"
-  done
-  kill -KILL "$1" 2>/dev/null || true
-}
-kill_windows_tree() {
-  local native_pid system
-  native_pid="$(ps -p "$1" | awk -v owned="$1" 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "WINPID") column = i } NR > 1 && $1 == owned && column { print $column }' || true)"
-  case "$native_pid" in ''|*[!0-9]*) return 1 ;; esac
-  system="${SYSTEMROOT:-${SystemRoot:-${WINDIR:-${windir:-}}}}"
-  [[ -n "$system" ]] || return 1
-  system="$(cygpath -au "$system")"
-  "$system/System32/taskkill.exe" /F /T /PID "$native_pid" >/dev/null
-}
-cleanup() {
-  local copy_status=0 kill_status=0
-  if [[ -n "$child" ]]; then
-    case "$rules_msbuild_platform" in
-      windows)
-        if kill_windows_tree "$child"; then
-          wait "$child" 2>/dev/null || true
-        else
-          kill_status=1
-          kill -KILL "$child" 2>/dev/null || true
-        fi
-        ;;
-      *)
-        if [[ "$private_group" = 1 ]]; then
-          kill -KILL -- "-$child" 2>/dev/null || true
-        else
-          kill_tree "$child"
-        fi
-        ;;
-    esac
-  fi
-  if [[ -n "$temporary" ]]; then
-    case "$rules_msbuild_platform" in
-      windows)
-        if [[ -n "$output" ]]; then
-%s
-        fi
-        ;;
-    esac
-    rm -rf -- "$temporary"
-  fi
-  [[ "$kill_status" = 0 ]] || fail 'Failed to terminate the owned Windows process tree'
-  [[ "$copy_status" = 0 ]] || fail 'Failed to collect test output directories'
-}
-trap cleanup EXIT
-cancel() {
-  trap '' TERM INT
-  # A non-interactive POSIX child owns a separate process group. Give it a
-  # bounded chance to shut down before EXIT cleans up any surviving members.
-  if [[ "$rules_msbuild_platform" = posix && "$private_group" = 1 && -n "$child" ]]; then
-    kill -"$2" -- "-$child" 2>/dev/null || true
-    local attempt
-    for ((attempt=0; attempt<40; attempt++)); do
-      kill -0 -- "-$child" 2>/dev/null || break
-      sleep 0.05
-    done
-  fi
-  exit "$1"
-}
-trap 'cancel 143 TERM' TERM
-trap 'cancel 130 INT' INT
-copy_input() {
-  mkdir -p -- "$(dirname -- "$2")"
-  if [[ -e "$2" || -L "$2" ]]; then
-    [[ -f "$2" ]] && cmp -s -- "$1" "$2" || fail "Conflicting runtime/input destination: $2"
-  else
-    cp -pL -- "$1" "$2"
-    chmod u+w "$2"
-  fi
-}
-output_directory() {
-  local link="$temporary/$1" target="$output/files/$1"
-  [[ ! -e "$link" && ! -L "$link" ]] || fail "Test output directory collides with a runtime input: $1"
-  mkdir -p -- "$target" "$(dirname -- "$link")"
-  case "$rules_msbuild_platform" in
-    windows) mkdir -p -- "$link" ;;
-    *) ln -s -- "$target" "$link" ;;
-  esac
-}
-is_test=%s
-readonly=%s
-if [[ "$is_test" = 1 ]]; then
-  [[ -z "${TESTBRIDGE_TEST_ONLY:-}" ]] || fail 'Executable test filtering/settings is not supported'
-  case "${TEST_TOTAL_SHARDS:-0}" in 0|1) ;; *) fail 'test sharding is not supported' ;; esac
-  case "${TEST_SHARD_INDEX:-0}" in 0) ;; *) fail 'test sharding is not supported' ;; esac
-fi
-[[ -x "$host" ]] || fail 'declared runtime host is missing or not executable'
-[[ -f "$input/"%s ]] || fail 'declared entry assembly is missing'
-if [[ "$readonly" = 1 ]]; then
-  runtime="$input"
-else
-  temporary=$(mktemp -d "${TEST_TMPDIR:-${TMPDIR:-/tmp}}/msbuild-run-XXXXXXXX")
-  runtime="$temporary/"%s
-  mkdir -p -- "$runtime"
-  cp -pRL "$input/." "$runtime/"
-  chmod -R u+w "$runtime"
-fi
-%s
-native_runtime="$runtime"
-case "$rules_msbuild_platform" in windows) native_runtime="$(native_path "$runtime")" ;; esac
-unset CORE_ROOT
-%s
-export DOTNET_ROOT="$native_host_root" DOTNET_HOST_PATH="$native_host" DOTNET_MULTILEVEL_LOOKUP=0
-export DOTNET_ROOT_X64="$DOTNET_ROOT" DOTNET_ROOT_X86="$DOTNET_ROOT"
-export DOTNET_ROOT_ARM="$DOTNET_ROOT" DOTNET_ROOT_ARM64="$DOTNET_ROOT"
-if [[ "$is_test" = 1 && "$readonly" != 1 ]]; then
-  output="${TEST_UNDECLARED_OUTPUTS_DIR:-$temporary/test-results}"
-  case "$rules_msbuild_platform" in windows) output="$(cygpath -au "$output")" ;; esac
-  [[ "$output" = /* ]] || output="$PWD/$output"
-  mkdir -p -- "$output"
-%s
-fi
-launch=(env %s "$host" "$native_runtime/"%s "$@")
-if [[ "$readonly" = 1 ]]; then exec "${launch[@]}"; fi
-cd -- "$runtime"
-# Keep terminal readers in the inherited foreground process group. Other
-# launches own a group so cancellation also reaches descendants directly.
-if [[ -t 0 ]]; then set +m; else set -m; private_group=1; fi
-"${launch[@]}" <&0 &
-child=$!
-set +e
-wait "$child"
-status=$?
-child=''
-set -e
-if [[ "$is_test" = 1 ]]; then
-  if [[ "$status" = %s ]]; then exit 0; fi
-  echo "Expected exit code %s, received $status" >&2
-  [[ "$status" != 0 ]] || status=1
-fi
-exit "$status"
-""" % (
-        bash_dotnet_host_prelude(
-            ctx,
-            host_inputs.input,
-            host_inputs.direct,
-            host.entry_point,
-            exe_var = "host",
-            native_exe_var = "native_host",
-            on_missing = "|| fail 'declared runtime host is missing or not executable'",
-            export_dotnet_root = False,
-        ),
-        resolve,
-        "\n".join(collection) or ":",
-        "1" if test else "0",
-        "1" if app_files else "0",
-        _quote(assembly),
-        _quote(ctx.attr.test_working_directory if test else ""),
-        "\n".join(setup),
-        'export CORE_ROOT="$native_host_root"' if host.launch_mode == "corerun" else "",
-        "\n".join(outputs),
-        host_environment,
-        _quote(assembly),
-        ctx.attr.expected_exit_code if test else 0,
-        ctx.attr.expected_exit_code if test else 0,
+    ctx.actions.expand_template(
+        template = ctx.file._project_launch_template,
+        output = launcher,
+        is_executable = True,
+        substitutions = {
+            "@@RUNFILES@@": runfiles_prelude(ctx),
+            "@@HOST@@": bash_dotnet_host_prelude(
+                ctx,
+                host_inputs.input,
+                host_inputs.direct,
+                host.entry_point,
+                exe_var = "host",
+                native_exe_var = "native_host",
+                on_missing = "|| fail 'declared runtime host is missing or not executable'",
+                export_dotnet_root = False,
+            ),
+            "@@RESOLVE@@": resolve,
+            "@@COLLECT@@": "\n".join(collection) or ":",
+            "@@IS_TEST@@": "1" if test else "0",
+            "@@READONLY@@": "1" if app_files else "0",
+            "@@ASSEMBLY@@": _quote(assembly),
+            "@@WORKING_DIRECTORY@@": _quote(ctx.attr.test_working_directory if test else ""),
+            "@@SETUP@@": "\n".join(setup),
+            "@@CORE_ROOT@@": 'export CORE_ROOT="$native_host_root"' if host.launch_mode == "corerun" else "",
+            "@@OUTPUTS@@": "\n".join(outputs),
+            "@@HOST_ENV@@": host_environment,
+            "@@EXPECTED@@": str(ctx.attr.expected_exit_code if test else 0),
+        },
     )
-    write_shell_script(ctx, launcher, script)
     if app_files:
         runfiles = shell_runfiles(ctx, files = [launcher, host_inputs.input] + app_files.values(), transitive_files = host_inputs.files)
     else:

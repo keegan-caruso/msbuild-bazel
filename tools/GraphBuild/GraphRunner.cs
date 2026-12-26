@@ -2,38 +2,29 @@ using System.Text.Json;
 
 namespace RulesMSBuild.GraphBuild;
 
+internal sealed record GraphRunRequest(string Mode, string Root, string Contract, string Report, string Target = "Build", string? Output = null);
+
 internal static class GraphRunner
 {
-    internal static int Run(string[] args, GraphRunOptions options, out PublishedGraphState? published, SandboxInputs? sandboxReferences = null)
+    internal static int Run(GraphRunRequest request, GraphRunOptions options, out PublishedGraphState? published, SandboxInputs? sandboxReferences = null)
     {
         published = null;
-        if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare" or "partition-restore"))
-        {
-            Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare/partition-restore ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT [TARGET]");
-            return 2;
-        }
-        if (args[0] == "inspect" && args.Length != 4 ||
-            args[0] is "prepare" or "partition-restore" && args.Length != 5 ||
-            args[0] is "build" or "action" && args.Length > 5)
-        {
-            throw new InvalidDataException("Unexpected graph runner arguments");
-        }
-        if (options.ReadOnlyPackages && (options.Prepared is null || args[0] != "action"))
+        if (options.ReadOnlyPackages && (options.Prepared is null || request.Mode != "action"))
         {
             throw new InvalidDataException("Read-only packages require a prepared graph action");
         }
         GraphProfile.Reset(options.Profile);
         var totalTimer = System.Diagnostics.Stopwatch.StartNew();
-        var rawContract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(args[2]))
+        var rawContract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(request.Contract))
             ?? throw new InvalidDataException("Missing graph contract");
         var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", rawContract.SdkVersion));
         MSBuildContext.Bind(selectedSdk.Path);
-        return RunBound(args, options, sandboxReferences, rawContract, selectedSdk.Path, totalTimer, out published);
+        return RunBound(request, options, sandboxReferences, rawContract, selectedSdk.Path, totalTimer, out published);
     }
 
     // The JIT can load MSBuild types before the first instruction in this method.
-    private static int RunBound(string[] args, GraphRunOptions options,
+    private static int RunBound(GraphRunRequest request, GraphRunOptions options,
         SandboxInputs? sandboxReferences, GraphContract rawContract, string sdk, System.Diagnostics.Stopwatch totalTimer,
         out PublishedGraphState? published)
     {
@@ -43,9 +34,9 @@ internal static class GraphRunner
         var readOnlyPackages = options.ReadOnlyPackages;
         var profile = options.Profile;
         var allocatedBefore = profile ? GC.GetTotalAllocatedBytes(precise: true) : 0;
-        var root = args[1];
-        var report = Path.GetFullPath(args[3]);
-        var destination = args[0] is "prepare" or "partition-restore" && args.Length > 4 ? Path.GetFullPath(args[4]) : null;
+        var root = request.Root;
+        var report = Path.GetFullPath(request.Report);
+        var destination = request.Output is null ? null : Path.GetFullPath(request.Output);
         using var workspace = new ShortDirectory(root, workingDirectory: true);
         root = Directory.GetCurrentDirectory();
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
@@ -70,20 +61,20 @@ internal static class GraphRunner
             contract.RequireVersion(6, "Entry properties");
         }
         RulesMSBuild.GraphEntryProperties.Validate(contract.Entries ?? [contract.Entry], contract.EntryProperties ?? [], (contract.ToolProperties ?? []).Keys);
-        var target = args[0] is "build" or "action" && args.Length > 4 ? args[4] : "Build";
-        CppCliRestore.ValidateMode(contract, args[0], target, options);
+        var target = request.Target;
+        CppCliRestore.ValidateMode(contract, request.Mode, target, options);
         // Restore keys the full synchronized contract before target-specific
         // output selection. Check directory overlaps against the requested target.
         var restoreContract = GraphTools.Bind(contract, root, sdkRoot);
         contract = restoreContract.ForTarget(target);
         var engine = GraphBuildEngine.Select(contract);
-        GraphDirectories.Prepare(contract, contractFiles, create: args[0] is "action" or "prepare" or "partition-restore");
-        if (args[0] == "partition-restore")
+        GraphDirectories.Prepare(contract, contractFiles, create: request.Mode is "action" or "prepare" or "partition-restore");
+        if (request.Mode == "partition-restore")
         {
             PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode);
             return 0;
         }
-        if (args[0] == "prepare")
+        if (request.Mode == "prepare")
         {
             PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode, verifiedDigests);
             File.WriteAllText(report, JsonSerializer.Serialize(new
@@ -94,7 +85,7 @@ internal static class GraphRunner
         }
         RestoredInputs? prepared = null;
         var restoreTimer = System.Diagnostics.Stopwatch.StartNew();
-        if (args[0] == "action")
+        if (request.Mode == "action")
         {
             if (options.PartitionAssets is { } assets)
             {
@@ -131,17 +122,17 @@ internal static class GraphRunner
             contract,
             root,
             sdkRoot,
-            restored: args[0] == "action",
+            restored: request.Mode == "action",
             prepared: prepared,
             debugSourceRoot: options.DebugSourceRoot,
             links: links,
             verifiedDigests: verifiedDigests,
-            captureInputDigests: args[0] != "inspect");
+            captureInputDigests: request.Mode != "inspect");
         if (designTime)
         {
             return DesignTimeBuild.Run(inputs, root, report);
         }
-        if (args[0] is "build" or "action")
+        if (request.Mode is "build" or "action")
         {
             TemporaryOutputs temporaryOutputs;
             using (GraphProfile.Measure("temporaryOutputValidation"))

@@ -14,7 +14,7 @@ from threading import Event
 from fixture_host import ROOT, bazel_environment, bazel_startup, digest
 from process_memory import sample_tree
 
-SOURCE = ROOT / 'tests/source_sdk'
+SOURCE = ROOT / 'msbuild/source_sdk'
 MAC_PIN = json.loads((ROOT / 'scripts/toolchains.json').read_text())['dotnet']['platforms']['osx-arm64']['sha256']
 VMR_PIN = '993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85'
 

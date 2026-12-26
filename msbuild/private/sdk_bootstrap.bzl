@@ -1,6 +1,6 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
-load("//msbuild/private:native_tools.bzl", _NATIVE_TOOLS = "NATIVE_TOOLS", _build_launcher = "build_launcher")
+load("//msbuild/private:native_tools.bzl", "unified_native_tools", _NATIVE_TOOLS = "NATIVE_TOOLS", _build_launcher = "build_launcher")
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
@@ -35,12 +35,29 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
     """
 
     if launcher:
+        output = outputs[0].path if outputs[0].is_directory else outputs[0].dirname
+        if unified_native_tools(ctx):
+            request = ctx.actions.declare_file(ctx.label.name + "." + mnemonic + ".bootstrap.json")
+            ctx.actions.write(request, json.encode({
+                "dotnet": dotnet.path,
+                "project": project.path,
+                "output": output,
+                "privateHome": private_home,
+                "pathMap": path_map,
+                "reuse": reuse_sdk_assemblies,
+                "packages": packages,
+            }))
+            inputs = depset([request], transitive = [inputs])
+            arguments = ["bootstrap", request.path]
+        else:
+            # Released v0.1.1 BuildLauncher protocol.
+            arguments = ["bootstrap", dotnet.path, project.path, output, "1" if private_home else "0", "1" if path_map else "0", "1" if reuse_sdk_assemblies else "0", packages or "-"]
         ctx.actions.run(
             executable = launcher,
             inputs = inputs,
             tools = [dotnet],
             outputs = outputs,
-            arguments = ["bootstrap", dotnet.path, project.path, outputs[0].path if outputs[0].is_directory else outputs[0].dirname, "1" if private_home else "0", "1" if path_map else "0", "1" if reuse_sdk_assemblies else "0", packages or "-"],
+            arguments = arguments,
             mnemonic = mnemonic,
         )
         return

@@ -14,7 +14,7 @@ from inventory import digest
 from source_action_prepare import write_bazel_files
 
 HERE = Path(__file__).resolve().parent
-PIN = json.loads((HERE / 'pin-linux-arm64-11.json').read_text())
+PIN = json.loads((HERE.parents[1] / 'msbuild/source_sdk/pin-linux-arm64-11.json').read_text())
 
 
 def verified_pin(seed, receipt):
@@ -54,8 +54,8 @@ def prepare(seed, vmr, work):
     for name in ['App.cs', 'App.csproj', 'app-contract.json', 'Driver.csproj']:
         shutil.copyfile(seed / name, work / name)
     shutil.copyfile(HERE.parent / 'runtime/NativeBuild.cs.txt', work / 'Driver.cs')
-    for name in ['source_action.bzl', 'component_action.bzl']:
-        shutil.copyfile(HERE / name, work / name)
+    shutil.copyfile(HERE / 'component_action.bzl', work / 'component_action.bzl')
+    shutil.copyfile(HERE.parents[1] / 'msbuild/source_sdk/source_action.bzl', work / 'source_action.bzl')
     helpers = [HERE / name for name in ['component_outputs.py', 'inventory.py', 'source_action_prepare.py']]
     helpers.append(HERE.parent / 'runtime/native_environment.py')
     helpers.append(HERE.parent / 'graph_build/fixture_host.py')

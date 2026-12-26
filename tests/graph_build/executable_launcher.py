@@ -156,6 +156,10 @@ def main():
     source = (ROOT / 'msbuild/private/project_launch.bzl').read_text()
     scope = {'platform_common': shell_scope['platform_common']}
     exec('\n'.join(line for line in source.splitlines() if not line.startswith('load(')), scope)
+    paths = {'Label': shell_scope['Label']}
+    exec((ROOT / 'msbuild/private/paths.bzl').read_text(), paths)
+    shell_scope.update(struct=NS, quote=paths['quote'], runfile=lambda ctx, file: str(file))
+    scope['safe_relative_path'] = paths['safe_relative_path']
     scope.update(_quote=lambda s: "'" + s.replace("'", "'\"'\"'") + "'",
                  _runfile=lambda ctx, file: str(file),
                  depset=lambda files: files, DefaultInfo=lambda **kw: kw,
@@ -163,6 +167,9 @@ def main():
                  windows_tools=lambda ctx: None,
                  shell_launcher=lambda ctx, script: script,
                  shell_runfiles=lambda ctx, **kwargs: kwargs,
+                 runfiles_prelude=shell_scope['runfiles_prelude'],
+                 resolve_host_inputs=shell_scope['resolve_host_inputs'],
+                 bash_dotnet_host_prelude=shell_scope['bash_dotnet_host_prelude'],
                  write_shell_script=shell_scope['write_shell_script'])
     with temporary_directory(prefix='launcher-control-') as temporary:
         root = Path(temporary).resolve()
@@ -214,11 +221,17 @@ sys.exit(7 if "seven" in sys.argv else 0)
         declared = NS(directory='host', entry_point='host', launch_mode='dotnet', environment={'CUSTOM': "space ' $value"}, files=Files(['host', 'host.py'] if WINDOWS else ['host']))
         scope['_runtime_host'] = lambda ctx: declared
         script = root / 'launcher'
-        actions = NS(declare_file=lambda name: script, write=lambda file, content, **kw: file.write_text(content))
+        def expand_template(template, output, substitutions, **kwargs):
+            content = template.read_text()
+            for key, value in substitutions.items():
+                content = content.replace(key, value)
+            output.write_text(content)
+
+        actions = NS(declare_file=lambda name: script, expand_template=expand_template)
         attrs = dict(test_settings=None, test_settings_output='', test_output_dirs=[], test_working_directory='', expected_exit_code=0, env={}, test_protocol='executable', test_filter_argument='', allow_empty_tests=False, test_diagnostics=False, test_runner=None, test_adapters=[], data_paths={})
 
         def generate(test=True, data=()):
-            ctx = launcher_context(attr=NS(**attrs), label=NS(name='launcher'), actions=actions, runfiles=lambda **kw: kw)
+            ctx = launcher_context(attr=NS(**attrs), file=NS(_project_launch_template=ROOT / 'msbuild/private/project_launch.sh.tpl'), label=NS(name='launcher'), actions=actions, runfiles=lambda **kw: kw)
             scope['create_executable_launcher'](ctx, 'App.dll', 'app', Files(data), test)
             script.chmod(0o755)
             subprocess.run(bash_command('-n', script), check=True)

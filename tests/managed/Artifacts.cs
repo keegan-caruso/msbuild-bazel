@@ -142,8 +142,17 @@ public sealed class Artifacts : ArtifactFixture
     [Fact]
     public void ApplyRequiresPreparedAssets()
     {
-        var result = Run(Dotnet, [ArtifactRunner, "graph", Dotnet, "runner", PathOf("output"), "manifest", "Build",
-            "0", "-", "action", "-", "-", "0", "-"], env: new Dictionary<string, string?> { ["RULES_MSBUILD_PARTITION_RESTORE"] = "apply" });
+        Write("request.json", JsonSerializer.Serialize(new
+        {
+            dotnet = Dotnet,
+            runner = "runner",
+            output = PathOf("output"),
+            contract = "manifest",
+            target = "Build",
+            partitionRestore = "apply",
+            inputs = Array.Empty<object>()
+        }));
+        var result = Run(Dotnet, [ArtifactRunner, "graph", PathOf("request.json")]);
         Assert.NotEqual(0, result.Code);
         Assert.Contains("requires prepared assets", result.Stderr);
         Assert.False(Directory.Exists(PathOf("output")));
