@@ -69,11 +69,6 @@ def windows_dotnet_shell_prelude(set_dotnet_root = False):
         esac
     }""".replace("__DOTNET_ROOT_EXPORTS__", dotnet_root_exports)
 
-
-def automatic(value):
-    """Encode an optional boolean for rule analysis."""
-    return -1 if value == None else (1 if value else 0)
-
 def _restricted_ipc(_ctx):
     return [platform_common.ToolchainInfo(single_node = True)]
 

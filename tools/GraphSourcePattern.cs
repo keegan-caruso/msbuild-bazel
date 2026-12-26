@@ -97,11 +97,4 @@ internal static class GraphSourcePattern
 
     internal static bool ExcludedDirectory(ReadOnlySpan<char> name) =>
         name.SequenceEqual("bin") || name.SequenceEqual("obj") || name.StartsWith('.') || name.StartsWith("bazel-", StringComparison.Ordinal);
-
-    internal static bool OverlapsDirectory(string pattern, string path) => Compile(pattern).OverlapsDirectory(path);
-
-    internal static bool Matches(string pattern, string path) => Compile(pattern).Matches(path);
-
-    internal static string[] Members(string root, string pattern, bool checkPackages = false) =>
-        Compile(pattern).Members(root, checkPackages);
 }

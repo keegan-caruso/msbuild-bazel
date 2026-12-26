@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
 
@@ -77,18 +76,7 @@ internal static class Package
             using var source = new FileStream(request.Archive, FileMode.Open, FileAccess.Read, FileShare.Read);
             // Only extraction needs a private snapshot. Staging inside the output
             // directory preserves TOCTOU protection while allowing atomic rename.
-            using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
-            var buffer = new byte[81920];
-            int count;
-            while ((count = source.Read(buffer)) != 0)
-            {
-                sha256.AppendData(buffer, 0, count);
-                sha512.AppendData(buffer, 0, count);
-                staged?.Write(buffer, 0, count);
-            }
-            var contentHash = Convert.ToBase64String(sha512.GetHashAndReset());
-            var archiveHash = Convert.ToHexStringLower(sha256.GetHashAndReset());
+            var (archiveHash, contentHash) = FileDigests.Sha256And512Lower(source, staged);
             if (!request.Generated && Convert.FromBase64String(request.ContentHash).Length != 64)
             {
                 throw new InvalidDataException("Invalid NuGet content hash");

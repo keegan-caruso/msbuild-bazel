@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -70,10 +69,7 @@ internal static class RuntimeLayouts
         provenance["platform"] = request.RuntimeIdentifier;
         provenance["managed"] = JsonSerializer.SerializeToNode(request.Managed, ArtifactJson.Default.ManagedAssets);
         provenance["native"] = JsonSerializer.SerializeToNode(request.Native, ArtifactJson.Default.NativeAssets);
-        using (var source = File.OpenRead(request.GraphContract))
-        {
-            provenance["graphContractSha256"] = Convert.ToHexStringLower(SHA256.HashData(source));
-        }
+        provenance["graphContractSha256"] = FileDigests.Sha256Lower(request.GraphContract);
         Json(buildInfo, provenance);
     }
 }

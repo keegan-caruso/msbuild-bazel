@@ -2,7 +2,6 @@
 
 TOOLCHAIN = Label("//msbuild:toolchain_type")
 RUNTIME_TOOLCHAIN = Label("//msbuild:runtime_toolchain_type")
-NATIVE_TOOLCHAIN = Label("//msbuild:native_toolchain_type")
 
 def quote(value):
     return "'" + value.replace("'", "'\"'\"'") + "'"

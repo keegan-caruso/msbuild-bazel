@@ -4,21 +4,17 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class GraphRunner
 {
-    internal static int Run(string[] args, GraphRunOptions options, SandboxInputs? sandboxReferences = null) =>
-        Run(args, options, out _, sandboxReferences);
-
     internal static int Run(string[] args, GraphRunOptions options, out PublishedGraphState? published, SandboxInputs? sandboxReferences = null)
     {
         published = null;
         if (args.Length < 4 || args[0] is not ("inspect" or "build" or "action" or "prepare" or "partition-restore"))
         {
-            Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT [TARGET]");
+            Console.Error.WriteLine("Usage: GraphBuild inspect ROOT CONTRACT REPORT | prepare/partition-restore ROOT CONTRACT REPORT OUTPUT | build/action ROOT CONTRACT REPORT [TARGET]");
             return 2;
         }
         if (args[0] == "inspect" && args.Length != 4 ||
             args[0] is "prepare" or "partition-restore" && args.Length != 5 ||
-            args[0] == "build" && args.Length > 5 ||
-            args[0] == "action" && args.Length > 5 && (args.Length is not (8 or 9) || args[5] != "--publish"))
+            args[0] is "build" or "action" && args.Length > 5)
         {
             throw new InvalidDataException("Unexpected graph runner arguments");
         }

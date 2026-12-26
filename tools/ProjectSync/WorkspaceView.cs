@@ -16,13 +16,12 @@ internal sealed class WorkspaceView : IDisposable
     private readonly EnvironmentScope environment = new();
     private readonly string? temporary;
     private readonly Dictionary<string, (string Archive, string? Directory)> packageSources = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (string Label, HashSet<string> Packages)> packageLocks = new(StringComparer.Ordinal);
-    private readonly HashSet<string> visiblePackages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> packageLocks = new(StringComparer.Ordinal);
     internal string? DefaultPackageLock
     {
         get;
     }
-    private readonly Dictionary<string, (string Property, string Value)> bindings = new(StringComparer.Ordinal);
+    private readonly HashSet<string> bindings = new(StringComparer.Ordinal);
     internal Dictionary<string, string> GraphToolProperties { get; } = new(StringComparer.OrdinalIgnoreCase);
     internal List<string> GraphBindingLabels { get; } = [];
     internal bool HasIncompleteGraphBindings => bindings.Count != GraphBindingLabels.Count;
@@ -33,10 +32,6 @@ internal sealed class WorkspaceView : IDisposable
     internal string Root
     {
         get;
-    }
-    internal string? PackageLock
-    {
-        get; private set;
     }
     internal Dictionary<string, string> Labels { get; } = new(StringComparer.Ordinal);
     private readonly HashSet<string> evaluationOnly = new(StringComparer.Ordinal);
@@ -237,7 +232,7 @@ internal sealed class WorkspaceView : IDisposable
                     }
                 }
                 var paths = binding.Runfiles.Select(BindingPath).OfType<string>().Where(File.Exists).ToArray();
-                if (paths.Length != 1 || !view.bindings.TryAdd(LabelKey(binding.Label), (binding.Property, paths[0])))
+                if (paths.Length != 1 || !view.bindings.Add(LabelKey(binding.Label)))
                 {
                     throw new InvalidDataException("Ambiguous or missing evaluation tool: " + binding.Label);
                 }
@@ -262,12 +257,12 @@ internal sealed class WorkspaceView : IDisposable
             foreach (var packageLock in inputs.PackageLocks ?? (inputs.PackageLock is null ? [] : new[] { new SyncPackageLock(inputs.PackageLock, view.packageSources.Keys.ToArray()) }))
             {
                 var members = packageLock.Packages.Select(p => Safe(p.ToLowerInvariant())).ToHashSet(StringComparer.Ordinal);
-                if (members.Any(p => !view.packageSources.ContainsKey(p)) || !view.packageLocks.TryAdd(LabelKey(packageLock.Label), (packageLock.Label, members)))
+                if (members.Any(p => !view.packageSources.ContainsKey(p)) || !view.packageLocks.TryAdd(LabelKey(packageLock.Label), members))
                 {
                     throw new InvalidDataException("Missing or conflicting sync package lock: " + packageLock.Label);
                 }
             }
-            view.SelectPackageLock(inputs.PackageLock);
+            view.StagePackageLock(packageRoot);
             // A missing SDK must not fall back to a user's feeds/cache.
             if (!hadAuthoredConfig)
             {
@@ -293,7 +288,7 @@ internal sealed class WorkspaceView : IDisposable
     internal HashSet<string> GraphPackageIdentities(bool allowBuildAssets = false)
     {
         var identities = DefaultPackageLock is null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) :
-            packageLocks[LabelKey(DefaultPackageLock)].Packages.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            packageLocks[LabelKey(DefaultPackageLock)].ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (allowBuildAssets)
         {
             return identities;
@@ -316,37 +311,21 @@ internal sealed class WorkspaceView : IDisposable
 
     internal IEnumerable<string> GraphPackageArchives() => GraphPackageIdentities(true).Select(identity => packageSources[identity].Archive);
 
-    internal void SelectPackageLock(string? label)
+    private void StagePackageLock(string packageRoot)
     {
-        var wanted = new HashSet<string>(StringComparer.Ordinal);
-        string? selected = null;
-        if (label is not null)
+        if (DefaultPackageLock is null)
         {
-            if (!packageLocks.TryGetValue(LabelKey(label), out var packageLock))
-            {
-                throw new InvalidDataException("packageLock must be a declared sync package lock: " + label);
-            }
-            wanted = packageLock.Packages;
-            selected = packageLock.Label;
+            return;
+        }
+        if (!packageLocks.TryGetValue(LabelKey(DefaultPackageLock), out var wanted))
+        {
+            throw new InvalidDataException("packageLock must be a declared sync package lock: " + DefaultPackageLock);
         }
         if (IsPackageBuildWorkspace)
         {
-            PackageLock = selected;
             return;
         }
-        var packageRoot = Path.Combine(Root, ".nuget", "packages");
-        foreach (var identity in visiblePackages.Except(wanted, StringComparer.Ordinal).ToArray())
-        {
-            var path = Path.Combine(packageRoot, identity);
-            Directory.Delete(path);
-            var parent = Path.GetDirectoryName(path)!;
-            if (!Directory.EnumerateFileSystemEntries(parent).Any())
-            {
-                Directory.Delete(parent);
-            }
-            visiblePackages.Remove(identity);
-        }
-        foreach (var identity in wanted.Except(visiblePackages, StringComparer.Ordinal))
+        foreach (var identity in wanted)
         {
             if (packageSources[identity].Directory is not { } source)
             {
@@ -355,9 +334,7 @@ internal sealed class WorkspaceView : IDisposable
             var path = Path.Combine(packageRoot, identity);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             Directory.CreateSymbolicLink(path, source);
-            visiblePackages.Add(identity);
         }
-        PackageLock = selected;
     }
 
     internal static void CopyWorkspaceEntries(
@@ -426,9 +403,7 @@ internal sealed class WorkspaceView : IDisposable
     }
 
     private static string LabelKey(string label) => label.StartsWith(':') ? "@@//" + label : label.StartsWith("//", StringComparison.Ordinal) ? "@@" + label : label;
-    internal bool IsPackage(string path) => path.StartsWith(Path.Combine(Root, ".nuget", "packages") + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     internal bool IsEvaluationOnly(string relative) => evaluationOnly.Contains(relative);
-    internal IEnumerable<string> ProducerRoots => producerRoots.Values;
     internal Dictionary<string, string> Bindings(IEnumerable<string> paths) => paths
         .SelectMany(path => Labels.TryGetValue(path, out var label) ? new[] { label } : producerRoots.Where(pair => pair.Value == path || path.StartsWith(pair.Value + "/", StringComparison.Ordinal)).Select(pair => pair.Key))
         .Distinct(StringComparer.Ordinal).ToDictionary(label => label, label => producerRoots[label], StringComparer.Ordinal);
