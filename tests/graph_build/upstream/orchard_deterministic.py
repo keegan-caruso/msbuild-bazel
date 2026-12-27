@@ -4,10 +4,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import sys
+import subprocess
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import upstream_edits
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def main():
@@ -31,11 +30,12 @@ def main():
             path=str(source.relative_to(args.workspace)), originalSha256=hashlib.sha256(original).hexdigest(),
             patchedSha256=hashlib.sha256(source.read_bytes()).hexdigest(),
             purpose='Isolate upstream generator nondeterminism; not an unmodified-upstream qualification'))+'\n')
-        sys.argv = ['upstream_edits', str(args.workspace), str(args.contract),
-                    str(Path(__file__).with_name('orchard_edits.json')), str(args.results), '--only', args.only, '--profile']
+        command = ['bash', ROOT / 'scripts/managed.sh', 'tests/graph_build/Benchmarks/Benchmarks.csproj',
+                   'edits', args.workspace, args.contract, Path(__file__).with_name('orchard_edits.json'),
+                   args.results, '--only', args.only, '--profile']
         if args.runner is not None:
-            sys.argv += ['--runner', str(args.runner)]
-        upstream_edits.main()
+            command += ['--runner', args.runner]
+        subprocess.run(command, check=True)
         row = json.loads((args.results / 'summary.json').read_text())[0]
         assert not row['missing'] and not row['extra'], row
         assert all(path.endswith(('/rjsmcshtml.dswa.cache.json', '/rjsmrazor.dswa.cache.json')) for path in row['changed']), row['changed']
