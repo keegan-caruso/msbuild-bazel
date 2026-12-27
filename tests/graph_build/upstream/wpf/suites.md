@@ -1,5 +1,7 @@
 # WPF upstream tests on Windows x64
 
+Build the [desktop driver](../../DesktopQualification/README.md) and set `DESKTOP_DOTNET` and `DESKTOP` before running the shell commands.
+
 Use a fresh checkout of [the pinned WPF source](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f)
 for the control. Follow [desktop.sh](../../../desktop/desktop.sh) for the VS 2026
 prerequisites, [native tools](../../../desktop/deps.bzl) and a writable x64
@@ -47,7 +49,7 @@ cd "$HOOK"
 cp "$RULES"/tests/desktop/{Desktop.csproj,Desktop.cs,StartupHook.cs} .
 "$HOST" build Desktop.csproj -c Release
 cd "$RULES"
-python tests/graph_build/wpf_suites.py "$UPSTREAM/artifacts/bin" "$BIN" "$HOST" "$HOOK/bin/Release/net11.0/Desktop.dll" "$OUTPUT"
+"$DESKTOP_DOTNET" "$DESKTOP" wpf-suites "$UPSTREAM/artifacts/bin" "$BIN" "$HOST" "$HOOK/bin/Release/net11.0/Desktop.dll" "$OUTPUT"
 ```
 
 [Control run 50565416811](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50565416811)

@@ -214,6 +214,13 @@ _QUALIFICATION_PROJECTS = {
             "tests/source_sdk/Qualification/QualificationHost.cs",
         ],
     ),
+    "desktop_qualification": (
+        "tests/graph_build/DesktopQualification",
+        [
+            "tests/runtime/Measurement/RecoveryTools.cs",
+            "//tests/desktop/packs:WinFormsProducts.cs.txt",
+        ],
+    ),
     "runtime_host": ("tests/host_tooling/RuntimeHost", []),
     "runtime_measurement": (
         "tests/runtime/Measurement",

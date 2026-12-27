@@ -1,5 +1,7 @@
 # Direct WinForms source layouts
 
+Build the [desktop driver](../DesktopQualification/README.md) and set `DESKTOP_DOTNET` and `DESKTOP` before running the shell commands.
+
 Start with the pinned [WinForms archive, module and mapping](desktop11.md#managed-probes-on-macos-arm64)
 and use the following six entries in `Desktop.slnx`. Name the producer
 module `winforms_live`, keep its RC1 SDK and register that toolchain. Set
@@ -21,15 +23,15 @@ absolute paths for `CONSUMER`, `INIT_BASE` and `BASE`. Run from macOS ARM64.
 export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
 cd "$PRODUCER"
 bazelisk --output_base="$INIT_BASE" run @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
-python3 "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER"
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-direct "$PRODUCER" "$CONSUMER"
 cd "$CONSUMER"
 bazelisk --output_base="$BASE" run --jobs=2 //:sync
 printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
 bazelisk --output_base="$BASE" build --jobs=2 //:graph //:manifest.json //:expected-layouts.json //:forms_reference_pack //:forms_runtime_pack
 bazelisk --output_base="$BASE" run --jobs=2 //:sync -- --check
 bazelisk --output_base="$BASE" aquery 'mnemonic("WinFormsSelect|WinFormsLayoutVerify|MSBuildLayout|MSBuildGraph", deps(//:graph))'
-python3 "$RULES/tests/graph_build/winforms_layouts.py" verify bazel-bin/expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout
-python3 "$RULES/tests/graph_build/winforms_source.py" verify-references bazel-bin/manifest.json bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt --asset-prefix assets
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-layouts verify bazel-bin/expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-source verify-references bazel-bin/manifest.json bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt --asset-prefix assets
 ```
 
 The setup adds exports to the generated producer BUILD file. The consumer
@@ -75,7 +77,7 @@ To compare with the [Windows control](https://github.com/keegan-caruso/msbuild-b
 set `PRODUCTS_CSV` to its `products.csv` and run from the consumer.
 
 ```sh
-python3 "$RULES/tests/graph_build/winforms_compare.py" "$PRODUCTS_CSV" bazel-bin
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-compare "$PRODUCTS_CSV" bazel-bin
 ```
 
 The comparison verifies each pack's exact files, XML entries and hashes.
@@ -87,7 +89,7 @@ for WinformsControlsTest, outside the product dependencies.
 ## Run on Windows x64
 
 Use the same six-entry solution, a fresh source archive, short writable paths,
-Git Bash, Python, pinned Bazelisk and a Windows x64 environment that can create
+Git Bash, pinned Bazelisk and a Windows x64 environment that can create
 control handles. Set the producer module's SDK platform to `win-x64`, keep
 `winforms_live` as the module name and select the RC1 SDK. Set `RULES`,
 `PRODUCER` and fresh `INIT_BASE` and `CONSUMER` directories to absolute Windows paths. Run from Git Bash
@@ -103,7 +105,7 @@ bazelisk build //tests/desktop:win_System.Windows.Forms
 cat bazel-bin/tests/desktop/win_System.Windows.Forms.json > "$PRODUCER/mappings.json"
 cd "$PRODUCER"
 "$RULES_MSBUILD_BAZELISK" --output_base="$INIT_BASE" run --jobs=2 @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
-python "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER" --run
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-direct "$PRODUCER" "$CONSUMER" --run
 ```
 
 The generated app marks System.Drawing and Microsoft.VisualBasic private so
@@ -127,12 +129,12 @@ Choose a fresh short absolute path for `WORK`, separate from the producer,
 then run the following command.
 
 ```sh
-python "$RULES/tests/graph_build/winforms_edits.py" "$PRODUCER" "$WORK"
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-edits "$PRODUCER" "$WORK"
 ```
 
-The script runs the direct consumer and both copy controls first. It then
+The driver runs the direct consumer and both copy controls first. It then
 creates a second consumer with a form title from `Resources.resx` and the
-shared C# project from the downloaded-SDK desktop fixture. The script
+shared C# project from the downloaded-SDK desktop fixture. The driver
 temporarily changes the title, the shared click message and the upstream
 `Button.ToString()` label, restoring each file before the next edit. It
 launches the app and checks Sync after each build. The framework edit also

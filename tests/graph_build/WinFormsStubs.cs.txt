@@ -1,0 +1,21 @@
+namespace System.Windows.Forms;
+internal sealed class Form : IDisposable
+{
+    public List<Button> Controls { get; } = [];
+    public bool IsHandleCreated => false;
+    public void Show() { }
+    public void Close() { }
+    public void Dispose() { }
+}
+internal sealed class Button : IDisposable
+{
+    public bool IsHandleCreated => false;
+    public string Text { get; set; } = "";
+    public event EventHandler? Click;
+    public void PerformClick() => Click?.Invoke(this, EventArgs.Empty);
+    public void Dispose() { }
+}
+internal static class Application
+{
+    public static void DoEvents() { }
+}

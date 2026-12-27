@@ -1,5 +1,7 @@
 # WinForms upstream tests on Windows x64
 
+Build the [desktop driver](../DesktopQualification/README.md) and set `DESKTOP_DOTNET` and `DESKTOP` before running the shell commands.
+
 Use two fresh copies of [the pinned WinForms source](desktop11.md). Set
 `UPSTREAM` to the control checkout and `HOST` to a writable Windows x64 RC1
 SDK's `dotnet.exe`. Use the VS 2026 prerequisites and SDK environment from
@@ -32,13 +34,13 @@ through Init with the other copy. Use fresh short absolute paths for
 `CONSUMER`, `BASE` and `OUTPUT`. Run from Git Bash.
 
 ```sh
-python "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER"
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-direct "$PRODUCER" "$CONSUMER"
 cd "$CONSUMER"
 "$RULES_MSBUILD_BAZELISK" --output_base="$BASE" build --jobs=2 //:forms_reference_pack //:forms_runtime_pack //:manifest.json //:expected-layouts.json
 BIN=$("$RULES_MSBUILD_BAZELISK" --output_base="$BASE" info bazel-bin | tr -d '\r')
 cd "$RULES"
 bazelisk run //tests/suites:dotnet -- build tests/desktop/Desktop.csproj -c Release
-python tests/graph_build/winforms_suites.py "$UPSTREAM/artifacts/bin" "$BIN" "$HOST" tests/desktop/bin/Release/net11.0/Desktop.dll "$OUTPUT"
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-suites "$UPSTREAM/artifacts/bin" "$BIN" "$HOST" tests/desktop/bin/Release/net11.0/Desktop.dll "$OUTPUT"
 ```
 
 The runner checks both packs against the graph manifest. It copies
