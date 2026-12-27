@@ -1,0 +1,21 @@
+using System.Reflection.Metadata;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+var id = Guid.NewGuid().ToString();
+var count = 0;
+foreach (var assembly in new[] { typeof(Value).Assembly, typeof(Program).Assembly })
+{
+    var path = Path.ChangeExtension(assembly.Location, ".pdb");
+    using var provider = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(path));
+    var reader = provider.GetMetadataReader();
+    Console.WriteLine("PDB=" + JsonSerializer.Serialize(new { assembly = assembly.GetName().Name,
+        documents = reader.Documents.Select(handle => reader.GetString(reader.GetDocument(handle).Name)).ToArray() }));
+}
+while (true)
+{
+    Console.WriteLine("WATCH_PROBE=" + JsonSerializer.Serialize(new { pid = Environment.ProcessId, id,
+        count = count++, value = Value.Read(), arch = RuntimeInformation.ProcessArchitecture.ToString(),
+        root = Environment.GetEnvironmentVariable("DOTNET_ROOT"), hot = MetadataUpdater.IsSupported }));
+    await Task.Delay(200);
+}

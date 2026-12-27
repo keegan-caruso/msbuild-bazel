@@ -115,7 +115,13 @@ def contributor_tests(name = "contributor_tests"):
             "tests/host_tooling/RuntimeHost/fixture.py",
         ],
     )
+    fixture_test(
+        name = "application_qualification",
+        project = _GRAPH + "Applications/Applications.csproj",
+        data = [".bazelversion"],
+    )
     suites = {
+        "applications": [":application_qualification"],
         "runtime": [":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
         "source_sdk": [":source_sdk_qualification"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],

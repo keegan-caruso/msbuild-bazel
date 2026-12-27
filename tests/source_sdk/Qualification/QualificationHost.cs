@@ -96,14 +96,15 @@ internal sealed partial class Qualification
         Directory.CreateDirectory(path);
     }
 
-    private static void CopyTree(string source, string destination, bool link = false)
+    private static void CopyTree(string source, string destination, bool link = false, bool excludeBuildOutputs = false)
     {
         Directory.CreateDirectory(destination);
         foreach (var entry in new DirectoryInfo(source).EnumerateFileSystemInfos())
         {
             if (entry.Name.StartsWith("bazel-", StringComparison.Ordinal) || entry.Name == "MODULE.bazel.lock") continue;
+            if (excludeBuildOutputs && entry is DirectoryInfo && entry.Name is "bin" or "obj") continue;
             var path = Combine(destination, entry.Name);
-            if (entry is DirectoryInfo) CopyTree(entry.FullName, path, link);
+            if (entry is DirectoryInfo) CopyTree(entry.FullName, path, link, excludeBuildOutputs);
             else if (link) File.CreateHardLink(path, entry.FullName);
             else File.Copy(entry.FullName, path);
         }
@@ -132,6 +133,12 @@ internal sealed partial class Qualification
         start.Environment["USE_BAZEL_VERSION"] = Env("USE_BAZEL_VERSION", File.ReadAllText(Combine(Rules, ".bazelversion")).Trim());
         if (executable is null)
         {
+            if (OperatingSystem.IsWindows() && GetExtension(Bazel).Equals(".sh", StringComparison.OrdinalIgnoreCase))
+            {
+                start.FileName = Env("RULES_MSBUILD_BASH", "");
+                Require(start.FileName.Length > 0, "Set RULES_MSBUILD_BASH for a shell launcher");
+                start.ArgumentList.Add(Bazel);
+            }
             var mode = Env("RULES_MSBUILD_BAZEL_MODE", "server");
             Require(mode is "batch" or "server", "RULES_MSBUILD_BAZEL_MODE must be batch or server");
             if (mode == "batch" && !args.TakeWhile(x => x != "--").Contains("--batch")) start.ArgumentList.Add("--batch");
