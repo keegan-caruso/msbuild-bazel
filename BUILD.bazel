@@ -191,6 +191,91 @@ filegroup(
     visibility = ["//tests/suites:__pkg__"],
 )
 
+# Consumer archives omit the qualification projects and their host fixtures.
+filegroup(
+    name = "source_sdk_scenarios",
+    srcs = glob(
+        ["tests/source_sdk/scenarios/**"],
+        allow_empty = True,
+        exclude = [
+            "**/bin/**",
+            "**/obj/**",
+        ],
+    ),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+_QUALIFICATION_PROJECTS = {
+    "runtime_host": ("tests/host_tooling/RuntimeHost", []),
+    "runtime_measurement": (
+        "tests/runtime/Measurement",
+        ["tests/graph_build/upstream/Qualification/Products.cs"],
+    ),
+    "runtime_preparation": (
+        "tests/runtime/Preparation",
+        [
+            "tests/runtime/Measurement/RecoveryTools.cs",
+            "tests/runtime/NativePreparation.cs.txt",
+            "tests/runtime/NativeBuild.cs.txt",
+            "//tools/ProjectSync:StarlarkLiteral.cs",
+        ],
+    ),
+    "runtime_qualification": (
+        "tests/graph_build/upstream/Qualification",
+        [
+            "tests/runtime/Measurement/RecoveryTools.cs",
+            "tests/runtime/Preparation/RuntimePins.cs",
+            "//tools/ProjectSync:StarlarkLiteral.cs",
+        ],
+    ),
+    "source_sdk_qualification": ("tests/source_sdk/Qualification", []),
+}
+
+[
+    filegroup(
+        name = name + "_sources",
+        srcs = glob(
+            [
+                folder + "/*.cs",
+                folder + "/*.csproj",
+            ],
+            allow_empty = True,
+        ) + shared,
+        visibility = ["//tests/suites:__pkg__"],
+    )
+    for name, (folder, shared) in _QUALIFICATION_PROJECTS.items()
+]
+
+exports_files(
+    glob(
+        [folder + "/*.csproj" for folder, _ in _QUALIFICATION_PROJECTS.values()],
+        allow_empty = True,
+    ),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+_RUNTIME_APP = [
+    "examples/source-runtime-app/App.csproj",
+    "examples/source-runtime-app/BUILD.bazel",
+    "examples/source-runtime-app/Program.cs",
+    "examples/source-runtime-app/README.md",
+    "examples/source-runtime-app/contract.json",
+    "examples/source-runtime-app/runtime_product.bzl",
+    "examples/source-runtime-app/source-x64.json",
+    "examples/source-runtime-app/source.json",
+]
+
+filegroup(
+    name = "runtime_preparation_fixtures",
+    srcs = glob(
+        [
+            "tests/graph_build/upstream/runtime*.json",
+        ],
+        allow_empty = True,
+    ) + ["tests/runtime/subset_slices.json"] + _RUNTIME_APP,
+    visibility = ["//tests/suites:__pkg__"],
+)
+
 # The public rules archive omits these dev-only test inputs.
 exports_files(
     glob(
@@ -198,7 +283,10 @@ exports_files(
             "benchmarks/*.py",
             "tests/benchmarks/test_*.py",
             "tests/host_tooling/test_*.py",
+            "tests/host_tooling/RuntimeHost/*.py",
+            "tests/host_tooling/RuntimeHost/*.sh",
             "tests/source_sdk/*.json",
+            "tests/source_sdk/patches/*.patch",
             "tests/source_sdk/*.bzl",
             "tests/runtime/native-packages*.json",
             "tests/source_sdk/*.py",
@@ -212,19 +300,12 @@ exports_files(
             "tests/runtime/*.py",
             "tests/tooling/test_*.py",
             "scripts/source_runtime/*.py",
+            "scripts/source_runtime/*.sh",
         ],
         allow_empty = True,
         exclude = ["tests/graph_build/linux_action_recovery.py"] + _SOURCE_BUILD_FILES,
     ) + [
         "examples/graph-editor/export.py",
-        "examples/source-runtime-app/App.csproj",
-        "examples/source-runtime-app/BUILD.bazel",
-        "examples/source-runtime-app/Program.cs",
-        "examples/source-runtime-app/README.md",
-        "examples/source-runtime-app/contract.json",
-        "examples/source-runtime-app/runtime_product.bzl",
-        "examples/source-runtime-app/source-x64.json",
-        "examples/source-runtime-app/source.json",
         "global.json",
         ".bazelversion",
         "containers/runtime-demo.Dockerfile",
@@ -232,13 +313,11 @@ exports_files(
         "scripts/run-apple-container.sh",
         "scripts/setup-source-runtime.py",
         "scripts/shared-cache-guest-relay.py",
-        "scripts/assemble-native-toolchain.py",
         "scripts/starlark-tools.json",
         "scripts/setup-runtime-demo.py",
         "scripts/toolchains.json",
-        "tests/source_sdk/native_overlay/install.py",
         "tests/runtime/Inventory.csproj.txt",
         "tests/runtime/RawTimingLog.cs.txt",
-    ],
+    ] + _RUNTIME_APP,
     visibility = ["//tests/suites:__pkg__"],
 )

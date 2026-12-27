@@ -157,7 +157,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     inputs = parser.add_mutually_exclusive_group(required=True)
-    inputs.add_argument('--source-workspace', type=Path, help='Prepared source_action_prepare.py workspace')
+    inputs.add_argument('--source-workspace', type=Path, help='Prepared source SDK qualification workspace')
     inputs.add_argument('--archive', type=Path, help='Retained VMR or pinned macOS ARM64 SDK 11.0.100 gzip')
     parser.add_argument('--managed-only', action='store_true')
     parser.add_argument('--shape', choices=SHAPES, default='73')

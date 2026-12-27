@@ -1,6 +1,7 @@
 """Same-byte system launcher selection never silently changes sandbox tools."""
 from pathlib import Path
 import stat
+import sys
 import tempfile
 from types import SimpleNamespace
 import os
@@ -11,6 +12,14 @@ from tests.runtime import system_bwrap
 
 
 class SystemBwrapTests(unittest.TestCase):
+    def test_sdk_absent_namespace_keeps_x64_elf_interpreter_path(self):
+        with patch.dict(sys.modules, system_bwrap=system_bwrap):
+            from tests.graph_build.upstream.runtime_product_test import sdk_absent_system_arguments
+        arm = sdk_absent_system_arguments('linux-arm64')
+        x64 = sdk_absent_system_arguments('linux-x64')
+        self.assertNotIn('/lib64', arm)
+        self.assertEqual(x64, arm + ['--ro-bind', '/lib64', '/lib64'])
+
     def test_default_preserves_declared_launcher_without_host_reads(self):
         with patch.object(Path, 'lstat', side_effect=AssertionError('host read')):
             self.assertEqual(system_bwrap.select_sandbox(Path('/declared')), Path('/declared'))

@@ -73,3 +73,77 @@ def write_build(folder, products, groups=None):
              'native_runtime(name="runtime",driver=":driver",sandbox="bwrap",toolchain_archive="toolchain.tar",source_archive="source.tar",products=' + json.dumps(products) + ',visibility=["//visibility:public"])']
     lines += ['filegroup(name=' + json.dumps(group) + ',srcs=[":runtime"],output_group=' + json.dumps(group) + ',visibility=["//visibility:public"])' for group in (products if groups is None else groups)]
     (folder / 'BUILD.bazel').write_text('\n'.join(lines) + '\n')
+
+
+# Keep Python's normalized tar stream, ordering and archive padding stable for
+# the already qualified native actions. Preparation supplies verified inputs.
+def _archive(folder, component, jobs, ninja, product, origin, versions=None, host_tools=False, checkout=False):
+    import io
+    import posixpath
+    import tarfile
+    import subprocess
+
+    def normalize(entry):
+        entry.uid = entry.gid = entry.mtime = 0
+        entry.uname = entry.gname = ''
+        if entry.issym() and entry.linkname.startswith('/'):
+            entry.linkname = posixpath.relpath(entry.linkname, '/' + posixpath.dirname(entry.name))
+        return entry
+
+    if host_tools:
+        with tarfile.open(folder/'toolchain.tar', 'w') as tools:
+            for name in ['usr', 'bin', 'lib', 'sbin', 'etc/alternatives', 'etc/ld.so.conf', 'etc/ld.so.conf.d', 'etc/ld.so.cache', 'etc/os-release']:
+                tools.add('/' + name, arcname=name, filter=normalize)
+            for name in ['source', 'proc', 'dev', 'tmp']:
+                entry = tarfile.TarInfo(name)
+                entry.type, entry.mode = tarfile.DIRTYPE, 0o755
+                tools.addfile(entry)
+
+    products, script = build_recipe(component, COMMIT, jobs=jobs, ninja=ninja, product=product)
+    with tarfile.open(folder/'source.tar', 'w') as output:
+        def add(name, body):
+            entry = tarfile.TarInfo(name)
+            entry.size = len(body)
+            output.addfile(entry, io.BytesIO(body))
+
+        if component == 'coreclr':
+            if checkout:
+                paths = subprocess.check_output(['git', 'ls-files', 'src/coreclr', 'src/native', 'eng/native', 'eng/common/native'],
+                                                cwd=origin, text=True).splitlines()
+            else:
+                paths = sorted(str(path.relative_to(origin)) for path in origin.rglob('*')
+                               if (path.is_file() or path.is_symlink()) and path != origin/'eng/Versions.props')
+            for name in paths:
+                if (origin/name).is_file() or (origin/name).is_symlink():
+                    output.add(origin/name, arcname=name, recursive=False, filter=normalize)
+            add('artifacts/obj/_version.c', (versions/'_version.c').read_bytes())
+            add('build-native.sh', script.encode())
+            for name in ['_version.h', 'runtime_version.h']:
+                add('artifacts/obj/' + name, (versions/name).read_bytes())
+        else:
+            with tarfile.open(origin/'source.tar') as source:
+                seen = set()
+                for entry in source:
+                    if entry.name in seen:
+                        raise ValueError('Duplicate native input: ' + entry.name)
+                    seen.add(entry.name)
+                    if entry.name == 'build-native.sh':
+                        add(entry.name, script.encode())
+                    else:
+                        output.addfile(entry, source.extractfile(entry) if entry.isfile() else None)
+                if not {'build-native.sh', 'artifacts/obj/_version.h', 'artifacts/obj/runtime_version.h'} <= seen:
+                    raise ValueError('Native build script or version headers missing')
+    core = component == 'coreclr'
+    write_driver(folder, project=None if core else origin/'Task.csproj')
+    groups = ['coreclr', 'jit', 'host']
+    write_build(folder, products, groups + sorted(products.keys() - set(groups)) if core else None)
+    print(json.dumps(dict(products=products, sourceFiles=len(paths) if core else None)))
+
+
+if __name__ == '__main__':
+    import sys
+    options = json.loads(sys.argv[1])
+    for key in ('origin', 'folder', 'versions'):
+        if options.get(key):
+            options[key] = Path(options[key])
+    _archive(**options)

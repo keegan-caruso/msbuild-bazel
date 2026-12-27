@@ -14,20 +14,21 @@ case "$architecture:$(uname -s):$(uname -m)" in
     arm64:Linux:aarch64|x64:Linux:x86_64) ;;
     *) echo 'Source SDK baseline requires the selected native Linux architecture' >&2; exit 2 ;;
 esac
-python3 "$here/inventory.py" "$source_root" "$evidence/inventory.json" --architecture="$architecture"
+driver=(bash "$here/../../scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj)
+"${driver[@]}" inventory "$source_root" "$evidence/inventory.json" --architecture="$architecture"
 patch --directory "$source_root" -p1 --forward < "$here/patches/identitymodel-file-version.patch"
 export DOTNET_PROCESSOR_COUNT=2
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 if [[ "$architecture" == x64 ]]; then
     [[ $# -eq 3 ]] || { echo 'x64 baseline requires the pinned acquisition directory' >&2; exit 2; }
     acquisition="$(cd -- "$3" && pwd)"
-    python3 "$here/prepare_x64_bootstrap.py" "$acquisition" --verify
+    "${driver[@]}" bootstrap "$acquisition" --verify
     [[ ! -e "$source_root/.dotnet" ]] || { echo 'Use a fresh source tree for x64 bootstrap staging' >&2; exit 2; }
     mkdir "$source_root/.dotnet"
     tar -xzf "$acquisition/dotnet-sdk-10.0.100-rc.2.25502.107-linux-x64.tar.gz" -C "$source_root/.dotnet"
     mkdir -p "$source_root/prereqs/packages/archive"
     cp "$acquisition/Private.SourceBuilt.Artifacts.10.0.100-rc.2.25502.107.centos.10-x64.tar.gz" "$source_root/prereqs/packages/archive/"
-    python3 "$here/prepare_x64_bootstrap.py" "$source_root" > "$evidence/bootstrap-inputs.log" 2>&1
+    "${driver[@]}" bootstrap "$source_root" > "$evidence/bootstrap-inputs.log" 2>&1
 fi
 cd "$source_root"
 dpkg-query -W > "$evidence/native-packages.tsv"

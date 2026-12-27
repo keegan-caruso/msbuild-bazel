@@ -1,5 +1,7 @@
 # Build the .NET 11 VMR on Linux ARM64
 
+See [qualification prerequisites](README.md) for the managed driver SDK and offline setup.
+
 Targets SDK **11.0.100** with `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` **11.0.0** (VMR commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f`, build ID `20261029.18`). Use the build-produced source archive from the [upstream release](https://github.com/dotnet/dotnet/releases/tag/v11.0.100) (release signature covers its ownership metadata).
 
 ## Prepare the bootstrap on Linux ARM64
@@ -44,12 +46,12 @@ Signature verifies with key `A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E`. Bootstra
 
 ## Run the Bazel producer
 
-In the Linux ARM64 guest, set `rules` to the absolute checkout path and `native` to the qualified Ubuntu 26.04 / LLVM 18.1.8 native archive. Preparation verifies source digest, bootstrap host arch/version, portable package inventory, and native archive digest. Use a fresh workspace with room for extracted VMR and intermediates:
+In the Linux ARM64 guest, set `rules` to the absolute checkout path and `native` to the qualified Ubuntu 26.04 / LLVM 18.1.8 native archive (see the [historical overlay procedure](native_overlay/README.md)). Preparation verifies source digest, bootstrap host arch/version, portable package inventory, and native archive digest. Use a fresh workspace with room for extracted VMR and intermediates:
 
 ```bash
 export USE_BAZEL_VERSION="$(cat "$rules/.bazelversion")"
 work=$(mktemp -d)
-python3 "$rules/tests/source_sdk/source_action_prepare.py" \
+bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj prepare \
   "$PWD/source.tar.gz" "$PWD/vmr" "$work/workspace" \
   --pin="$rules/msbuild/source_sdk/pin-linux-arm64-11.json" \
   --native-tools="$native" \
@@ -73,9 +75,9 @@ Use the [source runtime example](../../examples/source-runtime-11/README.md) for
 For cache recovery, add `--remote_cache="$cache" --remote_upload_local_results=true --remote_cache_async=false --remote_download_outputs=all` to the producer test (`cache` = shared HTTP cache). With original workspace and output symlinks available:
 
 ```bash
-python3 "$rules/tests/source_sdk/source_action_recovery.py" \
+bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj recover \
   "$work/workspace" "$work/recovery" --cache="$cache" --seed-output-base="$work/base"
-python3 "$rules/tests/source_sdk/consumer_scenarios.py" "$work/scenarios" \
+bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj scenarios "$work/scenarios" \
   --workspace="$work/recovery/workspace" --output-base="$work/recovery/base" \
   --batch --bazel-startup-option="--output_user_root=$work/recovery/user" \
   --require-source-reuse --bazel-option="--remote_cache=$cache" \
@@ -97,13 +99,13 @@ bazelisk --batch --output_base="$work/smoke-base" \
 Verify this mode with the qualification driver (seed workspace and output symlinks available):
 
 ```bash
-python3 "$rules/tests/source_sdk/source_action_recovery.py" \
+bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj recover \
   "$work/workspace" "$work/smoke-recovery" --cache="$cache" --smoke-only --locked
 ```
 
 `--locked` copies the producer’s `MODULE.bazel.lock` and requires Bazel to accept it. Omit this flag for older seeds created with lockfiles disabled.
 
-`--smoke-only` checks the SDK digest in Bazel's execution log against the seed archive and verifies printed runtime version; use full recovery above to download and hash SDK bytes locally. Full recovery checks a fresh output base, exact SDK archive digest, and smoke execution after body/API edits; `consumer_scenarios.py` packs/consumes a NuGet package, renders Razor, publishes an app, and checks its runtime.
+`--smoke-only` checks the SDK digest in Bazel's execution log against the seed archive and verifies printed runtime version; use full recovery above to download and hash SDK bytes locally. Full recovery checks a fresh output base, exact SDK archive digest, and smoke execution after body/API edits; the `scenarios` command packs/consumes a NuGet package, renders Razor, publishes an app, and checks its runtime.
 
 ### C# compiler inputs and the full SDK
 
@@ -116,7 +118,7 @@ bazelisk build //:YOUR_NATIVE_AOT_GRAPH \
 
 `YOUR_NATIVE_AOT_GRAPH` is an authored graph with `PublishAot=true` and declared native compiler inputs (not in the smoke fixture). Switching toolchains changes compiler inputs without rebuilding the SDK archive; extraction verifies the exact pinned pack inventory.
 
-Pass `--managed-only` to `source_action_prepare.py` to skip writing those four payloads during extraction. The layout still checks their directory entries. The archive stays complete, and selecting `//:produced_registered` requests a separate full extraction. Workloads that routinely need both should keep the default shared layout.
+Pass `--managed-only` to the managed `prepare` command to skip writing those four payloads during extraction. The layout still checks their directory entries. The archive stays complete, and selecting `//:produced_registered` requests a separate full extraction. Workloads that routinely need both should keep the default shared layout.
 
 ### Larger end-to-end test
 
@@ -159,7 +161,7 @@ cp "$archive" "$work/$mode.tar.gz"
 Compare the file hashes, modes and links after both runs. Archive timestamps and directory entries are ignored. Inspect the JSON report for added, changed and removed files.
 
 ```bash
-python3 "$rules/tests/source_sdk/compare_payloads.py" \
+bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj compare \
   "$work/full.tar.gz" "$work/components.tar.gz" "$work/payloads.json"
 ```
 

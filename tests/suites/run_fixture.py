@@ -9,7 +9,9 @@ import unittest
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--source', required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--source')
+    mode.add_argument('--assembly', type=Path)
     parser.add_argument('--dotnet', type=Path)
     parser.add_argument('files', nargs='+', type=Path)
     args = parser.parse_args()
@@ -36,6 +38,11 @@ def main():
                           DOTNET_SKIP_FIRST_TIME_EXPERIENCE='1', MSBUILDUSESERVER='0',
                           DOTNET_CLI_USE_MSBUILD_SERVER='false')
     os.environ.update(HOME=str(tmp), TMPDIR=str(tmp), TMP=str(tmp), TEMP=str(tmp))
+    if args.assembly:
+        os.environ.update(RULES_MSBUILD_TEST_ROOT=str(root), RULES_MSBUILD_PYTHON=sys.executable)
+        executable, assembly = str(args.dotnet.resolve()), str(args.assembly.absolute())
+        os.chdir(root)
+        os.execv(executable, [executable, assembly, 'self-test'])
     os.chdir(root)
     script = root / args.source
     sys.path[:0] = [str(script.parent), str(root)]

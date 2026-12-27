@@ -15,28 +15,18 @@ import re
 import shlex
 import shutil
 import subprocess
-import tarfile
 import uuid
 
-from source_runtime.containers import inspect_container
+from source_runtime.containers import build_image, inspect_container as inspect
 from source_runtime.state import digest, locked_state, save as save_state, stage_source
 from source_runtime.validation import require_disk_space, validate_cache_url, validate_image_ref
 
-PREPARE = 'tests/graph_build/upstream/runtime_demo_prepare.py'
+PREPARE = 'tests/runtime/Preparation/Preparation.csproj'
 CACHE_IMAGE = 'docker.io/buchgr/bazel-remote-cache@sha256:8109f1f39eb17d898cf51e08b41e4eabaaaeb1f584c2f22c1be45b7568fcc512'
 
 
 def call(*args, **kwargs):
     return subprocess.run([str(arg) for arg in args], check=True, **kwargs)
-
-
-def inspect(name):
-    return inspect_container(name)
-
-
-def snapshot(destination):
-    from source_runtime.common import snapshot_rules
-    return snapshot_rules(destination, extra_names=(PREPARE, 'scripts/setup-runtime-demo.py', 'containers/runtime-demo.Dockerfile'))
 
 
 def cache_address(row):
@@ -127,19 +117,6 @@ def rehearsal_script(state):
 set -euo pipefail
 export USE_BAZEL_VERSION=''' + shlex.quote(state['bazelVersion']) + '''
 export RULES_MSBUILD_TEST_REPOSITORY_CACHE=/demo/repository-cache
-bazel="${RULES_MSBUILD_BAZEL:-${RULES_MSBUILD_BAZELISK:-$(command -v bazelisk)}}"
-RULES_MSBUILD_BAZELISK="${RULES_MSBUILD_BAZELISK:-$bazel}"
-bazel_options=("$bazel")
-case "${RULES_MSBUILD_BAZEL_MODE:-server}" in
-    server) ;;
-    batch) bazel_options+=(--batch) ;;
-    *) echo 'RULES_MSBUILD_BAZEL_MODE must be batch or server' >&2; exit 2 ;;
-esac
-export RULES_MSBUILD_BAZELISK
-if [[ -z "${RULES_MSBUILD_DOTNET_ROOT:-}" ]]; then
-    RULES_MSBUILD_DOTNET_ROOT="$(cd /demo/rules && "${bazel_options[@]}" run //tests/suites:dotnet -- --print-sdk-root)"
-fi
-export RULES_MSBUILD_DOTNET_ROOT
 exec bash /demo/rules/tests/graph_build/upstream/runtime_ci_demo.sh /demo/consumer/workspace /demo/seed.json "$1" ''' + shlex.quote(state['cacheUrl']) + ''' /host "${@:2}"
 '''
 
@@ -150,7 +127,7 @@ def main():
     parser.add_argument('--resume', action='store_true', help='explicit resume; matching owned inputs resume automatically')
     parser.add_argument('--image', help='reuse an immutable Ubuntu 26.04 ARM64 image; default builds the native demo image')
     parser.add_argument('--cache-url', help='use an existing unauthenticated HTTP(S) cache instead of creating one')
-    parser.add_argument('--prepared-inputs', type=Path, help='optional source-only checkpoint emitted by runtime_demo_prepare.py pack')
+    parser.add_argument('--prepared-inputs', type=Path, help='optional source-only checkpoint emitted by the managed preparation tool (demo pack)')
     parser.add_argument('--prepared-sha256', help='required digest for --prepared-inputs')
     parser.add_argument('--run', type=str, metavar='FRESH_GUEST_DIRECTORY', help='run an already prepared demo')
     parser.add_argument('--body-edit', action='store_true', help='with --run: also rehearse a unique body edit')
@@ -263,7 +240,8 @@ def stage_inputs(args, output, state, prepared_verified):
             raise ValueError('Frozen rules archive changed')
     else:
         temporary_rules = output / 'rules.partial.tar'
-        current = snapshot(temporary_rules)
+        from source_runtime.common import snapshot_rules
+        current = snapshot_rules(temporary_rules)
         temporary_rules.replace(output / 'rules.tar')
         state['rulesSha256'] = current
         save_state(output / 'setup.json', state)
@@ -286,25 +264,7 @@ def stage_inputs(args, output, state, prepared_verified):
 
 
 def prepare_image(output, state, image):
-    if image:
-        state['image'] = image
-        return
-    from source_runtime.acquisition import stage_container_tools
-    context = output / 'image'
-    context.mkdir(exist_ok=True)
-    with tarfile.open(output / 'rules.tar') as archive:
-        (context / 'Dockerfile').write_bytes(archive.extractfile('containers/runtime-demo.Dockerfile').read())
-        manifest = json.load(archive.extractfile('scripts/toolchains.json'))
-    stage_container_tools(context, manifest)
-    tag = 'rules-msbuild-runtime-demo:' + state['id']
-    with (output / 'image-build.log').open('w') as log:
-        call('container', 'build', '--platform', 'linux/arm64', '--cpus', '4', '--memory', '4G', '--tag', tag, context,
-            stdout=log, stderr=subprocess.STDOUT)
-    record = json.loads(subprocess.check_output(['container', 'image', 'inspect', tag], text=True))[0]
-    (output / 'image.json').write_text(json.dumps(record, indent=2) + '\n')
-    config = record['configuration']
-    state['image'] = config['name'].rsplit(':', 1)[0] + '@' + config['descriptor']['digest']
-    call('container', 'image', 'tag', tag, state['image'])
+    state['image'] = image or build_image(output, 'rules-msbuild-runtime-demo:' + state['id'], 'image-build.log')
 
 
 def ensure_container(output, state, name, memory, cache=False):
@@ -339,7 +299,7 @@ def install(output, state, role, config, address):
     (output / (name + '-packages.txt')).write_text(packages)
 
     with (output / (role + '.log')).open('a') as log:
-        call('container', 'exec', name, 'python3', '/demo/rules/' + PREPARE, role, stdout=log, stderr=subprocess.STDOUT)
+        call('container', 'exec', name, 'bash', '/demo/rules/scripts/managed.sh', PREPARE, 'demo', role, stdout=log, stderr=subprocess.STDOUT)
 
 
 def transfer(output, state):

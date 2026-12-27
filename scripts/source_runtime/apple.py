@@ -1,5 +1,4 @@
 """One owned Apple Container for the source-runtime developer workflow."""
-import json
 import os
 import stat
 import platform
@@ -11,9 +10,8 @@ import tarfile
 import uuid
 
 from .common import rules_identity, selected_bazel_version, snapshot_rules, validate_bazel_version
-from .containers import inspect_container, run
+from .containers import build_image, inspect_container, run
 from .recipes import read_recipe
-from .acquisition import stage_container_tools
 from .state import digest, locked_state, save, stage_source
 from .validation import bazel_cache_read_only, relay_endpoint, require_disk_space, validate_cache_url, validate_image_ref
 
@@ -51,45 +49,14 @@ def validate_relay_mount(worker, socket_path):
 def extract_rules(worker, rules_sha256):
     # Skip re-extracting /host/rules.tar on --resume when the worker already
     # holds the matching frozen rules tree.
-    script = r'''set -eu
-stamp=/source-runtime/rules/.rules.sha256
-if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$1" ]; then
-    exit 0
-fi
-mkdir -p /source-runtime/rules
-tar -xf /host/rules.tar -C /source-runtime/rules
-printf '%s\n' "$1" > "$stamp"
-'''
+    script = Path(__file__).with_name('extract-rules.sh').read_text()
     run(['container', 'exec', worker, 'sh', '-c', script, 'extract-rules', rules_sha256])
 
 
 def start_relay(worker, cache_url):
     # The worker outlives container exec. A PID check keeps repeated setup/run
     # calls idempotent while rejecting stale ready files after a worker restart.
-    script = r'''set -eu
-pidfile=/tmp/rules-msbuild-source-runtime-relay.pid
-ready=/tmp/rules-msbuild-source-runtime-relay.ready
-if [ -f "$pidfile" ]; then
-    pid=$(cat "$pidfile")
-    case "$pid" in ''|*[!0-9]*) exit 1;; esac
-    if [ -r "/proc/$pid/cmdline" ] && tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Fxq /source-runtime/rules/scripts/shared-cache-guest-relay.py; then
-        [ -f "$ready" ] && exit 0
-        kill "$pid" 2>/dev/null || :
-    fi
-fi
-rm -f "$ready" "$pidfile"
-nohup python3 /source-runtime/rules/scripts/shared-cache-guest-relay.py --url "$1" --socket /var/host-services/shared-cache.sock --ready "$ready" >/tmp/rules-msbuild-source-runtime-relay.log 2>&1 </dev/null &
-pid=$!
-echo "$pid" > "$pidfile"
-for attempt in $(seq 1 100); do
-    kill -0 "$pid" 2>/dev/null || { cat /tmp/rules-msbuild-source-runtime-relay.log >&2; rm -f "$ready" "$pidfile"; exit 1; }
-    [ -f "$ready" ] && exit 0
-    sleep 0.1
-done
-kill "$pid" 2>/dev/null || :
-rm -f "$ready" "$pidfile"
-echo 'Shared cache relay startup timed out' >&2; exit 1
-'''
+    script = Path(__file__).with_name('relay.sh').read_text()
     run(['container', 'exec', worker, 'sh', '-c', script, 'relay', cache_url])
 
 
@@ -107,6 +74,17 @@ def validate_worker_memory(worker, memory):
         raise ValueError('Source-runtime worker memory differs from setup')
 
 
+def start_worker(worker, state, memory, socket_path):
+    if not worker or worker['configuration']['labels'].get('rules-msbuild.source-runtime') != state['id']:
+        raise ValueError('Source-runtime worker is missing or has different ownership')
+    if worker['configuration']['image']['descriptor']['digest'] != state['image'].split('@',1)[1]:
+        raise ValueError('Source-runtime worker image differs from setup')
+    validate_worker_memory(worker, memory)
+    validate_relay_mount(worker, socket_path)
+    if worker['status']['state'] != 'running':
+        run(['container','start',state['worker']])
+
+
 def operate(args, application):
     base = args.output.expanduser().resolve()
     with locked_state(base, 'apple-source-runtime') as state:
@@ -116,14 +94,7 @@ def operate(args, application):
         memory = worker_memory(state, getattr(args, 'worker_memory_gib', None))
         socket_path = cache_socket(state.get('cacheUrl'), state)
         worker = inspect_container(state['worker'])
-        if not worker or worker['configuration']['labels'].get('rules-msbuild.source-runtime') != state['id']:
-            raise ValueError('Source-runtime worker is missing or has different ownership')
-        if worker['configuration']['image']['descriptor']['digest'] != state['image'].split('@',1)[1]:
-            raise ValueError('Source-runtime worker image differs from setup')
-        validate_worker_memory(worker, memory)
-        validate_relay_mount(worker, socket_path)
-        if worker['status']['state'] != 'running':
-            run(['container','start',state['worker']])
+        start_worker(worker, state, memory, socket_path)
         if socket_path:
             start_relay(state['worker'], state['cacheUrl'])
         command = ['container','exec',state['worker'],'python3','/source-runtime/rules/scripts/setup-source-runtime.py',
@@ -205,26 +176,12 @@ def setup(args):
             if args.image:
                 state['image']=args.image
             else:
-                context=base/'image';context.mkdir(exist_ok=True)
-                shutil.copyfile(frozen/'containers/runtime-demo.Dockerfile',context/'Dockerfile')
-                stage_container_tools(context, json.loads((frozen/'scripts/toolchains.json').read_text()))
-                tag='rules-msbuild-source-runtime:'+state['id']
-                print('Source runtime: build native environment',flush=True)
-                with (base/'image.log').open('w') as log:
-                    run(['container','build','--platform','linux/arm64','--cpus','4','--memory','4G','--tag',tag,context],stdout=log,stderr=subprocess.STDOUT)
-                image=json.loads(subprocess.check_output(['container','image','inspect',tag],text=True))[0]['configuration']
-                state['image']=image['name'].rsplit(':',1)[0]+'@'+image['descriptor']['digest']
-                run(['container','image','tag',tag,state['image']])
+                print('Source runtime: build native environment', flush=True)
+                state['image'] = build_image(base, 'rules-msbuild-source-runtime:' + state['id'], 'image.log')
             save(base/'setup.json',state)
         worker=inspect_container(state['worker'])
         if worker:
-            if worker['configuration']['labels'].get('rules-msbuild.source-runtime') != state['id']:
-                raise ValueError('Container ownership differs')
-            if worker['configuration']['image']['descriptor']['digest'] != state['image'].split('@',1)[1]:
-                raise ValueError('Container image differs')
-            validate_worker_memory(worker, memory)
-            validate_relay_mount(worker, socket_path)
-            if worker['status']['state']!='running':run(['container','start',state['worker']])
+            start_worker(worker, state, memory, socket_path)
         else:
             mount = ['--volume', socket_path+':'+RELAY_SOCKET] if socket_path else []
             run(['container','run','-d','--init','--arch','arm64','--name',state['worker'],'--cpus','4','--memory',str(memory)+'G',

@@ -5,6 +5,10 @@ from pathlib import Path
 import shutil
 import sys
 
+if __name__ == '__main__' and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __package__ = 'source_runtime'
+
 from .common import ROOT
 from .recipes import deb_http_file_stanzas, read_recipe
 from .state import digest
@@ -75,3 +79,12 @@ def declare_inputs(root, preparation):
         target=root/component;target.mkdir()
         (target/'BUILD.bazel').write_text(''.join('alias(name='+json.dumps(group)+',actual='+json.dumps('//native:'+component+'_'+group)+',visibility=["//visibility:public"])\n' for group in products))
     return provenance
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['prepare']:
+        preparation, source, arch = sys.argv[2:]
+        prepare_inputs(Path(preparation), Path(source), architecture=arch)
+    else:
+        workspace, preparation = map(Path, sys.argv[1:])
+        print(json.dumps(dict(identity=declare_inputs(workspace, preparation), coreclr=CORECLR, libraries=LIBRARIES)))

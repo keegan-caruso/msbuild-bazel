@@ -77,19 +77,26 @@ def test_adapter(name, project = None, srcs = None, packages = None, sdk = None,
         srcs = srcs or "//tools/%s:sources" % name,
     )
 
-def fixture_test(name, src, data = [], sdk = False):
-    """Run one Python unittest module with its own declared inputs.
+def fixture_test(name, src = None, data = [], sdk = False, project = None):
+    """Run a unittest module or managed qualification tool with declared inputs.
 
     Args:
         name: Bazel test name.
         src: Python entry point relative to the workspace.
         data: Additional workspace files or filegroup labels.
         sdk: Supply the declared SDK for .NET subprocesses.
+        project: Repository-relative self-test project with a matching sources group.
     """
-    files = [path if path.startswith("//") else "//:" + path for path in [src] + data]
-    args = ["--source", src]
+    files = [path if path.startswith("//") else "//:" + path for path in ([src] if src else []) + data]
     inputs = list(files)
-    if sdk:
+    if project:
+        tool = name + "_tool"
+        test_adapter(name = tool, project = "//:" + project, srcs = "//:" + name + "_sources")
+        inputs.append(":" + tool)
+        args = ["--assembly", "$(rootpath :%s)/%s.dll" % (tool, project.split("/")[-1].removesuffix(".csproj"))]
+    else:
+        args = ["--source", src]
+    if sdk or project:
         inputs.extend(["@test_dotnet//:files", "@test_dotnet//:dotnet"])
         args.extend(["--dotnet", "$(rootpath @test_dotnet//:dotnet)"])
     py_test(

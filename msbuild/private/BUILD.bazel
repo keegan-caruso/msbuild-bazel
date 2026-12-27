@@ -6,6 +6,7 @@ exports_files(
         ["*.bzl"],
         exclude = [
             "defaults.bzl",
+            "native_toolchain.bzl",
             "graph_execution.bzl",
             "sdk_bootstrap.bzl",
             "sdk_components.bzl",
@@ -42,6 +43,14 @@ exports_files(
         "sdk_components.bzl",
         "sync_preparation.bzl",
     ],
+    visibility = [
+        "//msbuild:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
+)
+
+exports_files(
+    ["native_toolchain.bzl"],
     visibility = [
         "//msbuild:__pkg__",
         "//tests/suites:__pkg__",
