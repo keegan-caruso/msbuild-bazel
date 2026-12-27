@@ -21,12 +21,8 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Install pinned Bazelisk
-        run: |
-          source scripts/toolchain-pins.sh
-          mkdir -p .tools/bin
-          curl -fsSL --retry 2 "$bazelisk_url" -o .tools/bin/bazelisk
-          echo "$bazelisk_sha256  .tools/bin/bazelisk" | sha256sum -c -
-          chmod +x .tools/bin/bazelisk
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-version: '1.29.0'
       - name: Run fast C# unit tests
-        run: bash scripts/bazel.sh test //tests/suites:fast_unit_tests --test_output=errors
+        run: bazel test //tests/suites:fast_unit_tests --test_output=errors
