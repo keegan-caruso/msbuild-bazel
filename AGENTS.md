@@ -15,7 +15,7 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 - Invoke Bazelisk directly. If it is outside PATH, use its absolute path and set `RULES_MSBUILD_BAZELISK` for scripts. CI and Linux images use 1.29.0.
 - Validate tracked Starlark, shell syntax, owned .NET style/warnings, unit/tooling tests, and analysis contracts: `bazelisk test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors`
 - Validate nested execution-requirement and SDK repository contracts: `bazelisk test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors`
-- Run graph acceptance ([host tools and runner](CONTRIBUTING.md#standalone-tools)): `python3 tests/graph_build/acceptance.py /tmp/new-acceptance-directory`
+- Run graph acceptance with `bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=errors`. See [standalone tools](CONTRIBUTING.md#standalone-tools) for Windows.
 - Run .NET / Bazel: `bazelisk run //tests/suites:dotnet -- <args>` / `bazelisk <args>`
 - Review changes: `git diff --check` and `git diff`
 

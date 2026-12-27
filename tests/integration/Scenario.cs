@@ -17,8 +17,9 @@ internal sealed partial class Scenario
     private readonly string runfiles = Environment.CurrentDirectory;
     private readonly string Scratch = Directory.CreateTempSubdirectory("msbuild-bazel-integration-").FullName;
     private string Consumer => Path.Combine(Scratch, "consumer");
-    private string Rules => Path.Combine(Scratch, "msbuild-bazel");
-    private string IntegrationDir => Path.Combine(runfiles, "tests", "integration");
+    private string[]? standalone;
+    private string Rules => standalone != null ? runfiles : Path.Combine(Scratch, "msbuild-bazel");
+    private string IntegrationDir => Path.Combine(runfiles, standalone == null ? "" : "bazel-bin", "tests", "integration");
     private string Temp => Env("TEST_TMPDIR");
     private string Rid => RuntimeInformation.RuntimeIdentifier;
     private string OutputBase { get; set; }
@@ -37,7 +38,20 @@ internal sealed partial class Scenario
     private static int Main(string[] args)
     {
         if (args is ["launcher-host", ..]) return LauncherHost(args[1..]);
-        try { RunScenario(); return 0; }
+        try
+        {
+            switch (args)
+            {
+                case []: RunScenario(); break;
+                case ["standalone", var name, _, ..]: RunScenario(name, args[2..]); break;
+                case ["worker", var root, var variant]: GraphWorker(root, variant); break;
+                case ["replay", var workspace, var contract, var report, ..] when args.Length == 4 || args is [_, _, _, _, "--seed"]:
+                    ReplayOutputs(workspace, contract, report, args.Length == 5);
+                    break;
+                default: throw new ArgumentException("Expected worker DIR VARIANT or replay WORKSPACE CONTRACT REPORT [--seed]");
+            }
+            return 0;
+        }
         catch (Exception error)
         {
             Console.Error.WriteLine(error);
@@ -45,11 +59,16 @@ internal sealed partial class Scenario
         }
     }
 
-    private static void RunScenario()
+    private static void RunScenario(string? name = null, string[]? startup = null)
     {
-        var test = new Scenario();
+        var test = new Scenario { standalone = startup };
         try
         {
+            if (name != null)
+            {
+                test.StandaloneGraph(name);
+                return;
+            }
             // The framework's TEST_TMPDIR can inherit the rules checkout's .editorconfig.
             Copy(test.Env("BIT_WORKSPACE_DIR"), test.Consumer);
             Directory.CreateDirectory(test.Rules);
@@ -187,11 +206,12 @@ internal sealed partial class Scenario
         var cache = Env("RULES_MSBUILD_TEST_REPOSITORY_CACHE");
         if (cache != "" && args[0] is "build" or "test" or "run") options = [.. options, "--repository_cache=" + cache];
         Console.WriteLine($"bazel {Describe(args)}");
-        return Invoke(Env("BIT_BAZEL_BINARY"), [.. options, .. args[1..]], failure, stdoutOnly);
+        string[] command = standalone ?? [Env("BIT_BAZEL_BINARY")];
+        return Invoke(command[0], [.. command[1..], .. options, .. args[1..]], failure, stdoutOnly);
     }
     private void Shutdown()
     {
-        if (Directory.Exists(OutputBase)) Bazel("shutdown");
+        if (Directory.Exists(OutputBase) && standalone?.Contains("--batch") != true) Bazel("shutdown");
     }
     private void Reset()
     {

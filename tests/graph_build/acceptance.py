@@ -3,7 +3,6 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 from fixture_host import bazel_environment, bazel_startup
 
@@ -26,23 +25,28 @@ def main():
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=False)
-    # Windows runs the same classes from the standalone Release assembly.
-    if sys.platform in ("linux", "darwin"):
+    if os.name != 'nt':
         check(args.directory, "graph", bazel_startup("test", "//tests/suites:acceptance", "--jobs=2", "--local_test_jobs=1",
                                                     "--test_output=all"))
         return
-    else:
-        sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
-        assembly = ROOT / 'tests/managed/bin/Release/net11.0/ManagedTests.dll'
-        for name in DIRECT:
-            case = 'Graph' + name.title().replace('_', '')
-            report = args.directory.resolve() / (name + '.xml')
-            check(args.directory, name, [str(sdk / 'dotnet.exe'), str(assembly), '-parallelMode', 'none',
-                                         '-class', case, '-result-junit', str(report)])
-            if '<testcase ' not in report.read_text(encoding='utf-8'):
-                raise SystemExit(f'{case} selected no tests: {report}')
+
+    # Windows runs the same classes and probes from standalone Release assemblies.
+    dotnet = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']) / 'dotnet.exe'
+    assembly = ROOT / 'tests/managed/bin/Release/net11.0/ManagedTests.dll'
+    for name in DIRECT:
+        case = 'Graph' + name.title().replace('_', '')
+        report = args.directory.resolve() / (name + '.xml')
+        check(args.directory, name, [dotnet, assembly, '-parallelMode', 'none', '-class', case, '-result-junit', report])
+        if '<testcase ' not in report.read_text(encoding='utf-8'):
+            raise SystemExit(f'{case} selected no tests: {report}')
+    integration = ROOT / 'tests/integration'
+    check(args.directory, "build", [dotnet, "build", integration / "Integration.csproj", "-c", "Release"])
+    for name in ("tools", "native_tools", "protocols", "executable_smoke", "executable_launcher"):
+        check(args.directory, name, [dotnet, integration / "bin/Release/net11.0/Integration.dll",
+                                     "standalone", "graph_" + name, *bazel_startup()])
     check(args.directory, "integration", bazel_startup("--windows_enable_symlinks", "test", "--enable_runfiles",
-                                                       "//tests/integration:graph_acceptance", "--test_output=errors"))
+                                                       "//tests/integration:quickstart", "//tests/integration:package_sdks",
+                                                       "--test_output=errors"))
 
 
 if __name__ == "__main__":
