@@ -6,7 +6,7 @@ Baseline: Bazel **9.3.3**, .NET SDK **11.0.100**, runtime **11.0.0**, and [nativ
 
 | Execution host | Downloaded SDK builds & tests | Native AOT helpers | Cache & remote execution | Source SDK & runtime | Key limits |
 | --- | --- | --- | --- | --- | --- |
-| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Ubuntu ARM64 guest | No native Linux stable paths; Blazor Server rerun unrecorded post-retirement |
+| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Ubuntu ARM64 guest | No native Linux stable paths |
 | **Ubuntu 26.04 ARM64** | Qualified (ordinary + Bubblewrap stable paths, `//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | Stable paths and source builds require Bubblewrap & nested namespaces; standalone runtime recovery runs package extraction locally |
 | **Ubuntu 26.04 x64** | Qualified (downloaded SDK quickstart; native x64 controls on 9.3.2) | Qualified (`native-v0.1.1`) | RBE & cross-VM recovery (NativeLink) | Historical SDK 10 / runtime 10.0.0 controls (Bazel 9.3.2); not a launch blocker | Whole upstream graphs, component SDK, and .NET 11 source builds unqualified |
 | **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms, WinForms/WPF/combined source-pack apps) | Qualified (`native-v0.1.1`; requires VC++ redistributable) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source graphs & packs (91-project WPF runtime graph) | Bash fallback apostrophe bug; no filesystem isolation; Session 0 WinForms Primitives & WPF PresentationCore suite failures; `VisualBrush` crash with MSVC 14.52.37032; cross-host recovery/sharding/coverage unqualified |
@@ -159,9 +159,9 @@ Qualified via native integration suites and standalone probes (SDKs 8/9 unsuppor
 | --- | --- | --- |
 | `.NET` / `Web` / `Razor` / `Worker` | Build, Publish, app/test layouts, compiled Razor, static assets | `//tests/integration:{quickstart,sdk_web,worker_sdk,catalog_web}` |
 | `Traversal` / `NoTargets` / `IL` / `Arcade` | Locked package SDKs, Build/Pack/Publish, deterministic IL | `//tests/integration:{traversal,notargets,il_sdk,arcade_sdk}` |
-| **Avalonia Desktop 12.2.0** | macOS ARM64 (`tests/graph_build/avalonia.py`): compiled XAML, AppKit window, button clicks, edit rebuild | Requires graphical login session |
-| **Blazor WebAssembly** | macOS ARM64 (`tests/graph_build/blazor_wasm.py`): 26 locked archives, headless Chrome Wasm counter & Razor edit | Interpreter Build only; Publish/AOT/trimming/hot reload unqualified |
-| **Blazor Server** | Historical pre-retirement macOS ARM64 run verified SSR + `StartCircuit` via retired plugin; current `tests/graph_build/blazor.py` runs fresh `GraphBuild action` | Post-retirement rerun unrecorded; browser events/Publish outside scope |
+| **Avalonia Desktop 12.2.0** | macOS ARM64 ([`avalonia`](../tests/graph_build/Applications/README.md)): compiled XAML, AppKit window, button clicks, edit rebuild | Requires an active display. Managed rerun compiled but Avalonia.Native returned render-timer error `-6661` before opening a window. |
+| **Blazor WebAssembly** | macOS ARM64 ([`blazor-wasm`](../tests/graph_build/Applications/README.md)): 26 locked archives, headless Chrome Wasm counter & Razor edit | Managed rerun passed two clicks on each of two Razor revisions with 204 Wasm responses per run. Interpreter Build only; Publish/AOT/trimming/hot reload unqualified |
+| **Blazor Server** | macOS ARM64 [`blazor`](../tests/graph_build/Applications/README.md) verified SSR, `StartCircuit`, clean rebuild and Razor edit with `GraphBuild action` | Browser events and Publish outside scope |
 | **SDK & runtime locks** | `sdk_locks`, `runtime_locks` on Ubuntu 26.04 ARM64 + `//tests/integration:sdk_repository` checks | Verified release metadata and `MODULE.bazel.lock` |
 
 ### Windows desktop
@@ -233,7 +233,7 @@ On macOS ARM64, `DesignTimeBuild` (`//tests/integration:design_time`) exports co
 
 ### Local Debug watch and hot reload
 
-On macOS ARM64 (`tests/graph_build/watch.py`), `debug_source_root` enabled `dotnet watch` managed hot reload (same PID/state, unchanged disk artifacts), `Ctrl+R` graph rebuild/restart, and `--no-hot-reload` automatic restart. The pre-retirement run verified local project-cache misses across mappings; current `watch.py` checks distinct Bazel action outputs across mappings and rejects invalid roots/modes. macOS ARM64 C# method-body edits only (no rude edits, Razor/UI hot reload, IDE debugger, or coverage integration).
+On macOS ARM64 ([`watch`](../tests/graph_build/Applications/README.md)), `debug_source_root` enabled `dotnet watch` managed hot reload (same PID/state, unchanged disk artifacts), `Ctrl+R` graph rebuild/restart, and `--no-hot-reload` automatic restart. The pre-retirement run verified local project-cache misses across mappings; the managed probe checks distinct Bazel action outputs across mappings and rejects invalid roots/modes. macOS ARM64 C# method-body edits only (no rude edits, Razor/UI hot reload, IDE debugger, or coverage integration).
 
 ## Cache diagnosis and maintenance
 

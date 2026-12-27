@@ -23,5 +23,5 @@ for notice in LICENSE THIRD_PARTY_NOTICES.md dotnet.txt dotnet-notices.txt runti
     test -s "$root/extracted/licenses/$notice"
 done
 tools="$root/release/bin"
-"${RULES_MSBUILD_PYTHON:-python3}" tests/graph_build/native_aot.py "$root/probe" "$tools" "$rid" \
+bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj native-aot "$root/probe" "$tools" "$rid" \
     --archive "$archive"

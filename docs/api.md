@@ -414,7 +414,7 @@ Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, a
 
 ## Local Debug source paths and watch
 
-`app_graph(name = "graph", debug_source_root = "/absolute/checkout")` writes an explicit local directory into Debug PDBs (requires `configuration = "Debug"` on all nodes and ordinary fresh Build; no `,`, `=`, `;`, or newlines; incompatible with `linux_stable_paths`, prepared Restore, or coverage). For a reproducible macOS ARM64 `dotnet watch` hot-reload / restart-on-edit handoff, run `python3 tests/graph_build/watch.py /tmp/fresh-graph-watch` then `watch.sh` (or `watch-restart.sh`). See [qualification](support.md#local-debug-watch-and-hot-reload).
+`app_graph(name = "graph", debug_source_root = "/absolute/checkout")` writes an explicit local directory into Debug PDBs (requires `configuration = "Debug"` on all nodes and ordinary fresh Build; no `,`, `=`, `;`, or newlines; incompatible with `linux_stable_paths`, prepared Restore, or coverage). For a reproducible macOS ARM64 `dotnet watch` hot-reload / restart-on-edit handoff, run `bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj watch /tmp/fresh-graph-watch` then `watch.sh` (or `watch-restart.sh`). See [qualification](support.md#local-debug-watch-and-hot-reload).
 
 ## Migrations
 

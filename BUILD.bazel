@@ -206,6 +206,14 @@ filegroup(
 )
 
 _QUALIFICATION_PROJECTS = {
+    "application_qualification": (
+        "tests/graph_build/Applications",
+        [
+            "//tests/managed:GraphChain.cs",
+            "tests/runtime/Measurement/RecoveryTools.cs",
+            "tests/source_sdk/Qualification/QualificationHost.cs",
+        ],
+    ),
     "runtime_host": ("tests/host_tooling/RuntimeHost", []),
     "runtime_measurement": (
         "tests/runtime/Measurement",

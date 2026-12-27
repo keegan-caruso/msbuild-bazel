@@ -1,0 +1,65 @@
+internal sealed partial class Qualification
+{
+    private static void SelfTest()
+    {
+        static void Reject(Action action)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("Unsafe fixture was accepted");
+        }
+        string temp = Directory.CreateTempSubdirectory("applications-").FullName;
+        try
+        {
+            Reject(() => NewRoot(temp));
+            string project = Combine(temp, "descriptor.csproj");
+            File.WriteAllText(project, "<Project><Target Name=\"Compile\" /></Project>");
+            CheckDescriptor(project);
+            foreach (string value in new[] { "<Project Sdk=\"Test\"/>", "<Project><Import Project=\"x\"/></Project>",
+                "<Project><UsingTask /></Project>", "<Project><Target><Exec /></Target></Project>" })
+            {
+                File.WriteAllText(project, value);
+                Reject(() => CheckDescriptor(project));
+            }
+
+            string output = Combine(temp, "App/bin/Release/net11.0");
+            Directory.CreateDirectory(Combine(output, "wwwroot"));
+            File.WriteAllText(Combine(output, "wwwroot/dotnet.js"), "runtime");
+            string assets = Directory.CreateDirectory(Combine(temp, "assets/App/wwwroot")).FullName;
+            File.WriteAllText(Combine(assets, "index.html"), "page");
+            string staging = Combine(temp, "assets");
+            void Stage(string site, string source, string destination)
+            {
+                Write(Combine(output, "App.staticwebassets.runtime.json"), new
+                {
+                    ContentRoots = new[] { "/sandbox/App/wwwroot/" },
+                    Root = new { Children = new Dictionary<string, object> {
+                        [destination] = new { Asset = new { ContentRootIndex = 0, SubPath = source } }
+                    } }
+                });
+                StageAssets(temp, Combine(temp, site), staging, temp);
+            }
+            Stage("site", "index.html", "index.html");
+            Require(File.ReadAllText(Combine(temp, "site/index.html")) == "page" &&
+                File.ReadAllText(Combine(temp, "site/dotnet.js")) == "runtime", "Missing static asset");
+            Reject(() => Stage("escape", "../outside", "x"));
+            Reject(() => Stage("target", "index.html", "../outside"));
+            if (!OperatingSystem.IsWindows())
+            {
+                File.CreateSymbolicLink(Combine(assets, "outside"), project);
+                Reject(() => Stage("link", "outside", "x"));
+            }
+
+            string log = Combine(temp, "native.json");
+            string[] actions = ["MSBuildGraph", "MSBuildGraphBootstrap", "MSBuildSyncBootstrap", "MSBuildGraphRuntime",
+                .. OperatingSystem.IsWindows() ? new[] { "MSBuildNativeLauncher", "MSBuildSyncPrepare", "DotnetSdkRuntime" } : ["MSBuildRunfilesMetadata"], "MSBuildLayout"];
+            File.WriteAllLines(log, actions.Select(mnemonic => Literal(new { mnemonic,
+                commandArgs = new[] { mnemonic switch { "MSBuildSyncPrepare" => "dotnet", "MSBuildLayout" => "ArtifactTools", _ => "BuildLauncher" } } })));
+            CheckActions(log, "BuildLauncher");
+            File.AppendAllText(log, """{"mnemonic":"MSBuildGraph","commandArgs":["dotnet"]}""");
+            Reject(() => CheckActions(log, "BuildLauncher"));
+            Console.WriteLine("Passed editor isolation, asset paths and native command checks");
+        }
+        finally { Directory.Delete(temp, true); }
+    }
+}
