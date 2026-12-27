@@ -11,3 +11,10 @@ filegroup(
     ],
     visibility = ["//:__pkg__"],
 )
+
+filegroup(
+    name = "harness_sources",
+    testonly = True,
+    srcs = glob(["*.cs"]),
+    visibility = ["//tests:__subpackages__"],
+)

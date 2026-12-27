@@ -3,10 +3,28 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 
-const [executable, url, revision] = process.argv.slice(2);
-if (!executable || !url || !revision) throw new Error('usage: node wasm_browser.mjs CHROME URL REVISION');
+const [executable, site, revision] = process.argv.slice(2);
+if (!executable || !site || !revision) throw new Error('usage: node wasm_browser.mjs CHROME SITE REVISION');
+// Serve only the materialized build tree, using an ephemeral loopback port.
+const types = { '.html': 'text/html', '.wasm': 'application/wasm', '.js': 'text/javascript',
+  '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
+const server = createServer(async (request, response) => {
+  try {
+    const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    const file = resolve(site, path === '/' ? 'index.html' : path.slice(1));
+    if (!file.startsWith(resolve(site) + sep)) throw new Error('Invalid asset path');
+    const bytes = await readFile(file);
+    response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' });
+    response.end(bytes);
+  } catch { response.writeHead(404).end(); }
+});
+server.listen(0, '127.0.0.1', 128);
+await once(server, 'listening');
+const url = 'http://127.0.0.1:' + server.address().port + '/';
 const profile = await mkdtemp(join(tmpdir(), 'graph-wasm-chrome-'));
 const child = spawn(executable, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
   '--disable-background-networking', '--disable-component-update',
@@ -97,6 +115,7 @@ try {
   console.error(JSON.stringify({ requests, failures, exceptions, body }, null, 2));
   throw error;
 } finally {
+  server.close();
   socket?.close();
   if (child.exitCode === null && child.signalCode === null) {
     const exited = new Promise(resolve => child.once('exit', resolve));

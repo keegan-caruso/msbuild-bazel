@@ -146,3 +146,39 @@ filegroup(
     ],
     visibility = ["//tests/suites:__pkg__"],
 )
+
+# Consumer archives omit the qualification projects and their host fixtures.
+_QUALIFICATION_PROJECTS = {
+    "application_qualification": (
+        "tests/graph_build/Applications",
+        [
+            "//tests/managed:GraphChain.cs",
+            "//tests/support:harness_sources",
+        ],
+    ),
+}
+
+[
+    filegroup(
+        name = name + "_sources",
+        srcs = glob(
+            [
+                folder + "/*.cs",
+                folder + "/*.csproj",
+            ],
+            allow_empty = True,
+        ) + shared,
+        visibility = ["//tests/suites:__pkg__"],
+    )
+    for name, (folder, shared) in _QUALIFICATION_PROJECTS.items()
+]
+
+exports_files(
+    glob(
+        [folder + "/*.csproj" for folder, _ in _QUALIFICATION_PROJECTS.values()],
+        allow_empty = True,
+    ),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+# The public rules archive omits these dev-only test inputs.
