@@ -81,3 +81,12 @@ if ! getent passwd "$sdk_uid" >/dev/null || ! getent group "$sdk_gid" >/dev/null
     exit 1
 fi
 """
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('command', choices=['sdk-prefix'])
+    parser.add_argument('architecture', choices=['arm64', 'x64'])
+    arch = parser.parse_args().architecture
+    print(build_prefix(arch) + (sdk_account_check() if arch == 'x64' else ''), end='')

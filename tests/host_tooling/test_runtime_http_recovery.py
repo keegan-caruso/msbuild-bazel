@@ -1,5 +1,6 @@
 """Fail closed before fallback and keep recovery consumers read-only."""
 import collections
+import hashlib
 import importlib.util
 from pathlib import Path
 import signal
@@ -53,7 +54,7 @@ class RuntimeHttpRecovery(unittest.TestCase):
 
     def test_payload_count_and_denied_put(self):
         payload = b'exact HTTP payload'
-        digest = recovery.hashlib.sha256(payload).hexdigest()
+        digest = hashlib.sha256(payload).hexdigest()
         (self.root / 'cas').mkdir()
         artifact = self.root / 'cas' / digest
         artifact.write_bytes(payload)
@@ -64,62 +65,6 @@ class RuntimeHttpRecovery(unittest.TestCase):
             urllib.request.urlopen(request)
         self.assertEqual(caught.exception.code, 403)
         self.assertEqual(artifact.read_bytes(), payload)
-
-    def test_copy_retains_authored_bazel_names_and_omits_only_root_links(self):
-        source = self.root / 'workspace'
-        (source / 'nested/bazel-authored').mkdir(parents=True)
-        (source / 'nested/bazel-authored/Code.cs').write_text('source')
-        (source / 'bazel-authored.txt').write_text('authored')
-        (source / 'bazel-bin').symlink_to(self.root / 'unavailable-output')
-        manifest = recovery.inputs(source)
-        target = self.root / 'copy'
-        recovery.copy_inputs(source, target, manifest)
-        self.assertEqual((target / 'nested/bazel-authored/Code.cs').read_text(), 'source')
-        self.assertEqual((target / 'bazel-authored.txt').read_text(), 'authored')
-        self.assertFalse((target / 'bazel-bin').is_symlink())
-
-    def test_recovery_allows_only_identical_declared_toolchain_unpack(self):
-        producer, consumer = self.root / 'producer', self.root / 'consumer'
-        for workspace in [producer, consumer]:
-            tool = workspace / 'bazel-bin/native/tools.root/usr/bin/tool'
-            tool.parent.mkdir(parents=True)
-            tool.write_bytes(b'declared package bytes')
-            tool.chmod(0o755)
-        output = dict(path='bazel-out/k8-fastbuild/bin/native/tools.root/usr/bin/tool',
-                      digest=dict(hash='verified-output-digest'))
-        unpack = dict(mnemonic='MSBuildNativeToolchainPackages', targetLabel='//native:tools',
-                      cacheHit=False, runner='processwrapper-sandbox', actualOutputs=[output])
-        remote = [dict(mnemonic=name, cacheHit=True, runner='remote cache hit')
-                  for name, count in [('RuntimeNative', 3), ('MSBuildGraph', 3),
-                                      ('MSBuildGraphRestore', 1), ('RuntimeNativeVersions', 1)]
-                  for _ in range(count)]
-        result = recovery.validate_recovery(remote + [unpack], [unpack], producer, consumer)
-        self.assertEqual(result['remoteHits'], 8)
-        self.assertTrue(result['localPreparation']['matchesColdBytesModesLinks'])
-        with self.assertRaisesRegex(ValueError, 'Unexpected local'):
-            recovery.validate_recovery(remote + [unpack, dict(mnemonic='UnexpectedProducer')],
-                                       [unpack], producer, consumer)
-        if os.name == 'nt':
-            # Windows chmod cannot remove Unix execute bits. Corrupt the bytes
-            # instead so this portable control still proves fail-closed parity.
-            (consumer / 'bazel-bin/native/tools.root/usr/bin/tool').write_bytes(b'changed')
-        else:
-            (consumer / 'bazel-bin/native/tools.root/usr/bin/tool').chmod(0o644)
-        with self.assertRaisesRegex(ValueError, 'bytes, modes or links'):
-            recovery.validate_recovery(remote + [unpack], [unpack], producer, consumer)
-
-    def test_input_manifest_rejects_outputs_and_links(self):
-        workspace = self.root / 'workspace'
-        workspace.mkdir()
-        (workspace / 'Code.cs').write_text('source')
-        self.assertIn('Code.cs', recovery.inputs(workspace))
-        (workspace / 'output').symlink_to('Code.cs')
-        with self.assertRaisesRegex(ValueError, 'links or outputs'):
-            recovery.inputs(workspace)
-        (workspace / 'output').unlink()
-        (workspace / 'obj').mkdir()
-        with self.assertRaisesRegex(ValueError, 'links or outputs'):
-            recovery.inputs(workspace)
 
 
 if __name__ == '__main__':

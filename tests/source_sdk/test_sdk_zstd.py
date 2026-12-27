@@ -1,5 +1,4 @@
 """Full SDK recompression preserves the exact tar stream and its extraction."""
-import ast
 import gzip
 import hashlib
 import io
@@ -13,8 +12,6 @@ import tempfile
 import unittest
 
 from sdk_zstd import recompress
-from source_action_prepare import write_bazel_files
-from test_source_action_prepare import declared_targets
 from test_sdk_pack_layout import layout
 
 try:
@@ -24,17 +21,6 @@ except ImportError:
 
 
 class SdkZstdTests(unittest.TestCase):
-    def test_optional_targets_are_reachable_and_leave_legacy_targets_intact(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            write_bazel_files(root, root, zstd=True)
-            rules = declared_targets(root)
-            self.assertEqual(rules['sdk_zstd']['rule'], 'sdk_zstd')
-            self.assertEqual(rules['layout_zstd']['archive'], ':sdk_zstd')
-            self.assertEqual(rules['layout']['archive'], ':sdk')
-            self.assertEqual(rules['sdk_zstd_provenance']['output_group'], 'provenance')
-            self.assertTrue((root / 'sdk_zstd.py').is_file())
-
     @unittest.skipUnless(zstd and sys.version_info[:2] == (3, 14), 'requires Python 3.14 compression.zstd')
     def test_lossless_deterministic_checksum_and_actual_layout_extraction(self):
         with tempfile.TemporaryDirectory() as temporary:

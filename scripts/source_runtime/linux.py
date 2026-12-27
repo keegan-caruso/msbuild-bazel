@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from .common import ROOT, rules_identity, selected_bazel_version, selected_bazelisk, selected_sdk, tool_version_check, bazel_command
+from .common import ROOT, rules_identity, selected_bazel_version, selected_bazelisk, selected_sdk, tool_version_check
 from .containers import run
 from .recipes import read_recipe
 from .state import digest, save, locked_state
@@ -19,7 +19,7 @@ from .acquisition import acquire_source
 from .native import prepare_inputs
 from native_environment import load_catalog
 
-PREPARE = ROOT / 'tests/graph_build/upstream'
+PREPARE = ['bash', ROOT / 'scripts/managed.sh', 'tests/runtime/Preparation/Preparation.csproj']
 
 
 def launcher(path, bazelisk, registry, repository_cache, cache_url, distdir=None, bazel_read_only=False):
@@ -34,54 +34,17 @@ def launcher(path, bazelisk, registry, repository_cache, cache_url, distdir=None
     if cache_url:
         options += ['--remote_cache=' + cache_url, '--remote_cache_async=false',
                     '--remote_max_connections=8', '--remote_timeout=60s']
-    path.write_text('''#!/usr/bin/env bash
-set -euo pipefail
-args=()
-added=0
-ended=0
-for argument in "$@"; do
-    if [[ "$argument" == -- && "$ended" == 0 ]]; then
-        if [[ ''' + ('1' if bazel_read_only else '0') + ''' == 1 && "$added" == 1 ]]; then args+=(--remote_upload_local_results=false); fi
-        ended=1
-    fi
-    if [[ "$ended" == 0 && ''' + ('1' if bazel_read_only else '0') + ''' == 1 && "$argument" == --remote_upload_local_results* && "$argument" != --remote_upload_local_results=false ]]; then
-        echo 'Cannot override the saved read-only Bazel cache policy' >&2; exit 2
-    fi
-    args+=("$argument")
-    if [[ "$ended" == 1 ]]; then continue; fi
-    case "$argument" in
-        build|run|test|cquery|aquery|query|fetch)
-            if [[ "$added" == 0 ]]; then args+=(''' + shlex.join(options) + '''); added=1; fi ;;
-    esac
-done
-if [[ ''' + ('1' if bazel_read_only else '0') + ''' == 1 && "$added" == 1 && "$ended" == 0 ]]; then args+=(--remote_upload_local_results=false); fi
-exec ''' + shlex.quote(str(bazelisk)) + ''' "${args[@]}"
-''')
+    path.write_text('#!/usr/bin/env bash\nset -euo pipefail\n'
+                    f'bazelisk={shlex.quote(str(bazelisk))}\nread_only={int(bazel_read_only)}\n'
+                    f'options=({shlex.join(options)})\n' +
+                    Path(__file__).with_name('bazel-options.sh').read_text())
     path.chmod(0o755)
 
 
-def build_command(base, action, arguments=()):
-    state = json.loads((base / 'setup.json').read_text())
-    workspace = Path(state['workspace'])
-    readonly = bazel_cache_read_only(state.get('identity', state))
-    wrapper = base / 'bazelisk.sh'
-    if readonly:
-        if state.get('environment', {}).get('RULES_MSBUILD_BAZELISK') != str(wrapper) or not wrapper.is_file() or digest(wrapper) != state.get('bazelWrapperSha256'):
-            raise ValueError('Saved read-only Bazel wrapper is missing or changed')
-    env = dict(os.environ, **state['environment'])
-    env.update(DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0')
-    # Older state pointed RULES_MSBUILD_BAZEL at the removed checkout launcher.
-    if state['environment'].get('RULES_MSBUILD_BAZELISK') == str(wrapper):
-        env['RULES_MSBUILD_BAZEL'] = str(wrapper)
-    command = ['--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
-               '--output_base=' + str(base / 'bazel'), action]
-    if action == 'run':
-        command += ['//:app', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox', '--', *arguments]
-    elif action == 'test':
-        command += ['//:app_test', '//:runtime_test', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox', '--nocache_test_results', '--test_output=errors']
-    else:
-        command += ['//:app', '//:runtime_package', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox']
-    return bazel_command(command, env), workspace, env
+def catalog_digest(architecture):
+    if architecture == 'arm64':
+        return digest(ROOT / 'tests/runtime/native-packages.json')
+    return hashlib.sha256((json.dumps(load_catalog(architecture), indent=2) + '\n').encode()).hexdigest()
 
 
 def setup(args):
@@ -109,15 +72,7 @@ def setup(args):
     supplied_sandbox_sha256 = digest(args.sandbox) if args.sandbox else None
     base = args.output.expanduser().resolve()
     resume = bool(getattr(args, 'resume', False))
-    catalog_sha256 = None
-    if not args.native_toolchain and not resume and not base.exists():
-        if architecture == 'arm64':
-            catalog_sha256 = digest(ROOT / 'tests/runtime/native-packages.json')
-        else:
-            catalog = json.dumps(load_catalog(architecture), indent=2) + '\n'
-            catalog_sha256 = hashlib.sha256(catalog.encode()).hexdigest()
-    if not resume and not base.exists():
-        bazel_cache_read_only(None, supplied_readonly)
+    catalog_sha256 = catalog_digest(architecture) if not (args.native_toolchain or resume or base.exists()) else None
     with locked_state(base, 'linux-source-runtime', create=not resume) as state:
         if state:
             args.resume = True
@@ -127,14 +82,8 @@ def setup(args):
         if bool(args.native_toolchain) != bool(args.sandbox):
             raise ValueError('Provide --native-toolchain and --sandbox together')
         system_bwrap = state.get('identity', {}).get('systemBwrap', False) if state and getattr(args, 'system_bwrap', None) is None else bool(getattr(args, 'system_bwrap', None))
-        if args.native_toolchain:
-            catalog_sha256 = None
-        elif catalog_sha256 is None:
-            if architecture == 'arm64':
-                catalog_sha256 = digest(ROOT / 'tests/runtime/native-packages.json')
-            else:
-                catalog = json.dumps(load_catalog(architecture), indent=2) + '\n'
-                catalog_sha256 = hashlib.sha256(catalog.encode()).hexdigest()
+        if not args.native_toolchain and catalog_sha256 is None:
+            catalog_sha256 = catalog_digest(architecture)
         bazel_readonly = bazel_cache_read_only(state['identity'] if state else None, supplied_readonly)
         toolchain_sha256 = supplied_toolchain_sha256 if supplied_toolchain_sha256 is not None else (digest(args.native_toolchain) if args.native_toolchain else None)
         sandbox_sha256 = supplied_sandbox_sha256 if supplied_sandbox_sha256 is not None else (digest(args.sandbox) if args.sandbox else None)
@@ -157,27 +106,12 @@ def setup(args):
         save(state_path, state)
         evidence = base / 'reports'
         evidence.mkdir(exist_ok=True)
-        free_path = args.host_space_path or base
-        def stage(name, command, cwd=None):
-            if name in state['completed']:
-                return
-            if shutil.disk_usage(free_path).free < 12 * 1024**3:
-                raise ValueError('At least 12 GiB physical host headroom is required')
-            print('Source runtime: ' + name, flush=True)
-            start = time.monotonic()
-            with (evidence / (name + '.log')).open('w') as log:
-                run(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT)
-            state['stages'].append(dict(name=name, seconds=time.monotonic()-start))
-            state['completed'].append(name)
-            save(state_path, state)
-            subprocess.run(['fstrim', '/'], capture_output=True)
         bootstrap = dict(os.environ)
-        if 'RULES_MSBUILD_DOTNET_ROOT' not in bootstrap and state.get('environment', {}).get('RULES_MSBUILD_DOTNET_ROOT'):
-            bootstrap['RULES_MSBUILD_DOTNET_ROOT'] = state['environment']['RULES_MSBUILD_DOTNET_ROOT']
-        if 'RULES_MSBUILD_BAZELISK' not in bootstrap and state.get('bazelisk'):
-            bootstrap['RULES_MSBUILD_BAZELISK'] = state['bazelisk']
-        if 'BAZELISK_HOME' not in bootstrap and state.get('environment', {}).get('BAZELISK_HOME'):
-            bootstrap['BAZELISK_HOME'] = state['environment']['BAZELISK_HOME']
+        for key in ('RULES_MSBUILD_DOTNET_ROOT', 'BAZELISK_HOME'):
+            if value := state.get('environment', {}).get(key):
+                bootstrap.setdefault(key, value)
+        if state.get('bazelisk'):
+            bootstrap.setdefault('RULES_MSBUILD_BAZELISK', state['bazelisk'])
         sdk = selected_sdk(bootstrap)
         bazelisk = selected_bazelisk(bootstrap)
         state['bazelisk'] = str(bazelisk)
@@ -195,21 +129,16 @@ def setup(args):
         state['environment'] = {key: value for key, value in env.items() if key in ['RULES_MSBUILD_DOTNET_ROOT',
             'RULES_MSBUILD_BAZELISK','RULES_MSBUILD_BAZEL','RULES_MSBUILD_TEST_REPOSITORY_CACHE','USE_BAZEL_VERSION','BAZELISK_HOME']}
         save(state_path, state)
-        stage('tools', tool_version_check(sdk, identity['bazelVersion'], env))
+        if 'tools' not in state['completed']:
+            print('Source runtime: tools', flush=True)
+            start = time.monotonic()
+            with (evidence / 'tools.log').open('w') as log:
+                run(tool_version_check(sdk, identity['bazelVersion'], env), env=env, stdout=log, stderr=subprocess.STDOUT)
+            state['stages'].append(dict(name='tools', seconds=time.monotonic() - start))
+            state['completed'].append('tools')
+            save(state_path, state)
         archive = acquire_source(base, recipe['source'], env, args.source_archive)
-        managed, native = base / 'managed', base / 'native'
-        if 'managed' not in state['completed'] and managed.exists():
-            if not args.resume:
-                raise ValueError('Partial managed preparation requires --resume')
-            # Resume retained, source-verified locks after an interrupted qualification.
-            # Earlier failures have no published package inventory and can be retried.
-            if not (managed / 'source/nuget.lock.json').exists() or (managed / 'workspace').exists():
-                shutil.rmtree(managed)
-        managed_command = [sys.executable, PREPARE / 'runtime_downloaded_prepare.py', archive, managed,
-                           '--slice=runtime-product', '--nuget-http-cache=' + str(base/'downloads/nuget-http'), '--distdir=' + str(distdir), '--architecture=' + architecture]
-        if (managed / 'source/nuget.lock.json').exists() and not (managed / 'workspace').exists():
-            managed_command.append('--resume')
-        stage('managed', managed_command)
+        native = base / 'native'
         if 'native' not in state['completed']:
             if native.exists():
                 if not args.resume:
@@ -228,26 +157,6 @@ def setup(args):
             )
             state['completed'].append('native')
             save(state_path,state)
-        workspace = base / 'workspace'
-        state['workspace'] = str(workspace)
-        if 'application' not in state['completed']:
-            # Publish into a separate owned consumer. Interrupted composition cannot
-            # corrupt the completed managed preparation used by --resume.
-            if workspace.exists():
-                shutil.rmtree(workspace)
-            shutil.copytree(managed / 'workspace', workspace)
-        stage('application', [sys.executable, PREPARE / 'runtime_application.py', workspace, native])
-        command, cwd, _ = build_command(base, 'build')
-        # The driver runs from the prepared source workspace, never from this repo.
-        stage('build', command, cwd=cwd)
-        command, cwd, _ = build_command(base, 'test')
-        stage('verify', command, cwd=cwd)
-        package = base/('runtime-linux-' + architecture + '.tar.gz')
-        shutil.copyfile(workspace/'bazel-bin/runtime_package.tar.gz', package.with_suffix('.partial'))
-        package.with_suffix('.partial').replace(package)
-        state['archive'] = str(package)
-        state['ready'] = True
-        save(state_path, state)
+        run([*PREPARE, 'linux-setup', base, archive, architecture, *(['--resume'] if args.resume else [])], env=env)
         (base/'run.sh').write_text('#!/usr/bin/env bash\nset -euo pipefail\nexec ' + shlex.join([sys.executable, str(ROOT/'scripts/setup-source-runtime.py'), str(base), '--run', '--']) + ' "$@"\n')
-        print('Runtime package: ' + str(package), flush=True)
         print('Ready. Run: bash ' + shlex.quote(str(base/'run.sh')) + ' --describe-runtime', flush=True)

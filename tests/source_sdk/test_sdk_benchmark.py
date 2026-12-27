@@ -10,7 +10,6 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from source_action_prepare import write_bazel_files
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graph_build'))
 import sdk_benchmark as bench
@@ -25,7 +24,10 @@ class SdkBenchmarkTests(unittest.TestCase):
             seed.mkdir()
             root.mkdir()
             pin = json.loads((bench.SOURCE / 'pin-linux-arm64-11.json').read_text())
-            write_bazel_files(seed, bench.ROOT, pin=pin, managed_only=True)
+            (seed / "MODULE.bazel").write_text('local_path_override(module_name="rules_msbuild",path=' + json.dumps(str(bench.ROOT)) +')\nregister_toolchains("//:produced_managed_registered")\n')
+            (seed / "BUILD.bazel").write_text('load(":sdk_declarations.bzl", "sdk_targets")\nsdk_targets(sdk_version="11.0.100",runtime_version="11.0.0",architecture="arm64",managed_only=True)\n')
+            for helper in ("sdk_declarations.bzl", "runtime_strip.bzl"):
+                (seed / helper).write_bytes(Path(__file__).with_name(helper).read_bytes())
             receipt = dict(platform='linux-arm64', sourceRevision=pin['sourceRevision'])
             (seed / 'acquisition.json').write_text(json.dumps(receipt))
             for name in ['sources.tar', 'native.tar', 'bootstrap.tar', 'bwrap', 'Driver.csproj', 'Driver.cs',

@@ -30,9 +30,9 @@ def rules_identity():
     return value.hexdigest()
 
 
-def snapshot_rules(destination, extra_names=()):
+def snapshot_rules(destination):
     tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')
-    names = set(filter(None, tracked)) | set(extra_names)
+    names = filter(None, tracked)
     with tarfile.open(destination, 'w') as archive:
         def normalize(member):
             member.uid = member.gid = member.mtime = 0

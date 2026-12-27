@@ -2,10 +2,11 @@
 """Build a pinned source runtime and run an app with the MSBuild graph workflow."""
 import argparse
 from pathlib import Path
+import os
 import platform
 import subprocess
 
-from source_runtime.linux import build_command, setup
+from source_runtime.linux import PREPARE, setup
 from source_runtime.state import locked_state
 from source_runtime.validation import bazel_cache_read_only, validate_cache_url
 
@@ -64,8 +65,8 @@ def main():
                 parser.error('System Bubblewrap policy differs from the completed setup')
             if not state.get('ready'):
                 parser.error('Complete setup first, using --resume after interruption')
-            command, cwd, env = build_command(args.output.resolve(), 'run' if args.run else 'test', application)
-            raise SystemExit(subprocess.run(command, cwd=cwd, env=env).returncode)
+            command = [*PREPARE, 'linux-exec', args.output.resolve(), 'run' if args.run else 'test', *application]
+            raise SystemExit(subprocess.run(command, env=dict(os.environ, **state['environment'])).returncode)
     setup(args)
 
 

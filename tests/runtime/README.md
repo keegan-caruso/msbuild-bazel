@@ -1,0 +1,36 @@
+# Runtime preparation and measurement
+
+For an app built against the source runtime, use `python3 scripts/setup-source-runtime.py OUTPUT`. Keep the owned output directory to resume or run the app. The Apple Container controller and its saved run command work without a host SDK. On Linux the setup stages use the pinned SDK.
+
+For individual stages on the matching Linux worker, run the drivers from the repository root. The launcher preserves the caller's working directory. Give each preparation and report a fresh destination.
+
+```bash
+prep=(bash scripts/managed.sh tests/runtime/Preparation/Preparation.csproj)
+measure=(bash scripts/managed.sh tests/runtime/Measurement/Measurement.csproj)
+"${prep[@]}" self-test
+"${measure[@]}" self-test
+mkdir -p "$OUTPUT"
+"${prep[@]}" contract "$OUTPUT/mappings.json" --platform linux-arm64 --prepared-restore --resolve-references
+```
+
+| Command | Inputs and purpose |
+| --- | --- |
+| `downloaded SOURCE OUTPUT --slice=runtime-product --architecture=arm64` | Prepare the pinned runtime graph from its verified source archive. The x64 product requires native Linux x64. |
+| `application WORKSPACE NATIVE` | Compose a separate copy of the managed workspace with its prepared native inputs. |
+| `native SOURCE OUTPUT --ninja --jobs=4` | Prepare the native runtime fixture. Use `native-synthetic WORKSPACE REPORT` for edit and recovery controls in a prepared fixture. |
+| `demo pack --workspace WORKSPACE --archive FILE` | Export a source-only checkpoint for `scripts/setup-runtime-demo.py`. The controller owns producer and consumer provisioning. |
+
+## Compare a prepared CI workload
+
+Use the [graph qualification commands](../graph_build/upstream/README.md) to prepare a qualified Linux ARM64 workspace and raw MSBuild results. The measurement driver expects the app and eight reviewed suites. The independent consumer needs the matching producer seed, an input-only workspace, and the same HTTP cache. Stop the producer first.
+
+```bash
+"${measure[@]}" recovered "$WORKSPACE" "$REPORT" --phase=consumer \
+  --seed-report="$SEED" --output-base="$FRESH_BASE" --cache-url="$CACHE" \
+  --host-space-path="$HOST_BIND" --demo --test-cache=no
+"${measure[@]}" raw "$WORKSPACE" "$RAW_RESULTS" "$ASSETS" "$RAW_REPORT" \
+  --host-space-path="$HOST_BIND" --fresh-outputs
+"${measure[@]}" compare "$RAW_REPORT/summary.json" "$REPORT/summary.json" --case=unchanged
+```
+
+Use `--phase=producer` without `--seed-report` or `--demo` to write a seed. The default test policy requires execution. Use `--test-cache=yes` on both workers and `--require-test-recovery` on the demo consumer to check recovery of all nine test results. For direct case and binary parity, `verify WORKSPACE RAW_RESULTS REPORT --sdk-absent` also runs the raw suites in Bubblewrap with the SDK hidden.
