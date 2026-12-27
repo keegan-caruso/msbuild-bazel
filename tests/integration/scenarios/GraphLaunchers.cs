@@ -64,6 +64,11 @@ internal sealed partial class Scenario
             msbuild_graph_test(name="writable",graph=":graph",assembly="P0/bin/Release/net11.0/P0.dll",expected_exit_code=7,args=["exit-seven"],test_working_directory="work",test_output_dirs=["results"])
             """);
         Bazel("test", "//:smoke", "//:writable", "--nocache_test_results", "--test_output=errors");
+        if (standalone != null)
+        {
+            string launcher = Path.GetFullPath(Windows ? "bazel-bin/smoke.exe" : "bazel-bin/smoke");
+            ProbeLauncher(launcher, launcher + ".runfiles", launcher + ".runfiles_manifest");
+        }
         Contains(Fails("build", "//:missing"), "Missing.dll");
         string failed = Fails("test", "//:smoke", "--nocache_test_results", "--test_output=errors", "--test_arg=exit-seven");
         Contains(failed, "FAILED");
@@ -86,7 +91,7 @@ internal sealed partial class Scenario
             // A Windows PE can bootstrap its runtime and find its sibling request
             // and manifest even when invoked directly outside Bazel.
             if (!Windows) env["RUNFILES_DIR"] = tree;
-            else env["RUNFILES_MANIFEST_FILE"] = manifest;
+            else if (standalone == null) env["RUNFILES_MANIFEST_FILE"] = manifest;
             string output = Complete(WithEnvironment(info, flags), status, error);
             Check(!File.Exists(marker), "Ambient dotnet executed");
             if (error == null) return JsonNode.Parse(output.Split('\n').Single(l => l.StartsWith("SMOKE_PROBE=", StringComparison.Ordinal))[12..])!;

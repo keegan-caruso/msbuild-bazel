@@ -25,8 +25,8 @@ internal sealed partial class Scenario
             case "graph_protocols": case "graph_sharding": case "graph_coverage": Protocols(probe); break;
             case "graph_executable_smoke": ExecutableSmoke(); break;
             case "graph_executable_launcher": Launcher(); break;
-            case "graph_consumer": case "graph_publish":
-                GraphConsumer(probe.Contains("publish")); break;
+            case "graph_consumer": case "graph_synced": case "graph_publish":
+                GraphConsumer(probe); break;
             case "graph_partitions": case "graph_shared_restore": case "graph_reference_inputs": case "graph_deep":
                 PartitionChecks(probe); break;
             case "graph_independent_restore": IndependentRestore(); break;
@@ -63,10 +63,11 @@ internal sealed partial class Scenario
         return graph;
     }
 
-    private void GraphConsumer(bool publish)
+    private void GraphConsumer(string probe)
     {
+        bool publish = probe.Contains("publish"), sync = publish || probe.Contains("synced");
         Save("contract.json", Chain());
-        if (publish)
+        if (sync)
         {
             Write("Other/Other.csproj", SdkProject("<OutputType>Exe</OutputType>"));
             Write("Other/Code.cs", """System.Console.WriteLine("other");""");
@@ -75,11 +76,12 @@ internal sealed partial class Scenario
                 msbuild_sync(name="sync",projects=["P2/P2.csproj","Other/Other.csproj"])
 
                 """);
+            string settings = publish ? ",target=\"Publish\"" : "";
             PackageSync();
             Append(BuildFile, $$"""
                 load(":graph.generated.bzl","app_graph")
                 load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_test","msbuild_graph_binary","msbuild_graph_layout","msbuild_layout")
-                app_graph(name="app",target="Publish")
+                app_graph(name="app"{{settings}})
                 msbuild_graph_test(name="app_test",graph=":app",project="P2/P2.csproj")
                 msbuild_graph_binary(name="run_app",graph=":app",project="P2/P2.csproj")
                 msbuild_graph_layout(name="published",graph=":app",project="P2/P2.csproj")
@@ -96,12 +98,15 @@ internal sealed partial class Scenario
         Bazel("test", test, "--test_output=errors");
         Write("P2/Code.cs", "System.Environment.Exit(7);");
         Contains(Fails("test", test, "--test_output=errors"), "FAILED");
-        if (!publish) return;
+        if (!sync) return;
         Write("P2/Code.cs", "System.Environment.Exit(P1.Value() == 1 ? 0 : 7);");
         Bazel("run", "//:run_app");
-        Bazel("build", "//:composed");
-        foreach (var name in new[] { "P2.dll", "P2.runtimeconfig.json", "P1.dll", "P0.dll" })
-            Check(File.Exists("bazel-bin/composed.layout/app/" + name), name);
+        if (publish)
+        {
+            Bazel("build", "//:composed");
+            foreach (var name in new[] { "P2.dll", "P2.runtimeconfig.json", "P1.dll", "P0.dll" })
+                Check(File.Exists("bazel-bin/composed.layout/app/" + name), name);
+        }
         foreach (string file in Directory.EnumerateFileSystemEntries("bazel-bin/run_app.runtime", "*", SearchOption.AllDirectories))
             Check(new FileInfo(file).LinkTarget == null, file);
         Bazel("test", test);

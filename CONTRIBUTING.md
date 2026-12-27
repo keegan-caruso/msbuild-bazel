@@ -35,13 +35,34 @@ Bazel fetches the pinned Starlark tools. Run `bazelisk run //tests/suites:buildi
 
 Use `bazelisk run //tests/suites:dotnet -- --version` for the Bazel-managed .NET CLI. Use `--print-sdk-root` in place of `--version` to locate that SDK for standalone commands. Set `RULES_MSBUILD_DOTNET_ROOT` to use an existing SDK for host tools. Bazel toolchains still use declared inputs.
 
-For graph acceptance on macOS or Linux, build the runner and supply the host tools to the nested fixtures.
+```sh
+bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=errors
+```
 
-On Windows without the Bazel dev suite, set `RULES_MSBUILD_DOTNET_ROOT` to a matching SDK and run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). For example, `bash scripts/test-managed.sh -class Observations` builds the Release test assembly and runs one class. Run this before Windows graph acceptance, which invokes `tests/managed/bin/Release/net11.0/ManagedTests.dll` directly.
+To verify an independently prepared worker, use a fresh parent directory and run the following from the checkout. The replay command deletes outputs declared by the contract and rebuilds them. Use a trusted contract and a disposable workspace. Omit `--seed` to compare with an existing build.
+
+```sh
+bazelisk build //tests/suites:GraphBuild
+export RULES_MSBUILD_GRAPHBUILD="$PWD/bazel-bin/tests/suites/GraphBuild.tool/GraphBuild.dll"
+work="$(mktemp -d)"
+bash scripts/managed.sh tests/integration/Integration.csproj worker "$work/source" body
+bash scripts/managed.sh tests/integration/Integration.csproj replay "$work/source" "$work/contract.json" "$work/rebuild.json" --seed
+```
 
 Calibrate a partition benchmark with `bazelisk run //tests/suites:dotnet -- run --file tests/graph_build/partition_profile.cs -- DIRECTORY [--edits FILE]`.
 
 ## Integration tests
+
+Run individual graph scenarios with `bazelisk test //tests/integration:graph_NAME --test_output=errors`.
+
+| Checks | Values for `NAME` |
+| --- | --- |
+| Public graph consumers | `consumer`, `synced`, `publish` |
+| Executables and managed test packages | `executable_smoke`, `executable_launcher`, `protocols`, `sharding`, `coverage` |
+| Partition ownership, edit invalidation and Restore | `partitions`, `shared_restore`, `reference_inputs`, `independent_restore`, `deep`, `static_restore` |
+| Ubuntu ARM64 stable paths, metadata, mounts and Restore | `stable`, `stable_synced`, `stable_publish`, `forwarded_types`, `sandbox`, `paths`, `prepared`, `generated_restore`, `read_only_packages` |
+
+Set `GRAPH_PROJECT_COUNT` for longer `graph_paths` chains. The separate `graph_framework` case requires `GRAPH_FRAMEWORK_PACKAGES` pointing to a NuGet cache containing Microsoft.NETFramework.ReferenceAssemblies and Microsoft.NETFramework.ReferenceAssemblies.net462 1.0.3. Use `--test_env=NAME=value` to set a test variable. Coverage reports, forwarded-type digests and prepared Restore logs go to Bazel test outputs.
 
 Run one consumer with `bazelisk test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite includes the `design_time`, `external_projects`, `generated_package`, `package_locks` and `package_sdks` consumers. The `prepared_package_sdks` case requires the qualified Linux ARM64 guest. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
 

@@ -365,118 +365,95 @@ integration(name = "generated_package")
 
 integration(name = "package_locks")
 
-# Each case uses an independent output base, including the protocol variants.
+# Direct replay and synchronization use the same declared tools as the xUnit controls.
+_GRAPH_TOOLS = {
+    "tools": ["GraphBuild"],
+    "task_host": ["GraphBuild"],
+    "native_tools": ["GraphBuild"],
+    "paths": [
+        "GraphBuild",
+        "ProjectSync",
+    ],
+    "framework": [
+        "GraphBuild",
+        "ProjectSync",
+    ],
+} | {
+    name: ["ProjectSync"]
+    for name in [
+        "partitions",
+        "shared_restore",
+        "reference_inputs",
+        "independent_restore",
+        "static_restore",
+        "deep",
+        "forwarded_types",
+        "generated_restore",
+    ]
+}
+
+_GRAPH_ENV = {
+    "native_tools": ["CC"],
+    "protocols": ["GRAPH_NATIVE_ADAPTER"],
+    "paths": ["GRAPH_PROJECT_COUNT"],
+    "framework": ["GRAPH_FRAMEWORK_PACKAGES"],
+}
+
 [
     integration(
-        name = name,
-        data = ["//tests/suites:integration_" + tool for tool in tools],
-        env = {"GRAPH_PROBE": name} | {
+        name = "graph_" + name,
+        data = ["//tests/suites:integration_" + tool for tool in _GRAPH_TOOLS.get(name, [])],
+        env = {"GRAPH_PROBE": "graph_" + name} | {
             "GRAPH_" + tool.upper(): "$(rootpath //tests/suites:integration_" + tool + ")"
-            for tool in tools
+            for tool in _GRAPH_TOOLS.get(name, [])
         },
-        inherit = inherit,
+        inherit = _GRAPH_ENV.get(name, []),
         platforms = platforms,
     )
-    for name, tools, platforms, inherit in [
+    for names, platforms in [
         (
-            "graph_tools",
-            ["GraphBuild"],
-            [],
+            [
+                "tools",
+                "task_host",
+                "native_tools",
+                "mappings",
+                "protocols",
+                "executable_smoke",
+                "consumer",
+                "synced",
+                "publish",
+                "partitions",
+                "shared_restore",
+                "reference_inputs",
+                "static_restore",
+                "deep",
+                "framework",
+            ],
             [],
         ),
         (
-            "graph_task_host",
-            ["GraphBuild"],
-            [],
-            [],
-        ),
-        (
-            "graph_native_tools",
-            ["GraphBuild"],
-            [],
-            ["CC"],
-        ),
-        ("graph_mappings", [], [], []),
-        (
-            "graph_protocols",
-            [],
-            [],
-            ["GRAPH_NATIVE_ADAPTER"],
-        ),
-        ("graph_sharding", [], UNIX, []),
-        ("graph_coverage", [], UNIX, []),
-        ("graph_executable_smoke", [], [], []),
-        ("graph_consumer", [], [], []),
-        ("graph_publish", [], [], []),
-        (
-            "graph_partitions",
-            ["ProjectSync"],
-            [],
-            [],
-        ),
-        (
-            "graph_shared_restore",
-            ["ProjectSync"],
-            [],
-            [],
-        ),
-        (
-            "graph_reference_inputs",
-            ["ProjectSync"],
-            [],
-            [],
-        ),
-        (
-            "graph_independent_restore",
-            ["ProjectSync"],
+            [
+                "sharding",
+                "coverage",
+                "independent_restore",
+                "prepared",
+                "generated_restore",
+                "read_only_packages",
+            ],
             UNIX,
-            [],
         ),
         (
-            "graph_static_restore",
-            ["ProjectSync"],
-            [],
-            [],
-        ),
-        (
-            "graph_deep",
-            ["ProjectSync"],
-            [],
-            [],
-        ),
-        (
-            "graph_forwarded_types",
-            ["ProjectSync"],
-            ARM,
-            [],
-        ),
-        (
-            "graph_paths",
             [
-                "GraphBuild",
-                "ProjectSync",
+                "forwarded_types",
+                "paths",
+                "prepared",
+                "generated_restore",
+                "read_only_packages",
             ],
             ARM,
-            ["GRAPH_PROJECT_COUNT"],
-        ),
-        ("graph_prepared", [], ARM, []),
-        (
-            "graph_generated_restore",
-            ["ProjectSync"],
-            ARM,
-            [],
-        ),
-        ("graph_read_only_packages", [], ARM, []),
-        (
-            "graph_framework",
-            [
-                "GraphBuild",
-                "ProjectSync",
-            ],
-            [],
-            ["GRAPH_FRAMEWORK_PACKAGES"],
         ),
     ]
+    for name in names
 ]
 
 test_suite(
