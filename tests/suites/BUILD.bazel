@@ -28,7 +28,6 @@ test_suite(
 test_suite(
     name = "fast_unit_tests",
     tests = [
-        ":managed_Bootstrap",
         ":managed_Coverage",
         ":managed_GraphOutputs",
         ":managed_LauncherStaging",

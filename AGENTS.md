@@ -12,13 +12,13 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 
 ## Commands
 
-- Provide Bazelisk on PATH or set `RULES_MSBUILD_BAZELISK` to its executable. CI and Linux images use 1.29.0.
-- Validate tracked Starlark, shell syntax, owned .NET style/warnings, unit/tooling tests, and analysis contracts: `bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors`
-- Validate nested execution-requirement and SDK repository contracts: `bash scripts/bazel.sh test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors`
-- Run .NET / Bazel: `bash scripts/bazel.sh run //tests/suites:dotnet -- <args>` / `bash scripts/bazel.sh <args>`
+- Invoke Bazelisk directly. If it is outside PATH, use its absolute path and set `RULES_MSBUILD_BAZELISK` for scripts. CI and Linux images use 1.29.0.
+- Validate tracked Starlark, shell syntax, owned .NET style/warnings, unit/tooling tests, and analysis contracts: `bazelisk test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors`
+- Validate nested execution-requirement and SDK repository contracts: `bazelisk test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors`
+- Run .NET / Bazel: `bazelisk run //tests/suites:dotnet -- <args>` / `bazelisk <args>`
 - Review changes: `git diff --check` and `git diff`
 
-Use wrappers and explicit tool overrides instead of PATH changes. Keep SDK and Bazelisk versions consistent across the tool manifest, Bazel declarations and CI. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Do not manually dispatch CI without an explicit request.
+Use explicit tool overrides instead of PATH changes. Keep SDK and Bazelisk versions consistent across the tool manifest, Bazel declarations and CI. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Do not manually dispatch CI without an explicit request.
 
 ## Implementation direction
 

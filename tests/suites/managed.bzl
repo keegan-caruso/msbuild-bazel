@@ -3,7 +3,6 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _CASES = {
-    "Bootstrap": [],
     "LauncherStaging": [],
     "Artifacts": ["ArtifactTools"],
     "GraphOutputs": ["ArtifactTools"],
@@ -73,7 +72,6 @@ _DATA = {
     "GraphManagedInputs": _RAW_GRAPH + ["//:tests/runtime/Inventory.csproj.txt", "//:tests/runtime/RawTimingLog.cs.txt"],
     "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
     "GraphReviewedDependencies": ["//:tests/graph_build/ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
-    "Bootstrap": ["//:.bazelrc", "//:scripts/bazel.sh"],
     "LauncherStaging": ["//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],

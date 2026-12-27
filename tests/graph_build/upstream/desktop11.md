@@ -26,7 +26,7 @@ require physical runfiles. The example enables both optional checks.
 ```sh
 export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
 export DESKTOP_GRAPH=true DESKTOP_TESTS=true MSYS2_ARG_CONV_EXCL='//'
-bash scripts/bazel.sh --output_base=D:/desktop run --enable_runfiles //tests/desktop:wpf
+bazelisk --output_base=D:/desktop run --enable_runfiles //tests/desktop:wpf
 # For WinForms select //tests/desktop:winforms on a fresh runner.
 ```
 
