@@ -16,7 +16,6 @@ filegroup(
         "//:.editorconfig",
         "//tools:CliHost.cs",
         "//tools:Directory.Build.props",
-        "//tools:FileDigests.cs",
         "//tools:PathResolution.cs",
     ],
     visibility = ["//tests/suites:__pkg__"],

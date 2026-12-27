@@ -10,4 +10,9 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
     cmake ninja-build pkg-config libicu-dev libssl-dev \
     liblttng-ust-dev libnuma-dev libunwind-dev zlib1g-dev libkrb5-dev uuid-dev \
     && rm -rf /var/lib/apt/lists/*
+COPY --chmod=755 bazelisk /usr/local/bin/bazelisk
+ADD dotnet.tar.gz /opt/dotnet/
+ENV RULES_MSBUILD_DOTNET_ROOT=/opt/dotnet \
+    RULES_MSBUILD_BAZELISK=/usr/local/bin/bazelisk \
+    DOTNET_ROOT=/opt/dotnet
 WORKDIR /

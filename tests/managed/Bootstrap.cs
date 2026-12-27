@@ -26,7 +26,7 @@ public sealed class Bootstrap : ToolFixture
         string workspace = PathOf("generated");
         var env = new Dictionary<string, string?>
         {
-            ["RULES_MSBUILD_BAZEL"] = PathOf("scripts/bazel.sh").Replace('\\', '/'),
+            ["RULES_MSBUILD_BAZEL"] = null,
             ["RULES_MSBUILD_BAZEL_MODE"] = "server",
             ["RULES_MSBUILD_BAZELISK"] = bazelisk,
             ["EXPECTED_WORKSPACE"] = workspace.Replace('\\', '/'),
@@ -47,6 +47,9 @@ public sealed class Bootstrap : ToolFixture
     public void DefaultIgnoresUnrelatedWorkspacePin() => Assert.Equal("9.3.3", Launch());
 
     [Fact]
+    public void EmptyVersionUsesRepositoryPin() => Assert.Equal("9.3.3", Launch(version: ""));
+
+    [Fact]
     public void BazeliskOverrideSelectsExperimentalVersion() => Assert.Equal("8.8.0", Launch(version: "8.8.0"));
 
     [Fact]
@@ -61,6 +64,7 @@ public sealed class Bootstrap : ToolFixture
         var env = new Dictionary<string, string?>
         {
             ["RULES_MSBUILD_BAZEL"] = bazel,
+            ["RULES_MSBUILD_BAZELISK"] = Stub("unused-bazelisk", "exit 99"),
             ["RULES_MSBUILD_BAZEL_MODE"] = mode,
             ["CAPTURE"] = PathOf("arguments").Replace('\\', '/')
         };

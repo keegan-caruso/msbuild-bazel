@@ -37,13 +37,17 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-version: '1.29.0'
       - name: Run desktop controls
         shell: bash
         env:
           DESKTOP_GRAPH: ${{ inputs.graph }}
           BAZEL_SH: C:/Program Files/Git/usr/bin/bash.exe
         run: |
-          bash scripts/setup.sh
+          RULES_MSBUILD_BAZELISK="$(cygpath -m "$(command -v bazel.exe)")"
+          export RULES_MSBUILD_BAZELISK
           MSYS2_ARG_CONV_EXCL='//' bash scripts/bazel.sh --output_base=D:/desktop run --enable_runfiles "//tests/desktop:$FRAMEWORK"
       - name: Preserve build evidence
         if: always()

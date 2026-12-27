@@ -18,8 +18,8 @@ and C++/CLI. Bazel verifies the SDK and WPF prerequisite archives.
 
 ## Windows Bazel graphs
 
-On a fresh Windows runner with Git Bash, pinned Bazelisk from
-`scripts/setup.sh` and a writable D: drive, run one target per machine.
+On a fresh Windows runner with Git Bash, Bazelisk 1.29.0 on PATH
+and a writable D: drive, run one target per machine.
 The [targets](../../desktop/BUILD.bazel) use short paths under D: and
 require physical runfiles. The example enables both optional checks.
 
@@ -67,7 +67,7 @@ From the rules checkout in PowerShell, set `DOTNET_ROOT` to the SDK root and
 `BAZEL_SH` to Git's bash.exe. Adjust the VS installation and Bazelisk paths.
 
 ```powershell
-$bazel = (Resolve-Path .tools/bin/bazelisk.exe).Path
+$bazel = (Get-Command bazelisk.exe).Source
 & $bazel build //tests/desktop:win_WindowsBase
 & "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Build.cs -- D:\w C:\VS $bazel bazel-bin/tests/desktop/win_WindowsBase.json
 ```
@@ -213,12 +213,12 @@ bazel run //:sync -- --check
 For the separate [stable SDK comparison](../../../docs/performance.md#managed-desktop-projects)
 use a fresh archive. Set the module's SDK version and only `sdk.version`
 in global.json to 11.0.100. Keep the Arcade pins. With ProjectSync built
-in Release, set RULES to the absolute rules checkout and install the host SDK
-with `bash "$RULES/scripts/setup.sh" --with-dotnet`.
+in Release, set RULES to the absolute rules checkout and resolve the SDK from there.
 
 ```sh
-"$RULES/.tools/dotnet/dotnet" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
-  "$PWD" "$RULES/.tools/dotnet/sdk/11.0.100" --init --project "$PROJECT" --mappings mappings.json
+sdk=$(cd "$RULES" && bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)
+"$sdk/dotnet" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
+  "$PWD" "$sdk/sdk/11.0.100" --init --project "$PROJECT" --mappings mappings.json
 bazel build //:app --jobs=2
 bazel build //:app --jobs=2 --execution_log_json_file="$PWD/../warm.json"
 bazel run //:sync -- --check

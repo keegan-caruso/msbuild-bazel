@@ -25,6 +25,9 @@ if _GRAPH_BUILD not in sys.path:
 
 from fixture_host import digest
 
+sys.path.insert(0, str(ROOT / 'scripts'))
+from source_runtime.common import selected_bazelisk, selected_sdk, tool_version_check
+
 BASE = Path('/demo')
 AUXILIARY = ['app', 'runtime', 'suite-probe', 'suite-host', 'suite-settings-tool', 'suite-runner',
     'native', 'native_support', 'host', 'crypto', 'compression', '.package-source']
@@ -145,9 +148,11 @@ def main():
     assert release['ID'].strip('"') == 'ubuntu' and release['VERSION_ID'].strip('"') == '26.04', 'Use the qualified Ubuntu 26.04 boundary'
     if args.mode == 'producer' and not config.get('preparedSha256'):
         assert all(shutil.which(name) for name in ['clang-18', 'cmake', 'ninja', 'pkg-config', 'bwrap']), 'Native tools missing from supplied image'
-    os.environ.update(RULES_MSBUILD_DOTNET_ROOT=str(ROOT / '.tools/dotnet'),
-        RULES_MSBUILD_BAZELISK=str(ROOT / '.tools/bin/bazelisk'), RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel.sh'),
-        RULES_MSBUILD_TEST_REPOSITORY_CACHE=str(BASE / 'repository-cache'), USE_BAZEL_VERSION=config['bazelVersion'])
+    os.environ['USE_BAZEL_VERSION'] = config['bazelVersion']
+    sdk = selected_sdk()
+    os.environ.update(RULES_MSBUILD_DOTNET_ROOT=str(sdk),
+        RULES_MSBUILD_BAZELISK=str(selected_bazelisk()), RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel.sh'),
+        RULES_MSBUILD_TEST_REPOSITORY_CACHE=str(BASE / 'repository-cache'))
     progress = BASE / (args.mode + '-progress.json')
     state = json.loads(progress.read_text()) if progress.exists() else dict(identity=config, completed=[])
     assert state['identity'] == config, 'Setup inputs changed; use a fresh setup directory'
@@ -175,7 +180,7 @@ def main():
         subprocess.run(['fstrim', '/'], check=True, capture_output=True)
         print('PASS: ' + name, flush=True)
 
-    step('tools', ['bash', str(ROOT / 'scripts/setup.sh'), '--with-dotnet'])
+    step('tools', tool_version_check(sdk, config['bazelVersion']))
     read_only = '1' if args.mode == 'consumer' else '0'
     probe_cache(config['cacheUrl'], read_only)
     subprocess.run(['bwrap', '--unshare-all', '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', '/bin/true'], check=True)
@@ -277,7 +282,7 @@ def main():
     if (BASE / 'seed-bazel').exists():
         shutil.rmtree(BASE / 'seed-bazel')
         subprocess.run(['fstrim', '/'], check=True, capture_output=True)
-    for directory in [ROOT / '.tools', ROOT / '.cache', BASE / 'repository-cache', Path('/root/.cache/bazel')]:
+    for directory in [ROOT / '.cache', BASE / 'repository-cache', Path('/root/.cache/bazel')]:
         if directory.exists():
             shutil.rmtree(directory)
     subprocess.run(['fstrim', '/'], check=True, capture_output=True)

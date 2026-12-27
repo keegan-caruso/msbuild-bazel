@@ -91,12 +91,12 @@ Git Bash, Python, pinned Bazelisk and a Windows x64 environment that can create
 control handles. Set the producer module's SDK platform to `win-x64`, keep
 `winforms_live` as the module name and select the RC1 SDK. Set `RULES`,
 `PRODUCER` and fresh `INIT_BASE` and `CONSUMER` directories to absolute Windows paths. Run from Git Bash
-after `bash scripts/setup.sh` in the rules checkout.
+with `bazelisk.exe` on PATH.
 
 ```sh
 export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
 export MSYS2_ARG_CONV_EXCL='*'
-export RULES_MSBUILD_BAZELISK="$RULES/.tools/bin/bazelisk.exe"
+export RULES_MSBUILD_BAZELISK="$(cygpath -m "$(command -v bazelisk.exe)")"
 export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
 cd "$RULES"
 bash scripts/bazel.sh build //tests/desktop:win_System.Windows.Forms

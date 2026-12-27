@@ -155,7 +155,7 @@ def main():
             build_mapping = source/'sync-mappings.json'
             shutil.copyfile(mapping_path, build_mapping)
             product_inventory(source, args.distdir.resolve(),
-                Path(os.environ.get('RULES_MSBUILD_DOTNET_ROOT', ROOT/'.tools/dotnet')).resolve(),
+                Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve(),
                 base/'runtime-product.json', build_mapping, base, architecture=args.architecture)
             entries, overrides = configure_sync(base/'runtime-product.json', build_mapping)
             sync = 'msbuild_sync(name="sync",projects=' + json.dumps(entries) + ',mappings="sync-mappings.json",package_lock="@nuget//:packages",package_build=True,resolve_references=True,' + SYNC_SRCS + ')\n'

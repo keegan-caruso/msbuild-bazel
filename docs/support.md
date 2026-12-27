@@ -18,7 +18,8 @@ Baseline: Bazel **9.3.3**, .NET SDK **11.0.100**, runtime **11.0.0**, and [nativ
 
 - **Source release 0.1.0:** Standalone BCR-compatible registry bundle passed `.bcr/smoke`, public API targets, and downloaded-SDK quickstart (app, test, sync `--check`) on macOS ARM64 with no checkout override. See [release preparation](../CONTRIBUTING.md#source-releases).
 - **Native AOT helpers ([native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1)):** Verified SHA-256 archives for `osx-arm64`, `linux-arm64`, `linux-x64`, and `win-x64`. Passed quickstart byte parity against the managed baseline (22 assembly paths on POSIX, 12 on Windows) with direct `BuildLauncher` and `ArtifactTools` actions. On Windows Server 2025 x64 (requires Microsoft Visual C++ x64 Redistributable, tested 14.44+), both MTP and VSTest passed 6/6 controls each with `BAZEL_SH` missing (`python tests/graph_build/protocols.py --native-adapter C:/native/ArtifactTools.exe`).
-- **Limits:** Windows ARM64 native helpers and cross-host binary reproducibility are unqualified. Install the host SDK with `bash scripts/setup.sh --with-dotnet`, then check locally with `bash scripts/check-native-tools.sh /tmp/new-aot-check`.
+- **Local Native AOT build on macOS ARM64.** `bash scripts/check-native-tools.sh /tmp/new-aot-check` verified the packaged Tooling executable and matched the managed quickstart byte for byte across 22 assembly paths. Use a fresh directory outside Git.
+- **Limits:** Windows ARM64 native helpers and cross-host binary reproducibility are unqualified.
 
 ## Bazel test suites
 
@@ -26,21 +27,25 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 
 | Suite under `//tests/suites` | Coverage |
 | --- | --- |
-| `fast_unit_tests` | 12 managed test classes including package extraction (automatic CI) |
-| `unit_tests` | 29 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
+| `fast_unit_tests` | 11 managed test classes including package extraction (automatic CI) |
+| `unit_tests` | 28 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
 | `dotnet_checks` | `-warnaserror` Release build and `dotnet format` verification for all four tools |
 | `repo_checks` | `dotnet_checks`, `starlark_lint`, `shell_syntax`, `unit_tests`, `portable_tooling`, and `contributor_tests` |
 | `graph_controls` | Direct graph and evaluation checks in the shared xUnit assembly, with the original `graph_*` labels |
 | `portable_tooling` | Python checks for graph tooling and desktop qualification helpers |
-| `contributor_tests` | Source SDK, host tooling, bootstrap pins, benchmark helpers and SDK contracts |
+| `contributor_tests` | Source SDK, host tooling, benchmark helpers and SDK contracts |
 
 On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`complete_remote`, `traversal_remote`, `notargets_remote`, `sdk_remote`) pass against a loopback HTTP cache.
 
-### Contributor bootstrap on macOS ARM64
+### Contributor bootstrap on macOS and Ubuntu ARM64
 
-`bash scripts/setup.sh` installed only Bazelisk 1.29.0. With no host SDK in `.tools`, `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` reported 11.0.100. In a disposable workspace with a conflicting pin, the launcher reported Bazel 9.3.3 and `info workspace` returned the caller’s directory.
+With Bazelisk 1.29.0 and no checkout-local tool installation, `bash scripts/bazel.sh --version` reported Bazel 9.3.3. `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` reported SDK 11.0.100. Replacing `--version` with `--print-sdk-root` returned the SDK directory in Bazel’s repository cache. With cached NuGet packages, `bash scripts/test-managed.sh -class Bootstrap` passed nine cases using both automatic SDK discovery and an explicit `RULES_MSBUILD_DOTNET_ROOT`. See [standalone tools](../CONTRIBUTING.md#standalone-tools).
 
-In a separate directory, `bash scripts/setup.sh --with-dotnet` installed both tools from cached archives and reused them on a second run. With that SDK and a local package feed, `bash scripts/test-managed.sh -class Bootstrap` passed all eight cases. These checks cover the macOS host only.
+On macOS ARM64, `bash scripts/bazel.sh test //tests/suites:starlark_lint //tests/suites:managed_ToolChecks` passed without a local tool installation. The [Bazel launchers](../CONTRIBUTING.md#checks) reported Buildifier and Buildozer 8.2.1.
+
+On Apple silicon, `bash scripts/build-apple-container-image.sh` staged the verified Linux SDK and Bazelisk archives. In that Ubuntu 26.04 ARM64 image, `bash scripts/run-apple-container.sh bash scripts/bazel.sh test //tests/suites:fast_unit_tests --jobs=2 --local_test_jobs=1` passed 11 targets with the [prebuilt image settings](../CONTRIBUTING.md#linux-on-apple-silicon).
+
+A fresh Ubuntu guest with only Bazelisk staged resolved the SDK through `//tests/suites:dotnet` and passed `host_tooling_source_runtime`, `tooling_test_runtime_demo_setup` and `tooling_test_runtime_demo_lifecycle` under `//tests/suites`. Direct and wrapped calls shared one Bazel download. These checks cover preparation and launcher selection. Full source builds, Windows and Linux x64 were outside this run.
 
 ### Regression coverage on macOS ARM64
 

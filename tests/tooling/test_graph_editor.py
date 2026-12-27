@@ -12,8 +12,6 @@ import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-SDK = Path(os.environ.get('RULES_MSBUILD_DOTNET_ROOT', ROOT / '.tools/dotnet'))
-DOTNET = SDK / ('dotnet.exe' if os.name == 'nt' else 'dotnet')
 spec = importlib.util.spec_from_file_location('graph_editor_export', ROOT / 'examples/graph-editor/export.py')
 exporter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(exporter)
@@ -46,16 +44,18 @@ class GraphEditorTests(unittest.TestCase):
                 report.write_text(json.dumps({'version': 1, 'designTimeBuild': True, 'projects': rows}))
                 output = root / ('out-' + str(index))
                 with self.assertRaises(ValueError):
-                    exporter.export(report, workspace, SDK, output)
+                    exporter.export(report, workspace, root / 'sdk', output)
                 self.assertFalse(output.exists())
             report.write_text(json.dumps({'version': 1, 'designTimeBuild': True, 'projects': [project]}))
             with patch.object(exporter.shutil, 'copytree', side_effect=AssertionError('copy started')):
                 with self.assertRaisesRegex(ValueError, 'overlap'):
-                    exporter.export(report, workspace, SDK, workspace / 'nested-output')
+                    exporter.export(report, workspace, root / 'sdk', workspace / 'nested-output')
             self.assertFalse((workspace / 'nested-output').exists())
 
-    @unittest.skipUnless(DOTNET.is_file(), 'requires the pinned SDK')
+    @unittest.skipUnless(os.environ.get('RULES_MSBUILD_DOTNET_ROOT'), 'requires the pinned SDK')
     def test_readonly_graph_arguments_are_literal_and_authored_imports_are_not_evaluated(self):
+        sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
+        dotnet = sdk / ('dotnet.exe' if os.name == 'nt' else 'dotnet')
         with tempfile.TemporaryDirectory(prefix='graph editor ') as temporary:
             root = Path(temporary).resolve()
             workspace = root / 'producer'
@@ -76,14 +76,14 @@ class GraphEditorTests(unittest.TestCase):
                 'compile': ['Code.cs'], 'references': [], 'projectReferences': [], 'compilerArguments': arguments,
             }]}))
             output = root / 'editor'
-            solution = exporter.export(report, workspace, SDK, output)
+            solution = exporter.export(report, workspace, sdk, output)
             self.assertEqual(solution, output / 'graph.slnx')
             xml = ET.parse(solution)
             self.assertEqual([node.get('Name') for node in xml.findall('Configurations/BuildType')], ['Release'])
             self.assertEqual([node.get('Path') for node in xml.findall('Project')], ['workspace/P/P.csproj'])
-            environment = dict(os.environ, DOTNET_ROOT=str(SDK), DOTNET_CLI_USE_MSBUILD_SERVER='false',
+            environment = dict(os.environ, DOTNET_ROOT=str(sdk), DOTNET_CLI_USE_MSBUILD_SERVER='false',
                 MSBUILDUSESERVER='0', MSBUILDDISABLENODEREUSE='1', DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='false')
-            result = subprocess.run([str(DOTNET), 'msbuild', str(output / 'workspace/P/P.csproj'),
+            result = subprocess.run([str(dotnet), 'msbuild', str(output / 'workspace/P/P.csproj'),
                 '-target:Compile', '-getItem:CscCommandLineArgs', '-nologo', '-verbosity:quiet'],
                 capture_output=True, text=True, env=environment, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

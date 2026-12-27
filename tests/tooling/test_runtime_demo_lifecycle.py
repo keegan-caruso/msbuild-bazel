@@ -66,8 +66,28 @@ class ProducerLifecycle(unittest.TestCase):
             config = setup.demo_config(state, None)
             self.assertEqual(config['cacheUrl'], 'http://cache')
             script = setup.rehearsal_script(state)
-            self.assertIn('export RULES_MSBUILD_BAZELISK=/demo/rules/.tools/bin/bazelisk\n', script)
+            self.assertIn('$(command -v bazelisk)', script)
+            self.assertIn('--print-sdk-root', script)
+            self.assertNotIn('/.tools/', script)
             self.assertNotIn('remote_upload_local_results', script)
+    def test_rehearsal_resolves_path_bazelisk_and_managed_sdk_from_rules_repo(self):
+        rules = self.root / 'rules'; (rules / 'scripts').mkdir(parents=True)
+        sdk = self.root / 'SDK with spaces'; sdk.mkdir()
+        marker = self.root / 'sdk-query'
+        (rules / 'scripts/bazel.sh').write_text('pwd > "' + str(marker) + '"\nprintf "%s\\n" "' + str(sdk) + '"\n')
+        runner = rules / 'tests/graph_build/upstream/runtime_ci_demo.sh'
+        runner.parent.mkdir(parents=True)
+        runner.write_text('printf "%s\\n" "$RULES_MSBUILD_DOTNET_ROOT" "$RULES_MSBUILD_BAZELISK"\n')
+        binaries = self.root / 'bin'; binaries.mkdir()
+        bazelisk = binaries / 'bazelisk'; bazelisk.write_text('#!/bin/sh\n'); bazelisk.chmod(0o755)
+        script = self.root / 'rehearse.sh'
+        script.write_text(setup.rehearsal_script(dict(bazelVersion='9.3.3', cacheUrl='http://cache')).replace('/demo/rules', str(rules)))
+        env = dict(os.environ, PATH=str(binaries) + os.pathsep + os.environ.get('PATH', ''))
+        env.pop('RULES_MSBUILD_DOTNET_ROOT', None); env.pop('RULES_MSBUILD_BAZELISK', None)
+        result = subprocess.check_output(['bash', str(script), '/tmp/report'], env=env, text=True)
+        self.assertEqual(result.splitlines(), [str(sdk), str(bazelisk)])
+        self.assertEqual(marker.read_text().strip(), str(rules))
+
     def test_archive_persists_proof_before_delete_and_supports_missing_producer(self):
         def deleted(*command):
             saved = json.loads((self.root / 'setup.json').read_text())

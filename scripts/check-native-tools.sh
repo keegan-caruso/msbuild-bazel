@@ -24,6 +24,7 @@ for notice in LICENSE THIRD_PARTY_NOTICES.md dotnet.txt dotnet-notices.txt runti
 done
 tools="$root/release/bin"
 # native_aot.py verifies the published Tooling executable against the host SDK.
-export DOTNET_ROOT="${RULES_MSBUILD_DOTNET_ROOT:-$repo_root/.tools/dotnet}"
+DOTNET_ROOT="${RULES_MSBUILD_DOTNET_ROOT:-$(bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)}"
+export DOTNET_ROOT
 "${RULES_MSBUILD_PYTHON:-python3}" tests/graph_build/native_aot.py "$root/probe" "$tools" "$rid" \
     --archive "$archive"

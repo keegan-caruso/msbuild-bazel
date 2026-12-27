@@ -4,7 +4,9 @@ Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild 
 
 ## Focused Bazel tests
 
-Run `bash scripts/setup.sh` to install pinned Bazelisk. You can skip setup if Bazelisk is already on `PATH`. The launcher prefers `RULES_MSBUILD_BAZEL`, then `RULES_MSBUILD_BAZELISK`, then the local installation, then `PATH`. It keeps the caller’s workspace and selects Bazel 9.3.3 from the rules checkout. Use `USE_BAZEL_VERSION` for experiments.
+Install Bazelisk (CI uses 1.29.0). From this checkout, run `bazelisk test //tests/suites:repo_checks`. Bazelisk reads `.bazelversion` and downloads Bazel 9.3.3. The first run needs network access unless downloads are cached.
+
+The launcher in `scripts/bazel.sh` keeps the caller’s workspace and uses the rules checkout’s pin even in generated workspaces. It tries `RULES_MSBUILD_BAZEL`, then `RULES_MSBUILD_BAZELISK`, then `bazelisk` on PATH. Set overrides to absolute executable paths. Use `USE_BAZEL_VERSION` for experiments. Direct calls and the launcher share Bazelisk’s default cache unless you set `BAZELISK_HOME`.
 
 Run a suite or target from the rules checkout on macOS or Linux. The unit and direct graph tests share the SDK pinned by `global.json` and locked xUnit archives. Bazel fetches both. No prior Release build or host Python is required.
 
@@ -24,30 +26,31 @@ The [C# project](tests/managed/ManagedTests.csproj) builds once. Each xUnit clas
 ## Checks
 
 ```sh
-bash scripts/setup.sh
 git diff --check
 bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors
 bash scripts/bazel.sh test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors
 ```
 
-`//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`buildifier`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (benchmarks, toolchain pins, source SDK, SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`.
+`//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`//tests/suites:starlark_lint`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (benchmarks, source SDK, SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`.
+
+Bazel fetches the pinned Starlark tools. Run `bash scripts/bazel.sh run //tests/suites:buildifier -- <args>` or `bash scripts/bazel.sh run //tests/suites:buildozer -- <args>` from the checkout. `Tooling <repository> check` verifies the toolchain manifest and SDK and Bazel versions.
 
 ### Standalone tools
 
-Use `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` for the Bazel-managed .NET CLI. Scripts that invoke the SDK directly need `bash scripts/setup.sh --with-dotnet` or an explicit `RULES_MSBUILD_DOTNET_ROOT`. This setting selects contributor tools only.
+Use `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` for the Bazel-managed .NET CLI. Use `--print-sdk-root` in place of `--version` to locate that SDK for standalone commands. Set `RULES_MSBUILD_DOTNET_ROOT` to use an existing SDK for host tools. Bazel toolchains still use declared inputs.
 
 For graph acceptance on macOS or Linux, build the runner and supply the host tools to the nested fixtures.
 
 ```sh
-bash scripts/setup.sh --with-dotnet
-export RULES_MSBUILD_DOTNET_ROOT="$PWD/.tools/dotnet"
+RULES_MSBUILD_DOTNET_ROOT="$(bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)"
+export RULES_MSBUILD_DOTNET_ROOT
 export RULES_MSBUILD_BAZEL="$PWD/scripts/bazel.sh"
 bash scripts/bazel.sh build //tests/suites:GraphBuild
 export RULES_MSBUILD_GRAPHBUILD="$PWD/bazel-bin/tests/suites/GraphBuild.tool/GraphBuild.dll"
 python3 tests/graph_build/acceptance.py /tmp/fresh-graph-acceptance
 ```
 
-On Windows without the Bazel dev suite, run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). For example, `bash scripts/test-managed.sh -class Observations` builds the Release test assembly and runs one class. Run this before Windows graph acceptance, which invokes `tests/managed/bin/Release/net11.0/ManagedTests.dll` directly.
+On Windows without the Bazel dev suite, set `RULES_MSBUILD_DOTNET_ROOT` to a matching SDK and run [the standalone xUnit runner](scripts/test-managed.sh) after building Release outputs of the four tools (requires NuGet access or already cached locked packages). For example, `bash scripts/test-managed.sh -class Observations` builds the Release test assembly and runs one class. Run this before Windows graph acceptance, which invokes `tests/managed/bin/Release/net11.0/ManagedTests.dll` directly.
 
 Calibrate a partition benchmark with `bash scripts/bazel.sh run //tests/suites:dotnet -- run --file tests/graph_build/partition_profile.cs -- DIRECTORY [--edits FILE]`.
 
@@ -55,15 +58,20 @@ Host checks use `python3` by default. For standalone tooling, set `RULES_MSBUILD
 
 ## Linux on Apple silicon
 
+Install Apple container, Python 3 and Bazelisk on the Mac. The image builder uses Bazel to verify the Linux Bazelisk and SDK archives against `scripts/toolchains.json`. For a fresh Ubuntu guest omit both image variables. The host stages only Linux Bazelisk and the guest can fetch the SDK through Bazel.
+
 ```sh
 bash scripts/build-apple-container-image.sh
 export RULES_MSBUILD_CONTAINER_IMAGE="$(cat .cache/apple-container/arm64/image.ref)"
+export RULES_MSBUILD_CONTAINER_PREBUILT=1
 bash scripts/run-apple-container.sh bash -lc '
   bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors &&
   bash scripts/bazel.sh build //tests/suites:GraphBuild &&
   RULES_MSBUILD_GRAPHBUILD="$PWD/bazel-bin/tests/suites/GraphBuild.tool/GraphBuild.dll" python3 tests/graph_build/acceptance.py /evidence/acceptance
 '
 ```
+
+The runtime demo and source-runtime image builders use the same verified Linux inputs. A custom image needs `bazelisk` on PATH or `RULES_MSBUILD_BAZELISK`. For offline preparation also provide `RULES_MSBUILD_DOTNET_ROOT`.
 
 The disposable runner copies a read-only source mount and saves reports in `artifacts/apple-container/run.*` (excluding checkout/build/download caches). Native runtime checks need driver-specific prerequisites.
 

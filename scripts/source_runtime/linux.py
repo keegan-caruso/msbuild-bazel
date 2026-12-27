@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from .common import ROOT, rules_identity, selected_bazel_version
+from .common import ROOT, rules_identity, selected_bazel_version, selected_bazelisk, selected_sdk, tool_version_check
 from .containers import run
 from .recipes import read_recipe
 from .state import digest, save, locked_state
@@ -169,13 +169,14 @@ def setup(args):
             state['completed'].append(name)
             save(state_path, state)
             subprocess.run(['fstrim', '/'], capture_output=True)
-        sdk = Path(os.environ.get('RULES_MSBUILD_DOTNET_ROOT', ROOT / '.tools/dotnet')).resolve()
-        bazelisk = Path(os.environ.get('RULES_MSBUILD_BAZELISK', ROOT / '.tools/bin/bazelisk')).resolve()
-        for name, executable in [('RULES_MSBUILD_DOTNET_ROOT', sdk/'dotnet'), ('RULES_MSBUILD_BAZELISK', bazelisk)]:
-            if name in os.environ and not executable.is_file():
-                raise ValueError(name + ' points to a missing bootstrap tool: ' + str(executable))
-        if not (sdk / 'dotnet').is_file() or not bazelisk.is_file():
-            run(['bash', ROOT / 'scripts/setup.sh', '--with-dotnet'])
+        bootstrap = dict(os.environ)
+        if 'RULES_MSBUILD_DOTNET_ROOT' not in bootstrap and state.get('environment', {}).get('RULES_MSBUILD_DOTNET_ROOT'):
+            bootstrap['RULES_MSBUILD_DOTNET_ROOT'] = state['environment']['RULES_MSBUILD_DOTNET_ROOT']
+        if 'RULES_MSBUILD_BAZELISK' not in bootstrap and state.get('bazelisk'):
+            bootstrap['RULES_MSBUILD_BAZELISK'] = state['bazelisk']
+        sdk = selected_sdk(bootstrap)
+        bazelisk = selected_bazelisk(bootstrap)
+        state['bazelisk'] = str(bazelisk)
         wrapper = base / 'bazelisk.sh'
         distdir = base / 'downloads/nuget-dist'
         distdir.mkdir(parents=True, exist_ok=True)
@@ -190,13 +191,7 @@ def setup(args):
         state['environment'] = {key: value for key, value in env.items() if key in ['RULES_MSBUILD_DOTNET_ROOT',
             'RULES_MSBUILD_BAZELISK','RULES_MSBUILD_BAZEL','RULES_MSBUILD_TEST_REPOSITORY_CACHE','USE_BAZEL_VERSION','BAZELISK_HOME']}
         save(state_path, state)
-        expected_sdk = json.loads((ROOT / 'global.json').read_text())['sdk']['version']
-        stage('tools', [
-            'bash', '-euo', 'pipefail', '-c',
-            'sdk_ver="$("$1" --version | tr -d "\\r")"; test "$sdk_ver" = "$2"; '
-            'bazel_ver="$("$3" --version)"; case "$bazel_ver" in "bazel $4"|"bazel $4- (@non-git)") ;; *) exit 1 ;; esac',
-            '_', str(sdk / 'dotnet'), expected_sdk, str(ROOT / 'scripts/bazel.sh'), identity['bazelVersion'],
-        ])
+        stage('tools', tool_version_check(sdk, identity['bazelVersion']))
         archive = acquire_source(base, recipe['source'], env, args.source_archive)
         managed, native = base / 'managed', base / 'native'
         if 'managed' not in state['completed'] and managed.exists():

@@ -14,7 +14,8 @@ public sealed class AppleContainer : ToolFixture
     {
         var dockerfile = Dockerfile.Replace("\\\n", " ");
         Assert.Contains(" g++ ", dockerfile);
-        Assert.Contains("bash scripts/setup.sh --with-dotnet", dockerfile);
+        Assert.Contains("COPY --chmod=755 bazelisk /usr/local/bin/bazelisk", dockerfile);
+        Assert.Contains("ADD dotnet.tar.gz /opt/dotnet/", dockerfile);
         var tools = new Dictionary<string, string?>();
         foreach (var line in dockerfile.Split('\n').Where(line => line.StartsWith("ENV ", StringComparison.Ordinal)))
         {
@@ -25,9 +26,9 @@ public sealed class AppleContainer : ToolFixture
                     tools[pair[0]] = pair[1].Trim('"', '\'');
             }
         }
-        Assert.Equal("/opt/rules_msbuild-toolchain/.tools/bin/bazelisk", tools["RULES_MSBUILD_BAZELISK"]);
+        Assert.Equal("/usr/local/bin/bazelisk", tools["RULES_MSBUILD_BAZELISK"]);
         Assert.Equal("/opt/rules_msbuild-toolchain/scripts/bazel.sh", tools["RULES_MSBUILD_BAZEL"]);
-        Assert.Equal("/opt/rules_msbuild-toolchain/.tools/dotnet", tools["RULES_MSBUILD_DOTNET_ROOT"]);
+        Assert.Equal("/opt/dotnet", tools["RULES_MSBUILD_DOTNET_ROOT"]);
     }
 
     [Fact]
@@ -128,7 +129,7 @@ public sealed class AppleContainer : ToolFixture
         env[cacheUrl] = "http://cache.invalid:8080";
         guest = Read("guest");
         var start = guest.IndexOf("if [[ -n \"${RULES_MSBUILD_SHARED_CACHE_URL", StringComparison.Ordinal);
-        var end = guest.IndexOf("if [[ \"${RULES_MSBUILD_CONTAINER_PREBUILT", start, StringComparison.Ordinal);
+        var end = guest.IndexOf("bash scripts/bazel.sh --version", start, StringComparison.Ordinal);
         var configuration = guest[start..end];
         env["HOME"] = Root;
         void Configure()

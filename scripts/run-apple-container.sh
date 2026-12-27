@@ -32,6 +32,10 @@ fi
 mkdir -p "$repo_root/artifacts/apple-container"
 run_dir="$(mktemp -d "$repo_root/artifacts/apple-container/run.XXXXXX")"
 printf 'Container evidence: %s\n' "$run_dir"
+if [[ "${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" != 1 ]]; then
+    (cd "$repo_root/scripts" && python3 -m source_runtime.acquisition "$run_dir" "$arch" --bazelisk-only)
+    trap 'rm -f "$run_dir/bazelisk"' EXIT
+fi
 container run --rm --init -i --arch "$arch" --cpus "${RULES_MSBUILD_CONTAINER_CPUS:-4}" --memory "${RULES_MSBUILD_CONTAINER_MEMORY:-6G}" \
     ${rosetta[@]+"${rosetta[@]}"} \
     ${relay_mount[@]+"${relay_mount[@]}"} \
@@ -50,6 +54,7 @@ container run --rm --init -i --arch "$arch" --cpus "${RULES_MSBUILD_CONTAINER_CP
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 if [[ "${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" != 1 ]]; then
+    install -m 755 /evidence/bazelisk /usr/local/bin/bazelisk
     apt-get update -qq
     apt-get install -y -qq python3 curl ca-certificates libbrotli1 libc6 libgcc-s1 libgssapi-krb5-2 libicu78 libssl3t64 libstdc++6 tzdata zlib1g git g++ libarchive-tools=3.8.5-1ubuntu2.4 bubblewrap=0.11.1-1ubuntu0.3
 fi
@@ -90,12 +95,6 @@ build --jobs=2
 test --local_test_jobs=1
 CACHE
 fi
-if [[ "${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" == 1 ]]; then
-    echo 'Using prebuilt toolchain; checking repository pins.'
-    for script in scripts/*.sh; do bash -n "$script"; done
-    bash scripts/bazel.sh --version
-else
-    bash scripts/setup.sh
-fi
+bash scripts/bazel.sh --version
 exec "$@"
 GUEST

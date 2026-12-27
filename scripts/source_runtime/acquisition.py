@@ -2,7 +2,9 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 
 from .common import ROOT
 
@@ -45,3 +47,35 @@ def acquire_source(base, source, environment, supplied=None):
     pin = dict(source, url=supplied.resolve().as_uri()) if supplied else source
     with (base / 'reports/source-acquisition.log').open('w') as log:
         return acquire_archives(base, {'runtime.tar.gz': pin}, environment, log)['runtime.tar.gz']
+
+
+def stage_container_tools(context, manifest, architecture='arm64', with_dotnet=True):
+    """Stage pinned Linux tools as plain Docker build inputs through Bazel."""
+    if architecture not in ('arm64', 'amd64'):
+        raise ValueError('Unsupported container architecture: ' + architecture)
+    platform = 'linux-' + ('x64' if architecture == 'amd64' else architecture)
+    tools = [('bazelisk', 'bazelisk')] + ([('dotnet.tar.gz', 'dotnet')] if with_dotnet else [])
+    pins = {}
+    for name, tool in tools:
+        record = manifest[tool]
+        pin = record.get('platforms', {}).get(platform)
+        if pin is None and architecture != 'amd64':
+            raise ValueError('Missing pinned container tool: ' + tool + ' ' + platform)
+        pins[name] = record if pin is None else pin
+    context.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='runtime-container-tools-') as temporary:
+        files = acquire_archives(Path(temporary), pins)
+        for name, source in files.items():
+            shutil.copyfile(source, context / name)
+    (context / 'bazelisk').chmod(0o755)
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description='Stage verified Linux tools for Apple container.')
+    parser.add_argument('context', type=Path)
+    parser.add_argument('architecture', choices=['arm64', 'amd64'])
+    parser.add_argument('--bazelisk-only', action='store_true')
+    args = parser.parse_args()
+    stage_container_tools(args.context, json.loads((ROOT / 'scripts/toolchains.json').read_text()),
+                          args.architecture, with_dotnet=not args.bazelisk_only)

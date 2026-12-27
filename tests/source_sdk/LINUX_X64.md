@@ -29,7 +29,8 @@ Runs the unchanged VMR bootstrap project via `dotnet restore` matching upstream 
 Assemble the Ubuntu 26.04 x64 SDK native closure (requires Python, `dpkg-deb`, host GCC/G++ for Bazel launchers, pinned SDK/Bazel tools, download access, case-sensitive filesystem, nested namespaces, and permitted Bubblewrap; no Docker needed; `--system-bwrap` verifies packaged launcher bytes without changing host policy):
 
 ```sh
-bash scripts/setup.sh --with-dotnet
+RULES_MSBUILD_DOTNET_ROOT="$(bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)"
+export RULES_MSBUILD_DOTNET_ROOT
 python3 scripts/assemble-native-toolchain.py /build/fresh-native \
   --architecture=x64 --sdk --probe --system-bwrap
 ```
