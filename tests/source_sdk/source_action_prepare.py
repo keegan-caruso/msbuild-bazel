@@ -81,15 +81,13 @@ def bootstrap_inventory_digest(path):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=None, *, zstd=False, managed_only=False, components=None):
+def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=None, *, zstd=False, managed_only=False):
     platform_configuration(architecture)
     sdk_version = pin["releaseManifest"]["sdkVersion"] if pin else "10.0.100"
     runtime_version = pin["releaseManifest"]["runtimeVersion"] if pin else "10.0.0"
     arm64_sdk11 = architecture == "arm64" and sdk_version == "11.0.100" and runtime_version == "11.0.0"
     if managed_only and not arm64_sdk11:
         raise ValueError("Managed extraction requires the qualified ARM64 SDK 11 pin")
-    if components is not None and (not arm64_sdk11 or 'sdk' not in components):
-        raise ValueError("Component graph requires the ARM64 SDK 11 pin and SDK closure")
     layout = {}
     if arm64_sdk11:
         layout = json.loads(Path(__file__).with_name("sdk-layout-linux-arm64-11.json").read_text())
@@ -116,13 +114,9 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
     register_toolchains("//:%s",%s"//:produced_runtime_registered")
     ''') % (cc_dependency, json.dumps(str(rules)), controller, "produced_managed_registered" if arm64_sdk11 else "produced_registered",
            '"//:produced_managed_native_runtime_registered",' if arm64_sdk11 else ''))
-    producer = "source_sdk" if components is None else "sdk_components"
-    loads = ['load(":sdk_declarations.bzl", "sdk_targets")',
-             'load(":%s", "%s")' % ("source_action.bzl" if components is None else "component_action.bzl", producer)]
+    loads = ['load(":sdk_declarations.bzl", "sdk_targets")']
     options = dict(sdk_version=sdk_version, runtime_version=runtime_version, architecture=architecture,
                    layout=layout, managed_only=managed_only, zstd=zstd, system_bwrap=system_bwrap)
-    if components is not None:
-        options["components"] = components
     helpers = ["sdk_declarations.bzl"] + (["sdk_zstd.py"] if zstd else [])
     if arm64_sdk11:
         helpers.append("runtime_strip.bzl")
@@ -131,7 +125,7 @@ def write_bazel_files(w, rules, architecture="arm64", system_bwrap=False, pin=No
         shutil.copyfile(Path(__file__).with_name(helper), w / helper)
     # These configuration values use the Python-compatible subset of Starlark.
     arguments = ",".join(key + "=" + repr(value) for key, value in options.items())
-    (w / 'BUILD.bazel').write_text("\n".join(loads) + "\nsdk_targets(producer=" + producer + "," + arguments +
+    (w / 'BUILD.bazel').write_text("\n".join(loads) + "\nsdk_targets(" + arguments +
                                   (",strip_runtime=stripped_runtime" if arm64_sdk11 else "") + ")\n")
 
 

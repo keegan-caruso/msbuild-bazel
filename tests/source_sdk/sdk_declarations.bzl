@@ -1,4 +1,4 @@
-"""Common targets for the full and component source-SDK qualification workspaces."""
+"""Targets for the offline source-SDK qualification workspace."""
 
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_runner", "msbuild_graph_test")
 load("@rules_msbuild//msbuild:sdk.bzl", "msbuild_sdk")
@@ -6,20 +6,18 @@ load("@rules_msbuild//msbuild:sdk.bzl", "msbuild_sdk")
 # Copied into the qualification workspace, matching its existing runtime binding.
 # buildifier: disable=bzl-visibility
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
-load(":source_action.bzl", "sdk_layout", "sdk_zstd")
+load(":source_action.bzl", "sdk_layout", "sdk_zstd", "source_sdk")
 
 # The qualification and benchmark commands share these fixed target names.
 # buildifier: disable=unnamed-macro
-def sdk_targets(producer, sdk_version, runtime_version, architecture, layout = {}, components = None, managed_only = False, zstd = False, system_bwrap = False, strip_runtime = None):
+def sdk_targets(sdk_version, runtime_version, architecture, layout = {}, managed_only = False, zstd = False, system_bwrap = False, strip_runtime = None):
     """Declare producer, toolchains, smoke test and optional compressed outputs.
 
     Args:
-        producer: Full source_sdk or component sdk_components macro.
         sdk_version: Produced SDK identity.
         runtime_version: Produced runtime identity.
         architecture: Native Linux arm64 or x64 architecture.
         layout: Qualified split-layout inventory, or empty for legacy layouts.
-        components: Evaluated component dependency graph, or None for a full build.
         managed_only: Extract the managed compiler closure and retain a full SDK target.
         zstd: Declare optional lossless recompression and extraction outputs.
         system_bwrap: Use the declared native environment's Bubblewrap.
@@ -30,11 +28,7 @@ def sdk_targets(producer, sdk_version, runtime_version, architecture, layout = {
     inputs = dict(driver_sdk = "@controller//:sdk_host", driver_project = "Driver.csproj", driver_source = "Driver.cs", sandbox = "bwrap", native_tools = "native.tar", bootstrap = "bootstrap.tar", exec_compatible_with = ["@platforms//os:linux", "@platforms//cpu:" + ("aarch64" if architecture == "arm64" else "x86_64")])
     if system_bwrap:
         inputs["system_bwrap"] = True
-    if components == None:
-        inputs["sources"] = "sources.tar"
-    else:
-        inputs["graph"] = components
-    producer(name = "sdk", **inputs)
+    source_sdk(name = "sdk", sources = "sources.tar", **inputs)
     for name in ["evidence", "driver"]:
         native.filegroup(name = name, srcs = [":sdk"], output_group = name)
     sdk_layout(name = "layout", archive = ":sdk", **dict(layout, **({"managed_only": True} if managed_only else {})))

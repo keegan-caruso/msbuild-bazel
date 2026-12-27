@@ -145,33 +145,22 @@ bazelisk build //:sdk_zstd //:sdk_zstd_provenance
 
 Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` records SHA-256 for the original gzip archive, the tar stream, and the zstd archive. The experimental `//:layout_zstd` target extracts the archive locally. For new consumers, [register the source SDK directly](../../docs/api.md#migrating-archive-declarations).
 
-## Experimental component producer
+## Compare the full and component SDK builds
 
-Keep the prepared workspace above. With the same bootstrap checkout, generate
-an alternative workspace and select any `//:component_<repository>` from
-`evaluated-graph.json` or build the complete SDK and its consumer.
+Use the [source SDK example](../../examples/source-sdk-app/README.md#what-bazel-builds) on Ubuntu 26.04 ARM64. In the example directory, run the following commands first with the default `dotnet.source_sdk` declaration and then with [`components = True`](../../docs/api.md#cache-sdk-components-separately). Set `mode=full` for the first run and `mode=components` for the second. Use an absolute, writable `work` directory outside the checkout.
 
 ```bash
-python3 "$rules/tests/source_sdk/component_sdk11.py" "$work/workspace" "$PWD/vmr" "$work/components"
-(
-  cd "$work/components"
-  bazelisk --batch --output_base="$work/component-base" \
-    --ignore_all_rc_files test //:smoke --jobs=1 --test_output=all \
-    --execution_log_json_file="$work/components.execution.json"
-)
-python3 "$rules/tests/source_sdk/compare_payloads.py" \
-  "$work/workspace/bazel-bin/sdk.generated/sdk.tar.gz" \
-  "$work/components/bazel-bin/sdk.generated/sdk.tar.gz" "$work/payloads.json"
+base="$work/$mode-base"
+bazelisk --output_base="$base" build @dotnet//:archive
+archive="$(bazelisk --output_base="$base" cquery @dotnet//:archive --output=files)"
+cp "$archive" "$work/$mode.tar.gz"
 ```
 
-Build `//:sdk` explicitly in both workspaces if only the execution configuration
-was built. Inspect the payload report for added, changed and removed files.
-Run the SDK benchmark with `--source-workspace "$work/components"` and
-`--compare` pointing to the coarse producer benchmark. Edit one repository
-body inside its disposable component tar and repeat with the same Bazel
-output base. Check executed actions against the evaluated reverse dependencies.
-Shared definitions and bootstrap edits can invalidate multiple branches.
+Compare the file hashes, modes and links after both runs. Archive timestamps and directory entries are ignored. Inspect the JSON report for added, changed and removed files.
 
-Only the generated action graph has been exercised with a fixture controller.
-Real SDK payload equivalence, upstream component handoffs and Linux consumer
-execution still require qualification. The coarse producer remains the default.
+```bash
+python3 "$rules/tests/source_sdk/compare_payloads.py" \
+  "$work/full.tar.gz" "$work/components.tar.gz" "$work/payloads.json"
+```
+
+The earlier per-repository experiment only ran with a fixture controller. Use the [pinned checkout and instructions](https://github.com/keegan-caruso/msbuild-bazel/blob/d72b3ecfd7e335b522e6abbb92aa91fe7cc92cd6/tests/source_sdk/LINUX_ARM64_11.md#experimental-component-producer) to reproduce it.

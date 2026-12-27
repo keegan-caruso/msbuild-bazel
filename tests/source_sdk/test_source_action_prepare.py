@@ -23,7 +23,7 @@ def declared_targets(workspace):
             target = attributes.pop('name')
             targets[target] = dict(rule=name, **attributes)
         return record
-    names = ['source_sdk', 'sdk_components', 'sdk_layout', 'sdk_zstd', 'sdk_runtime',
+    names = ['source_sdk', 'sdk_layout', 'sdk_zstd', 'sdk_runtime',
              'stripped_runtime', 'msbuild_sdk', 'msbuild_graph_runner', 'msbuild_graph', 'msbuild_graph_test']
     scope = {name: rule(name) for name in names}
     scope['native'] = SimpleNamespace(filegroup=rule('filegroup'))
@@ -51,6 +51,7 @@ class SourceActionTemplatesTests(unittest.TestCase):
                                'driver_sdk': '@controller//:sdk_host', 'driver_project': 'Driver.csproj',
                                'driver_source': 'Driver.cs', 'sandbox': 'bwrap'}.items():
                 self.assertEqual(targets['sdk'][key], value)
+            self.assertEqual(targets['sdk']['rule'], 'source_sdk')
             self.assertEqual(targets['smoke']['graph'], ':graph')
             self.assertEqual(targets['driver']['output_group'], 'driver')
             self.assertEqual(targets['evidence']['output_group'], 'evidence')

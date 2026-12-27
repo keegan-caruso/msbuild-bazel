@@ -1,6 +1,6 @@
 # Native Linux x64 source SDK recipe
 
-Prepares the coarse SDK 10.0.100 source action on Ubuntu 26.04 x64 (Clang 18.1.8, Bazel 9.3.2). Native smoke-first production and local package/Razor/Publish consumers pass ([pins, archive identities, and limits](../../docs/support.md#native-ubuntu-2604-x64-sdk)). Preserves ARM64 defaults; component graph/replay helpers remain ARM64-only. Source revision/archive identity live in `pin.json` (`qualifiedSdkBundle`/`qualificationImage` there are historical ARM64). Acquisition/emulated probes alone do not establish production, recovery, or upstream test parity.
+Prepares the coarse SDK 10.0.100 source action on Ubuntu 26.04 x64 (Clang 18.1.8, Bazel 9.3.2). Native smoke-first production and local package/Razor/Publish consumers pass ([pins, archive identities, and limits](../../docs/support.md#native-ubuntu-2604-x64-sdk)). For the .NET 11 component SDK use [Ubuntu ARM64](LINUX_ARM64_11.md#compare-the-full-and-component-sdk-builds). Source revision/archive identity live in `pin.json` (`qualifiedSdkBundle`/`qualificationImage` there are historical ARM64). Acquisition/emulated probes alone do not establish production, recovery, or upstream test parity.
 
 Acquire the three bootstrap archives with Bazelisk. Bazel caches downloads by digest. The helper checks the sizes and SHA256s in [pin-linux-x64.json](pin-linux-x64.json) before publishing each file and rejects mismatched existing files. `--verify` works offline without Bazel.
 
