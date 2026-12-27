@@ -2,16 +2,11 @@ using System.Formats.Tar;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 
 internal sealed partial class Qualification
 {
     private static string NativeEnvironment => Combine(Rules, "tests/runtime/native_environment.py");
     private static string Release11 => Combine(Rules, "msbuild/source_sdk/pin-linux-arm64-11.json");
-    private static string Python => Env("RULES_MSBUILD_PYTHON", "python3");
-    private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    private static string Literal(object value) => JsonSerializer.Serialize(value, Plain);
-
     private static void VerifyHost(string path, string arch)
     {
         using var file = File.OpenRead(path);
