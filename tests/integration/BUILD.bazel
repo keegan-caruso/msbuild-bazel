@@ -439,6 +439,77 @@ integration(name = "package_locks")
         ("graph_executable_smoke", [], [], []),
         ("graph_consumer", [], [], []),
         ("graph_publish", [], [], []),
+        (
+            "graph_partitions",
+            ["ProjectSync"],
+            [],
+            [],
+        ),
+        (
+            "graph_shared_restore",
+            ["ProjectSync"],
+            [],
+            [],
+        ),
+        (
+            "graph_reference_inputs",
+            ["ProjectSync"],
+            [],
+            [],
+        ),
+        (
+            "graph_independent_restore",
+            ["ProjectSync"],
+            UNIX,
+            [],
+        ),
+        (
+            "graph_static_restore",
+            ["ProjectSync"],
+            [],
+            [],
+        ),
+        (
+            "graph_deep",
+            ["ProjectSync"],
+            [],
+            [],
+        ),
+        ("graph_stable", [], ARM, []),
+        ("graph_stable_publish", [], ARM, []),
+        (
+            "graph_forwarded_types",
+            ["ProjectSync"],
+            ARM,
+            [],
+        ),
+        ("graph_sandbox", [], ARM, []),
+        (
+            "graph_paths",
+            [
+                "GraphBuild",
+                "ProjectSync",
+            ],
+            ARM,
+            ["GRAPH_PROJECT_COUNT"],
+        ),
+        ("graph_prepared", [], ARM, []),
+        (
+            "graph_generated_restore",
+            ["ProjectSync"],
+            ARM,
+            [],
+        ),
+        ("graph_read_only_packages", [], ARM, []),
+        (
+            "graph_framework",
+            [
+                "GraphBuild",
+                "ProjectSync",
+            ],
+            [],
+            ["GRAPH_FRAMEWORK_PACKAGES"],
+        ),
     ]
 ]
 

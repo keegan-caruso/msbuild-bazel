@@ -27,6 +27,16 @@ internal sealed partial class Scenario
             case "graph_executable_launcher": Launcher(); break;
             case "graph_consumer": case "graph_publish": case "graph_stable": case "graph_stable_publish":
                 GraphConsumer(probe.Contains("publish"), probe.Contains("stable")); break;
+            case "graph_partitions": case "graph_shared_restore": case "graph_reference_inputs": case "graph_deep":
+                PartitionChecks(probe); break;
+            case "graph_independent_restore": IndependentRestore(); break;
+            case "graph_static_restore": StaticRestore(); break;
+            case "graph_forwarded_types": ForwardedTypes(); break;
+            case "graph_sandbox": LinuxSandbox(); break;
+            case "graph_paths": LinuxPaths(); break;
+            case "graph_prepared": case "graph_generated_restore": case "graph_read_only_packages":
+                LinuxPrepared(probe == "graph_generated_restore", probe == "graph_read_only_packages"); break;
+            case "graph_framework": FrameworkReferences(); break;
             default: throw new ArgumentException(probe);
         }
     }
