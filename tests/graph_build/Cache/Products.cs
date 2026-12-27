@@ -31,6 +31,40 @@ internal static class Products
         };
     }
 
+    // Record every directory, link target and permission bit. Only Bazel-created
+    // root convenience links may be excluded from the audited input closure.
+    internal static JsonObject Tree(string root, bool inputs = false, HashSet<string>? outputs = null)
+    {
+        var result = new JsonObject();
+        HashSet<string> convenience = ["bazel-bin", "bazel-out", "bazel-testlogs", "bazel-" + GetFileName(root)];
+        void Visit(string dir)
+        {
+            foreach (var file in new DirectoryInfo(dir).EnumerateFileSystemInfos().OrderBy(f => f.Name, StringComparer.Ordinal))
+            {
+                if (dir == root && outputs != null && !outputs.Contains(file.Name)) continue;
+                string key = GetRelativePath(root, file.FullName);
+                if (inputs)
+                {
+                    if (file.LinkTarget != null && convenience.Contains(key)) continue;
+                    Check(file.LinkTarget == null && file.Name is not ("bin" or "obj" or ".nuget" or ".graph-tools"),
+                        "Workspace contains links or outputs: " + key);
+                }
+                if (file.LinkTarget is string link) result[key] = new JsonObject { ["link"] = link };
+                else if (file is DirectoryInfo)
+                {
+                    result[key] = new JsonObject
+                    {
+                        ["directory"] = true, ["mode"] = OperatingSystem.IsWindows() ? 511 : (int)file.UnixFileMode & 511,
+                    };
+                    Visit(file.FullName);
+                }
+                else result[key] = Fingerprint(file.FullName);
+            }
+        }
+        Visit(root);
+        return result;
+    }
+
     internal static JsonObject Capture(string workspace, JsonObject contract, bool compiledOnly = true)
     {
         HashSet<string> files = [], directories = [], states = [];
