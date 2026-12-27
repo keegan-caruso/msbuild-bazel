@@ -47,6 +47,7 @@ Signature verifies with key `A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E`. Bootstra
 In the Linux ARM64 guest, set `rules` to the absolute checkout path and `native` to the qualified Ubuntu 26.04 / LLVM 18.1.8 native archive. Preparation verifies source digest, bootstrap host arch/version, portable package inventory, and native archive digest. Use a fresh workspace with room for extracted VMR and intermediates:
 
 ```bash
+export USE_BAZEL_VERSION="$(cat "$rules/.bazelversion")"
 work=$(mktemp -d)
 python3 "$rules/tests/source_sdk/source_action_prepare.py" \
   "$PWD/source.tar.gz" "$PWD/vmr" "$work/workspace" \
@@ -55,7 +56,7 @@ python3 "$rules/tests/source_sdk/source_action_prepare.py" \
   --native-tools-sha256=1854d067717cba3afe85c01e166e2a2c7d95c4dafea89e172b69da8b536c874a
 (
   cd "$work/workspace"
-  bash "$rules/scripts/bazel.sh" --batch --output_base="$work/base" \
+  bazelisk --batch --output_base="$work/base" \
     --ignore_all_rc_files test //:smoke --jobs=1 --lockfile_mode=update \
     --test_output=all --execution_log_json_file="$work/producer.execution.json"
 )
@@ -72,7 +73,6 @@ Use the [source runtime example](../../examples/source-runtime-11/README.md) for
 For cache recovery, add `--remote_cache="$cache" --remote_upload_local_results=true --remote_cache_async=false --remote_download_outputs=all` to the producer test (`cache` = shared HTTP cache). With original workspace and output symlinks available:
 
 ```bash
-export RULES_MSBUILD_BAZEL="$rules/scripts/bazel.sh"
 python3 "$rules/tests/source_sdk/source_action_recovery.py" \
   "$work/workspace" "$work/recovery" --cache="$cache" --seed-output-base="$work/base"
 python3 "$rules/tests/source_sdk/consumer_scenarios.py" "$work/scenarios" \
@@ -87,7 +87,7 @@ For a fresh consumer that only runs the app (producer stopped, actions cached), 
 
 ```bash
 cd "$work/workspace"
-bash "$rules/scripts/bazel.sh" --batch --output_base="$work/smoke-base" \
+bazelisk --batch --output_base="$work/smoke-base" \
   --output_user_root="$work/smoke-user" --ignore_all_rc_files test //:smoke \
   --lockfile_mode=error --disk_cache= --remote_cache="$cache" \
   --remote_upload_local_results=false --remote_download_outputs=toplevel \
@@ -110,7 +110,7 @@ python3 "$rules/tests/source_sdk/source_action_recovery.py" \
 The default C# compiler toolchain (`produced_managed_registered`) omits the SDK’s `DotnetTools` and `FSharp` directories and the NativeAOT runtime and ILCompiler packs. The full toolchain preserves all four at their original paths. Select it for F#, bundled CLI tools, or NativeAOT Publish:
 
 ```bash
-bash "$rules/scripts/bazel.sh" build //:YOUR_NATIVE_AOT_GRAPH \
+bazelisk build //:YOUR_NATIVE_AOT_GRAPH \
   --extra_toolchains=//:produced_registered
 ```
 
@@ -124,7 +124,7 @@ After preparation, use the same rules checkout and its pinned controller tools. 
 
 ```bash
 cd "$rules"
-RULES_MSBUILD_DOTNET_ROOT="$(bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)"
+RULES_MSBUILD_DOTNET_ROOT="$(bazelisk run //tests/suites:dotnet -- --print-sdk-root)"
 export RULES_MSBUILD_DOTNET_ROOT
 "$RULES_MSBUILD_DOTNET_ROOT/dotnet" build tools/ProjectSync -c Release
 python3 tests/graph_build/sdk_benchmark.py "$work/large" \
@@ -140,7 +140,7 @@ Use a fresh output directory per run. To exercise only the compiler and app with
 For a complete SDK handoff, pass `--sdk-zstd` during preparation, then run this command in the generated workspace:
 
 ```bash
-bash "$rules/scripts/bazel.sh" build //:sdk_zstd //:sdk_zstd_provenance
+bazelisk build //:sdk_zstd //:sdk_zstd_provenance
 ```
 
 Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` records SHA-256 for the original gzip archive, the tar stream, and the zstd archive. The experimental `//:layout_zstd` target extracts the archive locally. For new consumers, [register the source SDK directly](../../docs/api.md#migrating-archive-declarations).
@@ -155,7 +155,7 @@ an alternative workspace and select any `//:component_<repository>` from
 python3 "$rules/tests/source_sdk/component_sdk11.py" "$work/workspace" "$PWD/vmr" "$work/components"
 (
   cd "$work/components"
-  bash "$rules/scripts/bazel.sh" --batch --output_base="$work/component-base" \
+  bazelisk --batch --output_base="$work/component-base" \
     --ignore_all_rc_files test //:smoke --jobs=1 --test_output=all \
     --execution_log_json_file="$work/components.execution.json"
 )

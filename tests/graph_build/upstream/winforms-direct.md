@@ -18,16 +18,16 @@ absolute paths for `CONSUMER`, `INIT_BASE` and `BASE`. Run from macOS ARM64.
 ```
 
 ```sh
-BAZEL="$RULES/scripts/bazel.sh"
+export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
 cd "$PRODUCER"
-"$BAZEL" --output_base="$INIT_BASE" run @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
+bazelisk --output_base="$INIT_BASE" run @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
 python3 "$RULES/tests/graph_build/winforms_direct.py" "$PRODUCER" "$CONSUMER"
 cd "$CONSUMER"
-"$BAZEL" --output_base="$BASE" run --jobs=2 //:sync
+bazelisk --output_base="$BASE" run --jobs=2 //:sync
 printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
-"$BAZEL" --output_base="$BASE" build --jobs=2 //:graph //:manifest.json //:expected-layouts.json //:forms_reference_pack //:forms_runtime_pack
-"$BAZEL" --output_base="$BASE" run --jobs=2 //:sync -- --check
-"$BAZEL" --output_base="$BASE" aquery 'mnemonic("WinFormsSelect|WinFormsLayoutVerify|MSBuildLayout|MSBuildGraph", deps(//:graph))'
+bazelisk --output_base="$BASE" build --jobs=2 //:graph //:manifest.json //:expected-layouts.json //:forms_reference_pack //:forms_runtime_pack
+bazelisk --output_base="$BASE" run --jobs=2 //:sync -- --check
+bazelisk --output_base="$BASE" aquery 'mnemonic("WinFormsSelect|WinFormsLayoutVerify|MSBuildLayout|MSBuildGraph", deps(//:graph))'
 python3 "$RULES/tests/graph_build/winforms_layouts.py" verify bazel-bin/expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout
 python3 "$RULES/tests/graph_build/winforms_source.py" verify-references bazel-bin/manifest.json bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt --asset-prefix assets
 ```
@@ -99,7 +99,7 @@ export MSYS2_ARG_CONV_EXCL='*'
 export RULES_MSBUILD_BAZELISK="$(cygpath -m "$(command -v bazelisk.exe)")"
 export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
 cd "$RULES"
-bash scripts/bazel.sh build //tests/desktop:win_System.Windows.Forms
+bazelisk build //tests/desktop:win_System.Windows.Forms
 cat bazel-bin/tests/desktop/win_System.Windows.Forms.json > "$PRODUCER/mappings.json"
 cd "$PRODUCER"
 "$RULES_MSBUILD_BAZELISK" --output_base="$INIT_BASE" run --jobs=2 @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json

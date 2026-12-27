@@ -10,8 +10,14 @@ mkdir -p -- "$(dirname -- "$1")"
 mkdir -- "$1"
 out=$(cd "$1" && pwd)
 cd "$repo_root"
-bash scripts/bazel.sh build //tests/suites:native_tools
-bundle="$(bash scripts/bazel.sh cquery //tests/suites:native_tools --output=files)"
+bazel=("${RULES_MSBUILD_BAZEL:-${RULES_MSBUILD_BAZELISK:-bazelisk}}")
+case "${RULES_MSBUILD_BAZEL_MODE:-server}" in
+    batch) bazel+=(--batch) ;;
+    server) ;;
+    *) echo 'RULES_MSBUILD_BAZEL_MODE must be batch or server.' >&2; exit 2 ;;
+esac
+"${bazel[@]}" build //tests/suites:native_tools
+bundle="$("${bazel[@]}" cquery //tests/suites:native_tools --output=files)"
 cp -RL "$bundle"/. "$out/"
 chmod -R u+w "$out"
 rid=$(cat "$out/RID")

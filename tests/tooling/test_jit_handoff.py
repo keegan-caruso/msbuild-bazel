@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'graph_build/upstream/runtime_jit_public_consumer.py'
+sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location('jit_handoff', SCRIPT)
 handoff = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(handoff)
@@ -74,6 +75,17 @@ class JitHandoff(unittest.TestCase):
         path.symlink_to(self.source / 'bootstrap/Code.cs')
         with self.assertRaises(AssertionError):
             self.run_handoff(True)
+
+    def test_query_uses_native_runner_and_pins_empty_inherited_version(self):
+        with patch.dict(os.environ, {'RULES_MSBUILD_BAZEL': '/native/bazelisk', 'USE_BAZEL_VERSION': ''}, clear=True), \
+             patch.object(handoff.subprocess, 'check_output', return_value='//:Code.cs\n') as query, \
+             patch.object(handoff.subprocess, 'run') as shutdown:
+            self.assertEqual(handoff.preparation_sources(self.source / 'workspace', self.base / 'query'), {'Code.cs'})
+        self.assertEqual(query.call_args.args[0][0], '/native/bazelisk')
+        self.assertEqual(query.call_args.kwargs['env']['USE_BAZEL_VERSION'],
+            (SCRIPT.parents[3] / '.bazelversion').read_text().strip())
+        self.assertEqual(shutdown.call_args.kwargs['env']['USE_BAZEL_VERSION'],
+            query.call_args.kwargs['env']['USE_BAZEL_VERSION'])
 
     def test_query_rejects_another_repository(self):
         with patch.object(handoff.subprocess, 'check_output', return_value='@other//:Source.cs\n'), \

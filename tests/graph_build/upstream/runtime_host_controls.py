@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from runtime_prepare import bazel_startup, bazel_environment
 
 
 def main():
@@ -16,11 +17,10 @@ def main():
     assert os.uname().sysname == "Linux" and os.uname().machine == "aarch64", "Qualification requires Linux ARM64"
     root, results = args.workspace.resolve(), args.results.resolve()
     results.mkdir(parents=True, exist_ok=False)
-    repo = Path(__file__).resolve().parents[3]
-    bazel = [str(repo / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve()),
+    bazel = bazel_startup('--output_base=' + str(args.output_base.resolve()),
              'test', '//:runtime_probe_test', '--jobs=4', '--strategy=MSBuildGraph=linux-sandbox',
              '--disk_cache=', '--remote_cache=',
-             '--test_output=errors', '--noshow_progress']
+             '--test_output=errors', '--noshow_progress')
     rows = []
     app = root / 'bazel-bin/runtime_probe_build.graph/workspace/bin/Release/net10.0/App.dll'
     expected = hashlib.sha256(app.read_bytes()).hexdigest()
@@ -28,7 +28,7 @@ def main():
         bep = results / (label + '.bep')
         with (results / (label + '.log')).open('w') as log:
             process = subprocess.run(bazel + ['--build_event_json_file=' + str(bep)], cwd=root,
-                                     env=dict(os.environ, USE_BAZEL_VERSION='9.3.3'), stdout=log, stderr=subprocess.STDOUT)
+                                     env=bazel_environment(USE_BAZEL_VERSION='9.3.3'), stdout=log, stderr=subprocess.STDOUT)
         assert (process.returncode == 0) == success, label
         events = [json.loads(line) for line in bep.read_text().splitlines()]
         metrics = next(event['buildMetrics']['actionSummary'] for event in events if 'buildMetrics' in event)

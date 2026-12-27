@@ -19,6 +19,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 from runtime_root_properties import root_properties
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 IMPLEMENTATION = 'src/libraries/System.IO.Pipelines/src/System/IO/Pipelines/PipeOptions.cs'
@@ -171,7 +172,7 @@ def main():
     config = configs[0] if configs else raw / 'NuGet.Config'
     original_config = config.read_bytes() if config.exists() else None
     config.write_text('<configuration><packageSources><clear/><add key="declared" value=".package-source"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>')
-    environment = dict(os.environ, DOTNET_ROOT=str(sdk), DOTNET_HOST_PATH=dotnet,
+    environment = bazel_environment(DOTNET_ROOT=str(sdk), DOTNET_HOST_PATH=dotnet,
                        NUGET_PACKAGES=str(packages), MSBUILDDISABLENODEREUSE='1', USE_BAZEL_VERSION='9.3.3')
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
     stable = '/__rules_msbuild_graph/output/workspace'
@@ -183,9 +184,9 @@ def main():
     common = ['-p:UseSharedCompilation=false', '-p:NETCoreSdkBundledVersionsProps=' + stable_sdk + '/sdk/' + contract['SdkVersion'] + '/Microsoft.NETCoreSdk.BundledVersions.props',
               '-p:PathMap=' + stable + '=/_/workspace%2C' + stable_sdk + '=/_/sdk']
     raw_command = raw_host + ['msbuild', stable + '/' + contract['Entry'], '-graphBuild', '-m:4', '-t:Build', '-nologo', *common, *properties]
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve()),
+    bazel = bazel_startup('--output_base=' + str(args.output_base.resolve()),
              'build', '//:graph', '--jobs=4', '--strategy=MSBuildGraph=linux-sandbox', '--spawn_strategy=linux-sandbox',
-             '--disk_cache=', '--remote_cache=', '--noshow_progress']
+             '--disk_cache=', '--remote_cache=', '--noshow_progress')
     rows = []
     memory_samples = {}
     mode_counts = {}
@@ -352,7 +353,8 @@ def main():
         else:
             bootstrap_seconds = None
             if args.cold_build:
-                bootstrap_seconds = execute(bazel[:3] + ['//:packages', '//:graph_runner'] + bazel[4:], 'graph-bootstrap', root)
+                graph_target = bazel.index('//:graph')
+                bootstrap_seconds = execute(bazel[:graph_target] + ['//:packages', '//:graph_runner'] + bazel[graph_target + 1:], 'graph-bootstrap', root)
             restore_command = raw_host + ['restore', stable + '/' + contract['Entry'], '--configfile', stable + '/' + config.name, '--source', stable + '/.package-source',
                                '--packages', stable + '/.nuget', '-p:NuGetAudit=false', '-p:RestoreFallbackFolders=',
                                '-p:RestoreAdditionalProjectSources=', '-p:RestoreAdditionalProjectFallbackFolders=', '-p:NETCoreSdkBundledVersionsProps=' + stable_sdk + '/sdk/' + contract['SdkVersion'] + '/Microsoft.NETCoreSdk.BundledVersions.props']
@@ -497,7 +499,7 @@ def main():
             config.unlink(missing_ok=True)
         else:
             config.write_bytes(original_config)
-        subprocess.run(bazel[:2] + ['shutdown'], cwd=root, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(bazel_startup('--output_base=' + str(args.output_base.resolve()), 'shutdown'), cwd=root, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 if __name__ == '__main__':

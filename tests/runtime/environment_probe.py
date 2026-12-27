@@ -1,7 +1,6 @@
 """Assemble the pinned native packages and execute LLVM inside their declared root."""
 import argparse
 import json
-import os
 from pathlib import Path
 import platform
 import shutil
@@ -12,6 +11,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'tests/graph_build'))
+from fixture_host import bazel_environment, bazel_startup
 from source_runtime.acquisition import acquire_source
 from source_runtime.state import digest
 from source_runtime.recipes import read_recipe
@@ -29,7 +30,7 @@ def main():
     base = args.output.resolve()
     base.mkdir(parents=True, exist_ok=False)
     (base / 'reports').mkdir()
-    env = dict(os.environ)
+    env = bazel_environment()
     source = acquire_source(base, read_recipe()['source'], env, args.source_archive)
     prepare_inputs(base / 'preparation', source)
     workspace = base / 'workspace'
@@ -60,9 +61,8 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf result.tar -C
 ''')
     with (native / 'BUILD.bazel').open('a') as build:
         build.write('\nnative_runtime(name="environment_probe",driver=":driver",sandbox=":bwrap",toolchain_archive=":toolchain",source_archive=":sources",script="probe.sh",products={"proof":"proof.txt"})\n')
-    launcher = env.get('RULES_MSBUILD_BAZEL', str(ROOT / 'scripts/bazel.sh'))
-    command = [launcher, '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
-               '--output_base=' + str(base / 'bazel')]
+    command = bazel_startup('--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+                            '--output_base=' + str(base / 'bazel'))
     metrics = dict(rssSumPeakKiB=0, minMemAvailableKiB=None, samples=0)
     stopped = threading.Event()
 

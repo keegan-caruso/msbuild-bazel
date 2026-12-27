@@ -15,6 +15,7 @@ import time
 import threading
 
 from runtime_root_properties import root_properties
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -65,10 +66,10 @@ def main():
     common = ['-p:UseSharedCompilation=false', '-p:NETCoreSdkBundledVersionsProps=' + stable_sdk + '/sdk/' + contract['SdkVersion'] + '/Microsoft.NETCoreSdk.BundledVersions.props',
               '-p:PathMap=' + stable + '=/_/workspace%2C' + stable_sdk + '=/_/sdk']
     properties = [f'-p:{k}={v}' for k, v in contract['Properties'].items()]
-    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
+    environment = bazel_environment(USE_BAZEL_VERSION='9.3.3')
     for name in ['RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve())]
+    bazel = bazel_startup('--output_base=' + str(args.output_base.resolve()))
     build = root / 'BUILD.bazel'
     original_build = build.read_bytes()
     generated = root / 'graph.generated.bzl'

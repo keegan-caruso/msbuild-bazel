@@ -16,22 +16,28 @@ WINDOWS = os.name == 'nt'
 
 
 def bazel_startup(*arguments):
-    executable = os.environ.get('RULES_MSBUILD_BAZEL')
-    if not executable:
-        executable = os.environ.get('RULES_MSBUILD_BAZELISK', 'bazelisk.exe') if WINDOWS else str(ROOT / 'scripts/bazel.sh')
+    executable = (os.environ.get('RULES_MSBUILD_BAZEL') or os.environ.get('RULES_MSBUILD_BAZELISK')
+                  or ('bazelisk.exe' if WINDOWS else 'bazelisk'))
     command = [executable]
     if WINDOWS and Path(executable).suffix.lower() == '.sh':
         bash = os.environ.get('RULES_MSBUILD_BASH')
         if not bash:
             raise ValueError('Set RULES_MSBUILD_BAZEL to the native pinned executable, or set RULES_MSBUILD_BASH for a shell launcher')
         command.insert(0, bash)
+    if arguments[:1] != ('--version',):
+        mode = os.environ.get('RULES_MSBUILD_BAZEL_MODE') or 'server'
+        if mode not in ('server', 'batch'):
+            raise ValueError('RULES_MSBUILD_BAZEL_MODE must be batch or server')
+        startup = arguments[:arguments.index('--')] if '--' in arguments else arguments
+        if mode == 'batch' and '--batch' not in startup:
+            command.append('--batch')
     return command + [str(argument) for argument in arguments]
 
 
-def bazel_environment(**overrides):
+def bazel_environment(*, rules_root=ROOT, **overrides):
     environment = dict(os.environ, **overrides)
     # Native Bazelisk runs from disposable workspaces without this repo's pin.
-    environment['USE_BAZEL_VERSION'] = environment.get('USE_BAZEL_VERSION') or (ROOT / '.bazelversion').read_text().strip()
+    environment['USE_BAZEL_VERSION'] = environment.get('USE_BAZEL_VERSION') or (rules_root / '.bazelversion').read_text().strip()
     return environment
 
 

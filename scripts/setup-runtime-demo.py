@@ -127,10 +127,17 @@ def rehearsal_script(state):
 set -euo pipefail
 export USE_BAZEL_VERSION=''' + shlex.quote(state['bazelVersion']) + '''
 export RULES_MSBUILD_TEST_REPOSITORY_CACHE=/demo/repository-cache
-RULES_MSBUILD_BAZELISK="${RULES_MSBUILD_BAZELISK:-$(command -v bazelisk)}"
+bazel="${RULES_MSBUILD_BAZEL:-${RULES_MSBUILD_BAZELISK:-$(command -v bazelisk)}}"
+RULES_MSBUILD_BAZELISK="${RULES_MSBUILD_BAZELISK:-$bazel}"
+bazel_options=("$bazel")
+case "${RULES_MSBUILD_BAZEL_MODE:-server}" in
+    server) ;;
+    batch) bazel_options+=(--batch) ;;
+    *) echo 'RULES_MSBUILD_BAZEL_MODE must be batch or server' >&2; exit 2 ;;
+esac
 export RULES_MSBUILD_BAZELISK
 if [[ -z "${RULES_MSBUILD_DOTNET_ROOT:-}" ]]; then
-    RULES_MSBUILD_DOTNET_ROOT="$(cd /demo/rules && bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)"
+    RULES_MSBUILD_DOTNET_ROOT="$(cd /demo/rules && "${bazel_options[@]}" run //tests/suites:dotnet -- --print-sdk-root)"
 fi
 export RULES_MSBUILD_DOTNET_ROOT
 exec bash /demo/rules/tests/graph_build/upstream/runtime_ci_demo.sh /demo/consumer/workspace /demo/seed.json "$1" ''' + shlex.quote(state['cacheUrl']) + ''' /host "${@:2}"

@@ -74,16 +74,18 @@ class ProducerLifecycle(unittest.TestCase):
         rules = self.root / 'rules'; (rules / 'scripts').mkdir(parents=True)
         sdk = self.root / 'SDK with spaces'; sdk.mkdir()
         marker = self.root / 'sdk-query'
-        (rules / 'scripts/bazel.sh').write_text('pwd > "' + str(marker) + '"\nprintf "%s\\n" "' + str(sdk) + '"\n')
         runner = rules / 'tests/graph_build/upstream/runtime_ci_demo.sh'
         runner.parent.mkdir(parents=True)
         runner.write_text('printf "%s\\n" "$RULES_MSBUILD_DOTNET_ROOT" "$RULES_MSBUILD_BAZELISK"\n')
         binaries = self.root / 'bin'; binaries.mkdir()
-        bazelisk = binaries / 'bazelisk'; bazelisk.write_text('#!/bin/sh\n'); bazelisk.chmod(0o755)
+        bazelisk = binaries / 'bazelisk'
+        bazelisk.write_text('#!/bin/sh\npwd > "' + str(marker) + '"\nprintf "%s\\n" "' + str(sdk) + '"\n')
+        bazelisk.chmod(0o755)
         script = self.root / 'rehearse.sh'
         script.write_text(setup.rehearsal_script(dict(bazelVersion='9.3.3', cacheUrl='http://cache')).replace('/demo/rules', str(rules)))
         env = dict(os.environ, PATH=str(binaries) + os.pathsep + os.environ.get('PATH', ''))
         env.pop('RULES_MSBUILD_DOTNET_ROOT', None); env.pop('RULES_MSBUILD_BAZELISK', None)
+        env.pop('RULES_MSBUILD_BAZEL', None); env.pop('RULES_MSBUILD_BAZEL_MODE', None)
         result = subprocess.check_output(['bash', str(script), '/tmp/report'], env=env, text=True)
         self.assertEqual(result.splitlines(), [str(sdk), str(bazelisk)])
         self.assertEqual(marker.read_text().strip(), str(rules))

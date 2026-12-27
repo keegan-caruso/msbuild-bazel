@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import shutil
 
-from bazel_runner import bazel_binary, run_logged
+from bazel_runner import bazel_startup, run_logged
 from source_action_recovery import actions, check_direct_sdk
 
 
@@ -34,7 +34,7 @@ def main():
             '--disk_cache=' + str(root / 'disk-cache'),
         ]
         returncode, _, text = run_logged(
-            root, label, [bazel_binary(), *flags, *options], workspace,
+            root, label, bazel_startup(*flags, *options), workspace,
             expected_success=success, timeout=7200,
         )
         return returncode, text

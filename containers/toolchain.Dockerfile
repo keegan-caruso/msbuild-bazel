@@ -4,15 +4,13 @@ RUN apt-get update -qq && apt-get install -y -qq \
     python3 curl ca-certificates libbrotli1 libc6 libgcc-s1 libgssapi-krb5-2 libicu78 libssl3t64 libstdc++6 tzdata zlib1g git g++ libarchive-tools=3.8.5-1ubuntu2.4 bubblewrap=0.11.1-1ubuntu0.3 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/rules_msbuild-toolchain
-COPY payload.tar ./
-RUN bsdtar --no-xattrs -xf payload.tar && rm payload.tar
+COPY .bazelversion ./
 ENV RULES_MSBUILD_TAR=/usr/bin/bsdtar
 ENV BAZELISK_HOME=/opt/rules_msbuild-toolchain/.cache/bazelisk
 COPY --chmod=755 bazelisk /usr/local/bin/bazelisk
 ADD dotnet.tar.gz /opt/dotnet/
 ENV RULES_MSBUILD_DOTNET_ROOT=/opt/dotnet \
-    RULES_MSBUILD_BAZEL=/opt/rules_msbuild-toolchain/scripts/bazel.sh \
     RULES_MSBUILD_BAZELISK=/usr/local/bin/bazelisk \
     RULES_MSBUILD_CONTAINER_PREBUILT=1
-RUN bash scripts/bazel.sh --version
+RUN USE_BAZEL_VERSION="$(cat .bazelversion)" bazelisk --version
 WORKDIR /

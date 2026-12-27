@@ -22,6 +22,7 @@ from runtime_full_source import capture_compiled_products, validate_raw_contract
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tests/runtime'))
 from case_names import normalize
+from runtime_prepare import bazel_startup, bazel_environment
 
 
 def main():
@@ -55,10 +56,10 @@ def main():
     baseline_cases = cases()
     assert sum(sum(c.values()) for c in baseline_cases.values()) == 119016
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
-    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
+    environment = bazel_environment(USE_BAZEL_VERSION='9.3.3')
     for name in ['RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve())]
+    bazel = bazel_startup('--output_base=' + str(args.output_base.resolve()))
     options = ['--jobs=1', '--local_test_jobs=1',
                '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
     scratch = results / 'scratch'

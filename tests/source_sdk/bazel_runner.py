@@ -1,5 +1,4 @@
 """Shared Bazel launch and log helpers for source SDK probes."""
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,12 +9,12 @@ _GRAPH_BUILD = str(_HERE.parent / 'graph_build')
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import ROOT, bazel_startup
+from fixture_host import bazel_environment, bazel_startup
 
 
 def bazel_binary():
     """Resolve the Bazel launcher binary for source SDK probes."""
-    return os.environ.get('RULES_MSBUILD_BAZEL', str(ROOT / 'scripts/bazel.sh'))
+    return bazel_startup()[0]
 
 
 def startup_base(output_base, *extra):
@@ -29,7 +28,7 @@ def run_logged(folder, name, command, cwd, *, expected_success=True, timeout=600
     started = time.perf_counter()
     with log_path.open('w') as output:
         result = subprocess.run(
-            command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+            command, cwd=cwd, env=bazel_environment(**(env or {})), stdin=subprocess.DEVNULL,
             stdout=output, stderr=subprocess.STDOUT, timeout=timeout,
         )
     elapsed = time.perf_counter() - started

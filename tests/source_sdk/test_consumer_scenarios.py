@@ -6,10 +6,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import bazel_runner
 
 
 class ConsumerScenarioTests(unittest.TestCase):
-    def run_fixture(self, root, sdk_version='10.0.100', wrong_host=False, example=False, miss=None):
+    def run_fixture(self, root, sdk_version='10.0.100', wrong_host=False, example=False, miss=None, bazel_version=''):
         workspace = root / 'workspace'
         workspace.mkdir()
         (workspace / 'BUILD.bazel').write_text('')
@@ -22,6 +25,7 @@ import json, os, sys, zipfile
 from pathlib import Path
 args = sys.argv[1:]
 with open(os.environ['FIXTURE_COMMANDS'], 'a') as log: log.write(json.dumps(args)+'\\n')
+with open(os.environ['FIXTURE_ENVIRONMENT'], 'a') as log: log.write(json.dumps(dict(version=os.environ.get('USE_BAZEL_VERSION'), cwd=str(Path.cwd())))+'\\n')
 if 'shutdown' in args: raise SystemExit(0)
 execution = next(a.split('=',1)[1] for a in args if a.startswith('--execution_log_json_file='))
 case = Path(execution).name.split('.')[0]
@@ -57,7 +61,7 @@ else:
         bazel.chmod(0o755)
         commands = root / 'commands.jsonl'
         environment = dict(os.environ, RULES_MSBUILD_BAZEL=str(bazel),
-                           FIXTURE_COMMANDS=str(commands), FIXTURE_SOURCE_MISS=json.dumps(miss or (None, None)),
+                           FIXTURE_COMMANDS=str(commands), FIXTURE_ENVIRONMENT=str(root / 'environment.jsonl'), USE_BAZEL_VERSION=bazel_version, FIXTURE_SOURCE_MISS=json.dumps(miss or (None, None)),
                            FIXTURE_TFM='net' + '.'.join(sdk_version.split('.')[:2]),
                            FIXTURE_RUNTIME='.'.join(sdk_version.split('.')[:2]) + '.0',
                            FIXTURE_WRONG_HOST='1' if wrong_host else '0')
@@ -70,6 +74,10 @@ else:
                    '--bazel-startup-option=--output_user_root=' + str(root / 'user'),
                    '--require-source-reuse']
         result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=30)
+        for record in (root / 'environment.jsonl').read_text().splitlines():
+            record = json.loads(record)
+            self.assertEqual(record['version'], bazel_version or (Path(__file__).resolve().parents[2] / '.bazelversion').read_text().strip())
+            self.assertEqual(Path(record['cwd']), workspace.resolve())
         return result, [json.loads(line) for line in commands.read_text().splitlines()]
 
     def test_startup_options_reach_every_consumer_and_shutdown(self):
@@ -81,10 +89,15 @@ else:
             self.assertIn('//scenarios:package_test', commands[1])
             self.assertIn('--nocache_test_results', commands[1])
             for command in commands:
-                self.assertEqual(command[:2], ['--host_jvm_args=-Xmx1024m', '--output_user_root=' + str(root / 'user')])
+                self.assertEqual([arg for arg in command if arg != '--batch'][:2], ['--host_jvm_args=-Xmx1024m', '--output_user_root=' + str(root / 'user')])
                 self.assertIn('--output_base=' + str((root / 'base').resolve()), command)
             cases = json.loads((root / 'reports/scenarios-report.json').read_text())
             self.assertEqual(cases[-1]['output'], 'SOURCE_SDK_PUBLISH')
+
+    def test_explicit_bazel_version_reaches_consumers_and_shutdown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result, _ = self.run_fixture(Path(temporary), bazel_version='9.3.2')
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_net11_contract_and_source_host_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -126,6 +139,30 @@ else:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(mnemonic, result.stderr)
                 self.assertEqual(commands[-1][-1], 'shutdown')
+
+
+class BazelRunnerTests(unittest.TestCase):
+    def test_binary_and_startup_options_delegate_to_shared_selector(self):
+        with patch.object(bazel_runner, 'bazel_startup', return_value=['/fixture/bazel', '--batch']) as startup:
+            self.assertEqual(bazel_runner.bazel_binary(), '/fixture/bazel')
+            startup.assert_called_once_with()
+            startup.reset_mock()
+            self.assertEqual(bazel_runner.startup_base(Path('/fixture/base'), '--host_jvm_args=-Xmx1g'), ['/fixture/bazel', '--batch'])
+            startup.assert_called_once_with('--output_base=/fixture/base', '--ignore_all_rc_files', '--host_jvm_args=-Xmx1g')
+
+    def test_logged_commands_keep_cwd_and_version_environment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for version in ['', '9.3.2']:
+                with self.subTest(version=version), patch.object(bazel_runner.subprocess, 'run') as run:
+                    run.return_value.returncode = 0
+                    bazel_runner.run_logged(root, 'command', ['/fixture/bazel', 'build', '//:app'], root,
+                                            env={'USE_BAZEL_VERSION': version, 'FIXTURE_CUSTOM': 'kept'})
+                    call = run.call_args
+                    self.assertEqual(call.args[0], ['/fixture/bazel', 'build', '//:app'])
+                    self.assertEqual(call.kwargs['cwd'], root)
+                    self.assertEqual(call.kwargs['env']['FIXTURE_CUSTOM'], 'kept')
+                    self.assertEqual(call.kwargs['env']['USE_BAZEL_VERSION'], version or (Path(__file__).resolve().parents[2] / '.bazelversion').read_text().strip())
 
 
 if __name__ == '__main__':

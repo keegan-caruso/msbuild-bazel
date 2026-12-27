@@ -28,7 +28,7 @@ for _directory in (Path(__file__).resolve().parents[1], ROOT / 'tests/runtime'):
     if str(_directory) not in sys.path:
         sys.path.insert(0, str(_directory))
 from case_names import normalize
-from fixture_host import digest as file_digest, iter_execution_log
+from fixture_host import bazel_environment, bazel_startup, iter_execution_log
 
 
 def graph_actions(path, mnemonics=('MSBuildGraph', 'MSBuildGraphRestore')):
@@ -150,8 +150,8 @@ def main():
     action = action.replace('        srcs = [', '        srcs = ["suite-recovery-request.txt",', 1)
     marker = root / 'suite-recovery-request.txt'
     assert not marker.exists()
-    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
-        '--output_base=' + str(base)]
+    command = bazel_startup('--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+        '--output_base=' + str(base))
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
         '--local_test_jobs=1', '--disk_cache=', '--remote_cache=' + args.cache_url, '--remote_cache_async=false',
         '--remote_download_outputs=' + args.download_outputs, '--remote_upload_local_results=' + str(args.phase == 'producer').lower(),
@@ -179,7 +179,7 @@ def main():
             build_log = results / (label + '-build.execution.json')
             with (results / (label + '-build.log')).open('w') as log:
                 subprocess.run(command + ['build', *sorted(targets), *options,
-                    '--execution_log_json_file=' + str(build_log)], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
+                    '--execution_log_json_file=' + str(build_log)], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True, env=bazel_environment())
             build_seconds = time.monotonic() - start
             build_actions = graph_actions(build_log, mnemonics=None)
             recovered = [row for row in build_actions if row['mnemonic'] in ['MSBuildGraph', 'MSBuildGraphRestore', 'RuntimeNative']]
@@ -198,7 +198,7 @@ def main():
         test_start = time.monotonic()
         with (results / (label + '.log')).open('w') as log:
             subprocess.run(command + ['test', *sorted(targets), *options, '--build_event_json_file=' + str(events),
-                '--execution_log_json_file=' + str(execution)], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
+                '--execution_log_json_file=' + str(execution)], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True, env=bazel_environment())
         command_seconds = time.monotonic() - start
         test_seconds = time.monotonic() - test_start
         audit_download_seconds = 0
@@ -214,7 +214,7 @@ def main():
                 audit_targets = {'//:graph'} | {'//' + row['producer'] + ':runtime' for row in application['native'].values()}
                 subprocess.run(command + ['build', *sorted(audit_targets), *audit_options, '--remote_download_outputs=toplevel',
                     '--output_groups=+runner',
-                    '--execution_log_json_file=' + str(audit_trace)], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
+                    '--execution_log_json_file=' + str(audit_trace)], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True, env=bazel_environment())
             audit_download_seconds = time.monotonic() - audit_start
             assert all(row['cacheHit'] for row in graph_actions(audit_trace, mnemonics=None)), 'Audit unexpectedly executed build work'
             audit_trace.unlink()
@@ -334,7 +334,7 @@ def main():
                 for name, content in originals.items():
                     (root / name).write_bytes(content)
             with (results / 'restore-original.log').open('w') as log:
-                subprocess.run(command + ['build', '//:graph', *sorted(targets), *options], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
+                subprocess.run(command + ['build', '//:graph', *sorted(targets), *options], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True, env=bazel_environment())
             workspace = root / 'bazel-bin/graph.graph/workspace'
             for name in ['implDll', 'refDll']:
                 path = mutation[name]
@@ -348,7 +348,7 @@ def main():
             (root / path).write_bytes(content)
         generated.write_text(original)
         marker.unlink(missing_ok=True)
-        subprocess.run(command + ['shutdown'], cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        subprocess.run(command + ['shutdown'], cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, env=bazel_environment())
         if completed and args.discard_output_base:
             assert not base.is_symlink()
             shutil.rmtree(base)

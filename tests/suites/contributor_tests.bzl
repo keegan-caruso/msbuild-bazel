@@ -30,9 +30,9 @@ _RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "lin
 
 _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
-    "benchmarks/sustained": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
+    "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/archive_inputs": _COMPONENT,
-    "source_sdk/bootstrap_preparation": [_SDK + "prepare_x64_bootstrap.py"] + [
+    "source_sdk/bootstrap_preparation": [".bazelversion", _SDK + "prepare_x64_bootstrap.py"] + [
         "scripts/source_runtime/" + file + ".py"
         for file in ["__init__", "acquisition", "common", "state"]
     ],
@@ -45,7 +45,7 @@ _INPUTS = {
         _SDK + "evaluate_graph.py",
         "//:native_preparation_sources",
     ],
-    "source_sdk/consumer_scenarios": [_FIXTURE_HOST, _SDK + "consumer_scenarios.py", _SDK + "source_action_recovery.py"],
+    "source_sdk/consumer_scenarios": [_FIXTURE_HOST, ".bazelversion", _SDK + "bazel_runner.py", _SDK + "consumer_scenarios.py", _SDK + "source_action_recovery.py"],
     "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl"],
     "source_sdk/sdk_benchmark": _TEMPLATES + _BENCH,
     "source_sdk/sdk_pack_layout": ["//msbuild/source_sdk:source_action.bzl"],
@@ -91,7 +91,7 @@ _INPUTS = {
         "tests/source_sdk/native_overlay/packages.json",
         "tests/source_sdk/native_overlay/packages-amd64.json",
     ],
-    "source_sdk/source_action_recovery": [_FIXTURE_HOST, _SDK + "source_action_recovery.py"],
+    "source_sdk/source_action_recovery": [_FIXTURE_HOST, ".bazelversion", _SDK + "source_action_recovery.py"],
 }
 
 def contributor_tests(name = "contributor_tests"):

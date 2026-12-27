@@ -17,6 +17,41 @@ import fixture_host
 
 
 class FixtureHost(unittest.TestCase):
+    def test_bazelisk_selection_and_batch_startup_options(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(fixture_host, 'WINDOWS', False):
+            self.assertEqual(fixture_host.bazel_startup('query', '//...'), ['bazelisk', 'query', '//...'])
+            launcher = '/custom path/bazelisk'
+            os.environ.update(RULES_MSBUILD_BAZELISK=launcher, RULES_MSBUILD_BAZEL_MODE='batch')
+            flags = ['--output_base=/tmp/base with spaces', '--output_user_root=/tmp/user']
+            self.assertEqual(fixture_host.bazel_startup(*flags), [launcher, '--batch', *flags])
+            self.assertEqual(fixture_host.bazel_startup('--batch', *flags), [launcher, '--batch', *flags])
+            self.assertEqual(fixture_host.bazel_startup('--version'), [launcher, '--version'])
+            self.assertEqual(fixture_host.bazel_startup('run', '//:app', '--', '--batch'),
+                             [launcher, '--batch', 'run', '//:app', '--', '--batch'])
+            os.environ['RULES_MSBUILD_BAZEL'] = '/tools/bazel'
+            self.assertEqual(fixture_host.bazel_startup('info'), ['/tools/bazel', '--batch', 'info'])
+            os.environ['RULES_MSBUILD_BAZEL_MODE'] = 'invalid'
+            with self.assertRaisesRegex(ValueError, 'RULES_MSBUILD_BAZEL_MODE'):
+                fixture_host.bazel_startup('info')
+
+    def test_repository_startup_defaults(self):
+        defaults = (ROOT / '.bazelrc').read_text().splitlines()
+        self.assertIn('startup --max_idle_secs=120', defaults)
+        self.assertIn('test --test_output=errors', defaults)
+
+    def test_nested_workspace_uses_rules_pin(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, USE_BAZEL_VERSION=''):
+            workspace = Path(directory)
+            (workspace / '.bazelversion').write_text('0.0.0')
+            os.environ.update(RULES_MSBUILD_BAZEL=sys.executable, RULES_MSBUILD_BAZEL_MODE='server',
+                              RULES_MSBUILD_BAZEL_VERSION='ignored')
+            command = fixture_host.bazel_startup('-c', "import os; print(os.getcwd()); print(os.environ['USE_BAZEL_VERSION'])")
+            result = subprocess.check_output(command, cwd=workspace, env=fixture_host.bazel_environment(), text=True)
+            directory, version = result.splitlines()
+            self.assertEqual(Path(directory).resolve(), workspace.resolve())
+            self.assertEqual(version, (ROOT / '.bazelversion').read_text().strip())
+            self.assertEqual(fixture_host.bazel_environment(rules_root=workspace)['USE_BAZEL_VERSION'], '0.0.0')
+
     def test_windows_native_override_and_literal_arguments(self):
         with patch.object(fixture_host, 'WINDOWS', True), patch.dict(os.environ,
                 {'RULES_MSBUILD_BAZEL': r'C:\tools space\bazel.exe'}, clear=True):
@@ -25,12 +60,12 @@ class FixtureHost(unittest.TestCase):
 
     def test_windows_shell_override_requires_explicit_interpreter(self):
         with patch.object(fixture_host, 'WINDOWS', True), patch.dict(os.environ,
-                {'RULES_MSBUILD_BAZEL': 'C:/rules/scripts/bazel.sh'}, clear=True):
+                {'RULES_MSBUILD_BAZEL': 'C:/custom/launcher.sh'}, clear=True):
             with self.assertRaisesRegex(ValueError, 'RULES_MSBUILD_BASH'):
                 fixture_host.bazel_startup('build')
             os.environ['RULES_MSBUILD_BASH'] = 'C:/Git/bin/bash.exe'
             self.assertEqual(fixture_host.bazel_startup('build')[:2],
-                ['C:/Git/bin/bash.exe', 'C:/rules/scripts/bazel.sh'])
+                ['C:/Git/bin/bash.exe', 'C:/custom/launcher.sh'])
 
     def test_decoded_windows_report_cannot_hide_absolute_paths(self):
         with patch.object(fixture_host, 'WINDOWS', True):

@@ -6,13 +6,13 @@ The disposable workspace must contain graph.generated.json, an app_graph named
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qualify import DOTNET, ROOT
+from fixture_host import bazel_startup, bazel_environment
 
 
 def main():
@@ -35,8 +35,8 @@ def main():
     outputs = {directory for project in declarations for directory in project['OutputDirectories']}
     count = sum(bool(project['OutputDirectories']) for project in declarations)
     assert count == 23, count
-    prefix = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve())]
-    env = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
+    prefix = bazel_startup('--output_base=' + str(args.output_base.resolve()))
+    env = bazel_environment(USE_BAZEL_VERSION='9.3.3')
     probe = results / 'inspect'
     probe.mkdir(exist_ok=True)
     (probe / 'Program.cs').write_text((ROOT / 'tests/fixtures/Inspect.cs.txt').read_text())

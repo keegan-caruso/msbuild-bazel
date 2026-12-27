@@ -4,7 +4,6 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _CASES = {
     "AppleContainer": [],
-    "Bootstrap": [],
     "LauncherStaging": [],
     "Artifacts": ["ArtifactTools"],
     "GraphOutputs": ["ArtifactTools"],
@@ -78,7 +77,6 @@ _DATA = {
     "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
     "GraphReviewedDependencies": ["//:tests/graph_build/ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
     "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
-    "Bootstrap": ["//:.bazelrc", "//:scripts/bazel.sh"],
     "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],

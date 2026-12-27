@@ -1,6 +1,6 @@
 #:property PublishAot=false
 // Refresh the standalone runtime metadata from a qualified ProjectSync workspace.
-// bash scripts/bazel.sh run //tests/suites:dotnet -- run --file scripts/lock-runtime.cs -- WORKSPACE DESTINATION
+// bazelisk run //tests/suites:dotnet -- run --file scripts/lock-runtime.cs -- WORKSPACE DESTINATION
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;

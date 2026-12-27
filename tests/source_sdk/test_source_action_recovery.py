@@ -44,6 +44,9 @@ class RecoveryTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append(command)
+            self.assertEqual(command[0], '/fixture/bazel')
+            self.assertEqual(kwargs['env']['USE_BAZEL_VERSION'], (Path(__file__).resolve().parents[2] / '.bazelversion').read_text().strip())
+            self.assertEqual(kwargs['cwd'], (seed if 'shutdown' in command else folder / 'workspace').resolve())
             if 'shutdown' not in command:
                 log = Path(next(c.split('=', 1)[1] for c in command if c.startswith('--execution_log_json_file=')))
                 rows = [dict(mnemonic='SourceSdkBuild', cacheHit=True)]
@@ -80,7 +83,7 @@ class RecoveryTests(unittest.TestCase):
             args += ['--smoke-only', '--remote-connections=1']
         if explicit_stop:
             args += ['--seed-output-base=' + str(base)]
-        with patch('sys.argv', args), patch.dict(os.environ, RULES_MSBUILD_BAZEL='/fixture/bazel'), \
+        with patch('sys.argv', args), patch.dict(os.environ, RULES_MSBUILD_BAZEL='/fixture/bazel', USE_BAZEL_VERSION=''), \
                 patch.object(recovery.subprocess, 'run', side_effect=run):
             recovery.main()
         self.assertEqual((seed / 'App.cs').read_text(), 'original')

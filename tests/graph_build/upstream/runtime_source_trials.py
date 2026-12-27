@@ -23,7 +23,7 @@ _GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import digest
+from fixture_host import digest, bazel_startup, bazel_environment
 
 
 def replace_input(path, data, attributes=None):
@@ -141,11 +141,11 @@ Console.WriteLine("PIPELINES_PROBE=1048576/524288");
 Console.WriteLine("PIPELINES_SHA256=" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(System.IO.Pipelines.PipeOptions).Assembly.Location))));
 '''
     assert original['app/Program.cs'].count(b'var message = ') == 1
-    env = dict(os.environ, USE_BAZEL_VERSION='9.3.3',
+    env = bazel_environment(rules_root=rules, USE_BAZEL_VERSION='9.3.3',
                DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0')
     endpoint = env['RULES_MSBUILD_BAZEL_CACHE_URL']
-    command = [str(rules / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc',
-               '--noworkspace_rc', '--output_base=' + str(base)]
+    command = bazel_startup('--nosystem_rc', '--nohome_rc',
+               '--noworkspace_rc', '--output_base=' + str(base))
     options = ['--jobs=1', '--local_test_jobs=1',
                '--strategy=MSBuildGraph=linux-sandbox', '--disk_cache=',
                '--remote_cache=' + endpoint, '--remote_cache_async=false',

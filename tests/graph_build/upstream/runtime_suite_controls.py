@@ -20,6 +20,7 @@ from runtime_qualify import capture_outputs
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tests/runtime'))
 from case_names import normalize
+from runtime_prepare import bazel_startup, bazel_environment
 
 
 def main():
@@ -66,12 +67,12 @@ def main():
     assert not nonce.exists()
     prefix, action = original_generated.decode().split('    msbuild_graph(\n')
     assert action.count('        srcs = [') == 1
-    environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
+    environment = bazel_environment(USE_BAZEL_VERSION=args.version)
     for name in ['RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve()),
+    bazel = bazel_startup('--output_base=' + str(args.output_base.resolve()),
              'test', '//:runtime_suites' if args.all_suites else '//:pipelines_suite', '--jobs=1', '--local_test_jobs=1',
-             '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
+             '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress')
     sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve()
     scratch = results / 'scratch'
     scratch.mkdir()

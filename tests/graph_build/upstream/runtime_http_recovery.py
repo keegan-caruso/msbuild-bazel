@@ -18,6 +18,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fixture_host import bazel_environment
 from linux_action_recovery import Cache, Handler, rows, tree
 
 
@@ -154,7 +155,7 @@ def main():
     server.get_bytes, server.misses, server.active = collections.Counter(), [], None
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = 'http://127.0.0.1:' + str(server.server_port)
-    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3', DOTNET_CLI_USE_MSBUILD_SERVER='false',
+    environment = bazel_environment(rules_root=rules, USE_BAZEL_VERSION='9.3.3', DOTNET_CLI_USE_MSBUILD_SERVER='false',
                        MSBUILDUSESERVER='0')
     version = subprocess.run([str(bazel), '--version'], cwd=source, env=environment, capture_output=True, text=True, timeout=120)
     if version.returncode or version.stdout.strip() != 'bazel 9.3.3':

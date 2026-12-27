@@ -46,9 +46,10 @@ def snapshot_rules(destination, extra_names=()):
     return digest(destination)
 
 
-def selected_bazel_version():
+def selected_bazel_version(environment=None):
     """Use an explicit override, otherwise the rules checkout's pin."""
-    return os.environ.get('USE_BAZEL_VERSION') or (ROOT / '.bazelversion').read_text().strip()
+    environment = os.environ if environment is None else environment
+    return environment.get('USE_BAZEL_VERSION') or (ROOT / '.bazelversion').read_text().strip()
 
 
 def validate_bazel_version(state):
@@ -58,20 +59,30 @@ def validate_bazel_version(state):
 
 def selected_bazelisk(environment=None):
     environment = os.environ if environment is None else environment
-    executable = environment.get('RULES_MSBUILD_BAZELISK') or 'bazelisk'
+    executable = environment.get('RULES_MSBUILD_BAZEL') or environment.get('RULES_MSBUILD_BAZELISK') or 'bazelisk'
     resolved = shutil.which(executable, path=environment.get('PATH', os.defpath))
     if resolved is None:
-        raise ValueError('Provide RULES_MSBUILD_BAZELISK or bazelisk on PATH: ' + executable)
+        raise ValueError('Provide RULES_MSBUILD_BAZEL, RULES_MSBUILD_BAZELISK or bazelisk on PATH: ' + executable)
     return Path(resolved).resolve()
+
+
+def bazel_command(arguments, environment):
+    """Select the executable/startup mode and pin this checkout in foreign workspaces."""
+    environment['USE_BAZEL_VERSION'] = selected_bazel_version(environment)
+    mode = environment.get('RULES_MSBUILD_BAZEL_MODE') or 'server'
+    if mode not in ('server', 'batch'):
+        raise ValueError('RULES_MSBUILD_BAZEL_MODE must be batch or server')
+    startup = arguments[:arguments.index('--')] if '--' in arguments else arguments
+    batch = ['--batch'] if mode == 'batch' and arguments[:1] != ['--version'] and '--batch' not in startup else []
+    return [str(selected_bazelisk(environment)), *batch, *arguments]
 
 
 def selected_sdk(environment=None):
     environment = dict(os.environ if environment is None else environment)
     value = environment.get('RULES_MSBUILD_DOTNET_ROOT')
     if not value:
-        environment['RULES_MSBUILD_BAZELISK'] = str(selected_bazelisk(environment))
-        value = subprocess.check_output(['bash', str(ROOT / 'scripts/bazel.sh'), 'run',
-            '//tests/suites:dotnet', '--', '--print-sdk-root'], cwd=ROOT, env=environment, text=True).strip()
+        command = bazel_command(['run', '//tests/suites:dotnet', '--', '--print-sdk-root'], environment)
+        value = subprocess.check_output(command, cwd=ROOT, env=environment, text=True).strip()
         if not value or len(value.splitlines()) != 1:
             raise ValueError('Expected one SDK root from //tests/suites:dotnet -- --print-sdk-root')
     sdk = Path(value).expanduser().resolve()
@@ -80,11 +91,11 @@ def selected_sdk(environment=None):
     return sdk
 
 
-def tool_version_check(sdk, bazel_version):
+def tool_version_check(sdk, bazel_version, environment=None):
     expected_sdk = json.loads((ROOT / 'global.json').read_text())['sdk']['version']
     return [
         'bash', '-euo', 'pipefail', '-c',
         'sdk_ver="$("$1" --version | tr -d "\\r")"; test "$sdk_ver" = "$2"; '
-        'bazel_ver="$("$3" --version)"; case "$bazel_ver" in "bazel $4"|"bazel $4- (@non-git)") ;; *) exit 1 ;; esac',
-        '_', str(sdk / 'dotnet'), expected_sdk, str(ROOT / 'scripts/bazel.sh'), bazel_version,
+        'export USE_BAZEL_VERSION="$4"; bazel_ver="$("$3" --version)"; case "$bazel_ver" in "bazel $4"|"bazel $4- (@non-git)") ;; *) exit 1 ;; esac',
+        '_', str(sdk / 'dotnet'), expected_sdk, str(selected_bazelisk(environment)), bazel_version,
     ]

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -46,8 +47,8 @@ msbuild_layout(name="empty_layout",paths={"empty.runsettings":".runsettings"})
 runtime_test_settings(name="filtered",tool=":tool_layout",layout=":filtered_layout",filter="FullyQualifiedName~NetworkStream")
 runtime_test_settings(name="empty",tool=":tool_layout",layout=":empty_layout",filter="FullyQualifiedName~NetworkStream")
 ''')
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'output-base')]
-    environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
+    bazel = bazel_startup('--output_base=' + str(base / 'output-base'))
+    environment = bazel_environment(USE_BAZEL_VERSION=args.version)
     def run(label, success=True):
         bep = base / (label + '.bep')
         with (base / (label + '.log')).open('w') as log:

@@ -8,16 +8,15 @@ absolute Bazel output base, and `PRODUCTS`/`CONSUMER` to fresh absolute director
 
 ```sh
 export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
-BAZEL="$RULES/scripts/bazel.sh"
-"$BAZEL" --output_base="$BASE" run @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
-"$BAZEL" --output_base="$BASE" build //:workspace --jobs=2
+bazelisk --output_base="$BASE" run @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
+bazelisk --output_base="$BASE" build //:workspace --jobs=2
 python3 "$RULES/tests/graph_build/winforms_live_products.py" bazel-bin/graph.graph/workspace nuget.lock.json "$BASE/external" "$PRODUCTS" --consumer "$CONSUMER" --portable-macos
 cd "$CONSUMER"
-"$BAZEL" --output_base="${BASE}-consumer" run //:sync
+bazelisk --output_base="${BASE}-consumer" run //:sync
 printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
-"$BAZEL" --output_base="${BASE}-consumer" build //:graph --jobs=2 --output_groups=+diagnostics
+bazelisk --output_base="${BASE}-consumer" build //:graph --jobs=2 --output_groups=+diagnostics
 python3 "$RULES/tests/graph_build/winforms_source.py" verify-references "$PRODUCTS/manifest.json" bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt
-"$BAZEL" --output_base="${BASE}-consumer" run //:sync -- --check
+bazelisk --output_base="${BASE}-consumer" run //:sync -- --check
 ```
 
 The [live recipe](winforms-live-products.json) requires seven actual source

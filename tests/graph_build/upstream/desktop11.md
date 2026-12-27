@@ -26,7 +26,7 @@ require physical runfiles. The example enables both optional checks.
 ```sh
 export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
 export DESKTOP_GRAPH=true DESKTOP_TESTS=true MSYS2_ARG_CONV_EXCL='//'
-bash scripts/bazel.sh --output_base=D:/desktop run --enable_runfiles //tests/desktop:wpf
+bazelisk --output_base=D:/desktop run --enable_runfiles //tests/desktop:wpf
 # For WinForms select //tests/desktop:winforms on a fresh runner.
 ```
 
@@ -178,7 +178,7 @@ and reference assemblies. Select runtime products by their owning project.
 
 ## Managed probes on macOS ARM64
 
-From the rules checkout run `bash scripts/bazel.sh build //tests/desktop:mappings`.
+From the rules checkout run `bazelisk build //tests/desktop:mappings`.
 Copy the selected JSON from `bazel-bin/tests/desktop` to `mappings.json`
 in a fresh source archive outside Git. Review the [document hashes](../../desktop/mappings.bzl)
 before changing pins.
@@ -216,7 +216,7 @@ in global.json to 11.0.100. Keep the Arcade pins. With ProjectSync built
 in Release, set RULES to the absolute rules checkout and resolve the SDK from there.
 
 ```sh
-sdk=$(cd "$RULES" && bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)
+sdk=$(cd "$RULES" && bazelisk run //tests/suites:dotnet -- --print-sdk-root)
 "$sdk/dotnet" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
   "$PWD" "$sdk/sdk/11.0.100" --init --project "$PROJECT" --mappings mappings.json
 bazel build //:app --jobs=2

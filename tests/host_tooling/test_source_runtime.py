@@ -48,6 +48,43 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'missing bootstrap tool'):
                 common.selected_sdk(env)
 
+    def test_bazel_executable_priority_and_empty_overrides(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            for name in ['bazelisk', 'custom bazel', 'custom bazelisk']:
+                path = root / name; path.write_text('#!/bin/sh\n'); path.chmod(0o755)
+            env = dict(PATH=str(root), RULES_MSBUILD_BAZELISK=str(root / 'custom bazelisk'),
+                       RULES_MSBUILD_BAZEL=str(root / 'custom bazel'))
+            self.assertEqual(common.selected_bazelisk(env), root / 'custom bazel')
+            env['RULES_MSBUILD_BAZEL'] = ''
+            self.assertEqual(common.selected_bazelisk(env), root / 'custom bazelisk')
+            env['RULES_MSBUILD_BAZELISK'] = ''
+            self.assertEqual(common.selected_bazelisk(env), root / 'bazelisk')
+            env['RULES_MSBUILD_BAZEL'] = str(root / 'missing')
+            with self.assertRaisesRegex(ValueError, 'Provide RULES_MSBUILD_BAZEL'):
+                common.selected_bazelisk(env)
+
+    def test_direct_bazel_commands_pin_foreign_workspaces_and_batch_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            binary = root / 'selected bazel'
+            binary.write_text('#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps([os.environ["USE_BAZEL_VERSION"],*sys.argv[1:]]))\n')
+            binary.chmod(0o755)
+            (root / '.bazelversion').write_text('foreign-version')
+            expected = (ROOT / '.bazelversion').read_text().strip()
+            for mode, arguments, prefix in [('server', ['query', '//...'], []), ('batch', ['query', '//...'], ['--batch']),
+                    ('batch', ['--batch', 'query', '//...'], []), ('batch', ['--version'], []),
+                    ('batch', ['run', '//:app', '--', '--batch'], ['--batch'])]:
+                with self.subTest(mode=mode, arguments=arguments):
+                    env = dict(os.environ, RULES_MSBUILD_BAZEL=str(binary), RULES_MSBUILD_BAZEL_MODE=mode, USE_BAZEL_VERSION='')
+                    command = common.bazel_command(arguments, env)
+                    self.assertEqual(json.loads(subprocess.check_output(command, cwd=root, env=env, text=True)),
+                                     [expected, *prefix, *arguments])
+                    self.assertEqual(env.get('BAZELISK_HOME'), os.environ.get('BAZELISK_HOME'))
+            env = dict(RULES_MSBUILD_BAZEL=str(binary), RULES_MSBUILD_BAZEL_MODE='unknown')
+            with self.assertRaisesRegex(ValueError, 'batch or server'):
+                common.bazel_command(['query'], env)
+
     def test_sdk_query_runs_in_rules_repository_and_preserves_native_path(self):
         with tempfile.TemporaryDirectory() as temporary:
             sdk = Path(temporary).resolve() / 'SDK with spaces'; sdk.mkdir()
@@ -55,10 +92,10 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             with patch.object(common, 'selected_bazelisk', return_value=Path('/external/bazelisk')), \
                  patch.object(common.subprocess, 'check_output', return_value=str(sdk) + '\n') as query:
                 self.assertEqual(common.selected_sdk({}), sdk)
-                self.assertEqual(query.call_args.args[0], ['bash', str(ROOT / 'scripts/bazel.sh'), 'run',
+                self.assertEqual(query.call_args.args[0], ['/external/bazelisk', 'run',
                     '//tests/suites:dotnet', '--', '--print-sdk-root'])
                 self.assertEqual(query.call_args.kwargs['cwd'], ROOT)
-                self.assertEqual(query.call_args.kwargs['env']['RULES_MSBUILD_BAZELISK'], '/external/bazelisk')
+                self.assertEqual(query.call_args.kwargs['env']['USE_BAZEL_VERSION'], (ROOT / '.bazelversion').read_text().strip())
                 query.return_value = 'unexpected log\n' + str(sdk) + '\n'
                 with self.assertRaisesRegex(ValueError, 'one SDK root'):
                     common.selected_sdk({})
@@ -117,7 +154,8 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             base = Path(temporary)
             save(base/'setup.json', dict(workspace=str(base/'workspace'), environment={
                 'DOTNET_CLI_USE_MSBUILD_SERVER': 'true', 'MSBUILDUSESERVER': '1'}))
-            with patch.dict(os.environ, {'DOTNET_CLI_USE_MSBUILD_SERVER': 'true', 'MSBUILDUSESERVER': '1'}):
+            with patch.dict(os.environ, {'DOTNET_CLI_USE_MSBUILD_SERVER': 'true', 'MSBUILDUSESERVER': '1'}), \
+                    patch.object(common, 'selected_bazelisk', return_value=Path('/external/bazelisk')):
                 for action in ('build', 'test', 'run'):
                     _, _, env = build_command(base, action)
                     self.assertEqual(env['DOTNET_CLI_USE_MSBUILD_SERVER'], 'false')
@@ -172,9 +210,11 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 result = subprocess.run([wrapper, 'build', '//:app', override], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 2)
             save(base/'setup.json', dict(workspace=str(base/'workspace'), identity={'bazelCacheReadOnly': True},
-                environment={'RULES_MSBUILD_BAZELISK': str(wrapper)}, bazelWrapperSha256=digest(wrapper)))
-            with patch.dict(os.environ, {'RULES_MSBUILD_BAZELISK': '/host/override'}):
-                _, _, env = build_command(base, 'build')
+                environment={'RULES_MSBUILD_BAZELISK': str(wrapper), 'RULES_MSBUILD_BAZEL': '/retired/launcher'}, bazelWrapperSha256=digest(wrapper)))
+            with patch.dict(os.environ, {'RULES_MSBUILD_BAZELISK': '/host/override', 'RULES_MSBUILD_BAZEL': '/host/other'}):
+                command, _, env = build_command(base, 'build')
+                self.assertEqual(command[0], str(wrapper.resolve()))
+                self.assertEqual(env['RULES_MSBUILD_BAZEL'], str(wrapper))
                 self.assertEqual(env['RULES_MSBUILD_BAZELISK'], str(wrapper))
             wrapper.write_text('changed')
             with self.assertRaisesRegex(ValueError, 'wrapper is missing or changed'):
@@ -614,7 +654,8 @@ class SourceRuntimeSetupTests(unittest.TestCase):
                 self.assertEqual(execute.call_args.args[0][-5:],['--run','--bazel-cache-read-only','--','--test','argument with spaces'])
 
     def test_run_uses_the_prepared_workspace_and_forwards_arguments(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(common, 'selected_bazelisk', return_value=Path('/external/bazelisk')):
             base = Path(temporary)
             (base/'setup.json').write_text(json.dumps(dict(workspace=str(base/'workspace'),environment={'USE_BAZEL_VERSION':'9.3.3'})))
             command,cwd,env=build_command(base,'run',['--describe-runtime','argument with spaces'])

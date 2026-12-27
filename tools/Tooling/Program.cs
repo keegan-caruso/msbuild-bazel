@@ -67,7 +67,15 @@ internal static class Program
             throw new InvalidDataException("SDK version differs");
         }
 
-        var bazel = Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL") ?? Path.Combine(root, "scripts/bazel.sh");
+        var bazel = Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL");
+        if (string.IsNullOrEmpty(bazel))
+        {
+            bazel = Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZELISK");
+        }
+        if (string.IsNullOrEmpty(bazel))
+        {
+            bazel = OperatingSystem.IsWindows() ? "bazelisk.exe" : "bazelisk";
+        }
         var actual = ReadVersion(bazel, root);
         var selectedBazel = Environment.GetEnvironmentVariable("USE_BAZEL_VERSION");
         var expected = "bazel " + (string.IsNullOrEmpty(selectedBazel) ? File.ReadAllText(Path.Combine(root, ".bazelversion")).Trim() : selectedBazel);

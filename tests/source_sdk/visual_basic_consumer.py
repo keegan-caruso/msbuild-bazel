@@ -1,12 +1,11 @@
 """Run the mixed VB/C# integration fixture with the full Linux ARM64 VMR 11 SDK."""
 
 import argparse
-import os
 from pathlib import Path
 import shutil
 import subprocess
 
-from bazel_runner import bazel_binary
+from bazel_runner import bazel_binary, bazel_environment, bazel_startup
 from source_action_recovery import actions, check_direct_sdk
 
 
@@ -29,11 +28,16 @@ def main():
 
     module = (rules / 'examples/source-sdk-app/MODULE.bazel').read_text()
     (fixture / 'MODULE.bazel').write_text(module.replace('"../.."', '"../msbuild-bazel"'))
-    bazel = bazel_binary()
-    subprocess.run([bazel, 'build', '//tests/integration:rules_archive'], cwd=rules, check=True)
-    env = dict(os.environ, SDK_CACHE_URL=args.cache_url, BIT_WORKSPACE_DIR=str(fixture), BIT_BAZEL_BINARY=bazel,
-               TEST_TMPDIR=str(output), RULES_ARCHIVE=str(rules / 'bazel-bin/tests/integration/rules.tar'))
-    subprocess.run(['bash', str(integration / 'visual_basic.sh')], env=env, check=True)
+    env = bazel_environment()
+    subprocess.run(bazel_startup('build', '//tests/integration:rules_archive', '//tests/integration:Integration'),
+                   cwd=rules, env=env, check=True)
+    sdk = subprocess.check_output(bazel_startup('run', '//tests/suites:dotnet', '--', '--print-sdk-root'),
+                                  cwd=rules, env=env, text=True).strip()
+    tools = rules / 'bazel-bin/tests/integration'
+    env.update(SCENARIO='visual_basic', SDK_CACHE_URL=args.cache_url, BIT_WORKSPACE_DIR=str(fixture),
+               BIT_BAZEL_BINARY=bazel_binary(), TEST_TMPDIR=str(output), RULES_ARCHIVE=str(tools / 'rules.tar'),
+               INTEGRATION_HOST=str(Path(sdk) / 'dotnet'), INTEGRATION_TOOL=str(tools / 'Integration.tool'))
+    subprocess.run(['bash', str(integration / 'managed.sh')], cwd=rules, env=env, check=True)
     check_direct_sdk(output / 'sync.execution.json', require_hit=bool(args.cache_url))
     for stage, value in [('seed', 1), ('body', 2), ('independent-recovery', 2), ('recovered-edit', 3)]:
         lines = (output / (stage + '.log')).read_text().splitlines()

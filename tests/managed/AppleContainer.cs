@@ -27,7 +27,8 @@ public sealed class AppleContainer : ToolFixture
             }
         }
         Assert.Equal("/usr/local/bin/bazelisk", tools["RULES_MSBUILD_BAZELISK"]);
-        Assert.Equal("/opt/rules_msbuild-toolchain/scripts/bazel.sh", tools["RULES_MSBUILD_BAZEL"]);
+        Assert.Contains("COPY .bazelversion ./", dockerfile);
+        Assert.Contains("USE_BAZEL_VERSION=\"$(cat .bazelversion)\" bazelisk --version", dockerfile);
         Assert.Equal("/opt/dotnet", tools["RULES_MSBUILD_DOTNET_ROOT"]);
     }
 
@@ -129,7 +130,7 @@ public sealed class AppleContainer : ToolFixture
         env[cacheUrl] = "http://cache.invalid:8080";
         guest = Read("guest");
         var start = guest.IndexOf("if [[ -n \"${RULES_MSBUILD_SHARED_CACHE_URL", StringComparison.Ordinal);
-        var end = guest.IndexOf("bash scripts/bazel.sh --version", start, StringComparison.Ordinal);
+        var end = guest.IndexOf("bazelisk --version", start, StringComparison.Ordinal);
         var configuration = guest[start..end];
         env["HOME"] = Root;
         void Configure()
