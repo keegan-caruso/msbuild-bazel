@@ -13,6 +13,14 @@ exports_files(
     ],
 )
 
+exports_files(
+    ["GraphChain.cs"],
+    visibility = [
+        "//:__pkg__",
+        "//tests/integration:__pkg__",
+    ],
+)
+
 filegroup(
     name = "sources",
     srcs = glob(["*.cs"]) + [
