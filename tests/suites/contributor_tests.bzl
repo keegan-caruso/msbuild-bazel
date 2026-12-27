@@ -8,7 +8,7 @@ _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
 _FIXTURE_HOST = _GRAPH + "fixture_host.py"
 
-_COMPONENT = [
+_SDK_PREPARATION = [
     _FIXTURE_HOST,
     _SDK + "inventory.py",
     _SDK + "source_action_prepare.py",
@@ -16,7 +16,7 @@ _COMPONENT = [
 ]
 
 _BENCH = ["scripts/toolchains.json", "global.json", ".bazelversion"] + [_GRAPH + file for file in ["process_memory.py", "sdk_benchmark.py"]]
-_TEMPLATES = _COMPONENT + ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pin-linux-arm64-11.json"] + [_SDK + file for file in [
+_TEMPLATES = _SDK_PREPARATION + ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pin-linux-arm64-11.json"] + [_SDK + file for file in [
     "pin.json",
     "pin-linux-x64.json",
     "runtime_strip.bzl",
@@ -24,26 +24,16 @@ _TEMPLATES = _COMPONENT + ["//msbuild/source_sdk:source_action.bzl", "//msbuild/
     "sdk-layout-linux-arm64-11.json",
     "sdk_zstd.py",
 ]]
-_COMPONENT_GRAPH = _TEMPLATES + [_SDK + "component_graph_prepare.py", _SDK + "component_sources.py"]
 _NATIVE = ["global.json", "tests/runtime/native_driver.py", "tests/runtime/native-packages.json", "tests/runtime/native-packages-x64.json", "tests/runtime/native-packages-sdk-x64.json", "tests/runtime/native-packages-shared-x64.json", "//:native_preparation_sources", "tests/runtime/native_environment.py"]
 _RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "linux_action_recovery.py"]
 
 _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
-    "source_sdk/archive_inputs": _COMPONENT,
+    "source_sdk/archive_inputs": _SDK_PREPARATION,
     "source_sdk/bootstrap_preparation": [".bazelversion", _SDK + "prepare_x64_bootstrap.py"] + [
         "scripts/source_runtime/" + file + ".py"
         for file in ["__init__", "acquisition", "common", "state"]
-    ],
-    "source_sdk/component_graph_prepare": _COMPONENT_GRAPH,
-    "source_sdk/component_sdk11": _COMPONENT_GRAPH + _BENCH + [
-        _SDK + "component_sdk11.py",
-        _SDK + "test_source_action_prepare.py",
-        _SDK + "component_action.bzl",
-        _SDK + "component_outputs.py",
-        _SDK + "evaluate_graph.py",
-        "//:native_preparation_sources",
     ],
     "source_sdk/consumer_scenarios": [_FIXTURE_HOST, ".bazelversion", _SDK + "bazel_runner.py", _SDK + "consumer_scenarios.py", _SDK + "source_action_recovery.py"],
     "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl"],
@@ -83,8 +73,6 @@ _INPUTS = {
         _UPSTREAM + f + ".py"
         for f in ["runtime_product_inventory", "runtime_downloaded_prepare", "runtime_contract", "runtime_prepare", "runtime_source_compatibility", "runtime_feed_config", "runtime_sync_inputs"]
     ],
-    "source_sdk/component_outputs": _COMPONENT + ["tests/source_sdk/component_outputs.py"],
-    "source_sdk/component_sources": _COMPONENT + ["tests/source_sdk/component_sources.py"],
     "source_sdk/inventory": [_FIXTURE_HOST, _SDK + "inventory.py"],
     "source_sdk/native_overlay": [
         "tests/source_sdk/native_overlay/install.py",

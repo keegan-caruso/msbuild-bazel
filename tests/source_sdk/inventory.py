@@ -9,8 +9,7 @@ from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
-_HERE = Path(__file__).resolve().parent
-_GRAPH_BUILD = _HERE if (_HERE / 'fixture_host.py').is_file() else _HERE.parent / 'graph_build'
+_GRAPH_BUILD = Path(__file__).resolve().parents[1] / 'graph_build'
 if str(_GRAPH_BUILD) not in sys.path:
     sys.path.insert(0, str(_GRAPH_BUILD))
 
