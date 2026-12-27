@@ -1,9 +1,49 @@
 """Checked reference/runtime trees for the WinForms source fixture."""
 
 load("//msbuild:defs.bzl", "msbuild_layout")
+load("//msbuild/testing:defs.bzl", "bootstrap_project")
 load("//tests/desktop/packs:defs.bzl", _winforms_packs = "winforms_packs")
 
 winforms_packs = _winforms_packs
+
+_SDK = Label("//msbuild:toolchain_type")
+
+def _products_tool(ctx):
+    sdk = ctx.toolchains[_SDK]
+    tool = ctx.actions.declare_directory(ctx.label.name + ".tool")
+    bootstrap_project(
+        ctx,
+        sdk.dotnet,
+        ctx.file._project,
+        depset([ctx.file._project] + ctx.files._srcs, transitive = [sdk.managed]),
+        [tool],
+        "WinFormsProductsBootstrap",
+    )
+    return [DefaultInfo(files = depset([tool]))]
+
+winforms_products_tool = rule(
+    implementation = _products_tool,
+    toolchains = [_SDK],
+    attrs = {
+        "_project": attr.label(default = Label("//tests/desktop/packs:WinFormsProducts.csproj"), allow_single_file = True),
+        "_srcs": attr.label_list(default = [Label("//tests/desktop/packs:" + file) for file in [
+            "WinFormsProducts.cs.txt",
+            "Select.cs.txt",
+            "Directory.Build.props",
+        ]], allow_files = True),
+    },
+)
+
+def _run(ctx, tool, mnemonic, args, inputs, outputs):
+    sdk = ctx.toolchains[_SDK]
+    ctx.actions.run(
+        executable = sdk.dotnet,
+        arguments = [tool.path + "/WinFormsProducts.dll"] + args,
+        inputs = depset([tool] + inputs, transitive = [sdk.runtime]),
+        outputs = outputs,
+        mnemonic = mnemonic,
+        execution_requirements = {"block-network": "1"},
+    )
 
 def _verify(ctx):
     request = ctx.actions.declare_file(ctx.label.name + ".request.json")
@@ -19,22 +59,17 @@ def _verify(ctx):
         "role": ctx.attr.role,
         "entries": entries,
     }))
-    ctx.actions.run(
-        executable = ctx.attr.verifier[DefaultInfo].files_to_run,
-        arguments = [request.path, output.path],
-        inputs = depset([request, ctx.file.manifest] + ctx.files.sources),
-        outputs = [output],
-        mnemonic = "WinFormsLayoutVerify",
-    )
+    _run(ctx, ctx.file.verifier, "WinFormsLayoutVerify", [request.path, output.path], [request, ctx.file.manifest] + ctx.files.sources, [output])
     return [DefaultInfo(files = depset([output]))]
 
 _verify_layout = rule(
     implementation = _verify,
+    toolchains = [_SDK],
     attrs = {
         "manifest": attr.label(mandatory = True, allow_single_file = True),
         "role": attr.string(mandatory = True, values = ["references", "runtime"]),
         "sources": attr.label_keyed_string_dict(allow_files = True),
-        "verifier": attr.label(mandatory = True, executable = True, cfg = "exec"),
+        "verifier": attr.label(mandatory = True, allow_single_file = True),
     },
 )
 
@@ -46,7 +81,7 @@ def winforms_layouts(name, references, runtime, manifest, verifier):
         references: Individual declared file labels mapped to reference names.
         runtime: Individual declared file labels mapped to runtime names.
         manifest: Expected role/path SHA-256 inventory.
-        verifier: Caller-declared pinned Python executable.
+        verifier: Managed verifier built by winforms_products_tool.
     """
     for role, sources in [("references", references), ("runtime", runtime)]:
         check = name + "_" + role + "_verified"
@@ -78,17 +113,18 @@ def _select(ctx):
         "manifest": ctx.outputs.manifest.path,
         "root": ctx.outputs.contract.dirname + "/" + ctx.label.name,
     }))
-    ctx.actions.run(
-        executable = ctx.attr.selector[DefaultInfo].files_to_run,
-        arguments = [request.path],
-        inputs = [request, ctx.file.workspace, ctx.file.lock, ctx.file.recipe] + archives,
-        outputs = ctx.outputs.members + [ctx.outputs.manifest, ctx.outputs.contract],
-        mnemonic = "WinFormsSelect",
-        execution_requirements = {"block-network": "1"},
+    _run(
+        ctx,
+        ctx.file.selector,
+        "WinFormsSelect",
+        [request.path],
+        [request, ctx.file.workspace, ctx.file.lock, ctx.file.recipe] + archives,
+        ctx.outputs.members + [ctx.outputs.manifest, ctx.outputs.contract],
     )
 
 winforms_products = rule(
     implementation = _select,
+    toolchains = [_SDK],
     attrs = {
         "archives": attr.label(mandatory = True),
         "contract": attr.output(mandatory = True),
@@ -97,7 +133,7 @@ winforms_products = rule(
         "manifest": attr.output(mandatory = True),
         "members": attr.output_list(mandatory = True),
         "recipe": attr.label(mandatory = True, allow_single_file = True),
-        "selector": attr.label(mandatory = True, executable = True, cfg = "exec"),
+        "selector": attr.label(mandatory = True, allow_single_file = True),
         "workspace": attr.label(mandatory = True, allow_single_file = True),
     },
 )

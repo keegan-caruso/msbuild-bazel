@@ -1,0 +1,318 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using static System.IO.Path;
+
+// Shared by the standalone driver and the two offline Bazel actions.
+internal static class WinFormsProducts
+{
+    internal const string Commit = "b49a70610a82133a395227d80efce1ed2c296131";
+    internal static readonly string[] Cultures = "cs de es fr it ja ko pl pt-BR ru tr zh-Hans zh-Hant".Split(' ');
+    internal static readonly string[] Localized = ["Microsoft.VisualBasic.Forms", "System.Windows.Forms",
+        "System.Windows.Forms.Design", "System.Windows.Forms.Primitives"];
+    internal static readonly Dictionary<string, string> Required = new()
+    {
+        ["Accessibility"] = "Accessibility", ["Microsoft.VisualBasic"] = "Microsoft.VisualBasic.Facade",
+        ["System.Drawing"] = "System.Drawing.Facade", ["Microsoft.VisualBasic.Forms"] = "Microsoft.VisualBasic.Forms",
+        ["System.Drawing.Common"] = "System.Drawing.Common", ["System.Private.Windows.Core"] = "System.Private.Windows.Core",
+        ["System.Private.Windows.GdiPlus"] = "System.Private.Windows.GdiPlus", ["System.Windows.Forms"] = "System.Windows.Forms",
+        ["System.Windows.Forms.Primitives"] = "System.Windows.Forms.Primitives"
+    };
+    internal static readonly Dictionary<string, string> Design = new()
+    {
+        ["System.Design"] = "System.Design.Facade", ["System.Drawing.Design"] = "System.Drawing.Design.Facade",
+        ["System.Windows.Forms.Design.Editors"] = "System.Windows.Forms.Design.Editors.Facade3x"
+    };
+    internal static Dictionary<string, string> Owners(bool direct)
+    {
+        var owners = new Dictionary<string, string>(Required) { ["System.Windows.Forms.Design"] = "System.Windows.Forms.Design" };
+        if (direct)
+            foreach (var pair in Design) owners.Add(pair.Key, pair.Value);
+        return owners;
+    }
+
+    internal record Asset(string Path, string Sha256);
+    internal record Pair(Asset Reference, Asset Runtime);
+    internal record Resource(string Path, string Sha256, string Destination) : Asset(Path, Sha256);
+    internal record Manifest(int SchemaVersion, string SourceCommit, Dictionary<string, Pair> Assemblies, List<Resource> Resources);
+    internal record Entry(string Source, string Destination, string Sha256, string Kind, string Name);
+    internal record Package(string Version, string Reference, string Runtime);
+    internal record Recipe(string SourceCommit, Dictionary<string, string?> SourceReferences, Dictionary<string, Package> Packages,
+        Dictionary<string, string[]> RuntimeOnlyAssemblies);
+    internal record Selection(string Workspace, string Lock, string[] Archives, string Recipe, string Root, string Contract, string Manifest);
+    internal record Contract(string SourceCommit, Dictionary<string, string> References, Dictionary<string, string> Runtime);
+    internal record Member(string Source, string Path);
+    internal record Verification(string Manifest, string Role, Member[] Entries);
+
+    internal static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        AllowDuplicateProperties = false,
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        WriteIndented = true,
+        NewLine = "\n"
+    };
+    internal static T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json)!;
+    internal static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Json) + "\n");
+    internal static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+    internal static string Hash(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
+    internal static string Relative(string path)
+    {
+        Require(!path.Contains('\\') && !path.Contains(':') && !path.Split('/').Any(p => p is "" or "." or ".."),
+            "Expected a portable relative asset path: " + path);
+        return path;
+    }
+    internal static string Regular(string root, string path)
+    {
+        string current = root;
+        foreach (string part in Relative(path).Split('/'))
+        {
+            current = Combine(current, part);
+            Require(!File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint), "Unexpected symlink: " + current);
+        }
+        return current;
+    }
+    internal static string Fresh(string root)
+    {
+        Require(!Exists(root) && new DirectoryInfo(root).LinkTarget is null, "Destination already exists: " + root);
+        return Directory.CreateDirectory(root).FullName;
+    }
+    internal static string Target(string path)
+    {
+        Directory.CreateDirectory(GetDirectoryName(GetFullPath(path))!);
+        return path;
+    }
+
+    internal static List<Entry> Validate(Manifest manifest, string root)
+    {
+        Require(manifest.SchemaVersion == 1 && Regex.IsMatch(manifest.SourceCommit, @"\A[0-9a-f]{40}\z"), "Expected schema 1 and full source commit");
+        Require(Required.Keys.All(manifest.Assemblies.ContainsKey), "Missing required source assemblies");
+        var records = new List<Entry>();
+        var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(Asset asset, string destination, string kind, string name)
+        {
+            string path = Regular(GetFullPath(root), asset.Path);
+            Require(destinations.Add(destination), "Duplicate asset destination: " + destination);
+            Require(Hash(path) == asset.Sha256, "Source digest mismatch: " + path);
+            records.Add(new(path, destination, asset.Sha256, kind, name));
+        }
+        foreach (var (name, pair) in manifest.Assemblies.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            Require(Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9.]*\z") && name.ToLowerInvariant() is not ("source.assets" or "consumer"),
+                "Invalid assembly name: " + name);
+            Require(GetFileName(pair.Reference.Path) == name + ".dll" && GetFileName(pair.Runtime.Path) == name + ".dll",
+                "Asset filename must match assembly name: " + name);
+            Add(pair.Reference, "ref/" + name + ".dll", "reference", name);
+            Add(pair.Runtime, "runtime/" + name + ".dll", "runtime", name);
+        }
+        foreach (var item in manifest.Resources)
+        {
+            var match = Regex.Match(Relative(item.Destination), @"\A[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*/([^/]+)\.resources\.dll\z");
+            Require(match.Success && manifest.Assemblies.ContainsKey(match.Groups[1].Value), "Unexpected culture or resource owner: " + item.Destination);
+            Add(item, "runtime/" + item.Destination, "resource", GetFileName(item.Destination));
+        }
+        return records;
+    }
+
+    internal static Contract Stage(Manifest manifest, List<Entry> entries, string root)
+    {
+        var contract = new Contract(manifest.SourceCommit, [], []);
+        foreach (var record in entries)
+        {
+            string path = Target(Combine(root, record.Destination));
+            File.Copy(record.Source, path, true);
+            Require(Hash(path) == record.Sha256, "Source changed while staging: " + record.Source);
+            var files = record.Kind == "reference" ? contract.References : contract.Runtime;
+            files.Add(record.Destination.Split('/', 2)[1], record.Sha256);
+        }
+        string receipt = Combine(root, "runtime/source.assets.json");
+        Write(receipt, new
+        {
+            manifest.SourceCommit,
+            assemblies = manifest.Assemblies.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p =>
+                new { name = p.Key, p.Value.Runtime.Sha256, source = p.Value.Runtime.Path }),
+            resources = manifest.Resources.OrderBy(r => r.Destination, StringComparer.Ordinal).Select(r =>
+                new { r.Destination, r.Sha256, source = r.Path })
+        });
+        contract.Runtime.Add("source.assets.json", Hash(receipt));
+        return contract;
+    }
+
+    internal static (string[] Names, string[] References, string[] Runtime) Inventory(Recipe recipe)
+    {
+        string[] names = recipe.SourceReferences.Keys.Concat(recipe.Packages.Keys)
+            .Concat(recipe.RuntimeOnlyAssemblies.Values.SelectMany(v => v).Select(s => GetFileNameWithoutExtension(s)))
+            .Order(StringComparer.Ordinal).ToArray();
+        string[] refs = names.Select(name => name + ".dll").ToArray();
+        return (names, refs, [.. refs, .. from name in Localized from culture in Cultures select $"{culture}/{name}.resources.dll"]);
+    }
+
+    static void CheckClosure(string graph, Dictionary<string, string> owners, Recipe recipe)
+    {
+        var expected = owners.Keys.Select(k => k + ".dll").ToHashSet();
+        expected.UnionWith(recipe.Packages.Values.SelectMany(p => new[] { p.Reference, p.Runtime }));
+        expected.UnionWith(recipe.RuntimeOnlyAssemblies.Values.SelectMany(v => v));
+        var actual = new HashSet<string>();
+        foreach (var (name, owner) in owners)
+        {
+            string reference = $"artifacts/obj/{owner}/Release/net11.0/ref/{name}.dll";
+            Require(recipe.SourceReferences[name] == (File.Exists(Combine(graph, reference)) ? reference : null),
+                "Unexpected reference assembly selection: " + name);
+            var deps = Read<JsonObject>(Combine(graph, $"artifacts/bin/{owner}/Release/net11.0/{name}.deps.json"));
+            foreach (var target in deps["targets"]!.AsObject())
+            foreach (var (_, item) in target.Value!.AsObject())
+            {
+                Require(!(item!["native"]?.AsObject().Count > 0), "Unexpected native dependency in " + name);
+                if (item["runtime"] is JsonObject runtime) actual.UnionWith(runtime.Select(pair => pair.Key));
+                if (item["runtimeTargets"] is JsonObject targets)
+                    foreach (var (path, details) in targets)
+                    {
+                        Require((string?)details!["assetType"] == "runtime", "Unexpected runtime asset type: " + path);
+                        actual.Add(path);
+                    }
+            }
+        }
+        Require(actual.SetEquals(expected), $"Unmatched runtime dependencies: missing {string.Join(", ", expected.Except(actual))}, extra {string.Join(", ", actual.Except(expected))}");
+    }
+
+    internal static Manifest Materialize(string graph, string lockFile, string[] archives, string output, Recipe recipe, bool direct)
+    {
+        var owners = Owners(direct);
+        Require(recipe.SourceCommit == Commit && owners.Keys.ToHashSet().SetEquals(recipe.SourceReferences.Keys), "Expected the pinned source selection");
+        Require(!owners.Keys.Intersect(recipe.Packages.Keys).Any(), "Package selection cannot replace source products");
+        Require(recipe.RuntimeOnlyAssemblies.Keys.All(recipe.Packages.ContainsKey), "Runtime-only assemblies require a selected package");
+        if (direct) CheckClosure(graph, owners, recipe);
+        var packages = Read<JsonObject>(lockFile)["packages"]!.AsArray();
+        Fresh(output);
+        var manifest = new Manifest(1, Commit, [], []);
+        var origins = new List<JsonObject>();
+        var runtimeOnly = new List<string>();
+        var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Asset Save(Stream stream, string path, JsonObject info)
+        {
+            using (stream)
+            {
+                Require(destinations.Add(Relative(path)), "Duplicate product destination: " + path);
+                string file = Target(Combine(output, path));
+                using (var dest = File.Create(file)) stream.CopyTo(dest);
+                info["path"] = path;
+                string sha = Hash(file);
+                info["sha256"] = sha;
+                origins.Add(info);
+                return new(path, sha);
+            }
+        }
+        Asset FromGraph(string path, string kind) => Save(File.OpenRead(Combine(graph, Relative(path))), "source/" + path,
+            new() { ["origin"] = "source-" + kind, ["original"] = path });
+        foreach (var (name, owner) in owners.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            string folder = $"artifacts/bin/{owner}/Release/net11.0";
+            var runtime = FromGraph($"{folder}/{name}.dll", "runtime");
+            var reference = recipe.SourceReferences[name] is string path ? FromGraph(path, "reference") : runtime;
+            manifest.Assemblies.Add(name, new(reference, runtime));
+            foreach (string subdir in Directory.GetDirectories(Combine(graph, folder)).Order(StringComparer.Ordinal))
+            {
+                string member = GetFileName(subdir) + "/" + name + ".resources.dll";
+                if (!File.Exists(Combine(graph, folder, member))) continue;
+                var satellite = FromGraph(folder + "/" + member, "satellite");
+                manifest.Resources.Add(new(satellite.Path, satellite.Sha256, member));
+            }
+        }
+        foreach (var (name, members) in recipe.Packages.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            var locked = packages.Where(p => string.Equals((string?)p!["id"], name, StringComparison.OrdinalIgnoreCase) &&
+                (string?)p["version"] == members.Version).ToArray();
+            Require(locked.Length == 1, $"Expected one locked package: {name}/{members.Version}");
+            string filename = $"{name}.{members.Version}.nupkg".ToLowerInvariant();
+            string[] files = archives.Where(p => GetFileName(p) == filename).ToArray();
+            Require(files.Length == 1, "Expected one producer archive: " + filename);
+            string hash = Hash(files[0]);
+            Require(hash == (string?)locked[0]!["sha256"], "Producer archive digest mismatch: " + filename);
+            using var package = ZipFile.OpenRead(files[0]);
+            Require(!direct || !package.Entries.Any(e => e.FullName.StartsWith("ref/", StringComparison.OrdinalIgnoreCase)
+                && e.Name.Equals(name + ".dll", StringComparison.OrdinalIgnoreCase)), "Unreviewed package reference assembly: " + name);
+            Asset Extract(string member, string role)
+            {
+                string file = GetFileName(Relative(member));
+                Require(role == "runtime-only" || file == name + ".dll", "Package member must match assembly: " + member);
+                string folder = role == "reference" ? role : "runtime";
+                var entry = package.Entries.Single(e => e.FullName == member);
+                return Save(entry.Open(), $"packages/{name}/{members.Version}/{folder}/{file}", new()
+                {
+                    ["package"] = name, ["version"] = members.Version, ["archiveSha256"] = hash,
+                    ["origin"] = "locked-package-" + role, ["member"] = member
+                });
+            }
+            manifest.Assemblies.Add(name, new(Extract(members.Reference, "reference"), Extract(members.Runtime, "runtime")));
+            foreach (string member in recipe.RuntimeOnlyAssemblies.GetValueOrDefault(name, []))
+            {
+                var asset = Extract(member, "runtime-only");
+                string assembly = GetFileNameWithoutExtension(member);
+                Require(manifest.Assemblies.TryAdd(assembly, new(asset, asset)), "Duplicate runtime-only assembly: " + assembly);
+                runtimeOnly.Add(assembly);
+            }
+        }
+        Validate(manifest, output);
+        Write(Combine(output, "manifest.json"), manifest);
+        Write(Combine(output, "provenance.json"), new
+        {
+            origins,
+            sourceReferenceFallback = recipe.SourceReferences.Where(p => p.Value is null).Select(p => p.Key).Order(StringComparer.Ordinal),
+            runtimeOnlyReferenceFallback = runtimeOnly
+        });
+        return manifest;
+    }
+
+    internal static void Select(Selection request)
+    {
+        var recipe = Read<Recipe>(request.Recipe);
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string products = Combine(temp.FullName, "products");
+            var manifest = Materialize(request.Workspace, request.Lock, request.Archives, products, recipe, true);
+            var entries = Validate(manifest, products);
+            var (_, references, runtime) = Inventory(recipe);
+            Require(entries.Select(e => e.Destination).ToHashSet().SetEquals(
+                references.Select(r => "ref/" + r).Concat(runtime.Select(r => "runtime/" + r))), "Unexpected WinForms assembly or satellite inventory");
+            Write(request.Contract, Stage(manifest, entries, request.Root));
+            Write(request.Manifest, manifest);
+        }
+        finally { temp.Delete(true); }
+    }
+
+    internal static string Marker(string role, string commit, Dictionary<string, string> files) =>
+        JsonSerializer.Serialize(new { files = new SortedDictionary<string, string>(files, StringComparer.Ordinal), role, sourceCommit = commit }, Json) + "\n";
+
+    internal static string VerifyLayout(Verification request)
+    {
+        var contract = Read<Contract>(request.Manifest);
+        var expected = request.Role switch
+        {
+            "references" => contract.References,
+            "runtime" => contract.Runtime,
+            _ => throw new InvalidDataException("Unexpected layout role")
+        };
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in request.Entries)
+        {
+            Require(names.Add(Relative(entry.Path)) && entry.Path != ".verified.json", "Duplicate or reserved layout destination");
+            Require(expected.TryGetValue(entry.Path, out string? sha), "Unexpected layout member: " + entry.Path);
+            Require(Hash(entry.Source) == sha, "Layout digest mismatch: " + request.Role + "/" + entry.Path);
+        }
+        Require(names.Count == expected.Count, "Missing layout member");
+        return Marker(request.Role, contract.SourceCommit, expected);
+    }
+}
