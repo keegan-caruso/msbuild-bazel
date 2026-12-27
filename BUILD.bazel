@@ -236,6 +236,14 @@ _QUALIFICATION_PROJECTS = {
             "//tools/ProjectSync:StarlarkLiteral.cs",
         ],
     ),
+    "source_sdk_sdk_benchmark": (
+        "tests/graph_build/Benchmarks",
+        [
+            "//tests/managed:GraphChain.cs",
+            "tests/source_sdk/Qualification/QualificationHost.cs",
+            "tests/runtime/Measurement/RecoveryTools.cs",
+        ],
+    ),
     "source_sdk_qualification": ("tests/source_sdk/Qualification", []),
 }
 

@@ -129,7 +129,7 @@ cd "$rules"
 RULES_MSBUILD_DOTNET_ROOT="$(bazelisk run //tests/suites:dotnet -- --print-sdk-root)"
 export RULES_MSBUILD_DOTNET_ROOT
 "$RULES_MSBUILD_DOTNET_ROOT/dotnet" build tools/ProjectSync -c Release
-python3 tests/graph_build/sdk_benchmark.py "$work/large" \
+bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj sdk "$work/large" \
   --source-workspace "$work/workspace" --plan auto
 ```
 

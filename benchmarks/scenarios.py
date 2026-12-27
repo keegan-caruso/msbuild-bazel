@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ADAPTERS = {
     'runtime': ['bash', ROOT/'scripts/managed.sh', 'tests/graph_build/upstream/Qualification/Qualification.csproj', 'benchmark'],
     'avalonia': [sys.executable, ROOT/'tests/graph_build/upstream/avalonia_worker.py'],
-    'synthetic': [sys.executable, ROOT/'tests/graph_build/benchmark.py'],
+    'synthetic': ['bash', ROOT/'scripts/managed.sh', 'tests/graph_build/Benchmarks/Benchmarks.csproj', 'synthetic'],
 }
 
 

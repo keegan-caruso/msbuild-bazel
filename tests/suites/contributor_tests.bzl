@@ -8,7 +8,7 @@ _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
 _FIXTURE_HOST = _GRAPH + "fixture_host.py"
 
-_BENCH = ["scripts/toolchains.json", "global.json", ".bazelversion"] + [_GRAPH + file for file in ["process_memory.py", "sdk_benchmark.py"]]
+_BENCH = [_GRAPH + file for file in ["process_memory.py", "benchmark_host.py"]]
 _TEMPLATES = ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pin-linux-arm64-11.json"] + [_SDK + file for file in [
     "pin.json",
     "pin-linux-x64.json",
@@ -34,7 +34,7 @@ _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl"],
-    "source_sdk/sdk_benchmark": _BENCH + [_FIXTURE_HOST, _SDK + "sdk_declarations.bzl", _SDK + "runtime_strip.bzl", "//msbuild/source_sdk:pin-linux-arm64-11.json"],
+    "source_sdk/process_memory": _BENCH,
     "source_sdk/sdk_zstd": [_SDK + "test_sdk_pack_layout.py", _SDK + "sdk_zstd.py", "//msbuild/source_sdk:source_action.bzl"],
     "host_tooling/cross_host_recovery": _RECOVERY + [_GRAPH + "cross_host_recovery.py", _GRAPH + "private_http_cache.py"],
     "host_tooling/linux_action_recovery": _RECOVERY,
@@ -61,6 +61,19 @@ def contributor_tests(name = "contributor_tests"):
             "//msbuild/private:graph_execution.bzl",
             "//msbuild/private:sdk_bootstrap.bzl",
             "//msbuild/private:sync_preparation.bzl",
+        ],
+    )
+    fixture_test(
+        name = "source_sdk_sdk_benchmark",
+        project = _GRAPH + "Benchmarks/Benchmarks.csproj",
+        data = _BENCH + [
+            ".bazelversion",
+            "global.json",
+            "scripts/toolchains.json",
+            _FIXTURE_HOST,
+            _GRAPH + "linux_action_recovery.py",
+            _SDK + "sdk_declarations.bzl",
+            "//msbuild/source_sdk:pin-linux-arm64-11.json",
         ],
     )
     fixture_test(
@@ -123,7 +136,7 @@ def contributor_tests(name = "contributor_tests"):
     suites = {
         "applications": [":application_qualification"],
         "runtime": [":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
-        "source_sdk": [":source_sdk_qualification"],
+        "source_sdk": [":source_sdk_qualification", ":source_sdk_sdk_benchmark"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
     }
     for key, data in _INPUTS.items():

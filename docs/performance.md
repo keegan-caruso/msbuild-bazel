@@ -150,6 +150,10 @@ With `components = True, split_fsharp = True` on Mac mini Ubuntu ARM64 (18 GiB l
 
 Earlier cross-host archive-based recovery (MacBook Pro producer → Mac mini read-only consumer over 50 GiB HTTPS cache, rules `770e5087`): producer **2,659.1 s** (`SourceSdkBuild` 1,736.9 s), consumer fetch **77.3 s** + run **11.2 s** (or **80.7 s** cold fetch+run; 11 remote hits, 1 local `dpkg-deb`, matching 411 MB archive SHA-256).
 
+## Graph benchmark controls
+
+On macOS ARM64 with SDK 11.0.100, the [managed driver](../benchmarks/README.md#managed-graph-benchmarks) passed `synthetic --projects 3 --samples 1` with authored and generated conservative contracts. In `lanes`, two edits each with warm and clean MSBuild matched graph outputs by path and SHA-256. Restore was timed separately. The `publish --width 3 --kib 3 --split` fixture matched the previous generator at `aa338c15` across 104 files, comparing parsed JSON and Starlark and all other bytes directly. These controls check the harness and leave full SDK production and HTTP recovery timings at their recorded revisions.
+
 ## Bazel-only recovery after project-cache retirement
 
 73-project locked Iced fixture on Mac mini (macOS ARM64, `--jobs=4`, 1 run per case, loopback HTTP cache, **baseline `a7c8635` / retirement `389ad528`**). Replacing `no-remote` with `no-remote-exec` let direct partitions recover from HTTP instead of recompiling all 73 projects:
@@ -160,11 +164,11 @@ Earlier cross-host archive-based recovery (MacBook Pro producer → Mac mini rea
 | 10 staged | 29.36 / 28.05 | 5.31 / **5.38** | 2.38 / 2.28 | 8.47 / 7.89 | 9.41 / 7.51 | 10 / **10** |
 | 12 split | 26.56 / 25.97 | 19.65 / **5.28** | 2.46 / 2.30 | 4.13 / 4.59 | 5.96 / 5.13 | 0 / **12** |
 
-All 8,700 paired path/SHA-256/mode checks matched (580 files/case). Recovery ran 0 compiles on retirement; body/API edits compiled 8/8 (10 groups) or 1/2 (12 split). Reproduce with `python3 tests/graph_build/cache_recovery.py "$work" "$evidence"`.
+All 8,700 paired path/SHA-256/mode checks matched (580 files/case). Recovery ran 0 compiles on retirement; body/API edits compiled 8/8 (10 groups) or 1/2 (12 split). For current [locked fixture runs](../benchmarks/README.md#managed-graph-benchmarks), use `bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj recovery "$work" "$evidence"`.
 
 ### Inferred locked graph defaults
 
-`cache_recovery.py --defaults` compares explicit 10-group staged + `cache_restore` vs. automatic inferred defaults (10 direct groups on macOS ARM64) with released native helpers:
+`recovery --defaults` compares explicit 10-group staged + `cache_restore` vs. automatic inferred defaults (10 direct groups on macOS ARM64) with released native helpers:
 
 | Case | Wall s (staged / default) | Bazel peak MiB | Spawns | Logical inputs GB |
 | --- | ---: | ---: | ---: | ---: |
@@ -177,7 +181,7 @@ All 5,800 file comparisons matched across native and managed helpers; managed he
 
 ### Stable Linux partitions
 
-Ubuntu 26.04 ARM64 guest (4 CPUs / 6 GiB, `--jobs=2`, `DOTNET_PROCESSOR_COUNT=2`, `cache_recovery.py --stable`; Restore runs inside each executing graph):
+Ubuntu 26.04 ARM64 guest (4 CPUs / 6 GiB, `--jobs=2`, `DOTNET_PROCESSOR_COUNT=2`, `recovery --stable`; Restore runs inside each executing graph):
 
 | Groups | Seed (s) | Recovery (s) | No-op (s) | Body (s) | API (s) | Body / API compiles |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
