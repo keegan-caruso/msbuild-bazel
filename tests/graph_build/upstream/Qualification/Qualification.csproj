@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../../../../tools/ProjectSync/StarlarkLiteral.cs" />
+    <Compile Include="../../../runtime/Preparation/RuntimePins.cs" />
+    <Compile Include="../../../runtime/Measurement/RecoveryTools.cs" />
+  </ItemGroup>
+</Project>
