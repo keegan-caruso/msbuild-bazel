@@ -97,21 +97,6 @@ internal sealed partial class Qualification
         }
     }
 
-    // Follow symlinked Bazel output directories before resolving relative tool links.
-    private static string Resolved(string path, int depth = 0)
-    {
-        Require(depth < 40, "Too many symbolic links at " + path);
-        var full = GetFullPath(path);
-        var current = GetPathRoot(full)!;
-        foreach (var part in full[current.Length..].Split(DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            var next = Combine(current, part);
-            current = File.ResolveLinkTarget(next, false) is { } target ? Resolved(target.FullName, depth + 1) : next;
-        }
-        Require(Path.Exists(current), current);
-        return current;
-    }
-
     private void Language(Options options, bool vb)
     {
         var cache = options.Value("cache-url") ?? "";

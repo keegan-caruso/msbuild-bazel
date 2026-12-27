@@ -5,32 +5,7 @@ public abstract class GraphFixture : ToolFixture
     protected JsonNode Contract { get; set; } = new JsonObject();
     protected GraphFixture(int count = 3, bool nested = false) : base(nested)
     {
-        if (count == 0) return;
-        Write("Directory.Build.props", "<Project><PropertyGroup><LangVersion>latest</LangVersion></PropertyGroup></Project>");
-        var projects = new JsonObject();
-        for (int i = 0; i < count; i++)
-        {
-            string reference = i == 0 ? "" : $"""<ItemGroup><ProjectReference Include="../P{i - 1}/P{i - 1}.csproj" /></ItemGroup>""";
-            string output = i == count - 1 ? "<OutputType>Exe</OutputType>" : "";
-            Write($"P{i}/P{i}.csproj", $"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>{output}</PropertyGroup>{reference}</Project>""");
-            Write($"P{i}/Code.cs", i == count - 1 ? $"System.Console.WriteLine(P{count - 2}.Value());" : $"public class P{i} {{ public static int Value() => {(i == 0 ? "1" : $"P{i - 1}.Value()")}; }}");
-        }
-        Command("restore", PathOf($"P{count - 1}/P{count - 1}.csproj"), "--source", Root, "-p:NuGetAudit=false");
-        for (int i = 0; i < count; i++)
-            projects[$"P{i}/P{i}.csproj"] = new JsonObject
-            {
-                ["Inputs"] = new JsonArray(Directory.EnumerateFiles(PathOf($"P{i}"), "*", SearchOption.AllDirectories).Select(p => (JsonNode?)JsonValue.Create(Path.GetRelativePath(Root, p).Replace('\\', '/'))).ToArray()),
-                ["OutputDirectories"] = new JsonArray($"P{i}/bin/Release/net11.0", $"P{i}/obj/Release/net11.0")
-            };
-        Contract = new JsonObject
-        {
-            ["Version"] = 1,
-            ["Entry"] = $"P{count - 1}/P{count - 1}.csproj",
-            ["SdkVersion"] = SdkVersion,
-            ["Properties"] = new JsonObject { ["Configuration"] = "Release" },
-            ["SharedInputs"] = new JsonArray("Directory.Build.props"),
-            ["Projects"] = projects
-        };
+        if (count != 0) Contract = GraphChain.Create(Root, count, SdkVersion, Command);
     }
 
     protected void RemoveDirectories(params string[] directories)
