@@ -8,6 +8,6 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Scenario.cs;scenarios/*.cs"/>
+    <Compile Include="../managed/GraphChain.cs;Scenario.cs;scenarios/*.cs"/>
   </ItemGroup>
 </Project>

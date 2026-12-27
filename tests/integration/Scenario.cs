@@ -34,8 +34,9 @@ internal sealed partial class Scenario
         return name is "RULES_ARCHIVE" or "NATIVE_HELPERS" ? Path.GetFullPath(value, runfiles) : value;
     }
 
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args is ["launcher-host", ..]) return LauncherHost(args[1..]);
         try { RunScenario(); return 0; }
         catch (Exception error)
         {

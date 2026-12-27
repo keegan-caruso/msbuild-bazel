@@ -10,7 +10,6 @@ from fixture_host import bazel_environment, bazel_startup
 ROOT = Path(__file__).resolve().parents[2]
 DIRECT = ["qualify", "sandbox_inputs", "runfiles", "design_time", "reviewed_dependencies",
           "source_groups", "output_ownership", "signing", "private_assets", "packaging_outputs"]
-NESTED = ["tools", "native_tools", "protocols", "executable_smoke", "executable_launcher"]
 
 
 def check(directory, name, command):
@@ -29,9 +28,9 @@ def main():
     args.directory.mkdir(parents=True, exist_ok=False)
     # Windows runs the same classes from the standalone Release assembly.
     if sys.platform in ("linux", "darwin"):
-        targets = ["//tests/suites:graph_" + name for name in DIRECT]
-        check(args.directory, "graph", bazel_startup("test", *targets, "--jobs=2", "--local_test_jobs=1",
+        check(args.directory, "graph", bazel_startup("test", "//tests/suites:acceptance", "--jobs=2", "--local_test_jobs=1",
                                                     "--test_output=all"))
+        return
     else:
         sdk = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
         assembly = ROOT / 'tests/managed/bin/Release/net11.0/ManagedTests.dll'
@@ -42,11 +41,8 @@ def main():
                                          '-class', case, '-result-junit', str(report)])
             if '<testcase ' not in report.read_text(encoding='utf-8'):
                 raise SystemExit(f'{case} selected no tests: {report}')
-    for name in NESTED:
-        check(args.directory, name, [sys.executable, str(ROOT / "tests/graph_build" / (name + ".py"))])
-    # The integration wrapper opens its runner and workspace through physical runfiles.
-    command = bazel_startup("--windows_enable_symlinks", "test", "--enable_runfiles") if os.name == "nt" else bazel_startup("test")
-    check(args.directory, "quickstart", [*command, "//tests/integration:quickstart", "//tests/integration:package_sdks", "--test_output=errors"])
+    check(args.directory, "integration", bazel_startup("--windows_enable_symlinks", "test", "--enable_runfiles",
+                                                       "//tests/integration:graph_acceptance", "--test_output=errors"))
 
 
 if __name__ == "__main__":
