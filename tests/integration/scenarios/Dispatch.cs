@@ -24,6 +24,11 @@ internal sealed partial class Scenario
             Remote(name[..^7].ToUpperInvariant());
             return;
         }
+        if (Env("GRAPH_PROBE") is { Length: > 0 } probe)
+        {
+            GraphProbe(probe);
+            return;
+        }
         switch (name)
         {
             case "arcade_sdk": ArcadeSdk(); break;

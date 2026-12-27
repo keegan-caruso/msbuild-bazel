@@ -4,7 +4,7 @@ using RulesMSBuild;
 public abstract class RawGraphFixture : ToolFixture
 {
     protected const string Manifest = "graph.generated.json";
-    protected string Assemble(TemporaryFolder folder, string source, string template)
+    protected static string Assemble(TemporaryFolder folder, string source, string template)
     {
         File.Copy(Path.Combine(Repository, source), folder.At("Program.cs"));
         File.Copy(Path.Combine(Repository, template), folder.At("Driver.csproj"));
@@ -12,7 +12,7 @@ public abstract class RawGraphFixture : ToolFixture
         return folder.At("bin/Release/net11.0/Driver.dll");
     }
 
-    protected string RawDriver(TemporaryFolder folder) => Assemble(folder,
+    protected internal static string RawDriver(TemporaryFolder folder) => Assemble(folder,
         "tests/graph_build/upstream/RuntimeRawGraph.cs.txt", "tests/graph_build/upstream/RuntimeRawGraph.csproj.txt");
 
     protected void ClearProducts(params string[] projects)

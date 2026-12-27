@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void ExternalProjects()
+    private static void Diamond()
     {
         foreach (var (name, dependencies) in new[] { ("Leaf", Array.Empty<string>()), ("Left", new[] { "Leaf" }),
             ("Right", new[] { "Leaf" }), ("App", new[] { "Left", "Right" }) })
@@ -12,6 +12,11 @@ internal sealed partial class Scenario
                 $"public static class {name} {{ public static int Value() => {expression}; }}");
         }
         Delete("App/Program.cs");
+    }
+
+    private void ExternalProjects()
+    {
+        Diamond();
         const string authored = """
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
             msbuild_sync(name="sync",projects=["App/App.csproj"],mappings="mappings.json")

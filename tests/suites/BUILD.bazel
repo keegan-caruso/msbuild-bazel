@@ -117,3 +117,34 @@ test_suite(
         ":dotnet_check_ProjectSync",
     ],
 )
+
+[
+    alias(
+        name = "integration_" + tool,
+        testonly = True,
+        actual = ":" + tool,
+        visibility = ["//tests/integration:__pkg__"],
+    )
+    for tool in [
+        "GraphBuild",
+        "ProjectSync",
+    ]
+]
+
+test_suite(
+    name = "acceptance",
+    tags = ["manual"],
+    tests = [
+        ":graph_design_time",
+        ":graph_output_ownership",
+        ":graph_packaging_outputs",
+        ":graph_private_assets",
+        ":graph_qualify",
+        ":graph_reviewed_dependencies",
+        ":graph_runfiles",
+        ":graph_sandbox_inputs",
+        ":graph_signing",
+        ":graph_source_groups",
+        "//tests/integration:graph_acceptance",
+    ],
+)

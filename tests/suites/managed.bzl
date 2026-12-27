@@ -37,6 +37,8 @@ _GRAPH_CASES = {
     "configurations": _GRAPH,
     "consumer_references": _SYNC,
     "design_time": _GRAPH,
+    "measurements": [],
+    "sync": _SYNC,
     "entry_properties": _SYNC,
     "evaluation_reuse": [],
     "initial_targets": _GRAPH,
@@ -69,6 +71,7 @@ _RAW_GRAPH = ["//:tests/graph_build/upstream/RuntimeRawGraph.cs.txt", "//:tests/
 _DATA = {
     "GraphInputIntegrity": ["//tools/GraphBuild:sources"],
     "GraphEntryProperties": _RAW_GRAPH,
+    "GraphMeasurements": _RAW_GRAPH,
     "GraphManagedInputs": _RAW_GRAPH + ["//:tests/runtime/Inventory.csproj.txt", "//:tests/runtime/RawTimingLog.cs.txt"],
     "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
     "GraphReviewedDependencies": ["//:tests/graph_build/ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],

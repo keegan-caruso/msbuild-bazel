@@ -14,7 +14,7 @@ public abstract class ToolFixture : IDisposable
         JsonNode.Parse(File.ReadAllText(Path.Combine(Repository, "global.json")))!["sdk"]!["version"]!.GetValue<string>();
     protected static string SelectedSdk => Path.Combine(SDK, "sdk", SdkVersion);
 
-    protected sealed class TemporaryFolder : IDisposable
+    protected internal sealed class TemporaryFolder : IDisposable
     {
         public string Root { get; } = Directory.CreateTempSubdirectory().FullName;
         public string At(string name) => Path.Combine(Root, name);

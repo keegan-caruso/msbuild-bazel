@@ -1,4 +1,5 @@
 load("@bazel_binaries//:defs.bzl", "bazel_binaries")
+load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":integration.bzl", "ARM", "LINUX", "UNIX", "integration")
 load(":steps.bzl", "QUICKSTART")
@@ -18,6 +19,7 @@ filegroup(
     srcs = [
         "Integration.csproj",
         "Scenario.cs",
+        "//tests/managed:GraphChain.cs",
     ] + glob(["scenarios/*.cs"]),
 )
 
@@ -362,3 +364,69 @@ integration(name = "design_time")
 integration(name = "generated_package")
 
 integration(name = "package_locks")
+
+# Each case uses an independent output base, including the protocol variants.
+[
+    integration(
+        name = name,
+        data = ["//tests/suites:integration_" + tool for tool in tools],
+        env = {"GRAPH_PROBE": name} | {
+            "GRAPH_" + tool.upper(): "$(rootpath //tests/suites:integration_" + tool + ")"
+            for tool in tools
+        },
+        inherit = inherit,
+        platforms = platforms,
+    )
+    for name, tools, platforms, inherit in [
+        (
+            "graph_tools",
+            ["GraphBuild"],
+            [],
+            [],
+        ),
+        (
+            "graph_task_host",
+            ["GraphBuild"],
+            [],
+            [],
+        ),
+        (
+            "graph_native_tools",
+            ["GraphBuild"],
+            [],
+            ["CC"],
+        ),
+        ("graph_mappings", [], [], []),
+        (
+            "graph_protocols",
+            [],
+            [],
+            ["GRAPH_NATIVE_ADAPTER"],
+        ),
+        ("graph_sharding", [], UNIX, []),
+        ("graph_coverage", [], UNIX, []),
+        ("graph_executable_smoke", [], [], []),
+        ("graph_consumer", [], [], []),
+        ("graph_publish", [], [], []),
+    ]
+]
+
+test_suite(
+    name = "graph_acceptance",
+    tags = ["manual"],
+    tests = [
+        ":graph_executable_launcher",
+        ":graph_executable_smoke",
+        ":graph_native_tools",
+        ":graph_protocols",
+        ":graph_tools",
+        ":package_sdks",
+        ":quickstart",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+launcher_fixtures(
+    name = "launchers",
+    testonly = True,
+)
