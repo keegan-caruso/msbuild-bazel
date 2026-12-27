@@ -1,0 +1,36 @@
+namespace System.Windows {
+    public record struct Vector;
+    public struct Int32Rect { public Int32Rect(int x, int y, int w, int h) {} }
+    public class RoutedEventArgs { public RoutedEventArgs(object e) {} }
+    public class Application { public void Shutdown() {} }
+    public class Window {
+        public Controls.Button Counter { get; } = new();
+        public Controls.TextBlock Result { get; } = new();
+        public object Swatch { get; } = new();
+        public void Show() {}
+        public void UpdateLayout() {}
+        public void Close() {}
+    }
+}
+namespace System.Windows.Controls {
+    public class Button {
+        public static object ClickEvent { get; } = new();
+        public object Content { get; } = "compiled-xaml-v1";
+        public void RaiseEvent(RoutedEventArgs e) {}
+    }
+    public class TextBlock { public string Text { get; } = "desktop-v1:2"; }
+}
+namespace System.Windows.Interop { public enum RenderMode { SoftwareOnly } }
+namespace System.Windows.Media {
+    public static class RenderOptions { public static Interop.RenderMode ProcessRenderMode { get; set; } }
+    public static class PixelFormats { public static object Pbgra32 { get; } = new(); }
+    public static class VisualTreeHelper { public static Vector GetOffset(object v) => default; }
+}
+namespace System.Windows.Media.Imaging {
+    public class RenderTargetBitmap {
+        public RenderTargetBitmap(int w, int h, double dx, double dy, object fmt) {}
+        public void Render(object v) {}
+        public void CopyPixels(Int32Rect r, byte[] p, int s, int o) {}
+    }
+}
+namespace DesktopWpf { internal class MainWindow : System.Windows.Window {} }

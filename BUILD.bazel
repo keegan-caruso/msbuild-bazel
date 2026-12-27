@@ -156,6 +156,13 @@ _QUALIFICATION_PROJECTS = {
             "//tests/support:harness_sources",
         ],
     ),
+    "desktop_qualification": (
+        "tests/graph_build/DesktopQualification",
+        [
+            "tests/graph_build/RecoveryTools.cs",
+            "//tests/desktop/packs:WinFormsProducts.cs.txt",
+        ],
+    ),
 }
 
 [
