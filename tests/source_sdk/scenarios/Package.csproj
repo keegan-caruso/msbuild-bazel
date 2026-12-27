@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <PackageId>SourceSdk.Package</PackageId>
+    <Version>1.0.0</Version>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <PackageOutputPath>bin/Package/packages/</PackageOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Value.cs" />
+  </ItemGroup>
+</Project>

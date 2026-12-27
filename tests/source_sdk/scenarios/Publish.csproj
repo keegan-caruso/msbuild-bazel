@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <PublishDir>bin/Publish/publish/</PublishDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Publish.cs" />
+  </ItemGroup>
+</Project>
