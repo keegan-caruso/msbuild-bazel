@@ -234,7 +234,6 @@ exports_files(
         "scripts/shared-cache-guest-relay.py",
         "scripts/assemble-native-toolchain.py",
         "scripts/starlark-tools.json",
-        "scripts/bazel.sh",
         "scripts/setup-runtime-demo.py",
         "scripts/toolchains.json",
         "tests/source_sdk/native_overlay/install.py",

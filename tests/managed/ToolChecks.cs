@@ -93,6 +93,17 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
     }
 
     [Fact]
+    public void BazelOverridePrecedesBazelisk()
+    {
+        var bazel = environment["RULES_MSBUILD_BAZEL"];
+        environment["RULES_MSBUILD_BAZELISK"] = PathOf("unused");
+        Check();
+        environment["RULES_MSBUILD_BAZEL"] = null;
+        environment["RULES_MSBUILD_BAZELISK"] = bazel;
+        Check();
+    }
+
+    [Fact]
     public void RepositoryPinIgnoresLegacyOverride()
     {
         environment["USE_BAZEL_VERSION"] = null;

@@ -19,6 +19,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
+from fixture_host import bazel_environment, bazel_startup
 from linux_action_recovery import rows, tree
 
 
@@ -154,8 +155,8 @@ def main():
     proxy.lock = threading.Lock()
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
     url = 'http://127.0.0.1:18723'
-    base = [str(rules / 'scripts/bazel.sh'), '--ignore_all_rc_files', '--host_jvm_args=-Xmx1024m',
-            '--output_base=' + str(output / 'bazel')]
+    env = bazel_environment(rules_root=rules)
+    base = bazel_startup('--ignore_all_rc_files', '--host_jvm_args=-Xmx1024m', '--output_base=' + str(output / 'bazel'))
     flags = ['--jobs=2', '--local_test_jobs=1', '--disk_cache=', '--remote_cache=' + url,
              '--remote_max_connections=4', '--remote_cache_async=false', '--remote_download_outputs=all',
              '--remote_upload_local_results=' + ('true' if args.phase == 'seed' else 'false')]
@@ -186,7 +187,7 @@ def main():
         cmd = base + ['test', '//:tests', '//:app'] + flags + ['--nocache_test_results', '--test_output=all',
               '--execution_log_json_file=' + str(execution)]
         report['command'] = cmd
-        result = subprocess.run(cmd, cwd=workspace, capture_output=True, text=True)
+        result = subprocess.run(cmd, cwd=workspace, env=env, capture_output=True, text=True)
         (output / 'build.log').write_text(result.stdout + result.stderr)
         report['seconds'] = time.monotonic() - started
         if result.returncode or 'WARNING: Remote Cache:' in result.stderr:
@@ -211,7 +212,7 @@ def main():
         report['graphHits'] = sum(bool(r.get('cacheHit')) for r in graph)
         report['executedTests'] = len(tests)
         app_started = time.monotonic()
-        app = subprocess.run(base + ['run', '//:app'] + flags, cwd=workspace, capture_output=True, text=True)
+        app = subprocess.run(base + ['run', '//:app'] + flags, cwd=workspace, env=env, capture_output=True, text=True)
         (output / 'app.log').write_text(app.stdout + app.stderr)
         report['appSeconds'] = time.monotonic() - app_started
         if app.returncode or 'Hello from MSBuild and Bazel' not in app.stdout + app.stderr:
@@ -228,7 +229,7 @@ def main():
             report['parityOmissions'] = []
             report['outputTreesMatch'] = True
     finally:
-        subprocess.run(base + ['shutdown'], cwd=workspace, capture_output=True, timeout=60, check=True)
+        subprocess.run(base + ['shutdown'], cwd=workspace, env=env, capture_output=True, timeout=60, check=True)
         proxy.shutdown()
         report['http'] = dict(proxy.counts)
         (output / 'report.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -30,9 +31,9 @@ def main():
     manifest = json.loads((root / 'application.json').read_text())
     assert len(manifest['managed']) == 58 and len(manifest['native']) == 8 and manifest['framework'] == '10.0.0'
     results.mkdir(parents=True, exist_ok=False)
-    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
+    environment = bazel_environment(USE_BAZEL_VERSION='9.3.3')
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
+    bazel = bazel_startup('--output_base=' + str(base))
     def invoke(arguments, label):
         start = time.monotonic()
         with (results / (label + '.log')).open('w') as log:

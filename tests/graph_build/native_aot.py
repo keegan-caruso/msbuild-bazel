@@ -32,8 +32,11 @@ def verify_publish(tools, rid):
             expected = {'win-x64': 0x8664, 'win-arm64': 0xaa64}[rid]
             if data[:2] != b'MZ' or signature != b'PE\0\0' or machine != expected:
                 raise ValueError('Wrong PE architecture for ' + name)
-    subprocess.run([tools / names[0], ROOT, 'check', '--toolchain-only'], cwd=ROOT, check=True,
-                   env=bazel_environment(RULES_MSBUILD_BAZEL=bazel_startup()[0]))
+    env = bazel_environment()
+    if not env.get('RULES_MSBUILD_DOTNET_ROOT') and not env.get('DOTNET_ROOT'):
+        env['DOTNET_ROOT'] = subprocess.check_output(
+            bazel_startup('run', '//tests/suites:dotnet', '--', '--print-sdk-root'), cwd=ROOT, env=env, text=True).strip()
+    subprocess.run([tools / names[0], ROOT, 'check', '--toolchain-only'], cwd=ROOT, check=True, env=env)
 
 
 def compare(directory, tools, rid, archive=None, released=False):

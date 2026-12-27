@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import sys
 import tarfile
 import tempfile
 import threading
@@ -25,6 +26,7 @@ class BootstrapPreparationTests(unittest.TestCase):
             barrier = threading.Barrier(2)
 
             def query(command, cwd, **kwargs):
+                self.assertEqual(command[:2], [str(Path(sys.executable).resolve()), '--batch'])
                 self.assertEqual(command[-3:], ['cquery', '//:source', '--output=files'])
                 output = cwd.parent / 'source-acquisition-bazel/external'
                 output.mkdir(parents=True)
@@ -34,7 +36,9 @@ class BootstrapPreparationTests(unittest.TestCase):
                 barrier.wait(timeout=5)
                 return ''.join('external/' + name + '\n' for name in reversed(pins))
 
-            with patch('source_runtime.acquisition.subprocess.check_output', side_effect=query), ThreadPoolExecutor(2) as pool:
+            with (patch.dict('os.environ', RULES_MSBUILD_BAZEL=sys.executable),
+                  patch('source_runtime.acquisition.subprocess.check_output', side_effect=query),
+                  ThreadPoolExecutor(2) as pool):
                 results = [pool.submit(acquire, root, pins) for _ in range(2)]
                 for result in results:
                     result.result(timeout=10)

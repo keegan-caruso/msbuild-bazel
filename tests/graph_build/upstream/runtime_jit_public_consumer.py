@@ -12,18 +12,19 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 def preparation_sources(root, output_base):
-    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
-        '--output_base=' + str(output_base) + '-handoff-' + root.name]
+    command = bazel_startup('--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+        '--output_base=' + str(output_base) + '-handoff-' + root.name)
     try:
         labels = subprocess.check_output(command + ['query', 'labels(srcs, //:sync)', '--output=label',
-            '--noshow_progress'], cwd=root, text=True).splitlines()
+            '--noshow_progress'], cwd=root, text=True, env=bazel_environment()).splitlines()
     finally:
-        subprocess.run(command + ['shutdown'], cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        subprocess.run(command + ['shutdown'], cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, env=bazel_environment())
     paths = set()
     for label in labels:
         prefix, separator, name = label.partition(':')

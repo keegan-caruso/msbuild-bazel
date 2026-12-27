@@ -23,7 +23,7 @@ _GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import digest
+from fixture_host import digest, bazel_startup, bazel_environment
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 from source_runtime.common import selected_bazelisk, selected_sdk, tool_version_check
@@ -151,7 +151,7 @@ def main():
     os.environ['USE_BAZEL_VERSION'] = config['bazelVersion']
     sdk = selected_sdk()
     os.environ.update(RULES_MSBUILD_DOTNET_ROOT=str(sdk),
-        RULES_MSBUILD_BAZELISK=str(selected_bazelisk()), RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel.sh'),
+        RULES_MSBUILD_BAZELISK=str(selected_bazelisk()), RULES_MSBUILD_BAZEL=str(selected_bazelisk()),
         RULES_MSBUILD_TEST_REPOSITORY_CACHE=str(BASE / 'repository-cache'))
     progress = BASE / (args.mode + '-progress.json')
     state = json.loads(progress.read_text()) if progress.exists() else dict(identity=config, completed=[])
@@ -167,8 +167,8 @@ def main():
             assert owned.is_relative_to(BASE / 'preparation') or owned in [BASE / 'seed-bazel', BASE / 'consumer-bootstrap']
             old_base = owned if owned in [BASE / 'seed-bazel', BASE / 'consumer-bootstrap'] else owned / 'sync-bazel'
             if old_base.exists():
-                subprocess.run([str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(old_base), 'shutdown'],
-                    cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                subprocess.run(bazel_startup('--output_base=' + str(old_base), 'shutdown'),
+                    cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, env=bazel_environment())
             shutil.rmtree(owned)
         with (BASE / 'evidence' / (name + '-' + uuid.uuid4().hex[:8] + '.log')).open('w') as log:
             if callable(command):
@@ -193,19 +193,19 @@ def main():
             state['completed'].append('unpack')
             progress.write_text(json.dumps(state, indent=2) + '\n')
         bootstrap = BASE / 'consumer-bootstrap'
-        command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc', '--output_base=' + str(bootstrap)]
+        command = bazel_startup('--nosystem_rc', '--nohome_rc', '--noworkspace_rc', '--output_base=' + str(bootstrap))
         def acquire(log):
             execution = BASE / 'evidence/acquisition.execution.json'
             try:
                 subprocess.run(command + ['build', '//:packages', '//:graph_runner', '--jobs=1', '--disk_cache=',
                     '--remote_cache=' + config['cacheUrl'], '--remote_cache_async=false', '--remote_download_outputs=all', '--remote_upload_local_results=false',
                     '--repository_cache=' + str(BASE / 'repository-cache'), '--lockfile_mode=error', '--execution_log_json_file=' + str(execution)],
-                    cwd=BASE / 'consumer/workspace', stdout=log, stderr=subprocess.STDOUT, check=True)
+                    cwd=BASE / 'consumer/workspace', stdout=log, stderr=subprocess.STDOUT, check=True, env=bazel_environment())
                 from runtime_recovered_tests import graph_actions
                 assert not graph_actions(execution, mnemonics=('MSBuildGraph', 'MSBuildGraphRestore', 'RuntimeNative')), 'Acquisition must not build the managed/native graph'
             finally:
                 subprocess.run(command + ['shutdown'], cwd=BASE / 'consumer/workspace',
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, env=bazel_environment())
         step('acquisition', acquire, owned=bootstrap)
         if bootstrap.exists():
             shutil.rmtree(bootstrap)

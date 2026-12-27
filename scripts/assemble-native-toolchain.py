@@ -2,7 +2,7 @@
 """Assemble pinned Ubuntu native tools with declared Bazel package actions.
 
 Run on Ubuntu 26.04 with dpkg-deb, a host C compiler, Python and the pinned
-SDK/Bazel wrappers. The compiler is needed only for Bazel Python launchers.
+SDK and Bazelisk. The compiler is needed only for Bazel Python launchers.
 --prepare-only emits the workspace without executing any Linux actions.
 """
 import argparse
@@ -18,6 +18,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests/runtime'))
 from native_environment import load_catalog, build_prefix, sdk_account_check
+sys.path.insert(0, str(ROOT / 'scripts'))
+from source_runtime.common import bazel_command
 
 
 def digest(path):
@@ -137,14 +139,15 @@ def main():
             raise ValueError('Native tool assembly requires a case-sensitive output filesystem')
     finally:
         marker.unlink()
-    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
-               '--batch', '--output_base=' + str(output / 'bazel')]
+    env = dict(os.environ)
+    command = bazel_command(['--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+                             '--batch', '--output_base=' + str(output / 'bazel')], env)
     with (output / 'assembly.log').open('w') as log:
         subprocess.run(command + ['build', '//:toolchain', '//:tools', '--jobs=2'], cwd=workspace,
-                       stdout=log, stderr=subprocess.STDOUT, check=True)
+                       stdout=log, stderr=subprocess.STDOUT, check=True, env=env)
     def artifact(target):
         relative = subprocess.check_output(command + ['cquery', target, '--output=files'], cwd=workspace,
-                                           text=True).strip()
+                                           text=True, env=env).strip()
         if len(relative.splitlines()) != 1:
             raise ValueError('Expected one native assembly output')
         return workspace / relative

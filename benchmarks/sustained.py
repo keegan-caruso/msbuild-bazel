@@ -22,6 +22,8 @@ from benchmarks.measure import command
 from benchmarks.resources import GuestMemory, allocated_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests/graph_build'))
+from fixture_host import bazel_environment, bazel_startup
 
 
 def percentiles(values):
@@ -62,8 +64,7 @@ def main():
     data = json.loads(mapping.read_text())
     data['projectDefaults']['preparedRestore'] = True
     mapping.write_text(json.dumps(data)+'\n')
-    environment = dict(os.environ)
-    launcher = environment.get('RULES_MSBUILD_BAZEL', str(ROOT/'scripts/bazel.sh'))
+    environment = bazel_environment()
     common = ['--jobs=2', '--local_test_jobs=1',
               '--remote_cache=', '--disk_cache=', '--noshow_progress']
     rows = []
@@ -85,8 +86,8 @@ def main():
         failure = None
         try:
             with GuestMemory() as memory:
-                argv = [launcher, '--ignore_all_rc_files', '--output_base='+str(output), verb,
-                        *targets, *common, *extra]
+                argv = bazel_startup('--ignore_all_rc_files', '--output_base='+str(output), verb,
+                                     *targets, *common, *extra)
                 # command() preserves failed/timed-out observations. Resource
                 # samples are written even when that helper raises.
                 result, seconds = command(argv, work, reports/(label+'.log'), timeout=args.timeout, environment=environment)
@@ -138,7 +139,7 @@ def main():
             budgetDecision='No production budget change from one application; source-production sustained qualification remains separate'), indent=2)+'\n')
         print(json.dumps(distributions, indent=2))
     finally:
-        subprocess.run([launcher, '--ignore_all_rc_files', '--output_base='+str(output), 'shutdown'], cwd=work,
+        subprocess.run(bazel_startup('--ignore_all_rc_files', '--output_base='+str(output), 'shutdown'), cwd=work,
                        env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=30)
 
 

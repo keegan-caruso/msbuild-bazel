@@ -11,11 +11,17 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
+_GRAPH_BUILD = str(ROOT / 'tests/graph_build')
+if _GRAPH_BUILD not in sys.path:
+    sys.path.insert(0, _GRAPH_BUILD)
+from fixture_host import bazel_environment as bazel_environment, bazel_startup as bazel_startup
+
 COMMIT = '60629d14374c56f1cb51819049ad1fa529307f8d'
 SOURCE_SHA256 = '4fae24371e108a046d7bfd30785e9a2f4400552b165b70300a72f855370da3de'
 ENTRY = 'src/libraries/System.IO.Pipelines/src/System.IO.Pipelines.csproj'

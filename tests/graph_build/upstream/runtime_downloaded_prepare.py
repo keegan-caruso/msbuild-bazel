@@ -18,6 +18,7 @@ from runtime_prepare import COMMIT, SOURCE_SHA256
 from runtime_feed_config import pin_runtime_feeds
 from runtime_source_compatibility import LINKER_DRIVER, compatible_source
 from runtime_sync_inputs import SYNC_SRCS, assert_preparation_reused
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -120,7 +121,7 @@ def main():
         assert (source / 'BUILD.bazel').read_text().startswith(update)
     (source / 'MODULE.bazel').write_text(module)
     (source / 'BUILD.bazel').write_text(update)
-    command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'sync-bazel'), 'run']
+    command = bazel_startup('--output_base=' + str(base / 'sync-bazel'), 'run')
     options = ['--repository_cache=' + os.environ['RULES_MSBUILD_TEST_REPOSITORY_CACHE']] if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE') else []
     rows = []
 
@@ -135,7 +136,7 @@ def main():
                 if args.distdir:
                     extra += ['--distdir', str(args.distdir.resolve())]
             subprocess.run(command + [target, *options, '--execution_log_json_file=' + str(trace)] + (['--', *extra] if extra else []), cwd=source,
-                           stdout=log, stderr=subprocess.STDOUT, check=True)
+                           stdout=log, stderr=subprocess.STDOUT, check=True, env=bazel_environment())
         elapsed = time.monotonic() - start
         if label == 'sync-check':
             assert_preparation_reused(trace)
@@ -192,9 +193,9 @@ def main():
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_output")\n'
             'msbuild_graph_output(name="pipelines_assembly",graph=":graph",path="artifacts/bin/System.IO.Pipelines/Release/net10.0/System.IO.Pipelines.dll",visibility=["//visibility:public"])\n')
         manifest = json.loads((source / 'nuget.lock.json').read_text())
-        query = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'sync-bazel')]
-        execution_root = Path(subprocess.check_output(query + ['info', 'execution_root'], cwd=source, text=True).strip())
-        archives = subprocess.check_output(query + ['cquery', '@nuget//:archives', '--output=files'], cwd=source, text=True).splitlines()
+        query = bazel_startup('--output_base=' + str(base / 'sync-bazel'))
+        execution_root = Path(subprocess.check_output(query + ['info', 'execution_root'], cwd=source, text=True, env=bazel_environment()).strip())
+        archives = subprocess.check_output(query + ['cquery', '@nuget//:archives', '--output=files'], cwd=source, text=True, env=bazel_environment()).splitlines()
         feed = workspace / '.package-source'
         feed.mkdir()
         expected = {p['id'].lower() + '.' + p['version'].lower() + '.nupkg': p['sha256'] for p in manifest['packages']}
@@ -210,8 +211,8 @@ def main():
         (base / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
         print(json.dumps(summary), flush=True)
     finally:
-        subprocess.run([str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base / 'sync-bazel'), 'shutdown'],
-                       cwd=source, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(bazel_startup('--output_base=' + str(base / 'sync-bazel'), 'shutdown'),
+                       cwd=source, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=bazel_environment())
 
 
 if __name__ == '__main__':

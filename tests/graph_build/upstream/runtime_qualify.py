@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -60,9 +61,9 @@ def main():
 
     def build(label, version, strategy):
         output = args.output_base.resolve() / (version + '-' + strategy)
-        env = dict(os.environ, USE_BAZEL_VERSION=version)
-        command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(output), 'build', '//:graph', '--jobs=4',
-                   '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=']
+        env = bazel_environment(USE_BAZEL_VERSION=version)
+        command = bazel_startup('--output_base=' + str(output), 'build', '//:graph', '--jobs=4',
+                   '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=')
         with (results / (label + '.log')).open('w') as log:
             subprocess.run(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
         report, outputs = capture()
@@ -78,8 +79,8 @@ def main():
     def shutdown(version, strategy):
         output = args.output_base.resolve() / (version + '-' + strategy)
         if output.exists():
-            subprocess.run([str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(output), 'shutdown'],
-                           cwd=root, env=dict(os.environ, USE_BAZEL_VERSION=version),
+            subprocess.run(bazel_startup('--output_base=' + str(output), 'shutdown'),
+                           cwd=root, env=bazel_environment(USE_BAZEL_VERSION=version),
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
     generated = root / 'graph.generated.bzl'

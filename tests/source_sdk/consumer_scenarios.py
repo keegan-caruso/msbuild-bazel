@@ -8,9 +8,11 @@ import xml.etree.ElementTree as ET
 import json
 import os
 from pathlib import Path
-import subprocess
 import shutil
+import subprocess
 import zipfile
+
+from bazel_runner import bazel_environment, bazel_startup
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('directory', type=Path)
@@ -26,12 +28,12 @@ parser.add_argument('--timeout', type=int, default=600)
 a = parser.parse_args()
 if a.jobs < 1 or a.timeout < 1:
     parser.error('--jobs and --timeout must be positive')
-launcher = os.environ.get('RULES_MSBUILD_BAZEL') or os.environ.get('RULES_MSBUILD_BAZELISK')
-launcher = shutil.which(launcher) if launcher else shutil.which('bazel') or shutil.which('bazelisk')
-if not launcher:
-    parser.error('Set RULES_MSBUILD_BAZEL to an executable or install Bazelisk')
-launcher = os.path.abspath(launcher)
 folder = a.directory.resolve()
+base = bazel_startup(*a.bazel_startup_option, *(['--batch'] if a.batch else []),
+                     '--output_base=' + str(a.output_base.resolve() if a.output_base else folder / 'base'), '--ignore_all_rc_files')
+bazel_env = bazel_environment()
+if not shutil.which(base[0]):
+    parser.error('Set RULES_MSBUILD_BAZEL to an executable or install Bazelisk')
 folder.mkdir(parents=True, exist_ok=True)
 w = a.workspace.resolve() if a.workspace else folder / 'source'
 assert (w / 'BUILD.bazel').is_file(), 'Prepare the produced SDK workspace first'
@@ -126,8 +128,6 @@ put('BUILD.bazel', '\n'.join([
  'msbuild_graph_test(name="razor_test",graph=":razor_graph",project="RazorApp.csproj")',
  'msbuild_graph(name="publish_graph",target="Publish",contract="publish.json",source_root="scenarios",srcs='+json.dumps(publish_inputs)+',publish_outputs={"Publish.csproj|{tfm}":["bin/Publish/publish","Publish.dll","Exe"]})',
  'msbuild_graph_layout(name="publish",graph=":publish_graph",project="Publish.csproj")','']))
-base = ([launcher] + a.bazel_startup_option + (['--batch'] if a.batch else []) +
-        ['--output_base=' + str(a.output_base.resolve() if a.output_base else folder / 'base'), '--ignore_all_rc_files'])
 reports = []
 try:
     for case, command, targets, marker in [
@@ -141,7 +141,7 @@ try:
         result = subprocess.run(base + [command, *targets, '--jobs=' + str(a.jobs), '--lockfile_mode=off',
                                  '--execution_log_json_file=' + str(folder / (case + '.execution.json'))] + a.bazel_option +
                                 (['--test_output=all', '--nocache_test_results'] if command == 'test' else []), cwd=w,
-                                capture_output=True, text=True, timeout=a.timeout)
+                                capture_output=True, text=True, timeout=a.timeout, env=bazel_env)
         output = result.stdout + result.stderr
         (folder / (case + '.log')).write_text(output)
         assert result.returncode == 0 and (marker is None or marker in output), output[-7000:]
@@ -181,4 +181,4 @@ try:
                     'sdkVersion': sdk_version, 'targetFramework': tfm, **identity})
     (folder / 'scenarios-report.json').write_text(json.dumps(reports, indent=2) + '\n')
 finally:
-    subprocess.run(base + ['shutdown'], cwd=w, check=True)
+    subprocess.run(base + ['shutdown'], cwd=w, env=bazel_env, check=True)

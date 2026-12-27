@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 PRODUCT = 'artifacts/bin/System.IO.Pipelines/Release/net10.0/System.IO.Pipelines.dll'
@@ -51,24 +52,24 @@ return 0;
     (root / 'BUILD.bazel').write_text(build)
     base = root.parent / (root.name + '-bazel')
     assert not base.exists()
-    command = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
+    command = bazel_startup('--output_base=' + str(base))
     options = ['--jobs=4',
                '--strategy=MSBuildGraph=linux-sandbox', '--remote_cache=', '--disk_cache=']
     if os.environ.get('RULES_MSBUILD_TEST_REPOSITORY_CACHE'):
         options += ['--repository_cache=' + os.environ['RULES_MSBUILD_TEST_REPOSITORY_CACHE']]
     try:
         with (root / 'sync.log').open('w') as log:
-            subprocess.run(command + ['run', '//:sync', *options], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
+            subprocess.run(command + ['run', '//:sync', *options], cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True, env=bazel_environment())
         (root / 'BUILD.bazel').write_text(build + 'load(":graph.generated.bzl","app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_test")\n'
             'app_graph(name="graph",linux_stable_paths=True)\n'
             'msbuild_graph_test(name="test",graph=":graph",project="App.csproj",env={"EXPECTED_PIPELINES_SHA256":' + json.dumps(digest) + '})\n')
         with (root / 'test.log').open('w') as log:
             subprocess.run(command + ['test', '//:test', *options, '--nocache_test_results', '--test_output=all'], cwd=root,
-                           stdout=log, stderr=subprocess.STDOUT, check=True)
+                           stdout=log, stderr=subprocess.STDOUT, check=True, env=bazel_environment())
         print('PASS: Bazel test loaded the exact source-built Pipelines DLL on the downloaded SDK host', flush=True)
     finally:
-        subprocess.run(command + ['shutdown'], cwd=root, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(command + ['shutdown'], cwd=root, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=bazel_environment())
 
 
 if __name__ == '__main__':

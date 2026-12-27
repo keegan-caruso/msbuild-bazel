@@ -64,6 +64,7 @@ tar -C /src --exclude=.git --exclude=.tools --exclude=.cache --exclude=artifacts
     --exclude=bin --exclude=obj --exclude='./bazel-*' --exclude=__pycache__ -cf - . |
     "$RULES_MSBUILD_TAR" --no-xattrs -C /workspace -xf -
 cd /workspace
+export USE_BAZEL_VERSION="${USE_BAZEL_VERSION:-$(cat .bazelversion)}"
 if [[ "${RULES_MSBUILD_CONTAINER_ACQUISITION:-}" == 1 ]]; then
     # Acquisition only: never retain output bases or action caches here.
     mkdir -p .cache /acquisition/downloads /acquisition/bazelisk
@@ -84,7 +85,7 @@ if [[ "${RULES_MSBUILD_SHARED_CACHE_RELAY:-}" == 1 ]]; then
     [[ -e /tmp/shared-cache-relay.ready ]] || { echo 'Shared cache relay startup timed out.' >&2; exit 1; }
 fi
 if [[ -n "${RULES_MSBUILD_SHARED_CACHE_URL:-}" ]]; then
-    # Guest-only defaults, including nested consumers using ordinary Bazel wrappers.
+    # Guest-only defaults, including nested consumers using Bazelisk.
     # Command-line options can still override these for recovery controls.
     cat >> "$HOME/.bazelrc" <<CACHE
 build --remote_cache=$RULES_MSBUILD_SHARED_CACHE_URL
@@ -95,6 +96,6 @@ build --jobs=2
 test --local_test_jobs=1
 CACHE
 fi
-bash scripts/bazel.sh --version
+bazelisk --version
 exec "$@"
 GUEST

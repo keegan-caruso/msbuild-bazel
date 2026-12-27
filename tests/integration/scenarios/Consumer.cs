@@ -47,23 +47,27 @@ internal sealed partial class Scenario
         string[] options = ["--remote_cache=" + Env("SDK_CACHE_URL"), "--disk_cache=" + Scratch + "/action-cache",
             "--remote_upload_local_results=false", "--jobs=2"];
         string Log(string name) => $"--execution_log_json_file={Temp}/{name}.json";
-        void App(int value, params string[] extra) =>
-            Contains(Bazel(["run", "//:app", .. options, .. extra]), $"VB:{value}");
+        void App(string stage, int value, params string[] extra)
+        {
+            string result = Bazel(["run", "//:app", .. options, .. extra]);
+            File.WriteAllText(Path.Combine(Temp, stage + ".log"), result);
+            Contains(result, $"VB:{value}");
+        }
 
         Copy("BUILD.bazel.in", BuildFile);
         Bazel(["run", "//:sync", .. options, Log("sync.execution")]);
         Append(BuildFile, Read("sync.bzl.txt"));
         Bazel(["run", "//:sync_auto", .. options]);
         Append(BuildFile, Read("targets.bzl.txt"));
-        App(1);
+        App("seed", 1);
         Replace("Library/Code.vb", "Return 1", "Return 2");
-        App(2);
+        App("body", 2);
         Bazel(["run", "//:sync_auto", .. options, "--", "--check"]);
         Bazel(["test", "//:test", .. options, "--test_output=errors"]);
         Reset();
-        App(2, Log("independent-recovery"));
+        App("independent-recovery", 2, Log("independent-recovery"));
         Replace("Library/Code.vb", "Return 2", "Return 3");
-        App(3);
+        App("recovered-edit", 3);
     }
 
     private void SourceGlobs()

@@ -186,7 +186,7 @@ Ubuntu 26.04 ARM64 guest (4 CPUs / 6 GiB, `--jobs=2`, `DOTNET_PROCESSOR_COUNT=2`
 
 ## Profiling a smaller graph
 
-22-project C# fan-out on macOS ARM64 (`--jobs=2`, synthetic profile weighting 5,000 body edits on `Leaf1_0`): repeated private-method edits fell from **6.01 / 6.07 / 6.75 s** (whole graph) to **1.45 / 1.37 / 1.42 s** (isolated leaf partition, 1 graph action). Sequential seed took 8.19 s whole vs. 11.52 s split; validate clean-build tradeoff per graph (`bash scripts/bazel.sh test //tests/suites:managed_Partitions`).
+22-project C# fan-out on macOS ARM64 (`--jobs=2`, synthetic profile weighting 5,000 body edits on `Leaf1_0`): repeated private-method edits fell from **6.01 / 6.07 / 6.75 s** (whole graph) to **1.45 / 1.37 / 1.42 s** (isolated leaf partition, 1 graph action). Sequential seed took 8.19 s whole vs. 11.52 s split; validate clean-build tradeoff per graph (`bazelisk test //tests/suites:managed_Partitions`).
 
 ## Upstream onboarding and ASP.NET Core build
 

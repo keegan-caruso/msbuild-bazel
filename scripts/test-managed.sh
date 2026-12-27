@@ -3,7 +3,15 @@
 set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
-RULES_MSBUILD_DOTNET_ROOT="${RULES_MSBUILD_DOTNET_ROOT:-$(bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)}"
+if [[ -z "${RULES_MSBUILD_DOTNET_ROOT:-}" ]]; then
+    bazel=("${RULES_MSBUILD_BAZEL:-${RULES_MSBUILD_BAZELISK:-bazelisk}}")
+    case "${RULES_MSBUILD_BAZEL_MODE:-server}" in
+        batch) bazel+=(--batch) ;;
+        server) ;;
+        *) echo 'RULES_MSBUILD_BAZEL_MODE must be batch or server.' >&2; exit 2 ;;
+    esac
+    RULES_MSBUILD_DOTNET_ROOT="$("${bazel[@]}" run //tests/suites:dotnet -- --print-sdk-root)"
+fi
 export RULES_MSBUILD_DOTNET_ROOT
 export DOTNET_ROOT="$RULES_MSBUILD_DOTNET_ROOT"
 export DOTNET_CLI_HOME="$repo_root/.cache/dotnet-home"

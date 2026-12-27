@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from .common import ROOT, rules_identity, selected_bazel_version, selected_bazelisk, selected_sdk, tool_version_check
+from .common import ROOT, rules_identity, selected_bazel_version, selected_bazelisk, selected_sdk, tool_version_check, bazel_command
 from .containers import run
 from .recipes import read_recipe
 from .state import digest, save, locked_state
@@ -23,8 +23,7 @@ PREPARE = ROOT / 'tests/graph_build/upstream'
 
 
 def launcher(path, bazelisk, registry, repository_cache, cache_url, distdir=None, bazel_read_only=False):
-    # Helpers call the repository launcher. Its explicit Bazelisk override keeps
-    # common acquisition/cache options on every nested Bazel invocation as well.
+    # The saved executable keeps acquisition/cache options on nested invocations.
     options = []
     if registry:
         options.append('--registry=' + registry)
@@ -65,13 +64,16 @@ def build_command(base, action, arguments=()):
     state = json.loads((base / 'setup.json').read_text())
     workspace = Path(state['workspace'])
     readonly = bazel_cache_read_only(state.get('identity', state))
+    wrapper = base / 'bazelisk.sh'
     if readonly:
-        wrapper = base / 'bazelisk.sh'
         if state.get('environment', {}).get('RULES_MSBUILD_BAZELISK') != str(wrapper) or not wrapper.is_file() or digest(wrapper) != state.get('bazelWrapperSha256'):
             raise ValueError('Saved read-only Bazel wrapper is missing or changed')
     env = dict(os.environ, **state['environment'])
     env.update(DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0')
-    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+    # Older state pointed RULES_MSBUILD_BAZEL at the removed checkout launcher.
+    if state['environment'].get('RULES_MSBUILD_BAZELISK') == str(wrapper):
+        env['RULES_MSBUILD_BAZEL'] = str(wrapper)
+    command = ['--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
                '--output_base=' + str(base / 'bazel'), action]
     if action == 'run':
         command += ['//:app', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox', '--', *arguments]
@@ -79,7 +81,7 @@ def build_command(base, action, arguments=()):
         command += ['//:app_test', '//:runtime_test', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox', '--nocache_test_results', '--test_output=errors']
     else:
         command += ['//:app', '//:runtime_package', '--jobs=1', '--strategy=MSBuildGraph=linux-sandbox']
-    return command, workspace, env
+    return bazel_command(command, env), workspace, env
 
 
 def setup(args):
@@ -174,6 +176,8 @@ def setup(args):
             bootstrap['RULES_MSBUILD_DOTNET_ROOT'] = state['environment']['RULES_MSBUILD_DOTNET_ROOT']
         if 'RULES_MSBUILD_BAZELISK' not in bootstrap and state.get('bazelisk'):
             bootstrap['RULES_MSBUILD_BAZELISK'] = state['bazelisk']
+        if 'BAZELISK_HOME' not in bootstrap and state.get('environment', {}).get('BAZELISK_HOME'):
+            bootstrap['BAZELISK_HOME'] = state['environment']['BAZELISK_HOME']
         sdk = selected_sdk(bootstrap)
         bazelisk = selected_bazelisk(bootstrap)
         state['bazelisk'] = str(bazelisk)
@@ -182,16 +186,16 @@ def setup(args):
         distdir.mkdir(parents=True, exist_ok=True)
         launcher(wrapper, bazelisk, args.registry, args.repository_cache, args.cache_url, distdir, bazel_read_only=bazel_readonly)
         state['bazelWrapperSha256'] = digest(wrapper)
-        env = dict(os.environ, DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0',
+        env = dict(bootstrap, DOTNET_CLI_USE_MSBUILD_SERVER='false', MSBUILDUSESERVER='0',
                    RULES_MSBUILD_DOTNET_ROOT=str(sdk), RULES_MSBUILD_BAZELISK=str(wrapper),
-                   RULES_MSBUILD_BAZEL=str(ROOT / 'scripts/bazel.sh'),
-                   USE_BAZEL_VERSION=identity['bazelVersion'], BAZELISK_HOME=os.environ.get('BAZELISK_HOME', str(ROOT / '.cache/bazelisk')))
+                   RULES_MSBUILD_BAZEL=str(wrapper),
+                   USE_BAZEL_VERSION=identity['bazelVersion'])
         if args.repository_cache:
             env['RULES_MSBUILD_TEST_REPOSITORY_CACHE'] = str(args.repository_cache.resolve())
         state['environment'] = {key: value for key, value in env.items() if key in ['RULES_MSBUILD_DOTNET_ROOT',
             'RULES_MSBUILD_BAZELISK','RULES_MSBUILD_BAZEL','RULES_MSBUILD_TEST_REPOSITORY_CACHE','USE_BAZEL_VERSION','BAZELISK_HOME']}
         save(state_path, state)
-        stage('tools', tool_version_check(sdk, identity['bazelVersion']))
+        stage('tools', tool_version_check(sdk, identity['bazelVersion'], env))
         archive = acquire_source(base, recipe['source'], env, args.source_archive)
         managed, native = base / 'managed', base / 'native'
         if 'managed' not in state['completed'] and managed.exists():

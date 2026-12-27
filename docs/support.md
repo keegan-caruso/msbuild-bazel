@@ -27,8 +27,8 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 
 | Suite under `//tests/suites` | Coverage |
 | --- | --- |
-| `fast_unit_tests` | 11 managed test classes including package extraction (automatic CI) |
-| `unit_tests` | 28 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
+| `fast_unit_tests` | 10 managed test classes including package extraction (automatic CI) |
+| `unit_tests` | 27 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
 | `dotnet_checks` | `-warnaserror` Release build and `dotnet format` verification for all four tools |
 | `repo_checks` | `dotnet_checks`, `starlark_lint`, `shell_syntax`, `unit_tests`, `portable_tooling`, and `contributor_tests` |
 | `graph_controls` | Direct graph and evaluation checks in the shared xUnit assembly, with the original `graph_*` labels |
@@ -39,20 +39,20 @@ On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`comp
 
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
-With Bazelisk 1.29.0 and no checkout-local tool installation, `bash scripts/bazel.sh --version` reported Bazel 9.3.3. `bash scripts/bazel.sh run //tests/suites:dotnet -- --version` reported SDK 11.0.100. Replacing `--version` with `--print-sdk-root` returned the SDK directory in Bazel’s repository cache. With cached NuGet packages, `bash scripts/test-managed.sh -class Bootstrap` passed nine cases using both automatic SDK discovery and an explicit `RULES_MSBUILD_DOTNET_ROOT`. See [standalone tools](../CONTRIBUTING.md#standalone-tools).
+With Bazelisk 1.29.0 and no checkout-local tool installation, `bazelisk --version` reported Bazel 9.3.3. `bazelisk run //tests/suites:dotnet -- --version` reported SDK 11.0.100. Replacing `--version` with `--print-sdk-root` returned the SDK directory in Bazel’s repository cache. See [standalone tools](../CONTRIBUTING.md#standalone-tools).
 
-On macOS ARM64, `bash scripts/bazel.sh test //tests/suites:starlark_lint //tests/suites:managed_ToolChecks` passed without a local tool installation. The [Bazel launchers](../CONTRIBUTING.md#checks) reported Buildifier and Buildozer 8.2.1.
+On macOS ARM64, `bazelisk test //tests/suites:starlark_lint //tests/suites:managed_ToolChecks //tests/suites:tooling_test_desktop_harness` passed. The [Starlark tools](../CONTRIBUTING.md#checks) reported Buildifier and Buildozer 8.2.1. With `RULES_MSBUILD_BAZEL_MODE=batch`, the graph fixture ran `info workspace` in a temporary workspace pinned to `0.0.0`. Bazelisk selected the rules checkout’s 9.3.3 and returned the temporary workspace path.
 
-On Apple silicon, `bash scripts/build-apple-container-image.sh` staged the verified Linux SDK and Bazelisk archives. In that Ubuntu 26.04 ARM64 image, `bash scripts/run-apple-container.sh bash scripts/bazel.sh test //tests/suites:fast_unit_tests --jobs=2 --local_test_jobs=1` passed 11 targets with the [prebuilt image settings](../CONTRIBUTING.md#linux-on-apple-silicon).
+On Apple silicon, `bash scripts/build-apple-container-image.sh` staged the verified Linux SDK and Bazelisk archives. Both the image build and the guest reported Bazel 9.3.3. In that Ubuntu 26.04 ARM64 image, `bash scripts/run-apple-container.sh bazelisk test //tests/suites:fast_unit_tests --jobs=2 --local_test_jobs=1` passed all 10 fast tests with the [prebuilt image settings](../CONTRIBUTING.md#linux-on-apple-silicon).
 
-A fresh Ubuntu guest with only Bazelisk staged resolved the SDK through `//tests/suites:dotnet` and passed `host_tooling_source_runtime`, `tooling_test_runtime_demo_setup` and `tooling_test_runtime_demo_lifecycle` under `//tests/suites`. Direct and wrapped calls shared one Bazel download. These checks cover preparation and launcher selection. Full source builds, Windows and Linux x64 were outside this run.
+A fresh Ubuntu guest with only Bazelisk staged resolved the SDK through `//tests/suites:dotnet` and passed `//tests/suites:host_tooling_source_runtime`. The prebuilt guest passed that target and four tooling tests covering runtime demo setup and lifecycle, JIT handoff and desktop launcher selection. These checks cover preparation and launcher selection. Full source builds, Windows and Linux x64 were outside this run.
 
 ### Regression coverage on macOS ARM64
 
 Bazel 9.3.3 and SDK 11.0.100 passed 233 repository, analysis and direct graph targets on macOS ARM64. The final run executed 46 targets and reused 187 cached results. The direct fixtures run without Python. Portable tooling and contributor suites still use Bazel-managed Python.
 
 ```sh
-bash scripts/bazel.sh test //tests/suites:repo_checks //tests/analysis:all \
+bazelisk test //tests/suites:repo_checks //tests/analysis:all \
     //tests/suites:graph_controls --jobs=4 --local_test_jobs=4 --test_output=errors --keep_going
 ```
 
@@ -61,7 +61,7 @@ The producer and consumer checks cover reference selection, stale schemas and mi
 Ten nested integration targets passed across three runs in disposable consumer workspaces. The generated-package check used the pinned .NET 11 SDK, verified a producer edit and rejected missing output, incorrect identity and a source archive. The Linux ARM64 prepared package SDK and Arcade workflows were outside this run. The design-time check resolves staged references and edited sources without compiling the incomplete app. The package-lock case verifies that sync rejects an incomplete dependency closure even when an ambient feed contains the missing package.
 
 ```sh
-bash scripts/bazel.sh test //tests/integration:{execution_requirements,sdk_repository,quickstart} \
+bazelisk test //tests/integration:{execution_requirements,sdk_repository,quickstart} \
     //tests/integration:{design_time,external_projects,generated_package,package_locks,package_sdks} \
     --test_output=errors --keep_going
 ```
@@ -83,7 +83,7 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 
 ### Bazel-only graph validation
 
-- **Analysis on macOS ARM64** — `bash scripts/bazel.sh test //tests/analysis:all` passed with Bazel 9.3.3. Independent partitions keep glob-only sources out of Restore and export declared products without a workspace tree. Cross-target diagnostics select the managed runner when the native helper CPU differs. These checks inspect actions and runfiles without executing the target binaries.
+- **Analysis on macOS ARM64** — `bazelisk test //tests/analysis:all` passed with Bazel 9.3.3. Independent partitions keep glob-only sources out of Restore and export declared products without a workspace tree. Cross-target diagnostics select the managed runner when the native helper CPU differs. These checks inspect actions and runfiles without executing the target binaries.
 - **macOS ARM64:** All 16 slices of `python3 tests/graph_build/acceptance.py NEW_DIR` (Build, Pack, Publish, signing, custom outputs, MTP, VSTest), quickstart, solutions (`.sln`/`.slnx` matching native MSBuild DLLs), and 20 standalone `tests/graph_build/*.py` probes pass. `examples/quickstart` (11.0.100) and `examples/catalog-web` (10.0.400) match committed generated files on `sync -- --check`.
 - **Ubuntu 26.04 ARM64 (Apple Container, 4 CPUs / 6 GiB):** Read-only loopback HTTP recovery of quickstart matched all 46 graph entries (6 AC / 427 CAS reads, 0 writes) via `python3 tests/graph_build/linux_action_recovery.py`. `linux_sandbox.py`, `linux_paths.py`, `mappings.py`, `linux_prepared_restore.py`, signal forwarding, and 21 `//tests/integration` targets pass.
 - **Sharding & Coverlet coverage:** On macOS ARM64, `python3 tests/graph_build/protocols.py --sharding` and `--coverage` pass 3-shard MTP (`coverlet.MTP` 10.1.1) and VSTest (`coverlet.collector` 6.0.4) runs with LCOV merging and test-cache reuse. Linux, Windows, F#, and directory-source coverage/sharding remain unqualified.
@@ -97,7 +97,7 @@ All current .NET 11 source builds target **Ubuntu 26.04 ARM64** (4 CPUs, 11–12
 
 ### SDK and runtime preparation checks
 
-Run `bash scripts/bazel.sh test //tests/suites:source_sdk_tests //tests/suites:runtime_native_preparation //tests/suites:host_tooling_source_runtime`. The [x64 bootstrap helper](../tests/source_sdk/LINUX_X64.md) and Linux runtime setup share Bazel's pinned downloader. SDK qualification workspaces now load a shared target macro. Existing benchmark workspaces with inline targets still work.
+Run `bazelisk test //tests/suites:source_sdk_tests //tests/suites:runtime_native_preparation //tests/suites:host_tooling_source_runtime`. The [x64 bootstrap helper](../tests/source_sdk/LINUX_X64.md) and Linux runtime setup share Bazel's pinned downloader. SDK qualification workspaces now load a shared target macro. Existing benchmark workspaces with inline targets still work.
 
 On Ubuntu 26.04 ARM64 with Bazel 9.3.3, small fixtures verified repository-cache recovery after removing the source archives, rejection of a changed digest, and an SDK layout package edit followed by a disk-cache hit in a fresh workspace. The gzip layout checks need Bash and tar. The optional zstd experiment still needs Python 3.14 and libzstd 1.5.7.
 
@@ -182,7 +182,7 @@ Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [de
 | WindowsBase | 6 | 24 | 32 | 26 |
 | PresentationBuildTasks | 1 | 9 | 14 | 13 |
 
-**Portable desktop checks.** On macOS ARM64, `bash scripts/bazel.sh test //tests/suites:tooling_test_{winforms_live_products,wpf_inventory,desktop_harness,wpf_consumer}` passed all four targets. The generated selector ran with only its declared sources and selected 22 references and 75 runtime entries from synthetic products. This check does not execute the Windows app.
+**Portable desktop checks.** On macOS ARM64, `bazelisk test //tests/suites:tooling_test_{winforms_live_products,wpf_inventory,desktop_harness,wpf_consumer}` passed all four targets. The generated selector ran with only its declared sources and selected 22 references and 75 runtime entries from synthetic products. This check does not execute the Windows app.
 
 **WinForms source packs.** On macOS ARM64, [the six-entry consumer fixture](../tests/graph_build/upstream/winforms-direct.md) used Bazel 9.3.3 and SDK 11.0.100-rc.1.26425.128. A fresh `bazel run //:sync` built 15 projects. `bazel build //:graph //:forms_reference_pack //:forms_runtime_pack` and Sync `--check` passed. All 22 compiler paths and hashes matched. PE inspection verified seven reference assemblies and 15 implementation references. Replacing the Forms reference with its implementation failed verification. Against the Windows x64 control, SHA-256 matched 0/13 source DLLs, 9/9 package DLLs and 26/52 satellites. The WinForms dependencies had no native assets. SDK pack installation remains unverified.
 
@@ -217,7 +217,7 @@ Sync accepts Ribbon’s `Microsoft.Net.Sdk` spelling when MSBuild resolves it. O
 
 **WPF native Restore (experimental).** On macOS ARM64, `bash scripts/test-managed.sh -method NuGetUpdate.MixedCppHelpersRestoreOnlyTheirDeclaredProject` passed update, offline Sync and Build with synthetic C++/CLI and native projects. Native owners accepted empty and `Unknown` Restore styles. Duplicate restores, crossed helper paths and `PackageReference` owners failed. `bash scripts/test-managed.sh -method SyncInputs.NativeBindingsUseDeclaredLayoutRoots` verified separate `WindowsSdkDir` and `Windows10SdkPath` bindings to the same layout through Sync and Build.
 
-On macOS ARM64, `bash scripts/bazel.sh test //tests/suites:managed_SyncInputs //tests/suites:managed_NuGetUpdate` exercised ordinary Restore, standalone helpers and Build. The portable desktop host ran unrelated initial targets during Restore and the generator during Build despite an inherited [restore marker](api.md#experimental-ccli-dependencies). A stale intermediate file still failed graph execution. A synthetic owner using the pinned WPF graphics imports and a restore-only override produced four processed includes only at Build. This check did not run Windows shader or trace tools.
+On macOS ARM64, `bazelisk test //tests/suites:managed_SyncInputs //tests/suites:managed_NuGetUpdate` exercised ordinary Restore, standalone helpers and Build. The portable desktop host ran unrelated initial targets during Restore and the generator during Build despite an inherited [restore marker](api.md#experimental-ccli-dependencies). A stale intermediate file still failed graph execution. A synthetic owner using the pinned WPF graphics imports and a restore-only override produced four processed includes only at Build. This check did not run Windows shader or trace tools.
 
 ### Graph editor snapshots
 

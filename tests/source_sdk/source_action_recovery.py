@@ -18,7 +18,7 @@ _GRAPH_BUILD = str(Path(__file__).resolve().parents[1] / 'graph_build')
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import digest, iter_execution_log
+from fixture_host import bazel_environment, bazel_startup, digest, iter_execution_log
 
 
 def actions(path, include_test_details=False):
@@ -127,8 +127,8 @@ def main():
         seed_base = args.seed_output_base.resolve(strict=True)
         seed_out = seed / 'bazel-out'
         assert seed_out.is_symlink() and seed_out.resolve(strict=True).is_relative_to(seed_base / 'execroot'), seed_out
-        subprocess.run([os.environ['RULES_MSBUILD_BAZEL'], '--output_base=' + str(seed_base),
-                        '--ignore_all_rc_files', 'shutdown'], cwd=seed, check=True, timeout=120)
+        subprocess.run(bazel_startup('--output_base=' + str(seed_base), '--ignore_all_rc_files', 'shutdown'),
+                       cwd=seed, env=bazel_environment(), check=True, timeout=120)
     archives = list((seed / 'bazel-out').rglob('sdk.generated/sdk.tar.gz'))
     assert len(archives) == 1, archives
     expected = digest(archives[0])
@@ -151,12 +151,12 @@ def main():
             temporary.write_text(source)
             temporary.replace(workspace / 'App.cs')
         log = folder / (name + '.execution.json')
-        command = [os.environ['RULES_MSBUILD_BAZEL'], '--batch', '--host_jvm_args=-Xmx1024m',
+        command = bazel_startup('--batch', '--host_jvm_args=-Xmx1024m',
                    '--output_base=' + str(folder / 'base'), '--output_user_root=' + str(folder / 'user'),
                    '--ignore_all_rc_files', 'test', '//:smoke', '--jobs=1', '--lockfile_mode=' + lockfile_mode,
                    '--disk_cache=', '--remote_cache=' + args.cache, '--remote_upload_local_results=false',
                    '--remote_cache_async=false', '--remote_download_outputs=' + download, '--test_output=all',
-                   '--execution_log_json_file=' + str(log)]
+                   '--execution_log_json_file=' + str(log))
         profile = folder / (name + '.profile.json')
         if args.profile:
             command += ['--profile=' + str(profile), '--generate_json_trace_profile',
@@ -167,7 +167,7 @@ def main():
             command.append('--remote_max_connections=' + str(args.remote_connections))
         started = time.perf_counter()
         with (folder / (name + '.log')).open('w') as output:
-            completed = subprocess.run(command, cwd=workspace, stdout=output, stderr=subprocess.STDOUT, timeout=3600)
+            completed = subprocess.run(command, cwd=workspace, env=bazel_environment(), stdout=output, stderr=subprocess.STDOUT, timeout=3600)
         elapsed = time.perf_counter() - started
         assert completed.returncode == 0, folder / (name + '.log')
         rows = actions(log, include_test_details=True)

@@ -37,7 +37,6 @@ test_suite(
     name = "fast_unit_tests",
     tests = [
         ":managed_AppleContainer",
-        ":managed_Bootstrap",
         ":managed_Coverage",
         ":managed_GraphOutputs",
         ":managed_LauncherStaging",

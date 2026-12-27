@@ -11,7 +11,7 @@ _GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import digest
+from fixture_host import digest, bazel_startup, bazel_environment
 
 
 def main():
@@ -24,11 +24,10 @@ def main():
     assert os.uname().sysname == 'Linux' and os.uname().machine == 'aarch64'
     root, results = args.workspace.resolve(), args.results.resolve()
     results.mkdir(parents=True, exist_ok=False)
-    repo = Path(__file__).resolve().parents[3]
-    bazel = [str(repo / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve()),
+    bazel = bazel_startup('--output_base=' + str(args.output_base.resolve()),
              'test', '//:app_test', '--jobs=1',
-             '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress']
-    environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
+             '--disk_cache=', '--remote_cache=', '--test_output=errors', '--noshow_progress')
+    environment = bazel_environment(USE_BAZEL_VERSION=args.version)
     contract = json.loads((root / 'graph.generated.json').read_text())
     count = sum(bool(node['OutputDirectories'] or node.get('OutputFiles')) for project in contract['Projects'].values()
                 for node in project.get('Configurations') or [project])

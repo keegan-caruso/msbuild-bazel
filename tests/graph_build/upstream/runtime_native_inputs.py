@@ -22,6 +22,7 @@ from runtime_suite_verify import proofs
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tests/runtime'))
 from case_names import normalize
+from runtime_prepare import bazel_startup, bazel_environment
 
 
 def main():
@@ -39,10 +40,10 @@ def main():
     application = json.loads((root / 'application.json').read_text())
     suite = json.loads((root / 'suite.json').read_text())
     assert len(suite['tests']) == 8 and application['native']['libhostfxr.so']['producer'] == 'host'
-    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
+    environment = bazel_environment(USE_BAZEL_VERSION='9.3.3')
     for name in ['RULES_MSBUILD_GRAPH_PROFILE']:
         environment.pop(name, None)
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(args.output_base.resolve())]
+    bazel = bazel_startup('--output_base=' + str(args.output_base.resolve()))
     options = ['--jobs=1', '--local_test_jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                '--disk_cache=' + str((args.action_cache or results / 'action-cache').resolve()), '--remote_cache=',
                '--test_output=errors', '--remote_download_outputs=all', '--noshow_progress']

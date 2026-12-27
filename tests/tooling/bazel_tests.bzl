@@ -43,6 +43,7 @@ _RUNTIME_COMMON = [
 ]
 
 _PRODUCT = [
+    _FIXTURE_HOST,
     _UPSTREAM + "runtime_host.py",
     _UPSTREAM + "runtime_prepare.py",
     _UPSTREAM + "runtime_product_declarations.py",
@@ -57,10 +58,10 @@ _RECIPES = [
 
 _TESTS = {
     "test_case_names": ["tests/runtime/case_names.py"],
-    "test_desktop_harness": _DESKTOP_HARNESS + [".bazelversion"],
+    "test_desktop_harness": _DESKTOP_HARNESS + [".bazelrc", ".bazelversion"],
     "test_fixture_cleanup": [_FIXTURE_HOST],
     "test_graph_editor": ["examples/graph-editor/export.py"],
-    "test_jit_handoff": [_UPSTREAM + "runtime_jit_public_consumer.py"],
+    "test_jit_handoff": [_FIXTURE_HOST, ".bazelversion", _UPSTREAM + "runtime_prepare.py", _UPSTREAM + "runtime_jit_public_consumer.py"],
     "test_native_assembly": _RUNTIME_COMMON + [
         "scripts/assemble-native-toolchain.py",
         "tests/runtime/native_environment.py",
@@ -84,6 +85,7 @@ _TESTS = {
         _UPSTREAM + "runtime_prepare.py",
     ],
     "test_runtime_product_recovery": _RUNTIME_COMMON + [
+        _UPSTREAM + "runtime_prepare.py",
         _FIXTURE_HOST,
         _UPSTREAM + "runtime_complete_remote.py",
         _UPSTREAM + "runtime_jit_public_consumer.py",

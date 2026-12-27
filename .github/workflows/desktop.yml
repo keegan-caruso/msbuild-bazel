@@ -48,7 +48,7 @@ jobs:
         run: |
           RULES_MSBUILD_BAZELISK="$(cygpath -m "$(command -v bazel.exe)")"
           export RULES_MSBUILD_BAZELISK
-          MSYS2_ARG_CONV_EXCL='//' bash scripts/bazel.sh --output_base=D:/desktop run --enable_runfiles "//tests/desktop:$FRAMEWORK"
+          MSYS2_ARG_CONV_EXCL='//' "$RULES_MSBUILD_BAZELISK" --output_base=D:/desktop run --enable_runfiles "//tests/desktop:$FRAMEWORK"
       - name: Preserve build evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -18,7 +18,7 @@ _GRAPH_BUILD = str(ROOT / "tests/graph_build")
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import digest
+from fixture_host import bazel_environment, bazel_startup, digest
 
 
 def main():
@@ -101,8 +101,7 @@ def main():
         return
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("Run on native Linux x64")
-    command = [
-        str(ROOT / "scripts/bazel.sh"),
+    command = bazel_startup(
         "--batch",
         "--host_jvm_args=-Xmx1024m",
         "--output_base=" + str(folder / "base"),
@@ -116,11 +115,12 @@ def main():
         "--disk_cache=",
         "--remote_cache=",
         "--execution_log_json_file=" + str(folder / "execution.json"),
-    ]
+    )
     with (folder / "publish.log").open("w") as log:
         subprocess.run(
             command,
             cwd=w,
+            env=bazel_environment(),
             stdout=log,
             stderr=subprocess.STDOUT,
             timeout=900,

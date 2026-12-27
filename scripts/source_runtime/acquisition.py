@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .common import ROOT
+from .common import ROOT, bazel_command
 
 
 def acquire_archives(base, pins, environment=None, log=None):
@@ -26,10 +26,10 @@ def acquire_archives(base, pins, environment=None, log=None):
     (workspace / 'MODULE.bazel').write_text('\n'.join(module) + '\n')
     (workspace / 'BUILD.bazel').write_text('filegroup(name="source",srcs=' + json.dumps(labels) + ')\n')
     output = base.resolve() / 'source-acquisition-bazel'
-    command = [str(ROOT / 'scripts/bazel.sh'), '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
-               '--output_base=' + str(output), 'cquery', '//:source', '--output=files']
     # One invocation per acquisition. Do not leave a server in a temporary workspace.
     env = dict(os.environ if environment is None else environment, RULES_MSBUILD_BAZEL_MODE='batch')
+    command = bazel_command(['--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+                             '--output_base=' + str(output), 'cquery', '//:source', '--output=files'], env)
     result = subprocess.check_output(command, cwd=workspace, env=env, text=True, stderr=log)
     # Repository inputs exist before Bazel creates the execroot symlink forest.
     files = {}

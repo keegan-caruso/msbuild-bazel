@@ -13,6 +13,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 from runtime_full_source import capture_compiled_products, validate_raw_contract
+from runtime_prepare import bazel_startup, bazel_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -36,9 +37,9 @@ def main():
     assert len(nodes) == 543 and sum(bool(v['OutputDirectories'] or v.get('OutputFiles')) for v in nodes) == 481
     suite = json.loads((root / 'suite.json').read_text())
     assert len(suite['tests']) == 8 and contract['SdkVersion'] == '11.0.100'
-    environment = dict(os.environ, USE_BAZEL_VERSION=args.version)
+    environment = bazel_environment(USE_BAZEL_VERSION=args.version)
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
+    bazel = bazel_startup('--output_base=' + str(base))
 
     def invoke(command, name):
         with (results / (name + '.log')).open('w') as log:

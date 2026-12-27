@@ -20,7 +20,7 @@ _GRAPH_BUILD = str(Path(__file__).resolve().parents[1])
 if _GRAPH_BUILD not in sys.path:
     sys.path.insert(0, _GRAPH_BUILD)
 
-from fixture_host import digest, read_execution_log
+from fixture_host import digest, read_execution_log, bazel_startup, bazel_environment
 
 spawns = read_execution_log
 
@@ -64,9 +64,9 @@ def main():
     edit_token = uuid.uuid4().hex
     if mutation:
         assert count == mutation['compiled'] and contract['Entries'] == mutation['entries']
-    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
+    environment = bazel_environment(USE_BAZEL_VERSION='9.3.3')
     environment.pop('RULES_MSBUILD_GRAPH_PROFILE', None)
-    bazel = [str(ROOT / 'scripts/bazel.sh'), '--output_base=' + str(base)]
+    bazel = bazel_startup('--output_base=' + str(base))
     options = ['--jobs=1', '--strategy=MSBuildGraph=linux-sandbox',
                '--spawn_strategy=linux-sandbox', '--disk_cache=', '--remote_cache=' + args.cache_url,
                '--remote_cache_async=false', '--remote_download_outputs=all', '--noshow_progress',
@@ -150,7 +150,7 @@ def main():
             subprocess.run(['fstrim', '/'], check=True, capture_output=True)
         new_base = base.with_name(base.name + '-' + label)
         assert not new_base.exists()
-        bazel[1] = '--output_base=' + str(new_base)
+        bazel[:] = bazel_startup('--output_base=' + str(new_base))
         bootstrap(label)
 
     def bootstrap(label):
