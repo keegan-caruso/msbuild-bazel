@@ -1,0 +1,13 @@
+using static WinFormsProducts;
+
+switch (args)
+{
+    case [var request]:
+        Select(Read<Selection>(request));
+        break;
+    case [var request, var output]:
+        File.WriteAllText(output, VerifyLayout(Read<Verification>(request)));
+        break;
+    default:
+        throw new ArgumentException("Expected request.json [output.json]");
+}

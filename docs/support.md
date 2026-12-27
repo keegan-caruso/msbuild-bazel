@@ -33,8 +33,8 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 | `repo_checks` | `dotnet_checks`, `starlark_lint`, `shell_syntax`, `unit_tests`, `portable_tooling`, and `contributor_tests` |
 | `graph_controls` | Direct graph and evaluation checks in the shared xUnit assembly, including `graph_sync` and `graph_measurements` |
 | `acceptance` | Ten direct graph classes, bound task and native generator replay, executable and protocol tests, quickstart and package SDKs |
-| `portable_tooling` | Python checks for graph tooling and desktop qualification helpers |
-| `contributor_tests` | Source SDK, host tooling, benchmark helpers and SDK contracts |
+| `portable_tooling` | Graph fixture, desktop qualification and runtime preparation checks |
+| `contributor_tests` | Application probes, source SDK, host tooling, benchmarks and SDK contracts |
 
 On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`complete_remote`, `traversal_remote`, `notargets_remote`, `sdk_remote`) pass against a loopback HTTP cache.
 
@@ -86,8 +86,10 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 
 - **Analysis on macOS ARM64** — `bazelisk test //tests/analysis:all` passed with Bazel 9.3.3. Independent partitions keep glob-only sources out of Restore and export declared products without a workspace tree. Cross-target diagnostics select the managed runner when the native helper CPU differs. These checks inspect actions and runfiles without executing the target binaries.
 - **macOS ARM64:** With SDK 11.0.100, `bazelisk test //tests/integration:graph_executable_smoke //tests/integration:graph_executable_launcher //tests/integration:graph_protocols` passed the selected runtime, launcher, MTP and VSTest controls. Five standalone xUnit tests in `GraphSync` and `GraphMeasurements` passed, including the two inner framework builds and outer coordinator. The [worker and replay commands](../CONTRIBUTING.md#standalone-tools) matched all 55 outputs of a three-project body edit. The replay driver rejected both parent traversal and an output through a symlink.
-- **Ubuntu 26.04 ARM64 (Apple Container, 4 CPUs / 6 GiB):** Read-only loopback HTTP recovery of quickstart matched all 46 graph entries (6 AC / 427 CAS reads, 0 writes) via `python3 tests/graph_build/linux_action_recovery.py`. Earlier [Python probes](https://github.com/keegan-caruso/msbuild-bazel/tree/d72b3ecf/tests/graph_build) passed PID isolation, stable-path relocation, mappings and prepared Restore. The [managed replacement scenarios](../CONTRIBUTING.md#integration-tests) require separate Linux validation.
-- **Sharding & Coverlet coverage:** Earlier macOS ARM64 checks passed three-shard MTP (`coverlet.MTP` 10.1.1) and VSTest (`coverlet.collector` 6.0.4) runs with LCOV merging and test-cache reuse. Repeat with `bazelisk test //tests/integration:graph_sharding //tests/integration:graph_coverage`. Linux, Windows, F# and directory-source coverage/sharding remain unqualified.
+- **macOS ARM64 graph scenarios** — The six [partition and Restore tests](../CONTRIBUTING.md#integration-tests) passed with Bazel 9.3.3. With a primed reference package cache, `bazelisk test //tests/integration:graph_framework` reproduced the same net462 library twice and rejected an unowned reference.
+- **Ubuntu 26.04.1 ARM64** — The nine [Linux graph scenarios](../CONTRIBUTING.md#integration-tests) passed across two runs in Apple Container (3 CPUs, 5 GiB). They covered PID isolation, read-only mounts, stable paths, Publish and prepared Restore. The forwarded-type check requested the intermediate output group and verified generated source and assembly changes across an edit and revert.
+- **HTTP recovery on Ubuntu ARM64** — In a separate Apple Container run (4 CPUs, 6 GiB), `python3 tests/graph_build/linux_action_recovery.py` recovered all 46 quickstart graph entries over read-only loopback HTTP (6 AC reads, 427 CAS reads, 0 writes).
+- **Sharding and Coverlet coverage** — On macOS ARM64, `bazelisk test //tests/integration:graph_sharding //tests/integration:graph_coverage` passed three-shard MTP (`coverlet.MTP` 10.1.1) and VSTest (`coverlet.collector` 6.0.4) runs with LCOV merging and test-cache reuse. Linux, Windows, F# and directory-source coverage/sharding remain unqualified.
 
 <a id="source-runtime-product-on-arm64"></a>
 - **Source-runtime setup on ARM64:** `scripts/setup-source-runtime.py --worker-memory-gib 12` completed all 46 actions for runtime 10.0.0, verified 172 managed assemblies and 16 native files, ran SDK-absent, and rejected a missing CoreCLR (exit 135).
@@ -167,7 +169,7 @@ Qualified via native integration suites and standalone probes (SDKs 8/9 unsuppor
 
 ### Windows desktop
 
-Native Windows Server 2025 x64 passed `tests/graph_build/windows_desktop.py` (WPF + WinForms + shared library using downloaded SDK 11.0.100, `retain_intermediates = True`): compiled XAML/BAML, STA button events, and shared-library + XAML edit invalidation. Interactive rendering, designers, Publish, and ARM64 desktop remain unqualified.
+Native Windows Server 2025 x64 passed the earlier [downloaded-SDK desktop fixture](../tests/fixtures/windows-desktop/README.md) (WPF + WinForms + shared library using downloaded SDK 11.0.100, `retain_intermediates = True`): compiled XAML/BAML, STA button events, and shared-library + XAML edit invalidation. Interactive rendering, designers, Publish, and ARM64 desktop remain unqualified.
 
 #### Building desktop libraries from source
 
@@ -191,7 +193,7 @@ Windows Bazel graphs (`//tests/desktop:winforms`, `//tests/desktop:wpf`; see [de
 | WindowsBase | 6 | 24 | 32 | 26 |
 | PresentationBuildTasks | 1 | 9 | 14 | 13 |
 
-**Portable desktop checks.** On macOS ARM64, `bazelisk test //tests/suites:tooling_test_{winforms_live_products,wpf_inventory,desktop_harness,wpf_consumer}` passed all four targets. The generated selector ran with only its declared sources and selected 22 references and 75 runtime entries from synthetic products. This check does not execute the Windows app.
+**Portable desktop checks.** On macOS ARM64 with SDK 11.0.100, the [desktop driver](../tests/graph_build/DesktopQualification/README.md) passed `self-test`. The selector and layout verifier built from their declared project inputs. A disposable Bazel consumer verified one synthetic file per role and rejected a runtime file after its bytes changed. Synthetic WinForms products supplied 22 references, 74 runtime DLLs and the runtime receipt. The checks also exercised WPF pack ownership, compiler and host selection, pre-load guards, suite comparisons and edit invalidation rules. Run `bazelisk test //tests/suites:desktop_qualification` for the same controls. The managed driver still needs native Windows x64 qualification for application execution, upstream tests and full edit runs.
 
 **WinForms source packs.** On macOS ARM64, [the six-entry consumer fixture](../tests/graph_build/upstream/winforms-direct.md) used Bazel 9.3.3 and SDK 11.0.100-rc.1.26425.128. A fresh `bazel run //:sync` built 15 projects. `bazel build //:graph //:forms_reference_pack //:forms_runtime_pack` and Sync `--check` passed. All 22 compiler paths and hashes matched. PE inspection verified seven reference assemblies and 15 implementation references. Replacing the Forms reference with its implementation failed verification. Against the Windows x64 control, SHA-256 matched 0/13 source DLLs, 9/9 package DLLs and 26/52 satellites. The WinForms dependencies had no native assets. SDK pack installation remains unverified.
 

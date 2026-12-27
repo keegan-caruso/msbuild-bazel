@@ -141,7 +141,7 @@ Bazelisk and WindowsBase mapping. Set `$products` to the pinned
 ```powershell
 & "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Build.cs -- D:\r C:\VS $bazel bazel-bin/tests/desktop/win_WindowsBase.json --runtime
 $graph = Get-Item D:\r\o\execroot\_main\bazel-out\*\bin\graph.graph
-python tests/graph_build/wpf_inventory.py $products D:\r\w --workspace "$graph\workspace"
+& "$env:DOTNET_ROOT/dotnet.exe" run --project tests/graph_build/DesktopQualification -c Release -- wpf-inventory $products D:\r\w --workspace "$graph\workspace"
 ```
 
 [Runtime preparation](wpf/Runtime.cs) adds a NoTargets entry for

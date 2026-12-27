@@ -1,12 +1,11 @@
 # Windows desktop graph fixture
 
-Run on native Windows x64 from the rules checkout:
+Run on native Windows x64 from the rules checkout. Set `DOTNET_ROOT` to the SDK 11.0.100 directory.
 
 ```powershell
 $env:RULES_MSBUILD_BAZEL = 'C:\path\to\bazelisk.exe'
-$env:RULES_MSBUILD_PYTHON = 'C:\path\to\python.exe'
 $env:BAZEL_SH = 'C:/path/to/git/usr/bin/bash.exe'
-& $env:RULES_MSBUILD_PYTHON tests/graph_build/windows_desktop.py C:\fresh-desktop-results
+& "$env:DOTNET_ROOT/dotnet.exe" run --project tests/graph_build/DesktopQualification -c Release -- windows-desktop C:\fresh-desktop-results
 ```
 
 Use the pinned Bazel and Git Bash prerequisites described in

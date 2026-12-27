@@ -1,5 +1,7 @@
 # Portable WinForms source consumer
 
+Build the [desktop driver](../DesktopQualification/README.md) and set `DESKTOP_DOTNET` and `DESKTOP` before running the shell commands.
+
 Use a fresh pinned WinForms archive and the macOS module/mappings from
 [desktop11.md](desktop11.md#managed-probes-on-macos-arm64). Select the three-entry
 `Desktop.slnx` shown in [desktop.sh](../../desktop/desktop.sh): Forms, Drawing
@@ -10,12 +12,12 @@ absolute Bazel output base, and `PRODUCTS`/`CONSUMER` to fresh absolute director
 export USE_BAZEL_VERSION="$(cat "$RULES/.bazelversion")"
 bazelisk --output_base="$BASE" run @rules_msbuild//:init -- --solution Desktop.slnx --mappings mappings.json
 bazelisk --output_base="$BASE" build //:workspace --jobs=2
-python3 "$RULES/tests/graph_build/winforms_live_products.py" bazel-bin/graph.graph/workspace nuget.lock.json "$BASE/external" "$PRODUCTS" --consumer "$CONSUMER" --portable-macos
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-live-products bazel-bin/graph.graph/workspace nuget.lock.json "$BASE/external" "$PRODUCTS" --consumer "$CONSUMER" --portable-macos
 cd "$CONSUMER"
 bazelisk --output_base="${BASE}-consumer" run //:sync
 printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
 bazelisk --output_base="${BASE}-consumer" build //:graph --jobs=2 --output_groups=+diagnostics
-python3 "$RULES/tests/graph_build/winforms_source.py" verify-references "$PRODUCTS/manifest.json" bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-source verify-references "$PRODUCTS/manifest.json" bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt
 bazelisk --output_base="${BASE}-consumer" run //:sync -- --check
 ```
 

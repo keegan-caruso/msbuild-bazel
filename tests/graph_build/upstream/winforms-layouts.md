@@ -1,5 +1,7 @@
 # Checked WinForms assembly layouts
 
+Build the [desktop driver](../DesktopQualification/README.md) and set `DESKTOP_DOTNET` and `DESKTOP` before running the shell commands.
+
 This compile-only fixture snapshots the verified [live products](winforms-live.md)
 into declared file inputs. That upstream source/package handoff is manual; it
 is not a Bazel dependency on the upstream source build.
@@ -13,13 +15,13 @@ and the two markers. The live recipe's implementation-reference fallbacks and
 package origins remain unchanged.
 
 ```sh
-python3 "$RULES/tests/graph_build/winforms_layouts.py" prepare "$PRODUCTS/manifest.json" "$PRODUCTS" "$CONSUMER" --portable-macos
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-layouts prepare "$PRODUCTS/manifest.json" "$PRODUCTS" "$CONSUMER" --portable-macos
 cd "$CONSUMER"
 "$BAZEL" --output_base="$BASE" run //:sync
 printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
 "$BAZEL" --output_base="$BASE" build //:graph --jobs=2 --output_groups=+diagnostics
-python3 "$RULES/tests/graph_build/winforms_layouts.py" verify expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout
-python3 "$RULES/tests/graph_build/winforms_source.py" verify-references "$PRODUCTS/manifest.json" bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-layouts verify expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout
+"$DESKTOP_DOTNET" "$DESKTOP" winforms-source verify-references "$PRODUCTS/manifest.json" bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt
 "$BAZEL" --output_base="$BASE" run //:sync -- --check
 ```
 

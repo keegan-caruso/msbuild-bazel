@@ -1,9 +1,11 @@
 # WPF DLL comparison
 
+Build the [desktop driver](../../DesktopQualification/README.md) and set `DESKTOP_DOTNET` and `DESKTOP` before running the shell commands.
+
 Use the original `products.csv` from [Windows x64 run 50550024587](https://github.com/keegan-caruso/msbuild-bazel/actions/runs/50550024587) and the [pinned WPF checkout](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f). The probe checks both the CSV and [ShippingProjects.props](https://github.com/dotnet/wpf/blob/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f/eng/WpfArcadeSdk/tools/ShippingProjects.props) by SHA-256.
 
 ```sh
-python3 tests/graph_build/wpf_inventory.py "$PRODUCTS_CSV" "$WPF_SOURCE" > control.json
+"$DESKTOP_DOTNET" "$DESKTOP" wpf-inventory "$PRODUCTS_CSV" "$WPF_SOURCE" > control.json
 ```
 
 Of 1,784 CSV rows, 228 owner paths map to 227 distinct DLLs. The two C++/CLI projects copied identical IJW hosts. Excluded rows include test dependencies, PresentationBuildTasks and all eight cycle breakers. A cycle breaker can have the same filename as a shipping DLL.
@@ -39,7 +41,7 @@ six native files and eight excluded cycle breakers. Check it against the
 original control from the rules checkout.
 
 ```sh
-python3 tests/graph_build/wpf_inventory.py "$PRODUCTS_CSV" "$WPF_SOURCE" \
+"$DESKTOP_DOTNET" "$DESKTOP" wpf-inventory "$PRODUCTS_CSV" "$WPF_SOURCE" \
   --check-contract tests/desktop/packs/wpf.json > control.json
 ```
 
@@ -58,7 +60,7 @@ try {
     if ($LASTEXITCODE) { throw 'WPF pack build failed' }
 } finally { Pop-Location }
 $bin = (Get-Item D:\r\o\execroot\_main\bazel-out\*\bin\graph.graph).Parent.FullName
-python tests/graph_build/wpf_inventory.py $products D:\r\w --check-contract tests/desktop/packs/wpf.json --packs $bin
+& "$env:DOTNET_ROOT/dotnet.exe" run --project tests/graph_build/DesktopQualification -c Release -- wpf-inventory $products D:\r\w --check-contract tests/desktop/packs/wpf.json --packs $bin
 ```
 
 The full graph supplies handcrafted references at
@@ -120,24 +122,24 @@ bazelisk build --jobs=2 //:graph
 bazelisk run --jobs=2 //:sync -- --check
 mkdir selected-refs
 cp bazel-bin/graph.graph/workspace/artifacts/bin/*-ref/Release/net11.0/*.dll selected-refs/
-python3 "$RULES/tests/graph_build/wpf_inventory.py" "$PRODUCTS_CSV" "$WPF_SOURCE" --references selected-refs
+"$DESKTOP_DOTNET" "$DESKTOP" wpf-inventory "$PRODUCTS_CSV" "$WPF_SOURCE" --references selected-refs
 ```
 
 ## Build and run a WPF consumer
 
-The [consumer driver](../../wpf_consumer.py) needs the full source graph in a
+The [consumer driver](../../DesktopQualification/Consumer.cs) needs the full source graph in a
 separate `wpf_graph` module with its `nuget.lock.json`, `packages` inventory,
 registered RC1 SDK and `wpf_pack_targets` above. The runtime driver
 exposes the package inventory as `@wpf_graph//:wpf_packages`.
 
-Run from the rules checkout on native Windows x64 with Python 3, the producer's
+Run from the rules checkout on native Windows x64 with the producer's
 VS and Git Bash settings, and `RULES_MSBUILD_BAZELISK` pointing to pinned
 Bazelisk. Set `PRODUCER` to the prepared module and `WORK` to a fresh short
 absolute path outside it. The command imports the producer as a Bazel
 dependency, which can cause a full rebuild.
 
 ```sh
-python tests/graph_build/wpf_consumer.py "$PRODUCER" "$WORK"
+"$DESKTOP_DOTNET" "$DESKTOP" wpf-consumer "$PRODUCER" "$WORK"
 ```
 
 Both modes require the producer lock and exported package inventory to include
@@ -186,8 +188,8 @@ the producer driver. Run the standalone consumer once with execution
 logging enabled and use the same short work path for the edit run.
 
 ```sh
-python tests/graph_build/wpf_consumer.py "$PRODUCER" "$WORK" --trace
-python tests/graph_build/wpf_edits.py "$PRODUCER" "$WORK"
+"$DESKTOP_DOTNET" "$DESKTOP" wpf-consumer "$PRODUCER" "$WORK" --trace
+"$DESKTOP_DOTNET" "$DESKTOP" wpf-edits "$PRODUCER" "$WORK"
 ```
 
 The edit run requires both successful launches and the missing-DLL
@@ -216,7 +218,7 @@ WinForms BUILD file. Use a fresh `WORK` outside both producers. Optionally
 pass `--disk-cache` with the earlier WPF consumer's local cache directory.
 
 ```sh
-python tests/graph_build/wpf_consumer.py "$PRODUCER" "$WORK" --forms "$FORMS"
+"$DESKTOP_DOTNET" "$DESKTOP" wpf-consumer "$PRODUCER" "$WORK" --forms "$FORMS"
 ```
 
 This mode adds the WinForms targeting and runtime packs to the WPF app.
