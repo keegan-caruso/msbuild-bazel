@@ -6,10 +6,10 @@ import os
 from pathlib import Path
 import shutil
 
-from runtime_host import declare_native
+from runtime_prepare import COMMIT
+from runtime_product_declarations import declare_native, declare_product
 
 ROOT = Path(__file__).resolve().parents[3]
-COMMIT = '60629d14374c56f1cb51819049ad1fa529307f8d'
 
 
 def main():
@@ -26,7 +26,6 @@ def main():
     if (root/'runtime-product.json').exists():
         if args.include_private_frameworks:
             parser.error('The complete product selects its upstream framework producers')
-        from runtime_product_declarations import declare_product
         declare_product(root,native,json.loads((root/'runtime-product.json').read_text()))
         print(root,flush=True)
         return

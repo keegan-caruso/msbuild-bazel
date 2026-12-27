@@ -39,7 +39,6 @@ Its scripts use the historical `scripts/bazel-launcher.sh`; run the whole pinned
 checkout for these experiment harnesses. Current runtime producer qualification
 remains scoped by the current support matrix.
 
-`runtime_jit_public_consumer.py` remains for tested input-only closure validation;
-its CLI requires a historical producer workspace. Its `preparation_sources` helper
-is also used by current source-runtime product recovery. Current source preparation,
-raw-versus-graph benchmarks, correctness controls and runtime demo remain here.
+Use the same pinned checkout for the JIT consumer and its handoff tests.
+For current runtime products, use `runtime_product_recovery.py close` for build inputs
+or `close-sync` with `--preparation-base` to query the authored inputs of `//:sync`.

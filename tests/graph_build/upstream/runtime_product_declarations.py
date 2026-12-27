@@ -7,10 +7,32 @@ from pathlib import Path
 import shutil
 import sys
 
-from runtime_host import declare_native
 from runtime_prepare import COMMIT, SOURCE_SHA256
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def declare_native(root, native, names):
+    def copy_input(source, destination):
+        if Path(source).name in ['source.tar', 'toolchain.tar']:
+            try:
+                os.link(source, destination)
+                return destination
+            except OSError:
+                pass
+        return shutil.copy2(source, destination)
+    for name in names:
+        # Copy mutable declarations; only large verified archives are linked.
+        shutil.copytree(native / name, root / name, copy_function=copy_input)
+        shutil.copyfile(ROOT / 'tests/runtime/native_action.bzl', root / name / 'native_action.bzl')
+        declaration = root / name / 'BUILD.bazel'
+        lines = declaration.read_text().splitlines()
+        assert 'native_graph_driver(name="driver")' in lines
+        declaration.write_text('\n'.join(lines) + '\n')
+        (root / name / 'driver-contract.json').write_text(json.dumps(dict(
+            Version=1, Entry='Task.csproj', SdkVersion='11.0.100',
+            Properties=dict(Configuration='Release'), SharedInputs=[],
+            Projects={'Task.csproj': dict(Inputs=['Task.csproj', 'NativeBuild.cs'], OutputDirectories=['bin/Release/net10.0', 'obj/Release/net10.0'])}), indent=2) + '\n')
 
 
 def reference_packs(root, sdk_version, sdk_root):
