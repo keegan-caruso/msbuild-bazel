@@ -1,5 +1,4 @@
 """A source-runtime handoff must not borrow producer build outputs."""
-import importlib.util
 import json
 from pathlib import Path
 import sys
@@ -10,9 +9,7 @@ from unittest.mock import patch
 
 UPSTREAM = Path(__file__).resolve().parents[1]/'graph_build/upstream'
 sys.path.insert(0, str(UPSTREAM))
-spec = importlib.util.spec_from_file_location('runtime_product_recovery', UPSTREAM/'runtime_product_recovery.py')
-recovery = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(recovery)
+import runtime_product_recovery as recovery
 
 
 class ProductRecovery(unittest.TestCase):
@@ -58,13 +55,27 @@ class ProductRecovery(unittest.TestCase):
     @unittest.skipIf(os.name == 'nt', 'Linux producer closure verifies Unix permission bits')
     def test_sync_closure_uses_authored_query_membership(self):
         target = self.base/'sync-consumer'
-        with patch.object(recovery, 'preparation_sources', return_value={'Code.cs', 'native/coreclr.sh'}):
+        with (patch.dict(os.environ, RULES_MSBUILD_BAZEL='/native/bazelisk', USE_BAZEL_VERSION=''),
+              patch.object(recovery.subprocess, 'check_output', return_value='//:Code.cs\n@@_main//:native/coreclr.sh\n') as query):
             recovery.close_sync(self.root, target, self.base/'query')
+        command = query.call_args.args[0]
+        self.assertEqual(command[:2], ['/native/bazelisk', '--batch'])
+        self.assertIn('labels(srcs, //:sync)', command)
+        self.assertEqual(query.call_args.kwargs['cwd'], self.root.resolve())
+        self.assertEqual(query.call_args.kwargs['env']['USE_BAZEL_VERSION'],
+                         (UPSTREAM.parents[2]/'.bazelversion').read_text().strip())
+        self.assertTrue((target/'MODULE.bazel.lock').is_file())
         self.assertEqual((target/'Code.cs').read_bytes(), (self.root/'Code.cs').read_bytes())
         self.assertEqual((target/'native/coreclr.sh').stat().st_mode & 0o777, 0o755)
         self.assertFalse((target/'app').exists())
         self.assertFalse((target/'native/obj').exists())
         self.assertFalse((target/'runtime-product.json').exists())
+
+    def test_sync_rejects_empty_foreign_and_escaping_inputs(self):
+        for labels in ('', '@other//:Code.cs', '//other:Code.cs', '//:../Code.cs', '//:/Code.cs'):
+            with (self.subTest(labels=labels), patch.object(recovery.subprocess, 'check_output', return_value=labels),
+                  self.assertRaises(ValueError)):
+                recovery.close_sync(self.root, self.base/'rejected', self.base/'query')
 
     def test_declared_symlink_is_rejected(self):
         source = self.root/'Code.cs'

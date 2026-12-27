@@ -52,15 +52,21 @@ class ReferencePackTests(unittest.TestCase):
             data = dict(commit=COMMIT, jobs=4, generator='Ninja', products={},
                         inputs={'toolchain.tar': {'sha256': 'd'*64}})
             (folder/'acquisition.json').write_text(json.dumps(data))
+            (folder/'BUILD.bazel').write_text('native_graph_driver(name="driver")\n')
         (native/'libraries/products.json').write_text('{"products": {}}')
-        (workspace/'native').mkdir(); (workspace/'native/BUILD.bazel').write_text('')
         for name, contents in (('BUILD.bazel', ''), ('MODULE.bazel', ''),
                                ('graph.generated.json', json.dumps({'SdkVersion':'11.0.100'}))):
             (workspace/name).write_text(contents)
         (workspace/'nuget.lock.json').write_text((self.root/'nuget.lock.json').read_text())
-        with patch.dict(os.environ, {'RULES_MSBUILD_DOTNET_ROOT': str(self.sdk)}), \
-             patch('runtime_product_declarations.declare_native'):
+        with patch.dict(os.environ, {'RULES_MSBUILD_DOTNET_ROOT': str(self.sdk)}):
             declare_product(workspace, native, {'producers': {}})
+        for name in ('native', 'libraries', 'host'):
+            driver = json.loads((workspace/name/'driver-contract.json').read_text())
+            self.assertEqual(driver['Entry'], 'Task.csproj')
+            self.assertEqual((workspace/name/'native_action.bzl').read_bytes(),
+                             (ROOT/'tests/runtime/native_action.bzl').read_bytes())
+        self.assertNotIn('sandbox', (native/'native/BUILD.bazel').read_text())
+        self.assertIn('sandbox', (workspace/'native/BUILD.bazel').read_text())
         contract = json.loads((workspace/'app/contract.json').read_text())
         self.assertEqual(contract['SdkVersion'], '11.0.100')
         self.assertEqual(contract['PackageDigests'], ['a'*64, 'b'*64])

@@ -9,13 +9,11 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import subprocess
 import sys
 
-from runtime_complete_remote import ROOT, spawns
-from runtime_jit_public_consumer import preparation_sources
-
-sys.path.insert(0, str(ROOT/'scripts'))
-from source_runtime.state import digest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fixture_host import bazel_environment, bazel_startup, digest, read_execution_log
 
 
 def close(root, output):
@@ -45,7 +43,17 @@ def close(root, output):
 
 def close_sync(root, output, query_base):
     root, output = root.resolve(), output.resolve()
-    wanted = preparation_sources(root, query_base)
+    command = bazel_startup('--batch', '--nosystem_rc', '--nohome_rc', '--noworkspace_rc',
+                            '--output_base=' + str(query_base) + '-handoff-' + root.name,
+                            'query', 'labels(srcs, //:sync)', '--output=label', '--noshow_progress')
+    wanted = set()
+    for label in subprocess.check_output(command, cwd=root, text=True, env=bazel_environment()).splitlines():
+        package, _, name = label.partition(':')
+        if package not in ('//', '@@//', '@@_main//') or not name:
+            raise ValueError('Expected a local sync input: ' + label)
+        wanted.add(name)
+    if not wanted:
+        raise ValueError('Preparation recovery requires an explicit authored snapshot')
     wanted.update(['BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', 'graph.generated.json', 'graph.generated.bzl'])
     publish_inputs(root, output, wanted)
 
@@ -89,7 +97,7 @@ def check(root, seed, actions, result):
     for name in ['contractSha256', 'archiveSha256', 'files']:
         if current[name] != expected[name]:
             raise ValueError('Recovered product differs from producer: '+name)
-    rows = spawns(actions)
+    rows = read_execution_log(actions)
     required = {'MSBuildGraph': 3, 'MSBuildGraphRestore': 1, 'RuntimeNative': 3, 'RuntimeNativeVersions': 1}
     for mnemonic, count in required.items():
         matches = [row for row in rows if row.get('mnemonic') == mnemonic]
