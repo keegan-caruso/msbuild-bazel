@@ -1,0 +1,34 @@
+{
+  "Version": 1,
+  "Entry": "RazorApp.csproj",
+  "SdkVersion": "11.0.100",
+  "Properties": {
+    "Configuration": "Release"
+  },
+  "SharedInputs": [
+    "Directory.Build.props"
+  ],
+  "Projects": {
+    "Views.csproj": {
+      "Inputs": [
+        "Views.csproj",
+        "Marker.cs",
+        "Views/Hello.cshtml"
+      ],
+      "OutputDirectories": [
+        "bin/Views/Release/net11.0",
+        "obj/Views/Release/net11.0"
+      ]
+    },
+    "RazorApp.csproj": {
+      "Inputs": [
+        "RazorApp.csproj",
+        "RazorApp.cs"
+      ],
+      "OutputDirectories": [
+        "bin/RazorApp/Release/net11.0",
+        "obj/RazorApp/Release/net11.0"
+      ]
+    }
+  }
+}

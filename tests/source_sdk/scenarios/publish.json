@@ -1,0 +1,24 @@
+{
+  "Version": 1,
+  "Entry": "Publish.csproj",
+  "SdkVersion": "11.0.100",
+  "Properties": {
+    "Configuration": "Release"
+  },
+  "SharedInputs": [
+    "Directory.Build.props"
+  ],
+  "Projects": {
+    "Publish.csproj": {
+      "Inputs": [
+        "Publish.csproj",
+        "Publish.cs"
+      ],
+      "OutputDirectories": [
+        "bin/Publish/Release/net11.0",
+        "obj/Publish/Release/net11.0",
+        "bin/Publish/publish"
+      ]
+    }
+  }
+}

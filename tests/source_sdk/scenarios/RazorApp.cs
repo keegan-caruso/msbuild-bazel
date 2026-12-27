@@ -1,0 +1,14 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Microsoft.AspNetCore.Razor.Hosting;
+using Microsoft.AspNetCore.Mvc.Razor;
+using Microsoft.AspNetCore.Mvc.Rendering;
+var view = typeof(ViewMarker).Assembly.GetCustomAttributes<RazorCompiledItemAttribute>().Single();
+var page = (RazorPage)Activator.CreateInstance(view.Type)!;
+using var writer = new StringWriter();
+page.ViewContext = new ViewContext { Writer = writer };
+await page.ExecuteAsync();
+Console.WriteLine(writer.ToString());
+return writer.ToString() == "<p>source SDK razor</p>" ? 0 : 1;

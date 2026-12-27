@@ -1,0 +1,108 @@
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_generated_nuget_package", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_package_lock")
+load(":publish_host.bzl", "publish_host")
+
+publish_host(
+    name = "publish_host",
+    graph = ":publish_graph",
+)
+
+msbuild_graph(
+    name = "pack_graph",
+    srcs = [
+        "Directory.Build.props",
+        "Package.csproj",
+        "Value.cs",
+    ],
+    contract = "pack.json",
+    source_root = "scenarios",
+    target = "Pack",
+)
+
+msbuild_graph_output(
+    name = "pack",
+    graph = ":pack_graph",
+    path = "bin/Package/packages/SourceSdk.Package.1.0.0.nupkg",
+)
+
+msbuild_generated_nuget_package(
+    name = "package",
+    archive = ":pack",
+    package_id = "SourceSdk.Package",
+    version = "1.0.0",
+)
+
+msbuild_package_lock(
+    name = "lock",
+    packages = [":package"],
+)
+
+msbuild_graph(
+    name = "package_graph",
+    srcs = [
+        "Directory.Build.props",
+        "PackageApp.cs",
+        "PackageApp.csproj",
+    ],
+    contract = "package-app.json",
+    package_lock = ":lock",
+    project_outputs = {"PackageApp.csproj|net11.0": [
+        "bin/PackageApp/Release/net11.0",
+        "PackageApp.dll",
+        "Exe",
+    ]},
+    source_root = "scenarios",
+)
+
+msbuild_graph_test(
+    name = "package_test",
+    graph = ":package_graph",
+    project = "PackageApp.csproj",
+)
+
+msbuild_graph(
+    name = "razor_graph",
+    srcs = [
+        "Directory.Build.props",
+        "Marker.cs",
+        "RazorApp.cs",
+        "RazorApp.csproj",
+        "Views.csproj",
+        "Views/Hello.cshtml",
+    ],
+    contract = "razor.json",
+    project_outputs = {"RazorApp.csproj|net11.0": [
+        "bin/RazorApp/Release/net11.0",
+        "RazorApp.dll",
+        "Exe",
+    ]},
+    source_root = "scenarios",
+)
+
+msbuild_graph_test(
+    name = "razor_test",
+    graph = ":razor_graph",
+    project = "RazorApp.csproj",
+)
+
+msbuild_graph(
+    name = "publish_graph",
+    srcs = [
+        "Directory.Build.props",
+        "Publish.cs",
+        "Publish.csproj",
+    ],
+    contract = "publish.json",
+    publish_outputs = {"Publish.csproj|net11.0": [
+        "bin/Publish/publish",
+        "Publish.dll",
+        "Exe",
+    ]},
+    source_root = "scenarios",
+    target = "Publish",
+)
+
+msbuild_graph_layout(
+    name = "publish",
+    graph = ":publish_graph",
+    project = "Publish.csproj",
+)
