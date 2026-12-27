@@ -113,12 +113,6 @@ def contributor_tests(name = "contributor_tests"):
             "//msbuild/private:sync_preparation.bzl",
         ],
     )
-    sh_test(
-        name = "bootstrap_toolchain_pins",
-        srcs = ["check_bootstrap_pins.sh"],
-        data = ["//:scripts/toolchain-pins.sh"],
-        size = "small",
-    )
     fixture_test(
         name = "runtime_native_preparation",
         src = "tests/runtime/native_preparation_controls.py",
@@ -133,7 +127,6 @@ def contributor_tests(name = "contributor_tests"):
     )
     suites = {
         "runtime": [":runtime_native_preparation"],
-        "bootstrap": [":bootstrap_toolchain_pins"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
     }
     for key, data in _INPUTS.items():

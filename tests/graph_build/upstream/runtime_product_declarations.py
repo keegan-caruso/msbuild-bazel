@@ -74,7 +74,7 @@ def declare_product(root, native, product):
     assert project.findtext('.//UseAppHost') == 'false'
     assert project.findtext('.//RuntimeFrameworkVersion') == '10.0.0'
     sdk_version = json.loads((root/'graph.generated.json').read_text())['SdkVersion']
-    sdk_root = Path(os.environ.get('RULES_MSBUILD_DOTNET_ROOT', ROOT/'.tools/dotnet'))
+    sdk_root = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT'])
     labels, digests = reference_packs(root, sdk_version, sdk_root)
     app_contract = dict(Version=1,Entry='App.csproj',SdkVersion=sdk_version,
         Properties=dict(Configuration='Release'),SharedInputs=[],Projects={'App.csproj':dict(

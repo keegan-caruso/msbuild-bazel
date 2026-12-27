@@ -45,7 +45,6 @@ test_suite(
         ":managed_Observations",
         ":managed_PackageExtraction",
         ":managed_RuntimeLayouts",
-        ":managed_ShellSetup",
         ":managed_SourceSdkArchiveTests",
         ":managed_ToolChecks",
     ],

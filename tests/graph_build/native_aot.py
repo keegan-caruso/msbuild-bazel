@@ -8,8 +8,7 @@ import shutil
 import struct
 import subprocess
 
-from remote_execution import execution_records
-from fixture_host import ROOT, WINDOWS, bazel_environment, bazel_startup, sdk_declaration
+from fixture_host import ROOT, WINDOWS, bazel_environment, bazel_startup, iter_execution_log, sdk_declaration
 
 
 def verify_publish(tools, rid):
@@ -95,7 +94,7 @@ def compare(directory, tools, rid, archive=None, released=False):
             bazel('run', '//:sync')
         baseline = check('managed')
         managed = False
-        layout, = [a for a in execution_records(directory / 'managed.json') if a['mnemonic'] == 'MSBuildLayout']
+        layout, = [a for a in iter_execution_log(directory / 'managed.json') if a['mnemonic'] == 'MSBuildLayout']
         if Path(layout['commandArgs'][1]).name != 'ArtifactTools.dll':
             raise ValueError('Expected managed ArtifactTools with native helpers disabled')
         if archive:
@@ -133,7 +132,7 @@ def compare(directory, tools, rid, archive=None, released=False):
                 if path.read_bytes() != (fetched.parent / path.name).read_bytes():
                     raise ValueError('Published tool mismatch: ' + path.name)
         actions = {}
-        for action in execution_records(directory / 'native.json'):
+        for action in iter_execution_log(directory / 'native.json'):
             actions.setdefault(action['mnemonic'], set()).add(Path(action['commandArgs'][0]).stem)
         launcher_stem = 'BuildLauncher' if (tools / ('BuildLauncher' + ('.exe' if WINDOWS else ''))).exists() else 'ArtifactTools'
         expected = ['MSBuildGraph', 'MSBuildGraphBootstrap', 'MSBuildSyncBootstrap', 'MSBuildGraphRuntime']

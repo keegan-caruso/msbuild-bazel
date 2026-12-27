@@ -78,7 +78,7 @@ _TESTS = {
         "tests/runtime/case_names.py",
     ],
     "test_runtime_demo_lifecycle": _RUNTIME_COMMON + ["scripts/setup-runtime-demo.py"],
-    "test_runtime_demo_setup": [
+    "test_runtime_demo_setup": _RUNTIME_COMMON + [
         _FIXTURE_HOST,
         _UPSTREAM + "runtime_demo_prepare.py",
         _UPSTREAM + "runtime_prepare.py",

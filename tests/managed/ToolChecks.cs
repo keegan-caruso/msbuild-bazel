@@ -53,7 +53,7 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
     {
         this.probe = probe;
         Directory.CreateDirectory(PathOf("scripts"));
-        foreach (var file in new[] { "global.json", ".bazelversion", "scripts/toolchains.json", "scripts/toolchain-pins.sh", "scripts/starlark-tools.json" })
+        foreach (var file in new[] { "global.json", ".bazelversion", "scripts/toolchains.json" })
             File.Copy(Path.Combine(Repository, file), PathOf(file));
         Directory.CreateDirectory(PathOf("sdk"));
         var version = JsonNode.Parse(Read("global.json"))!["sdk"]!["version"]!.GetValue<string>();
@@ -62,7 +62,7 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
         probe.Install(bazel, "bazel 9.3.3");
         environment = new()
         {
-            ["DOTNET_ROOT"] = PathOf("sdk"), ["RULES_MSBUILD_BAZEL"] = bazel, ["USE_BAZEL_VERSION"] = "9.3.3"
+            ["DOTNET_ROOT"] = PathOf("sdk"), ["RULES_MSBUILD_DOTNET_ROOT"] = null, ["RULES_MSBUILD_BAZEL"] = bazel, ["USE_BAZEL_VERSION"] = "9.3.3"
         };
         if (OperatingSystem.IsWindows())
         {
@@ -74,7 +74,7 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
 
     private string Check(string? error = null)
     {
-        var result = Run(Dotnet, [Tool("Tooling"), Root, "check", "--toolchain-only"], env: environment);
+        var result = Run(Dotnet, [Tool("Tooling"), Root, "check"], env: environment);
         Assert.True((result.Code == 0) == (error == null), result.Stdout + result.Stderr);
         if (error != null)
             Assert.Contains(error, result.Stderr);
@@ -83,6 +83,14 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
 
     [Fact]
     public void SelectedVersionsWithoutPreparation() => Assert.Contains("Toolchain checks passed", Check());
+
+    [Fact]
+    public void NativeArchiveVerifierCanUseToolchainOnly()
+    {
+        var result = Run(Dotnet, [Tool("Tooling"), Root, "check", "--toolchain-only"], env: environment);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        Assert.Contains("Toolchain checks passed", result.Stdout);
+    }
 
     [Fact]
     public void RepositoryPinIgnoresLegacyOverride()
@@ -113,22 +121,59 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
         Check("SDK version differs");
     }
 
-    [Fact]
-    public void ShellPinDriftIsRejected()
+    private void Manifest(Action<JsonNode> update)
     {
-        Write("scripts/toolchain-pins.sh", "");
-        Check("Bootstrap pin differs");
+        var pins = JsonNode.Parse(Read("scripts/toolchains.json"))!;
+        update(pins);
+        Write("scripts/toolchains.json", pins.ToJsonString());
     }
 
     [Fact]
-    public void PinMustBeActiveAndAssignedToTheRightPlatform()
+    public void ManifestSdkMustMatchRepositoryPin()
     {
-        const string path = "scripts/toolchain-pins.sh";
-        var pins = Read(path);
-        var hashes = pins.Split('\n').Where(line => line.TrimStart().StartsWith("dotnet_sha256=", StringComparison.Ordinal)).ToArray();
-        Write(path, pins.Replace(hashes[0], "#" + hashes[0]));
-        Check("Bootstrap pin differs");
-        Write(path, pins.Replace(hashes[0], "PLACEHOLDER").Replace(hashes[1], hashes[0]).Replace("PLACEHOLDER", hashes[1]));
-        Check("Bootstrap pin differs");
+        Manifest(pins => pins["dotnet"]!["version"] = "0.0.0");
+        Check("Toolchain pins differ");
+    }
+
+    [Theory]
+    [InlineData("dotnet", "linux-x64")]
+    [InlineData("dotnet", "linux-arm64")]
+    [InlineData("bazelisk", "win-arm64")]
+    [InlineData("bazelisk", "osx-arm64")]
+    public void ManifestDownloadsRequireHttpsAndSha256(string tool, string platform)
+    {
+        var pin = JsonNode.Parse(Read("scripts/toolchains.json"))!;
+        JsonNode Download(JsonNode pins) => platform == "linux-x64" ? pins[tool]! : pins[tool]!["platforms"]![platform]!;
+        var original = pin.ToJsonString();
+        Download(pin)["sha256"] = "invalid";
+        Write("scripts/toolchains.json", pin.ToJsonString());
+        Check("Invalid tool digest");
+        pin = JsonNode.Parse(original)!;
+        Download(pin)["url"] = "http://invalid.example/tool";
+        Write("scripts/toolchains.json", pin.ToJsonString());
+        Check("HTTPS download required");
+    }
+
+    [Fact]
+    public void ManifestRequiresEverySupportedPlatform()
+    {
+        Manifest(pins => pins["dotnet"]!["platforms"]!.AsObject().Remove("win-arm64"));
+        Check("Missing toolchain platform");
+    }
+
+    [Fact]
+    public void ExplicitSdkOverrideTakesPrecedence()
+    {
+        environment["RULES_MSBUILD_DOTNET_ROOT"] = PathOf("sdk");
+        environment["DOTNET_ROOT"] = PathOf("unused");
+        Check();
+    }
+
+    [Fact]
+    public void MissingSdkDoesNotFallBackToRepositoryTools()
+    {
+        environment["DOTNET_ROOT"] = null;
+        environment["RULES_MSBUILD_DOTNET_ROOT"] = null;
+        Check("Set DOTNET_ROOT or RULES_MSBUILD_DOTNET_ROOT");
     }
 }

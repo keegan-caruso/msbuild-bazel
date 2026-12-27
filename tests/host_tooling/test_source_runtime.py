@@ -23,13 +23,72 @@ from source_runtime.recipes import read_recipe
 from source_runtime.state import stage_source, digest, locked_state, save
 from source_runtime.validation import bazel_cache_read_only
 from source_runtime.linux import launcher, build_command
-from source_runtime import apple, linux, native
+from source_runtime import apple, linux, native, common, acquisition
 sys.path.insert(0, str(ROOT / 'tests/graph_build/upstream'))
 from runtime_product_inventory import configure_sync, inventory
 import runtime_source_compatibility as compatibility
 
 
 class SourceRuntimeSetupTests(unittest.TestCase):
+    def test_tools_use_explicit_inputs_without_querying_bazel(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            sdk = root / 'SDK with spaces'; sdk.mkdir()
+            (sdk / 'dotnet').write_bytes(b'declared SDK')
+            bazelisk = root / 'bazelisk'; bazelisk.write_text('#!/bin/sh\n'); bazelisk.chmod(0o755)
+            env = dict(RULES_MSBUILD_DOTNET_ROOT=str(sdk), RULES_MSBUILD_BAZELISK=str(bazelisk), PATH='')
+            with patch.object(common.subprocess, 'check_output') as query:
+                self.assertEqual(common.selected_sdk(env), sdk)
+                self.assertEqual(common.selected_bazelisk(env), bazelisk)
+                query.assert_not_called()
+            self.assertEqual(common.selected_bazelisk({'PATH': str(root)}), bazelisk)
+            with self.assertRaisesRegex(ValueError, 'bazelisk on PATH'):
+                common.selected_bazelisk({'PATH': ''})
+            env['RULES_MSBUILD_DOTNET_ROOT'] = str(root / 'missing')
+            with self.assertRaisesRegex(ValueError, 'missing bootstrap tool'):
+                common.selected_sdk(env)
+
+    def test_sdk_query_runs_in_rules_repository_and_preserves_native_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            sdk = Path(temporary).resolve() / 'SDK with spaces'; sdk.mkdir()
+            (sdk / 'dotnet').write_bytes(b'declared SDK')
+            with patch.object(common, 'selected_bazelisk', return_value=Path('/external/bazelisk')), \
+                 patch.object(common.subprocess, 'check_output', return_value=str(sdk) + '\n') as query:
+                self.assertEqual(common.selected_sdk({}), sdk)
+                self.assertEqual(query.call_args.args[0], ['bash', str(ROOT / 'scripts/bazel.sh'), 'run',
+                    '//tests/suites:dotnet', '--', '--print-sdk-root'])
+                self.assertEqual(query.call_args.kwargs['cwd'], ROOT)
+                self.assertEqual(query.call_args.kwargs['env']['RULES_MSBUILD_BAZELISK'], '/external/bazelisk')
+                query.return_value = 'unexpected log\n' + str(sdk) + '\n'
+                with self.assertRaisesRegex(ValueError, 'one SDK root'):
+                    common.selected_sdk({})
+
+    def test_container_tools_follow_frozen_platform_pins_outside_build_context(self):
+        manifest = json.loads((ROOT / 'scripts/toolchains.json').read_text())
+        for architecture in ['arm64', 'amd64']:
+            for with_dotnet in [True, False]:
+                with self.subTest(architecture=architecture, with_dotnet=with_dotnet), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary); context = root / 'image'; artifacts = root / 'verified'; artifacts.mkdir()
+                    for name in ['bazelisk', 'dotnet.tar.gz']:
+                        (artifacts / name).write_bytes(('verified ' + name).encode())
+                    def acquire(base, pins):
+                        self.assertFalse(base.is_relative_to(context))
+                        platform = 'linux-arm64' if architecture == 'arm64' else None
+                        for name, pin in pins.items():
+                            key = 'bazelisk' if name == 'bazelisk' else 'dotnet'
+                            self.assertEqual(pin, manifest[key]['platforms'][platform] if platform else manifest[key])
+                        return {name: artifacts / name for name in pins}
+                    with patch.object(acquisition, 'acquire_archives', side_effect=acquire) as acquire_mock:
+                        acquisition.stage_container_tools(context, manifest, architecture, with_dotnet=with_dotnet)
+                    self.assertFalse(acquire_mock.call_args.args[0].exists())
+                    self.assertEqual((context / 'bazelisk').read_bytes(), b'verified bazelisk')
+                    self.assertEqual((context / 'bazelisk').stat().st_mode & 0o777, 0o755)
+                    self.assertEqual((context / 'dotnet.tar.gz').exists(), with_dotnet)
+                    self.assertEqual(set(p.name for p in context.iterdir()), {'bazelisk', 'dotnet.tar.gz'} if with_dotnet else {'bazelisk'})
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, 'Unsupported container architecture'):
+                acquisition.stage_container_tools(Path(temporary), manifest, 'x64')
+
     def test_native_snapshot_keeps_the_catalog_digest(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

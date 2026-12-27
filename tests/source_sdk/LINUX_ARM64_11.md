@@ -124,8 +124,8 @@ After preparation, use the same rules checkout and its pinned controller tools. 
 
 ```bash
 cd "$rules"
-bash scripts/setup.sh --with-dotnet
-export RULES_MSBUILD_DOTNET_ROOT="$rules/.tools/dotnet"
+RULES_MSBUILD_DOTNET_ROOT="$(bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)"
+export RULES_MSBUILD_DOTNET_ROOT
 "$RULES_MSBUILD_DOTNET_ROOT/dotnet" build tools/ProjectSync -c Release
 python3 tests/graph_build/sdk_benchmark.py "$work/large" \
   --source-workspace "$work/workspace" --plan auto

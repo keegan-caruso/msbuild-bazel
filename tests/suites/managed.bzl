@@ -6,7 +6,6 @@ _CASES = {
     "AppleContainer": [],
     "Bootstrap": [],
     "LauncherStaging": [],
-    "ShellSetup": [],
     "Artifacts": ["ArtifactTools"],
     "GraphOutputs": ["ArtifactTools"],
     "NativePackages": ["ArtifactTools"],
@@ -81,10 +80,9 @@ _DATA = {
     "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
     "Bootstrap": ["//:.bazelrc", "//:scripts/bazel.sh"],
     "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],
-    "ShellSetup": ["//:scripts/setup.sh"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],
-    "ToolChecks": ["//:.bazelversion", "//:scripts/toolchains.json", "//:scripts/toolchain-pins.sh", "//:scripts/starlark-tools.json"],
+    "ToolChecks": ["//:.bazelversion", "//:scripts/toolchains.json"],
 }
 
 def _managed_test(case, tools):

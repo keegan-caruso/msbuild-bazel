@@ -13,6 +13,7 @@ import uuid
 from .common import rules_identity, selected_bazel_version, snapshot_rules, validate_bazel_version
 from .containers import inspect_container, run
 from .recipes import read_recipe
+from .acquisition import stage_container_tools
 from .state import digest, locked_state, save, stage_source
 from .validation import bazel_cache_read_only, relay_endpoint, require_disk_space, validate_cache_url, validate_image_ref
 
@@ -206,6 +207,7 @@ def setup(args):
             else:
                 context=base/'image';context.mkdir(exist_ok=True)
                 shutil.copyfile(frozen/'containers/runtime-demo.Dockerfile',context/'Dockerfile')
+                stage_container_tools(context, json.loads((frozen/'scripts/toolchains.json').read_text()))
                 tag='rules-msbuild-source-runtime:'+state['id']
                 print('Source runtime: build native environment',flush=True)
                 with (base/'image.log').open('w') as log:

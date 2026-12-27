@@ -125,10 +125,14 @@ def demo_config(state, prepared_sha256):
 def rehearsal_script(state):
     return '''#!/usr/bin/env bash
 set -euo pipefail
-export RULES_MSBUILD_DOTNET_ROOT=/demo/rules/.tools/dotnet
-export RULES_MSBUILD_BAZELISK=/demo/rules/.tools/bin/bazelisk
-export RULES_MSBUILD_TEST_REPOSITORY_CACHE=/demo/repository-cache
 export USE_BAZEL_VERSION=''' + shlex.quote(state['bazelVersion']) + '''
+export RULES_MSBUILD_TEST_REPOSITORY_CACHE=/demo/repository-cache
+RULES_MSBUILD_BAZELISK="${RULES_MSBUILD_BAZELISK:-$(command -v bazelisk)}"
+export RULES_MSBUILD_BAZELISK
+if [[ -z "${RULES_MSBUILD_DOTNET_ROOT:-}" ]]; then
+    RULES_MSBUILD_DOTNET_ROOT="$(cd /demo/rules && bash scripts/bazel.sh run //tests/suites:dotnet -- --print-sdk-root)"
+fi
+export RULES_MSBUILD_DOTNET_ROOT
 exec bash /demo/rules/tests/graph_build/upstream/runtime_ci_demo.sh /demo/consumer/workspace /demo/seed.json "$1" ''' + shlex.quote(state['cacheUrl']) + ''' /host "${@:2}"
 '''
 
@@ -278,10 +282,13 @@ def prepare_image(output, state, image):
     if image:
         state['image'] = image
         return
+    from source_runtime.acquisition import stage_container_tools
     context = output / 'image'
     context.mkdir(exist_ok=True)
     with tarfile.open(output / 'rules.tar') as archive:
         (context / 'Dockerfile').write_bytes(archive.extractfile('containers/runtime-demo.Dockerfile').read())
+        manifest = json.load(archive.extractfile('scripts/toolchains.json'))
+    stage_container_tools(context, manifest)
     tag = 'rules-msbuild-runtime-demo:' + state['id']
     with (output / 'image-build.log').open('w') as log:
         call('container', 'build', '--platform', 'linux/arm64', '--cpus', '4', '--memory', '4G', '--tag', tag, context,
