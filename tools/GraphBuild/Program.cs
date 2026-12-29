@@ -119,14 +119,50 @@ internal static class Program
             var contractPath = parseResult.GetRequiredValue(contract);
             var reportPath = parseResult.GetRequiredValue(report);
             var requested = target is null ? "Build" : parseResult.GetRequiredValue(target);
-            var request = new GraphRunRequest(name, rootDir, contractPath, reportPath, requested,
-                output is null ? null : parseResult.GetRequiredValue(output));
-            var result = GraphRunner.Run(request, GraphRunOptions.TakeFromEnvironment(), out var published);
-            if (result == 0 && publishOption is not null && parseResult.GetValue(publishOption) is [var destination, var keep, .. var rest])
+            var publish = publishOption is null ? null : parseResult.GetValue(publishOption);
+            int Run(string directory, string reportFile)
             {
-                GraphPublication.Publish(new(contractPath, Path.GetDirectoryName(reportPath)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0) is { } planPath and not "-" ? planPath : null, Handoff: published));
+                var request = new GraphRunRequest(name, directory, contractPath, reportFile, requested,
+                    output is null ? null : parseResult.GetRequiredValue(output));
+                var result = GraphRunner.Run(request, GraphRunOptions.TakeFromEnvironment(), out var published);
+                if (result == 0 && publish is [var destination, var keep, .. var rest])
+                {
+                    GraphPublication.Publish(new(contractPath, Path.GetDirectoryName(reportFile)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0) is { } planPath and not "-" ? planPath : null, Handoff: published));
+                }
+                return result;
             }
-            return result;
+
+            const string releasedOutput = "RULES_MSBUILD_RELEASED_GRAPH_OUTPUT";
+            if (publish is not [var destination, ..] || Environment.GetEnvironmentVariable(releasedOutput) is not { } declared)
+            {
+                return Run(rootDir, reportPath);
+            }
+            Environment.SetEnvironmentVariable(releasedOutput, null);
+            // BuildLauncher v0.1.1 stages under <output>/.stage.<random>.
+            // Only borrow this action's staging tree and return it for launcher cleanup.
+            var parent = Path.GetFullPath(declared);
+            var original = Path.GetDirectoryName(reportPath)!;
+            var stable = Path.Combine(parent, ".stage");
+            if (destination != parent || Path.GetDirectoryName(original) != parent ||
+                (original != stable && !Path.GetFileName(original).StartsWith(".stage.", StringComparison.Ordinal)) ||
+                rootDir != Path.Combine(original, "workspace") || reportPath != Path.Combine(original, "report.json") ||
+                (File.GetAttributes(original) & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidDataException("Unexpected released graph staging directory");
+            }
+            if (original == stable)
+            {
+                return Run(rootDir, reportPath);
+            }
+            Directory.Move(original, stable);
+            try
+            {
+                return Run(Path.Combine(stable, "workspace"), Path.Combine(stable, "report.json"));
+            }
+            finally
+            {
+                Directory.Move(stable, original);
+            }
         });
         root.Add(command);
     }

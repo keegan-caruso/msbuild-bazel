@@ -90,6 +90,7 @@ internal static class GraphEvaluation
             ["ImportProjectExtensionProps"] = options.PackageBuild ? "true" : "false",
             ["ImportProjectExtensionTargets"] = options.PackageBuild ? "true" : "false",
             ["UseSharedCompilation"] = "false",
+            ["Deterministic"] = "true",
             // Import selected SDK facts before it initializes NetCoreSdkRoot itself.
             ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(options.Sdk),
             ["PathMap"] = options.Root + "=/_/workspace," + sdkRoot + "=/_/sdk"

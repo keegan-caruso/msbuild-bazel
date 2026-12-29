@@ -106,7 +106,7 @@ public sealed class GraphEntryProperties : RawGraphFixture
         Assert.Equal(4, combined["TemporaryDirectories"]!.AsArray().Count);
         Build();
         Build();
-        foreach (string key in new[] { "PathMap", "RestoreSources", "MSBuildSDKsPath", "UseSharedCompilation", "NetCoreSdkRoot" })
+        foreach (string key in new[] { "PathMap", "RestoreSources", "MSBuildSDKsPath", "UseSharedCompilation", "Deterministic", "NetCoreSdkRoot" })
         {
             entries[a]![key] = "forbidden";
             Generate("graph entry property");

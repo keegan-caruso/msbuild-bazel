@@ -3,6 +3,7 @@
 STABLE_PATHS_TOOLCHAIN = Label("//msbuild:stable_paths_toolchain_type")
 _RESTRICTED_IPC_TOOLCHAIN = Label("//msbuild:restricted_ipc_toolchain_type")
 SINGLE_NODE_ENV = "RULES_MSBUILD_GRAPH_SINGLE_NODE"
+DETERMINISTIC_BUILD_ENV = {"Deterministic": "true", "LANG": "C.UTF-8", "TZ": "UTC"}
 DOTNET_ISOLATED_ENV = {
     "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "false",
     "DOTNET_CLI_TELEMETRY_OPTOUT": "1",

@@ -28,6 +28,7 @@ internal static class MSBuildPolicy
     [
         "PathMap",
         "UseSharedCompilation",
+        "Deterministic",
         .. SdkHostProperties,
     ];
 

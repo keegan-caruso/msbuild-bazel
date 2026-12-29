@@ -167,7 +167,7 @@ internal static class GraphDispatch
         var retain = request.Retain ? "1" : "0";
         var plan = request.Plan is null ? "-" : Path.GetFullPath(request.Plan);
         // Publication moves products on the same volume after MSBuild releases its workspace.
-        using var staging = !request.Prepare && target != "DesignTimeBuild" && restore != "create" ? new Scratch(output) : null;
+        using var staging = !request.Prepare && target != "DesignTimeBuild" && restore != "create" ? Scratch.ForAction(output, ".stage") : null;
         var root = restore == "create" ? Path.Combine(scratch.Root, "restore") : staging?.Root ?? output;
         var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
         foreach (var input in request.Inputs)
