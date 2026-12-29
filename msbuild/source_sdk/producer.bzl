@@ -116,7 +116,7 @@ while IFS=$'\\t' read -r path mode link; do
         install -m "$mode" "$1/$path" "$stage/$path"
     fi
 done < "$2"
-tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$3" -C "$stage" .
+LC_ALL=C tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -I 'gzip -n' -cf "$3" -C "$stage" .
 """,
         mnemonic = "SourceSdkArchive",
         progress_message = "Packaging the source-built SDK for distribution",

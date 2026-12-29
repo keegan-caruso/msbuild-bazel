@@ -1,6 +1,5 @@
 """Bazel-owned .NET warning/format checks, Native AOT publishing, and release packaging."""
 
-load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 def dotnet_tool_check(name, project, srcs):
@@ -154,24 +153,13 @@ def _release_bundle_impl(ctx):
     )
     return [DefaultInfo(files = depset([output]))]
 
-_release_bundle = rule(
+release_bundle = rule(
     implementation = _release_bundle_impl,
     attrs = {
         "module_file": attr.label(allow_single_file = True, mandatory = True),
         "metadata": attr.label(allow_single_file = True, mandatory = True),
         "presubmit": attr.label(allow_single_file = True, mandatory = True),
         "srcs": attr.label_list(allow_files = True, mandatory = True),
-        "_packager": attr.label(default = ":package_release_tool", executable = True, cfg = "exec"),
+        "_packager": attr.label(default = Label(":package_release_tool"), executable = True, cfg = "exec"),
     },
 )
-
-def release_bundle(name, **kwargs):
-    """Declare a deterministic BCR source release archive bundle target."""
-    py_binary(
-        name = "package_release_tool",
-        srcs = ["package_release.py"],
-        main = "package_release.py",
-        python_version = "3.15",
-        tags = ["manual"],
-    )
-    _release_bundle(name = name, **kwargs)

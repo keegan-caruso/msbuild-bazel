@@ -5,7 +5,7 @@ load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotne
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components_for_target")
-load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
+load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_prefix")
 
 NATIVE_TOOLS = _NATIVE_TOOLS
 build_launcher = _build_launcher
@@ -125,12 +125,12 @@ sdk_runner = rule(
 )
 
 def _runtime(ctx):
+    root = sdk_prefix(ctx.executable.dotnet)
     declared = ctx.attr.files[DefaultInfo].files
     layout = ctx.attr.files[MSBuildSdkLayoutInfo] if MSBuildSdkLayoutInfo in ctx.attr.files else None
     if layout != None and layout.dotnet == ctx.executable.dotnet and layout.host_runtime != None:
         files = layout.host_runtime if ctx.attr.runtime_only else declared
     else:
-        root = ctx.executable.dotnet.dirname + "/"
         selected = []
 
         # Validate every artifact, including files excluded by the runtime filter.
@@ -143,9 +143,11 @@ def _runtime(ctx):
         files = depset(selected) if ctx.attr.runtime_only else declared
     output = ctx.actions.declare_directory(ctx.label.name + ".runtime")
     args = ctx.actions.args()
-    args.add(ctx.executable.dotnet.dirname)
+
+    # Use an explicit ./ prefix for root-package files, including for released native helpers.
+    args.add(root.removesuffix("/") or ".")
     args.add(output.path)
-    args.add_all(files)
+    args.add_all(files, format_each = "%s" if root else "./%s")
     args.set_param_file_format("multiline")
     args.use_param_file("%s", use_always = True)
     launcher = build_launcher(ctx)
@@ -161,11 +163,12 @@ def _runtime(ctx):
 exec 3< "$1"
 IFS= read -r root <&3
 IFS= read -r output <&3
-root="${root%$'\\r'}/"
-output="${output%$'\\r'}"
+cr="$(printf '\\r')"
+root="${root%$cr}/"
+output="${output%$cr}"
 mkdir -p "$output"
 while IFS= read -r file <&3; do
-    file="${file%$'\\r'}"
+    file="${file%$cr}"
     relative="${file#"$root"}"
     test "$relative" != "$file"
     mkdir -p "$output/$(dirname "$relative")"

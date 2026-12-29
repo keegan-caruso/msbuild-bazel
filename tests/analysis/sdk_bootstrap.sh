@@ -92,6 +92,9 @@ for newline in lf crlf; do
         test "$newline" != crlf || ending='\r\n'
         printf "%s$ending" 'SDK with spaces' host.runtime "${files[@]}" > 'copy response file.params'
         fixture_runtime 'copy response file.params'
+        printf "%s$ending" . root.runtime "./${files[0]}" > root.params
+        fixture_runtime root.params
+        cmp "${files[0]}" "root.runtime/${files[0]}"
         for file in "${files[@]}"; do cmp "$file" "host.runtime/${file#SDK with spaces/}"; done
     )
 done

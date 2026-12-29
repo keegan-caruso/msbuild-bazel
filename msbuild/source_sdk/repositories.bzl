@@ -58,7 +58,7 @@ _inputs_repo = repository_rule(
 
 def _producer(ctx):
     revision = json.decode(ctx.read(ctx.attr._pin))["sourceRevision"]
-    ctx.symlink(ctx.attr._driver, "Driver.cs")
+    ctx.file("Driver.cs", ctx.read(ctx.attr._driver), executable = False)
     ctx.file("Driver.csproj", """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

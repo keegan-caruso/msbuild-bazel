@@ -59,8 +59,8 @@ _native_tools = repository_rule(
 def _repository(ctx):
     ctx.download(url = ctx.attr.url, sha256 = ctx.attr.sha256, output = "runtime.tar.gz")
     inputs = ["Task.csproj", "NativeBuild.cs", "NativePreparation.cs"]
-    ctx.symlink(ctx.attr._driver, "NativeBuild.cs")
-    ctx.symlink(ctx.attr._preparation, "NativePreparation.cs")
+    ctx.file("NativeBuild.cs", ctx.read(ctx.attr._driver), executable = False)
+    ctx.file("NativePreparation.cs", ctx.read(ctx.attr._preparation), executable = False)
     ctx.file("Task.csproj", """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
