@@ -90,6 +90,12 @@ internal sealed partial class Scenario
         // Retired options fail during macro expansion, before analysis_test can run.
         var retired = Path.Combine(Scratch, "retired");
         Write(Path.Combine(retired, "REPO.bazel"), "");
+        Write(Path.Combine(retired, "BUILD.bazel"), """
+            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            msbuild_sync(name = "contract", projects = ["App.csproj"], contract_only = True)
+            """);
+        Contains(Fails("query", "@retired//:contract", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
+            "contract_only requires a complete srcs workspace snapshot");
         foreach (var option in new[] { "qualification_cache", "seed_build_cache" })
         {
             foreach (var flag in new[] { "True", "False" })

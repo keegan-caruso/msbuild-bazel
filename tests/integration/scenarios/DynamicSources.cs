@@ -26,8 +26,10 @@ internal sealed partial class Scenario
         }
         var projects = new Dictionary<string, object> { [LibraryProject] = new { compileGlobs = new[] { sources + (recursive ? "**/*.cs" : "*.cs") } } };
         WorkerWrite("mappings.json", new { projectDefaults = new { preparedRestore = true }, projects });
+        QuickstartSync();
         Replace(BuildFile, "name = \"sync\",", "name = \"sync\", mappings = \"mappings.json\",");
         WorkerSync();
+        QuickstartTargets();
         var generated = WorkerOutputs();
         string cache = Env("DYNAMIC_SOURCE_CACHE_URL");
         string[] options = cache == "" ? WorkerFlags : [..WorkerFlags, "--remote_cache=" + cache, "--remote_cache_async=false", "--remote_download_outputs=all"];

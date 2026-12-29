@@ -2,7 +2,7 @@ internal sealed partial class Scenario
 {
     private void SdkPolicy()
     {
-        string module = Read(ModuleFile), build = Read(BuildFile);
+        string module = Read(ModuleFile);
         const string metadata = "policy-metadata.json", policyKey = "sdk-policy-v1", latest = "@latest_patch//:files";
         var releases = new JsonArray();
         foreach (string version in new[] { "9.0.203-preview.2", "9.0.203-preview.10", "10.0.100", "10.0.101", "10.0.109",
@@ -100,7 +100,7 @@ internal sealed partial class Scenario
         Check(JsonNode.DeepEquals(valid, SdkFacts(policyKey)), "Failed update changed facts");
 
         Write(ModuleFile, module);
-        Write(BuildFile, build);
+        QuickstartSync();
         SelectSdk(metadata: Env("SDK_POLICY_METADATA"));
         Write("global.json", """{"sdk":{"version":"10.0.300","rollForward":"latestPatch","allowPrerelease":false}}""");
         Write("NuGet.Config", """<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>""");
@@ -117,6 +117,7 @@ internal sealed partial class Scenario
             """);
         Replace(BuildFile, "name = \"sync\",", "name = \"sync\", package_lock=\"@nuget//:packages\", package_build=True,");
         Bazel("run", "//:sync");
+        QuickstartTargets();
         string[] combined = ["run", "@dotnet//:update", "--", "--bazel", wrapper, "--nuget-update", "//:update_packages", "--sync", "//:sync"];
         var graph = Hash("graph.generated.json");
         var packages = Hash("nuget.lock.json");

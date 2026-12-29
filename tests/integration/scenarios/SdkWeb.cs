@@ -6,15 +6,15 @@ internal sealed partial class Scenario
     {
         Replace("App/App.csproj", "Microsoft.NET.Sdk\"", "Microsoft.NET.Sdk.Web\"");
         Copy(IntegrationDir + "/WebProgram.cs.txt", "App/Program.cs");
-        StableSdkGraph();
-        Append(BuildFile, """
+        QuickstartSync();
+        const string targets = """
 
             app_graph(name="publish", target="Publish")
             msbuild_graph_binary(name="published_app", graph=":publish", project="App/App.csproj")
             msbuild_graph_test(name="web_test", graph=":graph", project="App/App.csproj")
             msbuild_graph_test(name="published_test", graph=":publish", project="App/App.csproj", env={"EXPECT_PUBLISHED_ASSETS":"1"})
 
-            """);
+            """;
         var options = SdkOptions(WebCache);
         void Content(int version)
         {
@@ -37,7 +37,7 @@ internal sealed partial class Scenario
                 ..options, "--test_output=errors"]);
         }
         Content(1);
-        WebPublish("App", "net11.0", options, () => Smoke(1), () =>
+        WebPublish("App", "net11.0", targets, options, () => Smoke(1), () =>
         {
             Content(2);
             Smoke(2);
@@ -51,8 +51,9 @@ internal sealed partial class Scenario
         Save("mappings.json", mappings);
         Replace("Directory.Build.props", "</PropertyGroup>",
             $"<QualificationNonce>{Guid.NewGuid():N}</QualificationNonce></PropertyGroup>");
-        Replace(BuildFile, "app_graph(name = \"build\")", "app_graph(name = \"build\")");
-        Replace(BuildFile, "name = \"publish\",", "name = \"publish\",");
+        var template = Read(IntegrationDir + "/catalog-web.bazel.in");
+        int split = template.IndexOf("load(\":graph.generated.bzl\"", StringComparison.Ordinal);
+        Write(BuildFile, template[..split]);
         string[] options = ["--strategy=MSBuildGraph=linux-sandbox", ..SdkOptions(WebCache)];
         void Smoke(string app, string stage, string revision)
         {
@@ -70,7 +71,7 @@ internal sealed partial class Scenario
             Write($"{Temp}/{stage}-test.log", tests);
             Contains(tests, "UNIT: " + revision);
         }
-        WebPublish("Web", "net10.0", options, () =>
+        WebPublish("Web", "net10.0", template[split..], options, () =>
         {
             Smoke("app", "seed", "warehouse-v1");
             Smoke("published_app", "publish", "warehouse-v1");
@@ -128,7 +129,7 @@ internal sealed partial class Scenario
         return new(inventory, Inventory(), data);
     }
 
-    private void WebPublish(string project, string tfm, string[] options, Action seed, Action edit, string[] inputs, string[] expected)
+    private void WebPublish(string project, string tfm, string targets, string[] options, Action seed, Action edit, string[] inputs, string[] expected)
     {
         const string published = "bazel-bin/publish.graph/workspace";
         bool catalog = project == "Web";
@@ -137,6 +138,8 @@ internal sealed partial class Scenario
         string sdk = SdkRoot();
         if (catalog) StagePackages(authored, "@nuget//:packages");
         Bazel("run", "//:sync");
+        if (!catalog) QuickstartTargets();
+        Append(BuildFile, targets);
         Bazel("run", "//:sync", "--", "--check");
         foreach (var file in new[] { "graph.generated.json", "graph.generated.bzl" }) Copy(file, Path.Combine(Temp, file));
         seed();

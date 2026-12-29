@@ -8,7 +8,8 @@ internal sealed partial class Scenario
                 Replace("MODULE.bazel", "global_json = ", $"platforms = [\"{Rid}\"], global_json = ");
             foreach (var step in JsonNode.Parse(plan)!.AsArray())
             {
-                if (step!["write"] is { } path) Write(path.ToString(), step["text"]!.ToString());
+                if (step!["absent"] is { } absent) Check(!File.Exists(absent.ToString()), $"Unexpected {absent}");
+                else if (step["write"] is { } path) Write(path.ToString(), step["text"]!.ToString());
                 else if (step["delete"] is { } file) Delete(file.ToString());
                 else
                 {
