@@ -34,6 +34,11 @@ def _node_policy(env, targets, restricted):
 def _sync_profile(env, target):
     env.expect.that_bool(target[SyncProfileSettingInfo].enabled).equals(True)
 
+def _graph_profile(env, target):
+    root = "tests/analysis/stable.graph/"
+    env.expect.that_collection(paths(target[OutputGroupInfo].diagnostics)).contains_exactly([root + "report.json", root + "report.binlog"])
+    env.expect.that_collection(paths(action(target, "MSBuildGraph").outputs)).contains(root + "report.binlog")
+
 def graph_tests(name):
     """Declare graph analysis controls.
 
@@ -99,6 +104,12 @@ def graph_tests(name):
         target = Label("//msbuild:sync_profile"),
         config_settings = {str(Label("//msbuild:sync_profile")): True},
         impl = _sync_profile,
+    )
+    analysis_test(
+        name = name + "_profile_environment",
+        target = ":stable",
+        config_settings = {"//command_line_option:action_env": ["RULES_MSBUILD_GRAPH_PROFILE=1"]},
+        impl = _graph_profile,
     )
     msbuild_graph_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])
     msbuild_graph_restore(name = "unsafe_restore", **common)

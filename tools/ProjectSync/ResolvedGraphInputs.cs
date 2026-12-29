@@ -72,7 +72,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
 
     private static GraphBuildResult RunQualification(ProjectGraph graph, ProjectCollection collection, string root, bool singleNode, bool inferReferences)
     {
-        var counter = !SyncProfile.Enabled && !inferReferences ? null : new MSBuildEvaluationCounter(trackCompilerTiming: false, verbosity: LoggerVerbosity.Quiet);
+        var counter = !SyncProfile.Enabled && !inferReferences ? null : new MSBuildEvaluationCounter(trackCompilerTiming: SyncProfile.Enabled, verbosity: LoggerVerbosity.Quiet);
         var oldDirectory = Directory.GetCurrentDirectory();
         var oldPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         GraphBuildResult result;
@@ -118,6 +118,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             {
                 workerEvaluations = counter.Evaluations,
                 compilations = counter.CompilerTasks,
+                compilerSeconds = counter.CompilerSeconds,
                 productFiles = productsOnDisk.Length,
                 productBytes = productsOnDisk.Sum(path => new FileInfo(path).Length)
             }));

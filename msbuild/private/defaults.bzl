@@ -101,7 +101,13 @@ SandboxInputsSettingInfo = provider("Whether automatic direct Bazel sandbox read
 SingleNodeSettingInfo = provider("Whether MSBuild graph and sync actions are restricted to one node.", fields = ["enabled"])
 DotnetProcessorCountSettingInfo = provider("Optional DOTNET_PROCESSOR_COUNT value for direct sandbox builds.", fields = ["value"])
 NugetXmldocModeSettingInfo = provider("Optional NUGET_XMLDOC_MODE value for scoped locked Restore.", fields = ["value"])
-SyncProfileSettingInfo = provider("Whether MSBuildSyncPrepare records sync profiling.", fields = ["enabled"])
+SyncProfileSettingInfo = provider("Whether ProjectSync actions record profiling.", fields = ["enabled"])
+
+def sync_profile_env(ctx):
+    """Forward the explicit environment or build setting to ProjectSync."""
+    if ctx.attr._sync_profile_setting[SyncProfileSettingInfo].enabled:
+        return {"RULES_MSBUILD_SYNC_PROFILE": "1"}
+    return {key: value for key, value in ctx.configuration.default_shell_env.items() if key == "RULES_MSBUILD_SYNC_PROFILE"}
 
 def _bool_setting(provider_ctor):
     def _impl(ctx):

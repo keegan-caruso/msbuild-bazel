@@ -271,6 +271,12 @@ internal static class GraphRunner
         var published = new PublishedGraphState(rawContract, intermediates, execution.VerifiedRelativeDigests);
         var buildEvaluation = execution.Evaluation;
         var profile = options.Profile;
+        long? processPeakRssBytes = null;
+        if (profile && (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()))
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            processPeakRssBytes = process.PeakWorkingSet64;
+        }
         File.WriteAllText(report, JsonSerializer.Serialize(new
         {
             intermediates,
@@ -293,6 +299,7 @@ internal static class GraphRunner
             compilerTasks = buildEvaluation?.CompilerTasks,
             compilerSeconds = profile ? buildEvaluation?.CompilerSeconds : null,
             runnerAllocatedBytes = profile ? GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore : (long?)null,
+            processPeakRssBytes,
             compilerProjects = buildEvaluation?.CompilerProjects,
             inputHashSeconds = inputs.InputHashSeconds,
             totalSeconds = totalTimer.Elapsed.TotalSeconds

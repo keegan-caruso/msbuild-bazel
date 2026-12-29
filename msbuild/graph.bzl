@@ -165,7 +165,7 @@ def _restore_outputs_layout(ctx, scope):
     output = ctx.actions.declare_directory(ctx.label.name + ".restore")
     return struct(output = output, root = output.path, outputs = [output], artifacts = None)
 
-def _build_outputs(ctx, selection):
+def _build_outputs(ctx, selection, profile):
     design_time = ctx.attr.target == "DesignTimeBuild"
     artifacts = None
     diagnostics = []
@@ -175,7 +175,7 @@ def _build_outputs(ctx, selection):
     output = None if ctx.attr.skip_workspace and ctx.attr.split_outputs else ctx.actions.declare_directory(prefix + "workspace")
     root = report.dirname
     diagnostics.append(report)
-    if ctx.attr.profile_build and not design_time:
+    if profile and not design_time:
         diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
     if ctx.attr.retain_intermediates and not design_time:
         intermediates = ctx.actions.declare_directory(prefix + "intermediates")
@@ -203,7 +203,8 @@ def _register_graph(ctx, prepare):
     restore_inputs = plan.restore_inputs
     restore_root = plan.restore_root
 
-    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection)
+    profile = ctx.attr.profile_build or (not prepare and ctx.configuration.default_shell_env.get("RULES_MSBUILD_GRAPH_PROFILE") == "1")
+    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection, profile)
     root = layout.root
     outputs = layout.outputs
     artifacts = layout.artifacts
@@ -236,7 +237,7 @@ def _register_graph(ctx, prepare):
             "sandbox": ctx.file._linux_stable_paths.path if linux_stable_paths else None,
             "prepare": prepare,
             "prepared": restore_root if restore_root != "-" else None,
-            "profile": ctx.attr.profile_build,
+            "profile": profile,
             "retain": ctx.attr.retain_intermediates,
             "plan": artifacts.plan.path if artifacts else None,
             "inputs": [],
@@ -340,6 +341,7 @@ def _register_graph(ctx, prepare):
         resources = resources,
         linux_stable_paths = linux_stable_paths,
         prepare = prepare,
+        profile = profile,
     )
     if direct_build:
         run_direct_graph(ctx, plan, exec_spec)
