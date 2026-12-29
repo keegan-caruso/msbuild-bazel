@@ -6,8 +6,9 @@ using System.Text.RegularExpressions;
 // Keep the VS control independent of the graph and compare each test-local assembly.
 string framework = args[0], graph = args[1];
 bool control = graph == "control", forms = framework == "winforms";
-const string root = @"D:\d11", source = root + @"\src", evidence = root + @"\evidence";
-const string upstream = source + @"\artifacts\bin";
+string root = Path.GetFullPath("..", AppContext.BaseDirectory);
+string evidence = Path.Combine(root, "evidence");
+string upstream = Path.Combine(root, "src", "artifacts", "bin");
 string bin = control ? upstream : args[2];
 string output = control ? evidence : Path.Combine(evidence, graph);
 string Hash(string file)
@@ -19,7 +20,7 @@ string Hash(string file)
 if (control)
 {
     // Only pass build inputs to processes that write public binlogs.
-    var build = new ProcessStartInfo("cmd.exe", @"/d /c build.cmd -configuration Release -platform x64 -bln D:\d11\evidence\Build.binlog");
+    var build = new ProcessStartInfo("cmd.exe", $"/d /c build.cmd -configuration Release -platform x64 -bln \"{Path.Combine(evidence, "Build.binlog")}\"");
     build.Environment.Clear();
     foreach (var key in ("ALLUSERSPROFILE APPDATA CommonProgramFiles CommonProgramFiles(x86) CommonProgramW6432 COMPUTERNAME ComSpec HOMEDRIVE HOMEPATH " +
         "LOCALAPPDATA NUMBER_OF_PROCESSORS OS Path PATHEXT PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER PROCESSOR_LEVEL PROCESSOR_REVISION " +

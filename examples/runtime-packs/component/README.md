@@ -13,4 +13,4 @@ The SDK requests an `ubuntu.26.04-arm64` apphost when building the graph runner.
 
 The two producers still use their pinned bootstrap inputs. Building the compiler also builds the runtime dependencies required by the upstream SDK. These unsigned developer packs replace the application packs only.
 
-To reuse a disk cache, pass the same absolute `--disk_cache` path to both examples. The [module](MODULE.bazel) retains the SDK producer name used by the [source SDK app](../../source-sdk-app/MODULE.bazel) and imports the standalone runtime declared by the [parent module](../MODULE.bazel).
+To reuse a disk cache, pass the same absolute `--disk_cache` path to both examples. The [module](MODULE.bazel) retains the SDK producer name used by the [source SDK app](../../source-sdk-app/MODULE.bazel) and uses the standalone packs exported by the [parent example](../BUILD.bazel).

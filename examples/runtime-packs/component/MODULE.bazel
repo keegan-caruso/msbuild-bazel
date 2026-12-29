@@ -20,6 +20,6 @@ dotnet.source_sdk(
     platforms = ["linux-arm64"],
     version = "11.0.101",
 )
-use_repo(dotnet, compiler = "dotnet", runtime = "standalone")
+use_repo(dotnet, compiler = "dotnet")
 
 register_toolchains("//:compiler_registered", "//:compiler_runtime_registered")

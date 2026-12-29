@@ -31,6 +31,7 @@ jobs:
       matrix:
         framework: ${{ fromJSON(inputs.framework == 'both' && '["winforms","wpf"]' || format('["{0}"]', inputs.framework)) }}
     env:
+      DESKTOP_ROOT: D:/d11
       FRAMEWORK: ${{ matrix.framework }}
       DESKTOP_TESTS: ${{ inputs.tests }}
     steps:
@@ -55,7 +56,7 @@ jobs:
         with:
           name: desktop-${{ matrix.framework }}-${{ github.run_attempt }}
           path: |
-            D:/d11/evidence/
-            D:/d11/src/artifacts/log/**/*.binlog
+            ${{ env.DESKTOP_ROOT }}/evidence/
+            ${{ env.DESKTOP_ROOT }}/src/artifacts/log/**/*.binlog
           if-no-files-found: error
           retention-days: 7
