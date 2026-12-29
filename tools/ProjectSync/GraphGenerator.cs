@@ -246,21 +246,27 @@ internal static class GraphGenerator
         return path.Length == 0 ? "Generated content differs" : "Changed " + path;
     }
 
-    internal static void Publish(string outputRoot, bool check, string contract, string text)
+    internal static void Publish(string outputRoot, bool check, string contract, string? text)
     {
         using var document = JsonDocument.Parse(contract);
         if (document.RootElement.GetProperty("GeneratedBy").GetString() != "ProjectSync" ||
-            !text.StartsWith(GraphStarlarkEmitter.Header, StringComparison.Ordinal))
+            (text is not null && !text.StartsWith(GraphStarlarkEmitter.Header, StringComparison.Ordinal)))
         {
             throw new InvalidDataException("Invalid prepared sync outputs");
         }
-        // Validate both destinations before replacing either generated file.
+        // Validate all requested destinations before replacing any generated file.
         Verify(GraphStarlarkEmitter.ContractName, contract, "{\n  \"GeneratedBy\": \"ProjectSync\",");
-        Verify(GraphStarlarkEmitter.BuildName, text, GraphStarlarkEmitter.Header);
+        if (text is not null)
+        {
+            Verify(GraphStarlarkEmitter.BuildName, text, GraphStarlarkEmitter.Header);
+        }
         if (!check)
         {
             File.WriteAllText(Path.Combine(outputRoot, GraphStarlarkEmitter.ContractName), contract);
-            File.WriteAllText(Path.Combine(outputRoot, GraphStarlarkEmitter.BuildName), text);
+            if (text is not null)
+            {
+                File.WriteAllText(Path.Combine(outputRoot, GraphStarlarkEmitter.BuildName), text);
+            }
         }
 
         void Verify(string name, string expected, string header)

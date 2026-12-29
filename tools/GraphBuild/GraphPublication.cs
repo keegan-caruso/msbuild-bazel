@@ -160,13 +160,22 @@ internal static class GraphPublication
                 MoveDirectory(source, products, directory);
             }
         }
+        // Exact products outside the retained directory trees already have
+        // verified ownership. Avoid staging them in other/ just to move them
+        // back out, which leaves a public tree of synthetic parent directories.
+        var direct = omitted.Count == 0 ? null :
+            files.Intersect(plan!.Files, StringComparer.Ordinal)
+                .Where(file => !Parents(file).Any(parent => directories.Contains(parent) && !omitted.Contains(parent)))
+                .ToHashSet(StringComparer.Ordinal);
+        var artifacts = plan is null ? null : new ContractFiles(Path.Combine(output, "files"), output);
         foreach (var file in files)
         {
-            MoveFile(source, products, file);
+            var separated = direct?.Contains(file) == true;
+            MoveFile(source, separated ? artifacts! : products, file, required: separated);
         }
         if (plan is not null)
         {
-            PublishSplit(request, contract, source, products, plan);
+            PublishSplit(request, contract, source, products, artifacts!, plan, direct);
         }
         if (retainIntermediates)
         {
@@ -195,16 +204,18 @@ internal static class GraphPublication
         }
     }
 
-    private static void PublishSplit(PublicationRequest request, GraphContract contract, ContractFiles source, ContractFiles products, Plan plan)
+    private static void PublishSplit(PublicationRequest request, GraphContract contract, ContractFiles source, ContractFiles products, ContractFiles artifacts, Plan plan, HashSet<string>? direct)
     {
         var output = request.Output;
         // Partition only the products already selected by the ownership contract.
         // A stale plan cannot promote staged inputs or private intermediates.
-        var artifacts = new ContractFiles(Path.Combine(output, "files"), output);
         var extras = new ContractFiles(Path.Combine(output, "extras"), output);
         foreach (var file in plan.Files)
         {
-            MoveFile(products, artifacts, file, required: true);
+            if (direct?.Remove(file) != true)
+            {
+                MoveFile(products, artifacts, file, required: true);
+            }
         }
         PublishReferences(plan, contract, source, artifacts, output);
         foreach (var directory in plan.Directories)

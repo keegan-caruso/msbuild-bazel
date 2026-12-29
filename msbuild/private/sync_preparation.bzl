@@ -110,8 +110,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
         if path != file.path:
             fail("Expected a workspace-relative sync source: " + file.path)
 
-    # A build can consume the JSON directly. The Starlark companion is also
-    # produced by ProjectSync, but cannot be loaded during the same analysis.
+    # Build-time consumers need only JSON; runnable publishers retain both files.
     contract_only = getattr(ctx.attr, "_contract_only", False)
     if scope:
         group_name = scope.name.replace("%", "%25").replace("/", "%2F")
@@ -120,13 +119,15 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
         directory = ctx.label.name + ".sync-prepared"
     if contract_only:
         prepared = ctx.actions.declare_file(directory + "/graph.generated.json")
-        outputs = [prepared, ctx.actions.declare_file(directory + "/graph.generated.bzl")]
+        outputs = [prepared]
         destination = prepared.dirname
     else:
         prepared = ctx.actions.declare_directory(directory)
         outputs = [prepared]
         destination = prepared.path
     flags = _sync_flags(ctx)
+    if contract_only:
+        flags.append("--contract-only")
     environment = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
     if single_node(ctx):
         environment[SINGLE_NODE_ENV] = "1"
