@@ -49,6 +49,12 @@ internal sealed partial class Qualification
             "bazel_dep(name=\"platforms\",version=\"1.1.0\")",
             "bazel_dep(name=\"rules_msbuild\",version=\"0.0.0\")"
         ];
+        if (zstd)
+        {
+            module.Add("""bazel_dep(name="rules_python",version="2.5.2")""");
+            module.Add("""python=use_extension("@rules_python//python/extensions:python.bzl","python")""");
+            module.Add("""python.toolchain(python_version="3.15")""");
+        }
         if (split) module.Add("bazel_dep(name=\"rules_cc\",version=\"0.2.31\")");
         module.Add($"local_path_override(module_name=\"rules_msbuild\",path={Literal(rules)})");
         module.Add("dotnet=use_extension(\"@rules_msbuild//msbuild:extensions.bzl\",\"dotnet\")");
@@ -61,7 +67,6 @@ internal sealed partial class Qualification
 
         void Stage(string name) => File.Copy(Combine(Here, name), Combine(workspace, name));
         Stage("sdk_declarations.bzl");
-        if (zstd) Stage("sdk_zstd.py");
         List<string> build = ["load(\":sdk_declarations.bzl\", \"sdk_targets\")"];
         string layout = "{}", strip = "";
         if (split)
@@ -75,6 +80,12 @@ internal sealed partial class Qualification
             var aot = packs.Where(name => name.Contains(".NativeAOT.") || name.EndsWith(".ILCompiler", StringComparison.Ordinal));
             layout = $"dict(split_frameworks=True,sdk_version={Literal(sdk)},sdk_files={Literal(inventory["files"]!)},"
                 + $"sdk_directories={Literal(inventory["directories"]!)},pack_names={Literal(packs)},native_aot_packs={Literal(aot)})";
+        }
+        if (zstd)
+        {
+            Stage("sdk_zstd.py");
+            build.Add("""load("@rules_python//python:defs.bzl","py_binary")""");
+            build.Add("""py_binary(name="zstd_tool",srcs=["sdk_zstd.py"],main="sdk_zstd.py",python_version="3.15")""");
         }
         build.Add($"sdk_targets(sdk_version={Literal(sdk)},runtime_version={Literal(runtime)},architecture={Literal(arch)},"
             + $"layout={layout},managed_only={managed},zstd={zstd},system_bwrap={systemBwrap}{strip})");

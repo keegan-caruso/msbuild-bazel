@@ -38,4 +38,11 @@ def recompress(source, output, provenance):
 
 
 if __name__ == '__main__':
-    recompress(*sys.argv[1:])
+    if sys.argv[1:2] == ['--decompress']:
+        from compression import zstd
+        import shutil
+
+        with zstd.open(sys.argv[2], 'rb') as stream:
+            shutil.copyfileobj(stream, sys.stdout.buffer)
+    else:
+        recompress(*sys.argv[1:])

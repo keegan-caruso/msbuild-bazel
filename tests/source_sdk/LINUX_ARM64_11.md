@@ -142,7 +142,7 @@ Use a fresh output directory per run. To exercise only the compiler and app with
 
 ### Smaller transfers
 
-For a complete SDK handoff, pass `--sdk-zstd` during preparation, then run this command in the generated workspace:
+For a complete SDK handoff, pass `--sdk-zstd` during preparation. The generated workspace uses Bazel-managed Python 3.15 for compression and extraction. Fetch that toolchain before going offline. Run the following command in the generated workspace.
 
 ```bash
 bazelisk build //:sdk_zstd //:sdk_zstd_provenance

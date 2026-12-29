@@ -50,6 +50,6 @@ def sdk_targets(sdk_version, runtime_version, architecture, layout = {}, managed
     msbuild_graph(name = "graph", runner = ":runner", contract = "app-contract.json", srcs = ["App.csproj", "App.cs"], project_outputs = {"App.csproj|" + framework: ["bin/Release/" + framework, "App.dll", "Exe"]})
     msbuild_graph_test(name = "smoke", graph = ":graph", project = "App.csproj", **runtime)
     if zstd:
-        sdk_zstd(name = "sdk_zstd", archive = ":sdk", compressor = "sdk_zstd.py")
+        sdk_zstd(name = "sdk_zstd", archive = ":sdk", compressor = ":zstd_tool")
         native.filegroup(name = "sdk_zstd_provenance", srcs = [":sdk_zstd"], output_group = "provenance")
-        sdk_layout(name = "layout_zstd", archive = ":sdk_zstd", **layout)
+        sdk_layout(name = "layout_zstd", archive = ":sdk_zstd", compressor = ":zstd_tool", **layout)

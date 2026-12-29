@@ -15,7 +15,7 @@ def record(workspace):
             targets[target] = dict(rule=name, **attributes)
         return capture
 
-    names = ['source_sdk', 'sdk_layout', 'sdk_zstd', 'sdk_runtime', 'stripped_runtime',
+    names = ['py_binary', 'source_sdk', 'sdk_layout', 'sdk_zstd', 'sdk_runtime', 'stripped_runtime',
              'msbuild_sdk', 'msbuild_graph_runner', 'msbuild_graph', 'msbuild_graph_test']
     scope = {name: rule(name) for name in names}
     scope['native'] = SimpleNamespace(filegroup=rule('filegroup'))

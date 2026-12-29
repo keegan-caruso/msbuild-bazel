@@ -176,11 +176,12 @@ def source_sdk(name, driver = None, driver_sdk = None, driver_project = None, dr
 def _sdk_zstd(ctx):
     archive = ctx.actions.declare_file(ctx.label.name + ".tar.zst")
     provenance = ctx.actions.declare_file(ctx.label.name + ".provenance.json")
-    ctx.actions.run_shell(
-        inputs = [ctx.file.archive, ctx.file.compressor],
+    ctx.actions.run(
+        executable = ctx.executable.compressor,
+        inputs = [ctx.file.archive],
         outputs = [archive, provenance],
-        arguments = [ctx.file.compressor.path, ctx.file.archive.path, archive.path, provenance.path],
-        command = 'set -eu; python3 "$1" "$2" "$3" "$4"',
+        arguments = [ctx.file.archive.path, archive.path, provenance.path],
+        execution_requirements = {"block-network": "1"},
         mnemonic = "SourceSdkZstd",
     )
     return [DefaultInfo(files = depset([archive])), OutputGroupInfo(provenance = depset([provenance]))]
@@ -189,7 +190,7 @@ sdk_zstd = rule(
     implementation = _sdk_zstd,
     attrs = {
         "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True),
-        "compressor": attr.label(allow_single_file = [".py"], mandatory = True),
+        "compressor": attr.label(executable = True, cfg = "exec", mandatory = True),
     },
 )
 
@@ -272,11 +273,19 @@ def _sdk_layout(ctx):
             fail("SDK overlay packages require one archive per label")
         packages.append(package[0])
         args.add_all([package[0], destination], expand_directories = False)
+    layout_tools = [ctx.file._zipper] if ctx.attr.packages else []
+    env = {"CHECK_SDK_LINKS": "1"} if lean else {}
+    if ctx.file.archive.basename.endswith(".tar.zst"):
+        if not ctx.executable.compressor:
+            fail("A .tar.zst SDK requires a declared compressor")
+        layout_tools.append(ctx.executable.compressor)
+        env["SDK_ZSTD"] = ctx.executable.compressor.path
     ctx.actions.run_shell(
         inputs = [ctx.file.archive] + packages,
-        tools = [ctx.file._zipper] if ctx.attr.packages else [],
+        tools = layout_tools,
         outputs = files + directories,
-        env = {"CHECK_SDK_LINKS": "1"} if lean else {},
+        env = env,
+        execution_requirements = {"block-network": "1"},
         arguments = [args],
         command = """set -euo pipefail
 archive="$1"; root="$2"; framework_mode="$3"; declared_packs="$4"; sdk_version="$5"; sdk_files="$6"; sdk_directories="$7"; shift 7
@@ -285,7 +294,7 @@ read -r -a tar_options <<< "--no-same-owner $1"
 zipper="$2"; shift 2
 mkdir -p "$root"
 case "$archive" in
-    *.tar.zst) python3 -c 'from compression import zstd; import shutil, sys; shutil.copyfileobj(zstd.open(sys.argv[1], "rb"), sys.stdout.buffer)' "$archive" | tar "${tar_options[@]}" -xf - -C "$root" ;;
+    *.tar.zst) "$SDK_ZSTD" --decompress "$archive" | tar "${tar_options[@]}" -xf - -C "$root" ;;
     *) tar "${tar_options[@]}" -xzf "$archive" -C "$root" ;;
 esac
 for directory in host shared sdk packs sdk-manifests templates library-packs metadata; do mkdir -p "$root/$directory"; done
@@ -344,6 +353,7 @@ sdk_layout = rule(
     implementation = _sdk_layout,
     attrs = {
         "archive": attr.label(allow_single_file = [".tar.gz", ".tar.zst"], mandatory = True, cfg = "exec"),
+        "compressor": attr.label(executable = True, cfg = "exec"),
         "packages": attr.label_keyed_string_dict(allow_files = [".nupkg"]),
         "_zipper": attr.label(default = Label("@bazel_tools//tools/zip:zipper"), allow_single_file = True, cfg = "exec"),
         "split_frameworks": attr.bool(),
