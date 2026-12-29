@@ -5,6 +5,7 @@ internal sealed class Scratch : IDisposable
     internal string Root
     {
         get;
+        private set;
     }
 
     internal Scratch(string? output = null, string? prefix = null)
@@ -12,6 +13,24 @@ internal sealed class Scratch : IDisposable
         Root = string.IsNullOrEmpty(output)
             ? Directory.CreateTempSubdirectory(prefix ?? "msbuild-").FullName
             : Directory.CreateDirectory(Path.Combine(output, (prefix ?? ".stage.") + Path.GetRandomFileName())).FullName;
+    }
+
+    internal static Scratch ForAction(string output, string name)
+    {
+        // Claim the fixed path atomically. Never clean up an existing directory.
+        var scratch = new Scratch(output);
+        try
+        {
+            var path = Path.Combine(output, name);
+            Directory.Move(scratch.Root, path);
+            scratch.Root = path;
+            return scratch;
+        }
+        catch
+        {
+            scratch.Dispose();
+            throw;
+        }
     }
 
     public void Dispose()

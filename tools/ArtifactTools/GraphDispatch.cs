@@ -84,7 +84,7 @@ internal static class GraphDispatch
     {
         var project = Path.GetFullPath(request.Project);
         var output = Path.GetFullPath(request.Output);
-        using var directory = new Scratch();
+        using var directory = Scratch.ForAction(output, ".bootstrap");
         var scratch = directory.Root;
         var start = Dotnet(request.Dotnet, scratch);
         if (request.PrivateHome)
@@ -96,7 +96,7 @@ internal static class GraphDispatch
         File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
         var args = start.ArgumentList;
         foreach (var arg in new[] { "build", project, "-c", "Release", "-o", output, "--nologo",
-            $"-p:BaseIntermediateOutputPath={scratch}/obj/", "-p:UseSharedCompilation=false",
+            $"-p:BaseIntermediateOutputPath={scratch}/obj/", "-p:Deterministic=true", "-p:UseSharedCompilation=false",
             $"-p:RestoreSources={feed}", $"-p:RestoreConfigFile={config}", "-p:NuGetAudit=false" })
         {
             args.Add(arg);
@@ -104,7 +104,7 @@ internal static class GraphDispatch
         if (request.PathMap)
         {
             var repository = Directory.GetParent(project)!.Parent!.Parent!.FullName;
-            args.Add($"-p:PathMap={repository}=/_/rules_msbuild%2C{scratch}=/_/bootstrap");
+            args.Add($"-p:PathMap={scratch}=/_/bootstrap%2C{repository}=/_/rules_msbuild");
         }
         else
         {

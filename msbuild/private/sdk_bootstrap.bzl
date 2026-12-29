@@ -36,11 +36,17 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
 
     tools = depset([dotnet], transitive = [sdk_files])
 
+    # arguments. MSBuild imports Deterministic from the action environment.
+    env = {"Deterministic": "true", "LANG": "C.UTF-8", "TZ": "UTC"}
+    if not outputs[0].is_directory:
+        # sdk_runner declares individual files, without a PDB.
+        env["DebugType"] = "None"
+
     # NuGet's first-run mutex needs a writable temp directory even with a private HOME.
     home = 'export HOME="$native_scratch" TMPDIR="$native_scratch"' if private_home else ""
     if path_map:
         setup = 'repository="$(native_path "$(dirname "$(dirname "$(dirname "$project")")")")"'
-        properties = '-p:PathMap="$repository=/_/rules_msbuild%2C$native_scratch=/_/bootstrap"'
+        properties = '-p:PathMap="$native_scratch=/_/bootstrap%2C$repository=/_/rules_msbuild"'
     else:
         setup = """export DOTNET_MULTILEVEL_LOOKUP=0 NUGET_PACKAGES="$native_scratch/packages"
 cd "$scratch"
@@ -55,14 +61,16 @@ cd "$scratch"
         inputs = inputs,
         tools = tools,
         execution_requirements = {"block-network": "1"},
-        env = {"rules_msbuild_platform": "windows" if dotnet.extension == "exe" else "posix"},
+        env = env | {"rules_msbuild_platform": "windows" if dotnet.extension == "exe" else "posix"},
         outputs = outputs,
         arguments = [dotnet.path, project.path, outputs[0].path if outputs[0].is_directory else outputs[0].dirname] + ([packages] if packages else []),
         command = """set -eu
 dotnet="$PWD/$1"
 project="$PWD/$2"
 output="$PWD/$3"
-scratch=$(mktemp -d)
+scratch="$output/.bootstrap"
+mkdir -p "$output"
+mkdir "$scratch"
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/empty"
 printf '%%s\\n' '<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>' > "$scratch/NuGet.Config"
@@ -72,7 +80,7 @@ export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")" DOTNET_CLI_HOME="$nat
 %s
 %s
 run_dotnet build "$(native_path "$project")" -c Release -o "$(native_path "$output")" --nologo \\
-    -p:BaseIntermediateOutputPath="$native_scratch/obj/" -p:UseSharedCompilation=false \\
+    -p:BaseIntermediateOutputPath="$native_scratch/obj/" -p:Deterministic=true -p:UseSharedCompilation=false \\
     -p:RestoreSources="%s" -p:RestoreConfigFile="$native_scratch/NuGet.Config" -p:NuGetAudit=false %s
 """ % (windows_dotnet_shell_prelude(), shell_env_exports(DOTNET_ISOLATED_ENV), home, setup, "$feed" if packages else "$native_scratch/empty", properties),
         mnemonic = mnemonic,
@@ -81,7 +89,7 @@ run_dotnet build "$(native_path "$project")" -c Release -o "$(native_path "$outp
 def _runner(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
     sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, "MSBuildRunnerBootstrap", sdk_files = sdk.managed)
+    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, "MSBuildRunnerBootstrap", path_map = True, sdk_files = sdk.managed)
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(

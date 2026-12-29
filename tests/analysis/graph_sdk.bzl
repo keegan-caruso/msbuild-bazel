@@ -38,8 +38,23 @@ def _classified_sdk(env, targets):
     for field in ["host", "runtime", "targets", "compiler", "nuget", "packs", "optional", "other"]:
         env.expect.that_collection(paths(getattr(shared.parts, field))).contains_exactly(paths(getattr(direct.parts, field)))
 
+def _deterministic_bootstrap(env, target, bootstrap):
+    for key, value in {"TZ": "UTC", "LANG": "C.UTF-8", "Deterministic": "true"}.items():
+        env.expect.that_str(bootstrap.env.get(key)).equals(value)
+    args = bootstrap.argv
+    if args[1] == "bootstrap":
+        if len(args) == 3:
+            env.expect.that_bool(request(target, ".bootstrap.json")["pathMap"]).equals(True)
+        else:
+            env.expect.that_str(args[-3]).equals("1")
+    else:
+        command = " ".join(args)
+        env.expect.that_str(command).contains("-p:PathMap=")
+        env.expect.that_str(command).contains("-p:Deterministic=true")
+
 def _sdk_runner_exec_alignment(env, target):
     bootstrap = action(target, "MSBuildRunnerBootstrap")
+    _deterministic_bootstrap(env, target, bootstrap)
     env.expect.that_collection(paths(bootstrap.outputs)).contains("tests/analysis/generated_sdk_runner/ArtifactTools.dll")
 
 def _sdk_host_runfiles_host(env, target):
@@ -51,7 +66,9 @@ def _sdk_host_runfiles_host(env, target):
 
 def _bootstrap_inputs(env, targets, mnemonic):
     expected = paths(targets.sources[DefaultInfo].files) + paths(targets.sdk[DefaultInfo].files)
-    env.expect.that_collection(paths(action(targets.runner, mnemonic).inputs)).contains_at_least(expected)
+    bootstrap = action(targets.runner, mnemonic)
+    _deterministic_bootstrap(env, targets.runner, bootstrap)
+    env.expect.that_collection(paths(bootstrap.inputs)).contains_at_least(expected)
 
 def _graph_bootstrap_inputs(env, targets):
     _bootstrap_inputs(env, targets, "MSBuildGraphBootstrap")
@@ -78,7 +95,6 @@ def _runtime_filtered(env, target):
 
 def _runtime_unfiltered(env, target):
     _runtime_membership(env, target, False)
-
 
 def _adapter_flags(env, target):
     args = action(target, "MSBuildGraphBootstrap").argv

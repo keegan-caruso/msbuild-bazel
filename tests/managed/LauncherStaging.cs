@@ -67,6 +67,20 @@ public sealed class LauncherStaging : ToolFixture
     }
 
     [Fact]
+    public void ActionScratchUsesAFixedPathAndNeverReusesAnExistingDirectory()
+    {
+        var output = PathOf("output");
+        using (var scratch = Scratch.ForAction(output, ".bootstrap"))
+        {
+            Assert.Equal(PathOf("output/.bootstrap"), scratch.Root);
+            Write("output/.bootstrap/owned", "data");
+            Assert.Throws<IOException>(() => Scratch.ForAction(output, ".bootstrap"));
+            Assert.Equal("data", Read("output/.bootstrap/owned"));
+        }
+        Assert.Empty(Directory.EnumerateFileSystemEntries(output));
+    }
+
+    [Fact]
     public void IsolatedDotnetAppliesCanonicalServerAndWindowsProfileVariables()
     {
         var env = new Dictionary<string, string?>
