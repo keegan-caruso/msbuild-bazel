@@ -144,7 +144,7 @@ internal sealed partial class Scenario
         string trace = Scratch + "/trace.json", actions = Scratch + "/actions.bin";
         Bazel("build", "//:app", "--profile=" + trace, "--execution_log_compact_file=" + actions);
         Check(Json(trace)["traceEvents"]!.AsArray().OfType<JsonObject>().Any(e =>
-            (string?)e["cat"] == "action processing" && ((string)e["name"]!).StartsWith("MSBuildGraph ", StringComparison.Ordinal)),
+            (string?)e["cat"] == "action processing" && (string?)e["args"]?["mnemonic"] == "MSBuildGraph"),
             "Bazel profile omitted MSBuildGraph");
         Check(new FileInfo(actions).Length > 0, "Empty compact execution log");
 
