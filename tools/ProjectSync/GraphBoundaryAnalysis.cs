@@ -57,16 +57,17 @@ internal static class GraphBoundaryAnalysis
     {
         var shared = CollectSharedInputs(evaluated, options);
         var metadata = CollectNodeMetadata(evaluated, options.ResolvedMappings);
-        var restore = CreateRestoreContract(evaluated, metadata, options, ref shared);
+        bool packageFreeLockedScope = IsPackageFreeLockedScope(evaluated, options);
+        var restore = CreateRestoreContract(evaluated, metadata, options, packageFreeLockedScope, ref shared);
         var (compileGlobs, dynamicPatterns) = ResolveCompileGlobs(evaluated, metadata, shared, restore, options);
-        var selection = SelectPartitionBoundaries(evaluated, metadata, restore, dynamicPatterns, options);
+        var selection = SelectPartitionBoundaries(evaluated, metadata, restore, dynamicPatterns, options, packageFreeLockedScope);
         bool? groupRestoreEligible = options.GroupPlan is null ? null :
             evaluated.GroupRestore && evaluated.StandardSdkRestore && restore is null && dynamicPatterns.Length == 0 &&
             options.View is { Labels.Count: 0, GraphBindingLabels.Count: 0 } &&
             (!options.PackageBuild && options.View.DefaultPackageLock is null || options.PackageBuild && options.View.DefaultPackageLock is not null) &&
             evaluated.Graph.ProjectNodes.All(HasProjectLocalAssets);
 
-        var qualificationMode = ChooseQualificationMode(evaluated, metadata, selection, options, shared);
+        var qualificationMode = ChooseQualificationMode(evaluated, metadata, selection, options, shared, packageFreeLockedScope);
         if (options.CompileMembership && InvalidCompileSource(evaluated, options.DeclaredSources!, shared) is { } invalid)
         {
             throw new InvalidDataException("Compile membership requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
@@ -162,6 +163,7 @@ internal static class GraphBoundaryAnalysis
         EvaluatedGraph evaluated,
         Dictionary<ProjectGraphNode, NodeMetadata> metadata,
         SyncOptions options,
+        bool packageFreeLockedScope,
         ref string[] shared)
     {
         var view = options.View;
@@ -174,7 +176,7 @@ internal static class GraphBoundaryAnalysis
             evaluated.Relative,
             view?.BuildInputs ?? [],
             view?.HasBuildInputs == true,
-            evaluated.PackageBuild && view is not null,
+            evaluated.PackageBuild && view is not null && !packageFreeLockedScope,
             evaluated.Inputs.Values.SelectMany(files => files),
             evaluated.CustomRestoreDocuments.IsEmpty);
         if (restore is not null)
@@ -225,7 +227,8 @@ internal static class GraphBoundaryAnalysis
         Dictionary<ProjectGraphNode, NodeMetadata> metadata,
         RestoreContract? restore,
         string[] dynamicPatterns,
-        SyncOptions options)
+        SyncOptions options,
+        bool packageFreeLockedScope)
     {
         var graph = evaluated.Graph;
         var view = options.View;
@@ -240,7 +243,7 @@ internal static class GraphBoundaryAnalysis
             CanUseReferenceBoundary(evaluated, metadata, implementationReferenceNodes, boundaries, node)).ToArray() : [];
 
         var cachedPackages = evaluated.PackageBuild && evaluated.StandardSdkRestore && view?.DefaultPackageLock is not null &&
-            evaluated.PackageIdentities.Count > 0 && !evaluated.Solution && restore is null && mappings.EntryProperties.Count == 0 &&
+            (evaluated.PackageIdentities.Count > 0 || packageFreeLockedScope) && !evaluated.Solution && restore is null && mappings.EntryProperties.Count == 0 &&
             evaluated.CustomRestoreDocuments.IsEmpty && dynamicPatterns.Length == 0 &&
             view.GraphBindingLabels.Count == 0 && view.Labels.Count == 0 &&
             graph.ProjectNodes.Select(node => node.ProjectInstance.FullPath).Distinct(StringComparer.Ordinal).Count() == graph.ProjectNodes.Count &&
@@ -258,6 +261,22 @@ internal static class GraphBoundaryAnalysis
             cachedPackages,
             partitionPackages);
     }
+
+    private static bool IsPackageFreeLockedScope(EvaluatedGraph evaluated, SyncOptions options) =>
+        // A shared inventory may contain packages outside this group. Require
+        // declared native locks and Restore assets with no packages in this closure.
+        options.TryInferGroupReferences && options.DeclaredSources is { } sources && evaluated.Restored is not null &&
+        evaluated.GroupRestore && evaluated.StandardSdkRestore && evaluated.CustomRestoreDocuments.IsEmpty &&
+        options.View is { Labels.Count: 0, GraphBindingLabels.Count: 0, HasBuildInputs: false } &&
+        evaluated.Graph.ProjectNodes.All(node =>
+        {
+            var project = node.ProjectInstance;
+            var nativeLock = NuGetLocks.ForProject(project.FullPath);
+            return (options.InferReferences || evaluated.HasReviewedReferenceDocuments(node)) &&
+                project.GetItems("PackageReference").Count == 0 && HasProjectLocalAssets(node) &&
+                File.Exists(nativeLock) && sources.Contains(evaluated.Relative(nativeLock)) &&
+                NuGetLocks.PackagePaths(project.FullPath, evaluated.AssetsCache).Length == 0;
+        });
 
     private static bool HasProjectLocalAssets(ProjectGraphNode node)
     {
@@ -357,7 +376,8 @@ internal static class GraphBoundaryAnalysis
         Dictionary<ProjectGraphNode, NodeMetadata> metadata,
         PartitionBoundarySelection selection,
         SyncOptions options,
-        string[] shared)
+        string[] shared,
+        bool packageFreeLockedScope)
     {
         if (!options.InferReferences && !options.TryInferGroupReferences)
         {
@@ -386,7 +406,7 @@ internal static class GraphBoundaryAnalysis
         {
             return RejectInference("Reference inference requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
         }
-        if (LibraryAssets.Select(
+        if (!packageFreeLockedScope && LibraryAssets.Select(
             graph.ProjectNodes.Select(node => metadata[node].RelativePath),
             evaluated.Root,
             Directory.EnumerateFiles(Path.Combine(evaluated.Root, ".nuget"), "*", SearchOption.AllDirectories)

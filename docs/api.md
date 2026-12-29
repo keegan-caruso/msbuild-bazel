@@ -158,7 +158,9 @@ msbuild_sync(name = "strict_inference", group = ":application", contract_only = 
              infer_references = True)
 ```
 
-The first target keys on source contents to support private compilation when needed. The second keys on Compile membership and requires every requested group's closure to pass the inference checks. A native lock or source edit affects the owning group's action and the actions that include it. The SDK, mappings, package inventory, and Sync-level producer and tool bindings are shared inputs for all group actions under a Sync target. Use separate Sync roots for disconnected graphs with separate inventories or bindings.
+The first target keys on source contents to support private compilation when needed. The second keys on Compile membership and requires every requested group's closure to pass the inference checks. If a dependency is inactive, its declared `.cs` files can fall outside the evaluated Compile set and cause strict inference to reject the closure. Leave `infer_references` unset for automatic qualification in this case. A native lock or source edit affects the owning group's action and the actions that include it. The SDK, mappings, package inventory, and Sync-level producer and tool bindings are shared inputs for all group actions under a Sync target. Use separate Sync roots for disconnected graphs with separate inventories or bindings.
+
+A package-free closure under a shared inventory can use the same inference and portable Restore. Declare a native lock for every project in the closure. Sync checks that offline Restore resolves no packages for those projects.
 
 Group metadata expects standard SDK output paths under `bin/<configuration>/<framework>/`. Use `assembly_names` to declare a different assembly basename. The scoped mode supports explicit imports and reference paths. Use whole-graph Sync for multi-targeting, per-entry global properties, or authored imports and references that depend on filesystem probes or wildcards.
 

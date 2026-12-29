@@ -97,6 +97,10 @@ internal static class ContractSelection
         }
         var definitions = contract["DefinitionDigests"] as JsonObject ?? new JsonObject();
         var definitionKeys = definitions.Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
+        var stagedSources = (selection["StagedSources"] as JsonArray ?? [])
+            .Select(item => item!.GetValue<string>())
+            .ToHashSet(StringComparer.Ordinal);
+        bool IsExternalInput(string path) => definitionKeys.Contains(path) || stagedSources.Contains(path);
         var inputs = (contract["SharedInputs"] as JsonArray ?? [])
             .Select(item => item!.GetValue<string>())
             .ToHashSet(StringComparer.Ordinal);
@@ -129,14 +133,14 @@ internal static class ContractSelection
             {
                 var projInputs = (project["Inputs"] as JsonArray ?? [])
                     .Select(item => item!.GetValue<string>())
-                    .Where(definitionKeys.Contains)
+                    .Where(IsExternalInput)
                     .Select(value => (JsonNode)JsonValue.Create(value)!)
                     .ToArray();
                 project["Inputs"] = new JsonArray(projInputs);
 
                 var cfgInputs = (configuration["Inputs"] as JsonArray ?? [])
                     .Select(item => item!.GetValue<string>())
-                    .Where(definitionKeys.Contains)
+                    .Where(IsExternalInput)
                     .Concat(ExternalInputs(external))
                     .Select(value => (JsonNode)JsonValue.Create(value)!)
                     .ToArray();

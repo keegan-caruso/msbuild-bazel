@@ -154,6 +154,28 @@ Earlier cross-host archive-based recovery (MacBook Pro producer → Mac mini rea
 
 On macOS ARM64 with SDK 11.0.100, the [managed driver](../benchmarks/README.md#managed-graph-benchmarks) passed `synthetic --projects 3 --samples 1` with authored and generated conservative contracts. In `lanes`, two edits each with warm and clean MSBuild matched graph outputs by path and SHA-256. Restore was timed separately. The `publish --width 3 --kib 3 --split` fixture matched the previous generator at `aa338c15` across 104 files, comparing parsed JSON and Starlark and all other bytes directly. These controls check the harness and leave full SDK production and HTTP recovery timings at their recorded revisions.
 
+## Build-time contracts and scoped groups
+
+Two synthetic C# fan-outs ran on the same macOS ARM64 MacBook Pro with Bazel 9.3.3, SDK 11.0.100, batch Bazel with `--jobs=2`, single-node MSBuild and warm repository downloads. Each mode seeded its own loopback HTTP cache and recovered in a fresh output base with uploads disabled. The 73-project Iced 1.17.0 fixture used one commit (`77637b46`). The package-free 1,000-project runs used different revisions (whole `ecdd9fec`, scoped `3fba341c`) and overlapped other tests. Each wall time is one sample including Bazel startup and analysis.
+
+The whole graph ran full qualification. Both scoped fixtures isolated `Leaf1` in its own group, built each branch separately and used portable Restore. The scoped 73-project run used strict reference inference. The larger fixture retained embedded resources and mappings, so its scoped Sync used source contents.
+
+| Case | 73 projects, wall s (whole / scoped) | 73 projects, Build compilers (whole / scoped) | 1,000 projects, wall s (whole / scoped) | 1,000 projects, Build compilers (whole / scoped) |
+| --- | ---: | ---: | ---: | ---: |
+| Clean build | 83.09 / 104.13 | 73 / 73 | 1,012.37 / 611.95 | 1,000 / 1,000 |
+| No-op | 3.03 / 3.15 | 0 / 0 | 4.87 / 6.39 | 0 / 0 |
+| Read-only HTTP recovery | 3.47 / 4.57 | 0 / 0 | 7.20 / 13.00 | 0 / 0 |
+| Private body edit | 77.57 / 4.61 | 73 / 1 | 1,069.44 / 52.19 | 1,000 / 1 |
+| Add a C# file | 77.58 / 22.92 | 73 / 9 | 1,090.10 / 55.25 | 1,000 / 33 |
+
+Whole-graph Sync also compiled every project on the clean build and each edit. Scoped Sync compiled nothing. Both no-ops executed zero actions. Recovery hit all 5 whole and 49 scoped spawns at 73 projects and all 4 whole and 140 scoped spawns at 1,000 projects, with zero uploads. The app ran with the expected output in every phase, and all delivered Entry files matched by path, SHA-256 and Unix mode (149 and 2,002 files per phase).
+
+The 73-project body edit reused all Sync and Restore actions and took about 1/17 of the whole-graph time. The 1,000-project body edit reran three Sync and three Restore actions and took about 1/20 of the whole-graph time. Each source addition recompiled the leaf, its branch and Entry. The scoped clean build took 25% longer at 73 projects, missing the 5% clean-build regression target, and took 40% less time at 1,000 projects. Read-only cache recovery took longer with groups in both fixtures.
+
+In the separate group recovery control, adding an independent project compiled only itself. Adding a referenced project compiled that project and its new consumer. See the [group validation record](support.md#bazel-only-graph-validation).
+
+The `incremental` driver writes commands, execution logs, and Sync phase profiles in its output directory. At 1,000 projects the whole-graph cold Sync took 502 s, including 464 s for its private Build. Use the corrected execution counts when reading raw logs, which can replay cached Sync profiles. See the [reproduction commands and report format](../benchmarks/README.md#build-time-graph-controls).
+
 ## Bazel-only recovery after project-cache retirement
 
 73-project locked Iced fixture on Mac mini (macOS ARM64, `--jobs=4`, 1 run per case, loopback HTTP cache, **baseline `a7c8635` / retirement `389ad528`**). Replacing `no-remote` with `no-remote-exec` let direct partitions recover from HTTP instead of recompiling all 73 projects:

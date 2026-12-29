@@ -91,5 +91,15 @@ public sealed class GraphSandboxInputs : ToolFixture
         File.CreateSymbolicLink(Path.Combine(custom, path), Path.Combine(other, path));
         contract["ExternalProjects"] = External();
         Reject("Missing sandbox references", custom);
+
+        string[] candidateMetadata = ["bazel-out/Lib.dll.references.json", ".graph-refs/Lib/Lib.dll.references.json"];
+        Reject("Unexpected sandbox reference", custom, references: candidateMetadata);
+        contract["GroupRestoreEligible"] = true;
+        Reject("Missing sandbox references", custom, references: candidateMetadata);
+        Reject("Unexpected sandbox reference", custom, references: [.. candidateMetadata, .. candidateMetadata]);
+        Reject("Unexpected sandbox reference", custom,
+            references: ["bazel-out/Other.dll.references.json", ".graph-refs/Other/Other.dll.references.json"]);
+        Reject("Unexpected sandbox reference", custom,
+            references: ["outside/Lib.dll.references.json", ".graph-refs/Lib/Lib.dll.references.json"]);
     }
 }
