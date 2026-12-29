@@ -33,7 +33,7 @@ bazelisk test //tests/integration:execution_requirements //tests/integration:sdk
 
 `//tests/suites:repo_checks` covers shell syntax, tracked Starlark (`//tests/suites:starlark_lint`), owned .NET `-warnaserror` + `dotnet format` checks (`//tests/suites:dotnet_checks`), C# unit tests, portable tooling, and contributor controls (benchmarks, source SDK, SDK contracts, and host tooling). `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` validate action execution metadata, retired options, and SDK/runtime Bzlmod repositories in fresh workspaces. Use fresh fixture/report directories. Docs-only changes need link/path checks and `git diff --check`.
 
-Bazel fetches the pinned Starlark tools. Run `bazelisk run //tests/suites:buildifier -- <args>` or `bazelisk run //tests/suites:buildozer -- <args>` from the checkout. `Tooling <repository> check` verifies the toolchain manifest and SDK and Bazel versions.
+Bazel fetches the pinned Starlark tools. Run `bazelisk run //tests/suites:buildifier -- <args>` or `bazelisk run //tests/suites:buildozer -- <args>` from the checkout. `bazelisk test //tests/suites:toolchain_checks` verifies the toolchain manifest, the declared SDK and the running Bazel version.
 
 ### Standalone tools
 

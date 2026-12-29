@@ -167,7 +167,6 @@ filegroup(
         "//tools/DesktopGraphHost:BUILD.bazel",
         "//tools/GraphBuild:BUILD.bazel",
         "//tools/ProjectSync:BUILD.bazel",
-        "//tools/Tooling:BUILD.bazel",
     ],
     visibility = ["//tests/suites:__pkg__"],
 )

@@ -8,7 +8,9 @@ internal sealed partial class Qualification
     {
         string[] sums = File.ReadAllLines(Combine(tools, "SHA256SUMS"));
         string launcher = File.Exists(Combine(tools, Binary("BuildLauncher"))) ? "BuildLauncher" : "ArtifactTools";
-        var names = new HashSet<string> { Binary("Tooling"), Binary("ArtifactTools"), Binary(launcher) };
+        var names = new HashSet<string> { Binary("ArtifactTools"), Binary(launcher) };
+        if (File.Exists(Combine(tools, Binary("Tooling"))))
+            names.Add(Binary("Tooling"));
         Require(sums.Length == names.Count && Directory.EnumerateFileSystemEntries(tools).Select(GetFileName)
             .ToHashSet().SetEquals(names.Append("SHA256SUMS")), "Unexpected native bundle contents");
         foreach (string name in names)
@@ -60,7 +62,6 @@ internal sealed partial class Qualification
             Require(!Path.Exists(Combine(parent.FullName, ".git")), "Use a fresh directory outside Git for byte parity");
         tools = Resolved(tools);
         string launcher = VerifyTools(tools, rid);
-        Run(Rules, [Rules, "check", "--toolchain-only"], executable: Combine(tools, Binary("Tooling")));
         string workspace = Combine(root, "app"), outputBase = Combine(root, "base");
         CopyTree(Combine(Rules, "examples/quickstart"), workspace, excludeBuildOutputs: true);
         string module = Combine(workspace, "MODULE.bazel"), build = Combine(workspace, "BUILD.bazel");

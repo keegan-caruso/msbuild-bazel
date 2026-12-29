@@ -30,7 +30,7 @@ _CASES = {
     "RestoreInputs": ["ProjectSync", "GraphBuild"],
     "LanguageInputs": ["ProjectSync", "GraphBuild"],
     "DesktopInputs": ["ProjectSync", "GraphBuild"],
-    "ToolChecks": ["Tooling"],
+    "ToolChecks": [],
 }
 
 _GRAPH = ["GraphBuild"]
@@ -91,7 +91,7 @@ _DATA = {
         "//msbuild/source_runtime:11.0.1/linux-arm64/mappings.json",
         "//msbuild/source_runtime:11.0.1/linux-arm64/outputs.json",
     ],
-    "ToolChecks": ["//:.bazelversion", "//:scripts/managed.sh", "//:scripts/release-native-tools.sh", "//:scripts/toolchains.json"],
+    "ToolChecks": ["//:scripts/managed.sh", "//:scripts/release-native-tools.sh", "check_toolchain.sh"],
 }
 
 def _managed_test(case, tools):

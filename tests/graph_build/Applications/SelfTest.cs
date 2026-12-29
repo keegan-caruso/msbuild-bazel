@@ -50,6 +50,23 @@ internal sealed partial class Qualification
                 Reject(() => Stage("link", "outside", "x"));
             }
 
+            if (!OperatingSystem.IsWindows())
+            {
+                var tools = Directory.CreateDirectory(Combine(temp, "tools")).FullName;
+                List<string> sums = [];
+                foreach (string name in new[] { "ArtifactTools", "Tooling", "BuildLauncher" })
+                {
+                    string path = Combine(tools, name);
+                    File.WriteAllText(path, name);
+                    sums.Add(Digest(path) + "  " + name);
+                    File.WriteAllLines(Combine(tools, "SHA256SUMS"), sums);
+                    Require(VerifyTools(tools, "linux-x64") == (name == "BuildLauncher" ? name : "ArtifactTools"), name);
+                    File.AppendAllText(path, "tampered");
+                    Reject(() => VerifyTools(tools, "linux-x64"));
+                    File.WriteAllText(path, name);
+                }
+            }
+
             string log = Combine(temp, "native.json");
             string[] actions = ["MSBuildGraph", "MSBuildGraphBootstrap", "MSBuildSyncBootstrap", "MSBuildGraphRuntime",
                 .. OperatingSystem.IsWindows() ? new[] { "MSBuildNativeLauncher", "MSBuildSyncPrepare", "DotnetSdkRuntime" } : ["MSBuildRunfilesMetadata"], "MSBuildLayout"];
