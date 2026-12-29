@@ -75,7 +75,7 @@ run_dotnet build "$(native_path "$project")" -c Release -o "$(native_path "$outp
 def _runner(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
     sdk = sdk_components(ctx.executable.dotnet, ctx.files.sdk, ctx.attr.sdk_version)
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, depset(ctx.files.sources, transitive = [sdk.managed]), outputs, "MSBuildRunnerBootstrap")
+    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, depset(transitive = [ctx.attr.sources[DefaultInfo].files, sdk.managed]), outputs, "MSBuildRunnerBootstrap")
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(
@@ -91,14 +91,22 @@ sdk_runner = rule(
 )
 
 def _runtime(ctx):
-    for file in ctx.files.files:
-        if not file.path.startswith(ctx.executable.dotnet.dirname + "/"):
+    declared = ctx.attr.files[DefaultInfo].files
+    root = ctx.executable.dotnet.dirname + "/"
+    selected = []
+
+    # Validate every artifact, including files excluded by the runtime filter.
+    # The unfiltered view can forward the original depset after validation.
+    for file in declared.to_list():
+        if not file.path.startswith(root):
             fail("SDK artifacts must be rooted beside dotnet: " + file.path)
+        if ctx.attr.runtime_only and (file == ctx.executable.dotnet or file.path[len(root):].split("/")[0] in ["host", "shared"]):
+            selected.append(file)
+    files = depset(selected) if ctx.attr.runtime_only else declared
     output = ctx.actions.declare_directory(ctx.label.name + ".runtime")
     args = ctx.actions.args()
     args.add(ctx.executable.dotnet.dirname)
     args.add(output.path)
-    files = [file for file in ctx.files.files if not ctx.attr.runtime_only or file == ctx.executable.dotnet or file.path[len(ctx.executable.dotnet.dirname) + 1:].split("/")[0] in ["host", "shared"]]
     args.add_all(files)
     args.set_param_file_format("multiline")
     args.use_param_file("%s", use_always = True)
@@ -133,7 +141,7 @@ done
         version = ctx.attr.version,
         # Consumers that can use the declared host in place need no runtime
         # tree action. Directory consumers still request the output above.
-        runfiles_host = struct(dotnet = ctx.executable.dotnet, files = depset(files + [ctx.executable.dotnet])),
+        runfiles_host = struct(dotnet = ctx.executable.dotnet, files = depset([ctx.executable.dotnet], transitive = [files])),
         environment = {},
         files = depset([output]),
     )]
