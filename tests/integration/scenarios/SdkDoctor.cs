@@ -2,7 +2,7 @@ internal sealed partial class Scenario
 {
     private void SdkDoctor()
     {
-        const string sdk = "11.0.100";
+        const string sdk = "11.0.101";
         var original = Read(ModuleFile);
         Write(ModuleFile, original[..original.IndexOf("dotnet.sdk(", StringComparison.Ordinal)] + $$"""
             dotnet.sdk(version = "{{sdk}}", platforms = ["{{Rid}}"])

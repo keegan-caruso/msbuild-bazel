@@ -8,7 +8,7 @@ genrule(
         "@dotnet//:layout",
     ],
     outs = ["FSharp.Core.11.0.101.nupkg"],
-    cmd = 'cp "$$(dirname "$(location @dotnet//:dotnet)")/sdk/11.0.100/FSharp/library-packs/FSharp.Core.11.0.101.nupkg" "$@"',
+    cmd = 'cp "$$(dirname "$(location @dotnet//:dotnet)")/sdk/11.0.101/FSharp/library-packs/FSharp.Core.11.0.101.nupkg" "$@"',
 )
 
 msbuild_generated_nuget_package(
