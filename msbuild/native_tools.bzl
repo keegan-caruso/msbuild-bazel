@@ -63,19 +63,21 @@ def _native_tools_archive(ctx):
     if ctx.read("RID").strip() != rid:
         fail("Native tools archive does not match " + rid)
     suffix = ".exe" if rid.startswith("win-") else ""
-    for tool in ["Tooling", "ArtifactTools"]:
-        if not ctx.path(tool + suffix).exists:
-            fail("Native tools archive is missing " + tool + suffix)
+    if not ctx.path("ArtifactTools" + suffix).exists:
+        fail("Native tools archive is missing ArtifactTools" + suffix)
+    exports = ["SHA256SUMS"]
+    if ctx.path("Tooling" + suffix).exists:
+        exports.append("Tooling" + suffix)
     launcher_line = '    build_launcher = "BuildLauncher%s",\n    unified = False,\n' % suffix if ctx.path("BuildLauncher" + suffix).exists else ""
     ctx.file("BUILD.bazel", """load(%s, "msbuild_native_tools")
 package(default_visibility = ["//visibility:public"])
-exports_files(["Tooling%s", "SHA256SUMS"])
+exports_files(%s)
 msbuild_native_tools(
     name = "tools",
     runtime_identifier = %s,
     artifact_tools = "ArtifactTools%s",
 %s)
-""" % (json.encode(str(ctx.attr._rules)), suffix, json.encode(rid), suffix, launcher_line))
+""" % (json.encode(str(ctx.attr._rules)), json.encode(exports), json.encode(rid), suffix, launcher_line))
     return ctx.repo_metadata(reproducible = True)
 
 native_tools_archive = repository_rule(

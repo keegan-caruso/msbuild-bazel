@@ -42,4 +42,5 @@ outside Git. To compare an existing bundle, run
 `"${apps[@]}" native-aot NEW_DIR TOOLS_DIR RID --archive ARCHIVE`. The tools
 directory contains the executables and SHA256SUMS. Omit the option for loose
 tools or use `--released` to compare the default registered release. The
-bundle's Tooling executable must support the checkout's pin format.
+verifier checks all bundled executable hashes, including the extra executables
+in older releases.

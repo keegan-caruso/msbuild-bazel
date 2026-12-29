@@ -6,6 +6,7 @@ load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
 load(":contributor_tests.bzl", "contributor_tests")
 load(":managed.bzl", "managed_tests")
 load(":repo_checks.bzl", "dotnet_tool_check", "native_tools_bundle", "release_bundle")
+load(":toolchain_tests.bzl", "toolchain_tests")
 
 test_adapter(name = "GraphBuild")
 
@@ -17,7 +18,7 @@ tooling_tests()
 
 contributor_tests()
 
-test_adapter(name = "Tooling")
+toolchain_tests(name = "toolchain_checks")
 
 test_adapter(
     name = "ManagedTests",
@@ -47,6 +48,7 @@ test_suite(
         ":managed_RuntimeLayouts",
         ":managed_SourceSdkArchiveTests",
         ":managed_ToolChecks",
+        ":toolchain_checks",
     ],
 )
 
@@ -120,7 +122,6 @@ sh_binary(
         "ArtifactTools",
         "GraphBuild",
         "ProjectSync",
-        "Tooling",
     ]
 ]
 
@@ -130,7 +131,6 @@ test_suite(
         ":dotnet_check_ArtifactTools",
         ":dotnet_check_GraphBuild",
         ":dotnet_check_ProjectSync",
-        ":dotnet_check_Tooling",
     ],
 )
 
@@ -143,6 +143,7 @@ test_suite(
         ":release_bundle_test",
         ":shell_syntax",
         ":starlark_lint",
+        ":toolchain_checks",
         ":unit_tests",
     ],
 )
@@ -151,7 +152,6 @@ native_tools_bundle(
     name = "native_tools",
     srcs = [
         "//tools/ArtifactTools:sources",
-        "//tools/Tooling:sources",
     ],
     license_files = [
         "//:LICENSE",
@@ -159,7 +159,6 @@ native_tools_bundle(
     ],
     projects = [
         "//tools/ArtifactTools:ArtifactTools.csproj",
-        "//tools/Tooling:Tooling.csproj",
     ],
     tags = ["manual"],
 )

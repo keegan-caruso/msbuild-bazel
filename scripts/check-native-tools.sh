@@ -14,6 +14,11 @@ if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     exit 2
 fi
 cd "$repo_root"
+bazel=("${RULES_MSBUILD_BAZEL:-${RULES_MSBUILD_BAZELISK:-bazelisk}}")
+if [[ ${RULES_MSBUILD_BAZEL_MODE:-server} == batch ]]; then
+    bazel+=(--batch)
+fi
+"${bazel[@]}" test //tests/suites:toolchain_checks
 bash scripts/release-native-tools.sh "$root/release"
 rid=$(cat "$root/release/RID")
 archive="$root/release/rules-msbuild-tools-$rid.tar.gz"
