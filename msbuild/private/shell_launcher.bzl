@@ -110,9 +110,9 @@ def shell_launcher(ctx, script):
     )
     return executable
 
-def shell_default_info(ctx, script, files, transitive_files = None, outputs = None):
+def shell_default_info(ctx, script, files, transitive_files = None, outputs = None, symlinks = {}):
     executable = shell_launcher(ctx, script)
-    runfiles = ctx.runfiles(files = [script, executable] + files, transitive_files = transitive_files)
+    runfiles = ctx.runfiles(files = [script, executable] + files, transitive_files = transitive_files, symlinks = symlinks)
     return DefaultInfo(
         executable = executable,
         files = outputs,
