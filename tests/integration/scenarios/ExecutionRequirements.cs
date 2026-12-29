@@ -24,7 +24,7 @@ internal sealed partial class Scenario
         Write("Source.cs", "// mock\n");
         Write("contract.json", "{}\n");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_layout")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_layout")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
 
             filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
@@ -47,6 +47,7 @@ internal sealed partial class Scenario
                 toolchain_type = "@rules_msbuild//msbuild:toolchain_type",
             )
 
+            msbuild_graph_runner(name = "bootstrap")
             msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"})
             msbuild_graph_restore(
                 name = "restore",
@@ -63,7 +64,7 @@ internal sealed partial class Scenario
             )
             """);
 
-        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|Layout)\", set(//:graph //:tool_layout))",
+        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)\", set(//:graph //:restore //:tool_layout //:bootstrap))",
             "--output=jsonproto", "--lockfile_mode=off");
         var graph = JsonNode.Parse(raw)!;
         var labels = graph["targets"]!.AsArray().ToDictionary(
@@ -72,6 +73,8 @@ internal sealed partial class Scenario
         var expectedInfo = new Dictionary<string, Dictionary<string, string>>
         {
             ["//:tool_layout"] = [],
+            ["//:bootstrap"] = new() { ["block-network"] = "1" },
+            ["//:restore"] = new() { ["block-network"] = "1" },
             ["//:graph"] = new() { ["block-network"] = "1" },
         };
         var seen = new HashSet<string>();

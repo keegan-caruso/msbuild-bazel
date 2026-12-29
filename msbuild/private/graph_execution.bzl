@@ -2,6 +2,7 @@
 
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 
+load(":paths.bzl", "TOOLCHAIN")
 
 def _staging_arguments(row):
     source, destination = row
@@ -94,6 +95,8 @@ def run_direct_graph(ctx, plan, exec_spec):
     action_env.update(DOTNET_ISOLATED_ENV)
     ctx.actions.run(
         executable = tc.dotnet,
+        toolchain = TOOLCHAIN,
+        tools = exec_spec.tools,
         arguments = [direct],
         inputs = action_inputs,
         outputs = outputs,
@@ -143,7 +146,7 @@ def run_staged_graph(ctx, plan, exec_spec):
     action = dict(
         resource_set = resources if prepare or args["prepared"] or ctx.attr.partition_contracts or shared or cached else None,
         inputs = action_inputs,
-        tools = [tc.dotnet],
+        tools = exec_spec.tools,
         outputs = outputs,
         env = action_env,
         execution_requirements = {"block-network": "1"},
@@ -176,11 +179,11 @@ def run_staged_graph(ctx, plan, exec_spec):
     )
     if unused and not tc.is_windows:
         # Execute the script by its shebang on the execution platform.
-        ctx.actions.run(executable = launcher, arguments = [params], **action)
+        ctx.actions.run(executable = launcher, toolchain = TOOLCHAIN, arguments = [params], **action)
     else:
         # Windows needs Bazel's execution shell. run_shell cannot prune
         # unused inputs, so keep the full input set for this fallback.
         if unused:
             action.pop("unused_inputs_list")
-        action["inputs"] = depset([launcher], transitive = [action_inputs])
-        ctx.actions.run_shell(command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)
+        action["tools"] = depset([launcher], transitive = [exec_spec.tools])
+        ctx.actions.run_shell(toolchain = TOOLCHAIN, command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)

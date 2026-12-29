@@ -1,6 +1,6 @@
 """Compose and inspect unpacked Windows Desktop trees using the registered SDK."""
 
-load("//msbuild/testing:defs.bzl", "bootstrap_project")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project")
 
 _SDK = Label("//msbuild:toolchain_type")
 
@@ -12,14 +12,15 @@ def _packs(ctx):
         ctx,
         sdk.dotnet,
         ctx.file._project,
-        depset([ctx.file._project, ctx.file._props, ctx.file._source, ctx.file._metadata], transitive = [sdk.managed]),
+        depset([ctx.file._project, ctx.file._props, ctx.file._source, ctx.file._metadata]),
         [tool],
         name + "Bootstrap",
         sdk_toolchain = _SDK,
+        sdk_files = sdk.managed,
     )
     refs = ctx.actions.declare_directory(ctx.label.name + ".ref")
     runtime = ctx.actions.declare_directory(ctx.label.name + ".runtime")
-    inputs = [tool, ctx.file.references, ctx.file.runtime]
+    inputs = [ctx.file.references, ctx.file.runtime]
     outputs = [refs, runtime]
     args = [tool.path + "/" + name + ".dll", ctx.file.references.path, ctx.file.runtime.path, refs.path, runtime.path]
     groups = dict(references = depset([refs]), runtime = depset([runtime]))
@@ -34,7 +35,11 @@ def _packs(ctx):
     ctx.actions.run(
         executable = sdk.dotnet,
         arguments = args,
-        inputs = depset(inputs, transitive = [sdk.runtime]),
+        inputs = inputs,
+        toolchain = _SDK,
+        tools = depset([tool], transitive = [sdk.runtime]),
+        env = DOTNET_ISOLATED_ENV,
+        execution_requirements = {"block-network": "1"},
         outputs = outputs,
         mnemonic = name,
     )

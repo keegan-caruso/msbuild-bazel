@@ -44,11 +44,12 @@ def _runner(ctx):
         ctx,
         tc.dotnet,
         ctx.file._project,
-        depset(transitive = [ctx.attr._sources[DefaultInfo].files, tc.managed]),
+        ctx.attr._sources[DefaultInfo].files,
         [output],
         "MSBuildGraphBootstrap",
         path_map = True,
         sdk_toolchain = _TOOLCHAIN,
+        sdk_files = tc.managed,
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies,
     )
 
@@ -399,7 +400,8 @@ def _register_graph(ctx, prepare):
     # optional SDK payloads (templates, F#, NativeAOT/ILCompiler).
     sdk_inputs = (tc.restore if prepare else tc.managed) if (shared or ctx.attr.managed_sdk) else tc.sdk
     compiler_files = getattr(selection, "compiler_files", depset())
-    action_inputs = depset(sources + [contract, runner[0]], transitive = [sdk_inputs, restore_inputs, compiler_files, source_inputs, packages] + ([lock.validations] if lock else []))
+    action_tools = depset([tc.dotnet, runner[0]], transitive = [sdk_inputs])
+    action_inputs = depset(sources + [contract], transitive = [restore_inputs, compiler_files, source_inputs, packages] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
@@ -427,6 +429,7 @@ def _register_graph(ctx, prepare):
         artifacts = artifacts,
         matching_sdk = matching_sdk,
         inputs = action_inputs,
+        tools = action_tools,
         outputs = outputs,
         unused = unused,
         env = action_env,

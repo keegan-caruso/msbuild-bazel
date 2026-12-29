@@ -15,17 +15,18 @@ def artifact_action(ctx, arguments, inputs, transitive = [], **kwargs):
         transitive: Additional input depsets.
         **kwargs: Remaining ctx.actions.run options.
     """
+    runtime = depset()
     sdk = ctx.toolchains[TOOLCHAIN]
     if sdk == None:
         fail("No MSBuild SDK toolchain is registered for this execution platform")
     toolchain = TOOLCHAIN
     executable = sdk.dotnet
     arguments = [sdk.runner.path] + arguments
-    inputs = inputs + [sdk.runner]
-    transitive = transitive + [sdk.runtime, sdk.runner_support]
+    runtime = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support])
     ctx.actions.run(
         executable = executable,
         toolchain = toolchain,
+        tools = runtime,
         arguments = arguments,
         inputs = depset(inputs, transitive = transitive),
         **kwargs,

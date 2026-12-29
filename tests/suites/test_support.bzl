@@ -35,9 +35,10 @@ def _adapter(ctx):
         ctx,
         ctx.file.dotnet,
         ctx.file.project,
-        depset(feed_files, transitive = [ctx.attr.srcs[DefaultInfo].files, sdk.managed]),
+        depset(feed_files, transitive = [ctx.attr.srcs[DefaultInfo].files]),
         [output],
         "MSBuildTestBootstrap",
+        sdk_files = sdk.managed,
         packages = feed_dir,
     )
     return [DefaultInfo(files = depset([output]))]

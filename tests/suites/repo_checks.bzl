@@ -1,6 +1,7 @@
 """Bazel-owned .NET warning/format checks, and release packaging."""
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV")
 
 def dotnet_tool_check(name, project, srcs):
     """Run -warnaserror Release build and dotnet format check inside Bazel.

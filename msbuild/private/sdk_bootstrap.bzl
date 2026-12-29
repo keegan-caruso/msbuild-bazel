@@ -16,14 +16,15 @@ _RUNNER_FILES = [
     "System.CommandLine.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, sdk_toolchain = None):
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, sdk_toolchain = None, sdk_files = depset()):
     """Build a managed tool against a local restore source.
 
     Args:
         ctx: Calling rule context.
         dotnet: SDK executable.
         project: Tool project file.
-        inputs: Project sources and SDK files.
+        inputs: Project sources and optional package feed.
+        sdk_files: SDK execution closure.
         outputs: One tree artifact or individual files in the same directory.
         mnemonic: Bazel action mnemonic.
         private_home: Set HOME to the action's scratch directory.
@@ -33,6 +34,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
 
+    tools = depset([dotnet], transitive = [sdk_files])
 
     # NuGet's first-run mutex needs a writable temp directory even with a private HOME.
     home = 'export HOME="$native_scratch" TMPDIR="$native_scratch"' if private_home else ""
@@ -51,7 +53,8 @@ cd "$scratch"
     ctx.actions.run_shell(
         toolchain = sdk_toolchain,
         inputs = inputs,
-        tools = [dotnet],
+        tools = tools,
+        execution_requirements = {"block-network": "1"},
         env = {"rules_msbuild_platform": "windows" if dotnet.extension == "exe" else "posix"},
         outputs = outputs,
         arguments = [dotnet.path, project.path, outputs[0].path if outputs[0].is_directory else outputs[0].dirname] + ([packages] if packages else []),
@@ -78,7 +81,7 @@ run_dotnet build "$(native_path "$project")" -c Release -o "$(native_path "$outp
 def _runner(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
     sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, depset(transitive = [ctx.attr.sources[DefaultInfo].files, sdk.managed]), outputs, "MSBuildRunnerBootstrap")
+    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, "MSBuildRunnerBootstrap", sdk_files = sdk.managed)
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(
