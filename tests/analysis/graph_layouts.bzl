@@ -92,11 +92,14 @@ def _launch(env, targets):
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
     env.expect.that_collection(paths(targets.app[DefaultInfo].default_runfiles.files)).not_contains("tests/analysis/Runner.dll")
 
-def _executable_launch(env, targets):
+def _executable_launch(env, targets, direct_expected = True):
     host = targets.host[MSBuildRuntimeInfo]
     app = targets.app[DefaultInfo]
     runtime = action(targets.app, "MSBuildGraphRuntime").outputs.to_list()
     direct = getattr(host, "runfiles_host", None)
+    env.expect.that_bool(direct != None).equals(direct_expected)
+    if direct:
+        env.expect.that_collection(app.default_runfiles.files.to_list()).not_contains(host.directory)
     expected_host = direct.files.to_list() if direct else host.files.to_list()
 
     # Exact membership rejects helper runtime/support files and launch requests.
@@ -104,6 +107,20 @@ def _executable_launch(env, targets):
     env.expect.that_collection(paths(app.default_runfiles.files)).not_contains("tests/analysis/Runner.dll")
     if not direct:
         env.expect.that_collection(paths(app.default_runfiles.files)).not_contains("tests/analysis/dotnet")
+
+def _static_runtime(env, targets):
+    _executable_launch(env, targets)
+    host = targets.host[MSBuildRuntimeInfo]
+    env.expect.that_collection(paths(host.runfiles_host.files)).contains_exactly([
+        "tests/analysis/dotnet",
+        "tests/analysis/host/fxr/mock",
+        "tests/analysis/shared/Microsoft.NETCore.App/mock",
+        "tests/analysis/payload.txt",
+    ])
+    env.expect.that_collection(paths(targets.host[DefaultInfo].files)).contains_exactly([
+        "tests/analysis/smoke_host_layout.layout",
+        "tests/analysis/payload.txt",
+    ])
 
 def _combined_layout(env, target):
     layout = action(target, "MSBuildGraphLayout")
@@ -164,7 +181,7 @@ def layouts_tests(name, common):
     msbuild_runtime(name = "source_host", layout = ":tool_layout", entry_point = "corerun", launch_mode = "corerun", tags = ["manual"])
     msbuild_graph_binary(name = "app", graph = ":graph", project = "App.csproj", runtime_host = ":source_host", tags = ["manual"])
     analysis_test(name = name + "_launch", targets = {"host": ":source_host", "app": ":app"}, impl = _launch)
-    msbuild_layout(name = "smoke_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
+    msbuild_layout(name = "smoke_host_layout", paths = {path: path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock"]}, tags = ["manual"])
     msbuild_runtime(name = "smoke_host", layout = ":smoke_host_layout", entry_point = "dotnet", runtime_identifier = "linux-arm64", version = "11.0.0", data = ["payload.txt"], tags = ["manual"])
     msbuild_graph_test(name = "coverage_test", graph = ":graph", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
     analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = FAKE_SDK_PLATFORM | {"//command_line_option:collect_code_coverage": True})
@@ -218,7 +235,17 @@ def layouts_tests(name, common):
     )
     analysis_test(name = name + "_registered_executable_launch", targets = {"host": ":fake_runtime", "app": ":registered_smoke"}, impl = _executable_launch)
     msbuild_graph_test(name = "writable_smoke", graph = ":graph", project = "App.csproj", runtime_host = ":smoke_host", tags = ["manual"])
-    analysis_test(name = name + "_writable_launch", targets = {"host": ":smoke_host", "app": ":writable_smoke"}, impl = _executable_launch)
+    analysis_test(name = name + "_writable_launch", targets = {"host": ":smoke_host", "app": ":writable_smoke"}, impl = _static_runtime)
+    for case, extra in [
+        ("renamed", {"payload.txt": "host/fxr/renamed"}),
+        ("tree", {":tree": "shared"}),
+        ("duplicate", {"payload.txt": "dotnet"}),
+    ]:
+        layout = "fallback_" + case
+        msbuild_layout(name = layout, paths = {"dotnet": "dotnet"} | extra, tags = ["manual"])
+        msbuild_runtime(name = layout + "_host", layout = ":" + layout, entry_point = "dotnet", tags = ["manual"])
+        msbuild_graph_test(name = layout + "_test_app", graph = ":graph", project = "App.csproj", runtime_host = ":" + layout + "_host", tags = ["manual"])
+        analysis_test(name = name + "_" + layout, targets = {"host": ":" + layout + "_host", "app": ":" + layout + "_test_app"}, impl = lambda env, targets: _executable_launch(env, targets, direct_expected = False))
     msbuild_test_tool(name = "executable_test_tool", package = ":package", path = "Runner.dll", tags = ["manual"])
     for case, attrs, message in [
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
