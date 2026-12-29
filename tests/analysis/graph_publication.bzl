@@ -337,10 +337,16 @@ def _source_tests(name):
     common = {"split_outputs": True, "output_layouts": [], "linux_stable_paths": False, "tags": ["manual"]}
     msbuild_graph(name = "source_leaf", contract = ":source_leaf_contract", runner = ":runner_payload", **common)
     msbuild_graph(name = "grouped_source_root", contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], **common)
+    explicit = _SOURCE_CONTENT + _SOURCE_COMPILE
+    for case, srcs in {"empty": [], "missing": explicit[1:], "extra": explicit + ["contract.json"]}.items():
+        target = "source_" + case
+        msbuild_graph(name = target, contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], srcs = srcs, **common)
+        failure_test(name + "_" + target, ":" + target, "Group graph srcs must match the selected closure")
+    msbuild_graph(name = "grouped_explicit_root", contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], srcs = explicit, **common)
     for unified in [False, True]:
         analysis_test(
             name = name + "_sources_" + ("unified" if unified else "shell"),
-            targets = {"root": ":grouped_source_root", "contract": ":source_root_contract"},
+            targets = {"root": ":grouped_explicit_root" if unified else ":grouped_source_root", "contract": ":source_root_contract"},
             config_settings = {
                 "//command_line_option:extra_toolchains": [str(Label(":native_launcher_unified_" + rid)) for rid in ["osx", "linux_arm64", "linux_x64"]] if unified else [],
                 str(Label("//msbuild:native_helpers")): False,

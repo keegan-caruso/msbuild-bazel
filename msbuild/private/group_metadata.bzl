@@ -1,5 +1,6 @@
 """Shared group declarations and terminal Sync validation."""
 
+load(":closure.bzl", "closure_node")
 load(":coverage.bzl", "merge_coverage_sources")
 
 def _group_json(record):
@@ -78,6 +79,7 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
         srcs = owned_srcs,
         shared_srcs = shared_srcs,
         closure_srcs = closure_srcs,
+        source_node = closure_node(plan, srcs + shared, [dep.source_node for dep in dependencies]),
         source_set = source_set,
         records = records,
         direct_deps = tuple([(dep.label, dep.plan) for dep in dependencies]),
