@@ -149,7 +149,7 @@ def main():
     build = workspace / 'BUILD.bazel'
     text = build.read_text()
     assert text.count('name = "graph",') == 1
-    build.write_text(text.replace('name = "graph",', 'name = "graph", profile_build = True, linux_stable_paths = True,'))
+    build.write_text(text.replace('name = "graph",', 'name = "graph", linux_stable_paths = True,'))
     proxy = ThreadingHTTPServer(('127.0.0.1', 18723), Proxy)
     proxy.upstream = os.environ['RULES_MSBUILD_SHARED_CACHE_URL'].rstrip('/')
     proxy.readonly = args.phase != 'seed'

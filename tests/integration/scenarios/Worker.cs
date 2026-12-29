@@ -12,7 +12,7 @@ internal sealed partial class Scenario
         new Dictionary<string, object> { [path] = new { sha256 = Hash(path), targets } };
     void WorkerNode(string project, string xml) => Replace(project, "</Project>", xml + "</Project>");
     void WorkerProperty(string project, string xml) => Replace(project, "</PropertyGroup>", xml + "</PropertyGroup>");
-    void WorkerApp(string options = ", linux_stable_paths=True, profile_build=True") =>
+    void WorkerApp(string options = ", linux_stable_paths=True") =>
         Append(BuildFile, $$"""
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
@@ -54,7 +54,6 @@ internal sealed partial class Scenario
         Directory.CreateDirectory(probe);
         Copy($"{IntegrationDir}/{name}.cs.txt", probe + "/Program.cs");
         Copy(Rules + "/tools/MSBuildEvaluationCounter.cs", probe + "/MSBuildEvaluationCounter.cs");
-        Copy(Rules + "/tools/GraphBuild/GraphProfile.cs", probe + "/GraphProfile.cs");
         var libraries = new List<string> { "Microsoft.Build", "Microsoft.Build.Framework" };
         if (reuse)
         {

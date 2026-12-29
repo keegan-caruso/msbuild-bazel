@@ -31,7 +31,6 @@ internal sealed partial class Scenario
         Check(payload.Length > 0 && payload == Payload(Scratch + "/raw-ordinary") && payload == Payload(Scratch + "/raw-graph"),
             "Pack payloads differ");
         Build("noop", 1);
-        Replace(BuildFile, Stable, Stable + ", profile_build=True");
         Build("replay", 1);
         SdkLibraryEdit(api: false);
         Build("body", 2);

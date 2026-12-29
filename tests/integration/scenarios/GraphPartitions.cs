@@ -102,11 +102,8 @@ internal sealed partial class Scenario
         string root = Path.Combine(runfiles, "tests/suites");
         var app = Json(Path.Combine(root, "grouped__app.graph/report.json"));
         var left = Json(Path.Combine(root, "grouped__left.graph/report.json"));
-        Check((int)app["operations"]!["staticGraphRestore"]!["calls"]! == 1 &&
-              (int)app["operations"]!["externalProjectLoad"]!["calls"]! == 30 &&
-              (int)app["compilerTasks"]! == 2, app.ToString());
-        Check((int)left["operations"]!["restoreEntry"]!["calls"]! == 1 &&
-              (int)left["operations"]!["externalProjectLoad"]!["calls"]! == 29, left.ToString());
+        Check(app["externalProjects"]!.AsArray().Count == 30 && (int)app["compilerTasks"]! == 2, app.ToString());
+        Check(left["externalProjects"]!.AsArray().Count == 29 && (int)left["compilerTasks"]! == 1, left.ToString());
         VerifyDelivery(2, root);
     }
 
@@ -152,7 +149,7 @@ internal sealed partial class Scenario
         {
             if (shared) options += "share_restore=True, linux_stable_paths=False";
             Write(BuildFile, PartitionTargets + $"""
-                app_graph(name="grouped", partitions={JsonSerializer.Serialize(partitions)}, profile_build=True, {options})
+                app_graph(name="grouped", partitions={JsonSerializer.Serialize(partitions)}, {options})
                 msbuild_graph_output(name="api", graph=":grouped", project="Leaf/Leaf.csproj", artifact="reference")
                 """);
         }
@@ -183,11 +180,9 @@ internal sealed partial class Scenario
                 Check(target.StartsWith("grouped__", StringComparison.Ordinal), target);
                 string group = target["grouped__".Length..];
                 var report = Json($"bazel-bin/{target}.graph/report.json");
-                var operations = report["operations"]!;
                 int tasks = (int)report["compilerTasks"]!;
                 actual.Add(group + ":" + tasks);
-                Check(operations["sdkHash"] == null && (bool)report["partitionRestore"]! == shared &&
-                      (long)report["runnerAllocatedBytes"]! > 0 && (tasks == 0 || (double)report["compilerSeconds"]! > 0), report.ToString());
+                Check((bool)report["partitionRestore"]! == shared && report["operations"] == null, report.ToString());
                 if (shared && group == "shared")
                 {
                     var assets = inputs.Where(p => p.Contains("_partition_restore.restore/")).ToArray();
@@ -204,8 +199,7 @@ internal sealed partial class Scenario
                     Check(refs.All(i => i.Contains("/references/") || i.Contains("/ref/")), "Unexpected compiler input");
                 }
                 if (!shared && row == "seed" && group == "middle" && !Windows)
-                    Check((int)operations["batchRestore"]!["calls"]! == 1 && operations["restoreEntry"] == null &&
-                          (int)operations["partitionProjectLoad"]!["calls"]! == 2 && (int)operations["externalProjectLoad"]!["calls"]! == 1, operations.ToString());
+                    Check(tasks == 2 && report["externalProjects"]!.AsArray().Count == 1, report.ToString());
             }
             Check(restores == (shared && row is "seed" or "definition" ? 1 : 0), $"{row}: {restores} restores");
             Check(actual.Order().SequenceEqual(changed.Order()), $"{row}: expected {string.Join(',', changed)}, got {string.Join(',', actual)}");

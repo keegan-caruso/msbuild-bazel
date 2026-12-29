@@ -33,7 +33,7 @@ internal sealed partial class Scenario
             msbuild_sync(name = "whole_contract", projects = ["App/App.csproj"], srcs = SOURCES,
                 contract_only = True, package_build = False)
             msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES,
-                profile_build = True, project_outputs = {"App/App.csproj|net11.0": ["App/bin/Release/net11.0", "App.dll", "Exe"]})
+                project_outputs = {"App/App.csproj|net11.0": ["App/bin/Release/net11.0", "App.dll", "Exe"]})
             msbuild_graph_layout(name = "control", graph = ":whole", project = "App/App.csproj")
             msbuild_graph_layout(name = "delivery", graph = ":app_build", project = "App/App.csproj")
             msbuild_graph_binary(name = "program", graph = ":app_build", project = "App/App.csproj")

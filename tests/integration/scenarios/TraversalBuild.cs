@@ -11,8 +11,8 @@ internal sealed partial class Scenario
                 if (mnemonics.Contains(action!["mnemonic"]!.ToString()))
                     Check(int.Parse(action["actionsExecuted"]?.ToString() ?? "0") == 0, $"{row}: {action}");
         }
-        Replace(BuildFile, Stable + ")", Stable + ", profile_build=True)");
-        TraversalRun("profile-fresh");
+        Replace(BuildFile, Stable + ")", Stable + ", debug_binlog=True)");
+        TraversalRun("binlog-fresh");
         TraversalPrepared();
         TraversalRun("no-op");
         Reused("no-op", "MSBuildGraph", "MSBuildGraphRestore");
@@ -34,7 +34,7 @@ internal sealed partial class Scenario
             Save($"{Temp}/{edit}-raw-compiled.json", TraversalCompilation(sdk, $"{TraversalRaw}-scratch/{edit}.binlog"));
             Check(TraversalProducts(TraversalRaw).SequenceEqual(TraversalProducts(GraphWorkspace)), "Edited products differ for " + edit);
         }
-        Replace(BuildFile, ", profile_build=True", "");
+        Replace(BuildFile, ", debug_binlog=True", "");
         Write(TCode, original);
         TraversalRun("restored-edits");
         Replace(DirectoryProps, "latest", "preview");
@@ -75,12 +75,12 @@ internal sealed partial class Scenario
             msbuild_graph_output(name="library_package", graph=":graph", path="src/Library/bin/Release/Library.1.0.0.nupkg")
             """ + "\n");
         Bazel("build", "//:library_package", Sandbox);
-        Replace(BuildFile, "target=\"Pack\"", "target=\"Pack\", profile_build=True");
+        Replace(BuildFile, "target=\"Pack\"", "target=\"Pack\", debug_binlog=True");
         Bazel("build", "//:library_package", Sandbox);
         TraversalPrepared();
         Check(TraversalCompilation(sdk).Count == 3, "Expected three compilations on fresh Pack");
 
-        Replace(BuildFile, "target=\"Pack\", profile_build=True", "target=\"Publish\"");
+        Replace(BuildFile, "target=\"Pack\", debug_binlog=True", "target=\"Publish\"");
         TraversalRun("publish");
         TraversalTest();
         TraversalMsbuild(sdk, TraversalRaw, "Publish");
