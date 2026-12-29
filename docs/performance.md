@@ -339,7 +339,7 @@ Use the [selected-layout fixture commands](#selected-project-output-layouts) and
 
 ### Deferred grouped products
 
-[Grouped builds](design.md#partitioning-split-outputs-and-invalidation) defer compiler staging arguments and full-layout manifests to execution. Exact path exports, native runfiles, embedded launcher layouts and non-group consumers can still require individual file lookups during analysis.
+[Grouped builds](design.md#partitioning-split-outputs-and-invalidation) defer compiler staging arguments and full-layout manifests to execution. The comparison below predates deferred launcher manifests and shared source sets.
 
 On macOS ARM64, Bazel 9.3.3 and SDK 11.0.100, we compared `74bdc1f4` with the deferred implementation at `03dc3280`. Each fixture used two persistent servers, two jobs, single-node MSBuild, separate Restore and only the entry project's complete runtime layout. We ran eight warmup pairs and 20 measured pairs, alternating the order. A distinct `--define` value forced reanalysis, followed by the identical command for the unchanged control. Every `build --nobuild` executed zero actions. The paired change is the median difference in client wall time for forced reanalysis.
 
@@ -353,6 +353,26 @@ Unchanged analysis stayed at a median of 2 ms throughout. These measurements exc
 Use the [selected layout fixture](#selected-project-output-layouts) with the same sources in two workspaces. Run the grouped seed's full target list with `--nobuild --disk_cache= --remote_cache= --define=IG41_REANALYSIS=sample_00`, repeating each sample before changing its number. The chain uses one project per group with a reference to the preceding project. The qualification workspace retains both drivers, command lines, action comparisons and build events under `.cache/qualified-artifacts/incremental-80559c47/ig41/`.
 
 Separate SDK checks on the same Mac passed with `bazelisk test //tests/integration:group_builds //tests/integration:locked_group_builds //tests/integration:group_recovery --jobs=2 --local_test_jobs=1 --test_output=errors`. An independent addition compiled only the new project. A referenced addition compiled the new project and the app. With all conditional references inactive, the selected copy index was empty and delivery matched the whole graph. A fresh output base recovered 23/23 actions from read-only loopback HTTP with no uploads. All 59 files matched by path, digest and mode. These checks cover small grouped graphs on one host.
+
+### Shared rule metadata and launcher arguments
+
+On macOS ARM64 with Bazel 9.3.3 and .NET SDK 11.0.100, we compared `9bef5598` with `188dbcef`. The first two fixtures repeat the [grouped product comparison](#deferred-grouped-products). The third adds 32 `msbuild_graph_test` targets using MTP, all selecting the entry project from the same split Build. The 35, 81 and 67 top-level targets respectively were analyzed without executing tests or compiling projects.
+
+| Workload | Median forced analysis, ms | Paired change in forced wall time, ms | Median unchanged client wall, ms | Median post-GC heap, MB |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 projects in 34 groups | 152.5 → 88.5 | −65.19 | 85.04 → 83.76 | 65 → 66 |
+| 80 projects in a chain | 129 → 92 | −39.28 | 71.58 → 72.07 | 57 → 57 |
+| 1,000 projects plus 32 overlapping tests | 224 → 99 | −125.27 | 84.60 → 86.93 | 67 → 67 |
+
+Forced reanalysis finished sooner in all 60 pairs. Unchanged analysis stayed at a median of 2 ms in every case. Client wall time for unchanged commands moved in both directions. This experiment shows no consistent no-op or retained-heap improvement. It excludes execution and output verification.
+
+**Timing.** Use separate workspaces and output bases for the two revisions. Keep one server per arm and fixture with `--host_jvm_args=-Xmx2048m --max_idle_secs=3600`. Run `bazelisk build --nobuild --jobs=2 --disk_cache= --remote_cache= --generate_json_trace_profile=no` on the same target lists. Change `--define=IG53_REANALYSIS=sample_00` for each pair and repeat the identical command for its unchanged control. Alternate arm order for eight warmup and 20 measured pairs. Build events verified zero executed actions, reconfiguration on each changed value and none on each repeat.
+
+**Memory.** In a separate run, start three fresh servers per arm and fixture. After one analysis-only build per server, use `bazelisk info used-heap-size-after-gc server_pid` with the same startup options. The table gives the median of three rounded whole-server readings. These readings cannot isolate per-rule allocations, peak memory or process RSS. Capture a separate `--profile` trace on the last server after sampling.
+
+**Parity.** The same 247, 569 and 477 actions retained their input and output paths. A separate aspect requested the JSON files so their contents could be checked even when `aquery` omitted the deferred writes. All 485 JSON files matched after parsing and treating staged source membership as unordered. Sync source arguments changed order without changing membership. The qualification workspace retains commands, traces, events and comparisons under `.cache/qualified-artifacts/incremental-80559c47/ig53/`.
+
+**Execution.** The integration checks at `2689b087` and `e1169221` used the same production rules. Run `bazelisk test //tests/integration:group_recovery --jobs=2 --local_test_jobs=1 --test_output=errors` in a checkout with a disposable temporary directory outside the source tree. The unchanged build executed zero actions. Adding an independent project compiled just that project. Adding a referenced project compiled it and its new consumer. A fresh output base recovered all 23 actions via read-only loopback HTTP, matched 59 files by path, digest and mode, and uploaded nothing. This checks reuse on one host. `//tests/integration:graph_coverage` also passed with MTP and VSTest, including cached LCOV and source-path checks.
 
 ### JSON-only contract preparation
 

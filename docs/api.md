@@ -216,6 +216,8 @@ msbuild_graph_layout(name = "layout", graph = ":app_build", project = "App/App.c
 
 With matching ProjectReference items from App to Library and Library to Core, run `bazel run //:app`. `bazel build //:layout` stages the runtime files under `bazel-bin/layout.layout`. The application's logical assembly path is `App/bin/Release/net11.0/App.dll`. To add a project to an existing group, list its project path and sources there. To add a new group, declare its selector and Build target, add the group to the consuming group's `deps`, and add its Build target to the consumer's `external_projects`.
 
+A group declaration validates its own projects and authored paths. Build its Sync target to check ownership across all reachable groups. Building a standalone declaration writes a plan without performing the cross-group check.
+
 For a locked SDK graph, pass the package lock to Sync and enable `cache_restore = True` on each selected Build. The Build rules use the lock and closure from the selectors. Locked split dependencies require qualified partition references.
 
 Split groups support ordinary Build with standard SDK reference assemblies, portable PDBs and distinct assembly names throughout the declared closure. Bazel can schedule a declared dependency even when an evaluated condition disables its reference. The runtime layout includes only copies selected by that Build. Use the whole-graph path for Pack, Publish, custom outputs or implementation dependencies such as analyzer project references.
@@ -310,6 +312,8 @@ use_repo(nuget, "nuget", "iced_assets")
 
 Requirements: unambiguous root config, public HTTPS V3 feeds, no source symlinks; authenticated feeds, custom lock paths, and workloads are unqualified. Traversal, NoTargets, IL, and Arcade SDKs resolve from `global.json` `msbuild-sdks` or inline versions. `.editorconfig`/`.globalconfig` files up to workspace root are tracked automatically. For custom tasks/analyzers, bind complete layouts via `msbuild_graph_layout` → `msbuild_tool` → `msbuild_file_binding` and pass `bindings = [...]` to sync and graph.
 
+For custom Starlark consumers, `MSBuildPackageInfo.rows` is a depset of records with `id`, `version`, `directory` and `archive` fields. The last two hold Bazel `File` values. Lock and inventory targets check for conflicting packages when selecting the closure. `MSBuildPackageLockInfo.rows` remains a list of dictionaries with the directory path and the paired `file` and `archive` artifacts. Multiple versions are valid across independent roots only when the lock allows them.
+
 ### Experimental C++/CLI dependencies
 
 For trusted WPF graphs with a managed entry, map each workspace-relative `.vcxproj` in `cppCliHelpers` to its generated `project` under `obj`, `sha256`, `targetFramework` and `runtimeIdentifier`. The helper path below `IntermediateOutputPath` selects the Restore target. Replace `NAME` with the project name.
@@ -352,6 +356,8 @@ For a single-entry Windows x64 graph without temporary directories, bind `Deskto
 | `msbuild_test_tool`, `msbuild_native_toolchain*` | Select test runners/collectors and `.deb`-assembled native toolchains |
 
 Default `Build`/`Pack`/`Publish` outputs live under `bazel-bin/NAME.graph/workspace` (`MSBuildGraphInfo.directory`). Output groups: `+diagnostics` (`report.json` and, with `profile_build = True`, `report.binlog`), `+intermediates` (with `retain_intermediates = True`, exportable via `msbuild_graph_output(..., intermediate = True)`), `+runner` (exec-configured runner), and `+workspace` (on split graphs).
+
+Custom consumers of `MSBuildGraphInfo.coverage_sources` receive a preorder depset of `(logical path, File)` pairs. Forward it unchanged until a coverage report needs a path map. The first pair for a path takes precedence, including local overrides.
 
 **Design-time editor export:** `app_graph(name = "editor", target = "DesignTimeBuild")` writes compiler inputs for single-framework C# projects to `bazel-bin/editor.graph/report.json` (expand `{workspace}` / `{sdk}`). See [examples/graph-editor/README.md](../examples/graph-editor/README.md) and [support](support.md#graph-editor-snapshots).
 
