@@ -305,8 +305,7 @@ def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configurati
         fail("msbuild_nuget_update requires entry projects")
     _sync(name = name, projects = projects, output = output, configuration = configuration, framework = framework, mappings = mappings, nuget_update = True, **kwargs)
 
-def _diagnostic_impl(ctx):
-    command = ctx.attr.command
+def _explain_impl(ctx):
     target = ctx.attr.target
     if not target.startswith("//"):
         fail("Use a workspace target such as //:app")
@@ -315,7 +314,7 @@ def _diagnostic_impl(ctx):
     if tools and unified_native_tools(ctx):
         if win_tools:
             request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
-            ctx.actions.write(request, json.encode({"command": command, "target": target}))
+            ctx.actions.write(request, json.encode({"command": "explain", "target": target}))
             return windows_launcher(ctx, win_tools, request, [], depset(), tool = "artifact_tools")
         launcher = ctx.actions.declare_file(ctx.label.name)
         _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
@@ -324,16 +323,16 @@ resolve_runfile %s
 tool="$RULES_MSBUILD_RESOLVED_RUNFILE"
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
 case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
-exec "$tool" %s "$workspace" %s "$@"
-""" % (_quote(_runfile(ctx, tools.artifact_tools)), _quote(command), _quote(target)))
+exec "$tool" explain "$workspace" %s "$@"
+""" % (_quote(_runfile(ctx, tools.artifact_tools)), _quote(target)))
         return [_shell_default_info(ctx, launcher, [tools.artifact_tools])]
 
     tc = ctx.toolchains[_TOOLCHAIN]
-    require_target_sdk(ctx, tc, "Managed msbuild_" + command)
+    require_target_sdk(ctx, tc, "Managed msbuild_explain")
     if win_tools:
         request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
         ctx.actions.write(request, json.encode({
-            "mode": command,
+            "mode": "explain",
             "dotnet": _runfile(ctx, tc.dotnet),
             "runner": _runfile(ctx, tc.runner),
             "version": tc.sdk_version,
@@ -362,33 +361,27 @@ runner="$RULES_MSBUILD_NATIVE_RUNFILE"
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
 case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
 %s
-exec "$dotnet" "$runner" %s "$workspace" %s "$@"
+exec "$dotnet" "$runner" explain "$workspace" %s "$@"
 """ % (
         _bash_dotnet_host_prelude(ctx, host_inputs.input, host_inputs.direct, entry_point),
         _quote(_runfile(ctx, tc.runner)),
         shell_env_exports(DOTNET_ISOLATED_ENV),
-        _quote(command),
         _quote(target),
     ))
     return [_shell_default_info(ctx, launcher, [host_inputs.input, tc.runner], transitive_files = depset(transitive = [host_inputs.files, tc.runner_support]))]
 
-_diagnostic = rule(
-    implementation = _diagnostic_impl,
+_explain = rule(
+    implementation = _explain_impl,
     executable = True,
     toolchains = ARTIFACT_TOOLCHAINS + [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False)] + _SHELL_LAUNCHER_TOOLCHAINS,
     attrs = {
-        "command": attr.string(mandatory = True, values = ["explain", "profile"]),
         "target": attr.string(mandatory = True),
     } | _shell_launcher_attrs(),
 )
 
 def msbuild_explain(name, target, **kwargs):
     """Compare workspace inputs recorded by Bazel for a local build target."""
-    _diagnostic(name = name, command = "explain", target = target, **kwargs)
-
-def msbuild_profile(name, target, **kwargs):
-    """Summarize recorded actions and timings for a local build target."""
-    _diagnostic(name = name, command = "profile", target = target, **kwargs)
+    _explain(name = name, target = target, **kwargs)
 
 def msbuild_update(name, packages, **kwargs):
     """Refresh generated locks and graph in a disposable workspace.

@@ -1,6 +1,5 @@
 using System.CommandLine;
 using System.Diagnostics;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,56 +10,43 @@ internal sealed record DiagnosticLaunch(string Command, string Target);
 
 internal static class BuildExplanation
 {
-    private static Func<ParseResult, string[]> AddLogArguments(Command command, bool profile)
+    private const string Usage = "Usage: bazel run //:explain [-- before.json after.json]";
+
+    private static Argument<string[]> AddLogs(Command command)
     {
-        if (profile)
-        {
-            var log = new Argument<string?>("execution-log") { DefaultValueFactory = _ => null };
-            command.Add(log);
-            return parseResult => parseResult.GetValue(log) is { } path ? [path] : [];
-        }
         var logs = new Argument<string[]>("logs") { Arity = new ArgumentArity(0, 2), DefaultValueFactory = _ => [] };
         command.Add(logs);
-        return parseResult => parseResult.GetValue(logs) ?? [];
+        return logs;
     }
 
-    internal static Command CreateCommand(bool profile)
+    internal static Command CreateCommand()
     {
-        var command = CliHost.CreateCommand(
-            profile ? "profile" : "explain",
-            profile ? "Summarize recorded Bazel actions and timings for a build target." : "Compare workspace inputs recorded by Bazel for a build target.");
+        var command = CliHost.CreateCommand("explain", "Compare workspace inputs recorded by Bazel for a build target.");
         var workspace = new Argument<string>("workspace");
         var target = new Argument<string>("target");
         command.Add(workspace);
         command.Add(target);
-        var getLogs = AddLogArguments(command, profile);
+        var logs = AddLogs(command);
         command.SetAction(parseResult => Execute(parseResult.GetRequiredValue(workspace), parseResult.GetRequiredValue(target),
-            getLogs(parseResult), profile));
+            parseResult.GetValue(logs) ?? []));
         return command;
     }
 
-    internal static int Run(string root, string target, string[] args, bool profile)
+    internal static int Run(string root, string target, string[] args)
     {
-        var command = CliHost.CreateRoot(profile ? "Profile Bazel target actions." : "Explain Bazel target rebuilds.");
-        var getLogs = AddLogArguments(command, profile);
+        var command = CliHost.CreateRoot("Explain Bazel target rebuilds.");
+        var logs = AddLogs(command);
         var parsed = command.Parse(args, CliHost.Parser);
         if (parsed.Errors.Count > 0)
         {
-            throw new ArgumentException(profile
-                ? "Usage: bazel run //:profile [-- execution.json]"
-                : "Usage: bazel run //:explain [-- before.json after.json]");
+            throw new ArgumentException(Usage);
         }
-        return Execute(root, target, getLogs(parsed), profile);
+        return Execute(root, target, parsed.GetValue(logs) ?? []);
     }
 
-    private static int Execute(string root, string target, string[] logs, bool profile)
+    private static int Execute(string root, string target, string[] logs)
     {
-        if (profile && logs.Length == 1)
-        {
-            Profile(Path.GetFullPath(logs[0], root));
-            return 0;
-        }
-        if (!profile && logs.Length == 2)
+        if (logs.Length == 2)
         {
             var baseline = new Dictionary<string, Dictionary<string, string>>();
             Compare(Path.GetFullPath(logs[0], root), baseline, false);
@@ -69,9 +55,7 @@ internal static class BuildExplanation
         }
         if (logs.Length != 0)
         {
-            throw new ArgumentException(profile
-                ? "Usage: bazel run //:profile [-- execution.json]"
-                : "Usage: bazel run //:explain [-- before.json after.json]");
+            throw new ArgumentException(Usage);
         }
         var cache = Environment.GetEnvironmentVariable("RULES_MSBUILD_EXPLAIN_DIR")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rules_msbuild", "explain");
@@ -85,17 +69,10 @@ internal static class BuildExplanation
             UseShellExecute = false,
             ArgumentList = { "build", target, "--execution_log_json_file=" + log },
         };
-        var start = Stopwatch.GetTimestamp();
         var exitCode = ProcessRunner.Run(command, "Could not start Bazel");
         if (exitCode != 0)
         {
             return exitCode;
-        }
-        if (profile)
-        {
-            Console.WriteLine(FormattableString.Invariant($"Build elapsed {Stopwatch.GetElapsedTime(start).TotalSeconds:F3}s"));
-            Profile(log);
-            return 0;
         }
         var history = File.Exists(state)
             ? JsonSerializer.Deserialize(File.ReadAllText(state), ArtifactJson.Default.ExplainHistory)!
@@ -123,43 +100,6 @@ internal static class BuildExplanation
         foreach (var action in JsonSerializer.DeserializeAsyncEnumerable(stream, ArtifactJson.Default.JsonElement, topLevelValues: true).ToBlockingEnumerable())
         {
             yield return action;
-        }
-    }
-
-    private static void Profile(string path)
-    {
-        var rows = new Dictionary<(string Action, string Runner, bool Hit), (int Count, decimal Seconds, int Missing)>();
-        foreach (var action in ReadJsonStream(path))
-        {
-            var key = (action.GetProperty("mnemonic").GetString()!, action.GetProperty("runner").GetString()!,
-                action.GetProperty("cacheHit").GetBoolean());
-            var row = rows.GetValueOrDefault(key);
-            row.Count++;
-            if (action.TryGetProperty("metrics", out var metrics) && metrics.TryGetProperty("totalTime", out var time)
-                && time.GetString() is string duration && duration.EndsWith('s')
-                && decimal.TryParse(duration.AsSpan(0, duration.Length - 1), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds))
-            {
-                row.Seconds += seconds;
-            }
-            else
-            {
-                row.Missing++;
-            }
-            rows[key] = row;
-        }
-        if (rows.Count == 0)
-        {
-            Console.WriteLine("No recorded actions. Bazel may already have up-to-date outputs.");
-            return;
-        }
-        var hits = rows.Where(pair => pair.Key.Hit).Sum(pair => pair.Value.Count);
-        Console.WriteLine($"Recorded actions {rows.Values.Sum(row => row.Count)}, cache hits {hits}");
-        Console.WriteLine("Cumulative action time (parallel actions overlap)");
-        foreach (var ((action, runner, hit), row) in rows.OrderByDescending(pair => pair.Value.Seconds).ThenBy(pair => pair.Key.Action, StringComparer.Ordinal))
-        {
-            var duration = row.Missing == 0 ? FormattableString.Invariant($"{row.Seconds:F3}s") : "unknown";
-            var result = hit ? "cache hit" : "executed";
-            Console.WriteLine($"  {duration,10}  {row.Count} x {action}  {result} ({runner})");
         }
     }
 

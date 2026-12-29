@@ -292,15 +292,14 @@ public sealed class Artifacts : ArtifactFixture
             """);
         var bazel = PathOf("bazel");
         File.SetUnixFileMode(bazel, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        var (code, stdout, stderr) = Run(Dotnet, [ArtifactRunner, "profile", Root, "//:app"],
+        var (code, _, stderr) = Run(Dotnet, [ArtifactRunner, "explain", Root, "//:app"],
             env: new Dictionary<string, string?> { ["RULES_MSBUILD_BAZEL"] = bazel });
         Assert.NotEqual(0, code);
         Assert.Contains("Process cancelled by SIG" + signal, stderr);
-        Assert.DoesNotContain("Build elapsed", stdout);
     }
 
     [Fact]
-    public void UnifiedArtifactToolsHandlesExplainProfileCopyAndInstall()
+    public void UnifiedArtifactToolsHandlesExplainCopyAndInstall()
     {
         Write("before.json", """
             {"mnemonic":"MSBuildGraph","targetLabel":"//:app","runner":"sandbox","cacheHit":false,"listedOutputs":["bazel-out/bin/app"],"inputs":[{"path":"App/Program.cs","digest":{"hash":"aaa"}}]}
@@ -314,13 +313,10 @@ public sealed class Artifacts : ArtifactFixture
         Assert.Contains("App/Program.cs", explainOut);
 
         Write("after.json", Read("after.json") + new string(' ', 65536) + "\n" + Read("after.json"));
-        var (profileCode, profileOut, profileErr) = Run(Dotnet, [ArtifactRunner, "profile", Root, "//:app", PathOf("after.json")]);
-        Assert.True(profileCode == 0, profileOut + profileErr);
-        Assert.Contains("MSBuildGraph", profileOut);
-        Assert.Contains("Recorded actions 2", profileOut);
-
-        var (legacyCode, _, _) = Run(Dotnet, [ArtifactRunner, Root, Root, "--profile", "//:app", PathOf("after.json")]);
-        Assert.NotEqual(0, legacyCode);
+        var comparison = Run(Dotnet, [ArtifactRunner, "explain", Root, "//:app", PathOf("before.json"), PathOf("after.json")]);
+        Assert.True(comparison.Code == 0, comparison.Stdout + comparison.Stderr);
+        Assert.Equal(2, comparison.Stdout.Split("MSBuildGraph //:app").Length - 1);
+        Assert.NotEqual(0, Run(Dotnet, [ArtifactRunner, "profile", Root, "//:app", PathOf("after.json")]).Code);
 
         Write("src/App.dll", "payload");
         var (copyCode, copyOut, copyErr) = Run(Dotnet, [ArtifactRunner, "copy", PathOf("src"), PathOf("copied"), "App.dll"]);

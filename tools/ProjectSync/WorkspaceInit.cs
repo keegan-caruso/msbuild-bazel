@@ -296,7 +296,7 @@ internal static class WorkspaceInit
         {
             build = build.Replace("msbuild_app", "msbuild_workspace", StringComparison.Ordinal);
             build += "msbuild_workspace(\n    name = \"workspace\",\n    graph = app_graph,\n";
-            var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "tests", "explain", "update", "update_packages", "profile", "upgrade", "publish_graph", "publish_graph_runner"]);
+            var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "tests", "explain", "update", "update_packages", "upgrade", "publish_graph", "publish_graph_runner"]);
             foreach (var (kind, paths) in new[] { ("apps", applications), ("libraries", libraries), ("tests", tests) })
             {
                 var targets = new Dictionary<string, string>();
