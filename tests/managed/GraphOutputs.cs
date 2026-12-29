@@ -160,7 +160,7 @@ public sealed class GraphOutputs : ArtifactFixture
             [output] = new
             {
                 Entries = new[] { "App.csproj" },
-                Projects = new[] { "App.csproj", "Lib.csproj" },
+                Projects = new[] { "Lib.csproj", "App.csproj" },
                 ExternalProjects = new Dictionary<string, object>
                 {
                     ["Lib.csproj"] = new
@@ -179,10 +179,45 @@ public sealed class GraphOutputs : ArtifactFixture
         Assert.True(code == 0, stdout + stderr);
         var selected = JsonNode.Parse(File.ReadAllText(output))!.AsObject();
         Assert.Equal("App.csproj", selected["Entry"]!.GetValue<string>());
+        Assert.Equal(["Lib.csproj", "App.csproj"], selected["Projects"]!.AsObject().Select(pair => pair.Key).ToArray());
         Assert.Equal(["App.csproj", "Lib.csproj"], selected["Projects"]!.AsObject().Select(pair => pair.Key).Order());
         Assert.Equal(["App.csproj", "Lib.csproj"], selected["DefinitionDigests"]!.AsObject().Select(pair => pair.Key).Order());
         var libInputs = selected["Projects"]!["Lib.csproj"]!["Configurations"]![0]!["Inputs"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
         Assert.Equal(["Lib.csproj", ".graph-refs/lib/Lib.dll"], libInputs);
+
+        // Grouped plans can arrive in depset order. Canonicalize only that
+        // mode so both permutations produce exactly the same contract bytes.
+        var groupedOut = PathOf("grouped.contract.json");
+        string? groupedBytes = null;
+        foreach (var order in new[]
+        {
+            new[] { "Unused.csproj", "Lib.csproj", "App.csproj", "DeclaredOnly.csproj" },
+            new[] { "App.csproj", "Lib.csproj", "Unused.csproj", "DeclaredOnly.csproj" },
+        })
+        {
+            Write("grouped-selection.json", JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                [groupedOut] = new
+                {
+                    Entries = new[] { "App.csproj" },
+                    Projects = order,
+                    Grouped = true,
+                    ExternalProjects = order.Where(project => project != "App.csproj").ToDictionary(
+                        project => project,
+                        project => new { Framework = "net11.0", Implementation = project.Replace(".csproj", ".dll", StringComparison.Ordinal) }),
+                },
+            }));
+            var grouped = Run(Dotnet, [ArtifactRunner, "select", PathOf("contract.json"), PathOf("grouped-selection.json")]);
+            Assert.True(grouped.Code == 0, grouped.Stdout + grouped.Stderr);
+            var bytes = File.ReadAllText(groupedOut);
+            var groupedContract = JsonNode.Parse(bytes)!;
+            Assert.Equal(["App.csproj", "Lib.csproj", "Unused.csproj"],
+                groupedContract["Projects"]!.AsObject().Select(pair => pair.Key).ToArray());
+            Assert.Equal(["Lib.csproj", "Unused.csproj"],
+                groupedContract["ExternalProjects"]!.AsObject().Select(pair => pair.Key).ToArray());
+            if (groupedBytes is not null) Assert.Equal(groupedBytes, bytes);
+            groupedBytes = bytes;
+        }
 
         // Multiple partitions projected in one selection remain isolated.
         var appOut = PathOf("multi-app.contract.json");

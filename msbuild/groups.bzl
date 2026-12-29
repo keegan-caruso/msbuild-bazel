@@ -9,6 +9,7 @@ ProjectGroupInfo = provider(
     fields = {
         "label": "Canonical group label.",
         "projects": "Sorted owned project paths.",
+        "products": "Immutable owned project metadata pairs.",
         "srcs": "Owned authored files.",
         "shared_srcs": "Authored files shared with other groups.",
         "closure_srcs": "Authored files from this group and its dependencies.",
@@ -27,6 +28,7 @@ ProjectGroupContractsInfo = provider(
         "group": "Root ProjectGroupInfo.",
         "contracts": "Contract files keyed by canonical group label.",
         "plans": "Scoped declaration plans keyed once by the Sync target.",
+        "selection_errors": "Closure-specific Build diagnostics indexed once by Sync.",
         "configuration": "Shared MSBuild configuration.",
         "framework": "Optional shared target framework override.",
         "dotnet": "SDK host used for evaluation.",
@@ -44,6 +46,7 @@ ProjectGroupContractInfo = provider(
     fields = {
         "sync": "Canonical Sync target label.",
         "group": "Selected ProjectGroupInfo.",
+        "selection_error": "Build diagnostic for this selected group, if any.",
         "configuration": "Shared MSBuild configuration.",
         "framework": "Optional shared target framework override.",
         "dotnet": "SDK host used for evaluation.",
@@ -75,8 +78,8 @@ def _project_group_impl(ctx):
     dependencies = [dep[ProjectGroupInfo] for dep in ctx.attr.deps]
     srcs = ctx.files.srcs
     shared = ctx.files.shared_srcs
-    src_paths = _authored_paths(ctx, ctx.files.srcs)
-    shared_paths = _authored_paths(ctx, ctx.files.shared_srcs)
+    src_paths = _authored_paths(ctx, srcs)
+    shared_paths = _authored_paths(ctx, shared)
     project_paths = sorted(ctx.attr.projects)
     if project_paths != [path for path in src_paths if path.endswith(".csproj")]:
         fail("Project group must name each .csproj exactly once in projects and include it in srcs: " + label)
@@ -128,6 +131,7 @@ def _group_contract_impl(ctx):
         ProjectGroupContractInfo(
             sync = sync.label,
             group = group,
+            selection_error = sync.selection_errors.get(group.label),
             configuration = sync.configuration,
             framework = sync.framework,
             dotnet = sync.dotnet,

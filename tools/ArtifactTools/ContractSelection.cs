@@ -76,8 +76,9 @@ internal static class ContractSelection
             {
                 throw new InvalidDataException("Evaluated project outside the declared split group closure");
             }
-            selectedProjects = selectedProjects.Where(sourceProjects.ContainsKey).ToArray();
+            selectedProjects = selectedProjects.Where(sourceProjects.ContainsKey).Order(StringComparer.Ordinal).ToArray();
             externalProjects = new JsonObject(selectedExternal.Where(pair => sourceProjects.ContainsKey(pair.Key))
+                .OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone())));
             if (contract["GroupReferenceOnly"]?.GetValue<bool>() == true &&
                 contract["PartitionReferences"] is JsonObject edges)

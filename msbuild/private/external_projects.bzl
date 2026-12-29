@@ -169,33 +169,26 @@ def _select_contract(contract, selection):
 def _source_json(file):
     return json.encode(file.path)
 
-def _write_contracts(ctx, plans, grouped = False, staged_sources = None):
+def _select_contract_action(ctx, plan, outputs, grouped = False):
+    artifact_action(
+        ctx,
+        arguments = ["select", ctx.file.contract.path, plan.path],
+        inputs = [ctx.file.contract, plan],
+        outputs = outputs,
+        # Released native-v0.1.1 helpers predate contract selection.
+        mode = "managed" if grouped else "unified",
+        mnemonic = "MSBuildGraphContract",
+    )
+
+def _write_contracts(ctx, plans):
     if ctx.attr.contract_json:
         contract = json.decode(ctx.attr.contract_json)
         for file, selection in plans.items():
             ctx.actions.write(file, json.encode(_select_contract(contract, selection)))
         return
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
-    if staged_sources == None:
-        ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
-    else:
-        # Grouped selection has one output. Membership is a shared set; its
-        # traversal order is deterministic and the consumer treats it as a set.
-        content = ctx.actions.args()
-        content.set_param_file_format("multiline")
-        content.add(json.encode({file.path: selection for file, selection in plans.items()})[:-2] + ',"StagedSources":[')
-        content.add_joined(staged_sources, map_each = _source_json, join_with = ",", expand_directories = False, omit_if_empty = False)
-        content.add("]}}")
-        ctx.actions.write(plan, content)
-    artifact_action(
-        ctx,
-        arguments = ["select", ctx.file.contract.path, plan.path],
-        inputs = [ctx.file.contract, plan],
-        outputs = plans.keys(),
-        # Released native-v0.1.1 helpers predate contract selection.
-        mode = "managed" if grouped else "unified",
-        mnemonic = "MSBuildGraphContract",
-    )
+    ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
+    _select_contract_action(ctx, plan, plans.keys())
 
 PartitionContractsInfo = provider("Selected contracts and shared edge/output lookups.", fields = ["files", "bindings", "edges", "outputs"])
 
@@ -246,6 +239,12 @@ def _group_products(info, graphs):
         if expected.pop(label, None) != dependency.group.plan:
             fail("Unexpected or duplicate direct external project group: " + label)
 
+        # A successful direct producer already checked its external libraries.
+        # Only its owned products can newly introduce an executable here.
+        for path, metadata in dependency.group.products:
+            if metadata.kind != "Library":
+                fail("Expected matching external library reference and symbols for " + path + "|" + metadata.framework)
+
     if expected:
         fail("Missing direct external project group builds: " + ", ".join(sorted(expected)))
     producers = depset(transitive = [graph.boundary.producers for graph in graphs])
@@ -266,6 +265,17 @@ def _group_products(info, graphs):
         runtime_inputs_files = depset(transitive = [graph.boundary.runtime_inputs_files for graph in graphs]),
     )
 
+def _group_paths(path, metadata, configuration):
+    folder = path.rpartition("/")[0]
+    prefix = folder + "/" if folder else ""
+    directory = prefix + "bin/" + configuration + "/" + metadata.framework
+    implementation = directory + "/" + metadata.assembly
+    reference = prefix + "obj/" + configuration + "/" + metadata.framework + "/ref/" + metadata.assembly
+    return directory, implementation, reference, implementation.removesuffix(".dll") + ".pdb"
+
+def _group_project_json(record):
+    return [json.encode(path) for path in record.projects]
+
 def _select_group(ctx, info, graphs, tc):
     if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.entry_projects or ctx.attr.project_roots or ctx.attr.partition_contracts or ctx.attr.retain_intermediates or ctx.attr.contract_json:
         fail("Split group contracts require an ordinary Build with group-derived project selection")
@@ -278,57 +288,52 @@ def _select_group(ctx, info, graphs, tc):
             fail("External group Build must use the consumer SDK")
 
     group = info.group
-    owned = {path: True for path in group.projects}
     external = _group_products(info, graphs)
     outputs = {}
     artifacts = {}
-    bindings = {}
     references = {}
-    names = {}
+    if info.selection_error:
+        fail(info.selection_error)
+    for path, metadata in group.products:
+        key = path + "|" + metadata.framework
+        directory, _implementation, reference, symbols = _group_paths(path, metadata, info.configuration)
+        artifacts[key] = [reference, symbols]
+        references[path] = group.multiple_projects
+        outputs[key] = [directory, metadata.assembly, metadata.kind]
+    contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
+    plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     locked = bool(getattr(info, "package_lock", None) or ctx.attr.package_lock)
-    project_paths = {}
-    for record in group.records.to_list():
+    group_label = group.label
+    configuration = info.configuration
+
+    def external_json(record):
+        if record.label == group_label:
+            return []
+        rows = []
         for path, metadata in record.products:
-            label = record.label
-            if path in project_paths:
-                fail("Project %s belongs to both %s and %s" % (path, project_paths[path], label))
-            project_paths[path] = label
-            framework = metadata.framework
-            assembly = metadata.assembly
-            key = path + "|" + framework
-            folder = path.rpartition("/")[0]
-            prefix = folder + "/" if folder else ""
-            directory = prefix + "bin/" + info.configuration + "/" + framework
-            implementation = directory + "/" + assembly
-            reference = prefix + "obj/" + info.configuration + "/" + framework + "/ref/" + assembly
-            symbols = implementation.removesuffix(".dll") + ".pdb"
-            identity = assembly.lower()
-            if identity in names:
-                fail("Split group contracts require distinct assembly names: " + assembly)
-            names[identity] = True
-            artifacts[key] = [reference, symbols]
-            if path in owned:
-                references[path] = group.multiple_projects
-                outputs[key] = [directory, assembly, metadata.kind]
-                continue
-            if metadata.kind != "Library":
-                fail("Expected matching external library reference and symbols for " + key)
+            _directory, implementation, reference, symbols = _group_paths(path, metadata, configuration)
             reference_only = locked and record.multiple_projects
-            bindings[path] = {
-                "Framework": framework,
+            rows.append(json.encode(path) + ":" + json.encode({
+                "Framework": metadata.framework,
                 "Implementation": implementation,
                 "Reference": reference,
                 "Symbols": symbols,
                 "ResolveDependencies": reference_only,
                 "ReferenceOnly": reference_only,
-            }
-    contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
-    _write_contracts(ctx, {contract: {
-        "Entries": group.projects,
-        "Projects": sorted(project_paths),
-        "ExternalProjects": bindings,
-        "Grouped": True,
-    }}, grouped = True, staged_sources = group.source_set.build_files)
+            }))
+        return rows
+
+    content = ctx.actions.args()
+    content.set_param_file_format("multiline")
+    content.add("{" + json.encode(contract.path) + ':{"Entries":' + json.encode(group.projects) + ',"Grouped":true,"Projects":[')
+    content.add_joined(group.records, map_each = _group_project_json, join_with = ",", expand_directories = False, omit_if_empty = False)
+    content.add('],"ExternalProjects":{')
+    content.add_joined(group.records, map_each = external_json, join_with = ",", expand_directories = False, allow_closure = True, omit_if_empty = False)
+    content.add('},"StagedSources":[')
+    content.add_joined(group.source_set.build_files, map_each = _source_json, join_with = ",", expand_directories = False, omit_if_empty = False)
+    content.add("]}}")
+    ctx.actions.write(plan, content)
+    _select_contract_action(ctx, plan, [contract], grouped = True)
     return struct(
         contract = contract,
         group = info,
@@ -337,7 +342,8 @@ def _select_group(ctx, info, graphs, tc):
         outputs = outputs,
         artifacts = artifacts,
         reference_inputs = True,
-        external = bindings,
+        external = {},
+        has_external = bool(graphs),
         producers = external.producers,
         product_rows = external.product_rows,
         compiler_inputs = {},

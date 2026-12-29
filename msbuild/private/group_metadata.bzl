@@ -74,6 +74,7 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
     return dict(
         label = label,
         projects = project_paths,
+        products = record.products,
         srcs = owned_srcs,
         shared_srcs = shared_srcs,
         closure_srcs = closure_srcs,
@@ -104,3 +105,48 @@ def group_scopes(group):
                 fail("Project %s belongs to both %s and %s" % (path, owners[path], record.label))
             owners[path] = record.label
     return scopes
+
+def group_selection_errors(scopes):
+    """Index closure-specific Build diagnostics once at the Sync boundary.
+
+    Repeated assembly names in unrelated branches are allowed. Walk ancestors
+    only for repeated names; ordinary chains need one pass over direct metadata
+    and edges, without closure expansion.
+
+    Args:
+      scopes: Validated scope records keyed by canonical group label.
+
+    Returns:
+      Deferred Build error messages keyed by the affected scope label.
+    """
+    parents = {label: [] for label in scopes}
+    assemblies = {}
+    for label, scope in scopes.items():
+        for child in scope.deps:
+            parents[child].append(label)
+        for _path, product in scope.products:
+            assemblies.setdefault(product.assembly.lower(), []).append((label, product.assembly))
+    errors = {}
+    for products in assemblies.values():
+        if len(products) < 2:
+            continue
+        seen = {}
+        for owner, assembly in products:
+            for label in _ancestors(owner, parents):
+                if label in seen:
+                    errors.setdefault(label, "Split group contracts require distinct assembly names: " + assembly)
+                seen[label] = True
+    return errors
+
+def _ancestors(owner, parents):
+    seen = {owner: True}
+    pending = [owner]
+    for _ in range(len(parents)):
+        if not pending:
+            break
+        label = pending.pop()
+        for parent in parents[label]:
+            if parent not in seen:
+                seen[parent] = True
+                pending.append(parent)
+    return seen

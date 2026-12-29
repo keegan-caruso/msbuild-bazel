@@ -8,7 +8,7 @@ load("//msbuild:groups.bzl", "ProjectGroupContractInfo", "ProjectGroupInfo")
 
 # Exercise the production metadata factory and the Sync boundary directly.
 # buildifier: disable=bzl-visibility
-load("//msbuild/private:group_metadata.bzl", "declare_group", "group_scopes")
+load("//msbuild/private:group_metadata.bzl", "declare_group", "group_scopes", "group_selection_errors")
 load(":graph_output_selection.bzl", "graph_output_selection_tests")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
@@ -32,6 +32,7 @@ def _group_contract_impl(ctx):
         ProjectGroupContractInfo(
             sync = ctx.attr.sync,
             group = group,
+            selection_error = group_selection_errors(group_scopes(group)).get(group.label),
             configuration = "Release",
             framework = "",
             dotnet = tc.dotnet,
@@ -112,6 +113,27 @@ def _chain_metadata(env, target):
         env.expect.that_collection(plan["groups"][label]["sources"]).contains_exactly(scope.sources)
         env.expect.that_collection(paths(scope.srcs)).contains_exactly(["tests/analysis/App.csproj", "tests/analysis/Library.csproj"])
 
+def _selection_errors(env, _target):
+    def scope(deps, products):
+        return struct(deps = deps, products = tuple([
+            (path, struct(assembly = assembly, framework = "net11.0", kind = kind))
+            for path, assembly, kind in products
+        ]))
+
+    scopes = {
+        "leaf": scope([], [("Leaf.csproj", "Leaf.dll", "Library")]),
+        "left": scope(["leaf"], [("Left.csproj", "Same.dll", "Library")]),
+        "right": scope(["leaf"], [("Right.csproj", "same.dll", "Library")]),
+        "join": scope(["left", "right"], [("Join.csproj", "Join.dll", "Library")]),
+        "app": scope(["left"], [("App.csproj", "App.dll", "Exe")]),
+        "consumer": scope(["app"], [("Consumer.csproj", "Consumer.dll", "Library")]),
+        "local": scope([], [("One.csproj", "Local.dll", "Library"), ("Two.csproj", "LOCAL.dll", "Library")]),
+    }
+    errors = group_selection_errors(scopes)
+    env.expect.that_collection(errors.keys()).contains_exactly(["join", "local"])
+    env.expect.that_str(errors["join"]).equals("Split group contracts require distinct assembly names: same.dll")
+    env.expect.that_str(errors["local"]).equals("Split group contracts require distinct assembly names: LOCAL.dll")
+
 def _metadata_tests(name):
     for index in range(32):
         _group_contract(
@@ -121,6 +143,7 @@ def _metadata_tests(name):
             tags = ["manual"],
         )
     analysis_test(name = name + "_metadata_chain", target = ":metadata_chain_31", impl = _chain_metadata)
+    analysis_test(name = name + "_selection_errors", target = ":metadata_chain_31", impl = _selection_errors)
     for branch in ["a", "b"]:
         _group_contract(name = "metadata_duplicate_" + branch, projects = ["Leaf/Leaf.csproj"], tags = ["manual"])
     _group_contract(name = "metadata_duplicate_root", projects = ["App/App.csproj"], deps = [":metadata_duplicate_a", ":metadata_duplicate_b"], tags = ["manual"])
@@ -221,6 +244,10 @@ def _product_tests(name):
     msbuild_graph(name = "product_other_left", contract = ":product_left_contract", external_projects = [":product_leaf"], **common)
     msbuild_graph(name = "product_conflicting_right", contract = ":product_right_contract", external_projects = [":product_other_leaf"], **common)
     msbuild_graph(name = "product_root", contract = ":product_root_contract", external_projects = [":product_left", ":product_right"], **common)
+    _group_contract(name = "product_consumer_contract", projects = ["Consumer/Consumer.csproj"], deps = [":product_root_contract"], tags = ["manual"])
+    msbuild_graph(name = "product_executable_consumer", contract = ":product_consumer_contract", external_projects = [":product_root"], **common)
+    failure_test(name + "_external_executable", ":product_executable_consumer", "Expected matching external library reference and symbols for App/App.csproj|net11.0")
+
     msbuild_graph(
         name = "product_ordinary",
         contract = "contract.json",
