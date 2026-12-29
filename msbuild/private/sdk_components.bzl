@@ -50,3 +50,43 @@ def sdk_components(dotnet, files, version):
         managed = depset(transitive = [v for k, v in components.items() if k != "optional"]),
         restore = depset(transitive = [v for k, v in components.items() if k not in ["optional", "compiler"]]),
     )
+
+_SdkComponentsInfo = provider("SDK components classified for one host and SDK version.", fields = ["dotnet", "version", "components"])
+
+def sdk_components_for_target(dotnet, target, version):
+    """Reuse matching classified SDKs, or classify a custom SDK target.
+
+    Args:
+        dotnet: Declared SDK executable file.
+        target: SDK target, optionally carrying cached classification.
+        version: Exact SDK version.
+
+    Returns:
+        Component sets and artifact identity for the matching SDK.
+    """
+    if _SdkComponentsInfo in target:
+        sdk = target[_SdkComponentsInfo]
+        if sdk.dotnet != dotnet or sdk.version != version:
+            fail("SDK classification must match the declared dotnet and SDK version")
+        return sdk.components
+    return sdk_components(dotnet, target[DefaultInfo].files.to_list(), version)
+
+def _sdk_components_target(ctx):
+    files = ctx.attr.sdk[DefaultInfo].files
+    return [
+        DefaultInfo(files = files),
+        _SdkComponentsInfo(
+            dotnet = ctx.executable.dotnet,
+            version = ctx.attr.sdk_version,
+            components = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version),
+        ),
+    ]
+
+sdk_components_target = rule(
+    implementation = _sdk_components_target,
+    attrs = {
+        "dotnet": attr.label(executable = True, cfg = "target", allow_single_file = True, mandatory = True),
+        "sdk": attr.label(mandatory = True),
+        "sdk_version": attr.string(mandatory = True),
+    },
+)

@@ -1,10 +1,10 @@
 """Explicit MSBuild execution toolchain."""
 
 load("//msbuild/private:product.bzl", "product", "product_attrs")
-load("//msbuild/private:sdk_components.bzl", "sdk_components")
+load("//msbuild/private:sdk_components.bzl", "sdk_components_for_target")
 
 def _toolchain(ctx):
-    sdk = sdk_components(ctx.executable.dotnet, ctx.files.sdk, ctx.attr.sdk_version)
+    sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
     identity = product(ctx, ctx.attr.runtime_version, ctx.attr.sdk_version)
     return [identity, platform_common.ToolchainInfo(
         product = identity,
