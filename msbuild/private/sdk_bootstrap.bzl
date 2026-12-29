@@ -5,6 +5,7 @@ load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotne
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components_for_target")
+load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 
 
 _RUNNER_FILES = [
@@ -92,17 +93,21 @@ sdk_runner = rule(
 
 def _runtime(ctx):
     declared = ctx.attr.files[DefaultInfo].files
-    root = ctx.executable.dotnet.dirname + "/"
-    selected = []
+    layout = ctx.attr.files[MSBuildSdkLayoutInfo] if MSBuildSdkLayoutInfo in ctx.attr.files else None
+    if layout != None and layout.dotnet == ctx.executable.dotnet and layout.host_runtime != None:
+        files = layout.host_runtime if ctx.attr.runtime_only else declared
+    else:
+        root = ctx.executable.dotnet.dirname + "/"
+        selected = []
 
-    # Validate every artifact, including files excluded by the runtime filter.
-    # The unfiltered view can forward the original depset after validation.
-    for file in declared.to_list():
-        if not file.path.startswith(root):
-            fail("SDK artifacts must be rooted beside dotnet: " + file.path)
-        if ctx.attr.runtime_only and (file == ctx.executable.dotnet or file.path[len(root):].split("/")[0] in ["host", "shared"]):
-            selected.append(file)
-    files = depset(selected) if ctx.attr.runtime_only else declared
+        # Validate every artifact, including files excluded by the runtime filter.
+        # The unfiltered view can forward the original depset after validation.
+        for file in declared.to_list():
+            if not file.path.startswith(root):
+                fail("SDK artifacts must be rooted beside dotnet: " + file.path)
+            if ctx.attr.runtime_only and (file == ctx.executable.dotnet or file.path[len(root):].split("/")[0] in ["host", "shared"]):
+                selected.append(file)
+        files = depset(selected) if ctx.attr.runtime_only else declared
     output = ctx.actions.declare_directory(ctx.label.name + ".runtime")
     args = ctx.actions.args()
     args.add(ctx.executable.dotnet.dirname)

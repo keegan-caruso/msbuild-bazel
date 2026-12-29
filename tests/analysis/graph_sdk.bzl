@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/testing:defs.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_runner", "sdk_runtime")
+load("//msbuild/testing:defs.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_files", "sdk_runner", "sdk_runtime")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 def _generated_sdk_impl(ctx):
@@ -12,11 +12,17 @@ def _generated_sdk_impl(ctx):
     dotnet = ctx.actions.declare_file(root + "dotnet")
     ctx.actions.write(dotnet, "#!/bin/sh\n", is_executable = True)
     files = [dotnet]
-    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.101/mock.targets"]:
+    host_runtime = [dotnet]
+    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.101/mock.targets", "LICENSE.txt"]:
         file = ctx.actions.declare_file(root + relative)
         ctx.actions.write(file, "")
         files.append(file)
-    return [DefaultInfo(files = depset(files), executable = dotnet), OutputGroupInfo(dotnet = depset([dotnet]))]
+        if relative.startswith("host/") or relative.startswith("shared/"):
+            host_runtime.append(file)
+    return [
+        DefaultInfo(files = depset(files), executable = dotnet),
+        OutputGroupInfo(dotnet = depset([dotnet]), host_runtime = depset(host_runtime)),
+    ]
 
 _generated_sdk = rule(implementation = _generated_sdk_impl, executable = True)
 
@@ -57,13 +63,15 @@ def _runtime_membership(env, target, runtime_only):
     root = "tests/analysis/generated_sdk/"
     expected = [root + path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock"]]
     sdk_file = root + "sdk/11.0.101/mock.targets"
+    license_file = root + "LICENSE.txt"
     if not runtime_only:
-        expected.append(sdk_file)
+        expected.extend([sdk_file, license_file])
     env.expect.that_collection(paths(target[MSBuildRuntimeInfo].runfiles_host.files)).contains_exactly(expected)
     inputs = paths(action(target, "DotnetSdkRuntime").inputs)
     env.expect.that_collection(inputs).contains_at_least(expected)
     if runtime_only:
         env.expect.that_collection(inputs).not_contains(sdk_file)
+        env.expect.that_collection(inputs).not_contains(license_file)
 
 def _runtime_filtered(env, target):
     _runtime_membership(env, target, True)
@@ -170,6 +178,21 @@ def sdk_tests(name):
         target = ":fake_sdk_host",
         impl = _sdk_host_runfiles_host,
     )
+    native.filegroup(name = "generated_sdk_host_runtime", srcs = [":generated_sdk"], output_group = "host_runtime", tags = ["manual"])
+    sdk_files(
+        name = "generated_sdk_declared",
+        srcs = [":generated_sdk"],
+        dotnet = ":generated_sdk_dotnet",
+        declared_subsets = True,
+        host_runtime = [":generated_sdk_host_runtime"],
+        tags = ["manual"],
+    )
+    sdk_files(
+        name = "generated_sdk_declared_forwarded",
+        srcs = [":generated_sdk_declared"],
+        dotnet = ":generated_sdk_dotnet",
+        tags = ["manual"],
+    )
     for runtime_only in [False, True]:
         suffix = "filtered" if runtime_only else "unfiltered"
         sdk_runtime(
@@ -184,6 +207,20 @@ def sdk_tests(name):
         analysis_test(
             name = name + "_runtime_" + suffix,
             target = ":generated_sdk_" + suffix,
+            impl = _runtime_filtered if runtime_only else _runtime_unfiltered,
+        )
+        sdk_runtime(
+            name = "generated_sdk_declared_" + suffix,
+            dotnet = ":generated_sdk_dotnet",
+            files = ":generated_sdk_declared_forwarded",
+            runtime_identifier = "linux-arm64",
+            runtime_only = runtime_only,
+            tags = ["manual"],
+            version = "11.0.1",
+        )
+        analysis_test(
+            name = name + "_runtime_declared_" + suffix,
+            target = ":generated_sdk_declared_" + suffix,
             impl = _runtime_filtered if runtime_only else _runtime_unfiltered,
         )
     native.filegroup(name = "generated_sdk_off_root", srcs = [":generated_sdk", "sdk.txt"], tags = ["manual"])
