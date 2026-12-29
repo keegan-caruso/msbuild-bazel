@@ -36,7 +36,7 @@ msbuild_graph_output = _msbuild_graph_output
 msbuild_graph_test = _msbuild_graph_test
 
 def _runner(ctx):
-    tc = ctx.toolchains["//msbuild:toolchain_type"]
+    tc = ctx.toolchains[_TOOLCHAIN]
     output = ctx.actions.declare_directory(ctx.label.name + ".runner")
     bootstrap_project(
         ctx,
@@ -55,10 +55,10 @@ def _runner(ctx):
 msbuild_graph_runner = rule(
     implementation = _runner,
     attrs = {
-        "_sources": attr.label(default = "//tools/GraphBuild:sources"),
-        "_project": attr.label(default = "//tools/GraphBuild:GraphBuild.csproj", allow_single_file = True),
+        "_sources": attr.label(default = Label("//tools/GraphBuild:sources")),
+        "_project": attr.label(default = Label("//tools/GraphBuild:GraphBuild.csproj"), allow_single_file = True),
     },
-    toolchains = ["//msbuild:toolchain_type"],
+    toolchains = [_TOOLCHAIN],
 )
 
 def _restore_outputs(ctx):
@@ -251,7 +251,7 @@ def _build_outputs(ctx, selection, debug_binlog, partial_output_layouts):
     return struct(output = output, root = root, outputs = outputs, artifacts = artifacts, diagnostics = diagnostics, intermediates = intermediates)
 
 def _register_graph(ctx, prepare):
-    tc = ctx.toolchains["//msbuild:toolchain_type"]
+    tc = ctx.toolchains[_TOOLCHAIN]
     group = _group_contract(ctx, tc)
     partial_output_layouts = _partial_output_layouts(ctx, group) if not prepare else False
     if MSBuildCompileMembershipInfo in ctx.attr.contract and (ctx.attr.target != "Build" or prepare and not (group and ctx.attr.cache_restore)):
@@ -508,13 +508,13 @@ _RESTORE_ATTRS = {
 _msbuild_graph = rule(
     implementation = _build_action,
     attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
-    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
+    toolchains = [_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
     implementation = _restore_action,
     attrs = _COMMON_GRAPH_ATTRS | _RESTORE_ATTRS,
-    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
+    toolchains = [_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):

@@ -3,13 +3,14 @@
 load(":paths.bzl", "quote")
 
 SDK_PLATFORMS = {
-    "linux-arm64": ["@platforms//os:linux", "@platforms//cpu:aarch64"],
-    "linux-x64": ["@platforms//os:linux", "@platforms//cpu:x86_64"],
-    "osx-arm64": ["@platforms//os:osx", "@platforms//cpu:aarch64"],
-    "osx-x64": ["@platforms//os:osx", "@platforms//cpu:x86_64"],
-    "win-arm64": ["@platforms//os:windows", "@platforms//cpu:aarch64"],
-    "win-x64": ["@platforms//os:windows", "@platforms//cpu:x86_64"],
+    os + "-" + cpu: [Label("@platforms//os:" + system), Label("@platforms//cpu:" + arch)]
+    for os, system in [("linux", "linux"), ("osx", "osx"), ("win", "windows")]
+    for cpu, arch in [("arm64", "aarch64"), ("x64", "x86_64")]
 }
+
+def sdk_constraint_names(platform):
+    """Return canonical labels for generated BUILD files."""
+    return [str(label) for label in SDK_PLATFORMS[platform]]
 
 def _sdk_archive(ctx):
     if not ctx.attr.integrity:
@@ -84,7 +85,7 @@ def _sdk_toolchains(ctx):
     sdk_files = {}
     executables = {}
     for platform, repo in ctx.attr.repositories.items():
-        constraints = json.encode(SDK_PLATFORMS[platform])
+        constraints = json.encode(sdk_constraint_names(platform))
         name = platform.replace("-", "_")
         rows.append("toolchain(name=%s, toolchain=%s, toolchain_type=%s, exec_compatible_with=%s)" % (json.encode("sdk_" + name), json.encode("@" + repo + "//:sdk_toolchain"), json.encode(str(ctx.attr._sdk_type)), constraints))
         rows.append("toolchain(name=%s, toolchain=%s, toolchain_type=%s, target_compatible_with=%s)" % (json.encode("runtime_" + name), json.encode("@" + repo + "//:sdk_runtime_toolchain"), json.encode(str(ctx.attr._runtime_type)), constraints))

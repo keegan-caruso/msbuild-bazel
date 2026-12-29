@@ -32,7 +32,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         fail("Unsupported SDK platform: " + runtime_identifier)
     if not sdk_version or not runtime_version:
         fail("SDK and runtime versions must be explicit")
-    constraints = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]]
+    constraints = SDK_PLATFORMS[runtime_identifier]
     common = {"visibility": visibility} if visibility != None else {}
     sdk_files(name = name + "_files", dotnet = dotnet, srcs = files, **common)
 

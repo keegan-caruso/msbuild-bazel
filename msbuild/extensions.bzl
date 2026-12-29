@@ -2,7 +2,7 @@
 
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
 load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version")
-load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_toolchains")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_constraint_names", "sdk_toolchains")
 
 def _archive(ctx):
     if not ctx.attr.integrity:
@@ -45,7 +45,7 @@ msbuild_runtime(
     version = %s,
     target_compatible_with = %s,
 )
-""" % (json.encode(str(ctx.attr._defs)), json.encode("runtime/" + dotnet), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode(dotnet), json.encode(ctx.attr.platform), json.encode(ctx.attr.version), json.encode(SDK_PLATFORMS[ctx.attr.platform])))
+""" % (json.encode(str(ctx.attr._defs)), json.encode("runtime/" + dotnet), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode(dotnet), json.encode(ctx.attr.platform), json.encode(ctx.attr.version), json.encode(sdk_constraint_names(ctx.attr.platform))))
     return ctx.repo_metadata(reproducible = True)
 
 _runtime_archive = repository_rule(
@@ -64,7 +64,7 @@ def _aliases(ctx):
     declarations = ['package(default_visibility = ["//visibility:public"])']
     choices = {}
     for platform, repository in ctx.attr.repositories.items():
-        declarations.append("config_setting(name = %s, constraint_values = %s)" % (json.encode(platform), json.encode(SDK_PLATFORMS[platform])))
+        declarations.append("config_setting(name = %s, constraint_values = %s)" % (json.encode(platform), json.encode(sdk_constraint_names(platform))))
         choices[":" + platform] = "@" + repository + "//:runtime"
     declarations.append("alias(name = \"runtime\", actual = select(%s, no_match_error = \"No downloaded runtime for the selected target platform\"))" % json.encode(choices))
     ctx.file("BUILD.bazel", "\n".join(declarations) + "\n")

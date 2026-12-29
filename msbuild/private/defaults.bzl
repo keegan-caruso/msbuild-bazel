@@ -1,6 +1,6 @@
 """Defaults qualified by the selected execution platform, never the target OS."""
 
-_RESTRICTED_IPC_TOOLCHAIN = "//msbuild:restricted_ipc_toolchain_type"
+_RESTRICTED_IPC_TOOLCHAIN = Label("//msbuild:restricted_ipc_toolchain_type")
 SINGLE_NODE_ENV = "RULES_MSBUILD_GRAPH_SINGLE_NODE"
 DOTNET_ISOLATED_ENV = {
     "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "false",
