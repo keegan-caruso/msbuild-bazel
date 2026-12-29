@@ -105,7 +105,6 @@ internal sealed partial class Scenario
             case "package_sdks": PackageSdks(); break;
             case "package_copies": PackageCopies(); break;
             case "preparation": Preparation(); break;
-            case "resolved_inputs": ResolvedInputs(); break;
             case "restore_inputs": RestoreInputs(); break;
             case "runtime_lock": RuntimeLock(); break;
             case "runtime_repository": RuntimeRepositoryTests(); break;

@@ -57,14 +57,16 @@ Run individual graph scenarios with `bazelisk test //tests/integration:graph_NAM
 
 | Checks | Values for `NAME` |
 | --- | --- |
-| Public graph consumers | `consumer`, `synced`, `publish` |
-| Executables and managed test packages | `executable_smoke`, `protocols`, `sharding`, `coverage` |
-| Partition ownership, edit invalidation and Restore | `partitions`, `shared_restore`, `reference_inputs`, `independent_restore`, `deep`, `static_restore` |
-| Ubuntu ARM64 stable paths, metadata, mounts and Restore | `stable`, `stable_synced`, `stable_publish`, `forwarded_types`, `prepared`, `generated_restore`, `read_only_packages` |
+| Handwritten graph, synced Build and synced Publish | `consumer` |
+| Executables, managed test packages and sharding with and without coverage | `executable_smoke`, `protocols`, `coverage` |
+| Partition ownership, edit invalidation and Restore | `partitions`, `shared_restore`, `reference_inputs`, `independent_restore`, `deep` |
+| Ubuntu ARM64 stable paths, metadata, mounts and Restore | `stable`, `forwarded_types`, `prepared`, `generated_restore`, `read_only_packages` |
 
-Run the launcher checks with `bazelisk test //tests/suites:graph_executable_launcher`. On Ubuntu ARM64, run `graph_sandbox`, `graph_paths`, `evaluation_transfer` and `evaluation_reuse` under `//tests/suites`. Set `GRAPH_PROJECT_COUNT` for longer `graph_paths` chains. The separate `//tests/suites:graph_framework` case requires `GRAPH_FRAMEWORK_PACKAGES` pointing to a NuGet cache containing Microsoft.NETFramework.ReferenceAssemblies and Microsoft.NETFramework.ReferenceAssemblies.net462 1.0.3. Use `--test_env=NAME=value` to set a test variable. Coverage reports, forwarded-type digests and prepared Restore logs go to Bazel test outputs.
+Run design-time, executable and static Restore checks with `bazelisk test //tests/suites:direct_graphs`. Run the launcher checks with `bazelisk test //tests/suites:graph_executable_launcher`. On Ubuntu ARM64, run `graph_sandbox`, `graph_paths`, `evaluation_transfer` and `evaluation_reuse` under `//tests/suites`. Set `GRAPH_PROJECT_COUNT` for longer `graph_paths` chains. The separate `//tests/suites:graph_framework` case requires `GRAPH_FRAMEWORK_PACKAGES` pointing to a NuGet cache containing Microsoft.NETFramework.ReferenceAssemblies and Microsoft.NETFramework.ReferenceAssemblies.net462 1.0.3. Use `--test_env=NAME=value` to set a test variable. Coverage reports, forwarded-type digests and prepared Restore logs go to Bazel test outputs.
 
-Run one consumer with `bazelisk test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite includes the `design_time`, `external_projects`, `generated_package`, `package_locks` and `package_sdks` consumers. The `prepared_package_sdks` case requires the qualified Linux ARM64 guest. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
+Run one consumer with `bazelisk test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite includes the `external_projects`, `generated_package`, `package_locks` and `package_sdks` consumers. On Linux ARM64, `package_sdks` also checks prepared Restore. Use the qualified guest for this case. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
+
+On the qualified Ubuntu ARM64 guest, `dynamic_sources` exercises flat and recursive globs. The `compiler_inputs`, `package_copies` and `il_sdk` tests each cover explicit and resolved inputs. The worker checks remain separate because `pack_publish_hooks` validates target order, `preparation` covers multi-root Restore and failure handling, `cached_sync` counts preparation actions across edits, and `restore_inputs` distinguishes producer content changes from layout changes.
 
 Declare each case once in [BUILD.bazel](tests/integration/BUILD.bazel). The [integration macro](tests/integration/integration.bzl) uses `rules_bazel_integration_test` to supply the pinned Bazel binary and fixture. Use [steps](tests/integration/steps.bzl) for ordered edits and commands. For output comparisons, process control or structured assertions, add a method to the [shared C# runner](tests/integration/Scenario.cs) and register it in [Dispatch.cs](tests/integration/scenarios/Dispatch.cs). The runner extracts the rules archive beside an independent consumer and shuts down its private Bazel server on exit.
 

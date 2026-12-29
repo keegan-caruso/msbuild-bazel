@@ -22,10 +22,9 @@ internal sealed partial class Scenario
             case "graph_task_host": BoundTool(true); break;
             case "graph_native_tools": NativeGenerator(); break;
             case "graph_mappings": MappedTask(); break;
-            case "graph_protocols": case "graph_sharding": case "graph_coverage": Protocols(probe); break;
+            case "graph_protocols": case "graph_coverage": Protocols(sharding: probe == "graph_coverage"); break;
             case "graph_executable_smoke": ExecutableSmoke(); break;
-            case "graph_consumer": case "graph_synced": case "graph_publish":
-                GraphConsumer(probe); break;
+            case "graph_consumer": GraphConsumer(); break;
             case "graph_partitions": case "graph_shared_restore": case "graph_reference_inputs": case "graph_deep":
                 PartitionChecks(probe); break;
             case "graph_independent_restore": IndependentRestore(); break;
@@ -59,56 +58,68 @@ internal sealed partial class Scenario
         return graph;
     }
 
-    private void GraphConsumer(string probe)
+    private void GraphConsumer()
     {
-        bool publish = probe.Contains("publish"), sync = publish || probe.Contains("synced");
         Save("contract.json", Chain());
-        if (sync)
+        const string test = "//:app_test";
+        string program = Read("P2/Code.cs"), dependency = Read(WCode);
+        void CheckTest()
         {
-            Write("Other/Other.csproj", SdkProject("<OutputType>Exe</OutputType>"));
-            Write("Other/Code.cs", """System.Console.WriteLine("other");""");
-            Write(BuildFile, """
-                load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
-                msbuild_sync(name="sync",projects=["P2/P2.csproj","Other/Other.csproj"])
-
-                """);
-            string settings = publish ? ",target=\"Publish\"" : "";
-            PackageSync();
-            Append(BuildFile, $$"""
-                load(":graph.generated.bzl","app_graph")
-                load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_test","msbuild_graph_binary","msbuild_graph_layout","msbuild_layout")
-                app_graph(name="app"{{settings}})
-                msbuild_graph_test(name="app_test",graph=":app",project="P2/P2.csproj")
-                msbuild_graph_binary(name="run_app",graph=":app",project="P2/P2.csproj")
-                msbuild_graph_layout(name="published",graph=":app",project="P2/P2.csproj")
-                msbuild_layout(name="composed",paths={":published":"app"})
-                """);
+            Bazel("test", test, "--test_output=errors", "--nocache_test_results");
+            Write("P2/Code.cs", "System.Environment.Exit(7);");
+            Contains(Fails("test", test, "--test_output=errors", "--nocache_test_results"), "FAILED");
+            Write("P2/Code.cs", program);
         }
-        else Write(BuildFile, $"""
+
+        Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_test")
             msbuild_graph_runner(name="runner")
             msbuild_graph(name="app",runner=":runner",contract="contract.json",srcs=glob(["P*/*.cs","P*/*.csproj"])+["Directory.Build.props","global.json"])
             msbuild_graph_test(name="app_test",graph=":app",assembly="P2/bin/Release/net11.0/P2.dll")
             """);
-        const string test = "//:app_test";
-        Bazel("test", test, "--test_output=errors");
-        Write("P2/Code.cs", "System.Environment.Exit(7);");
-        Contains(Fails("test", test, "--test_output=errors"), "FAILED");
-        if (!sync) return;
-        Write("P2/Code.cs", "System.Environment.Exit(P1.Value() == 1 ? 0 : 7);");
-        Bazel("run", "//:run_app");
-        if (publish)
+        CheckTest();
+
+        const string other = """System.Console.WriteLine("other");""";
+        Write("Other/Other.csproj", SdkProject("<OutputType>Exe</OutputType>"));
+        Write("Other/Code.cs", other);
+        const string sync = """
+            load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
+            msbuild_sync(name="sync",projects=["P2/P2.csproj","Other/Other.csproj"])
+
+            """;
+        Write(BuildFile, sync);
+        PackageSync();
+        foreach (string target in new[] { "Build", "Publish" })
         {
-            Bazel("build", "//:composed");
-            foreach (var name in new[] { "P2.dll", "P2.runtimeconfig.json", "P1.dll", "P0.dll" })
-                Check(File.Exists("bazel-bin/composed.layout/app/" + name), name);
+            var options = target == "Publish" ? ",target=\"Publish\"" : "";
+            Write(BuildFile, sync + $$"""
+                load(":graph.generated.bzl","app_graph")
+                load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_test","msbuild_graph_binary","msbuild_graph_layout","msbuild_layout")
+                app_graph(name="app"{{options}})
+                msbuild_graph_test(name="app_test",graph=":app",project="P2/P2.csproj")
+                msbuild_graph_binary(name="run_app",graph=":app",project="P2/P2.csproj")
+                msbuild_graph_layout(name="published",graph=":app",project="P2/P2.csproj")
+                msbuild_layout(name="composed",paths={":published":"app"})
+                """);
+            CheckTest();
+            Write("P2/Code.cs", "System.Environment.Exit(P1.Value() == 1 ? 0 : 7);");
+            Bazel("run", "//:run_app");
+            if (target == "Publish")
+            {
+                Bazel("build", "//:composed");
+                foreach (var name in new[] { "P2.dll", "P2.runtimeconfig.json", "P1.dll", "P0.dll" })
+                    Check(File.Exists("bazel-bin/composed.layout/app/" + name), name);
+            }
+            foreach (string file in Directory.EnumerateFileSystemEntries("bazel-bin/run_app.runtime", "*", SearchOption.AllDirectories))
+                Check(new FileInfo(file).LinkTarget == null, file);
+            Bazel("test", test);
+            Write("Other/Code.cs", """System.Console.WriteLine("changed unrelated app");""");
+            Contains(Bazel("test", test), "(cached)");
+            Replace(WCode, "=> 1", "=> 2");
+            Contains(Fails("test", test), "FAILED");
+            Write(WCode, dependency);
+            Write("P2/Code.cs", program);
+            Write("Other/Code.cs", other);
         }
-        foreach (string file in Directory.EnumerateFileSystemEntries("bazel-bin/run_app.runtime", "*", SearchOption.AllDirectories))
-            Check(new FileInfo(file).LinkTarget == null, file);
-        Bazel("test", test);
-        Write("Other/Code.cs", """System.Console.WriteLine("changed unrelated app");""");
-        Contains(Bazel("test", test), "(cached)");
-        Replace(WCode, "=> 1", "=> 2");
-        Contains(Fails("test", test), "FAILED");
     }
 }

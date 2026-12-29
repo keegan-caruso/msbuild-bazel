@@ -220,6 +220,19 @@ internal sealed partial class Scenario
     {
         if (Directory.Exists(OutputBase) && standalone?.Contains("--batch") != true) Bazel("shutdown");
     }
+    // Start the next variant from the authored inputs in the same workspace.
+    // Keep the Bazel server, output base and downloaded repositories alive.
+    private void RestoreFixture()
+    {
+        foreach (string item in Directory.GetFileSystemEntries(Consumer))
+        {
+            var name = Path.GetFileName(item);
+            if (name != ModuleLock && !name.StartsWith("bazel-", StringComparison.Ordinal))
+                Delete(item);
+        }
+        Copy(Path.GetFullPath(Env("BIT_WORKSPACE_DIR"), runfiles), Consumer);
+    }
+
     private void Reset()
     {
         Shutdown();

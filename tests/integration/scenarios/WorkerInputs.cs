@@ -1,7 +1,11 @@
 internal sealed partial class Scenario
 {
-    void CompilerInputs() => WorkerReferences(false);
-    void ResolvedInputs() => WorkerReferences(true);
+    void CompilerInputs()
+    {
+        WorkerReferences(resolved: false);
+        RestoreFixture();
+        WorkerReferences(resolved: true);
+    }
 
     void WorkerReferences(bool resolved)
     {

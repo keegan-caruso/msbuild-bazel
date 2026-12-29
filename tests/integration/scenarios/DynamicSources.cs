@@ -2,7 +2,14 @@ internal sealed partial class Scenario
 {
     private void DynamicSources()
     {
-        bool recursive = Env("DYNAMIC_SOURCE_RECURSIVE") == "1";
+        DynamicSources(recursive: false);
+        RestoreFixture();
+        DynamicSources(recursive: true);
+    }
+
+    private void DynamicSources(bool recursive)
+    {
+        string variant = recursive ? "recursive" : "flat";
         const string sources = "Library/Sources/", value = sources + "Value.cs", program = "App/Program.cs";
         const string restore = "bazel-bin/graph_restore.restore/prepared/manifest.json";
         const string graph = """app_graph(name = "graph")""";
@@ -37,12 +44,12 @@ internal sealed partial class Scenario
 
         void Exercise(string row, int expected)
         {
-            var log = $"{Temp}/{row}.execution.json";
+            var log = $"{Temp}/{variant}-{row}.execution.json";
             WorkerRun(expected, flags: [..options, "--execution_log_json_file=" + log]);
             var report = Json("bazel-bin/graph.graph/report.json");
             Check((int)report["evaluatedProjects"]! >= 3 && !report.AsObject().ContainsKey("hits"), row);
             Check(generated == WorkerOutputs(), $"Generated graph changed during {row}");
-            Copy("bazel-bin/graph.graph/report.json", $"{Temp}/{row}.json");
+            Copy("bazel-bin/graph.graph/report.json", $"{Temp}/{variant}-{row}.json");
             if (row == "remote-recovery") RemoteHits(log, ("MSBuildGraphRestore", 1));
             else if (restored == null)
             {
@@ -90,12 +97,18 @@ internal sealed partial class Scenario
             var recovery = Products();
             Shutdown();
             var previous = OutputBase;
-            OutputBase = Scratch + "/fresh-cache-client";
+            OutputBase = Scratch + "/fresh-cache-client-" + variant;
             options = [..options, "--remote_upload_local_results=false"];
-            Exercise("remote-recovery", 4);
-            Check(recovery.SequenceEqual(Products()), "Recovered product parity");
-            Shutdown();
-            OutputBase = previous;
+            try
+            {
+                Exercise("remote-recovery", 4);
+                Check(recovery.SequenceEqual(Products()), "Recovered product parity");
+            }
+            finally
+            {
+                Shutdown();
+                OutputBase = previous;
+            }
         }
 
         string boundary = sources + (recursive ? "New/Empty/Package/" : "") + BuildFile;

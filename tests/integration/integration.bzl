@@ -29,7 +29,7 @@ runfiles_library = rule(
     attrs = {"library": attr.label(default = Label("@rules_shell//shell/runfiles"))},
 )
 
-def integration(name, fixture = "quickstart", platforms = [], suite = None, reuse = None, data = [], env = {}, inherit = [], helpers = [], steps = []):
+def integration(name, fixture = "quickstart", platforms = [], suite = None, data = [], env = {}, inherit = [], helpers = [], steps = []):
     """Declare the fixture, runner inputs and constraints once for all pinned Bazel versions.
 
     Args:
@@ -37,14 +37,13 @@ def integration(name, fixture = "quickstart", platforms = [], suite = None, reus
         fixture: Public example or package-local fixture.
         platforms: Target compatibility constraints.
         suite: Public suite label if different from name.
-        reuse: Reuse an existing runner for a different configuration.
         data: Extra case runfiles.
         env: Case-specific environment.
         inherit: Additional opt-in host variables.
         helpers: Additional runner inputs.
         steps: Ordered file operations and Bazel commands for declarative tests.
     """
-    runner = (reuse or name) + "_runner"
+    runner = name + "_runner"
     case = name + "_cases"
     if fixture in ["quickstart", "catalog-web"]:
         path = "examples/" + fixture
@@ -58,17 +57,16 @@ def integration(name, fixture = "quickstart", platforms = [], suite = None, reus
     settings.update(
         INTEGRATION_HOST = "$(rootpath @test_dotnet//:dotnet)",
         INTEGRATION_TOOL = "$(rootpath :Integration)",
-        SCENARIO = reuse or name,
+        SCENARIO = name,
     )
     if steps:
         settings["INTEGRATION_STEPS"] = json.encode(steps).replace("$", "$$")
-    if not reuse:
-        sh_binary(
-            name = runner,
-            testonly = True,
-            srcs = ["managed.sh"],
-            data = helpers,
-        )
+    sh_binary(
+        name = runner,
+        testonly = True,
+        srcs = ["managed.sh"],
+        data = helpers,
+    )
 
     bazel_integration_tests(
         name = case,
