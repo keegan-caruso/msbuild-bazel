@@ -71,9 +71,87 @@ internal sealed partial class Qualification
                 (int)Phase(server, true)["uploads"]! == 0, "Cache phase statistics");
         }
         finally { Close(server); }
+        TestIncrementalLayouts(Combine(folder, "incremental"));
         foreach (string mode in new[] { "current", "legacy", "components" }) TestProducer(Combine(folder, mode), mode);
         Console.WriteLine("PASS graph benchmark controls");
     });
+
+    private void TestIncrementalLayouts(string folder)
+    {
+        foreach (string layout in new[] { "nested", "flat" })
+        {
+            string prefix = IncrementalPrefix(layout), root = Combine(folder, layout);
+            Generate(root, [2, 2], 0, Rules, incrementalPrefix: prefix);
+            string[] projects = [.. Groups([2, 2], prefix).Values.SelectMany(p => p)];
+            Require(projects.Length == 7 && projects.All(p => File.Exists(Combine(root, p))) &&
+                Directory.GetDirectories(root).Length == (layout == "nested" ? 1 : 7), "Incremental project layout");
+            Require(File.Exists(Combine(root, "global.json")) && File.Exists(Combine(root, "MODULE.bazel")) &&
+                !File.Exists(Combine(root, "contract.json")), "Incremental root metadata");
+            foreach (string project in projects)
+            {
+                var document = System.Xml.Linq.XDocument.Load(Combine(root, project));
+                Require(document.Descendants("ProjectReference").All(reference => File.Exists(
+                    GetFullPath(reference.Attribute("Include")!.Value, GetDirectoryName(Combine(root, project))!))),
+                    "Incremental project reference");
+            }
+            Require(File.Exists(Combine(root, prefix + "Leaf1/Payload.bin")), "Incremental payload path");
+            Write(Combine(root, "mappings.json"), Mappings(true, null));
+            string inventory = Combine(folder, layout + ".inventory.json");
+            Write(inventory, new { projects = new[] { prefix + Entry }, lockFiles = projects.Select(p => GetDirectoryName(p) + "/packages.lock.json") });
+            var locked = new Qualification
+            {
+                simulate = start =>
+                {
+                    Require(start.FileName == Dotnet && start.WorkingDirectory == root &&
+                        start.ArgumentList.Take(2).SequenceEqual(["restore", prefix + Entry]) &&
+                        start.ArgumentList.Contains(Combine(root, ".cache/packages")), "Incremental Restore paths");
+                    foreach (string project in projects)
+                    {
+                        string directory = GetDirectoryName(Combine(root, project))!;
+                        File.WriteAllText(Combine(directory, "packages.lock.json"), "{}");
+                        Directory.CreateDirectory(Combine(directory, "obj"));
+                    }
+                    return new Result(0, "");
+                }
+            };
+            locked.LockFanout(root, folder, inventory, prefix);
+            Require(Digest(Combine(root, "nuget.lock.json")) == Digest(inventory) &&
+                projects.All(p => !Directory.Exists(Combine(root, GetDirectoryName(p)!, "obj"))) &&
+                File.Exists(Combine(root, prefix + "Entry/Program.cs")), "Incremental locked workspace");
+            WholeIncrementalGraph(root, true, prefix);
+            string whole = File.ReadAllText(Combine(root, "BUILD.bazel"));
+            Require(whole.Contains($"projects=[\"{prefix + Entry}\"]") &&
+                whole.Contains($"\"{prefix}*/packages.lock.json\"") && whole.Contains("\"global.json\""), "Incremental whole sources");
+            var (targets, branch) = IncrementalGroups(root, [2, 2], true, prefix);
+            string grouped = File.ReadAllText(Combine(root, "BUILD.bazel"));
+            Require(targets.Contains("//:leaf1_build") && branch == "branch0_build" &&
+                grouped.Contains($"projects=[\"{prefix}Leaf1/Leaf1.csproj\"]") &&
+                grouped.Contains($"project=\"{prefix + Entry}\"") &&
+                grouped.Contains($"\"{prefix}Leaf1/packages.lock.json\""), "Incremental grouped sources");
+            string entryBin = prefix + EntryBin;
+            Write(Combine(root, "seed.outputs.json"), new Dictionary<string, object>
+            {
+                [entryBin + "Entry.dll"] = new { sha256 = "app", mode = 420 },
+                [prefix + "Leaf0/bin/Release/net11.0/Leaf0.dll"] = new { sha256 = "leaf", mode = 420 }
+            });
+            var snapshot = JsonNode.Parse("""{"Entry.dll":{"sha256":"app","mode":420}}""")!.AsObject();
+            MatchEntryLayout(root, "seed", snapshot, entryBin);
+            snapshot["Entry.dll"]!["sha256"] = "changed";
+            Reject(() => MatchEntryLayout(root, "seed", snapshot, entryBin), "Grouped Entry layout differs");
+            Write(Combine(root, "seed.summary.json"), new { projects = 7, workspaceLayout = layout });
+            CheckIncrementalComparison(root, 7, layout);
+            Reject(() => CheckIncrementalComparison(root, 8, layout), "same project count");
+            Reject(() => CheckIncrementalComparison(root, 7, layout == "nested" ? "flat" : "nested"), "same workspace layout");
+        }
+        string legacy = Combine(folder, "flat"), untouched = Combine(folder, "untouched");
+        Write(Combine(legacy, "seed.summary.json"), new { projects = 7 });
+        CheckIncrementalComparison(legacy, 7, "flat");
+        if (!OperatingSystem.IsWindows())
+        {
+            Reject(() => Incremental(new Options(["--projects", "7", "--grouped", "--compare", legacy, untouched])), "same workspace layout");
+            Require(!Directory.Exists(untouched), "Comparison rejected after creating workspace");
+        }
+    }
 
     private void TestProducer(string folder, string mode)
     {
