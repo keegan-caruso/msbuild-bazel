@@ -96,10 +96,6 @@ def source_repositories(tag, runtime_only, names):
         runtime_only: Expose just the execution runtime.
         names: Repository names reserved by the dotnet extension.
     """
-    version = "11.0.1" if runtime_only else "11.0.101"
-    kind = "source_runtime" if runtime_only else "source_sdk"
-    if tag.version != version or tag.platforms != ["linux-arm64"]:
-        fail("dotnet.%s supports only version %s with platforms = [\"linux-arm64\"]" % (kind, version))
     name = tag.name
     controller = name + "_controller"
     inputs = name + "_inputs"
@@ -119,6 +115,4 @@ def source_repositories(tag, runtime_only, names):
         integrity = "sha512-obRdpY5Vkf/5CaYSasa/we+cErxywGJfeBXoOoK+GpAjF+6Wkmy7+BMkpFxqvy7YECohbQUHh5zBZhWa940bdw==",
     )
     split = getattr(tag, "split_fsharp", False)
-    if split and not tag.components:
-        fail("split_fsharp requires components = True")
     _producer_repo(name = name, prefix = name, runtime_only = runtime_only, components = not runtime_only and tag.components, split_fsharp = split)

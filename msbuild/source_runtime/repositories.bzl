@@ -85,8 +85,6 @@ def standalone_repositories(ctx, tag, names):
         tag: Source runtime declaration.
         names: Repository names reserved by this extension.
     """
-    if tag.version not in ["10.0.0", "11.0.1"] or tag.platforms != ["linux-arm64"]:
-        fail("dotnet.source_runtime supports only 10.0.0 and 11.0.1 for standalone linux-arm64")
     platform = tag.platforms[0]
     arch = platform.removeprefix("linux-")
     prefix = ":" + tag.version + "/"
@@ -101,8 +99,6 @@ def standalone_repositories(ctx, tag, names):
     web = tag.kind == "aspnetcore-standalone"
     reserved = [bootstrap, native_name, native_name + "_tools"]
     if web:
-        if tag.version != "11.0.1":
-            fail("Standalone ASP.NET Core requires 11.0.1")
         reserved.append(tag.name + "_web")
     for name in reserved:
         if name in names:

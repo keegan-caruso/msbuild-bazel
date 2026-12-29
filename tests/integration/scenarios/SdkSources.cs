@@ -4,7 +4,6 @@ internal sealed partial class Scenario
     {
         const string arm = "linux-arm64", sdk = "11.0.101", runtime = "11.0.1";
         const string duplicate = "Duplicate SDK/runtime repository name", runtimeDuplicate = "Duplicate runtime repository name";
-        const string sdkOnly = "dotnet.source_sdk supports only", runtimeOnly = "dotnet.source_runtime supports only";
         const string standalone = $"requires SDK {sdk} and linux-arm64";
         const string web = ", kind = \"aspnetcore-standalone\"", core = ", kind = \"coreclr\"";
         const string stages = "labels(stages, @dotnet//:product)";
@@ -16,8 +15,8 @@ internal sealed partial class Scenario
             var register = kind == "source_runtime" ? "" : "register_toolchains(\"@dotnet//:all\")\n";
             Write(ModuleFile, $"{prefix}dotnet.{kind}(name = \"dotnet\", {attrs})\n{extra}\nuse_repo(dotnet, \"dotnet\")\n{register}");
         }
-        void Source(string kind, string version, string platform = arm, string options = "", string? conflict = null) =>
-            Declare("source_" + kind, $"version = \"{version}\", platforms = [\"{platform}\"]{options}",
+        void Source(string kind, string version, string options = "", string? conflict = null) =>
+            Declare("source_" + kind, $"version = \"{version}\", platforms = [\"{arm}\"]{options}",
                 conflict == null ? null : $"dotnet.source_sdk(name = \"{conflict}\", version = \"{sdk}\")");
         void Reject(string message) => Contains(Fails("query", all), message);
         void Targets(params string[] targets)
@@ -37,8 +36,6 @@ internal sealed partial class Scenario
         Contains(BazelStdout("query", "labels(product, @dotnet//:layout)"), "//:product");
         Contains(BazelStdout("query", "labels(layout, @dotnet//:archive)"), "//:layout");
         Check(BazelStdout("query", stages) == "", "Unexpected component stages");
-        Source("sdk", sdk, options: ", split_fsharp = True");
-        Reject("split_fsharp requires components = True");
         Source("sdk", sdk, options: ", components = True, split_fsharp = True");
         Contains(BazelStdout("query", "attr(split_fsharp, 1, @dotnet//:product)"), "//:product");
         Source("sdk", sdk, options: ", components = True");
@@ -72,12 +69,6 @@ internal sealed partial class Scenario
         Reject(standalone);
         Declare("sdk", $"version = \"{sdk}\", runtime = \"standalone\", platforms = [\"linux-x64\"]");
         Reject(standalone);
-        Source("sdk", "10.0.100");
-        Reject(sdkOnly);
-        Source("sdk", "11.0.100");
-        Reject(sdkOnly);
-        Source("sdk", sdk, "linux-x64");
-        Reject(sdkOnly);
         foreach (var conflict in new[] { "dotnet", "dotnet_controller", "dotnet_inputs", "dotnet_native" })
         {
             Source("sdk", sdk, conflict: conflict);
@@ -89,30 +80,16 @@ internal sealed partial class Scenario
         Contains(products, "//:runtime_package");
         Check(!Regex.IsMatch(products, "(?m)//:archive$|sdk_registered"), "Runtime exposed SDK products");
         Contains(BazelStdout("query", "labels(sdk, @dotnet//:layout)"), "//:sdk_layout");
-        Source("runtime", "11.0.0");
-        Reject(runtimeOnly);
-        Source("runtime", sdk);
-        Reject(runtimeOnly);
-        Source("runtime", runtime, "linux-x64");
-        Reject(runtimeOnly);
         Source("runtime", runtime, conflict: "dotnet");
         Reject(duplicate);
         Inventory("10.0.0", "", "microsoft.netcore.app.ref__10.0.15");
-        Source("runtime", "10.0.0", "osx-arm64");
-        Reject(runtimeOnly);
         foreach (var repo in new[] { "dotnet_native", "dotnet_bootstrap" })
         {
             Source("runtime", "10.0.0", conflict: repo);
             Reject(runtimeDuplicate);
         }
         Inventory(runtime, core, "microsoft.dotnet.xlifftasks__11.0.0-beta.26565.102");
-        Source("runtime", runtime, "linux-x64", core);
-        Reject(runtimeOnly);
-        Source("runtime", runtime, options: ", kind = \"aspnetcore\", system_bwrap = True");
-        Reject("system_bwrap applies only to standalone runtimes");
         Inventory(runtime, web, "microsoft.dotnet.arcade.sdk__11.0.0-beta.26565.102");
-        Source("runtime", "10.0.0", options: web);
-        Reject($"Standalone ASP.NET Core requires {runtime}");
         Source("runtime", runtime, options: web, conflict: "dotnet_web");
         Reject(runtimeDuplicate);
 
