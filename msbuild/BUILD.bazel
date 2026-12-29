@@ -18,6 +18,7 @@ toolchain_type(name = "native_toolchain_type")
 exports_files([
     "defs.bzl",
     "graph.bzl",
+    "groups.bzl",
     "extensions.bzl",
     "sync.bzl",
     "nuget.bzl",

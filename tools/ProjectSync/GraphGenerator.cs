@@ -34,6 +34,10 @@ internal static class GraphGenerator
             properties["TargetFramework"] = options.Framework;
         }
         GraphEntryProperties.Validate(options.Entries, mappings.EntryProperties, (options.View?.GraphToolProperties ?? []).Keys);
+        if (options.GroupPlan is not null && mappings.EntryProperties.Count != 0)
+        {
+            throw new InvalidDataException("Project groups require shared global properties across groups");
+        }
         if (!options.PackageBuild && mappings.CppCliHelpers.Count != 0)
         {
             throw new InvalidDataException("C++/CLI helper mappings require --package-build for locked offline Restore");
@@ -57,6 +61,7 @@ internal static class GraphGenerator
 
         using var collection = new ProjectCollection();
         var evaluated = GraphEvaluation.Evaluate(collection, resolved, sdkRoot, solution, properties, restored);
+        options.GroupPlan?.ValidateGraph(evaluated, resolved);
         var qualified = GraphBoundaryAnalysis.Analyze(evaluated, collection, resolved);
         GraphContract contract;
         {

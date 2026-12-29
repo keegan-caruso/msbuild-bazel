@@ -19,7 +19,7 @@ load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule"
 
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
-load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
+load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildCompileMembershipInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN")
 
@@ -183,6 +183,8 @@ def _build_outputs(ctx, selection, debug_binlog):
     return struct(output = output, root = root, outputs = outputs, artifacts = artifacts, diagnostics = diagnostics, intermediates = intermediates)
 
 def _register_graph(ctx, prepare):
+    if MSBuildCompileMembershipInfo in ctx.attr.contract and (prepare or ctx.attr.target != "Build"):
+        fail("compile_membership contracts require an ordinary Build target")
     tc = ctx.toolchains["//msbuild:toolchain_type"]
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
     if len(runner) != 1:

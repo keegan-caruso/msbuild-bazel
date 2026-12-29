@@ -26,6 +26,6 @@ On Windows, add `platforms = ["win-x64"]` or `platforms = ["win-arm64"]` to `dot
 
 The first build writes SDK URLs and hashes to `MODULE.bazel.lock`. Commit the lockfile and [global.json](global.json) together. To change SDKs, edit the pin, rebuild and review the lockfile.
 
-[BUILD.bazel](BUILD.bazel) gives ProjectSync and GraphBuild the same source list. Bazel generates the graph under `bazel-bin` and reruns preparation when you add or change a project or source file. To inspect the contract alone, run `bazel build //:contract`. There are no graph files to commit.
+[BUILD.bazel](BUILD.bazel) gives ProjectSync and GraphBuild the same source list. With `compile_membership = True`, changing a C# file reruns Build. Adding or removing a source, or editing a project file, also reruns contract preparation. To inspect the contract under `bazel-bin`, run `bazel build //:contract`.
 
-The app and test targets select their assemblies by path. If you change the target framework, output path or assembly name, update those paths in `BUILD.bazel`. Add any new imports, configuration or other inputs to `SOURCES`. The [web example](../catalog-web/BUILD.bazel) also demonstrates Publish and locked NuGet packages.
+The app and test targets select their assemblies by path. If you change the target framework, output path or assembly name, update those paths in `BUILD.bazel`. For authored imports or targets, remove `compile_membership` and declare the additional inputs and mappings. The [web example](../catalog-web/BUILD.bazel) demonstrates Publish and locked NuGet packages.

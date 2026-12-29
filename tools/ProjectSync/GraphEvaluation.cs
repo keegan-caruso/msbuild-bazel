@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Xml.Linq;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
@@ -180,8 +181,13 @@ internal static class GraphEvaluation
         var documents = project.Imports.Select(import => import.ImportedProject).Append(project.Xml)
             .Where(document => !isSdk(document.FullPath) && !isRestored(document.FullPath))
             .DistinctBy(document => document.FullPath).ToArray();
+        options.GroupPlan?.ValidateProject(project, relativePath, documents, relative);
         var binding = mappings.ForProject(relativePath, project.GetPropertyValue("TargetFramework"));
         ValidateTraversalAndInference(project, relativePath, traversal, documents, binding, options.InferReferences);
+        if (options.CompileMembership && !SupportsCompileMembership(project, relativePath, documents))
+        {
+            throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets: " + relativePath);
+        }
         HashSet<string> declared;
         List<string> generated;
         {
@@ -371,19 +377,60 @@ internal static class GraphEvaluation
         {
             throw new InvalidDataException("Traversal per-reference target selection requires conditional ProjectReference items and explicit graph properties: " + relativePath);
         }
-        if (inferReferences && (documents.Length != 1 || binding.ReferenceBoundary != true ||
-            project.Xml.Targets.Count != 0 || project.Xml.UsingTasks.Count != 0 ||
-            project.Xml.RawXml.Contains("$([", StringComparison.Ordinal) ||
-            project.Xml.Items.Any(item => item.ItemType is not ("ProjectReference" or "PackageReference" or "EmbeddedResource" or "Compile") ||
-                item.Metadata.Any(metadata => item.ItemType != "PackageReference" || metadata.Name != "Version")) ||
-            project.Xml.Properties.Any(property => property.Name is not ("OutputType" or "TargetFramework" or "UseAppHost" or "Nullable" or "ImplicitUsings"))))
+        if (inferReferences && (binding.ReferenceBoundary != true || documents.Any(document =>
+            !IsInferenceDocument(document, document == project.Xml))))
         {
             throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + relativePath);
         }
     }
 
+    private static bool IsInferenceDocument(ProjectRootElement document, bool isProject)
+    {
+        if ((!isProject && (Path.GetFileName(document.FullPath) != "Directory.Build.props" || !string.IsNullOrEmpty(document.Sdk) ||
+                document.PropertyGroups.Any(group => group.Condition.Length != 0) ||
+                document.Properties.Any(property => property.Condition.Length != 0 || property.Value.IndexOfAny(['$', '@', '%']) >= 0))) ||
+            !string.IsNullOrEmpty(document.InitialTargets) || !string.IsNullOrEmpty(document.TreatAsLocalProperty) ||
+            document.RawXml.Contains("$([", StringComparison.Ordinal) ||
+            document.Children.Any(child => child is not ProjectPropertyGroupElement && !(isProject && child is ProjectItemGroupElement)))
+        {
+            return false;
+        }
+        return document.Properties.All(property => property.Name is "OutputType" or "TargetFramework" or "UseAppHost" or "Nullable" or "ImplicitUsings" or
+            "DisableTransitiveProjectReferences" or "LangVersion" or "NoWarn" or "TreatWarningsAsErrors") &&
+            document.Items.All(item => (item.ItemType is "ProjectReference" or "PackageReference" or "EmbeddedResource" or "Compile") &&
+                item.Metadata.All(metadata => item.ItemType == "PackageReference" && metadata.Name == "Version"));
+    }
+
     private sealed record InputContext(SyncOptions Options, string SdkRoot, Func<string, string> Relative,
         Func<string, bool> IsSdk, Func<string, bool> IsRestored, Func<string, bool> IsBoundReference, EvaluationInventory Inventory);
+
+    private static bool SupportsCompileMembership(Project project, string relativePath, ProjectRootElement[] documents)
+    {
+        if (documents.Length != 1 || project.Xml.Sdk != "Microsoft.NET.Sdk" || !relativePath.EndsWith(".csproj", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // Validate the authored XML, including inactive elements and decoded
+        // values. The allowed declarations cannot evaluate property functions
+        // or register tasks that could observe the projected source contents.
+        var xml = XElement.Parse(project.Xml.RawXml);
+        return xml.Attributes().All(attribute => attribute.IsNamespaceDeclaration || attribute.Name == "Sdk") &&
+            xml.Elements().All(group => !group.HasAttributes && (group.Name.LocalName switch
+            {
+                "PropertyGroup" => group.Elements().All(property => !property.HasElements && !property.HasAttributes &&
+                    IsLiteral(property.Value) && property.Name.LocalName is "TargetFramework" or "OutputType" or "UseAppHost" or
+                        "Nullable" or "ImplicitUsings" or "LangVersion" or "EnableDefaultCompileItems" or "NoWarn" or "TreatWarningsAsErrors"),
+                "ItemGroup" => group.Elements().All(item => !item.HasElements && string.IsNullOrWhiteSpace(item.Value) &&
+                    item.Name.LocalName is "Compile" or "ProjectReference" && item.Attributes().All(attribute =>
+                        IsLiteral(attribute.Value) && (attribute.Name == "Include" || item.Name.LocalName == "Compile" &&
+                            (attribute.Name == "Exclude" || attribute.Name == "Remove")))),
+                _ => false
+            }));
+
+        static bool IsLiteral(string value) => !value.Contains("$(", StringComparison.Ordinal) &&
+            !value.Contains("@(", StringComparison.Ordinal) && !value.Contains("%(", StringComparison.Ordinal);
+    }
 
     private static (HashSet<string> Declared, List<string> Generated) CollectProjectInputs(
         Project project,
@@ -500,7 +547,6 @@ internal static class GraphEvaluation
         var (options, sdkRoot, relative, isSdk, isRestored, _, inventory) = context;
         var view = options.View;
         var root = options.Root;
-        var inferReferences = options.InferReferences;
         var generated = new List<string>();
         foreach (var item in fileItems.Concat(binding.InputItems.Keys).SelectMany(project.GetItems))
         {
@@ -547,9 +593,10 @@ internal static class GraphEvaluation
             {
                 inventory.CompilerSources.TryAdd(itemPath, 0);
             }
-            else if (inferReferences && itemPath.EndsWith(".cs", StringComparison.Ordinal))
+            else if (options.CompilePlaceholders && itemPath.EndsWith(".cs", StringComparison.Ordinal))
             {
-                throw new InvalidDataException("Reference inference requires Compile-only C# inputs: " + itemPath);
+                var mode = options.InferReferences ? "Reference inference" : "Compile membership";
+                throw new InvalidDataException(mode + " requires Compile-only C# inputs: " + itemPath);
             }
             if (itemPath is GraphStarlarkEmitter.ContractName or GraphStarlarkEmitter.BuildName)
             {

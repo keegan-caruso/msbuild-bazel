@@ -61,11 +61,15 @@ internal static class GraphBoundaryAnalysis
         var (compileGlobs, dynamicPatterns) = ResolveCompileGlobs(evaluated, metadata, shared, restore, options);
         var selection = SelectPartitionBoundaries(evaluated, metadata, restore, dynamicPatterns, options);
 
-        ValidateInferenceEligibility(evaluated, metadata, options.ResolvedMappings, selection.PartitionPackages, options.DeclaredSources, shared, options.InferReferences);
+        var qualificationMode = ChooseQualificationMode(evaluated, metadata, selection, options, shared);
+        if (options.CompileMembership)
+        {
+            ValidateCompileSources(evaluated, options.DeclaredSources!, shared, "Compile membership");
+        }
 
         var qualification = selection.QualificationNodes.Length != 0 ? ResolvedGraphInputs.Build(
             evaluated, collection, selection.QualificationNodes, node => CompilerProducts(evaluated, node),
-            shared, options.SingleNode, options.InferReferences) : null;
+            shared, options.SingleNode, qualificationMode) : null;
         if (qualification is not null)
         {
             evaluated.ClearVerifiedDirectories();
@@ -335,34 +339,33 @@ internal static class GraphBoundaryAnalysis
         return (inputDirectories, temporaryDirectories);
     }
 
-    private static void ValidateInferenceEligibility(
+    private static ReferenceQualification ChooseQualificationMode(
         EvaluatedGraph evaluated,
         Dictionary<ProjectGraphNode, NodeMetadata> metadata,
-        GraphMappings mappings,
-        bool partitionPackages,
-        IReadOnlySet<string>? declaredSources,
-        string[] shared,
-        bool inferReferences)
+        PartitionBoundarySelection selection,
+        SyncOptions options,
+        string[] shared)
     {
-        if (!inferReferences)
+        if (!options.InferReferences)
         {
-            return;
+            return ReferenceQualification.FullBuild;
         }
         var graph = evaluated.Graph;
-        if (!partitionPackages || declaredSources is null ||
-            mappings.Properties.Keys.Any(key => key is not ("DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries") &&
-                !(evaluated.LockedStaticRestore && key == "RestoreUseStaticGraphEvaluation")) ||
-            graph.ProjectNodes.Any(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences") != "true" ||
-                node.ProjectInstance.GetPropertyValue("TargetRefPath").Length == 0 ||
-                node.ProjectInstance.GetPropertyValue("CopyLocalLockFileAssemblies") == "true" && !graph.EntryPointNodes.Contains(node)))
+        var declaredSources = options.DeclaredSources;
+        var isolatedProjects = selection.CachedPackages && selection.QualificationNodes.Length == graph.ProjectNodes.Count &&
+            graph.ProjectNodes.All(node => node.ProjectReferences.Count == 0 && graph.EntryPointNodes.Contains(node) &&
+                File.Exists(NuGetLocks.ForProject(node.ProjectInstance.FullPath)));
+        var directReferences = selection.PartitionPackages && graph.ProjectNodes.All(node =>
+            node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences") == "true" &&
+            node.ProjectInstance.GetPropertyValue("TargetRefPath").Length != 0 &&
+            (node.ProjectInstance.GetPropertyValue("CopyLocalLockFileAssemblies") != "true" || graph.EntryPointNodes.Contains(node)));
+        if ((!isolatedProjects && !directReferences) || declaredSources is null ||
+            options.ResolvedMappings.Properties.Keys.Any(key => key is not ("DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries") &&
+                !(evaluated.LockedStaticRestore && key == "RestoreUseStaticGraphEvaluation")))
         {
-            throw new InvalidDataException("Reference inference requires a declared, locked single-framework library graph with direct references");
+            throw new InvalidDataException("Reference inference requires declared, locked SDK projects without project references or a supported single-framework graph with direct references");
         }
-        if (declaredSources.Any(path => path.EndsWith(".cs", StringComparison.Ordinal) &&
-            (!evaluated.CompilerSources.ContainsKey(path) || evaluated.Definitions.ContainsKey(path) || shared.Contains(path))))
-        {
-            throw new InvalidDataException("Reference inference requires declared C# files to be Compile inputs outside shared inputs and definitions");
-        }
+        ValidateCompileSources(evaluated, declaredSources, shared, "Reference inference");
         if (LibraryAssets.Select(
             graph.ProjectNodes.Select(node => metadata[node].RelativePath),
             evaluated.Root,
@@ -371,6 +374,18 @@ internal static class GraphBoundaryAnalysis
             evaluated.AssetsCache) is null)
         {
             throw new InvalidDataException("Reference inference requires plain managed NuGet libraries");
+        }
+        return isolatedProjects ? ReferenceQualification.SdkReferences : ReferenceQualification.DirectProjectReferences;
+    }
+
+    private static void ValidateCompileSources(EvaluatedGraph evaluated, IReadOnlySet<string> declaredSources, string[] shared, string mode)
+    {
+        var invalid = declaredSources.Where(path => path.EndsWith(".cs", StringComparison.Ordinal) &&
+            (!evaluated.CompilerSources.ContainsKey(path) || evaluated.Definitions.ContainsKey(path) || shared.Contains(path)))
+            .Order(StringComparer.Ordinal).FirstOrDefault();
+        if (invalid is not null)
+        {
+            throw new InvalidDataException(mode + " requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
         }
     }
 

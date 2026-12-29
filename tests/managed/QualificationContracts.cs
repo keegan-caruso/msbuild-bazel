@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.Json.Nodes;
 
 public sealed class QualificationContracts : ContractFixture
 {
@@ -20,6 +21,116 @@ public sealed class QualificationContracts : ContractFixture
         Write("Library/Code.cs", "invalid C#");
         Assert.Contains("qualification Build failed", Sync(flags: Qualify, success: false));
         Assert.Equal(before, File.ReadAllBytes(PathOf(Contract)));
+    }
+
+    [Fact]
+    public void IsolatedLockedReferenceInferenceMatchesQualificationBuild()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Prepared reference inference uses a POSIX action");
+        const string package = "fixture.dependency.1.0.0.nupkg";
+        const string compileAsset = "/fixture.dependency/1.0.0/ref/net11.0/Dependency.dll";
+        const string runtimeAsset = ".nuget/fixture.dependency/1.0.0/lib/net11.0/Dependency.dll";
+        const string outputDirectory = "bin/Release/net11.0";
+        const string runtimeOutput = outputDirectory + "/Dependency.dll";
+        const string props = "Directory.Build.props";
+        const string reviewedProps = "<Project><PropertyGroup><UseAppHost>false</UseAppHost><LangVersion>latest</LangVersion></PropertyGroup></Project>";
+        using var scratch = new TemporaryFolder();
+        var feed = Directory.CreateDirectory(scratch.At("feed")).FullName;
+        var dependency = Directory.CreateDirectory(scratch.At("dependency")).FullName;
+        var archivePath = Path.Combine(feed, package);
+        var dependencyProject = Path.Combine(dependency, "Dependency.csproj");
+        File.WriteAllText(dependencyProject, LibraryXml);
+        File.WriteAllText(Path.Combine(dependency, "Code.cs"), "public static class FixtureDependency { public static int Value => 42; }");
+        RunSdk("build", dependencyProject, "-c", "Release", "-p:NuGetAudit=false", "-p:UseSharedCompilation=false");
+        var implementation = Path.Combine(dependency, outputDirectory, "Dependency.dll");
+        using (var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+        {
+            using (var writer = new StreamWriter(archive.CreateEntry("Fixture.Dependency.nuspec").Open()))
+                writer.Write("<package><metadata><id>Fixture.Dependency</id><version>1.0.0</version><authors>fixture</authors><description>fixture</description></metadata></package>");
+            archive.CreateEntryFromFile(implementation, "lib/net11.0/Dependency.dll");
+            archive.CreateEntryFromFile(Path.Combine(dependency, "obj/Release/net11.0/ref/Dependency.dll"), "ref/net11.0/Dependency.dll");
+        }
+
+        Write(App, Project.Replace("</Project>", """<ItemGroup><PackageReference Include="Fixture.Dependency" Version="1.0.0" /></ItemGroup></Project>"""));
+        Write("Program.cs", "System.Console.WriteLine(FixtureDependency.Value);");
+        Write(props, reviewedProps);
+        Write("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>");
+        RunSdk("restore", App, "--source", feed, "--packages", scratch.At("control-packages"), "-p:NuGetAudit=false", "-p:RestorePackagesWithLockFile=true");
+
+        // Compare the exact SDK compiler item list and the actual copied bytes.
+        string[] CompilerFiles(string targets) => JsonNode.Parse(RunSdk("msbuild", App, "-nologo", "-v:q",
+            "-p:Configuration=Release", "-p:UseSharedCompilation=false", "-t:" + targets, "-getItem:ReferencePathWithRefAssemblies"))!
+            ["Items"]!["ReferencePathWithRefAssemblies"]!.AsArray().Select(item => item!["FullPath"]!.ToString().Replace('\\', '/')).ToArray();
+        var compiler = CompilerFiles("FindReferenceAssembliesForReferences;_CopyFilesMarkedCopyLocal");
+        Assert.Contains(compiler, path => path.EndsWith(compileAsset, StringComparison.Ordinal));
+        Assert.False(File.Exists(PathOf(outputDirectory, "App.dll")));
+        Assert.Equal(File.ReadAllBytes(implementation), File.ReadAllBytes(PathOf(runtimeOutput)));
+        Assert.Equal(compiler, CompilerFiles("Build"));
+        Directory.Delete(PathOf("bin"), recursive: true);
+        Directory.Delete(PathOf("obj"), recursive: true);
+
+        var paths = scratch.At("paths.params");
+        var manifest = scratch.At("inputs.json");
+        var stage = scratch.At("stage.json");
+        var mappings = scratch.At("mappings.json");
+        File.WriteAllLines(paths, [App, "Program.cs", props, "NuGet.Config", "packages.lock.json"]);
+        File.WriteAllText(manifest, $$"""{"inputs":[],"packages":[{"id":"Fixture.Dependency","version":"1.0.0","runfile":"{{package}}","archive":true}],"packageLock":"//:locked"}""");
+        File.WriteAllText(stage, System.Text.Json.JsonSerializer.Serialize(new[] { new { path = package, file = archivePath } }));
+        File.WriteAllText(mappings, """{"projectDefaults":{"referenceBoundary":true}}""");
+
+        string Prepare(string name, bool infer)
+        {
+            var output = scratch.At(name);
+            var result = Run(Dotnet, [Runner, "prepare", paths, output, stage, manifest, mappings, SelectedSdk, App, .. Qualify,
+                .. infer ? new[] { "--infer-references" } : []], Root);
+            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            return output;
+        }
+        var full = Prepare("qualified", infer: false);
+        // Inference consumes source membership only. Prove it needs no compilable body.
+        var program = Read("Program.cs");
+        Write("Program.cs", "#error Inference must not compile");
+        var inferred = Prepare("inferred", infer: true);
+        Write("Program.cs", program);
+        foreach (var file in new[] { Contract, Bzl })
+            Assert.Equal(File.ReadAllBytes(Path.Combine(full, file)), File.ReadAllBytes(Path.Combine(inferred, file)));
+        var contract = JsonNode.Parse(File.ReadAllText(Path.Combine(inferred, Contract)))!;
+        var selection = contract["Projects"]![App]!["Configurations"]![0]!;
+        Assert.True(selection["CompilerReferencesComplete"]!.GetValue<bool>());
+        Assert.Equal(runtimeAsset, selection["DependencyCopies"]![runtimeOutput]!.ToString());
+        Assert.False(Directory.Exists(PathOf("bin")));
+
+        var localFeed = Directory.CreateDirectory(PathOf(".package-source")).FullName;
+        File.Copy(archivePath, Path.Combine(localFeed, package));
+        string[] BuildOutputs(string prepared, string report)
+        {
+            var build = Run(Dotnet, [GraphRunner, "action", Root, Path.Combine(prepared, Contract), scratch.At(report)], Root);
+            Assert.True(build.Code == 0, build.Stdout + build.Stderr);
+            Assert.Equal("42", Command(PathOf(outputDirectory, "App.dll")));
+            Assert.Equal(File.ReadAllBytes(implementation), File.ReadAllBytes(PathOf(runtimeOutput)));
+            var outputs = Directory.GetFiles(PathOf(outputDirectory)).Order(StringComparer.Ordinal)
+                .Select(path => Path.GetFileName(path) + " " + Digest(File.ReadAllBytes(path))).ToArray();
+            Directory.Delete(PathOf("bin"), recursive: true);
+            Directory.Delete(PathOf("obj"), recursive: true);
+            Directory.Delete(PathOf(".nuget"), recursive: true);
+            return outputs;
+        }
+        Assert.Equal(BuildOutputs(full, "qualified-report.json"), BuildOutputs(inferred, "inferred-report.json"));
+
+        Write(props, reviewedProps.Replace("latest", "$([System.String]::Copy('latest'))"));
+        _ = Prepare("qualified-with-property-function", infer: false);
+        var rejected = Run(Dotnet, [Runner, "prepare", paths, scratch.At("rejected"), stage, manifest, mappings, SelectedSdk, App,
+            .. Qualify, "--infer-references"], Root);
+        Assert.NotEqual(0, rejected.Code);
+        Assert.Contains("Reference inference requires reviewed SDK projects", rejected.Stderr);
+        Assert.Empty(Directory.GetFileSystemEntries(scratch.At("rejected")));
+
+        string RunSdk(params string[] args)
+        {
+            var result = Run(Dotnet, args, Root);
+            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            return result.Stdout;
+        }
     }
 
     [Fact]

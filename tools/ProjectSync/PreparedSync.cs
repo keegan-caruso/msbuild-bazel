@@ -37,14 +37,14 @@ internal sealed class PreparedWorkspace : IDisposable
         return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
     }
 
-    internal void ProjectSources(string root, bool packageBuild, bool inferReferences)
+    internal void ProjectSources(string root, bool packageBuild, bool compilePlaceholders)
     {
         {
             var createdDirs = new HashSet<string>(StringComparer.Ordinal) { root };
             foreach (var line in File.ReadLines(sourceManifest))
             {
                 var path = WorkspaceView.Safe(line);
-                var membershipOnly = inferReferences && path.EndsWith(".cs", StringComparison.Ordinal);
+                var membershipOnly = compilePlaceholders && path.EndsWith(".cs", StringComparison.Ordinal);
                 if (path is "graph.generated.json" or "graph.generated.bzl" || !Sources.Add(path) || (!membershipOnly && !File.Exists(path)))
                 {
                     throw new InvalidDataException("Invalid declared sync source: " + path);

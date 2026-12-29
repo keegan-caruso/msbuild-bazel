@@ -13,9 +13,22 @@ internal sealed partial class Scenario
                 else if (step["delete"] is { } file) Delete(file.ToString());
                 else
                 {
-                    var output = Nested(step["args"]!.Deserialize<string[]>()!, failure: (bool?)step["failure"] == true);
+                    var args = step["args"]!.Deserialize<string[]>()!;
+                    var spawns = step["spawns"]?.Deserialize<Dictionary<string, int>>();
+                    var log = Path.Combine(Scratch, "step-execution.json");
+                    var output = Nested(spawns is null ? args : [args[0], "--execution_log_json_file=" + log, .. args[1..]],
+                        failure: (bool?)step["failure"] == true);
                     foreach (string text in step["contains"]?.Deserialize<string[]>() ?? []) Contains(output, text);
                     if (step["file"] is { } expected) Check(File.Exists(expected.ToString()), $"Missing {expected}");
+                    if (spawns is not null)
+                    {
+                        var actions = Actions(log);
+                        foreach (var (mnemonic, count) in spawns)
+                        {
+                            var actual = actions.Count(action => (string?)action["mnemonic"] == mnemonic);
+                            Check(actual == count, $"Expected {count} {mnemonic} actions, got {actual}");
+                        }
+                    }
                 }
             }
             return;
@@ -42,6 +55,7 @@ internal sealed partial class Scenario
             case "evaluation_reuse": EvaluationReuse(); break;
             case "evaluation_transfer": EvaluationTransfer(); break;
             case "external_projects": ExternalProjects(); break;
+            case "project_groups": ProjectGroups(); break;
             case "execution_requirements": ExecutionRequirements(); break;
             case "graph_layouts": GraphLayouts(); break;
             case "il_sdk": IlSdk(); break;

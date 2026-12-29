@@ -125,6 +125,7 @@ internal static class Program
         var partitionReportOpt = new Option<bool>("--partition-report");
         var packageBuildOpt = new Option<bool>("--package-build");
         var inferReferencesOpt = new Option<bool>("--infer-references");
+        var compileMembershipOpt = new Option<bool>("--compile-membership");
         var resolveReferencesOpt = new Option<bool>("--resolve-references");
         var packageInputOpt = new Option<string[]>("--package-input")
         {
@@ -138,6 +139,7 @@ internal static class Program
         var inputsOpt = new Option<string?>("--inputs");
         var runfilesOpt = new Option<string?>("--runfiles");
         var mappingsOpt = new Option<string?>("--mappings");
+        var groupPlanOpt = new Option<string?>("--group-plan");
 
         root.Add(workspace);
         root.Add(sdkDirectoryArg);
@@ -146,6 +148,7 @@ internal static class Program
         root.Add(partitionReportOpt);
         root.Add(packageBuildOpt);
         root.Add(inferReferencesOpt);
+        root.Add(compileMembershipOpt);
         root.Add(resolveReferencesOpt);
         root.Add(packageInputOpt);
         root.Add(configurationOpt);
@@ -153,6 +156,7 @@ internal static class Program
         root.Add(inputsOpt);
         root.Add(runfilesOpt);
         root.Add(mappingsOpt);
+        root.Add(groupPlanOpt);
 
         root.SetAction(parseResult =>
         {
@@ -173,7 +177,20 @@ internal static class Program
             Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE", null);
             var packageBuild = parseResult.GetValue(packageBuildOpt);
             var inferReferences = parseResult.GetValue(inferReferencesOpt);
-            preparation?.ProjectSources(rootPath, packageBuild, inferReferences);
+            var compileMembership = parseResult.GetValue(compileMembershipOpt);
+            var resolveReferences = parseResult.GetValue(resolveReferencesOpt);
+            var partitionReport = parseResult.GetValue(partitionReportOpt);
+            if (compileMembership && (preparation is null || packageBuild || inferReferences || resolveReferences ||
+                partitionReport || packageInputs.Length != 0 || mappings is not null ||
+                projects.Any(project => !project.EndsWith(".csproj", StringComparison.Ordinal))))
+            {
+                throw new InvalidDataException("Compile membership requires prepared package-free Sync without mappings");
+            }
+            preparation?.ProjectSources(rootPath, packageBuild, inferReferences || compileMembership);
+            var groupPlan = parseResult.GetValue(groupPlanOpt) is { } groupPlanFile
+                ? ProjectGroupPlan.Read(groupPlanFile, projects, preparation ??
+                    throw new InvalidDataException("Project groups require prepared Sync"))
+                : null;
             var staging = !packageBuild ? WorkspaceStagingMode.Evaluation :
                 preparation is null ? WorkspaceStagingMode.PackageCopy : WorkspaceStagingMode.PreparedPackage;
             using var view = WorkspaceView.Create(
@@ -184,6 +201,10 @@ internal static class Program
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");
+            }
+            if (compileMembership && (view.DefaultPackageLock is not null || view.Labels.Count != 0 || view.GraphBindingLabels.Count != 0))
+            {
+                throw new InvalidDataException("Compile membership requires declared workspace sources without package locks, producers or tool bindings");
             }
             GraphGenerator.Run(new SyncOptions(
                 Root: view.Root,
@@ -197,12 +218,14 @@ internal static class Program
                 PackageBuild: packageBuild,
                 PackageInputs: packageInputs,
                 Mappings: new GraphMappings(mappings),
-                ResolveReferences: parseResult.GetValue(resolveReferencesOpt),
+                ResolveReferences: resolveReferences,
                 PublicationRoot: preparation?.Output,
                 SingleNode: singleNode,
-                PartitionReport: parseResult.GetValue(partitionReportOpt),
+                PartitionReport: partitionReport,
                 DeclaredSources: preparation?.Sources,
-                InferReferences: inferReferences));
+                InferReferences: inferReferences,
+                GroupPlan: groupPlan,
+                CompileMembership: compileMembership));
             return 0;
         });
 

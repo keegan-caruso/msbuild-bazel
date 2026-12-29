@@ -1,8 +1,10 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
+load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node")
 
 load(":paths.bzl", "quote", "runfile")
+load(":providers.bzl", "MSBuildCompileMembershipInfo")
 load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
 
 def _sync_flags(ctx):
@@ -23,6 +25,8 @@ def _sync_flags(ctx):
         flags.append("--resolve-references")
     if ctx.attr.infer_references:
         flags.append("--infer-references")
+    if ctx.attr.compile_membership:
+        flags.append("--compile-membership")
     for path in ctx.attr.package_inputs:
         flags.extend(["--package-input", path])
     return flags
@@ -39,29 +43,12 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         validations: Package validation receipts required only by the action.
 
     Returns:
-        DefaultInfo with the JSON contract or the prepared declarations and their publisher.
+        Prepared contract, grouped contracts, or the runnable publisher.
     """
     if ctx.label.repo_name:
         fail("Cached sync requires the main workspace root package")
-    if not ctx.files.srcs:
-        fail("Cached sync requires a nonempty srcs workspace snapshot")
-
     if ctx.attr.infer_references and tc.is_windows:
         fail("infer_references requires direct POSIX Sync preparation")
-    content = []
-    for file in ctx.files.srcs:
-        if not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package:
-            fail("sync srcs require authored files from the root Bazel package; use inputs for producers")
-        path = (file.owner.package + "/" if file.owner.package else "") + file.owner.name
-        if path in ["graph.generated.json", "graph.generated.bzl"]:
-            fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
-
-        # The parameter file below keys Sync on membership. Build still
-        # receives each Compile file as an ordinary content input.
-        if not ctx.attr.infer_references or not path.endswith(".cs"):
-            content.append(file)
-        if path != file.path:
-            fail("Expected a workspace-relative sync source: " + file.path)
     stage = None
     if bound_files:
         stage = ctx.actions.declare_file(ctx.label.name + ".sync-stage.json")
@@ -71,10 +58,63 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
             for path, file in {runfile(ctx, file): file for file in bound_files}.items()
         ]))
 
+    if ctx.attr.group:
+        group = ctx.attr.group[ProjectGroupInfo]
+        contracts = {
+            label: _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope)
+            for label, scope in group.scopes.items()
+        }
+        providers = [
+            DefaultInfo(files = depset([contracts[group.label]])),
+            OutputGroupInfo(group_contracts = depset(contracts.values())),
+            ProjectGroupContractsInfo(
+                label = ctx.label,
+                group = group,
+                contracts = contracts,
+                configuration = ctx.attr.configuration,
+                framework = ctx.attr.framework,
+                dotnet = tc.dotnet,
+                sdk = tc.sdk,
+                sdk_version = tc.sdk_version,
+            ),
+        ]
+    else:
+        prepared = _prepare(ctx, tc, payload, manifest, bound_files, validations, stage)
+        if not getattr(ctx.attr, "_contract_only", False):
+            return sync_launcher(ctx, tc, payload, prepared = prepared)
+        providers = [DefaultInfo(files = depset([prepared]))]
+    if ctx.attr.compile_membership:
+        providers.append(MSBuildCompileMembershipInfo())
+    return providers
+
+def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope = None):
+    srcs = sorted(scope.srcs.to_list(), key = lambda file: file.path) if scope else ctx.files.srcs
+    if not srcs:
+        fail("Cached sync requires a nonempty srcs workspace snapshot")
+    compile_placeholders = ctx.attr.infer_references or ctx.attr.compile_membership
+    content = []
+    for file in srcs:
+        if not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package:
+            fail("sync srcs require authored files from the root Bazel package; use inputs for producers")
+        path = (file.owner.package + "/" if file.owner.package else "") + file.owner.name
+        if path in ["graph.generated.json", "graph.generated.bzl"]:
+            fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
+
+        # The parameter file below keys Sync on membership. Build still
+        # receives each Compile file as an ordinary content input.
+        if not compile_placeholders or not path.endswith(".cs"):
+            content.append(file)
+        if path != file.path:
+            fail("Expected a workspace-relative sync source: " + file.path)
+
     # A build can consume the JSON directly. The Starlark companion is also
     # produced by ProjectSync, but cannot be loaded during the same analysis.
     contract_only = getattr(ctx.attr, "_contract_only", False)
-    directory = ctx.label.name + ".sync-prepared"
+    if scope:
+        group_name = scope.name.replace("%", "%25").replace("/", "%2F")
+        directory = ctx.label.name + ".sync-groups/" + group_name
+    else:
+        directory = ctx.label.name + ".sync-prepared"
     if contract_only:
         prepared = ctx.actions.declare_file(directory + "/graph.generated.json")
         outputs = [prepared, ctx.actions.declare_file(directory + "/graph.generated.bzl")]
@@ -88,6 +128,9 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     if single_node(ctx):
         environment[SINGLE_NODE_ENV] = "1"
     inputs = content + bound_files + [payload, manifest]
+    if scope:
+        inputs.append(scope.plan)
+        flags.extend(["--group-plan", scope.plan.path])
     if stage:
         inputs.append(stage)
     if ctx.file.mappings:
@@ -99,13 +142,13 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         resource_set = graph_resources if ctx.attr.resolve_references else None,
         execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildSyncPrepare",
-        progress_message = "Qualifying declared MSBuild graph %s" % ctx.label,
+        progress_message = "Qualifying MSBuild group %s" % scope.name if scope else "Qualifying declared MSBuild graph %s" % ctx.label,
     )
 
     # Let Bazel expand the declared file list, including on standalone
     # execution where enumerating the execroot would leak other inputs.
     paths = ctx.actions.args()
-    paths.add_all(ctx.files.srcs)
+    paths.add_all(srcs)
     paths.set_param_file_format("multiline")
     paths.use_param_file("%s", use_always = True)
     ctx.actions.run(
@@ -120,13 +163,11 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
             manifest.path,
             ctx.file.mappings.path if ctx.file.mappings else "-",
             tc.dotnet.dirname + "/sdk/" + tc.sdk_version,
-        ] + ctx.attr.projects + flags,
+        ] + (scope.projects if scope else ctx.attr.projects) + flags,
         **action
     )
 
-    if contract_only:
-        return [DefaultInfo(files = depset([prepared]))]
-    return sync_launcher(ctx, tc, payload, prepared = prepared)
+    return prepared
 
 def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = [], validations = None):
     """Launch a ProjectSync command with its declared runfiles.
