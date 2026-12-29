@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
-load("//msbuild/source_sdk:source_action.bzl", "NativeDriverInfo", "sdk_layout", "source_sdk")
+load("//msbuild/source_sdk:source_action.bzl", "NativeDriverInfo", "sdk_layout", "sdk_zstd", "source_sdk")
 load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "run_staged_graph")
 load(":helpers.bzl", "action", "request")
 
@@ -102,6 +102,13 @@ def _sdk_args(env, target, large):
         env.expect.that_bool(args[9].endswith("command_archive_input.nupkg")).equals(True)
         env.expect.that_str(args[10]).equals("overlay/space ' $destination")
 
+def _zstd_tools(env, targets):
+    compress = action(targets.archive, "SourceSdkZstd")
+    extract = action(targets.layout, "SourceSdkLayout")
+    env.expect.that_bool(compress.argv[0].endswith("/command_zstd_tool.sh")).equals(True)
+    env.expect.that_str(extract.env["SDK_ZSTD"]).equals(compress.argv[0])
+    env.expect.that_collection([file.path for file in extract.inputs.to_list()]).contains(compress.argv[0])
+
 def _driver(ctx):
     directory = ctx.actions.declare_directory(ctx.label.name + "/driver root")
     ctx.actions.run_shell(outputs = [directory], arguments = [directory.path], command = 'mkdir -p "$1"')
@@ -164,6 +171,11 @@ def deferred_command_tests(name):
             tags = ["manual"],
         )
         analysis_test(name = target + "_test", target = ":" + target, impl = lambda env, target, large = large: _sdk_args(env, target, large))
+
+    native.genrule(name = "command_zstd_tool", outs = ["command_zstd_tool.sh"], cmd = "touch $@", executable = True, tags = ["manual"])
+    sdk_zstd(name = "command_zstd", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
+    sdk_layout(name = "command_zstd_layout", archive = ":command_zstd", compressor = ":command_zstd_tool", tags = ["manual"])
+    analysis_test(name = name + "_zstd_tools", targets = {"archive": ":command_zstd", "layout": ":command_zstd_layout"}, impl = _zstd_tools)
 
     _driver_rule(name = "command_driver", tags = ["manual"])
     source_sdk(name = "command_vmr", driver = ":command_driver", sandbox = ":dotnet", native_tools = ":dotnet", sources = ":command_archive", bootstrap = ":command_archive", direct_layout = True, stages = [Label("//msbuild/source_sdk:runtime.sh"), Label("//msbuild/source_sdk:compiler.sh")], system_bwrap = True, tags = ["manual"])

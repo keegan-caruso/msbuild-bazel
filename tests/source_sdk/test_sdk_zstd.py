@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -48,9 +49,16 @@ class SdkZstdTests(unittest.TestCase):
             self.assertEqual(report['tarSha256'], hashlib.sha256(raw.getvalue()).hexdigest())
             self.assertEqual(report['zstdSha256'], hashlib.sha256(first).hexdigest())
             self.assertEqual(report['compression']['checksum_flag'], 1)
-            _, action = layout(root, [], [])
-            action['arguments'][0] = str(compressed)
-            subprocess.run(['bash', '-c', action['command'].replace('python3 ', shlex.quote(sys.executable) + ' '), 'layout', *action['arguments']], check=True)
+            with self.assertRaisesRegex(ValueError, 'declared compressor'):
+                layout(root, [], [], archive=compressed)
+            tool = root / 'zstd tool'
+            script = Path(__file__).with_name('sdk_zstd.py')
+            tool.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
+            tool.chmod(0o755)
+            _, action = layout(root, [], [], archive=compressed, compressor=tool)
+            self.assertEqual([f.path for f in action['tools']], [str(tool)])
+            subprocess.run(['bash', '-c', action['command'], 'layout', *action['arguments']],
+                           env=os.environ | action['env'], check=True)
             self.assertEqual((root / 'layout/dotnet').read_bytes(), b'host\0')
             self.assertEqual((root / 'layout/dotnet').stat().st_mode & 0o777, 0o755)
             self.assertTrue((root / 'layout/sdk/link').is_symlink())

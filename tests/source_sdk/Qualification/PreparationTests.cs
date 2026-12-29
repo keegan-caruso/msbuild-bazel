@@ -47,8 +47,12 @@ internal sealed partial class Qualification
         var old = Combine(root, "arm64");
         Fresh(old);
         Reject(() => Declarations(old, "/rules", "arm64", legacy, managed: true), "ARM64 SDK 11");
+        var uncompressed = Combine(root, "default");
+        Fresh(uncompressed);
+        Declarations(uncompressed, "/rules", "arm64", legacy);
+        Require(Digest(Combine(uncompressed, "MODULE.bazel")) == "b69941f714ce87b655b22c8985dcb6bbb060f3737d556b96f81f3a625e75c984", "Default module drift");
+        Require(Targets(uncompressed)["zstd_tool"] == null, "Default SDK must not depend on Python");
         Declarations(old, "/rules", "arm64", legacy, zstd: true);
-        Require(Digest(Combine(old, "MODULE.bazel")) == "b69941f714ce87b655b22c8985dcb6bbb060f3737d556b96f81f3a625e75c984", "Default module drift");
         var targets = Targets(old);
         var sdk = targets["sdk"]!;
         foreach (var (key, value) in new Dictionary<string, string>
@@ -65,6 +69,8 @@ internal sealed partial class Qualification
             (string?)targets["produced"]!["runtime_identifier"] == "linux-arm64", "Legacy SDK graph");
         Require((string?)targets["sdk_zstd"]!["rule"] == "sdk_zstd" && (string?)targets["layout_zstd"]!["archive"] == ":sdk_zstd" &&
             (string?)targets["layout"]!["archive"] == ":sdk" && (string?)targets["sdk_zstd_provenance"]!["output_group"] == "provenance" &&
+            (string?)targets["sdk_zstd"]!["compressor"] == ":zstd_tool" && (string?)targets["layout_zstd"]!["compressor"] == ":zstd_tool" &&
+            (string?)targets["zstd_tool"]!["rule"] == "py_binary" && (string?)targets["zstd_tool"]!["python_version"] == "3.15" &&
             File.Exists(Combine(old, "sdk_zstd.py")), "Compressed SDK targets");
 
         foreach (var managed in new[] { false, true })

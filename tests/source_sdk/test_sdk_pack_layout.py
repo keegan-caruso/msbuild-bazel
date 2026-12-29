@@ -8,12 +8,13 @@ from starlark_fixture import Args, File, capture, load_function
 
 
 def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_files=None,
-           sdk_directories=None, managed_only=False, keep_dotnet_tools=False, lean=()):
+           sdk_directories=None, managed_only=False, keep_dotnet_tools=False, lean=(), archive="sdk.tar.gz", compressor=None):
     """Run the Starlark implementation's Python-compatible body with action capture."""
     rules = Path(__file__).parents[2]
     namespace = dict(depset=list, DefaultInfo=lambda **kw: kw, OutputGroupInfo=lambda **kw: kw,
                      MSBuildSdkLayoutInfo=SimpleNamespace,
                      fail=lambda message: (_ for _ in ()).throw(ValueError(message)))
+    load_function(rules / 'msbuild/private/sdk_layout_files.bzl', 'sdk_prefix', namespace)
     load_function(rules / 'msbuild/private/sdk_layout_files.bzl', 'sdk_layout_info', namespace)
     load_function(rules / 'msbuild/source_sdk/source_action.bzl', '_sdk_layout', namespace)
     calls = []
@@ -25,7 +26,8 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
                                                split_frameworks=split_frameworks, packages={},
                                                sdk_version=sdk_version, sdk_files=sdk_files or [],
                                                sdk_directories=sdk_directories or []),
-                          file=SimpleNamespace(archive=declare('sdk.tar.gz')),
+                          file=SimpleNamespace(archive=declare(archive)),
+                          executable=SimpleNamespace(compressor=declare(compressor) if compressor else None),
                           files=SimpleNamespace(packages=[]),
                           actions=SimpleNamespace(args=Args, declare_file=declare,
                                                   declare_directory=lambda name: File(root / name, directory=True),
