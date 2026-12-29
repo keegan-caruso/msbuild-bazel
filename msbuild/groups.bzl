@@ -63,7 +63,7 @@ ProjectGroupContractInfo = provider(
 def _authored_paths(ctx, files):
     paths = {}
     for file in files:
-        if not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package or file.path != file.owner.name:
+        if file.is_directory or not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package or file.path != file.owner.name:
             fail("Project group sources must be authored files from the root Bazel package: " + file.path)
         if not safe_relative_path(file.path):
             fail("Graph source requires a safe workspace-relative destination: " + file.path)

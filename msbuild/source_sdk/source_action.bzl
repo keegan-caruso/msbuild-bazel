@@ -16,10 +16,11 @@ def _native_driver(ctx):
         ctx,
         direct.dotnet,
         ctx.file.driver_project,
-        depset([ctx.file.driver_project, ctx.file.driver_source], transitive = [direct.files]),
+        depset([ctx.file.driver_project, ctx.file.driver_source]),
         [driver],
         "SourceSdkDriver",
         launcher = build_launcher(ctx),
+        sdk_files = direct.files,
     )
     return [DefaultInfo(files = depset([driver])), NativeDriverInfo(runtime = bootstrap, directory = driver)]
 
@@ -34,14 +35,16 @@ native_driver = rule(
 )
 
 def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stage = None, previous = []):
-    inputs = [driver, ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, ctx.file.bootstrap]
+    inputs = [ctx.file.sources, ctx.file.bootstrap]
+    tools = [driver, ctx.file.sandbox, ctx.file.native_tools]
     args = ctx.actions.args()
     args.add_all([driver], format_each = "%s/Driver.dll", expand_directories = False)
     args.add_all([ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, "/source/build-native.sh", report], expand_directories = False)
     args.add_all(outputs, expand_directories = False)
     args.add_all([ctx.file.bootstrap], before_each = "--bootstrap", expand_directories = False)
     if stage:
-        inputs += [stage] + previous
+        inputs += previous
+        tools.append(stage)
         args.add("--sdk-stage", stage)
         args.add_all(previous, before_each = "--sdk-input", expand_directories = False)
     if ctx.attr.direct_layout:
@@ -52,7 +55,8 @@ def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stag
     ctx.actions.run(
         executable = direct.dotnet if direct else bootstrap.directory.path + "/dotnet",
         arguments = [args],
-        inputs = depset(inputs, transitive = [direct.files if direct else bootstrap.files]),
+        inputs = inputs,
+        tools = depset(tools, transitive = [direct.files if direct else bootstrap.files]),
         outputs = outputs + [report],
         mnemonic = mnemonic,
         progress_message = message,
@@ -133,8 +137,8 @@ _source_sdk_rule = rule(
         "stages": attr.label_list(allow_files = [".sh"]),
         "system_bwrap": attr.bool(doc = "Verify and use root-owned packaged /usr/bin/bwrap; no fallback."),
         "driver": attr.label(providers = [NativeDriverInfo], mandatory = True, cfg = "exec"),
-        "sandbox": attr.label(allow_single_file = True, mandatory = True),
-        "native_tools": attr.label(allow_single_file = True, mandatory = True),
+        "sandbox": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
+        "native_tools": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
         "sources": attr.label(allow_single_file = True, mandatory = True),
         "bootstrap": attr.label(allow_single_file = True, mandatory = True),
     },

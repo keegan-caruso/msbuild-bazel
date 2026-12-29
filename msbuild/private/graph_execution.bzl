@@ -1,7 +1,8 @@
 """Graph action execution dispatch: direct sandbox, BuildLauncher, shell, and Bubblewrap."""
 
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
-load(":native_tools.bzl", "build_launcher", "unified_native_tools")
+load(":native_tools.bzl", "NATIVE_TOOLS_TYPE", "build_launcher", "unified_native_tools")
+load(":paths.bzl", "TOOLCHAIN")
 
 def _staging_arguments(row):
     source, destination = row
@@ -97,6 +98,8 @@ def run_direct_graph(ctx, plan, exec_spec):
         action_env["RULES_MSBUILD_GRAPH_PROFILE"] = "1"
     ctx.actions.run(
         executable = tc.dotnet,
+        toolchain = TOOLCHAIN,
+        tools = exec_spec.tools,
         arguments = [direct],
         inputs = action_inputs,
         outputs = outputs,
@@ -143,7 +146,7 @@ def run_staged_graph(ctx, plan, exec_spec):
     action = dict(
         resource_set = resources if linux_stable_paths or ctx.attr.partition_contracts or shared or cached else None,
         inputs = action_inputs,
-        tools = [tc.dotnet],
+        tools = exec_spec.tools,
         outputs = outputs,
         env = action_env,
         execution_requirements = {"block-network": "1"},
@@ -177,7 +180,7 @@ def run_staged_graph(ctx, plan, exec_spec):
         content.add("]}")
         ctx.actions.write(request, content)
         action["inputs"] = depset([request], transitive = [action_inputs])
-        ctx.actions.run(executable = native_launcher, arguments = ["graph", request.path], **action)
+        ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", request.path], **action)
         return
 
     params = _shell_args(ctx, args, staging)
@@ -186,7 +189,7 @@ def run_staged_graph(ctx, plan, exec_spec):
         params.set_param_file_format("multiline")
         params.use_param_file("@%s", use_always = True)
     if native_launcher and not linux_stable_paths:
-        ctx.actions.run(executable = native_launcher, arguments = ["graph", params], **action)
+        ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", params], **action)
         return
 
     launcher = ctx.actions.declare_file(ctx.label.name + ".build.sh")
@@ -201,11 +204,11 @@ def run_staged_graph(ctx, plan, exec_spec):
     )
     if unused and not tc.is_windows:
         # Execute the script by its shebang on the execution platform.
-        ctx.actions.run(executable = launcher, arguments = [params], **action)
+        ctx.actions.run(executable = launcher, toolchain = TOOLCHAIN, arguments = [params], **action)
     else:
         # Windows needs Bazel's execution shell. run_shell cannot prune
         # unused inputs, so keep the full input set for this fallback.
         if unused:
             action.pop("unused_inputs_list")
-        action["inputs"] = depset([launcher], transitive = [action_inputs])
-        ctx.actions.run_shell(command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)
+        action["tools"] = depset([launcher], transitive = [exec_spec.tools])
+        ctx.actions.run_shell(toolchain = TOOLCHAIN, command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)

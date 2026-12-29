@@ -15,11 +15,12 @@ def _products_tool(ctx):
         ctx,
         sdk.dotnet,
         ctx.file._project,
-        depset([ctx.file._project] + ctx.files._srcs, transitive = [sdk.managed]),
+        depset([ctx.file._project] + ctx.files._srcs),
         [tool],
         "WinFormsProductsBootstrap",
         launcher = build_launcher(ctx),
         sdk_toolchain = _SDK,
+        sdk_files = sdk.managed,
     )
     return [DefaultInfo(files = depset([tool]))]
 

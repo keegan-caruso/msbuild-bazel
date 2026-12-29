@@ -26,16 +26,25 @@ def _sync(ctx):
     runner = ctx.file._runner
     if not lock.archive_by_directory:
         fail("Runtime sync requires canonical locked NuGet archives")
-    contract = ctx.actions.declare_file("graph.generated.json")
-    trees = {name: ctx.actions.declare_directory("projected/" + name) for name in _TREES}
-    root_files = {name: ctx.actions.declare_file("projected/root/" + name) for name in _BUILD}
-    config = ctx.actions.declare_file("projected/root/NuGet.config")
-    inventory = ctx.actions.declare_file("projected/inventory.json")
+    overlay = {}
+    for target in ctx.attr.overlay:
+        files = target[DefaultInfo].files.to_list()
+        if (len(files) != 1 or not files[0].is_source or files[0].is_directory or files[0].owner != target.label or
+            target.label.repo_name != ctx.label.repo_name or target.label.package != ctx.label.package):
+            fail("Runtime overlays require source file labels from the runtime package: %s" % target.label)
+        overlay[target.label.name] = files[0].path
+    prefix = ctx.label.name + ".sync/"
+    contract = ctx.actions.declare_file(prefix + "graph.generated.json")
+    trees = {name: ctx.actions.declare_directory(prefix + "projected/" + name) for name in _TREES}
+    root_files = {name: ctx.actions.declare_file(prefix + "projected/root/" + name) for name in _BUILD}
+    config = ctx.actions.declare_file(prefix + "projected/root/NuGet.config")
+    inventory = ctx.actions.declare_file(prefix + "projected/inventory.json")
     assembly = runner.path + "/ProjectSync.dll"
     sdk = tc.dotnet.dirname + "/sdk/" + tc.sdk_version
     env = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"} | sync_profile_env(ctx)
-    tool_inputs = [runner, ctx.file.recipe, ctx.file.outputs, ctx.file._common]
-    dependencies = [tc.sdk, lock.archives, lock.validations]
+    tools = depset([runner], transitive = [tc.sdk])
+    metadata = [ctx.file.recipe, ctx.file.outputs, ctx.file._common]
+    dependencies = [lock.archives, lock.validations]
     product = {
         "Version": ctx.attr.version,
         "Recipe": ctx.file.recipe.path,
@@ -48,7 +57,7 @@ def _sync(ctx):
     _write_request(ctx, projection, product | {
         "Archive": ctx.file.archive.path,
         "Revision": ctx.attr.revision,
-        "Overlay": {file.owner.name: file.path for file in ctx.files.overlay},
+        "Overlay": overlay,
         "RestoreRoot": _ROOT,
         "BuildRoot": _BUILD,
         "Trees": {name: tree.path for name, tree in trees.items()},
@@ -60,8 +69,10 @@ def _sync(ctx):
         mnemonic = "RuntimeSourceProjection",
         progress_message = "Projecting standalone runtime sources %s" % ctx.label,
         executable = tc.dotnet,
+        tools = tools,
+        toolchain = _SDK,
         arguments = [assembly, "runtime-project", sdk, projection.path],
-        inputs = depset(tool_inputs + [projection, ctx.file.archive] + ctx.files.overlay, transitive = dependencies),
+        inputs = depset(metadata + [projection, ctx.file.archive] + ctx.files.overlay, transitive = dependencies),
         outputs = trees.values() + root_files.values() + [config, inventory],
         env = env,
         execution_requirements = {"block-network": "1"},
@@ -82,8 +93,10 @@ def _sync(ctx):
         mnemonic = "RuntimeGraphSync",
         progress_message = "Synchronizing standalone runtime %s" % ctx.label,
         executable = tc.dotnet,
+        tools = tools,
+        toolchain = _SDK,
         arguments = [assembly, "runtime-qualify", sdk, request.path],
-        inputs = depset(tool_inputs + [request, config, inventory] + root_files.values() + build_trees.values(), transitive = dependencies),
+        inputs = depset(metadata + [request, config, inventory] + root_files.values() + build_trees.values(), transitive = dependencies),
         outputs = [contract],
         env = env,
         execution_requirements = {"block-network": "1"},
@@ -148,13 +161,11 @@ def runtime_sync(name, prefix, source, platform, overlay, packages, constraints)
         target_compatible_with = constraints,
         exec_compatible_with = constraints,
     )
-    for tree in _TREES:
-        group = tree.replace("/", "_")
-        native.filegroup(name = group, srcs = [":" + name], output_group = group)
-    for path in _BUILD:
-        group = _root_group(path)
-        native.filegroup(name = group, srcs = [":" + name], output_group = group)
+    groups = [tree.replace("/", "_") for tree in _TREES] + [_root_group(path) for path in _BUILD]
+    labels = {group: name + "_" + group for group in groups}
+    for group, target in labels.items():
+        native.filegroup(name = target, srcs = [":" + name], output_group = group)
     return struct(
-        restore_paths = {":restore_src": "src", ":restore_eng": "eng"} | {":" + _root_group(path): path for path in _ROOT},
-        build_paths = {":build_src": "src", ":build_eng": "eng"} | {":" + _root_group(path): path for path in _BUILD},
+        restore_paths = {":" + labels["restore_" + path]: path for path in ["src", "eng"]} | {":" + labels[_root_group(path)]: path for path in _ROOT},
+        build_paths = {":" + labels["build_" + path]: path for path in ["src", "eng"]} | {":" + labels[_root_group(path)]: path for path in _BUILD},
     )

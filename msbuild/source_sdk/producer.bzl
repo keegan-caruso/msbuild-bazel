@@ -2,7 +2,7 @@
 
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "unified_artifact_tools")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "NATIVE_TOOLS_TYPE", "unified_artifact_tools")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
 load(":source_action.bzl", "native_driver", "source_sdk")
@@ -16,7 +16,6 @@ def _prepare(ctx):
     arguments = ctx.actions.args()
     arguments.add_all([ctx.file.key, ctx.file.signature], expand_directories = False)
     if native_tool:
-        inputs = depset(common_inputs, transitive = [packages])
         tools = [native_tool]
         arguments.add(native_tool)
         source_arg = "$4"
@@ -26,15 +25,15 @@ def _prepare(ctx):
         direct = getattr(controller, "runfiles_host", None)
         host_dotnet = direct.dotnet if direct else controller.directory.path + "/dotnet"
         host_files = direct.files if direct else controller.files
-        inputs = depset(common_inputs, transitive = [host_files, packages, ctx.attr.runner[DefaultInfo].files])
-        tools = []
+        tools = depset([ctx.file.entry], transitive = [host_files, ctx.attr.runner[DefaultInfo].files])
         arguments.add_all([host_dotnet, ctx.file.entry], expand_directories = False)
         source_arg = "$5"
         dispatch = 'host="$3"; tool="$4"; shift 4\n"$host" "$tool" prepare-sdk "$@"'
     arguments.add_all([ctx.file.source, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin, sources, bootstrap], expand_directories = False)
     arguments.add_all(packages, expand_directories = False)
     ctx.actions.run_shell(
-        inputs = inputs,
+        inputs = depset(common_inputs, transitive = [packages]),
+        toolchain = NATIVE_TOOLS_TYPE if native_tool else None,
         tools = tools,
         outputs = [sources, bootstrap],
         arguments = [arguments],
@@ -48,7 +47,8 @@ grep -F '[GNUPG:] VALIDSIG A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E ' "$HOME/sig
 """ % (source_arg, dispatch),
         mnemonic = "SourceSdkPrepare",
         progress_message = "Verifying signed .NET source and preparing offline SDK bootstrap inputs",
-        execution_requirements = {"block-network": "1"},
+        # Signature verification uses the Ubuntu worker's gpg and gpgv.
+        execution_requirements = {"block-network": "1", "no-remote-exec": "1"},
     )
     return [DefaultInfo(files = depset([sources, bootstrap])), OutputGroupInfo(sources = depset([sources]), bootstrap = depset([bootstrap]))]
 

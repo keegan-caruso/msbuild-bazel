@@ -35,6 +35,7 @@ def _graph_command(ctx):
         tc = tc,
         args = args,
         inputs = depset([source, tree]),
+        tools = depset([tc.dotnet]),
         outputs = [output],
         unused = None,
         env = {},
