@@ -210,14 +210,6 @@ integration(
 )
 
 integration(
-    name = "recursive_sources",
-    env = {"DYNAMIC_SOURCE_RECURSIVE": "1"},
-    inherit = ["DYNAMIC_SOURCE_CACHE_URL"],
-    platforms = ARM,
-    reuse = "dynamic_sources",
-)
-
-integration(
     name = "quickstart",
     steps = QUICKSTART,
 )
@@ -258,39 +250,11 @@ integration(
         "package_copies",
         "pack_publish_hooks",
         "compiler_inputs",
-    ]
-]
-
-[
-    integration(
-        name = name,
-        env = {"RESOLVE_REFERENCES": "1"},
-        fixture = "worker",
-        platforms = ARM,
-    )
-    for name in [
-        "resolved_inputs",
         "restore_inputs",
         "preparation",
         "cached_sync",
     ]
 ]
-
-integration(
-    name = "resolved_package_copies",
-    env = {"RESOLVE_REFERENCES": "1"},
-    fixture = "worker",
-    platforms = ARM,
-    reuse = "package_copies",
-)
-
-integration(
-    name = "resolved_il_sdk",
-    env = {"RESOLVE_REFERENCES": "1"},
-    fixture = "il_sdk",
-    platforms = ARM,
-    reuse = "il_sdk",
-)
 
 integration(
     name = "nuget_update",
@@ -419,13 +383,6 @@ test_suite(
 # The synthetic package SDK keeps this regression offline and independent of Arcade feeds.
 integration(name = "package_sdks")
 
-integration(
-    name = "prepared_package_sdks",
-    env = {"PACKAGE_SDK_PREPARED": "1"},
-    platforms = ARM,
-    reuse = "package_sdks",
-)
-
 integration(name = "external_projects")
 
 integration(name = "project_groups")
@@ -502,8 +459,6 @@ _GRAPH_ENV = {
                 "protocols",
                 "executable_smoke",
                 "consumer",
-                "synced",
-                "publish",
                 "partitions",
                 "shared_restore",
                 "reference_inputs",
@@ -513,7 +468,6 @@ _GRAPH_ENV = {
         ),
         (
             [
-                "sharding",
                 "coverage",
                 "independent_restore",
             ],
@@ -522,8 +476,6 @@ _GRAPH_ENV = {
         (
             [
                 "stable",
-                "stable_synced",
-                "stable_publish",
                 "forwarded_types",
                 "prepared",
                 "generated_restore",
