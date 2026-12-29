@@ -6,7 +6,7 @@ load(":group_metadata.bzl", "group_scopes")
 
 load(":paths.bzl", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo")
-load(":shell_launcher.bzl", "shell_launcher", "shell_runfiles", "write_shell_script")
+load(":shell_launcher.bzl", "runfiles_prelude", "shell_launcher", "shell_runfiles")
 
 def _sync_flags(ctx):
     """Collect common project synchronization options.
@@ -32,7 +32,7 @@ def _sync_flags(ctx):
         flags.extend(["--package-input", path])
     return flags
 
-def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
+def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_trees):
     """Create cacheable preparation and its runnable publisher.
 
     Args:
@@ -42,6 +42,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         manifest: Producer and package bindings.
         bound_files: Producer, package and task-tool artifacts.
         validations: Package validation receipts required only by the action.
+        producer_trees: Directory Files already validated as explicit Sync producers.
 
     Returns:
         Prepared contract, grouped contracts, or the runnable publisher.
@@ -53,7 +54,6 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     stage = None
     if bound_files != None:
         stage = ctx.actions.declare_file(ctx.label.name + ".sync-stage.json")
-        producer_trees = {file: True for target in ctx.attr.inputs | ctx.attr.build_inputs for file in target[DefaultInfo].files.to_list() if file.is_directory}
         workspace = ctx.workspace_name
 
         def stage_file(file):
@@ -147,7 +147,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     inputs = content + [payload, manifest]
     if scope:
         inputs.append(scope.plan)
-        flags.extend(["--group-plan", scope.plan.path])
+        flags.extend(["--group-plan", scope.plan])
     if stage:
         inputs.append(stage)
     if ctx.file.mappings:
@@ -168,23 +168,27 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     paths.add_all(srcs, expand_directories = False)
     paths.set_param_file_format("multiline")
     paths.use_param_file("%s", use_always = True)
+    prefix = ctx.actions.args()
+    prefix.add_all([payload], format_each = "%s/ProjectSync.dll", expand_directories = False)
+    prefix.add("prepare")
+    arguments = ctx.actions.args()
+    arguments.add_all([destination, stage if stage else "-", manifest, ctx.file.mappings if ctx.file.mappings else "-", tc.dotnet.dirname + "/sdk/" + tc.sdk_version], expand_directories = False)
+    arguments.add_all(scope.projects if scope else ctx.attr.projects, expand_directories = False)
+    arguments.add_all(flags, expand_directories = False)
     ctx.actions.run(
         executable = tc.dotnet,
         env = environment,
-        arguments = [
-            payload.path + "/ProjectSync.dll",
-            "prepare",
-            paths,
-            destination,
-            stage.path if stage else "-",
-            manifest.path,
-            ctx.file.mappings.path if ctx.file.mappings else "-",
-            tc.dotnet.dirname + "/sdk/" + tc.sdk_version,
-        ] + (list(scope.projects) if scope else ctx.attr.projects) + flags,
+        arguments = [prefix, paths, arguments],
         **action
     )
 
     return prepared
+
+def _argument_json(value):
+    return json.encode(value)
+
+def _shell_argument_line(value):
+    return quote(value) + " \\"
 
 def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = None, validations = None):
     """Launch a ProjectSync command with its declared runfiles.
@@ -235,13 +239,15 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
         "update": 'update "$workspace" "$DOTNET_ROOT/sdk/"' + quote(tc.sdk_version),
         "sync": '"$workspace" "$DOTNET_ROOT/sdk/"' + quote(tc.sdk_version),
     }[mode]
-    argv += "".join([" " + quote(arg) for arg in arguments])
+    suffix = ""
     if mappings:
-        argv += ' --mappings "$mappings"'
+        suffix += ' --mappings "$mappings"'
     if manifest:
-        argv += ' --inputs "$inputs" --runfiles "$runfiles_context"'
+        suffix += ' --inputs "$inputs" --runfiles "$runfiles_context"'
     launcher = ctx.actions.declare_file(ctx.label.name)
-    write_shell_script(ctx, launcher, """#!/usr/bin/env bash
+    content = ctx.actions.args()
+    content.set_param_file_format("multiline")
+    content.add("#!/usr/bin/env bash\n" + runfiles_prelude(ctx) + """
 set -euo pipefail
 resolve_runfile %s
 dotnet="$RULES_MSBUILD_RESOLVED_RUNFILE"
@@ -252,8 +258,10 @@ workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
 case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")"; workspace="$(native_path "$workspace")" ;; esac
 %s
 %s
-exec "$dotnet" "$runner" %s "$@"
-""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), shell_env_exports(DOTNET_ISOLATED_ENV), "\n".join(setup), argv))
+exec "$dotnet" "$runner" %s""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), shell_env_exports(DOTNET_ISOLATED_ENV), "\n".join(setup), argv) + " \\")
+    content.add_all(arguments, map_each = _shell_argument_line, expand_directories = False)
+    content.add(suffix + ' "$@"\n')
+    ctx.actions.write(launcher, content, is_executable = True)
     return [DefaultInfo(
         files = depset([prepared]) if prepared else None,
         executable = shell_launcher(ctx, launcher),

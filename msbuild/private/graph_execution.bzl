@@ -12,6 +12,16 @@ def _staging_json(row):
     source, destination = row
     return json.encode({"source": source.path if source else "", "destination": destination})
 
+def _input_source(item):
+    source = item["source"]
+    return source.path if type(source) == "File" else source
+
+def _input_arguments(item):
+    return [_input_source(item), item["destination"]]
+
+def _input_json(item):
+    return json.encode({"source": _input_source(item), "destination": item["destination"]})
+
 def _shell_args(ctx, request, staging):
     args = ctx.actions.args()
     args.add_all([
@@ -28,8 +38,7 @@ def _shell_args(ctx, request, staging):
         "1" if request["retain"] else "0",
         request["plan"] or "-",
     ])
-    for item in request["inputs"]:
-        args.add_all([item["source"], item["destination"]])
+    args.add_all(request["inputs"], map_each = _input_arguments, expand_directories = False)
     if staging != None:
         args.add_all(staging, map_each = _staging_arguments, expand_directories = False)
     return args
@@ -74,12 +83,13 @@ def run_direct_graph(ctx, plan, exec_spec):
     if processors:
         action_env["DOTNET_PROCESSOR_COUNT"] = processors
     direct = ctx.actions.args()
-    direct.add_all(["exec", runner.path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path])
+    direct.add("exec")
+    direct.add_all([runner], format_each = "%s/GraphBuild.dll", expand_directories = False)
+    direct.add_all(["sandbox-action", tc.dotnet.dirname, contract, root, artifacts.plan], expand_directories = False)
 
     # The contract already names all source files. Only generated boundary
     # references have a different physical path in the execroot.
-    for destination, artifact in selection.compiler_inputs.items():
-        direct.add_all([artifact.path, destination])
+    direct.add_all([(file, destination) for destination, file in selection.compiler_inputs.items()], map_each = _staging_arguments, expand_directories = False)
     if getattr(selection, "group", None):
         direct.add_all(selection.compiler_staging, map_each = _staging_arguments, expand_directories = False)
     action_env.update(DOTNET_ISOLATED_ENV)

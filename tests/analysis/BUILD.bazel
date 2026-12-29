@@ -6,6 +6,7 @@ load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 load(":contracts.bzl", "contract_tests")
 load(":graph.bzl", "graph_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
+load(":ordinary_partitions.bzl", "ordinary_partition_tests")
 load(":packages.bzl", "packages_tests")
 load(":sdk_identity.bzl", "sdk_identity_tests")
 
@@ -73,6 +74,8 @@ filegroup(
 )
 
 native_launcher_tests(name = "native_launcher")
+
+ordinary_partition_tests(name = "ordinary_partitions")
 
 packages_tests(name = "packages")
 

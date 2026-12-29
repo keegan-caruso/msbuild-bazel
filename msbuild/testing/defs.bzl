@@ -1,7 +1,9 @@
 """Internal helpers for repository tests and qualification fixtures."""
 
 load("//msbuild/private:defaults.bzl", _DOTNET_ISOLATED_ENV = "DOTNET_ISOLATED_ENV")
+load("//msbuild/private:external_projects.bzl", _PartitionContractsInfo = "PartitionContractsInfo")
 load("//msbuild/private:graph_artifacts.bzl", _workspace_selection_args = "workspace_selection_args")
+load("//msbuild/private:graph_execution.bzl", _run_staged_graph = "run_staged_graph")
 
 load("//msbuild/private:sdk_bootstrap.bzl", _bootstrap_project = "bootstrap_project", _sdk_runner = "sdk_runner", _sdk_runtime = "sdk_runtime", _sdk_runtime_toolchain = "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_components.bzl", _sdk_components = "sdk_components")
@@ -16,7 +18,9 @@ DOTNET_ISOLATED_ENV = _DOTNET_ISOLATED_ENV
 MSBuildSdkLayoutInfo = _MSBuildSdkLayoutInfo
 SHELL_TOOLCHAIN = _SHELL_TOOLCHAIN
 RunnerSdkInfo = _RunnerSdkInfo
+PartitionContractsInfo = _PartitionContractsInfo
 bootstrap_project = _bootstrap_project
+run_staged_graph = _run_staged_graph
 sdk_archive = _sdk_archive
 sdk_components = _sdk_components
 sdk_files = _sdk_files

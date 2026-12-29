@@ -204,7 +204,7 @@ internal sealed partial class Scenario
     {
         string[] options = ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + OutputBase, args[0]];
         var cache = Env("RULES_MSBUILD_TEST_REPOSITORY_CACHE");
-        if (cache != "" && args[0] is "build" or "test" or "run") options = [.. options, "--repository_cache=" + cache];
+        if (cache != "" && args[0] is "build" or "test" or "run" or "coverage") options = [.. options, "--repository_cache=" + cache];
         Console.WriteLine($"bazel {Describe(args)}");
         string[] command = standalone ?? [Env("BIT_BAZEL_BINARY")];
         return Invoke(command[0], [.. command[1..], .. options, .. args[1..]], failure, stdoutOnly);

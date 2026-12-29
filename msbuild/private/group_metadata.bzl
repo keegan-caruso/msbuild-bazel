@@ -1,5 +1,7 @@
 """Shared group declarations and terminal Sync validation."""
 
+load(":coverage.bzl", "merge_coverage_sources")
+
 def _group_json(record):
     return json.encode(record.label) + ":" + json.encode(struct(
         projects = {path: metadata for path, metadata in record.products},
@@ -24,7 +26,7 @@ def _source_sets(srcs, shared, dependencies):
         build_files = depset(transitive = [local_files] + [dep.source_set.content for dep in dependencies]),
         build_staging = depset(transitive = [local_staging] + [dep.source_set.content_staging for dep in dependencies]),
         own_compile = compile_files,
-        compile_files = depset(transitive = [depset(compile_files)] + [dep.source_set.compile_files for dep in dependencies]),
+        coverage = merge_coverage_sources({file.path: file for file in compile_files}, [dep.source_set.coverage for dep in dependencies]),
     )
 
 def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, dependencies):

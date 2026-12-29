@@ -107,20 +107,22 @@ def _sync_impl(ctx):
     if ctx.attr.nuget_update and ctx.attr.srcs:
         fail("NuGet updates resolve packages explicitly; srcs caching is only for msbuild_sync")
     tc = ctx.toolchains[_TOOLCHAIN]
-    runner_target = ctx.attr._nuget_runner if (ctx.attr.nuget_update and tc.reuse_sdk_assemblies) else ctx.attr._runner
-    payload = runner_target[DefaultInfo].files.to_list()[0]
+    payload = ctx.file._nuget_runner if (ctx.attr.nuget_update and tc.reuse_sdk_assemblies) else ctx.file._runner
     if ctx.attr.nuget_update or ctx.attr.command:
         return sync_launcher(ctx, tc, payload)
     if any([target in ctx.attr.inputs for target in ctx.attr.build_inputs]):
         fail("A producer cannot be both inputs and build_inputs")
     bound = []
     input_files = []
+    producer_trees = {}
     for target, path in (ctx.attr.inputs | ctx.attr.build_inputs).items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1:
             fail("sync inputs require exactly one file or directory tree per label")
         bound.append({"path": path, "label": str(target.label), "runfile": _runfile(ctx, files[0]), "directory": files[0].is_directory, "buildOnly": target in ctx.attr.build_inputs})
         input_files.extend(files)
+        if files[0].is_directory:
+            producer_trees[files[0]] = True
     locks = {str(target.label): target for target in ctx.attr.package_locks + ([ctx.attr.package_lock] if ctx.attr.package_lock else [])}
 
     # Disposable Restore already expands these archives in a private package root.
@@ -158,7 +160,7 @@ def _sync_impl(ctx):
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
     files = depset(input_files + binding_files, transitive = [package_files]) if input_files or binding_files or identities else None
     if ctx.attr.srcs or ctx.attr.group:
-        return prepare_sync(ctx, tc, payload, manifest, files, validations)
+        return prepare_sync(ctx, tc, payload, manifest, files, validations, producer_trees)
     return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)
 
 _SYNC_ATTRS = {
@@ -182,8 +184,8 @@ _SYNC_ATTRS = {
     "package_lock_name": attr.string(),
     "package_locks": attr.label_list(providers = [MSBuildPackageLockInfo]),
     "mappings": attr.label(allow_single_file = [".json"]),
-    "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec"),
-    "_nuget_runner": attr.label(default = Label("//tools/ProjectSync:nuget_runner"), cfg = "exec"),
+    "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec", allow_single_file = True),
+    "_nuget_runner": attr.label(default = Label("//tools/ProjectSync:nuget_runner"), cfg = "exec", allow_single_file = True),
     "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
 }
 

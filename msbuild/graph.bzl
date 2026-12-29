@@ -1,6 +1,7 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractInfo")
+load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
 load(
     "//msbuild/private:defaults.bzl",
     "DotnetProcessorCountSettingInfo",
@@ -276,8 +277,7 @@ def _register_graph(ctx, prepare):
         matching_sdk = sdk.dotnet == tc.dotnet and same_sdk(sdk, tc)
     direct_build = not prepare and (ctx.attr.sandbox_inputs or (automatic and matching_sdk and (shared or getattr(plan.prepared, "scope", None) != None)))
     coverage_sources = {}
-    for dep in ctx.attr.external_projects:
-        coverage_sources.update(dep[MSBuildGraphInfo].coverage_sources)
+    coverage_dependencies = [dep[MSBuildGraphInfo].coverage_sources for dep in ctx.attr.external_projects]
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""
     sources = []
     args = None
@@ -300,7 +300,7 @@ def _register_graph(ctx, prepare):
             fail("Line break in graph staging path: " + repr(destination))
         sources.append(file)
         if args != None:
-            args["inputs"].append({"source": file.path, "destination": destination})
+            args["inputs"].append({"source": file, "destination": destination})
 
     if selection:
         for destination, artifact in selection.compiler_inputs.items():
@@ -328,10 +328,12 @@ def _register_graph(ctx, prepare):
             continue
         stage(file, relative)
         if file.extension == "cs":
-            coverage_sources[relative] = file.path
+            coverage_sources[relative] = file
     if source_set:
-        for file in (source_set.own_compile if selection else source_set.compile_files.to_list()):
-            coverage_sources[file.path] = file.path
+        if selection:
+            coverage_sources.update({file.path: file for file in source_set.own_compile})
+        else:
+            coverage_dependencies.append(source_set.coverage)
     for target, relative in ctx.attr.input_paths.items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1:
@@ -340,7 +342,7 @@ def _register_graph(ctx, prepare):
             fail("Graph input_paths requires safe workspace-relative paths")
         stage(files[0], relative)
         if files[0].extension == "cs":
-            coverage_sources[relative] = files[0].path
+            coverage_sources[relative] = files[0]
     tool_properties = {}
     for index, target in enumerate(ctx.attr.bindings):
         binding = target[MSBuildBindingInfo]
@@ -404,7 +406,7 @@ def _register_graph(ctx, prepare):
         run_direct_graph(ctx, plan, exec_spec)
     else:
         run_staged_graph(ctx, plan, exec_spec)
-    return struct(plan = plan, runner = runner, tc = tc, layout = layout, coverage_sources = coverage_sources)
+    return struct(plan = plan, runner = runner, tc = tc, layout = layout, coverage_sources = merge_coverage_sources(coverage_sources, coverage_dependencies))
 
 def _restore_action(ctx):
     action = _register_graph(ctx, prepare = True)
@@ -500,12 +502,10 @@ def _partitioned_graph_impl(ctx):
     parts = ctx.attr.parts
     graphs = [part[MSBuildGraphInfo] for part in parts]
     projects = {}
-    coverage_sources = {}
     for graph in graphs:
         if graph.boundary.contract != ctx.file.contract or graph.dotnet != graphs[0].dotnet or not same_sdk(graph, graphs[0]):
             fail("Partitions must share a synchronized contract and SDK")
         projects.update(graph.projects)
-        coverage_sources.update(graph.coverage_sources)
     if projects != ctx.attr.project_outputs:
         fail("Partition outputs do not cover the synchronized graph")
 
@@ -533,7 +533,7 @@ def _partitioned_graph_impl(ctx):
             sdk = graphs[0].sdk,
             sdk_identity = graphs[0].sdk_identity,
             projects = projects,
-            coverage_sources = coverage_sources,
+            coverage_sources = merge_coverage_sources({}, [graph.coverage_sources for graph in graphs]),
         ),
         coverage_common.instrumented_files_info(ctx, dependency_attributes = ["parts"]),
     ]

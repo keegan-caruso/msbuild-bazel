@@ -45,7 +45,7 @@ def _launchers(ctx):
             workspace_name = ctx.workspace_name,
         )
         data = [struct(file = ctx.file._project_launch_template, destination = "App.dll")] if mode == "conflict" else []
-        create_executable_launcher(probe, "App.dll", app, depset(data), mode != "binary")
+        create_executable_launcher(probe, "App.dll", app, data, mode != "binary")
         scripts.append(ctx.actions.declare_file(name))
     return [DefaultInfo(files = depset(scripts))]
 
