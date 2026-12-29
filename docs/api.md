@@ -430,6 +430,8 @@ Configure defaults in `mappings.json` under `partitioning`: `parallelism` (2, 1�
 
 For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True, linux_stable_paths = False)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` or legacy `--action_env=NUGET_XMLDOC_MODE=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree). See [benchmarks](performance.md#cached-package-restore).
 
+For partitioned Restore with per-project package lists, give each project a separate `obj` tree. Trees cannot nest or overlap the reserved `.nuget` and `managed-libraries` paths. Bazel checks these paths case-insensitively during analysis.
+
 #### Reference inference
 
 Set `msbuild_sync(..., infer_references = True)` with complete `srcs` or a declared `group`, a default `package_lock`, and `projectDefaults.referenceBoundary = true`. Sync keys `.cs` inputs on their paths. Build still compiles their contents and verifies the selected project references.
@@ -452,7 +454,7 @@ use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 ```
 
-Resolves Microsoft release metadata once into `MODULE.bazel.lock` (commit it; enforce in CI with `--lockfile_mode=error`). `global_json` supports `disable`, `patch` (default), `latestPatch`, `latestFeature`, and `allowPrerelease` against published releases. Refresh roll-forward pins with `bazel run @dotnet//:update -- --nuget-update //:update_packages --sync //:sync`. `platforms` defaults to Linux/macOS ARM64/x64; add `"win-x64"` or `"win-arm64"` for Windows. Optional `metadata_urls` sets `releases.json` mirrors. See [qualified SDKs](support.md#qualified-sdks).
+Bazel records the selected SDK versions, URLs and integrity values in `MODULE.bazel.lock`. Commit this file and set `--lockfile_mode=error` in CI. Strict mode permits reuse of recorded selections and rejects new facts. Resolving an unrecorded version can still contact the metadata server. Only SDKs declared in the root module expose the update command. `global_json` supports `disable`, `patch` (default), `latestPatch`, `latestFeature`, and `allowPrerelease` against published releases. Refresh roll-forward pins with `bazel run @dotnet//:update -- --nuget-update //:update_packages --sync //:sync`. `platforms` defaults to Linux/macOS ARM64/x64; add `"win-x64"` or `"win-arm64"` for Windows. Optional `metadata_urls` sets `releases.json` mirrors. See [qualified SDKs](support.md#qualified-sdks).
 
 ### Check the local build environment
 
@@ -514,6 +516,8 @@ Adds source-built `Microsoft.AspNetCore.App` and `:aspnet_targeting_pack` on top
 
 `msbuild_sdk` wraps a downloaded or Bazel-produced layout beside its declared `dotnet`/`dotnet.exe` (register `<name>_registered` and `<name>_runtime_registered`; host-path SDK repos are unsupported). Adapters require C# 12, .NET 10+, and MSBuild 18+ (SDK 8/9 unsupported). Optional flags: `share_native_runtime = True` (register `<name>_native_runtime_registered` first for configuration-independent layouts) and `reuse_sdk_assemblies = True` (loads MSBuild from the SDK in Sync/GraphBuild; qualified on macOS ARM64 [lean fixture](performance.md#core-sdk-inputs)). Execution toolchains expose `components.{host,runtime,compiler,targets,nuget,packs,optional,other}`, `tc.runtime`, `tc.managed`, `tc.restore`, and `tc.sdk`.
 
+SDK runners execute on a platform matching the SDK runtime identifier. The bundled runtime and host follow the target platform. Sync and diagnostic launchers, the SDK VSTest runner and the managed test adapter require the execution SDK to match the target OS and CPU. A target runtime override only changes the application host.
+
 ## Runtimes
 
 Override the execution host independently of compilation with `dotnet.runtime`:
@@ -547,10 +551,10 @@ See [qualification](support.md#native-aot-tools).
 ## Tests
 
 - **Protocols (`test_protocol`):** `executable` (default; `expected_exit_code` 0–255), `mtp` (direct execution; requires TRX reporter), or `vstest` (`test_sdk_runner = True` or locked `test_runner` + optional `test_adapters`). Init auto-detects `Microsoft.NET.Test.Sdk` + xUnit/NUnit/MSTest adapters and MTP (`UseMicrosoftTestingPlatformRunner`, `EnableMSTestRunner`, `xunit.v3.mtp-v2`).
-- **Options:** `data_paths`, `env`, `test_working_directory`, `test_output_dirs`, `test_settings`/`test_settings_output`, `--test_filter` (`test_filter_argument` for MTP), and `allow_empty_tests`. See [test_options.bzl](../msbuild/private/test_options.bzl).
+- **Options:** `data_paths`, `env`, `test_working_directory`, `test_output_dirs`, `test_settings`/`test_settings_output`, `--test_filter` (`test_filter_argument` for MTP), and `allow_empty_tests` (MTP and VSTest). Use distinct relative output directories with no nesting. See [test_options.bzl](../msbuild/private/test_options.bzl).
 - **Read-only runfiles:** Eligible split POSIX binaries and executable tests (`UseAppHost=false`, default dotnet host/env) automatically use read-only Bazel runfiles; pass `native_runfiles = False` for writable working dirs or dynamic copies, or `True` to require read-only runfiles.
 - **Sharding (`shard_count`):** Supported for MTP (≥2.3, JSON discovery + UID filters) and VSTest (case-insensitive FQN partitioning; runtime-only filter fallback runs shard 0). Executable tests remain unsharded.
-- **Coverlet coverage (`bazel coverage //:tests --combined_report=lcov`):** Set `test_coverage = "coverlet"` (qualified: `coverlet.MTP` **10.1.1**, `coverlet.collector` **6.0.4**). VSTest targets pass a separate `msbuild_test_tool` in `test_coverage_collector`. Emits LCOV to `bazel-out/_coverage/_coverage_report.dat` for declared C# `srcs`/`input_paths` (use graph labels with `--instrumentation_filter`). F# and directory sources are unqualified.
+- **Coverlet coverage (`bazel coverage //:tests --combined_report=lcov`):** Set `test_coverage = "coverlet"` (qualified: `coverlet.MTP` **10.1.1**, `coverlet.collector` **6.0.4**). VSTest targets pass a separate `msbuild_test_tool` in `test_coverage_collector`. Only coverage builds include the collector in test runfiles and generate the source map. Emits LCOV to `bazel-out/_coverage/_coverage_report.dat` for declared C# `srcs`/`input_paths` (use graph labels with `--instrumentation_filter`). F# and directory sources are unqualified.
 
 ```starlark
 msbuild_test_tool(name = "coverage_collector", package = "//packages:coverlet.collector", path = "build/netstandard2.0")
