@@ -20,7 +20,7 @@ git_override(
 )
 ```
 
-Commit the pin, `MODULE.bazel.lock`, and generated graph files together. On update: refresh the lockfile, rerun `//:sync`, and validate. On rollback: restore commit, lockfile, and matching generated declarations together. During 0.x, patch releases keep public rule signatures; minor versions may change them. Contracts and runner protocols are revision-specific—treat rules, SDK, or execution-image upgrades as a new remote cache epoch and never mix generated files across revisions.
+Commit the pin and `MODULE.bazel.lock` together. [Build-time contracts](#build-time-contracts) regenerate automatically. Workspaces loading `graph.generated.bzl` need matching declarations after upgrades and rollbacks. During 0.x, patch releases keep public rule signatures and minor versions may change them. Contracts and runner protocols are revision-specific. Start a new remote cache epoch after rules, SDK or execution-image upgrades.
 
 ## Initialize an existing project
 
@@ -90,16 +90,38 @@ Run `bazel run //:profile` (or `bazel run //:profile -- execution.json`) to time
 
 ## Sync
 
+### Build-time contracts
+
+In a development checkout, set `contract_only = True` to build a single JSON contract under `bazel-bin`. Bazel runs ProjectSync as a cacheable action and passes its output directly to GraphBuild. No launcher or source-tree publication is involved. Use this mode for a whole graph with known source and assembly paths, as in the [quick start](../examples/quickstart/BUILD.bazel).
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary")
+load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+
+SOURCES = ["global.json", "App/App.csproj", "App/Program.cs"]
+msbuild_sync(name = "contract", projects = ["App/App.csproj"], srcs = SOURCES,
+             contract_only = True, package_build = False)
+msbuild_graph(name = "graph", contract = ":contract", srcs = SOURCES)
+msbuild_graph_binary(name = "app", graph = ":graph", assembly = "App/bin/Release/net11.0/App.dll")
+```
+
+Declare a complete source snapshot in the main workspace root, including any imports and configuration. Source edits can rerun preparation. For [locked packages](../examples/catalog-web/BUILD.bazel), supply the same `package_lock` to both rules and keep the default offline package evaluation. Bazel cannot load an action-produced macro during analysis. Use explicit sync for generated project selectors, split outputs or partition plans.
+
+### Explicit workspace sync
+
 ```starlark
 msbuild_sync(name = "sync", projects = ["App/App.csproj"])
 ```
 
-Run `bazel run //:sync` and commit `graph.generated.json` and `graph.generated.bzl` (`app_graph`); `bazel run //:sync -- --check` rejects stale declarations and reports up to 10 added/removed inputs. Body edits build without resync; project/import, package, configuration, or explicit source-list changes require resync.
+Run `bazel run //:sync` to publish `graph.generated.json` and `graph.generated.bzl` (`app_graph`). This mode requires both files in the workspace before a BUILD file can load and use the macro. To build directly from a clean checkout without storing these files, use [build-time contracts](#build-time-contracts).
+
+`bazel run //:sync -- --check` rejects stale declarations and reports up to 10 added or removed inputs. Body edits build without resync. Project, import, package, configuration or explicit source-list changes require resync.
 
 | Attribute | Use |
 | --- | --- |
 | `projects` | Workspace-relative `.csproj`/`.vbproj`/`.fsproj`/`.ilproj`/Traversal/NoTargets `.proj` paths, or one `.sln`/`.slnx` |
 | `srcs` | Complete authored workspace snapshot making preparation a cacheable `MSBuildSyncPrepare` action |
+| `contract_only` | Requires `srcs`. Return the build-time JSON contract for `msbuild_graph` |
 | `configuration`, `framework` | Default `Release`; optional entry target framework |
 | `inputs`, `build_inputs` | Single-file or directory-tree producer labels mapped to workspace paths (`build_inputs` supplies empty placeholders to Restore and real bytes to Build; requires `preparedRestore`) |
 | `package_lock`, `package_locks` | Closed NuGet inventories (including package SDKs: Traversal, NoTargets, IL, Arcade) |
@@ -126,7 +148,7 @@ msbuild_sync(
 )
 ```
 
-Cached sync accepts only `--check` on the launcher; change other settings in the target. Complete inventories exclude unselected compiler edges from invalidation while `GraphBuild` verifies `ReferencePathWithRefAssemblies`.
+The cached workspace publisher accepts only `--check` on the launcher. Change other settings in the target. Complete inventories exclude unselected compiler edges from invalidation while `GraphBuild` verifies `ReferencePathWithRefAssemblies`.
 
 ### Pack and Publish outputs
 
@@ -333,7 +355,11 @@ dotnet.source_runtime(name = "app_runtime", version = "10.0.0", kind = "coreclr"
 use_repo(dotnet, "app_runtime")
 ```
 
-Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.0` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.0) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native`, `_native_tools`, and `_packages`. Set `system_bwrap = True` only when root-owned `/usr/bin/bwrap` matches the declared digest. Maintainers refresh pins with `bazelisk run //tests/suites:dotnet -- run --file scripts/lock-runtime.cs -- "$workspace" msbuild/source_runtime/<ver>/linux-arm64`.
+Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.0` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.0) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native`, `_native_tools`, and `_packages`. Set `system_bwrap = True` only when root-owned `/usr/bin/bwrap` matches the declared digest.
+
+Bazel runs ProjectSync with the bootstrap SDK to [generate the runtime contract](design.md#standalone-runtime-graphs). The first uncached build includes offline Restore and a private compilation to resolve compiler references. Changing a consumer app does not change the inputs to runtime synchronization.
+
+Maintainers review the shared and version-specific mappings alongside the runtime source pin. Refresh package locks and the product selection from a qualified workspace with `bazelisk run //tests/suites:dotnet -- run --file scripts/lock-runtime.cs -- "$workspace" msbuild/source_runtime/<ver>/linux-arm64`.
 
 #### Standalone ASP.NET Core
 

@@ -68,7 +68,8 @@ internal sealed partial class Qualification
         File.WriteAllText(module, text[..text.IndexOf("dotnet.sdk(", StringComparison.Ordinal)] + Declaration +
             text[text.IndexOf("use_repo(", StringComparison.Ordinal)..]);
         File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_layout\")\n" + File.ReadAllText(build) +
-            "\nmsbuild_layout(name=\"layout\", paths={\"global.json\": \"sdk.json\"})\n");
+            "\nmsbuild_layout(name=\"layout\", paths={\"global.json\": \"sdk.json\"})\n" +
+            "msbuild_sync(name=\"sync\", projects=[\"App/App.csproj\", \"Tests/Tests.csproj\"])\n");
         bool managed = true;
         Dictionary<string, string> environment = [];
         void Invoke(string command, params string[] args)
@@ -111,13 +112,15 @@ internal sealed partial class Qualification
         try
         {
             if (!windows)
+                Replace(Combine(workspace, "App/App.csproj"), "</PropertyGroup>", "<UseAppHost>false</UseAppHost></PropertyGroup>");
+            Invoke("run", "//:sync");
+            if (!windows)
             {
                 File.AppendAllText(build, """
-                    app_graph(name="split", runner=":graph_runner", split_outputs=True)
+                    load(":graph.generated.bzl", "app_graph")
+                    app_graph(name="split", split_outputs=True)
                     msbuild_graph_binary(name="split_app", graph=":split", project="App/App.csproj", native_runfiles=True)
                     """);
-                Replace(Combine(workspace, "App/App.csproj"), "</PropertyGroup>", "<UseAppHost>false</UseAppHost></PropertyGroup>");
-                Invoke("run", "//:sync");
             }
             var baseline = Check("managed");
             var layout = RecoveryTools.ExecutionLog(Combine(root, "managed.json"), ["MSBuildLayout"], ["commandArgs"]).Single();

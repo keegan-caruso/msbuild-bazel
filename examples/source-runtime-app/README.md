@@ -6,7 +6,7 @@ Bazel downloads SDK 11.0.100 to compile a net10.0 app and builds the host, CoreC
 
 Use Ubuntu 26.04 ARM64 with Bazelisk, network access, .NET OS dependencies, Bash, GNU tar, coreutils, findutils, dpkg-deb, GCC/G++ and `/usr/bin/bwrap`. The build downloads its own Clang 18 toolchain. Allow nested user, mount, PID and network namespaces and proc mounts for Bubblewrap. Budget 4 CPUs, 12 GiB RAM and at least 32 GiB free disk.
 
-From the rules checkout, run the following commands. The pinned graph and locks are included. No Python setup or host .NET installation is needed.
+From the rules checkout, run the following commands. Bazel generates the managed graph from the pinned sources, mappings and locks. No Python setup or host .NET installation is needed.
 
 ```sh
 cd examples/source-runtime-app

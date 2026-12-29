@@ -14,12 +14,11 @@ bazel run @dotnet//:doctor  # optional
 bazel run //:app
 bazel test //:tests
 bazel build //:publish
-bazel run //:sync -- --check
 ```
 
 For a custom output base, use `bazel --output_base=/work/base run @dotnet//:doctor -- --output_base=/work/base` and `bazel --output_base=/work/base run //:app`.
 
-Expect `Hello from MSBuild and Bazel`. The [application shortcut](../../docs/api.md#application-shortcut) exports the app under `bazel-bin/publish.layout`. Edit `Library/Message.cs` and rerun the app. The app and tests check the exact greeting, so update their expectations if you change it. Run `bazel run //:sync` after adding source files or changing project references.
+Expect `Hello from MSBuild and Bazel`. The [Publish target](BUILD.bazel) exports the app under `bazel-bin/publish.layout`. Edit `Library/Message.cs` and rerun the app. The app and tests check the exact greeting, so update their expectations if you change it. Bazel generates the [build-time contract](../../docs/api.md#build-time-contracts) from the declared sources and projects. Changing them updates the graph on the next build.
 
 ## What Bazel builds
 

@@ -56,7 +56,8 @@ internal static partial class Preparation
     static JsonObject ExpandContract(string platform, bool restore, bool resolve, string? bindings = null)
     {
         bool linux = platform != "osx-arm64";
-        var mapping = Read(Combine(Upstream, "runtime.json"));
+        var mapping = Read(Combine(Root, "msbuild/source_runtime/mappings.json"));
+        mapping.Remove("linux");
         var defaults = mapping["projectDefaults"]!;
         if (linux)
         {

@@ -147,7 +147,9 @@ def main():
         source = workspace / relative
         source.write_text(source.read_text() + '\n// Qualification nonce: ' + args.nonce + '\n')
     build = workspace / 'BUILD.bazel'
-    build.write_text(build.read_text().replace('app_graph(name = "graph")', 'app_graph(name = "graph", profile_build = True, linux_stable_paths = True)'))
+    text = build.read_text()
+    assert text.count('name = "graph",') == 1
+    build.write_text(text.replace('name = "graph",', 'name = "graph", profile_build = True, linux_stable_paths = True,'))
     proxy = ThreadingHTTPServer(('127.0.0.1', 18723), Proxy)
     proxy.upstream = os.environ['RULES_MSBUILD_SHARED_CACHE_URL'].rstrip('/')
     proxy.readonly = args.phase != 'seed'

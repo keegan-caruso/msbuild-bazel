@@ -51,8 +51,24 @@ internal sealed partial class Scenario
         Replace(ModuleFile, pin, pin + (arm ? " platforms = [\"linux-arm64\"]," : "") + $" metadata_urls = [\"{SdkUri(metadata)}\"],");
     }
 
-    private void StableSdkGraph() =>
-        Replace(BuildFile, "app_graph(name = \"graph\")", "app_graph(name = \"graph\", linux_stable_paths = True)");
+    // These scenarios explicitly exercise source-tree publication and the generated macro.
+    // The example itself consumes its contract directly from a Bazel action.
+    private static void QuickstartSync() => Write(BuildFile, """
+        load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
+        load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+        exports_files(["global.json"])
+        msbuild_sync(name = "sync", projects = ["App/App.csproj", "Tests/Tests.csproj"])
+
+        """);
+
+    private static void QuickstartTargets(bool stable = false) => Append(BuildFile, $$"""
+
+        load(":graph.generated.bzl", "app_graph")
+        app_graph(name = "graph"{{(stable ? ", linux_stable_paths = True" : "")}})
+        msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
+        msbuild_graph_test(name="tests", graph=":graph", project="Tests/Tests.csproj")
+
+        """);
 
     private string[] SdkOptions(string variable) => Env(variable) is { Length: > 0 } url
         ? ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all"]
@@ -85,7 +101,6 @@ internal sealed partial class Scenario
             Write($"{Temp}/{stage}-tests.log", tests);
             Contains(tests, "UNIT: " + revision);
         }
-        Bazel("run", "//:sync", "--", "--check");
         Smoke("seed", "warehouse-v1", true);
         var before = Reference();
         const string file = "Data/CatalogStore.cs";
@@ -95,7 +110,7 @@ internal sealed partial class Scenario
         Replace(file, "    public static string Revision()", "    public static int ApiVersion() => 2;\n    public static string Revision()");
         Smoke("api", "warehouse-v2", true);
         Check(Reference() != before, "API edit preserved Data reference");
-        Bazel("run", "//:sync", "--", "--check");
+        Check(!File.Exists(Contract) && !File.Exists(GraphDefs), "Build published workspace graphs");
         Shutdown();
         SdkClone("recovery", () =>
         {
@@ -105,7 +120,7 @@ internal sealed partial class Scenario
             Contains(output, "HTTP: warehouse-v2");
             Contains(output, architecture);
         }, "Domain", "Data", "Services", "Web", "Tests", "NuGet.Config", "Directory.Build.props", "Directory.Packages.props",
-            "mappings.json", "nuget.lock.json", "graph.generated.json", "graph.generated.bzl");
+            "mappings.json", "nuget.lock.json");
     }
 
     private void SdkVersions()
@@ -121,15 +136,10 @@ internal sealed partial class Scenario
             In(Scratch, () => { Delete(Consumer); Copy(template, Consumer); });
             Copy(file, "sdk-metadata.json");
             SelectSdk(version, tfm, "sdk-metadata.json", true);
-            Write(BuildFile, """
-                load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-                exports_files(["global.json"])
-                msbuild_sync(name="sync", projects=["App/App.csproj", "Tests/Tests.csproj"])
-                """);
+            QuickstartSync();
             OutputBase = $"{Scratch}/{version}-seed/bazel";
             Bazel("run", "//:sync");
-            Write(BuildFile, Read(template + "/" + BuildFile));
-            StableSdkGraph();
+            QuickstartTargets(stable: true);
             void App(string row)
             {
                 var output = Bazel(["run", "//:app", ..options]);

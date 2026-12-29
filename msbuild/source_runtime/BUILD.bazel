@@ -1,13 +1,16 @@
-_FILES = glob([
-    "*.bzl",
-    "11.0.0/aspnet/Directory.Build.*",
-    "check/*.cs",
-    "check/*.csproj",
-    "packs/*.cs",
-    "packs/*.csproj",
-    "**/*.json",
-    "**/NuGet.config",
-])
+_FILES = glob(
+    [
+        "*.bzl",
+        "11.0.0/aspnet/Directory.Build.*",
+        "check/*.cs",
+        "check/*.csproj",
+        "packs/*.cs",
+        "packs/*.csproj",
+        "**/*.json",
+        "**/NuGet.config",
+    ],
+    exclude = ["**/graph.generated.json"],
+)
 
 exports_files(_FILES)
 

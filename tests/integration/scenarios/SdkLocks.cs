@@ -102,7 +102,9 @@ internal sealed partial class Scenario
         SyntheticLock(true);
         Copy(Env("SDK_QUALIFICATION_METADATA"), "sdk-metadata.json");
         SelectSdk(metadata: "sdk-metadata.json");
+        QuickstartSync();
         Bazel("run", "//:sync");
+        QuickstartTargets();
         Contains(Bazel("run", "//:app"), Greeting);
         Bazel("test", "//:tests", "--test_output=errors");
         Bazel("run", "//:sync", "--", "--check");

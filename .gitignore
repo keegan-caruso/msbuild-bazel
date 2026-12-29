@@ -5,6 +5,8 @@ artifacts/
 **/obj/
 /bazel-*
 *.binlog
+graph.generated.json
+graph.generated.bzl
 __pycache__/
 *.pyc
 

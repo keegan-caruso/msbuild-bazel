@@ -1,6 +1,5 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test")
 load("@rules_msbuild//msbuild:sync.bzl", "msbuild_nuget_update", "msbuild_sync")
-load(":graph.generated.bzl", "app_graph")
 
 exports_files(["global.json"])
 
@@ -12,8 +11,28 @@ msbuild_nuget_update(
     ],
 )
 
+SOURCES = [
+    "Directory.Build.props",
+    "Directory.Packages.props",
+    "global.json",
+] + glob(
+    [
+        "Data/**",
+        "Domain/**",
+        "Services/**",
+        "Tests/**",
+        "Web/**",
+    ],
+    exclude = [
+        "**/bin/**",
+        "**/obj/**",
+    ],
+)
+
 msbuild_sync(
-    name = "sync",
+    name = "contract",
+    srcs = SOURCES,
+    contract_only = True,
     mappings = "mappings.json",
     package_lock = "@nuget//:packages",
     projects = [
@@ -22,42 +41,52 @@ msbuild_sync(
     ],
 )
 
-app_graph(name = "build")
+msbuild_graph(
+    name = "build",
+    srcs = SOURCES,
+    contract = ":contract",
+    managed_sdk = True,
+    package_lock = "@nuget//:packages",
+)
 
-app_graph(
+msbuild_graph(
     name = "publish",
+    srcs = SOURCES,
+    contract = ":contract",
+    managed_sdk = True,
+    package_lock = "@nuget//:packages",
     target = "Publish",
 )
 
 msbuild_graph_binary(
     name = "app",
+    assembly = "Web/bin/Release/net10.0/Web.dll",
     graph = ":build",
-    project = "Web/Web.csproj",
 )
 
 msbuild_graph_binary(
     name = "published_app",
+    assembly = "Web/bin/Release/net10.0/publish/Web.dll",
     graph = ":publish",
-    project = "Web/Web.csproj",
 )
 
 msbuild_graph_test(
     name = "tests",
+    assembly = "Tests/bin/Release/net10.0/Tests.dll",
     graph = ":build",
-    project = "Tests/Tests.csproj",
 )
 
 msbuild_graph_test(
     name = "web_test",
     args = ["--smoke"],
+    assembly = "Web/bin/Release/net10.0/Web.dll",
     graph = ":build",
-    project = "Web/Web.csproj",
 )
 
 msbuild_graph_test(
     name = "published_test",
     args = ["--smoke"],
+    assembly = "Web/bin/Release/net10.0/publish/Web.dll",
     env = {"EXPECT_PUBLISHED_ASSETS": "1"},
     graph = ":publish",
-    project = "Web/Web.csproj",
 )

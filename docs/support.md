@@ -75,6 +75,8 @@ The Unix discovery test verifies that a child holding inherited pipes is termina
 
 ### Application shortcut and sync diagnostics
 
+**[Build-time contracts](api.md#build-time-contracts).** On macOS ARM64 with Bazel 9.3.3, `bazelisk test //:all` passed in clean copies of quickstart and catalog-web. A second quickstart workspace with a fresh output base reused both `MSBuildSyncPrepare` and `MSBuildGraph` from a shared local disk cache and reran the test. The JSON contracts matched the files at `fc120180` byte for byte, including source-sdk-app tested with a downloaded SDK. This check did not build the SDK from source or test remote cache recovery.
+
 Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source_sdk}`, `//tests/suites:managed_SyncContracts`, `//tests/suites:managed_NuGetUpdate`):
 
 - **`msbuild_app` / `msbuild_workspace`:** Single- and multi-app discovery, `.slnx` selection, Publish/library layouts, reviewed `compileGlobs`, and `--check` drift diagnostics.
@@ -88,7 +90,7 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 - **macOS ARM64:** With SDK 11.0.100, `bazelisk test //tests/integration:graph_executable_smoke //tests/integration:graph_executable_launcher //tests/integration:graph_protocols` passed the selected runtime, launcher, MTP and VSTest controls. Five standalone xUnit tests in `GraphSync` and `GraphMeasurements` passed, including the two inner framework builds and outer coordinator. The [worker and replay commands](../CONTRIBUTING.md#standalone-tools) matched all 55 outputs of a three-project body edit. The replay driver rejected both parent traversal and an output through a symlink.
 - **macOS ARM64 graph scenarios** — The six [partition and Restore tests](../CONTRIBUTING.md#integration-tests) passed with Bazel 9.3.3. With a primed reference package cache, `bazelisk test //tests/integration:graph_framework` reproduced the same net462 library twice and rejected an unowned reference.
 - **Ubuntu 26.04.1 ARM64** — The nine [Linux graph scenarios](../CONTRIBUTING.md#integration-tests) passed across two runs in Apple Container (3 CPUs, 5 GiB). They covered PID isolation, read-only mounts, stable paths, Publish and prepared Restore. The forwarded-type check requested the intermediate output group and verified generated source and assembly changes across an edit and revert.
-- **HTTP recovery on Ubuntu ARM64** — In a separate Apple Container run (4 CPUs, 6 GiB), `python3 tests/graph_build/linux_action_recovery.py` recovered all 46 quickstart graph entries over read-only loopback HTTP (6 AC reads, 427 CAS reads, 0 writes).
+- **HTTP recovery on Ubuntu ARM64** — In a fresh Apple Container guest (4 CPUs, 7 GiB), `python3 tests/graph_build/linux_action_recovery.py` at `75df0298` stopped the producer and ran a fresh Bazel server against a read-only loopback HTTP cache. Both `MSBuildSyncPrepare` and `MSBuildGraph` hit the cache. All 46 declared graph output entries matched, the app ran and the test executed again (7 AC reads, 183 CAS reads, 0 writes).
 - **Sharding and Coverlet coverage** — On macOS ARM64, `bazelisk test //tests/integration:graph_sharding //tests/integration:graph_coverage` passed three-shard MTP (`coverlet.MTP` 10.1.1) and VSTest (`coverlet.collector` 6.0.4) runs with LCOV merging and test-cache reuse. Linux, Windows, F# and directory-source coverage/sharding remain unqualified.
 
 <a id="source-runtime-product-on-arm64"></a>
@@ -125,6 +127,17 @@ All 11 preparation targets above passed on Ubuntu 26.04 ARM64 with Bazel 9.3.3, 
 Both recovered the direct source SDK 11.0.100 action on Ubuntu 26.04 ARM64 (matching all 6,623 SDK outputs) and passed edit and disk-cache recovery controls. Use the [managed `vb` and `fsharp` commands](../tests/source_sdk/README.md) to repeat those checks. Automatic compiler-reference qualification and `compileGlobs` remain C# only; the compact C# toolchain omits F#.
 
 ### Standalone CoreCLR with Bazel
+
+**[Build-time runtime graphs](design.md#standalone-runtime-graphs).** In fresh Ubuntu 26.04 ARM64 guests, run `bazelisk build @dotnet//:sync` followed by `bazelisk build @dotnet//:restore` in each example below with `--jobs=2 --lockfile_mode=off`. Both passed with Bazel 9.3.3 and SDK 11.0.100. Both contracts matched the JSON at `fc120180` except for key order in `EntryProperties`. Every file in the generated input trees matched the prepared runtime sources by SHA-256.
+
+| Runtime | Project configurations | Build inputs | Restore inputs | Uncached sync elapsed |
+| --- | ---: | ---: | ---: | ---: |
+| 10.0.0 | 631 | 10,061 | 856 | 1,284 s |
+| 11.0.0 | 702 | 10,715 | 941 | 1,166 s |
+
+Sync includes private compiler qualification. These single runs used different hosts with four guest CPUs each and warm downloads. They do not measure cross-host reuse.
+
+In standalone-runtime-11, `bazelisk build @dotnet//:graph --jobs=2 --lockfile_mode=off` also passed. All 181 managed assemblies listed in [outputs.json](../msbuild/source_runtime/11.0.0/linux-arm64/outputs.json) were present and nonempty. The .NET 10 check stopped after Restore. The product checks below predate this change.
 
 - **10.0.0** ([source-runtime-app](../examples/source-runtime-app/README.md#linux-arm64-with-bazel)): 631 project configs, 121 packages, 172 managed + 16 native binaries verified by `//:smoke` and `@dotnet//:package_test` without an SDK.
 - **11.0.0** ([standalone-runtime-11](../examples/standalone-runtime-11/README.md)): `kind = "coreclr"`, 702 configs, 137 packages, 181 managed + 16 native binaries (with `FEATURE_DYNAMIC_CODE_COMPILED`), verified SDK-absent.

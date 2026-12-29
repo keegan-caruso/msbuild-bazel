@@ -94,8 +94,6 @@ filegroup(
         "examples/catalog-web/Web/packages.lock.json",
         "examples/catalog-web/Web/wwwroot/site.css",
         "examples/catalog-web/global.json",
-        "examples/catalog-web/graph.generated.bzl",
-        "examples/catalog-web/graph.generated.json",
         "examples/catalog-web/mappings.json",
         "examples/catalog-web/nuget.lock.json",
     ],
@@ -144,8 +142,6 @@ filegroup(
         "examples/quickstart/Tests/Program.cs",
         "examples/quickstart/Tests/Tests.csproj",
         "examples/quickstart/global.json",
-        "examples/quickstart/graph.generated.bzl",
-        "examples/quickstart/graph.generated.json",
     ],
     visibility = ["//tests/integration:__pkg__"],
 )
@@ -295,7 +291,10 @@ filegroup(
             "tests/graph_build/upstream/runtime*.json",
         ],
         allow_empty = True,
-    ) + ["tests/runtime/subset_slices.json"] + _RUNTIME_APP,
+    ) + [
+        "tests/runtime/subset_slices.json",
+        "//msbuild/source_runtime:mappings.json",
+    ] + _RUNTIME_APP,
     visibility = ["//tests/suites:__pkg__"],
 )
 
