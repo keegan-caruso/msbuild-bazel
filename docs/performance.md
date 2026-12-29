@@ -1,6 +1,6 @@
 # Performance versus raw MSBuild
 
-The [servicing update comparison](#warm-builds-after-the-net-11-servicing-update) covers Bazel **9.4.0** and .NET SDK **11.0.101**. Earlier graph measurements use Bazel **9.3.3** and .NET SDK **11.0.100** with Bazel-only action caching (no project cache or platform workers). Full pre-retirement benchmark logs are preserved at pinned revisions [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/performance.md) and [`a7c86358`](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
+The [servicing update](#warm-builds-after-the-net-11-servicing-update) and [rule analysis](#deferred-grouped-selection-and-shared-sdk-classification) comparisons cover Bazel **9.4.0** and .NET SDK **11.0.101**. Earlier graph measurements use Bazel **9.3.3** and .NET SDK **11.0.100** with Bazel-only action caching (no project cache or platform workers). Full pre-retirement benchmark logs are preserved at pinned revisions [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/performance.md) and [`a7c86358`](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
 
 ## WPF source edits on Windows x64
 
@@ -398,6 +398,24 @@ Repeat the [direct staging experiment](#private-staging-for-selected-output-file
 | 1,000 projects plus 32 overlapping tests | 99 → 90 | 84.06 → 76.79 | 67 → 64 |
 
 Each graph referenced 4,624 distinct SDK input paths, down from 6,014. The overlap case lost five Bazel coverage-helper actions and gained shell runfiles for the 32 test launchers. All 1,288 shared actions had matching input and output paths after accounting for the SDK and shell changes. All 485 materialized JSON files matched after accounting for runtime-host versions and unordered source membership.
+
+### Deferred grouped selection and shared SDK classification
+
+On macOS ARM64, `b88caecf` and `84d69149` used Bazel 9.4.0, Bazelisk 1.31.0 and the downloaded .NET SDK 11.0.101. The candidate defers grouped selection, shares SDK classification between the toolchain and runner, and forwards runtime and bootstrap inputs as depsets. The [analysis-only procedure](#shared-rule-metadata-and-launcher-arguments) used eight warmup and 20 alternating measured pairs per workload. Times are medians of Bazel's analysis phase.
+
+| Workload | Forced analysis, ms | Faster pairs | Unchanged analysis, ms |
+| --- | ---: | ---: | ---: |
+| 1,000 projects, 34 groups | 79 → 68 | 19/20 | 2 → 2 |
+| 80 projects in a chain | 84.5 → 67 | 20/20 | 2 → 2 |
+| 1,000 projects plus 32 overlapping tests | 89 → 73 | 19/20 | 2 → 2 |
+
+Forced analysis was faster in 58 of 60 pairs. An independent `cquery` on the chain found one configured SDK classification target shared by the runner and toolchains.
+
+All 1,288 actions kept their input and output paths. All 485 materialized JSON files matched after parsing and sorting only the grouped selection's project list. The analysis timings exclude execution and output checking.
+
+**Warm builds.** On a separate 12-project chain, the median unchanged build took 83.53 → 82.92 ms. The candidate was faster in 15 of 30 pairs, with a median paired saving of 0.05 ms. This shows no consistent no-op improvement. All 12 selected contracts matched byte for byte across revisions. The separate `//tests/integration:group_recovery` check recovered six Sync and six Build actions from a read-only cache on the same host and matched 59 output files.
+
+Use the same chain setup with 11 libraries and one application. Request all 12 builds and the delivery layout together with two jobs, disk and remote caches off and output checking enabled. Prime each server, then alternate the order for six warmup and 30 timed pairs. All 60 timed execution logs were empty. Bazel reported one internal action per build. Each revision retained the same digests and modes for 432 files across timing.
 
 ### JSON-only contract preparation
 
