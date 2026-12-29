@@ -48,6 +48,7 @@ internal sealed partial class Scenario
             {
                 case []: RunScenario(); break;
                 case ["direct", var name]: RunScenario(name); break;
+                case ["fixture", var name, var root, var sync]: PrepareFixture(name, root, sync); break;
                 case ["standalone", var name, _, ..]: RunScenario(name, args[2..]); break;
                 case ["worker", var root, var variant]: GraphWorker(root, variant); break;
                 case ["replay", var workspace, var contract, var report, ..] when args.Length == 4 || args is [_, _, _, _, "--seed"]:

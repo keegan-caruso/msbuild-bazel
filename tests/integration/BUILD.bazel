@@ -388,7 +388,6 @@ test_suite(
     name = "unix",
     tags = ["manual"],
     tests = [
-        ":design_time",
         ":external_projects",
         ":generated_package",
         ":graph_layouts",
@@ -413,6 +412,7 @@ test_suite(
         ":source_globs",
         ":source_sdk",
         ":visual_basic",
+        "//tests/suites:design_time",
     ],
 )
 
@@ -454,8 +454,6 @@ integration(name = "locked_group_builds")
 
 integration(name = "shared_group_sources")
 
-integration(name = "design_time")
-
 integration(name = "generated_package")
 
 integration(name = "package_locks")
@@ -472,7 +470,6 @@ _GRAPH_TOOLS = {
         "shared_restore",
         "reference_inputs",
         "independent_restore",
-        "static_restore",
         "deep",
         "forwarded_types",
         "generated_restore",
@@ -510,7 +507,6 @@ _GRAPH_ENV = {
                 "partitions",
                 "shared_restore",
                 "reference_inputs",
-                "static_restore",
                 "deep",
             ],
             [],

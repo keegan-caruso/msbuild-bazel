@@ -148,5 +148,6 @@ def direct_probe(name, data = [], env = {}, inherit = [], graph_tools = False, a
         env = dict(env, INTEGRATION_HOST = "$(rootpath @test_dotnet//:dotnet)", INTEGRATION_TOOL = "$(rootpath //tests/integration:probe_tool)"),
         env_inherit = inherit,
         tags = ["local", "manual"],
+        visibility = ["//tests/integration:__pkg__"],
         target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:aarch64"] if arm_linux else [],
     )

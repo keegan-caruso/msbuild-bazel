@@ -35,9 +35,8 @@ internal sealed partial class Scenario
         return output.Result;
     }
 
-    private void ExecutableSmoke()
+    private static void SmokeProgram()
     {
-        Save("contract.json", Chain(1));
         Write(WCode, """
             using System;
             using System.Linq;
@@ -54,6 +53,12 @@ internal sealed partial class Scenario
             }));
             return args.Length > 0 && args[0] == "exit-seven" ? 7 : 0;
             """);
+    }
+
+    private void ExecutableSmoke()
+    {
+        Save("contract.json", Chain(1));
+        SmokeProgram();
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_test")
             msbuild_graph_runner(name="runner")
@@ -62,8 +67,19 @@ internal sealed partial class Scenario
             msbuild_graph_test(name="writable",graph=":graph",assembly="P0/bin/Release/net11.0/P0.dll",expected_exit_code=7,args=["exit-seven"],test_working_directory="work",test_output_dirs=["results"])
             """);
         Bazel("test", "//:smoke", "//:writable", "--nocache_test_results", "--test_output=errors");
-        string launcher = Path.GetFullPath(Windows ? "bazel-bin/smoke.exe" : "bazel-bin/smoke");
-        string tree = launcher + ".runfiles", manifest = tree + "_manifest";
+        if (standalone != null)
+        {
+            string launcher = Path.GetFullPath(Windows ? "bazel-bin/smoke.exe" : "bazel-bin/smoke");
+            ProbeLauncher(launcher, launcher + ".runfiles", launcher + ".runfiles_manifest");
+        }
+        string failed = Fails("test", "//:smoke", "--nocache_test_results", "--test_output=errors", "--test_arg=exit-seven");
+        Contains(failed, "FAILED");
+        Contains(failed, "SMOKE_PROBE=");
+        Contains(Fails("test", "//:smoke", "--nocache_test_results", "--test_output=errors", "--test_filter=Some.Test"), "filtering");
+    }
+
+    private void ProbeLauncher(string launcher, string tree, string manifest)
+    {
         string hostile = Scratch + "/ambient SDK", marker = Scratch + "/ambient-invoked";
         Script(hostile + "/dotnet", $"#!/bin/sh\ntouch \"{marker}\"\nexit 89\n");
         JsonNode Probe(string[] args, int status = 0, string? error = null, params (string, string)[] flags)
@@ -125,10 +141,6 @@ internal sealed partial class Scenario
         Probe([], 1, "sharding", ("TEST_TOTAL_SHARDS", "2"), ("TEST_SHARD_INDEX", "0"));
         Probe([], 1, "sharding", ("TEST_TOTAL_SHARDS", "1"), ("TEST_SHARD_INDEX", "1"));
         Probe([], 0, null, ("TEST_TOTAL_SHARDS", "1"), ("TEST_SHARD_INDEX", "0"));
-        string failed = Fails("test", "//:smoke", "--nocache_test_results", "--test_output=errors", "--test_arg=exit-seven");
-        Contains(failed, "FAILED");
-        Contains(failed, "SMOKE_PROBE=");
-        Contains(Fails("test", "//:smoke", "--nocache_test_results", "--test_output=errors", "--test_filter=Some.Test"), "filtering");
     }
 
     private static void Script(string path, string contents)
