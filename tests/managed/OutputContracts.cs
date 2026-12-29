@@ -34,11 +34,13 @@ public sealed class OutputContracts : ContractFixture
         Assert.DoesNotContain("runfiles_extras", Read(Bzl));
     }
 
-    [Fact]
-    public void SandboxDefaultRequiresSeparateStandardProjectDirectories()
+    [Theory]
+    [InlineData("")]
+    [InlineData("src/components/")]
+    public void SandboxDefaultRequiresSeparateStandardProjectDirectories(string prefix)
     {
-        Write("Lib/Lib.csproj", LibraryXml);
-        const string app = "App/App.csproj";
+        Write(prefix + "Lib/Lib.csproj", LibraryXml);
+        string app = prefix + "App/App.csproj";
         Write(app, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup></Project>"""));
         Sync(entry: app);
         Assert.Contains("automatic_sandbox_inputs = sandbox_inputs == None", Read(Bzl));

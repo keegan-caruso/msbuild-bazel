@@ -421,7 +421,11 @@ Assign every synchronized project exactly once; Bazel rejects group cycles durin
 
 ### Direct sandbox inputs
 
-Eligible macOS ARM64 and ordinary Linux (`linux-arm64`, `linux-x64` with `linux_stable_paths = False`) partitions with `share_restore = True` or `cache_restore = True` default to reading sources and boundary references directly through Bazel sandbox links (`sandbox_inputs = False` forces staging; `True` requires direct execution; disable globally with `--@rules_msbuild//msbuild:sandbox_inputs=false`). Uses 1 MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1` (or legacy `--action_env=DOTNET_PROCESSOR_COUNT=1`). Requires a local symlink sandbox, separate top-level project folders, standard `bin`/`obj`, and no custom targets/remapped inputs/stable paths/RBE/Windows. Verifies input links and post-build digests ([benchmarks](performance.md#direct-reads-in-the-bazel-sandbox)).
+Eligible macOS ARM64 and ordinary Linux (`linux-arm64`, `linux-x64` with `linux_stable_paths = False`) partitions with `share_restore = True` or `cache_restore = True` read sources and boundary references directly through verified Bazel sandbox links by default. Set `sandbox_inputs = False` to force staging or `True` to require direct execution. Disable automatic selection globally with `--@rules_msbuild//msbuild:sandbox_inputs=false`.
+
+Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, stable paths, remote execution and Windows remain outside its scope. With `share_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
+
+The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1` or legacy `--action_env=DOTNET_PROCESSOR_COUNT=1`. See [benchmarks](performance.md#direct-reads-in-the-bazel-sandbox).
 
 ### Automatic and planned partitions
 

@@ -380,12 +380,17 @@ internal static class GraphStarlarkEmitter
         var selectionArguments = partitionable && !qualified.CachedPackages ? "" : "        partitions = partitions,\n";
         // The opt-in promises that Restore can observe Compile membership but
         // does not read its bytes. Keep definitions and shared inputs content-keyed.
-        if (qualified.CachedPackages)
+        if (qualified.CachedPackages || partitionSelection is not null && view is { Labels.Count: > 0 })
         {
-            var compile = sources.Where(path => evaluated.CompilerSources.ContainsKey(path) && !evaluated.Definitions.ContainsKey(path))
+            var compile = sources.Where(path => (qualified.CachedPackages || view?.Labels.ContainsKey(path) == true) &&
+                evaluated.CompilerSources.ContainsKey(path) && !evaluated.Definitions.ContainsKey(path))
                 .Except(qualified.Shared, StringComparer.Ordinal).ToArray();
-            selectionArguments += "        cache_restore = cache_restore,\n        restore_compile_inputs = " +
-                StarlarkLiteral.Serialize(compile) + " if cache_restore else [],\n";
+            if (qualified.CachedPackages)
+            {
+                selectionArguments += "        cache_restore = cache_restore,\n";
+            }
+            var enabled = qualified.CachedPackages ? "cache_restore" : "partitions != None";
+            selectionArguments += "        restore_compile_inputs = " + StarlarkLiteral.Serialize(compile) + " if " + enabled + " else [],\n";
         }
 
         if (partitionSelection is not null)

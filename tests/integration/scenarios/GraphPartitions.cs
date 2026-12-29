@@ -38,24 +38,35 @@ internal sealed partial class Scenario
                 System.Console.WriteLine("RUNFILES_DATA_OK");
             }
             """);
-        const string other = "Other/Other.csproj";
+        const string other = "src/Other/Other.csproj", sibling = "src/Sibling/Sibling.csproj";
         Copy(LeafProject, other);
-        Write("Other/Code.cs", "public class Other {}");
+        Copy(LeafProject, sibling);
+        Write("src/Other/Code.cs", "public class Other {}");
+        Write("src/Sibling/Code.cs", "public class Sibling : Generated {}");
+        Write(Scratch + "/Producer.cs", "public class Generated {}");
+        WorkerWrite(Scratch + "/inputs.json", new
+        {
+            Inputs = new[] { new { Path = "src/Sibling/Mapped.cs", Label = ":producer", Runfile = "Producer.cs" } },
+            Packages = Array.Empty<string>()
+        });
         Write(BuildFile, """
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
+            genrule(name="producer", outs=["Producer.cs"], cmd="echo 'public class Generated {}' > $@")
             msbuild_graph_binary(name="auto", graph=":parts", project="App/App.csproj")
             msbuild_graph_binary(name="data_app", graph=":parts", project="App/App.csproj", data_paths={"payload.txt":"data/space ' $value.txt"})
             msbuild_graph_binary(name="copy", graph=":parts", project="App/App.csproj", native_runfiles=False)
             msbuild_graph_test(name="smoke", graph=":parts", project="App/App.csproj")
             app_graph(name="whole", split_outputs=True)
-            app_graph(name="parts", partitions={"app":["App/App.csproj","Left/Left.csproj","Right/Right.csproj","Leaf/Leaf.csproj"],"other":["Other/Other.csproj"]}, share_restore=True)
+            app_graph(name="parts", partitions={"app":["App/App.csproj","Left/Left.csproj","Right/Right.csproj","Leaf/Leaf.csproj"],"other":["src/Other/Other.csproj","src/Sibling/Sibling.csproj"]}, share_restore=True, linux_stable_paths=False)
             """);
         void Build(string row, params string[] groups)
         {
-            Run(HostDotnet, SyncArguments(AppProject, other));
+            Run(HostDotnet, SyncArguments(AppProject, other, sibling, "--inputs", Scratch + "/inputs.json", "--runfiles", Scratch));
             string trace = Scratch + "/" + row + ".json";
-            Bazel("build", "//:parts", "//:whole", "//:auto", "//:data_app", "//:copy", "//:smoke", "--output_groups=+workspace", "--execution_log_json_file=" + trace);
+            Bazel("build", "//:parts", "//:whole", "//:auto", "//:data_app", "//:copy", "//:smoke", "--output_groups=+diagnostics,+workspace", "--execution_log_json_file=" + trace);
+            var nested = Json("bazel-bin/parts__other.graph/report.json");
+            Check((int?)nested["sandboxInputCount"] > 0, nested.ToString());
             MatchTree("parts.graph/workspace", "whole.graph/workspace");
             foreach (string layout in new[] { "auto.app", "smoke.app" })
             {
