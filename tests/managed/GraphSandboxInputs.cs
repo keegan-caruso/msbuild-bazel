@@ -34,6 +34,28 @@ public sealed class GraphSandboxInputs : ToolFixture
         }
         JsonObject External() => new() { ["Lib/Lib.csproj"] = new JsonObject { ["Framework"] = "net11.0", ["Implementation"] = "Lib/Lib.dll", ["Reference"] = "Lib/ref/Lib.dll", ["Symbols"] = "" } };
         Reject("requires a local Bazel sandbox", outer);
+        var projects = contract["Projects"]!.AsObject();
+        foreach (var folder in new[] { "App", "APP/Child", "src/obj/Child", "src/Child" })
+        {
+            string file = folder + "/Child.csproj";
+            projects[file] = new JsonObject
+            {
+                ["Inputs"] = new JsonArray(), ["OutputDirectories"] = new JsonArray(),
+                ["Configurations"] = new JsonArray(new JsonObject { ["Properties"] = new JsonObject(),
+                    ["Inputs"] = new JsonArray(file), ["OutputDirectories"] = new JsonArray(folder + "/bin/Release/net11.0") })
+            };
+            if (folder == "src/Child")
+            {
+                Directory.CreateSymbolicLink(Path.Combine(root, "src"), Path.Combine(outer, "App"));
+                Reject("Symlinks are not supported");
+                Directory.Delete(Path.Combine(root, "src"));
+            }
+            else
+            {
+                Reject("requires disjoint project folders");
+            }
+            projects.Remove(file);
+        }
         Reject("Unexpected sandbox reference", references: ["bazel-out/unexpected", ".graph-refs/App.dll"]);
         contract["BatchRestoreEligible"] = false;
         Reject("requires a plain synchronized SDK selection");
@@ -52,10 +74,11 @@ public sealed class GraphSandboxInputs : ToolFixture
         File.WriteAllText(Path.Combine(outer, "bazel-out/Lib.dll"), "input");
         File.CreateSymbolicLink(Path.Combine(root, "bazel-out/Lib.dll"), PathOf("contract.json"));
         Reject("Sandbox input link changed", references: ["bazel-out/Lib.dll", ".graph-refs/Lib/Lib.dll"], prepared: true);
-        contract["ExternalProjects"] = new JsonObject();
         contract.Remove("PartitionReferences");
         contract.Remove("PackageDigests");
         contract["BatchRestoreEligible"] = true;
+        Reject("Sandbox input link changed", references: ["bazel-out/Lib.dll", ".graph-refs/Lib/Lib.dll"]);
+        contract["ExternalProjects"] = new JsonObject();
         Directory.CreateSymbolicLink(Path.Combine(root, "App/bin"), Path.Combine(outer, "App"));
         Reject("Symlinks are not supported");
         Directory.Delete(Path.Combine(root, "App/bin"));
@@ -101,5 +124,34 @@ public sealed class GraphSandboxInputs : ToolFixture
             references: ["bazel-out/Other.dll.references.json", ".graph-refs/Other/Other.dll.references.json"]);
         Reject("Unexpected sandbox reference", custom,
             references: ["outside/Lib.dll.references.json", ".graph-refs/Lib/Lib.dll.references.json"]);
+
+        const string mapped = "App/Mapped.cs", generated = "bazel-out/Generated.cs";
+        Reject("Unexpected sandbox reference", references: [generated, mapped]);
+        inputs.Add("App/obj/Mapped.cs");
+        Reject("Unexpected sandbox reference", references: [generated, "App/obj/Mapped.cs"]);
+        inputs.RemoveAt(1);
+        inputs.Add(mapped);
+        File.WriteAllText(Path.Combine(outer, generated), "class Generated {}");
+        File.CreateSymbolicLink(Path.Combine(root, generated), PathOf("contract.json"));
+        Reject("Sandbox input link changed", references: [generated, mapped]);
+        Assert.False(Path.Exists(Path.Combine(root, mapped)));
+
+        // Stop after sandbox preparation and before Restore so the fixture can
+        // inspect the actual adjacency layout without running MSBuild.
+        Directory.CreateDirectory(Path.Combine(custom, "bazel-out"));
+        Directory.CreateDirectory(Path.Combine(other, "bazel-out"));
+        string target = Path.Combine(other, "bazel-out/Lib.dll");
+        File.WriteAllText(target, "input");
+        File.CreateSymbolicLink(Path.Combine(custom, "bazel-out/Lib.dll"), target);
+        File.CreateSymbolicLink(Path.Combine(custom, generated), Path.Combine(outer, generated));
+        Reject("Sandbox input link changed", custom, [generated, mapped]);
+        Assert.False(Path.Exists(Path.Combine(custom, mapped)));
+        File.Delete(Path.Combine(custom, generated));
+        File.WriteAllText(Path.Combine(other, generated), "class Generated {}");
+        File.CreateSymbolicLink(Path.Combine(custom, generated), Path.Combine(other, generated));
+        contract["DefinitionDigests"] = new JsonObject { [path] = new string('0', 64) };
+        Reject("Graph definition changed", custom, [generated, mapped, "bazel-out/Lib.dll", ".graph-refs/Lib/Lib.dll"]);
+        Assert.Equal(Path.Combine(other, generated), new FileInfo(Path.Combine(custom, mapped)).LinkTarget);
+        Assert.Equal(target, new FileInfo(Path.Combine(custom, ".graph-refs/Lib/Lib.dll")).LinkTarget);
     }
 }
