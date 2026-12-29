@@ -130,6 +130,47 @@ public sealed class GraphPackagingOutputs : ToolFixture
         }
     }
 
+    [Theory]
+    [InlineData("references/app/Main.dll.json")]
+    [InlineData("unused.txt")]
+    public void SplitMetadataIsIndependentOfProjectAndInputOrder(string file)
+    {
+        const string implementation = "app/Main.dll";
+        string[] children = ["a.csproj", "Z.csproj"];
+        var external = children.ToDictionary(child => child, child => new RulesMSBuild.ExternalProject(
+            "net11.0", "lib/" + Path.ChangeExtension(child, "dll"), "", "", ReferenceOnly: true));
+        Json("contract.json", new RulesMSBuild.GraphContract(RulesMSBuild.GraphContract.MaxVersion, "App.csproj", SdkVersion, new(), [], new()
+        {
+            ["App.csproj"] = new([], ["app"], Configurations: [new(new(), [], [], CompilerReferencesComplete: true)]),
+        }, ExternalProjects: external, PartitionReferences: new() { ["App.csproj"] = [] }));
+        var version = System.Diagnostics.FileVersionInfo.GetVersionInfo(GraphRunner);
+        var identity = $"{System.Reflection.AssemblyName.GetAssemblyName(GraphRunner).FullName}|{version.FileMajorPart}.{version.FileMinorPart}.{version.FileBuildPart}.{version.FilePrivatePart}";
+        foreach (string run in new[] { "forward", "reverse" })
+        {
+            var staging = run + "/staging";
+            Json(staging + "/report.json", new { });
+            Directory.CreateDirectory(PathOf(staging, "workspace/app"));
+            Directory.CreateDirectory(PathOf(staging, "workspace/.graph-refs/lib"));
+            File.Copy(GraphRunner, PathOf(staging, "workspace", implementation));
+            foreach (var binding in external.Values)
+            {
+                File.Copy(GraphRunner, PathOf(staging, "workspace", binding.InputPath));
+                Json(staging + "/workspace/" + binding.DependenciesPath, new { Names = Array.Empty<string>(), Versions = children.ToDictionary(child => child, _ => identity) });
+            }
+            var versions = children.ToDictionary(child => child, child => external[child].Implementation);
+            var indirect = children.ToDictionary(child => child, child => child == "a.csproj" ? "Z.dll" : "a.dll");
+            Json("plan.json", new { Files = new[] { implementation }, Directories = new[] { "app" }, References = new[] { implementation },
+                Versions = new Dictionary<string, Dictionary<string, string>> { [implementation] = versions }, Indirect = indirect });
+            Publish(staging, run, plan: "plan.json");
+            Array.Reverse(children);
+        }
+        Assert.Equal(File.ReadAllBytes(PathOf("forward", file)), File.ReadAllBytes(PathOf("reverse", file)));
+        if (file == "unused.txt")
+            Assert.Equal(new[] { "Z.dll", "a.dll" }, File.ReadAllLines(PathOf("forward", file)));
+        else
+            Assert.Equal(new[] { "Z.csproj", "a.csproj" }, JsonNode.Parse(Read("forward/" + file))!["Versions"]!.AsObject().Select(pair => pair.Key));
+    }
+
     [Fact]
     public void OmittedLayoutsPreserveFilesAndEvaluatedReferenceMetadata()
     {

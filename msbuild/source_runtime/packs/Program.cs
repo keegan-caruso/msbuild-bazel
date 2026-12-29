@@ -30,7 +30,7 @@ switch (args[0])
         File.WriteAllText(Path.Combine(data.FullName, "PackageOverrides.txt"), overrides);
         using (var selection = JsonDocument.Parse(File.ReadAllBytes(args[3])))
         {
-            foreach (var project in selection.RootElement.EnumerateObject())
+            foreach (var project in selection.RootElement.EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal))
             {
                 var assembly = project.Value[1].GetString()!;
                 if (assembly.StartsWith("System.Private.", StringComparison.Ordinal)) continue;
@@ -61,7 +61,7 @@ switch (args[0])
         using (var plan = JsonDocument.Parse(File.ReadAllBytes(args[4])))
         using (var selection = JsonDocument.Parse(File.ReadAllBytes(args[3])))
         {
-            foreach (var project in selection.RootElement.EnumerateObject())
+            foreach (var project in selection.RootElement.EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal))
             {
                 var assembly = project.Value[1].GetString()!;
                 var name = Path.GetFileNameWithoutExtension(assembly);

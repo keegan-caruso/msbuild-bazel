@@ -35,13 +35,16 @@ internal static class RuntimeLayouts
         void Json(string path, JsonObject value) => Write(path, value.ToJsonString(options) + "\n");
         var target = request.TargetFrameworkMoniker + "/" + request.RuntimeIdentifier;
         var identity = request.FrameworkName + ".Runtime." + request.RuntimeIdentifier + "/" + request.Version;
+        // Both the dependency manifest and provenance describe these assets.
+        var managedAssets = request.Managed.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
+        var nativeAssets = request.Native.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
         var managed = new JsonObject();
-        foreach (var name in request.Managed.Keys.Order(StringComparer.Ordinal))
+        foreach (var name in managedAssets.Keys)
         {
             managed.Add(name, new JsonObject());
         }
         var native = new JsonObject();
-        foreach (var pair in request.Native.Where(pair => pair.Value.Path.StartsWith(shared + "/", StringComparison.Ordinal)))
+        foreach (var pair in nativeAssets.Where(pair => pair.Value.Path.StartsWith(shared + "/", StringComparison.Ordinal)))
         {
             native.Add(pair.Key, new JsonObject());
         }
@@ -67,8 +70,8 @@ internal static class RuntimeLayouts
         var provenance = request.Provenance.DeepClone().AsObject();
         provenance["framework"] = request.Version;
         provenance["platform"] = request.RuntimeIdentifier;
-        provenance["managed"] = JsonSerializer.SerializeToNode(request.Managed, ArtifactJson.Default.ManagedAssets);
-        provenance["native"] = JsonSerializer.SerializeToNode(request.Native, ArtifactJson.Default.NativeAssets);
+        provenance["managed"] = JsonSerializer.SerializeToNode(managedAssets, ArtifactJson.Default.ManagedAssets);
+        provenance["native"] = JsonSerializer.SerializeToNode(nativeAssets, ArtifactJson.Default.NativeAssets);
         provenance["graphContractSha256"] = FileDigests.Sha256Lower(request.GraphContract);
         Json(buildInfo, provenance);
     }

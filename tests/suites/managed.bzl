@@ -85,6 +85,8 @@ _DATA = {
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools/DesktopGraphHost:Program.cs"],
     "RuntimeRecipes": [
+        "//msbuild/source_runtime:packs/Packs.csproj",
+        "//msbuild/source_runtime:packs/Program.cs",
         "//msbuild/source_runtime:mappings.json",
         "//msbuild/source_runtime:10.0.0/linux-arm64/mappings.json",
         "//msbuild/source_runtime:10.0.0/linux-arm64/outputs.json",
