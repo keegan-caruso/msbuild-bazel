@@ -218,7 +218,7 @@ def partitions_tests(name, common):
         partitions = groups,
         share_restore = True,
         automatic_sandbox_inputs = True,
-        **dict(boundary, source_root = "", runner = ":osx_runner", split_outputs = False)
+        **dict(boundary, source_root = "", runner = ":osx_runner", split_outputs = False),
     )
     analysis_test(
         name = name + "_sandbox_inputs_flag_enabled",
@@ -258,7 +258,7 @@ def partitions_tests(name, common):
         name = "cpu_graph",
         partitions = groups,
         sandbox_inputs = True,
-        **dict(boundary, source_root = "", runner = ":adapter_runner", split_outputs = False)
+        **dict(boundary, source_root = "", runner = ":adapter_runner", split_outputs = False),
     )
     analysis_test(
         name = name + "_processor_budget",
@@ -276,7 +276,7 @@ def partitions_tests(name, common):
         name = "unified_restore_graph",
         partitions = groups,
         cache_restore = True,
-        **dict(boundary, source_root = "", split_outputs = False)
+        **dict(boundary, source_root = "", split_outputs = False),
     )
     analysis_test(
         name = name + "_unified_cache_restore_package_free",
@@ -289,7 +289,7 @@ def partitions_tests(name, common):
         share_restore = True,
         shared_srcs = [],
         project_compile_globs = {"App.csproj": ["Source*.cs"]},
-        **dict(boundary, source_root = "", project_references = {"App.csproj": [], "Library.csproj": []}, project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}, runtime_copies = {})
+        **dict(boundary, source_root = "", project_references = {"App.csproj": [], "Library.csproj": []}, project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}, runtime_copies = {}),
     )
     part = {"graph": ":independent__app", "tags": ["manual"]}
     msbuild_graph_output(name = "part_project", project = "App.csproj", **part)
@@ -310,7 +310,7 @@ def partitions_tests(name, common):
         share_restore = True,
         shared_srcs = ["launcher-template.txt"],
         project_compile_globs = {"App.csproj": ["Source*.cs", "launcher-template.txt"]},
-        **dict(boundary, source_root = "", project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]})
+        **dict(boundary, source_root = "", project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}),
     )
     analysis_test(
         name = name + "_connected_shared_restore_globs",
@@ -323,7 +323,7 @@ def partitions_tests(name, common):
         cache_restore = True,
         share_restore = True,
         package_lock = ":package_lock",
-        **dict(boundary, source_root = "", split_outputs = False)
+        **dict(boundary, source_root = "", split_outputs = False),
     )
     failure_test(
         name + "_both_restore_modes",
@@ -342,7 +342,7 @@ def partitions_tests(name, common):
         project_references = {"app/App.csproj": ["lib/Library.csproj"], "lib/Library.csproj": []},
         source_root = "tests/analysis",
         restore_compile_inputs = ["Source.cs"],
-        **common
+        **common,
     )
     msbuild_graph(name = "locked", **locked)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
@@ -366,7 +366,7 @@ def partitions_tests(name, common):
             "Leaf.csproj": [],
             "Spare.csproj": [],
         },
-        **common
+        **common,
     )
     analysis_test(name = name + "_project_edges", targets = {"app": ":diamond__app", "contracts": ":diamond__contracts", "root": ":diamond__projects/App.csproj"}, impl = _project_edges)
     deep_projects = ["App", "Outer", "Inner", "Leaf"]
@@ -387,12 +387,12 @@ def partitions_tests(name, common):
     msbuild_graph(
         name = "deep",
         project_artifacts = {p + ".csproj|net10.0": ["" if p == "App" else p + "/ref/" + p + ".dll", ""] for p in deep_projects},
-        **deep_common
+        **deep_common,
     )
     msbuild_graph(
         name = "deep_no_ref",
         project_artifacts = {p + ".csproj|net10.0": ["" if p in ["App", "Leaf"] else p + "/ref/" + p + ".dll", ""] for p in deep_projects},
-        **deep_common
+        **deep_common,
     )
     analysis_test(
         name = name + "_deep_reference_inputs",
@@ -431,7 +431,7 @@ def partitions_tests(name, common):
         "Version": 2,
         "Entry": "App.csproj",
         "Entries": ["App.csproj"],
-        "SdkVersion": "11.0.100",
+        "SdkVersion": "11.0.101",
         "Properties": {"Configuration": "Release"},
         "SharedInputs": [],
         "DefinitionDigests": {"App.csproj": "0" * 64, "Library.csproj": "1" * 64},
@@ -447,7 +447,7 @@ def partitions_tests(name, common):
         contract_json = starlark_contract,
         shared_srcs = [],
         managed_sdk = True,
-        **dict(boundary, source_root = "", split_outputs = False)
+        **dict(boundary, source_root = "", split_outputs = False),
     )
     msbuild_graph_test(name = "split_mtp", graph = ":selected", project = "App.csproj", test_protocol = "mtp", tags = ["manual"])
     analysis_test(
@@ -458,7 +458,7 @@ def partitions_tests(name, common):
     msbuild_graph(
         name = "nested_partitions",
         partitions = groups,
-        **dict(boundary, project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Library.csproj|net10.0": ["app/sub", "Library.dll", "Library"]}, runtime_copies = {})
+        **dict(boundary, project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Library.csproj|net10.0": ["app/sub", "Library.dll", "Library"]}, runtime_copies = {}),
     )
     failure_test(name + "_nested_partitions", ":nested_partitions", "Nested project output directories")
     for prefix, attributes in [("", boundary), ("impl_", dict(boundary, project_artifacts = {"Library.csproj|net10.0": ["", "lib/Library.pdb"]}))]:

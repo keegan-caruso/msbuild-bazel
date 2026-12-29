@@ -313,7 +313,7 @@ public sealed class Observations : ToolFixture
             Assert.False(recursive.Matches("src/bazel-out/A.cs"));
             Assert.True(recursive.OverlapsDirectory("src/sub"));
 
-            var contract = new GraphContract(5, "A/A.csproj", "11.0.100", [], [], new Dictionary<string, ProjectContract>
+            var contract = new GraphContract(5, "A/A.csproj", "11.0.101", [], [], new Dictionary<string, ProjectContract>
             {
                 ["A/A.csproj"] = new ProjectContract(
                     ["a.cs"],

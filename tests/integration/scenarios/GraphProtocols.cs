@@ -33,13 +33,13 @@ internal sealed partial class Scenario
         string directory = mtp ? "Mtp" : "Vstest/Xunit";
         string project = directory + (mtp ? "/Mtp.csproj" : "/Xunit.csproj");
         var packages = mtp
-            ? new Dictionary<string, string> { ["xunit.v3.mtp-v2"] = "4.0.0", ["Microsoft.Testing.Extensions.TrxReport"] = "2.3.3" }
+            ? new Dictionary<string, string> { ["xunit.v3.mtp-v2"] = "4.0.4", ["Microsoft.Testing.Extensions.TrxReport"] = "2.5.3" }
             : new Dictionary<string, string>
             {
-                ["Microsoft.NET.Test.Sdk"] = "17.14.1", ["Microsoft.TestPlatform.CLI"] = "17.14.1",
-                ["xunit"] = "2.9.3", ["xunit.runner.visualstudio"] = "3.1.1"
+                ["Microsoft.NET.Test.Sdk"] = "18.13.0", ["Microsoft.TestPlatform.CLI"] = "18.13.0",
+                ["xunit"] = "2.9.3", ["xunit.runner.visualstudio"] = "4.0.2"
             };
-        if (coverage) packages.Add(mtp ? "coverlet.MTP" : "coverlet.collector", mtp ? "10.1.1" : "6.0.4");
+        if (coverage) packages.Add(mtp ? "coverlet.MTP" : "coverlet.collector", "10.1.1");
         string properties = mtp ? Exe + "<UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>" :
             "<IsTestProject>true</IsTestProject><AssemblyName>Xunit.Tests</AssemblyName>";
         string References(bool tools) => string.Concat(packages.Where(p => tools || p.Key is not ("Microsoft.TestPlatform.CLI" or "xunit.runner.visualstudio"))
@@ -110,7 +110,7 @@ internal sealed partial class Scenario
         string tests = mtp ? """
             msbuild_graph_test(name="tests",graph=":graph",project="Mtp/Mtp.csproj",test_protocol="mtp",test_output_dirs=["logs"],test_filter_argument="--filter-query")
             """ : """
-            msbuild_test_tool(name="runner",package="//packages:microsoft.testplatform.cli",path="contentFiles/any/net9.0/vstest.console.dll")
+            msbuild_test_tool(name="runner",package="//packages:microsoft.testplatform.cli",path="contentFiles/any/net10.0/vstest.console.dll")
             msbuild_test_tool(name="adapter",package="//packages:xunit.runner.visualstudio",path="build/net8.0")
             msbuild_graph_test(name="tests",graph=":graph",project="Vstest/Xunit/Xunit.csproj",test_protocol="vstest",test_runner=":runner",test_adapters=[":adapter"],test_settings="Vstest/Xunit/settings.runsettings",test_working_directory="tests",data_paths={"Vstest/Xunit/input.txt":"tests/input.txt"},test_output_dirs=["tests/logs"])
             """;

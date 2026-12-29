@@ -179,7 +179,7 @@ public sealed class QualificationContracts : ContractFixture
     [Fact]
     public void FreshQualificationKeepsPackageSdkResolution()
     {
-        Write("global.json", """{"sdk":{"version":"11.0.100"},"msbuild-sdks":{"Microsoft.DotNet.Arcade.Sdk":"1.0.0"}}""");
+        Write("global.json", """{"sdk":{"version":"11.0.101"},"msbuild-sdks":{"Microsoft.DotNet.Arcade.Sdk":"1.0.0"}}""");
         Write(App, Project.Replace("<PropertyGroup>", """<Import Project="Sdk.props" Sdk="Microsoft.DotNet.Arcade.Sdk" /><PropertyGroup>"""));
         Write("Program.cs", "#if !DECLARED_PACKAGE_SDK\n#error Missing package SDK\n#endif\nSystem.Console.WriteLine(1);");
         using var scratch = new TemporaryFolder();

@@ -123,7 +123,7 @@ internal sealed partial class Qualification : BazelRunner
                 Console.WriteLine($"{label} passed two clicks, assembly {dll}");
             }
             session.Invoke(desktop ? "sync-check" : "edited-sync-check", "run", "//:sync", "--jobs=2", "--", "--check");
-            if (!desktop) Write(Combine(root, "summary.json"), new { sdk = "11.0.100", bazel = Version,
+            if (!desktop) Write(Combine(root, "summary.json"), new { sdk = "11.0.101", bazel = Version,
                 packages = Read(Combine(workspace, "nuget.lock.json"))["packages"]!.AsArray().Count, runs });
         }
     }

@@ -81,7 +81,7 @@ def coverage_tests(name):
         source_root = "tests/analysis",
         input_paths = {"Library.cs": "Source.cs"},
         project_outputs = {"App.csproj|net11.0": ["app", "App.dll", "Exe"]},
-        **common
+        **common,
     )
     ordinary = {"tests/analysis/Source.cs": "tests/analysis/Source.cs"}
     grouped = {"tests/analysis/" + path: "tests/analysis/" + path for path in ["Source.cs", "Library.cs", "Group shared's file.cs"]}

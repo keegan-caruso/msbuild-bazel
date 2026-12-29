@@ -109,7 +109,7 @@ def _selected_layout(env, target):
 
 def _sdk_product(env, target):
     info = target[platform_common.ToolchainInfo].product
-    env.expect.that_str(info.sdk_version).equals("11.0.100")
+    env.expect.that_str(info.sdk_version).equals("11.0.101")
     env.expect.that_str(info.runtime_version).equals("11.0.0")
     env.expect.that_str(info.integrity).equals("mock")
     env.expect.that_bool(info.signed == None and info.ready_to_run == None).equals(True)
@@ -257,7 +257,7 @@ def layouts_tests(name, common):
         split_outputs = True,
         project_outputs = {"App.csproj|net10.0": ["bin", "App.dll", "Exe"]},
         project_artifacts = {"App.csproj|net10.0": ["obj/ref/App.dll", "bin/App.pdb"]},
-        **common
+        **common,
     )
     analysis_test(name = name + "_split_outputs", target = ":split", impl = _split_outputs)
     msbuild_graph(
@@ -266,7 +266,7 @@ def layouts_tests(name, common):
         project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Sibling.csproj|net10.0": ["sibling", "Sibling.dll", "Library"], "Lib.csproj|net10.0": ["lib", "Lib.dll", "Library"]},
         runtime_copies = {"app": ["lib/Lib.dll"]},
         project_artifacts = {"App.csproj|net10.0": ["obj/ref/App.dll", "app/App.pdb"]},
-        **common
+        **common,
     )
     msbuild_runtime_layout(name = "artifact_framework", **dict(runtime_attrs, graph = ":selected", projects = ["Lib.csproj|net10.0"]))
     selected = {"graph": ":selected", "tags": ["manual"]}
@@ -292,7 +292,7 @@ def layouts_tests(name, common):
             project_outputs = {"App|net10.0": ["app", "App.dll", "Exe"]},
             project_artifacts = {"App|net10.0": ["obj/ref/App.dll", ""]},
             runtime_copies = {"app": copies},
-            **common
+            **common,
         )
         failure_test(name + "_" + case, ":" + case, message)
 

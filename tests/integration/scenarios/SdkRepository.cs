@@ -186,7 +186,7 @@ internal sealed partial class Scenario
         void WriteModule(string declaration)
         {
             Delete(ModuleLock);
-            Write(ModuleFile, "bazel_dep(name=\"platforms\",version=\"1.0.0\")\n" + SdkExtension + declaration + "\nuse_repo(dotnet,\"downloaded\")\n");
+            Write(ModuleFile, "bazel_dep(name=\"platforms\",version=\"1.1.0\")\n" + SdkExtension + declaration + "\nuse_repo(dotnet,\"downloaded\")\n");
             Write(BuildFile, "");
         }
 

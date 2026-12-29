@@ -18,7 +18,7 @@ and C++/CLI. Bazel verifies the SDK and WPF prerequisite archives.
 
 ## Windows Bazel graphs
 
-On a fresh Windows runner with Git Bash, Bazelisk 1.29.0 on PATH
+On a fresh Windows runner with Git Bash, Bazelisk 1.31.0 on PATH
 and a writable D: drive, run one target per machine.
 The [targets](../../desktop/BUILD.bazel) use short paths under D: and
 require physical runfiles. The example enables both optional checks.

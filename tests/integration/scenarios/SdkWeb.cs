@@ -29,7 +29,7 @@ internal sealed partial class Scenario
                 Write($"{Temp}/{app}.log", output);
                 Contains(output, "HTTP: " + Greeting);
                 Contains(output, $"PAGE: <p>page-v{version}</p>");
-                Contains(output, "/shared/Microsoft.AspNetCore.App/11.0.0/");
+                Contains(output, "/shared/Microsoft.AspNetCore.App/11.0.1/");
                 Contains(output, "ARCH: " + (Rid == "linux-x64" ? "X64" : "Arm64"));
                 if (app == "published_app") Contains(output, $"ASSET: asset-v{version}");
             }

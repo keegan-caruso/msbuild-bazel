@@ -1,7 +1,7 @@
 internal sealed partial class Scenario
 {
     private string InitModule(string module) =>
-        Regex.Replace(module, "global_json = .*", $"version = \"11.0.100\", platforms = [\"{Rid}\"],");
+        Regex.Replace(module, "global_json = .*", $"version = \"11.0.101\", platforms = [\"{Rid}\"],");
 
     private void Init()
     {
@@ -28,9 +28,9 @@ internal sealed partial class Scenario
         Write(mappings, """{"entryProperties":{"Missing.csproj":{"TargetFrameworks":"net11.0"}}}""");
         Reject("Entry properties require a selected graph root", "--mappings", mappings);
         Delete(mappings);
-        Replace(global, "11.0.100", "11.0.101");
-        Reject("global.json requests 11.0.101");
-        Replace(global, "11.0.101", "11.0.100");
+        Replace(global, "11.0.101", "11.0.102");
+        Reject("global.json requests 11.0.102");
+        Replace(global, "11.0.102", "11.0.101");
         Write("obj/Ignore.csproj", "broken\n");
         Copy("App/App.csproj", "App/Second.csproj");
         Reject("Select an entry");
@@ -158,11 +158,11 @@ internal sealed partial class Scenario
         var before = (Hash(global), Hash(Contract));
         Contains(Fails("run", "//:upgrade", "--", "--sdk", "invalid"), "valid --sdk");
         Check(before == (Hash(global), Hash(Contract)), "Invalid upgrade modified workspace");
-        Bazel("run", "//:upgrade", "--", "--sdk", "11.0.100");
+        Bazel("run", "//:upgrade", "--", "--sdk", "11.0.101");
         Check(before.Item1 == Hash(global), "Upgrade changed an identical pin");
         var rules = Hash(defs);
         Launcher("echo '# partial' >> graph.generated.bzl\nexit 1");
-        Contains(Fails("run", "//:upgrade", "--", "--sdk", "11.0.101"), "No workspace files published");
+        Contains(Fails("run", "//:upgrade", "--", "--sdk", "11.0.102"), "No workspace files published");
         Check(before.Item1 == Hash(global) && rules == Hash(defs), "Failed upgrade modified workspace");
         Launcher(command + " \"$@\"");
     }

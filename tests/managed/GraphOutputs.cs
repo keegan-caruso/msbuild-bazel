@@ -107,7 +107,7 @@ public sealed class GraphOutputs : ArtifactFixture
             {
               "Version": 3,
               "Entry": "App.csproj",
-              "SdkVersion": "11.0.100",
+              "SdkVersion": "11.0.101",
               "Properties": {},
               "SharedInputs": ["global.json"],
               "DefinitionDigests": {
@@ -209,8 +209,8 @@ public sealed class GraphOutputs : ArtifactFixture
         Assert.True(multi.Code == 0, multi.Stdout + multi.Stderr);
         var appSelected = JsonNode.Parse(File.ReadAllText(appOut))!.AsObject();
         var libSelected = JsonNode.Parse(File.ReadAllText(libOut))!.AsObject();
-        Assert.Equal("11.0.100", appSelected["SdkVersion"]!.GetValue<string>());
-        Assert.Equal("11.0.100", libSelected["SdkVersion"]!.GetValue<string>());
+        Assert.Equal("11.0.101", appSelected["SdkVersion"]!.GetValue<string>());
+        Assert.Equal("11.0.101", libSelected["SdkVersion"]!.GetValue<string>());
         Assert.Equal(["Lib.csproj", "Lib.cs"],
             libSelected["Projects"]!["Lib.csproj"]!["Configurations"]![0]!["Inputs"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
         Assert.Equal(["Lib.csproj"], libSelected["PartitionReferences"]!.AsObject().Select(p => p.Key).ToArray());

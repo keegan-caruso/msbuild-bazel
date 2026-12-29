@@ -11,7 +11,7 @@ def _generated_sdk_impl(ctx):
     dotnet = ctx.actions.declare_file(root + "dotnet")
     ctx.actions.write(dotnet, "#!/bin/sh\n", is_executable = True)
     files = [dotnet]
-    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.100/mock.targets"]:
+    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.101/mock.targets"]:
         file = ctx.actions.declare_file(root + relative)
         ctx.actions.write(file, "")
         files.append(file)
@@ -67,7 +67,7 @@ def sdk_tests(name):
         name = "generated_sdk_runner",
         dotnet = ":generated_sdk_dotnet",
         sdk = ":generated_sdk",
-        sdk_version = "11.0.100",
+        sdk_version = "11.0.101",
         project = "App.csproj",
         sources = ":sdk_files",
         tags = ["manual"],
@@ -84,7 +84,7 @@ def sdk_tests(name):
         files = ":sdk_files",
         runtime_identifier = "linux-arm64",
         runtime_only = False,
-        sdk_version = "11.0.100",
+        sdk_version = "11.0.101",
         tags = ["manual"],
         version = "11.0.0",
     )
