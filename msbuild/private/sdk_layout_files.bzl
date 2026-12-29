@@ -2,7 +2,7 @@
 
 MSBuildSdkLayoutInfo = provider(
     "SDK layout subsets shared without enumerating the complete SDK.",
-    fields = ["dotnet", "pack_compiler", "aspnet_ref", "runtime", "runtime_roots"],
+    fields = ["dotnet", "pack_compiler", "aspnet_ref", "runtime", "host_runtime", "runtime_roots"],
 )
 
 def sdk_layout_info(dotnet, files):
@@ -19,6 +19,7 @@ def sdk_layout_info(dotnet, files):
     compiler = []
     aspnet = []
     runtime = []
+    host_runtime = []
     roots = {}
     runtime_names = [dotnet.basename, "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"]
     for file in files:
@@ -30,11 +31,13 @@ def sdk_layout_info(dotnet, files):
             compiler.append(file)
         if (file.is_directory and path == "packs") or path == "packs/Microsoft.AspNetCore.App.Ref" or path.startswith("packs/Microsoft.AspNetCore.App.Ref/"):
             aspnet.append(file)
+        if file == dotnet or top in ["host", "shared"]:
+            host_runtime.append(file)
         if file == dotnet or top in ["host", "shared"] or path in ["LICENSE.txt", "ThirdPartyNotices.txt"]:
             runtime.append(file)
         if path in runtime_names:
             roots[path] = file
-    return MSBuildSdkLayoutInfo(dotnet = dotnet, pack_compiler = depset(compiler), aspnet_ref = depset(aspnet), runtime = depset(runtime), runtime_roots = roots)
+    return MSBuildSdkLayoutInfo(dotnet = dotnet, pack_compiler = depset(compiler), aspnet_ref = depset(aspnet), runtime = depset(runtime), host_runtime = depset(host_runtime), runtime_roots = roots)
 
 def _sdk_files(ctx):
     files = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.srcs])
@@ -48,6 +51,7 @@ def _sdk_files(ctx):
             pack_compiler = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.pack_compiler]),
             aspnet_ref = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.aspnet_ref]),
             runtime = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.runtime]),
+            host_runtime = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.host_runtime]) if ctx.attr.host_runtime else None,
             runtime_roots = {},
         ))
     elif ctx.attr.srcs and all([MSBuildSdkLayoutInfo in target for target in ctx.attr.srcs]):
@@ -62,6 +66,7 @@ def _sdk_files(ctx):
             pack_compiler = depset(transitive = [part.pack_compiler for part in parts]),
             aspnet_ref = depset(transitive = [part.aspnet_ref for part in parts]),
             runtime = depset(transitive = [part.runtime for part in parts]),
+            host_runtime = depset(transitive = [part.host_runtime for part in parts]) if all([part.host_runtime != None for part in parts]) else None,
             runtime_roots = roots,
         ))
 
@@ -78,5 +83,6 @@ sdk_files = rule(
         "pack_compiler": attr.label_list(allow_files = True),
         "aspnet_ref": attr.label_list(allow_files = True),
         "runtime": attr.label_list(allow_files = True),
+        "host_runtime": attr.label_list(allow_files = True),
     },
 )

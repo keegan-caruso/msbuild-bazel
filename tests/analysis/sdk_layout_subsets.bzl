@@ -66,6 +66,7 @@ def _subsets(env, targets, tree, replaced):
     env.expect.that_collection(paths(provider.runtime)).contains_exactly([base + path for path in runtime])
     env.expect.that_collection(paths(targets.layout[MSBuildSdkLayoutInfo].runtime)).has_size(3)
     if tree:
+        env.expect.that_collection(paths(provider.host_runtime)).contains_exactly([base + path for path in ["dotnet", "host", "shared"]])
         env.expect.that_collection(provider.runtime_roots.keys()).contains_exactly(["dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"])
 
 def _legacy(env, target):

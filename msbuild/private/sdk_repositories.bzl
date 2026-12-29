@@ -40,6 +40,7 @@ sdk_files(
     pack_compiler = [":pack_compiler_files"],
     aspnet_ref = [":aspnet_ref_files"],
     runtime = [":runtime_layout_files"],
+    host_runtime = [":host_runtime_files"],
 )
 msbuild_sdk(name = "sdk", integrity = %s, frameworks = %s, dotnet = %s, files = [":files"], sdk_version = %s, runtime_identifier = %s, runtime_version = %s)
 """ % (json.encode(str(ctx.attr._declarations)), json.encode(str(ctx.attr._layout_files)), json.encode("sdk/" + dotnet), json.encode("sdk/" + dotnet), json.encode("sdk/" + dotnet), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode("sdk/" + dotnet), json.encode(ctx.attr.version), json.encode(ctx.attr.platform), json.encode(ctx.attr.runtime_version)))

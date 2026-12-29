@@ -13,7 +13,7 @@ if [[ -z "${RULES_MSBUILD_DOTNET_ROOT:-}" ]]; then
         server) ;;
         *) echo 'RULES_MSBUILD_BAZEL_MODE must be batch or server.' >&2; exit 2 ;;
     esac
-    RULES_MSBUILD_DOTNET_ROOT="$("${bazel[@]}" run //tests/suites:dotnet -- --print-sdk-root)"
+    RULES_MSBUILD_DOTNET_ROOT="$("${bazel[@]}" run //tests/suites:dotnet -- --print-sdk-root | tr -d '\r' | awk 'NF { line = $0 } END { print line }')"
 fi
 export RULES_MSBUILD_DOTNET_ROOT
 export DOTNET_ROOT="$RULES_MSBUILD_DOTNET_ROOT"
@@ -22,16 +22,24 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0
 export NUGET_PACKAGES="$repo_root/.cache/nuget/packages"
 export RULES_MSBUILD_TEST_ROOT="$repo_root"
-if [[ ! -x "$DOTNET_ROOT/dotnet" ]]; then
+dotnet="$DOTNET_ROOT/dotnet"
+case "$(uname -s)" in
+    MINGW*|MSYS_NT*|CYGWIN*)
+        if [[ -x "$DOTNET_ROOT/dotnet.exe" ]]; then
+            dotnet="$DOTNET_ROOT/dotnet.exe"
+        fi
+        ;;
+esac
+if [[ ! -x "$dotnet" ]]; then
     echo "Missing dotnet under $DOTNET_ROOT" >&2
     exit 1
 fi
 if [[ "$project" == tests/managed/ManagedTests.csproj ]]; then
-    exec "$DOTNET_ROOT/dotnet" run --project "$project" -c Release -- "$@"
+    exec "$dotnet" run --project "$project" -c Release -- "$@"
 fi
 output="$repo_root/.cache/managed/${project%/*}"
-"$DOTNET_ROOT/dotnet" build "$project" --artifacts-path "$output" -c Release -o "$output/app" \
+"$dotnet" build "$project" --artifacts-path "$output" -c Release -o "$output/app" \
     --nologo -v:q -p:UseSharedCompilation=false -p:NuGetAudit=false >&2
 assembly="${project##*/}"
 cd "$caller"
-exec "$DOTNET_ROOT/dotnet" "$output/app/${assembly%.csproj}.dll" "$@"
+exec "$dotnet" "$output/app/${assembly%.csproj}.dll" "$@"
