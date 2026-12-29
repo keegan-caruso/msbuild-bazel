@@ -33,13 +33,20 @@ internal sealed record QualifiedGraph(
     }
 }
 
+internal enum ReferenceQualification
+{
+    FullBuild,
+    DirectProjectReferences,
+    SdkReferences,
+}
+
 internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerReferences, Dictionary<string, string> DependencyCopies)
 {
     // Evaluation cannot predict reference selection performed by SDK/custom targets.
     // Qualify once in the private offline workspace; ordinary builds use the contract.
     internal static QualifiedGraph Build(EvaluatedGraph evaluation, ProjectCollection collection,
         ProjectGraphNode[] selected, Func<ProjectGraphNode, IEnumerable<string>> products,
-        string[] shared, bool singleNode, bool inferReferences)
+        string[] shared, bool singleNode, ReferenceQualification mode)
     {
         var graph = evaluation.Graph;
         var root = evaluation.Root;
@@ -65,13 +72,23 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         }
         var declared = inputs.ToHashSet(StringComparer.Ordinal);
         var digests = declared.ToDictionary(path => path, path => Digest(Path.Combine(root, path)), StringComparer.Ordinal);
-        var result = RunQualification(graph, collection, root, singleNode, inferReferences);
+        var result = RunQualification(graph, collection, root, singleNode, mode);
         var (postBuildContentDigests, postBuildObservations) = VerifyQualification(graph, root, digests);
-        return SelectInputs(evaluation, selected, products, shared, inferReferences, result, postBuildContentDigests, postBuildObservations);
+        return SelectInputs(evaluation, selected, products, shared, mode == ReferenceQualification.DirectProjectReferences, result, postBuildContentDigests, postBuildObservations);
     }
 
-    private static GraphBuildResult RunQualification(ProjectGraph graph, ProjectCollection collection, string root, bool singleNode, bool inferReferences)
+    private static GraphBuildResult RunQualification(ProjectGraph graph, ProjectCollection collection, string root, bool singleNode, ReferenceQualification mode)
     {
+        var inferReferences = mode != ReferenceQualification.FullBuild;
+        string[] targets = mode switch
+        {
+            ReferenceQualification.FullBuild => ["Build"],
+            ReferenceQualification.DirectProjectReferences => ["ResolveLockFileCopyLocalFiles"],
+            // With no project references, the normal SDK resolver and copy targets
+            // can consume the restored packages without building any assemblies.
+            ReferenceQualification.SdkReferences => ["FindReferenceAssembliesForReferences", "_CopyFilesMarkedCopyLocal"],
+            _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+        };
         var counter = !SyncProfile.Enabled && !inferReferences ? null : new MSBuildEvaluationCounter(trackCompilerTiming: SyncProfile.Enabled, verbosity: LoggerVerbosity.Quiet);
         var oldDirectory = Directory.GetCurrentDirectory();
         var oldPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
@@ -97,7 +114,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 parameters.Loggers = parameters.Loggers.Append(counter);
             }
             result = SyncProfile.Run("private-build", () => manager.Build(parameters,
-                new GraphBuildRequestData(graph, [inferReferences ? "ResolveLockFileCopyLocalFiles" : "Build"], null, BuildRequestDataFlags.ProvideProjectStateAfterBuild)));
+                new GraphBuildRequestData(graph, targets, null, BuildRequestDataFlags.ProvideProjectStateAfterBuild)));
         }
         finally
         {
@@ -125,11 +142,12 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         }
         if (inferReferences && counter!.CompilerTasks != 0)
         {
-            throw new InvalidDataException("Package resolution unexpectedly invoked a compiler");
+            throw new InvalidDataException("Reference inference unexpectedly invoked a compiler");
         }
         if (result.OverallResult != BuildResultCode.Success)
         {
-            throw new InvalidDataException("Compiler input qualification Build failed: " + result.Exception);
+            var operation = inferReferences ? "Reference inference" : "Compiler input qualification Build";
+            throw new InvalidDataException(operation + " failed: " + result.Exception);
         }
         return result;
     }
@@ -171,7 +189,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
     }
 
     private static QualifiedGraph SelectInputs(EvaluatedGraph evaluation, ProjectGraphNode[] selected,
-        Func<ProjectGraphNode, IEnumerable<string>> products, string[] shared, bool inferReferences, GraphBuildResult result,
+        Func<ProjectGraphNode, IEnumerable<string>> products, string[] shared, bool inferProjectReferences, GraphBuildResult result,
         Dictionary<string, string> postBuildContentDigests, Dictionary<string, string> postBuildObservations)
     {
         var graph = evaluation.Graph;
@@ -181,13 +199,13 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         {
             // ResolveLockFileCopyLocalFiles runs only on entry points. The other
             // projects are reviewed libraries without copy-local package assets.
-            var evaluated = inferReferences && !graph.EntryPointNodes.Contains(node)
+            var evaluated = inferProjectReferences && !graph.EntryPointNodes.Contains(node)
                 ? node.ProjectInstance : result.ResultsByNode.GetValueOrDefault(node)?.ProjectStateAfterBuild;
             var state = QualificationState.From(evaluated
                 ?? throw new InvalidDataException("Missing resolved compiler state: " + resolver.Relative(node.ProjectInstance.FullPath)));
             var closure = evaluation.Dependencies(node).ToHashSet();
             var allowed = evaluation.Inputs[evaluation.Key(node)].Concat(shared).ToHashSet(StringComparer.Ordinal);
-            selections.Add(node, resolver.Select(node, state, closure, allowed, inferReferences));
+            selections.Add(node, resolver.Select(node, state, closure, allowed, inferProjectReferences));
         }
         return new(selections, postBuildContentDigests);
     }
@@ -223,7 +241,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         }
 
         internal ResolvedGraphInputs Select(ProjectGraphNode node, QualificationState state, HashSet<ProjectGraphNode> closure,
-            HashSet<string> allowed, bool inferReferences)
+            HashSet<string> allowed, bool inferProjectReferences)
         {
             // Out-of-process result state can omit FullPath. Resolve its item
             // and property values against the original configured graph node.
@@ -253,7 +271,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             var output = Path.GetDirectoryName(target)!;
             var publish = state.PublishDir;
             var destinations = publish.Length == 0 ? [output] : new[] { output, Full(project, publish) }.Distinct().ToArray();
-            if (inferReferences)
+            if (inferProjectReferences)
             {
                 AddInferredCopies(node, state, closure, references, copies, target, destinations);
                 return new(references, copies);

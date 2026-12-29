@@ -1,5 +1,6 @@
 """Project synchronization for build actions and explicit workspace updates."""
 
+load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "SyncProfileSettingInfo", "shell_env_exports")
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
@@ -159,12 +160,13 @@ def _sync_impl(ctx):
     manifest = ctx.actions.declare_file(ctx.label.name + ".sync-inputs.json")
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
     files = input_files + package_files + binding_files
-    if ctx.attr.srcs:
+    if ctx.attr.srcs or ctx.attr.group:
         return prepare_sync(ctx, tc, payload, manifest, files, validations)
     return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)
 
 _SYNC_ATTRS = {
     "projects": attr.string_list(mandatory = True),
+    "group": attr.label(providers = [ProjectGroupInfo]),
     "srcs": attr.label_list(allow_files = True),
     "output": attr.string(default = "nuget.lock.json"),
     "nuget_update": attr.bool(),
@@ -174,6 +176,7 @@ _SYNC_ATTRS = {
     "package_build": attr.bool(),
     "resolve_references": attr.bool(),
     "infer_references": attr.bool(),
+    "compile_membership": attr.bool(),
     "package_inputs": attr.string_list(),
     "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
     "inputs": attr.label_keyed_string_dict(allow_files = True),
@@ -205,13 +208,14 @@ def msbuild_init(name, **kwargs):
     """Expose ProjectSync's create-only workspace initializer."""
     _sync(name = name, projects = [], command = "init", **kwargs)
 
-def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, qualification_cache = None, seed_build_cache = None, *, infer_references = False, contract_only = False, **kwargs):
+def msbuild_sync(name, projects = None, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, qualification_cache = None, seed_build_cache = None, *, infer_references = False, contract_only = False, group = None, compile_membership = False, **kwargs):
     """Declare a tool that evaluates local projects and writes graph.generated.json and graph.generated.bzl.
 
     Args:
         name: Target name, conventionally sync for a publisher or contract for a build input.
-        contract_only: Return a single JSON artifact for msbuild_graph instead of a runnable publisher. Requires srcs.
-        projects: Workspace-relative project paths or a single .sln/.slnx, not labels. References are discovered at run time.
+        contract_only: Return a single JSON artifact for msbuild_graph instead of a runnable publisher. Requires srcs or group.
+        projects: Workspace-relative project paths or a single .sln/.slnx. Omit with group.
+        group: Root msbuild_project_group supplying the default contract. Reachable group contracts are available through msbuild_group_contract or the group_contracts output group. Requires contract_only.
         srcs: Optional complete authored workspace snapshot. Bazel caches preparation; use inputs for generated producers. Exclude generated declarations and build outputs.
         configuration: Graph configuration, default Release.
         framework: Optional graph target framework; empty builds declared frameworks.
@@ -219,6 +223,7 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         seed_build_cache: Retired; rejected. Bazel caches declared actions.
         qualification_cache: Retired; rejected. Bazel caches declared preparation.
         infer_references: Use evaluated SDK project outputs and resolved package assets for reviewed locked C# graphs.
+        compile_membership: Key Sync on C# source paths for plain package-free SDK projects. Requires contract_only and package_build = False. Build still reads source contents.
         resolve_references: Defaults on with package_build. Captures supported SDK-selected compiler/copy bindings; unsupported boundaries stay conservative.
         package_inputs: Additional workspace-relative files read by reviewed package tasks.
         mappings: Optional JSON file with reviewed input, output and dependency contracts.
@@ -233,18 +238,25 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
         fail("A producer cannot be both inputs and build_inputs")
     if qualification_cache != None or seed_build_cache != None:
         fail("Project qualification and Build seeding caches were retired; use Bazel action caching")
-    if contract_only and not srcs:
-        fail("contract_only requires a complete srcs workspace snapshot")
+    if group and (not contract_only or projects != None or srcs != None):
+        fail("group requires contract_only and supplies projects and srcs")
+    if contract_only and not (srcs or group):
+        fail("contract_only requires a complete srcs workspace snapshot or a project group")
     if srcs != None and not srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
-    if not projects:
-        fail("msbuild_sync requires at least one entry project")
+    if not (projects or group):
+        fail("msbuild_sync requires at least one entry project or a project group")
+    projects = projects or []
     if package_build == None:
-        package_build = bool(package_lock or package_locks or srcs)
+        package_build = bool(package_lock or package_locks or srcs or group)
     if resolve_references == None:
         resolve_references = package_build
+    if compile_membership and (not contract_only or package_build or resolve_references or infer_references or
+                               package_lock or package_locks or package_inputs or inputs or build_inputs or bindings or mappings or
+                               any([not project.endswith(".csproj") for project in projects])):
+        fail("compile_membership requires a package-free contract_only target with package_build = False and no mappings or producers")
     if infer_references:
-        if not (srcs and package_lock and package_build and resolve_references) or package_inputs:
+        if not ((srcs or group) and package_lock and package_build and resolve_references) or package_inputs:
             fail("infer_references requires declared sources and a locked graph without custom package inputs")
     if resolve_references and not package_build:
         fail("resolve_references requires package_build for private offline Restore and qualification Build")
@@ -255,7 +267,7 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
     # Keep apparent external labels portable across Bazel canonical-name changes.
     lock_name = package_lock if type(package_lock) == "string" and package_lock.startswith("@") and not package_lock.startswith("@@") else ""
     target = _contract if contract_only else _sync
-    target(name = name, projects = projects, srcs = srcs or [], package_lock_name = lock_name, configuration = configuration, framework = framework, package_build = package_build, package_inputs = package_inputs, resolve_references = resolve_references, infer_references = infer_references, mappings = mappings, inputs = inputs, build_inputs = build_inputs, package_lock = package_lock, package_locks = package_locks, bindings = bindings, **kwargs)
+    target(name = name, projects = projects, srcs = srcs or [], group = group, package_lock_name = lock_name, configuration = configuration, framework = framework, package_build = package_build, package_inputs = package_inputs, resolve_references = resolve_references, infer_references = infer_references, compile_membership = compile_membership, mappings = mappings, inputs = inputs, build_inputs = build_inputs, package_lock = package_lock, package_locks = package_locks, bindings = bindings, **kwargs)
 
 def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configuration = "Release", framework = "", mappings = None, **kwargs):
     """Resolve with the declared SDK's NuGet; commit native locks and archive manifest.

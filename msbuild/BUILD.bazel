@@ -24,6 +24,7 @@ exports_files([
     "defs.bzl",
     "native_tools.bzl",
     "graph.bzl",
+    "groups.bzl",
     "graph-sandbox.sh",
     "extensions.bzl",
     "sync.bzl",
