@@ -72,7 +72,7 @@ def run_direct_graph(ctx, plan, exec_spec):
     for destination, artifact in selection.compiler_inputs.items():
         direct.add_all([artifact.path, destination])
     action_env.update(DOTNET_ISOLATED_ENV)
-    if ctx.attr.profile_build:
+    if exec_spec.profile:
         action_env["RULES_MSBUILD_GRAPH_PROFILE"] = "1"
     ctx.actions.run(
         executable = tc.dotnet,

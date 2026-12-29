@@ -1,6 +1,6 @@
 """ProjectSync for the pinned Linux runtime, without publishing into the source tree."""
 
-load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "graph_resources")
+load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "SyncProfileSettingInfo", "graph_resources", "sync_profile_env")
 load("//msbuild/private:providers.bzl", "MSBuildPackageLockInfo")
 
 _SDK = Label("//msbuild:toolchain_type")
@@ -49,7 +49,7 @@ def _sync(ctx):
             transitive = [tc.sdk, lock.archives, lock.validations],
         ),
         outputs = [contract] + trees.values(),
-        env = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"},
+        env = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"} | sync_profile_env(ctx),
         execution_requirements = {"block-network": "1"},
         resource_set = graph_resources,
     )
@@ -71,6 +71,7 @@ _runtime_sync = rule(
         "outputs": attr.label(allow_single_file = True, mandatory = True),
         "_common": attr.label(default = Label(":mappings.json"), allow_single_file = True),
         "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec", allow_single_file = True),
+        "_sync_profile_setting": attr.label(default = Label("//msbuild:sync_profile"), providers = [SyncProfileSettingInfo]),
     },
 )
 

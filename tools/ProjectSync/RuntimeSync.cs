@@ -24,22 +24,23 @@ internal static class RuntimeSync
             environment.Set("PATH", dotnet + ":/usr/bin:/bin");
             environment.ApplyProfile(Path.Combine(scratch.FullName, "home"));
             var source = Path.Combine(scratch.FullName, WorkspaceView.Safe("runtime-" + request.Revision));
-            using (var input = new GZipStream(File.OpenRead(request.Archive), CompressionMode.Decompress))
+            using (SyncProfile.Measure("runtime-archive-materialization"))
             {
+                using var input = new GZipStream(File.OpenRead(request.Archive), CompressionMode.Decompress);
                 TarFile.ExtractToDirectory(input, scratch.FullName, false);
-            }
-            foreach (var (relative, file) in request.Overlay)
-            {
-                SyncFiles.Copy(file, Path.Combine(source, WorkspaceView.Safe(relative)), overwrite: true);
+                foreach (var (relative, file) in request.Overlay)
+                {
+                    SyncFiles.Copy(file, Path.Combine(source, WorkspaceView.Safe(relative)), overwrite: true);
+                }
             }
 
             // Keep the original source pristine. Qualification writes Restore
             // assets and compiles in the private copy owned by WorkspaceView.
             var mapping = Path.Combine(scratch.FullName, "sync-mappings.json");
-            var entries = RuntimeMappings.Write(request.Recipe, request.Outputs, mapping, request.Common);
+            var entries = SyncProfile.Run("runtime-entry-discovery", () => RuntimeMappings.Write(request.Recipe, request.Outputs, mapping, request.Common));
             var outputs = JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(request.Outputs))!;
-            using var view = WorkspaceView.CreateBound(source, new SyncInputs([], request.Packages, ":packages"),
-                new Runfiles("."), WorkspaceStagingMode.PackageCopy);
+            using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.CreateBound(source,
+                new SyncInputs([], request.Packages, ":packages"), new Runfiles("."), WorkspaceStagingMode.PackageCopy));
             GraphGenerator.Evaluate(new SyncOptions(view.Root, sdk, entries, false, source, View: view,
                 PackageBuild: true, Mappings: new GraphMappings(mapping), ResolveReferences: true),
                 (evaluated, _, contract, _) =>
@@ -106,9 +107,20 @@ internal static class RuntimeSync
             };
         }
         inputs.UnionWith(restore.Inputs);
-        Stage("restore", restore.Inputs, request.RestoreRoot);
-        Stage("build", inputs, request.BuildRoot);
-        File.WriteAllText(request.Contract, JsonSerializer.Serialize(contract, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        using (SyncProfile.Measure("runtime-input-materialization"))
+        {
+            Stage("restore", restore.Inputs, request.RestoreRoot);
+            Stage("build", inputs, request.BuildRoot);
+        }
+        string content;
+        using (SyncProfile.Measure("contract-serialization"))
+        {
+            content = JsonSerializer.Serialize(contract, new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        }
+        using (SyncProfile.Measure("contract-publication"))
+        {
+            File.WriteAllText(request.Contract, content);
+        }
 
         void Stage(string stage, IEnumerable<string> paths, string[] roots)
         {

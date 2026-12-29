@@ -253,7 +253,9 @@ On macOS ARM64 ([`watch`](../tests/graph_build/Applications/README.md)), `debug_
 
 ## Cache diagnosis and maintenance
 
-- **Cache diagnosis:** Record exact commit, SDK/Bazel versions, platform, and command; keep the first failure; test recovery with a fresh output base. Set `profile_build = True` with `--output_groups=+diagnostics --execution_log_json_file=PATH` for `report.json` + `report.binlog` (per-import `evaluationProfile` is retired). For sync timing, set `RULES_MSBUILD_SYNC_PROFILE=1` in both process env and `--action_env`. Keep logs and binlogs outside Git.
+- **Cache diagnosis** — Record the commit, SDK and Bazel versions, platform and command. Keep the first failure and test recovery with a fresh output base. Use `--execution_log_json_file=PATH` to count recorded actions and cache hits by mnemonic.
+- **Sync profiling** — Pass `--@rules_msbuild//msbuild:sync_profile` (or `--//msbuild:sync_profile` from this checkout) to enable profiles for prepared Sync and standalone runtime Sync. Set `RULES_MSBUILD_SYNC_PROFILE=1` for direct ProjectSync commands. Profile records on stderr cover discovery, evaluation, source materialization, offline Restore, qualification and contract serialization. Nested phases overlap. The `input-discovery` duration sums work across project configurations, including concurrent work.
+- **Compiler profiling** — Set `profile_build = True` or pass `--action_env=RULES_MSBUILD_GRAPH_PROFILE=1`. Request `--output_groups=+diagnostics` for `report.json` and `report.binlog`. The GraphBuild report and Sync qualification records count C#, VB and F# compiler tasks and sum their durations across workers. On Linux and Windows, `processPeakRssBytes` measures the runner process alone. Use a process-tree sampler to include workers and Restore subprocesses. Keep logs and binlogs outside Git.
 - **Security & dependency triage.** Maintainers pin bootstrap tools and package catalogs with fresh-environment validation before release. The [archived benchmark runner](../benchmarks/README.md#archived-external-benchmark-runner) includes its own dependency pins.
 
 ## Limits

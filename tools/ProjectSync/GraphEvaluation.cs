@@ -12,7 +12,8 @@ internal static class GraphEvaluation
     private sealed class EvaluationState(
         bool lockedStaticRestore,
         HashSet<string> packageIdentities,
-        ConcurrentDictionary<string, List<string>> deferred)
+        ConcurrentDictionary<string, List<string>> deferred,
+        SyncProfile.ConcurrentPhase? discovery)
     {
         private bool standardSdkRestore = true;
         private bool plainReferences = true;
@@ -20,6 +21,7 @@ internal static class GraphEvaluation
         internal bool LockedStaticRestore { get; } = lockedStaticRestore;
         internal HashSet<string> PackageIdentities { get; } = packageIdentities;
         internal ConcurrentDictionary<string, List<string>> Deferred { get; } = deferred;
+        internal SyncProfile.ConcurrentPhase? Discovery { get; } = discovery;
         internal bool StandardSdkRestore => Volatile.Read(ref standardSdkRestore);
         internal bool PlainReferences => Volatile.Read(ref plainReferences);
 
@@ -53,7 +55,8 @@ internal static class GraphEvaluation
         var packageIdentities = view?.GraphPackageIdentities(packageBuild) ?? [];
         var evaluationProperties = CreateEvaluationProperties(options, sdkRoot, properties);
         var context = CreateInputContext(options, sdkRoot, restored, inventory);
-        var state = new EvaluationState(lockedStaticRestore, packageIdentities, new ConcurrentDictionary<string, List<string>>());
+        using var discovery = SyncProfile.Accumulate("input-discovery");
+        var state = new EvaluationState(lockedStaticRestore, packageIdentities, new ConcurrentDictionary<string, List<string>>(), discovery);
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
         var graph = SyncProfile.Run("graph-evaluation", () => new ProjectGraph(
             entries.Select(path => new ProjectGraphEntryPoint(
@@ -65,7 +68,10 @@ internal static class GraphEvaluation
         var evaluated = new EvaluatedGraph(
             new(options, sdkRoot, solution, properties, evaluationProperties, restored),
             inventory, new(lockedStaticRestore, packageIdentities, state.StandardSdkRestore, state.PlainReferences), graph);
-        ResolveDeferredInputs(evaluated, inventory, state.Deferred);
+        using (SyncProfile.Measure("deferred-input-discovery"))
+        {
+            ResolveDeferredInputs(evaluated, inventory, state.Deferred);
+        }
         return evaluated;
     }
 
@@ -180,7 +186,12 @@ internal static class GraphEvaluation
             .DistinctBy(document => document.FullPath).ToArray();
         var binding = mappings.ForProject(relativePath, project.GetPropertyValue("TargetFramework"));
         ValidateTraversalAndInference(project, relativePath, traversal, documents, binding, options.InferReferences);
-        var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
+        HashSet<string> declared;
+        List<string> generated;
+        using (state.Discovery?.Measure())
+        {
+            (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
+        }
 
         var instance = project.CreateProjectInstance();
         if (cpp && mappings.CppCliHelpers.TryGetValue(relativePath, out var helper))

@@ -30,6 +30,7 @@ internal static class Program
             runtime.Add(request);
             runtime.SetAction(parseResult =>
             {
+                using var profile = SyncProfile.Measure("sync-total");
                 using var sdk = ConfigureSdk(parseResult.GetRequiredValue(runtimeSdk));
                 RuntimeSync.Run(sdk.Path, parseResult.GetRequiredValue(request));
                 return 0;
@@ -114,6 +115,7 @@ internal static class Program
             prepare.Add(sdkArg);
             prepare.SetAction(async (parseResult, _) =>
             {
+                using var profile = SyncProfile.Measure("sync-total");
                 using var preparedWorkspace = new PreparedWorkspace();
                 var configured = preparedWorkspace.Configure([
                     parseResult.GetRequiredValue(sourcesArg),
@@ -182,7 +184,7 @@ internal static class Program
             var runfiles = parseResult.GetValue(runfilesOpt) is { } runfilesVal ? Path.GetFullPath(runfilesVal) : null;
             var mappings = parseResult.GetValue(mappingsOpt) is { } mappingsVal ? Path.GetFullPath(mappingsVal, Path.GetFullPath(workspacePath)) : null;
 
-            using var profile = SyncProfile.Measure("sync-total");
+            using var profile = preparation is null ? SyncProfile.Measure("sync-total") : null;
             using var sdkDirectory = ConfigureSdk(sdkPath);
             var rootPath = WorkspaceView.PhysicalPath(workspacePath);
             // Consume the runner setting before MSBuild imports environment variables as properties.
