@@ -194,6 +194,10 @@ internal static class NativeToolchainPackages
             output.CopyTo(Stream.Null);
             process.WaitForExit();
         }
+        catch (EndOfStreamException ex)
+        {
+            throw new InvalidDataException("Could not read native package " + package.Name + ": " + ex.Message, ex);
+        }
         finally
         {
             if (!process.HasExited)
