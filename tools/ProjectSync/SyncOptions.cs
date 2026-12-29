@@ -19,8 +19,11 @@ internal sealed record SyncOptions(
     IReadOnlySet<string>? DeclaredSources = null,
     bool InferReferences = false,
     ProjectGroupPlan? GroupPlan = null,
-    bool CompileMembership = false)
+    bool CompileMembership = false,
+    bool ClassifyReferences = false)
 {
     internal GraphMappings ResolvedMappings => Mappings ?? new GraphMappings(null);
     internal bool CompilePlaceholders => InferReferences || CompileMembership;
+    internal bool TryInferGroupReferences => GroupPlan is not null && ResolveReferences &&
+        View?.DefaultPackageLock is not null && PackageInputs is not { Length: > 0 } && !OperatingSystem.IsWindows();
 }

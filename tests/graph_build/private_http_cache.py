@@ -40,7 +40,7 @@ class Forward(relay.Forward):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=['serve', 'relay'])
-    parser.add_argument('--socket', type=Path, required=True)
+    parser.add_argument('--socket', type=Path, help='UNIX endpoint for the optional TCP relay')
     parser.add_argument('--port', type=int, default=18726)
     parser.add_argument('--root', type=Path)
     parser.add_argument('--sdk', action='store_true',
@@ -48,9 +48,10 @@ def main():
     args = parser.parse_args()
     if args.sdk and args.mode != 'serve':
         parser.error('--sdk requires serve')
-    if args.socket.exists():
+    if args.mode == 'relay' and args.socket is None:
+        parser.error('--socket is required for relay')
+    if args.socket is not None and args.socket.exists():
         parser.error('Use a new task-owned socket path')
-    args.socket.parent.mkdir(parents=True, exist_ok=True)
     cache = None
     if args.mode == 'serve':
         if args.root is None:
@@ -65,7 +66,7 @@ def main():
                 super().server_bind()
 
         cache = FixedCache(blobs, 18 * 1024**3, 4 * 1024**3) if args.sdk else FixedCache(blobs, 1024**3)
-        threading.Thread(target=cache.serve_forever, daemon=True).start()
+        args.port = cache.server_port
         phase = args.root / 'phase'
         phase.write_text('seed\n')
 
@@ -75,6 +76,7 @@ def main():
                     cache.phase = phase.read_text().strip()
                     report = {'phase': cache.phase, 'bytes': cache.used, 'limit': cache.limit,
                               'requestLimit': cache.request_limit,
+                              'reads': {'|'.join(k): v for k, v in sorted(cache.reads.items())},
                               'requests': {'|'.join(map(str, k)): v for k, v in sorted(cache.counts.items())}}
                 temporary = args.root / 'metrics.tmp'
                 temporary.write_text(json.dumps(report, indent=2) + '\n')
@@ -82,7 +84,14 @@ def main():
                 time.sleep(0.1)
 
         threading.Thread(target=metrics, daemon=True).start()
+        if args.socket is None:
+            with cache:
+                print('Ready: HTTP port', args.port, flush=True)
+                cache.serve_forever()
+            return
+        threading.Thread(target=cache.serve_forever, daemon=True).start()
     try:
+        args.socket.parent.mkdir(parents=True, exist_ok=True)
         with UnixServer(str(args.socket), Forward) as server:
             args.socket.chmod(0o600)
             server.upstream = ('127.0.0.1', args.port)

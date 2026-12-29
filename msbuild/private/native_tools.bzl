@@ -30,15 +30,15 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         inputs: Direct request and data files.
         transitive: Additional input depsets.
         mode: Select "artifact_tools", "launcher", or "unified" for commands that
-            require unified native tools or the in-tree managed helper.
+            require unified native tools or the in-tree managed helper. Use "managed" for in-tree changes.
         **kwargs: Remaining ctx.actions.run options.
     """
     tools = ctx.toolchains[_TYPE]
-    if mode not in ["artifact_tools", "launcher", "unified"]:
+    if mode not in ["artifact_tools", "launcher", "unified", "managed"]:
         fail("Unknown ArtifactTools action mode: " + repr(mode))
     if tools and mode == "launcher":
         executable = tools.launcher
-    elif tools and (mode != "unified" or getattr(tools, "unified", False)):
+    elif tools and (mode == "artifact_tools" or mode == "unified" and getattr(tools, "unified", False)):
         executable = tools.artifact_tools
     else:
         sdk = ctx.toolchains[TOOLCHAIN]

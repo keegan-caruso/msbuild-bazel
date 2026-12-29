@@ -31,7 +31,9 @@ NuGet resolution runs only during explicit `msbuild_nuget_update` (or `init`/`up
 
 The runtime repository declares the source archive, locked project files, package inventory and framework producers. The product selection in `outputs.json` gives Bazel the assembly names and paths it needs during analysis.
 
-`RuntimeGraphSync` uses the bootstrap SDK and ProjectSync to evaluate the pinned sources and qualify compiler references offline. It checks the selected producers against the product declaration. It then writes the contract and copies the selected files from the pristine sources into separate `src` and `eng` trees for Restore and Build. Root files are declared individually. Both actions consume the same contract. The runtime build has no dependency on a graph in the checkout.
+`RuntimeSourceProjection` uses the bootstrap SDK and locked offline Restore to evaluate the archive with its reviewed overlays. It verifies the selected producers and emits separate `src` and `eng` trees for Restore and Build, individual root files, the authored `NuGet.config`, and an inventory of configured projects and their inputs and edges.
+
+`RuntimeGraphSync` reevaluates the projected Build closure with the same SDK, recipes and packages. It checks the inventory before running a private Build to qualify compiler references and dependency copies. Each runtime version uses one conservative group because it shares Arcade imports, custom targets and implementation dependencies. Restore and Build consume the generated contract and their own projected inputs. When an archive edit leaves those projected inputs and inventory unchanged, Bazel can reuse qualification, Restore and Build.
 
 ## Partitioning, split outputs, and invalidation
 

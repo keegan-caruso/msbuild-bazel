@@ -23,7 +23,8 @@ internal sealed record GraphContract(
     [property: JsonPropertyOrder(19), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string[]>? PartitionReferences = null,
     [property: JsonPropertyOrder(18), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool BatchRestoreEligible = false,
     [property: JsonPropertyOrder(12), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, CppCliHelperContract>? CppCliHelpers = null,
-    [property: JsonPropertyOrder(0), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GeneratedBy = null)
+    [property: JsonPropertyOrder(0), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GeneratedBy = null,
+    [property: JsonPropertyOrder(21), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? GroupRestoreEligible = null)
 {
     public const int MaxVersion = 13;
 

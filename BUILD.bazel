@@ -50,6 +50,18 @@ exports_files(
 )
 
 filegroup(
+    name = "private_http_cache",
+    testonly = True,
+    srcs = [
+        "scripts/shared-cache-guest-relay.py",
+        "tests/graph_build/fixture_host.py",
+        "tests/graph_build/linux_action_recovery.py",
+        "tests/graph_build/private_http_cache.py",
+    ],
+    visibility = ["//tests/integration:__pkg__"],
+)
+
+filegroup(
     name = "native_preparation_sources",
     srcs = [
         "tests/runtime/NativeBuild.cs.txt",
