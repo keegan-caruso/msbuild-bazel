@@ -88,6 +88,9 @@ _sdk_view = rule(
 )
 
 def _archive(ctx):
+    # The installer modes and relative symlink targets arrive in sdk.modes
+    # at execution time. pkg_tar 1.4.0 dereferences files in tree artifacts
+    # and cannot reconstruct those links from a generated manifest.
     dotnet_files = ctx.attr.layout[OutputGroupInfo].dotnet.to_list()
     mode_files = ctx.attr.layout[OutputGroupInfo].modes.to_list()
     if len(dotnet_files) != 1 or len(mode_files) != 1:
