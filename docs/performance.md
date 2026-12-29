@@ -198,6 +198,17 @@ On macOS ARM64 with SDK 11.0.100, the [managed driver](../benchmarks/README.md#m
 
 ## Build-time contracts and scoped groups
 
+The [incremental benchmark](../benchmarks/README.md#build-time-graph-controls)
+puts projects under `src/` by default. Use `--flat-workspace` on both commands
+to reproduce the historical layout with one root directory per project.
+
+At `c5df7292` on macOS ARM64 with Bazel 9.3.3 and SDK 11.0.100, whole and
+grouped runs passed with `--projects 7` in both layouts and with
+`--projects 73 --feed LOCAL` in the nested layout. Each used `--warm-noops 5`.
+All 30 warm samples recorded zero spawns. Within each pair, all 16 or 149
+delivered files matched by path, hash and mode in every phase. Each grouped
+body edit compiled only the edited leaf. These runs checked correctness.
+
 Two synthetic C# fan-outs ran on the same macOS ARM64 MacBook Pro with Bazel 9.3.3, SDK 11.0.100, batch Bazel with `--jobs=2`, single-node MSBuild and warm repository downloads. Each mode seeded its own loopback HTTP cache and recovered in a fresh output base with uploads disabled. The 73-project Iced 1.17.0 fixture used one commit (`77637b46`). The package-free 1,000-project runs used different revisions (whole `ecdd9fec`, scoped `3fba341c`) and overlapped other tests. Each wall time is one sample including Bazel startup and analysis.
 
 The whole graph ran full qualification. Both scoped fixtures isolated `Leaf1` in its own group, built each branch separately and used portable Restore. The scoped 73-project run used strict reference inference. The larger fixture retained embedded resources and mappings, so its scoped Sync used source contents.
@@ -217,6 +228,54 @@ The 73-project body edit reused all Sync and Restore actions and took about 1/17
 In the separate group recovery control, adding an independent project compiled only itself. Adding a referenced project compiled that project and its new consumer. See the [group validation record](support.md#bazel-only-graph-validation).
 
 The `incremental` driver writes commands, execution logs, and Sync phase profiles in its output directory. At 1,000 projects the whole-graph cold Sync took 502 s, including 464 s for its private Build. Use the corrected execution counts when reading raw logs, which can replay cached Sync profiles. See the [reproduction commands and report format](../benchmarks/README.md#build-time-graph-controls).
+
+### Batch and persistent-server no-ops on macOS ARM64
+
+The earlier paired probe at `a879e842` used a locked 73-project Iced 1.17.0 fixture, Bazel 9.3.3 and SDK 11.0.100. The whole and scoped builds seeded separate Bazel servers with two jobs and single-node MSBuild. The probe set `--disk_cache=` and `--remote_cache=` and ran one untimed build per target set. It then measured Bazelisk client wall time with execution logging enabled and JSON trace profiles and RSS sampling disabled. The batch medians exclude the initial invocation that shut down the server. Every no-op recorded zero spawns.
+
+| Bazel mode | Targets | Samples | Median (ms) | p95 (ms, nearest rank) |
+| --- | --- | ---: | ---: | ---: |
+| Batch | Whole graph, `//:graph` | 3 | 2,703 | — |
+| Batch | Scoped graph, all 12 targets | 3 | 2,764 | — |
+| Persistent server | Whole graph, `//:graph` | 25 | 98.52 | 119.22 |
+| Persistent server | Scoped graph, all 12 targets | 25 | 106.87 | 123.88 |
+| Persistent server | Scoped graph, `//:delivery` | 25 | 100.55 | 114.27 |
+
+On the scoped server, building `//:global.json` took 94.47 ms at the median of 10 reference runs. Three separate all-target scoped profiles recorded median spans of 31 ms for `handleDiffs`, 12 ms for `detectModifiedOutputFiles` and 18 ms for `Launch Blaze`.
+
+An ordered scoped-server control recorded medians of 107.5 ms with default settings, 101.0 ms with `--watchfs` and 100.6 ms after disabling it again (25, 25 and 10 samples). The run order leaves the effect of file watching unresolved.
+
+To reproduce the persistent-server probe, start from each fixture's `seed.command.json`, select a fresh output base, remove `--batch` and the `--remote_*` options, then set `--remote_cache=` and `--generate_json_trace_profile=no`. Keep the same output base through seed, warmup and repeated builds. Give each build a separate `--execution_log_json_file` path. The managed `incremental --warm-noops` option uses the standard read-only loopback cache configuration and also verifies staged output parity. See the [benchmark commands](../benchmarks/README.md#build-time-graph-controls).
+
+#### Package-free no-op scaling
+
+**Effect of workspace layout.** Bazel 9.3.3 recreates top-level source links
+when preparing the execroot. In a separate 1,000-project staged group experiment
+on macOS ARM64 (`fd547bd3`, SDK 11.0.100, 34 separate Restore actions), the
+projects stayed under `src/` throughout. Adding 999 empty directories at the
+workspace root increased the median warm build from 232 to 309 ms. Removing
+them brought it back to 225 ms. Each phase used 25 samples on the same server
+with zero spawns. Separate profiles measured about 1, 84 and 4 ms respectively
+in `preparingExecroot`. This experiment used a prototype Restore layout.
+The table below reports the earlier flat workspace measurements.
+
+The matched probe at `eac26859` generated fresh 73- and 1,000-project package-free C# fixtures on the same ARM64 MacBook Pro with Bazelisk 1.29.0, Bazel 9.3.3 and SDK 11.0.100. Each size used the same fan-out generator for its whole and scoped builds, with separate fresh output bases, two Bazel jobs and single-node MSBuild. Each seed compiled every project. Input hashes matched at both sizes, and all 148 and 2,002 Entry files matched by path, SHA-256 and Unix mode.
+
+The runs used the cache and timing flags above. Each persistent target set had one discarded warmup and kept the seed's server PID. Each batch series began after an explicit server shutdown and a discarded batch sample. All no-ops recorded zero spawns. The table shows median and nearest-rank p95 in milliseconds.
+
+| Mode and targets | Samples per size | 73 projects, client wall | 1,000 projects, client wall | 73 projects, Bazel elapsed | 1,000 projects, Bazel elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Persistent, whole `//:graph` | 25 | 98.37 / 123.36 | 321.80 / 333.33 | 80 / 102 | 304 / 314 |
+| Persistent, scoped all (12 / 35 targets) | 25 | 107.72 / 134.19 | 342.76 / 366.16 | 89 / 114 | 324 / 346 |
+| Persistent, scoped `//:delivery` | 25 | 101.82 / 107.58 | 337.63 / 341.23 | 84 / 90 | 319 / 323 |
+| Persistent, whole server `//:global.json` | 10 | 85.39 / 99.55 | 188.69 / 346.61 | 67 / 81 | 170.5 / 327 |
+| Persistent, scoped server `//:global.json` | 10 | 96.37 / 98.83 | 327.45 / 334.96 | 78 / 81 | 309.5 / 316 |
+| Batch, whole `//:graph` | 3 | 2,673.28 / 2,685.95 | 3,502.39 / 3,524.00 | 2,254 / 2,272 | 3,083 / 3,109 |
+| Batch, scoped all | 3 | 2,809.33 / 2,866.47 | 3,909.54 / 4,236.68 | 2,374 / 2,463 | 3,481 / 3,822 |
+
+Median persistent graph and delivery requests took 3.2–3.3 times as long at 1,000 projects as at 73. Batch graph medians grew by 31–39%. At 1,000 projects, the warm graph requests took about one-eleventh of their batch wall time. Selecting only `//:delivery` on the scoped server saved 5 ms at the median.
+
+Three diagnostic traces per target set ran after the timed samples. The first followed a target switch and the whole-graph output scan in that trace took 2 ms at 1,000 projects. In the two same-target traces, median `detectModifiedOutputFiles` grew from 11 to 131 ms for the whole graph and from 14 to 148 ms for all scoped targets. Median `preparingExecroot` rose from 6–7 ms to 83–88 ms, and `handleDiffs` rose from 30–41 ms to 53–54 ms. The scoped server still spent about 149 ms in `detectModifiedOutputFiles` for `//:global.json` at 1,000 projects, so that reference request includes work on the already loaded output base. These are inclusive trace spans. The fixture grew in projects, groups and artifacts together, on one host.
 
 ## Bazel-only recovery after project-cache retirement
 

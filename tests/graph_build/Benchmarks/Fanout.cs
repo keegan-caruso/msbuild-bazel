@@ -4,13 +4,13 @@ internal sealed partial class Qualification
     private static string Project(string name) => $"{name}/{name}.csproj";
     private static string[] Leaves(int first, int count) => [.. Enumerable.Range(first, count).Select(i => $"Leaf{i}")];
 
-    private static Dictionary<string, List<string>> Groups(int[] sizes)
+    private static Dictionary<string, List<string>> Groups(int[] sizes, string projectPrefix = "")
     {
-        Dictionary<string, List<string>> groups = new() { ["entry"] = [Entry], ["shared"] = [Project("Leaf0")] };
+        Dictionary<string, List<string>> groups = new() { ["entry"] = [projectPrefix + Entry], ["shared"] = [projectPrefix + Project("Leaf0")] };
         int first = 0;
         for (int i = 0; i < sizes.Length; i++)
         {
-            groups[$"branch{i}"] = [Project($"Middle{i}"), .. Leaves(first, sizes[i]).Where(x => x != "Leaf0").Select(Project)];
+            groups[$"branch{i}"] = [projectPrefix + Project($"Middle{i}"), .. Leaves(first, sizes[i]).Where(x => x != "Leaf0").Select(name => projectPrefix + Project(name))];
             first += sizes[i];
         }
         return groups;
@@ -20,26 +20,29 @@ internal sealed partial class Qualification
         (from dep in dependencies from ext in new[] { "dll", "pdb" } select $"{dep}.{ext}")
             .ToDictionary(file => $"{name}/bin/Release/net11.0/{file}", file => $"{GetFileNameWithoutExtension(file)}/bin/Release/net11.0/{file}");
 
-    private void Generate(string root, int[] sizes, int kib, string rules, bool split = false, bool keep = false)
+    private void Generate(string root, int[] sizes, int kib, string rules, bool split = false, bool keep = false, string? incrementalPrefix = null)
     {
         Require(sizes.Length >= 2 && sizes.All(n => n > 0) && kib >= 0, "Invalid fan-out dimensions");
         Fresh(root);
         File.Copy(Combine(Rules, "global.json"), Combine(root, "global.json"));
+        string projectRoot = Combine(root, incrementalPrefix ?? "");
         var projects = new Dictionary<string, object>();
         var closure = new Dictionary<string, string[]>();
         Dictionary<string, string[]> outputs = [], artifacts = [], copies = [];
 
         void Add(string name, string[] dependencies)
         {
-            var directory = Directory.CreateDirectory(Combine(root, name)).FullName;
+            var directory = Directory.CreateDirectory(Combine(projectRoot, name)).FullName;
             var references = string.Concat(dependencies.Select(dep => $"""<ProjectReference Include="../{Project(dep)}" />"""));
             bool leaf = dependencies.Length == 0;
             if (leaf) references += """<EmbeddedResource Include="Payload.bin" />""";
-            File.WriteAllText(Combine(root, Project(name)), $"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup>{references}</ItemGroup></Project>""");
+            File.WriteAllText(Combine(projectRoot, Project(name)), $"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup>{references}</ItemGroup></Project>""");
             var terms = string.Join(" + ", dependencies.Select(d => $"{d}.Value()").Prepend("1"));
             File.WriteAllText(Combine(directory, "Code.cs"), $"public static class {name} {{ public static int Value() => {terms}; }}\n");
             for (int i = 0; i < 5; i++)
                 File.WriteAllText(Combine(directory, $"Part{i}.cs"), $"internal record {name}Part{i}(int Value);\n");
+            // Incremental fixtures declare their own contracts and targets.
+            if (incrementalPrefix != null) return;
             closure[name] = [.. dependencies.Union(dependencies.SelectMany(dep => closure[dep])).Order(StringComparer.Ordinal)];
             var bin = $"{name}/bin/Release/net11.0";
             var obj = $"{name}/obj/Release/net11.0";
@@ -60,7 +63,7 @@ internal sealed partial class Qualification
 
         var leaves = Leaves(0, sizes.Sum());
         foreach (var leaf in leaves) Add(leaf, []);
-        Run(root, [Host, "payloads", root, leaves.Length.ToString(), kib.ToString()], executable: Python);
+        Run(root, [Host, "payloads", projectRoot, leaves.Length.ToString(), kib.ToString()], executable: Python);
         var middle = Enumerable.Range(0, sizes.Length).Select(i => $"Middle{i}").ToArray();
         int first = 0;
         for (int i = 0; i < sizes.Length; i++)
@@ -69,6 +72,11 @@ internal sealed partial class Qualification
             first += sizes[i];
         }
         Add("Entry", middle);
+        if (incrementalPrefix != null)
+        {
+            FanoutModule(root, rules);
+            return;
+        }
         Write(Combine(root, "contract.json"), new
         {
             Version = 1, Entry, SdkVersion = "11.0.100", Properties = new { Configuration = "Release", DisableTransitiveProjectReferences = "true" },
@@ -85,6 +93,11 @@ internal sealed partial class Qualification
             """);
         var inputs = Directory.GetFiles(root, "*", SearchOption.AllDirectories).Where(path => GetFileName(path) != "BUILD.bazel").ToArray();
         Console.WriteLine($"{projects.Count} projects, {inputs.Length} inputs including contract, {inputs.Sum(path => new FileInfo(path).Length)} bytes");
+        FanoutModule(root, rules);
+    }
+
+    private static void FanoutModule(string root, string rules)
+    {
         string platform = OperatingSystem.IsWindows() ? $",platforms=[{Literal(System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier)}]" : "";
         File.WriteAllText(Combine(root, "MODULE.bazel"), $"""
             module(name="graph_publication")
@@ -158,9 +171,10 @@ internal sealed partial class Qualification
 
     private const string IcedSha256 = "ebfe44e6fe66a921bbca2136cc750285965e0b8ecd4602f34050f8fbb6ea29a5";
 
-    private void LockFanout(string root, string feed, string? inventory)
+    private void LockFanout(string root, string feed, string? inventory, string projectPrefix = "")
     {
         string manifest = Combine(root, "nuget.lock.json");
+        string projectRoot = Combine(root, projectPrefix);
         if (inventory != null) File.Copy(inventory, manifest);
         else Require(Digest(Combine(feed, "iced.1.17.0.nupkg")) == IcedSha256, "Expected the pinned Iced 1.17.0 archive");
         File.AppendAllText(Combine(root, "MODULE.bazel"), """
@@ -169,11 +183,11 @@ internal sealed partial class Qualification
             use_repo(nuget,"nuget")
 
             """);
-        Edit(Combine(root, Project("Leaf1")), "</ItemGroup>", """<PackageReference Include="Iced" Version="1.17.0"/></ItemGroup>""");
-        File.AppendAllText(Combine(root, "Leaf1/Code.cs"), "public class UsePackage {public static System.Type Data => typeof(Iced.Intel.Decoder);}\n");
-        Executable(root, false);
-        Dot(root, "restore", Entry, "--source", feed, "--packages", Combine(root, ".cache/packages"), "--use-lock-file", "-m:1", "-p:NuGetAudit=false");
-        foreach (var folder in Directory.GetDirectories(root).Select(d => Combine(d, "obj")).Where(Directory.Exists))
+        Edit(Combine(projectRoot, Project("Leaf1")), "</ItemGroup>", """<PackageReference Include="Iced" Version="1.17.0"/></ItemGroup>""");
+        File.AppendAllText(Combine(projectRoot, "Leaf1/Code.cs"), "public class UsePackage {public static System.Type Data => typeof(Iced.Intel.Decoder);}\n");
+        Executable(projectRoot, false);
+        Dot(root, "restore", projectPrefix + Entry, "--source", feed, "--packages", Combine(root, ".cache/packages"), "--use-lock-file", "-m:1", "-p:NuGetAudit=false");
+        foreach (var folder in Directory.GetDirectories(projectRoot).Select(d => Combine(d, "obj")).Where(Directory.Exists))
             Directory.Delete(folder, true);
         if (inventory == null)
             Write(manifest, new
@@ -181,7 +195,7 @@ internal sealed partial class Qualification
                 generatedBy = "RulesMSBuild.NuGetUpdate",
                 version = 1,
                 sdkVersion = "11.0.100",
-                projects = new[] { Entry },
+                projects = new[] { projectPrefix + Entry },
                 configuration = "Release",
                 lockFiles = Directory.GetFiles(root, "packages.lock.json", SearchOption.AllDirectories)
                     .Select(path => GetRelativePath(root, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray(),
