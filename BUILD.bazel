@@ -41,6 +41,7 @@ exports_files(
 # Declared sources for independent integration consumers; no checkout access.
 filegroup(
     name = "catalog_web_sources",
+    testonly = True,
     srcs = [
         "examples/catalog-web/.bazelversion",
         "examples/catalog-web/BUILD.bazel",
@@ -101,6 +102,7 @@ filegroup(
 
 filegroup(
     name = "quickstart_sources",
+    testonly = True,
     srcs = [
         "examples/quickstart/.bazelversion",
         "examples/quickstart/App/App.csproj",
@@ -119,6 +121,7 @@ filegroup(
 
 filegroup(
     name = "shell_scripts",
+    testonly = True,
     srcs = glob(
         ["scripts/*.sh"],
         allow_empty = True,
@@ -128,22 +131,20 @@ filegroup(
 
 filegroup(
     name = "starlark_sources",
-    srcs = glob(
-        [
-            "tests/graph_build/**/*.bzl",
-            "tests/tooling/**/*.bzl",
-        ],
-        allow_empty = True,
-    ) + [
+    testonly = True,
+    srcs = [
         "BUILD.bazel",
         "MODULE.bazel",
         "//msbuild:integration_sources",
         "//msbuild/testing:starlark_sources",
         "//tests/analysis:starlark_sources",
         "//tests/desktop:starlark_sources",
+        "//tests/graph_build:starlark_sources",
         "//tests/integration:starlark_sources",
         "//tests/managed:BUILD.bazel",
+        "//tests/runtime:starlark_sources",
         "//tests/support:starlark_sources",
+        "//tests/tooling:starlark_sources",
         "//tools:BUILD.bazel",
         "//tools/ArtifactTools:BUILD.bazel",
         "//tools/DesktopGraphHost:BUILD.bazel",
@@ -153,45 +154,14 @@ filegroup(
     visibility = ["//tests/suites:__pkg__"],
 )
 
-# Consumer archives omit the qualification projects and their host fixtures.
-_QUALIFICATION_PROJECTS = {
-    "application_qualification": (
-        "tests/graph_build/Applications",
-        [
-            "//tests/managed:GraphChain.cs",
-            "//tests/support:harness_sources",
-        ],
-    ),
-    "desktop_qualification": (
-        "tests/graph_build/DesktopQualification",
-        [
-            "tests/graph_build/RecoveryTools.cs",
-            "//tests/desktop/packs:WinFormsProducts.cs.txt",
-        ],
-    ),
-}
-
-[
-    filegroup(
-        name = name + "_sources",
-        srcs = glob(
-            [
-                folder + "/*.cs",
-                folder + "/*.csproj",
-            ],
-            allow_empty = True,
-        ) + shared,
-        visibility = ["//tests/suites:__pkg__"],
-    )
-    for name, (folder, shared) in _QUALIFICATION_PROJECTS.items()
-]
-
+# The public rules archive omits these dev-only test inputs.
 exports_files(
-    glob(
-        [folder + "/*.csproj" for folder, _ in _QUALIFICATION_PROJECTS.values()],
-        allow_empty = True,
-    ),
+    [
+        "global.json",
+        ".bazelversion",
+        "scripts/managed.sh",
+        "scripts/starlark-tools.json",
+        "scripts/toolchains.json",
+    ],
     visibility = ["//tests/suites:__pkg__"],
 )
-
-# The public rules archive omits these dev-only test inputs.

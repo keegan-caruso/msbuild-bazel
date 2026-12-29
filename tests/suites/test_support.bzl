@@ -76,6 +76,32 @@ def test_adapter(name, project = None, srcs = None, packages = None, sdk = None,
         srcs = srcs or "//tools/%s:sources" % name,
     )
 
+def qualification_sources(name, directory, shared = []):
+    """Expose a qualification project and its exact inputs to the test adapter.
+
+    Args:
+        name: Matching fixture test.
+        directory: Project directory within the test package.
+        shared: Linked sources outside the project directory.
+    """
+    projects = native.glob([directory + "/*.csproj"])
+    visibility = ["//tests/suites:__pkg__"]
+    native.exports_files(projects, visibility = visibility)
+    native.filegroup(
+        name = name + "_sources",
+        testonly = True,
+        srcs = projects + native.glob([directory + "/*.cs"]) + shared,
+        visibility = visibility,
+    )
+
+def _fixture_label(path):
+    if path.startswith("//"):
+        return path
+    if path.startswith("tests/"):
+        _, package, file = path.split("/", 2)
+        return "//tests/" + package + ":" + file
+    return "//:" + path
+
 def fixture_test(name, src = None, data = [], sdk = False, project = None):
     """Run a unittest module or managed qualification tool with declared inputs.
 
@@ -86,11 +112,12 @@ def fixture_test(name, src = None, data = [], sdk = False, project = None):
         sdk: Supply the declared SDK for .NET subprocesses.
         project: Repository-relative self-test project with a matching sources group.
     """
-    files = [path if path.startswith("//") else "//:" + path for path in ([src] if src else []) + data]
+    files = [_fixture_label(path) for path in ([src] if src else []) + data]
     inputs = list(files)
     if project:
         tool = name + "_tool"
-        test_adapter(name = tool, project = "//:" + project, srcs = "//:" + name + "_sources")
+        label = _fixture_label(project)
+        test_adapter(name = tool, project = label, srcs = label.split(":")[0] + ":" + name + "_sources")
         inputs.append(":" + tool)
         args = ["--assembly", "$(rootpath :%s)/%s.dll" % (tool, project.split("/")[-1].removesuffix(".csproj"))]
     else:

@@ -7,6 +7,7 @@ load(":steps.bzl", "QUICKSTART")
 
 filegroup(
     name = "starlark_sources",
+    testonly = True,
     srcs = ["BUILD.bazel"] + glob(
         [
             "*.bzl",
@@ -20,6 +21,7 @@ filegroup(
 
 filegroup(
     name = "integration_sources",
+    testonly = True,
     srcs = [
         "Integration.csproj",
         "Scenario.cs",

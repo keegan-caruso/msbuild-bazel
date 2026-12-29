@@ -12,6 +12,3 @@ exports_files([
     "THIRD_PARTY_NOTICES.md",
     "global.json",
 ])
-
-# Only the native build driver is shipped under tests/.
-exports_files(glob(["tests/**"]))

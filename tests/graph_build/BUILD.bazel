@@ -1,0 +1,41 @@
+load("//tests/suites:test_support.bzl", "qualification_sources")
+
+filegroup(
+    name = "starlark_sources",
+    testonly = True,
+    srcs = ["BUILD.bazel"] + glob(
+        ["**/*.bzl"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(
+    glob([
+        "*.cs.txt",
+        "upstream/*.json",
+        "upstream/RuntimeRawGraph.*.txt",
+        "upstream/wpf/*.cs",
+    ]),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+_APP = [
+    "//tests/managed:GraphChain.cs",
+    "//tests/support:harness_sources",
+]
+
+qualification_sources(
+    name = "application_qualification",
+    directory = "Applications",
+    shared = _APP,
+)
+
+qualification_sources(
+    name = "desktop_qualification",
+    directory = "DesktopQualification",
+    shared = [
+        "//tests/desktop/packs:WinFormsProducts.cs.txt",
+        "RecoveryTools.cs",
+    ],
+)

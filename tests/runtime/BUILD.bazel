@@ -1,0 +1,18 @@
+exports_files(
+    [
+        "BUILD.bazel",
+        "Inventory.csproj.txt",
+        "RawTimingLog.cs.txt",
+    ],
+    visibility = [
+        "//:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
+)
+
+filegroup(
+    name = "starlark_sources",
+    testonly = True,
+    srcs = ["BUILD.bazel"],
+    visibility = ["//:__pkg__"],
+)

@@ -83,6 +83,7 @@ sdk_identity_tests(name = "sdk_identity")
 
 filegroup(
     name = "starlark_sources",
+    testonly = True,
     srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
 )
