@@ -1,11 +1,17 @@
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 
-package(default_visibility = ["//visibility:public"])
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//:__pkg__"],
+)
 
-exports_files([
-    "ProjectSync.csproj",
-    "BUILD.bazel",
-])
+exports_files(
+    ["ProjectSync.csproj"],
+    visibility = [
+        "//msbuild:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
+)
 
 filegroup(
     name = "sources",
@@ -15,15 +21,24 @@ filegroup(
         "//tools:Runfiles.cs",
         "//tools:msbuild_adapter_sources",
     ],
+    visibility = [
+        "//:__pkg__",
+        "//msbuild:__pkg__",
+        "//tests/analysis:__pkg__",
+        "//tests/managed:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )
 
 msbuild_sync_runner(
     name = "runner",
     tags = ["manual"],
+    visibility = ["//msbuild:__subpackages__"],
 )
 
 msbuild_sync_runner(
     name = "nuget_runner",
     allow_reuse_sdk_assemblies = False,
     tags = ["manual"],
+    visibility = ["//msbuild:__subpackages__"],
 )

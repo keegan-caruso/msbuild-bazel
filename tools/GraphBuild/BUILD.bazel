@@ -1,9 +1,17 @@
 load("//msbuild:graph.bzl", "msbuild_graph_runner")
 
-exports_files([
-    "GraphBuild.csproj",
-    "BUILD.bazel",
-])
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(
+    ["GraphBuild.csproj"],
+    visibility = [
+        "//msbuild:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
+)
 
 filegroup(
     name = "sources",
@@ -12,7 +20,13 @@ filegroup(
         "//:.editorconfig",
         "//tools:msbuild_adapter_sources",
     ],
-    visibility = ["//visibility:public"],
+    visibility = [
+        "//:__pkg__",
+        "//msbuild:__pkg__",
+        "//tests/analysis:__pkg__",
+        "//tests/managed:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
 )
 
 msbuild_graph_runner(

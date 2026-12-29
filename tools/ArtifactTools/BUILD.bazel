@@ -1,10 +1,18 @@
-package(default_visibility = ["//visibility:public"])
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//:__pkg__"],
+)
 
-exports_files([
-    "ArtifactTools.csproj",
-    "BUILD.bazel",
-    "Staging.cs",
-])
+exports_files(
+    ["Staging.cs"],
+    visibility = ["//tests/managed:__pkg__"],
+)
+
+# sdk_runner takes these explicit inputs from generated SDK repositories.
+exports_files(
+    ["ArtifactTools.csproj"],
+    visibility = ["//visibility:public"],
+)
 
 filegroup(
     name = "sources",
@@ -21,4 +29,5 @@ filegroup(
         "//tools:RelativePathComponents.cs",
         "//tools:Runfiles.cs",
     ],
+    visibility = ["//visibility:public"],
 )
