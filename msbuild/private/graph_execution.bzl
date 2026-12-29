@@ -6,11 +6,11 @@ load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 def _staging_arguments(row):
     source, destination = row
-    return [source.path, destination]
+    return [source.path if source else "", destination]
 
 def _staging_json(row):
     source, destination = row
-    return json.encode({"source": source.path, "destination": destination})
+    return json.encode({"source": source.path if source else "", "destination": destination})
 
 def _shell_args(ctx, request, staging):
     # Only the pinned v0.1.1 BuildLauncher and the Bash fallback use this wire format.
@@ -144,7 +144,10 @@ def run_staged_graph(ctx, plan, exec_spec):
     if unused:
         action["unused_inputs_list"] = unused
 
-    staging = plan.selection.compiler_staging if getattr(plan.selection, "producers", None) else None
+    deferred = [rows for rows in [exec_spec.source_staging, exec_spec.package_staging] if rows != None]
+    if getattr(plan.selection, "group", None) and plan.selection.external:
+        deferred.append(plan.selection.compiler_staging)
+    staging = depset(transitive = deferred) if deferred else None
     if native_launcher and unified_native_tools(ctx):
         request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
         args.update({
@@ -155,7 +158,7 @@ def run_staged_graph(ctx, plan, exec_spec):
         if staging == None:
             ctx.actions.write(request, json.encode(args))
         else:
-            # Args keeps the compiler depset shared through analysis. JSON
+            # Args keeps package and compiler depsets shared through analysis. JSON
             # permits newlines between fragments; the input objects retain
             # the unified launcher's existing wire format.
             content = ctx.actions.args()

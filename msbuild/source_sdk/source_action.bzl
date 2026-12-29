@@ -2,6 +2,7 @@
 
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
+load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
 
 NativeDriverInfo = provider("Compiled qualification driver and its execution SDK.", fields = ["runtime", "directory"])
 
@@ -126,7 +127,7 @@ def _source_sdk(ctx):
         groups.update(components = depset(previous), profile = depset(reports + [evidence]))
     if ctx.attr.direct_layout:
         groups.update(dotnet = depset([products[0]]), modes = depset([outputs[-1]]))
-    return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups)]
+    return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups)] + ([sdk_layout_info(products[0], products)] if ctx.attr.direct_layout else [])
 
 _source_sdk_rule = rule(
     implementation = _source_sdk,
@@ -322,7 +323,7 @@ fi
             excluded = omitted + ["shared/Microsoft.AspNetCore.App", "templates"]
             core = [d for name, d in zip(directory_names, directories) if name not in excluded]
             groups["core"] = depset(files + core)
-    return [DefaultInfo(files = depset(files + directories)), OutputGroupInfo(**groups)]
+    return [DefaultInfo(files = depset(files + directories)), OutputGroupInfo(**groups), sdk_layout_info(dotnet, files + directories)]
 
 sdk_layout = rule(
     implementation = _sdk_layout,

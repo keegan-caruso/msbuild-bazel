@@ -23,10 +23,26 @@ def _sdk_archive(ctx):
     if ctx.path("sdk/shared/Microsoft.AspNetCore.App/" + ctx.attr.runtime_version).exists:
         frameworks.append("Microsoft.AspNetCore.App")
     ctx.file("BUILD.bazel", """load(%s, "msbuild_sdk")
+load(%s, "sdk_files")
 package(default_visibility = ["//visibility:public"])
-filegroup(name = "files", srcs = glob(["sdk/**"], exclude = ["sdk/**/BUILD", "sdk/**/BUILD.bazel"]))
+_build_files = ["sdk/**/BUILD", "sdk/**/BUILD.bazel"]
+filegroup(name = "host_runtime_files", srcs = [%s] + glob(["sdk/host/**", "sdk/shared/**"], exclude = _build_files, allow_empty = True))
+filegroup(name = "pack_compiler_files", srcs = [":host_runtime_files"] + glob(["sdk/sdk/**"], exclude = _build_files, allow_empty = True))
+filegroup(name = "aspnet_ref_files", srcs = glob(["sdk/packs/Microsoft.AspNetCore.App.Ref/**"], exclude = _build_files, allow_empty = True))
+filegroup(name = "license_files", srcs = glob(["sdk/LICENSE.txt", "sdk/ThirdPartyNotices.txt"], allow_empty = True))
+filegroup(name = "runtime_layout_files", srcs = [":host_runtime_files", ":license_files"])
+filegroup(name = "all_sdk_files", srcs = [":pack_compiler_files", ":aspnet_ref_files", ":license_files"] + glob(["sdk/**"], exclude = _build_files + [%s, "sdk/host/**", "sdk/shared/**", "sdk/sdk/**", "sdk/packs/Microsoft.AspNetCore.App.Ref/**", "sdk/LICENSE.txt", "sdk/ThirdPartyNotices.txt"], allow_empty = True))
+sdk_files(
+    name = "files",
+    dotnet = %s,
+    srcs = [":all_sdk_files"],
+    declared_subsets = True,
+    pack_compiler = [":pack_compiler_files"],
+    aspnet_ref = [":aspnet_ref_files"],
+    runtime = [":runtime_layout_files"],
+)
 msbuild_sdk(name = "sdk", integrity = %s, frameworks = %s, dotnet = %s, files = [":files"], sdk_version = %s, runtime_identifier = %s, runtime_version = %s)
-""" % (json.encode(str(ctx.attr._declarations)), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode("sdk/" + dotnet), json.encode(ctx.attr.version), json.encode(ctx.attr.platform), json.encode(ctx.attr.runtime_version)))
+""" % (json.encode(str(ctx.attr._declarations)), json.encode(str(ctx.attr._layout_files)), json.encode("sdk/" + dotnet), json.encode("sdk/" + dotnet), json.encode("sdk/" + dotnet), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode("sdk/" + dotnet), json.encode(ctx.attr.version), json.encode(ctx.attr.platform), json.encode(ctx.attr.runtime_version)))
     return ctx.repo_metadata(reproducible = True)
 
 sdk_archive = repository_rule(
@@ -37,6 +53,7 @@ sdk_archive = repository_rule(
         "version": attr.string(mandatory = True),
         "runtime_version": attr.string(mandatory = True),
         "_declarations": attr.label(default = Label("//msbuild:sdk.bzl")),
+        "_layout_files": attr.label(default = Label("//msbuild/private:sdk_layout_files.bzl")),
         "platform": attr.string(mandatory = True),
     },
 )

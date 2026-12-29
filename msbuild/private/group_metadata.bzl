@@ -1,0 +1,104 @@
+"""Shared group declarations and terminal Sync validation."""
+
+def _group_json(record):
+    return json.encode(record.label) + ":" + json.encode(struct(
+        projects = {path: metadata for path, metadata in record.products},
+        sources = record.sources,
+        deps = record.deps,
+    ))
+
+def _source_sets(srcs, shared, dependencies):
+    # Classify direct declaration Files once. All downstream scopes share the
+    # content and staging sets without enumerating their source closures.
+    local = list({file: True for file in srcs + shared})
+    compile_files = tuple([file for file in local if file.extension == "cs"])
+    non_compile = depset([file for file in local if file.extension != "cs"])
+    local_files = depset(local)
+    local_staging = depset([(file, file.path) for file in local])
+    local_content_staging = depset([(file, file.path) for file in local if file.extension != "cs"])
+    return struct(
+        content = depset(transitive = [non_compile] + [dep.source_set.content for dep in dependencies]),
+        staging = depset(transitive = [local_staging] + [dep.source_set.staging for dep in dependencies]),
+        placeholders = depset(transitive = [depset([(None if file.extension == "cs" else file, file.path) for file in local])] + [dep.source_set.placeholders for dep in dependencies]),
+        content_staging = depset(transitive = [local_content_staging] + [dep.source_set.content_staging for dep in dependencies]),
+        build_files = depset(transitive = [local_files] + [dep.source_set.content for dep in dependencies]),
+        build_staging = depset(transitive = [local_staging] + [dep.source_set.content_staging for dep in dependencies]),
+        own_compile = compile_files,
+        compile_files = depset(transitive = [depset(compile_files)] + [dep.source_set.compile_files for dep in dependencies]),
+    )
+
+def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, dependencies):
+    """Create shared group metadata after validating the local declaration.
+
+    Args:
+      ctx: Declaration rule context.
+      projects: Owned project metadata keyed by project path.
+      srcs: Direct authored owned source Files.
+      shared: Direct authored shared source Files.
+      source_paths: Validated owned source paths.
+      shared_paths: Validated shared source paths.
+      dependencies: Direct ProjectGroupInfo providers.
+
+    Returns:
+      Provider fields with one immutable local record and shared descendants.
+    """
+    label = str(ctx.label)
+    plan = ctx.actions.declare_file(ctx.label.name + ".groups.json")
+    owned_srcs = depset(srcs)
+    shared_srcs = depset(shared)
+    closure_srcs = depset(transitive = [owned_srcs, shared_srcs] + [dep.closure_srcs for dep in dependencies])
+    source_set = _source_sets(srcs, shared, dependencies)
+    project_paths = sorted(projects)
+    multiple = len(project_paths) > 1 or bool(dependencies)
+    record = struct(
+        label = label,
+        name = ctx.label.name,
+        products = tuple([(path, projects[path]) for path in project_paths]),
+        projects = tuple(project_paths),
+        sources = tuple(sorted({path: True for path in source_paths + shared_paths})),
+        deps = tuple(sorted([dep.label for dep in dependencies])),
+        plan = plan,
+        srcs = closure_srcs,
+        source_set = source_set,
+        multiple_projects = multiple,
+    )
+    records = depset([record], transitive = [dep.records for dep in dependencies])
+    content = ctx.actions.args()
+    content.set_param_file_format("multiline")
+    content.add('{"root":' + json.encode(label) + ',"groups":{')
+    content.add_joined(records, map_each = _group_json, join_with = ",", expand_directories = False)
+    content.add("}}")
+    ctx.actions.write(plan, content)
+    return dict(
+        label = label,
+        projects = project_paths,
+        srcs = owned_srcs,
+        shared_srcs = shared_srcs,
+        closure_srcs = closure_srcs,
+        source_set = source_set,
+        records = records,
+        direct_deps = tuple([(dep.label, dep.plan) for dep in dependencies]),
+        multiple_projects = multiple,
+        plan = plan,
+    )
+
+def group_scopes(group):
+    """Validate and index scope records once at the grouped Sync boundary.
+
+    Args:
+      group: Root ProjectGroupInfo.
+
+    Returns:
+      Local scope records keyed by label, without copying their source closures.
+    """
+    scopes = {}
+    owners = {}
+    for record in group.records.to_list():
+        if record.label in scopes and scopes[record.label].plan != record.plan:
+            fail("Conflicting declarations for project group: " + record.label)
+        scopes[record.label] = record
+        for path in record.projects:
+            if path in owners:
+                fail("Project %s belongs to both %s and %s" % (path, owners[path], record.label))
+            owners[path] = record.label
+    return scopes

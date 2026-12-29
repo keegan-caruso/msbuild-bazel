@@ -6,6 +6,9 @@ load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 load(":contracts.bzl", "contract_tests")
 load(":graph.bzl", "graph_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
+load(":packages.bzl", "packages_tests")
+load(":sdk_identity.bzl", "sdk_identity_tests")
+load(":sdk_layout_subsets.bzl", "sdk_subset_tests")
 
 # Deliberately unusable at execution: analysis tests must not compile .NET.
 msbuild_toolchain(
@@ -71,6 +74,12 @@ filegroup(
 )
 
 native_launcher_tests(name = "native_launcher")
+
+packages_tests(name = "packages")
+
+sdk_identity_tests(name = "sdk_identity")
+
+sdk_subset_tests(name = "sdk_subsets")
 
 filegroup(
     name = "starlark_sources",

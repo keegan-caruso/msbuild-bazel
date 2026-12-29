@@ -4,7 +4,11 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildPackageLockInfo", "msbuild_graph")
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
-load("//msbuild:groups.bzl", "ProjectGroupContractInfo")
+load("//msbuild:groups.bzl", "ProjectGroupContractInfo", "ProjectGroupInfo")
+
+# Exercise the production metadata factory and the Sync boundary directly.
+# buildifier: disable=bzl-visibility
+load("//msbuild/private:group_metadata.bzl", "declare_group", "group_scopes")
 load(":graph_output_selection.bzl", "graph_output_selection_tests")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
@@ -15,36 +19,16 @@ def _group_contract_impl(ctx):
     # Supply contract metadata without running Sync or requiring root-package
     # source fixtures. The production selector validates these same providers.
     tc = ctx.toolchains["//msbuild:toolchain_type"]
-    label = str(ctx.label)
-    sources = depset(ctx.files.srcs)
+    sources = ctx.files.srcs
     dependencies = [dep[ProjectGroupContractInfo].group for dep in ctx.attr.deps]
-    groups = {}
-    scopes = {}
-    owners = {}
-    for dep in dependencies:
-        groups.update(dep.groups)
-        scopes.update(dep.scopes)
-        owners.update(dep.owners)
     metadata = {
         path: struct(framework = "net11.0", assembly = path.split("/")[-1].removesuffix(".csproj") + ".dll", kind = "Exe" if path.startswith("App/") else "Library")
         for path in ctx.attr.projects
     }
-    groups[label] = struct(projects = metadata, deps = [dep.label for dep in dependencies])
-    owners.update({path: label for path in ctx.attr.projects})
-    scopes[label] = struct(plan = label, owners = owners)
-    group = struct(
-        label = label,
-        projects = ctx.attr.projects,
-        groups = groups,
-        owners = owners,
-        plan = label,
-        scopes = scopes,
-        srcs = sources,
-        shared_srcs = depset(),
-        closure_srcs = depset(transitive = [sources] + [dep.closure_srcs for dep in dependencies]),
-    )
+    group = ProjectGroupInfo(**declare_group(ctx, metadata, sources, ctx.files.shared_srcs, [file.path for file in ctx.files.srcs], [file.path for file in ctx.files.shared_srcs], dependencies))
     return [
         DefaultInfo(files = depset([ctx.file.contract])),
+        group,
         ProjectGroupContractInfo(
             sync = ctx.attr.sync,
             group = group,
@@ -52,10 +36,11 @@ def _group_contract_impl(ctx):
             framework = "",
             dotnet = tc.dotnet,
             sdk = tc.sdk,
+            sdk_identity = tc.sdk_identity,
             sdk_version = tc.sdk_version,
             package_lock = ctx.attr.package_lock,
             restore_sources_only = True,
-            compile_placeholders = False,
+            compile_placeholders = ctx.attr.compile_placeholders,
         ),
     ]
 
@@ -64,6 +49,8 @@ _group_contract = rule(
     attrs = {
         "contract": attr.label(default = ":contract.json", allow_single_file = True),
         "srcs": attr.label_list(default = [":App.csproj", ":Library.csproj"], allow_files = True),
+        "shared_srcs": attr.label_list(allow_files = True),
+        "compile_placeholders": attr.bool(),
         "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
         "projects": attr.string_list(default = _PROJECTS),
         "deps": attr.label_list(providers = [ProjectGroupContractInfo]),
@@ -99,6 +86,61 @@ def _publication(env, target, directories, workspace):
     env.expect.that_collection([path for path in outputs if path.startswith(root + "copies/")]).contains_exactly([root + "copies/" + directory + ".json" for directory in directories])
     env.expect.that_collection(paths(target[OutputGroupInfo].workspace)).has_size(1 if workspace else 0)
     env.expect.that_bool("MSBuildGraphWorkspace" in [action.mnemonic for action in target[TestingAspectInfo].actions]).equals(workspace)
+
+def _sync_scope_probe(ctx):
+    # Exercise the exact ownership validation used by grouped prepare_sync,
+    # without requiring the root-package-only Sync declaration or a real SDK.
+    scopes = group_scopes(ctx.attr.group[ProjectGroupInfo])
+    return [DefaultInfo(files = depset([scope.plan for scope in scopes.values()]))]
+
+_sync_scopes = rule(
+    implementation = _sync_scope_probe,
+    attrs = {"group": attr.label(providers = [ProjectGroupInfo])},
+)
+
+def _chain_metadata(env, target):
+    group = target[ProjectGroupInfo]
+    scopes = group_scopes(group)
+    env.expect.that_int(len(scopes)).equals(32)
+    env.expect.that_int(len(group.records.to_list())).equals(32)
+    plan = request(target, ".groups.json")
+    env.expect.that_str(plan["root"]).equals(group.label)
+    env.expect.that_collection(plan["groups"].keys()).contains_exactly(scopes.keys())
+    for label, scope in scopes.items():
+        env.expect.that_collection(plan["groups"][label]["projects"].keys()).contains_exactly(scope.projects)
+        env.expect.that_collection(plan["groups"][label]["deps"]).contains_exactly(scope.deps)
+        env.expect.that_collection(plan["groups"][label]["sources"]).contains_exactly(scope.sources)
+        env.expect.that_collection(paths(scope.srcs)).contains_exactly(["tests/analysis/App.csproj", "tests/analysis/Library.csproj"])
+
+def _metadata_tests(name):
+    for index in range(32):
+        _group_contract(
+            name = "metadata_chain_" + str(index),
+            projects = ["Chain%d/Chain%d.csproj" % (index, index)],
+            deps = [":metadata_chain_" + str(index - 1)] if index else [],
+            tags = ["manual"],
+        )
+    analysis_test(name = name + "_metadata_chain", target = ":metadata_chain_31", impl = _chain_metadata)
+    for branch in ["a", "b"]:
+        _group_contract(name = "metadata_duplicate_" + branch, projects = ["Leaf/Leaf.csproj"], tags = ["manual"])
+    _group_contract(name = "metadata_duplicate_root", projects = ["App/App.csproj"], deps = [":metadata_duplicate_a", ":metadata_duplicate_b"], tags = ["manual"])
+    _sync_scopes(name = "metadata_duplicate_sync", group = ":metadata_duplicate_root", tags = ["manual"])
+    failure_test(name + "_metadata_duplicate_sync", ":metadata_duplicate_sync", "Project Leaf/Leaf.csproj belongs to both")
+
+def _group_metadata(env, targets):
+    group = targets.root[MSBuildGraphInfo].boundary.group.group
+    leaf = targets.leaf[MSBuildGraphInfo].boundary.group.group
+    env.expect.that_str(type(group.records)).equals("depset")
+    env.expect.that_bool(hasattr(group, "groups") or hasattr(group, "owners") or hasattr(group, "scopes")).equals(False)
+    records = {record.label: record for record in group.records.to_list()}
+    env.expect.that_int(len(records)).equals(4)
+    env.expect.that_bool(records[leaf.label] == leaf.records.to_list()[0]).equals(True)
+    env.expect.that_collection([path for record in records.values() for path in record.projects]).contains_exactly(["Leaf/Leaf.csproj", "Left/Left.csproj", "Right/Right.csproj", "App/App.csproj"])
+    env.expect.that_int(len(group_scopes(group))).equals(4)
+    env.expect.that_bool(group.multiple_projects).equals(True)
+    env.expect.that_bool(leaf.multiple_projects).equals(False)
+    env.expect.that_str(type(targets.root[MSBuildGraphInfo].boundary.producers)).equals("depset")
+    env.expect.that_int(len(targets.root[MSBuildGraphInfo].boundary.producers.to_list())).equals(4)
 
 def _shared_products(env, targets):
     runtime = targets.root[MSBuildGraphInfo].boundary.runtime_files
@@ -193,6 +235,7 @@ def _product_tests(name):
         tags = ["manual"],
     )
     analysis_test(name = name + "_shared_products", targets = {"root": ":product_root", "leaf": ":product_leaf", "ordinary": ":product_ordinary"}, impl = _shared_products)
+    analysis_test(name = name + "_group_metadata", targets = {"root": ":product_root", "leaf": ":product_leaf"}, impl = _group_metadata)
     for unified in [False, True]:
         analysis_test(
             name = name + "_compiler_staging_" + ("unified" if unified else "shell"),
@@ -212,6 +255,83 @@ def _product_tests(name):
         msbuild_graph(name = "product_" + case, contract = ":product_root_contract", external_projects = deps, **common)
         failure_test(name + "_products_" + case, ":product_" + case, message)
 
+_SOURCE_COMPILE = ["Source.cs", "Library.cs", "Group shared's file.cs"]
+_SOURCE_CONTENT = ["App.csproj", "Library.csproj", "payload.txt"]
+_SOURCE_BUILD = _SOURCE_CONTENT + ["Source.cs", "Group shared's file.cs"]
+
+def _source_paths(names):
+    return ["tests/analysis/" + name for name in names]
+
+def _source_inputs(env, targets, unified):
+    group = targets.contract[ProjectGroupInfo]
+    source_set = group.source_set
+    env.expect.that_collection(paths(group.closure_srcs)).contains_exactly(_source_paths(_SOURCE_COMPILE + _SOURCE_CONTENT))
+    env.expect.that_collection(paths(source_set.content)).contains_exactly(_source_paths(_SOURCE_CONTENT))
+    env.expect.that_collection(paths(source_set.build_files)).contains_exactly(_source_paths(_SOURCE_BUILD))
+    env.expect.that_collection([file.path for file in source_set.own_compile]).contains_exactly(_source_paths(["Source.cs", "Group shared's file.cs"]))
+    env.expect.that_collection([destination for source, destination in source_set.placeholders.to_list() if source == None]).contains_exactly(_source_paths(_SOURCE_COMPILE))
+    scopes = group_scopes(group)
+    env.expect.that_collection(paths(scopes[group.label].source_set.content)).contains_exactly(_source_paths(_SOURCE_CONTENT))
+    selected = request(targets.root, ".selection.json").values()[0]
+    env.expect.that_collection(selected["StagedSources"]).contains_exactly(_source_paths(_SOURCE_BUILD))
+    build = action(targets.root, "MSBuildGraph")
+    inputs = paths(build.inputs)
+    env.expect.that_collection(inputs).contains_at_least(_source_paths(_SOURCE_BUILD))
+    env.expect.that_collection(inputs).not_contains("tests/analysis/Library.cs")
+    if unified:
+        data = request(targets.root, ".graph-request.json")
+        actual = {item["destination"]: item["source"] for item in data["inputs"] if item["destination"].startswith("tests/analysis/")}
+        env.expect.that_dict(actual).contains_exactly({path: path for path in _source_paths(_SOURCE_BUILD)})
+    else:
+        for path in _source_paths(_SOURCE_BUILD):
+            env.expect.that_int(len([arg for arg in build.argv if arg == path])).equals(2)
+        env.expect.that_collection(build.argv).not_contains("tests/analysis/Library.cs")
+
+def _restore_sources(env, targets, direct):
+    restore = action(targets.restore, "MSBuildGraphRestore")
+    inputs = paths(restore.inputs)
+    env.expect.that_collection(inputs).contains_at_least(_source_paths(_SOURCE_CONTENT))
+    for path in _source_paths(_SOURCE_COMPILE):
+        env.expect.that_collection(inputs).not_contains(path)
+        positions = [index for index, arg in enumerate(restore.argv) if arg == path]
+        env.expect.that_int(len(positions)).equals(1)
+        env.expect.that_str(restore.argv[positions[0] - 1]).equals("")
+    build = action(targets.build, "MSBuildGraph")
+    env.expect.that_collection(paths(build.inputs)).contains_at_least(_source_paths(_SOURCE_BUILD))
+    env.expect.that_collection(paths(build.inputs)).not_contains("tests/analysis/Library.cs")
+    env.expect.that_bool("sandbox-action" in build.argv).equals(direct)
+    if direct:
+        env.expect.that_collection(build.argv).not_contains("tests/analysis/Group shared's file.cs")
+
+def _source_tests(name):
+    _group_contract(name = "source_leaf_contract", projects = ["Leaf/Leaf.csproj"], srcs = ["Library.csproj", "Library.cs"], shared_srcs = ["payload.txt"], tags = ["manual"])
+    _group_contract(name = "source_root_contract", projects = ["App/App.csproj"], srcs = ["App.csproj", "Source.cs"], shared_srcs = ["Group shared's file.cs"], deps = [":source_leaf_contract"], compile_placeholders = True, tags = ["manual"])
+    common = {"split_outputs": True, "output_layouts": [], "linux_stable_paths": False, "tags": ["manual"]}
+    msbuild_graph(name = "source_leaf", contract = ":source_leaf_contract", runner = ":runner_payload", **common)
+    msbuild_graph(name = "grouped_source_root", contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], **common)
+    for unified in [False, True]:
+        analysis_test(
+            name = name + "_sources_" + ("unified" if unified else "shell"),
+            targets = {"root": ":grouped_source_root", "contract": ":source_root_contract"},
+            config_settings = {
+                "//command_line_option:extra_toolchains": [str(Label(":native_launcher_unified_" + rid)) for rid in ["osx", "linux_arm64", "linux_x64"]] if unified else [],
+                str(Label("//msbuild:native_helpers")): False,
+            },
+            impl = lambda env, targets, unified = unified: _source_inputs(env, targets, unified),
+        )
+    for direct in [False, True]:
+        target = "source_" + ("direct" if direct else "cached")
+        msbuild_graph(name = target, contract = ":source_root_contract", runner = ":osx_runner", external_projects = [":source_leaf"], cache_restore = not direct, sandbox_inputs = direct, **common)
+        analysis_test(
+            name = name + "_sources_restore_" + ("direct" if direct else "staged"),
+            targets = {"build": ":" + target, "restore": ":source_cached_restore"},
+            config_settings = {
+                "//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))],
+                str(Label("//msbuild:native_helpers")): False,
+            },
+            impl = lambda env, targets, direct = direct: _restore_sources(env, targets, direct),
+        )
+
 def publication_tests(name):
     """Register default, selection and invalid producer contract controls.
 
@@ -220,6 +340,8 @@ def publication_tests(name):
     """
     _group_contract(name = "publication_contract", tags = ["manual"])
     _product_tests(name)
+    _metadata_tests(name)
+    _source_tests(name)
     _group_contract(name = "publication_locked_contract", package_lock = ":package_lock", tags = ["manual"])
     common = {"contract": ":publication_contract", "runner": ":runner_payload", "split_outputs": True, "tags": ["manual"]}
     graph_output_selection_tests(name, graphs = {"none": ":publication_none", "app": ":publication_application", "library": ":publication_library"})

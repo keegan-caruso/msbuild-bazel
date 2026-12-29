@@ -2,6 +2,7 @@
 
 load("//msbuild:groups.bzl", "ProjectGroupContractInfo")
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load("//msbuild/private:sdk_identity.bzl", "same_sdk")
 
 ProjectReferencesInfo = provider(
     "Synchronized project dependencies, without build actions or source files.",
@@ -133,14 +134,27 @@ def _select_contract(contract, selection):
         projected["PartitionReferences"] = {k: v for k, v in contract["PartitionReferences"].items() if k in projects}
     return projected
 
-def _write_contracts(ctx, plans, grouped = False):
+def _source_json(file):
+    return json.encode(file.path)
+
+def _write_contracts(ctx, plans, grouped = False, staged_sources = None):
     if ctx.attr.contract_json:
         contract = json.decode(ctx.attr.contract_json)
         for file, selection in plans.items():
             ctx.actions.write(file, json.encode(_select_contract(contract, selection)))
         return
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
-    ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
+    if staged_sources == None:
+        ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
+    else:
+        # Grouped selection has one output. Membership is a shared set; its
+        # traversal order is deterministic and the consumer treats it as a set.
+        content = ctx.actions.args()
+        content.set_param_file_format("multiline")
+        content.add(json.encode({file.path: selection for file, selection in plans.items()})[:-2] + ',"StagedSources":[')
+        content.add_joined(staged_sources, map_each = _source_json, join_with = ",", expand_directories = False, omit_if_empty = False)
+        content.add("]}}")
+        ctx.actions.write(plan, content)
     artifact_action(
         ctx,
         arguments = ["select", ctx.file.contract.path, plan.path],
@@ -190,24 +204,26 @@ partition_contracts = rule(
 
 def _group_products(info, graphs):
     group = info.group
-    expected = {label: True for label in group.groups[group.label].deps}
-    producers = {}
+    expected = dict(group.direct_deps)
     for graph in graphs:
         dependency = getattr(graph.boundary, "group", None)
         if not dependency or dependency.sync != info.sync or dependency.configuration != info.configuration or dependency.framework != info.framework:
             fail("External group builds must select contracts from the same Sync target")
         label = dependency.group.label
-        if not expected.pop(label, False) or dependency.group.plan != group.scopes[label].plan:
+        if expected.pop(label, None) != dependency.group.plan:
             fail("Unexpected or duplicate direct external project group: " + label)
 
-        # Compare producer identities, not their transitive product Files. A
-        # diamond can share a producer, but cannot bind one group to two Builds.
-        for owner, producer in graph.boundary.producers.items():
-            if owner in producers and producers[owner] != producer:
-                fail("Multiple producers for external project: " + sorted(group.groups[owner].projects)[0])
-            producers[owner] = producer
     if expected:
         fail("Missing direct external project group builds: " + ", ".join(sorted(expected)))
+    producers = depset(transitive = [graph.boundary.producers for graph in graphs])
+    if len(graphs) > 1:
+        # A linear chain forwards an already validated producer set. Only a
+        # multi-parent join can introduce conflicting diamond producers.
+        seen = {}
+        for owner, producer, project in producers.to_list():
+            if owner in seen and seen[owner] != producer:
+                fail("Multiple producers for external project: " + project)
+            seen[owner] = producer
     return struct(
         producers = producers,
         compiler_files = depset(transitive = [graph.boundary.compiler_files for graph in graphs]),
@@ -222,10 +238,10 @@ def _select_group(ctx, info, graphs, tc):
         fail("Split group contracts require an ordinary Build with group-derived project selection")
     if ctx.attr.input_paths or ctx.attr.source_root or ctx.attr.bindings or ctx.attr.packages:
         fail("Split group contracts require authored project sources and SDK reference boundaries")
-    if info.dotnet != tc.dotnet or info.sdk_version != tc.sdk_version or info.sdk.to_list() != tc.sdk.to_list():
+    if info.dotnet != tc.dotnet or info.sdk_version != tc.sdk_version or not same_sdk(info, tc):
         fail("Group Build must use its Sync SDK")
     for graph in graphs:
-        if graph.dotnet != tc.dotnet or graph.sdk.to_list() != tc.sdk.to_list():
+        if graph.dotnet != tc.dotnet or not same_sdk(graph, tc):
             fail("External group Build must use the consumer SDK")
 
     group = info.group
@@ -237,58 +253,53 @@ def _select_group(ctx, info, graphs, tc):
     references = {}
     names = {}
     locked = bool(getattr(info, "package_lock", None) or ctx.attr.package_lock)
-    for path, label in sorted(group.owners.items()):
-        metadata = group.groups[label].projects[path]
-        framework = metadata.framework
-        assembly = metadata.assembly
-        key = path + "|" + framework
-        folder = path.rpartition("/")[0]
-        prefix = folder + "/" if folder else ""
-        directory = prefix + "bin/" + info.configuration + "/" + framework
-        implementation = directory + "/" + assembly
-        reference = prefix + "obj/" + info.configuration + "/" + framework + "/ref/" + assembly
-        symbols = implementation.removesuffix(".dll") + ".pdb"
-        identity = assembly.lower()
-        if identity in names:
-            fail("Split group contracts require distinct assembly names: " + assembly)
-        names[identity] = True
-        artifacts[key] = [reference, symbols]
-        if path in owned:
-            references[path] = len(group.owners) > 1
-            outputs[key] = [directory, assembly, metadata.kind]
-            continue
-        if label not in external.producers or metadata.kind != "Library":
-            fail("Expected matching external library reference and symbols for " + key)
-        reference_only = locked and len(group.scopes[label].owners) > 1
-        bindings[path] = {
-            "Framework": framework,
-            "Implementation": implementation,
-            "Reference": reference,
-            "Symbols": symbols,
-            "ResolveDependencies": reference_only,
-            "ReferenceOnly": reference_only,
-        }
-    own_sources = {file.path: True for file in depset(transitive = [group.srcs, group.shared_srcs]).to_list()}
-    excluded = {}
-    staged_sources = []
-    for file in group.closure_srcs.to_list():
-        if file.extension == "cs" and file.path not in own_sources:
-            excluded[file.path] = True
-        else:
-            staged_sources.append(file.path)
-
+    project_paths = {}
+    for record in group.records.to_list():
+        for path, metadata in record.products:
+            label = record.label
+            if path in project_paths:
+                fail("Project %s belongs to both %s and %s" % (path, project_paths[path], label))
+            project_paths[path] = label
+            framework = metadata.framework
+            assembly = metadata.assembly
+            key = path + "|" + framework
+            folder = path.rpartition("/")[0]
+            prefix = folder + "/" if folder else ""
+            directory = prefix + "bin/" + info.configuration + "/" + framework
+            implementation = directory + "/" + assembly
+            reference = prefix + "obj/" + info.configuration + "/" + framework + "/ref/" + assembly
+            symbols = implementation.removesuffix(".dll") + ".pdb"
+            identity = assembly.lower()
+            if identity in names:
+                fail("Split group contracts require distinct assembly names: " + assembly)
+            names[identity] = True
+            artifacts[key] = [reference, symbols]
+            if path in owned:
+                references[path] = group.multiple_projects
+                outputs[key] = [directory, assembly, metadata.kind]
+                continue
+            if metadata.kind != "Library":
+                fail("Expected matching external library reference and symbols for " + key)
+            reference_only = locked and record.multiple_projects
+            bindings[path] = {
+                "Framework": framework,
+                "Implementation": implementation,
+                "Reference": reference,
+                "Symbols": symbols,
+                "ResolveDependencies": reference_only,
+                "ReferenceOnly": reference_only,
+            }
     contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
     _write_contracts(ctx, {contract: {
         "Entries": group.projects,
-        "Projects": sorted(group.owners),
+        "Projects": sorted(project_paths),
         "ExternalProjects": bindings,
         "Grouped": True,
-        "StagedSources": sorted(staged_sources),
-    }}, grouped = True)
+    }}, grouped = True, staged_sources = group.source_set.build_files)
     return struct(
         contract = contract,
         group = info,
-        excluded = excluded,
+        excluded = {},
         references = references,
         outputs = outputs,
         artifacts = artifacts,
@@ -342,7 +353,7 @@ def select_projects(ctx, graphs, tc, linux_stable_paths = False):
             fail("Unknown synchronized project: " + entry)
     external = {}
     for graph in graphs:
-        if not graph.boundary or graph.boundary.contract != ctx.file.contract or graph.dotnet != tc.dotnet:
+        if not graph.boundary or graph.boundary.contract != ctx.file.contract or graph.dotnet != tc.dotnet or not same_sdk(graph, tc):
             fail("External projects must use the same synchronized contract and SDK")
         used = False
         rows = getattr(graph.boundary, "product_rows", None)
@@ -477,7 +488,7 @@ def project_boundary(ctx, selection, artifacts):
             fail("Line break in graph staging path: " + repr(destination))
         compiler_files.append(product.compile.reference)
         compiler_staging.append((product.compile.reference, destination))
-        if len(grouped.group.owners) > 1:
+        if grouped.group.multiple_projects:
             if not product.compile.dependencies:
                 # Executables cannot be selected as external libraries and do
                 # not need a dependency metadata product of their own.
@@ -490,7 +501,10 @@ def project_boundary(ctx, selection, artifacts):
         contract = ctx.file.contract,
         products = products,
         group = grouped,
-        producers = selection.producers | {grouped.group.label: products[grouped.group.projects[0]].runtime.implementation},
+        producers = depset(
+            [(grouped.group.label, products[grouped.group.projects[0]].runtime.implementation, grouped.group.projects[0])],
+            transitive = [selection.producers],
+        ),
         product_rows = depset(products.items(), transitive = [selection.product_rows]),
         compiler_files = depset(compiler_files, transitive = [selection.compiler_files]),
         compiler_staging = depset(compiler_staging, transitive = [selection.compiler_staging]),

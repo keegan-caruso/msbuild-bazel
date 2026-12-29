@@ -8,6 +8,7 @@ load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuil
 load("//msbuild:native_tools.bzl", "msbuild_native_tools")
 load("//msbuild:sync.bzl", "msbuild_explain", "msbuild_profile")
 load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
+load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
 load(":helpers.bzl", "action", "paths", "request")
 
 ScriptInfo = provider("The original script wrapped by the launcher probe.", fields = ["file"])
@@ -283,6 +284,22 @@ def native_launcher_tests(name):
         },
         impl = _diagnostic_managed_no_sdk,
     )
+    deferred_launcher_tests(
+        name = name + "_deferred",
+        windows = {
+            "//command_line_option:platforms": str(Label(":" + name + "_windows")),
+            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
+            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_win_x64")), str(Label(":" + name + "_toolchain"))],
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        posix = {
+            "//command_line_option:platforms": str(Label(":" + name + "_unix")),
+            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix"))],
+            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_linux_x64"))],
+            str(Label("//msbuild:native_helpers")): False,
+        },
+        cross = cross_settings,
+    )
     native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in [
         "generated",
         "external",
@@ -300,4 +317,4 @@ def native_launcher_tests(name):
         "mtp_posix_cross_managed",
         "windows_unified_executable",
         "windows_legacy_executable",
-    ]])
+    ]] + [name + "_deferred"])
