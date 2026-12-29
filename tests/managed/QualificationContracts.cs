@@ -78,18 +78,20 @@ public sealed class QualificationContracts : ContractFixture
         File.WriteAllText(stage, System.Text.Json.JsonSerializer.Serialize(new[] { new { path = package, file = archivePath } }));
         File.WriteAllText(mappings, """{"projectDefaults":{"referenceBoundary":true}}""");
 
-        string Prepare(string name, bool infer, int compilations)
+        string Prepare(string name, bool infer)
         {
             var output = scratch.At(name);
             var result = Run(Dotnet, [Runner, "prepare", paths, output, stage, manifest, mappings, SelectedSdk, App, .. Qualify,
-                .. infer ? new[] { "--infer-references" } : []], Root,
-                new Dictionary<string, string?> { ["RULES_MSBUILD_SYNC_PROFILE"] = "1" });
+                .. infer ? new[] { "--infer-references" } : []], Root);
             Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-            Assert.Contains($"\"compilations\":{compilations},", result.Stderr);
             return output;
         }
-        var full = Prepare("qualified", infer: false, compilations: 1);
-        var inferred = Prepare("inferred", infer: true, compilations: 0);
+        var full = Prepare("qualified", infer: false);
+        // Inference consumes source membership only. Prove it needs no compilable body.
+        var program = Read("Program.cs");
+        Write("Program.cs", "#error Inference must not compile");
+        var inferred = Prepare("inferred", infer: true);
+        Write("Program.cs", program);
         foreach (var file in new[] { Contract, Bzl })
             Assert.Equal(File.ReadAllBytes(Path.Combine(full, file)), File.ReadAllBytes(Path.Combine(inferred, file)));
         var contract = JsonNode.Parse(File.ReadAllText(Path.Combine(inferred, Contract)))!;
@@ -116,7 +118,7 @@ public sealed class QualificationContracts : ContractFixture
         Assert.Equal(BuildOutputs(full, "qualified-report.json"), BuildOutputs(inferred, "inferred-report.json"));
 
         Write(props, reviewedProps.Replace("latest", "$([System.String]::Copy('latest'))"));
-        _ = Prepare("qualified-with-property-function", infer: false, compilations: 1);
+        _ = Prepare("qualified-with-property-function", infer: false);
         var rejected = Run(Dotnet, [Runner, "prepare", paths, scratch.At("rejected"), stage, manifest, mappings, SelectedSdk, App,
             .. Qualify, "--infer-references"], Root);
         Assert.NotEqual(0, rejected.Code);

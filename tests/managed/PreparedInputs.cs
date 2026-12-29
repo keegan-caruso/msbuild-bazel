@@ -5,48 +5,14 @@ using RulesMSBuild;
 public sealed class PreparedInputs : InputFixture
 {
     [Fact]
-    public void OptInProfilingPreservesDeclarations()
+    public void PrivateQualificationReproducesDeclarations()
     {
-        const string prefix = "PROJECT_SYNC_PROFILE ";
-        const string evaluationPrefix = "PROJECT_SYNC_EVALUATION ";
-        Dictionary<string, byte[]>? expected = null;
-        foreach (string? enabled in new string?[] { null, "1" })
-        {
-            var result = Run(Dotnet, [Runner, Root, SelectedSdk, App, .. Resolve],
-                env: new Dictionary<string, string?> { ["DOTNET_ROOT"] = SDK, ["RULES_MSBUILD_SYNC_PROFILE"] = enabled });
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-            var lines = result.Stderr.Split('\n');
-            var phases = lines.Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
-                .Select(line => JsonNode.Parse(line[prefix.Length..])!)
-                .ToDictionary(phase => phase["phase"]!.GetValue<string>());
-            var evaluations = lines.Where(line => line.StartsWith(evaluationPrefix, StringComparison.Ordinal))
-                .Select(line => JsonNode.Parse(line[evaluationPrefix.Length..])!);
-            if (enabled == "1")
-            {
-                foreach (var phase in new[] { "sync-total", "entry-discovery", "input-discovery", "graph-evaluation",
-                    "producer-bindings", "offline-restore", "private-build", "contract-construction", "contract-serialization", "contract-publication" })
-                {
-                    Assert.True((double)phases[phase]["seconds"]! >= 0);
-                }
-                Assert.Equal("sum", (string?)phases["input-discovery"]["elapsedKind"]);
-                Assert.Equal(1, (int)phases["input-discovery"]["calls"]!);
-                if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
-                {
-                    Assert.True((long)phases["sync-total"]["processPeakRssBytes"]! > 0);
-                }
-                var evaluation = Assert.Single(evaluations);
-                Assert.Equal(1, (long)evaluation["compilations"]!);
-                Assert.True((double)evaluation["compilerSeconds"]! > 0);
-            }
-            else
-            {
-                Assert.Empty(phases);
-                Assert.Empty(evaluations);
-            }
-            if (expected is not null)
-                Assert.Equal(expected, Snapshot(Outputs));
-            expected = Snapshot(Outputs);
-        }
+        Sync(flags: Resolve);
+        var expected = Snapshot(Outputs);
+        foreach (var name in Outputs)
+            File.Delete(PathOf(name));
+        Sync(flags: Resolve);
+        Assert.Equal(expected, Snapshot(Outputs));
     }
 
     [Fact]

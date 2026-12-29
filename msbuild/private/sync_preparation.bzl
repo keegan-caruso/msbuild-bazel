@@ -1,7 +1,7 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources", "sync_profile_env")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
 load(":group_metadata.bzl", "group_scopes", "group_selection_errors")
 load(":native_tools.bzl", "require_target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "quote", "runfile")
@@ -143,7 +143,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     flags = _sync_flags(ctx)
     if contract_only:
         flags.append("--contract-only")
-    environment = sync_profile_env(ctx)
+    environment = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
     restricted = single_node(ctx)
     if restricted:
         environment[SINGLE_NODE_ENV] = "1"
@@ -171,7 +171,6 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     paths.add_all(srcs, expand_directories = False)
     paths.set_param_file_format("multiline")
     paths.use_param_file("%s", use_always = True)
-    environment.update(DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"})
     prefix = ctx.actions.args()
     prefix.add_all([payload], format_each = "%s/ProjectSync.dll", expand_directories = False)
     prefix.add("prepare")

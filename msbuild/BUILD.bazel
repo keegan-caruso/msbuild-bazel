@@ -6,7 +6,6 @@ load(
     "sandbox_inputs_setting",
     "single_node_setting",
     "stable_paths_capability",
-    "sync_profile_setting",
 )
 load(":native_tools.bzl", "released_toolchains")
 
@@ -120,9 +119,4 @@ dotnet_processor_count_setting(
 nuget_xmldoc_mode_setting(
     name = "nuget_xmldoc_mode",
     build_setting_default = "",
-)
-
-sync_profile_setting(
-    name = "sync_profile",
-    build_setting_default = False,
 )

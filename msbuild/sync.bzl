@@ -1,7 +1,7 @@
 """Project synchronization for build actions and explicit workspace updates."""
 
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
-load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "SyncProfileSettingInfo", "shell_env_exports")
+load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
 load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "require_target_sdk", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
@@ -192,7 +192,6 @@ _SYNC_ATTRS = {
     "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec", allow_single_file = True),
     "_nuget_runner": attr.label(default = Label("//tools/ProjectSync:nuget_runner"), cfg = "exec", allow_single_file = True),
     "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
-    "_sync_profile_setting": attr.label(default = Label("//msbuild:sync_profile"), providers = [SyncProfileSettingInfo]),
 }
 
 _sync = rule(

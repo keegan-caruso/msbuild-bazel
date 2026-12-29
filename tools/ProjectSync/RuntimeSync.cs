@@ -29,14 +29,10 @@ internal static class RuntimeSync
         }
         WithWorkspace(sdk, scratch =>
         {
-            string source;
-            using (SyncProfile.Measure("runtime-archive-materialization"))
+            var source = RuntimeProjection.ExtractArchive(request.Archive, request.Revision, scratch);
+            foreach (var (relative, file) in request.Overlay)
             {
-                source = RuntimeProjection.ExtractArchive(request.Archive, request.Revision, scratch);
-                foreach (var (relative, file) in request.Overlay)
-                {
-                    SyncFiles.Copy(file, Path.Combine(source, WorkspaceView.Safe(relative)), overwrite: true);
-                }
+                SyncFiles.Copy(file, Path.Combine(source, WorkspaceView.Safe(relative)), overwrite: true);
             }
 
             Evaluate(sdk, request, scratch, source, resolve: !projectOnly, classify: projectOnly,
@@ -69,8 +65,8 @@ internal static class RuntimeSync
         {
             var source = Path.Combine(scratch, "source");
             var expected = File.ReadAllText(request.Inventory);
-            var staged = SyncProfile.Run("runtime-projected-materialization", () => RuntimeProjection.MaterializeBuild(
-                source, request.Trees, request.RootFiles, ConfigName, request.Config));
+            var staged = RuntimeProjection.MaterializeBuild(
+                source, request.Trees, request.RootFiles, ConfigName, request.Config);
             // The runtime's shared Arcade imports and custom builds require
             // full qualification of compiler references and dependency copies.
             Evaluate(sdk, request, scratch, source, resolve: true, classify: true,
@@ -115,10 +111,10 @@ internal static class RuntimeSync
         // Keep the source pristine. Restore and compiler qualification use a
         // writable copy owned by WorkspaceView.
         var mapping = Path.Combine(scratch, "sync-mappings.json");
-        var entries = SyncProfile.Run("runtime-entry-discovery", () => RuntimeMappings.Write(product.Recipe, product.Outputs, mapping, product.Common));
+        var entries = RuntimeMappings.Write(product.Recipe, product.Outputs, mapping, product.Common);
         var outputs = JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(product.Outputs))!;
-        using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.CreateBound(source,
-            new SyncInputs([], product.Packages, ":packages"), new Runfiles("."), WorkspaceStagingMode.PackageCopy));
+        using var view = WorkspaceView.CreateBound(source,
+            new SyncInputs([], product.Packages, ":packages"), new Runfiles("."), WorkspaceStagingMode.PackageCopy);
         GraphGenerator.Evaluate(new SyncOptions(view.Root, sdk, entries, false, source, View: view,
             PackageBuild: true, Mappings: new GraphMappings(mapping), ResolveReferences: resolve, ClassifyReferences: classify),
             (evaluated, analyzed, contract, _) => Consume(evaluated, analyzed, contract, use),
@@ -141,14 +137,7 @@ internal static class RuntimeSync
 
     private static void PublishContract(string output, GraphContract contract)
     {
-        string content;
-        using (SyncProfile.Measure("contract-serialization"))
-        {
-            content = JsonSerializer.Serialize(contract, new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        }
-        using (SyncProfile.Measure("contract-publication"))
-        {
-            File.WriteAllText(output, content);
-        }
+        var content = JsonSerializer.Serialize(contract, new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        File.WriteAllText(output, content);
     }
 }

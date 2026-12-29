@@ -1,6 +1,6 @@
 """Internal helpers for repository tests and qualification fixtures."""
 
-load("//msbuild/private:defaults.bzl", _DOTNET_ISOLATED_ENV = "DOTNET_ISOLATED_ENV", _SyncProfileSettingInfo = "SyncProfileSettingInfo")
+load("//msbuild/private:defaults.bzl", _DOTNET_ISOLATED_ENV = "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:external_projects.bzl", _PartitionContractsInfo = "PartitionContractsInfo")
 load("//msbuild/private:global_json.bzl", _global_json_sdk = "global_json_sdk")
 load("//msbuild/private:graph_artifacts.bzl", _workspace_selection_args = "workspace_selection_args")
@@ -22,7 +22,6 @@ MSBuildSdkLayoutInfo = _MSBuildSdkLayoutInfo
 NATIVE_TOOLS = _NATIVE_TOOLS
 SHELL_TOOLCHAIN = _SHELL_TOOLCHAIN
 SHELL_LAUNCHER_TOOLCHAINS = _SHELL_LAUNCHER_TOOLCHAINS
-SyncProfileSettingInfo = _SyncProfileSettingInfo
 RunnerSdkInfo = _RunnerSdkInfo
 PartitionContractsInfo = _PartitionContractsInfo
 bootstrap_native_packages = _bootstrap_native_packages

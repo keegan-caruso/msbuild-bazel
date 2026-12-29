@@ -2,7 +2,6 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_tool")
-load("//msbuild/testing:defs.bzl", "SyncProfileSettingInfo")
 load(":graph_coverage.bzl", "coverage_tests")
 load(":graph_layouts.bzl", "layouts_tests")
 load(":graph_partitions.bzl", "partitions_tests")
@@ -32,9 +31,6 @@ def _node_policy(env, targets, restricted):
     for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.stable, "MSBuildGraph")]:
         setting = action(target, mnemonic).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")
         env.expect.that_str(setting).equals("1" if restricted else "")
-
-def _sync_profile(env, target):
-    env.expect.that_bool(target[SyncProfileSettingInfo].enabled).equals(True)
 
 def graph_tests(name):
     """Declare graph analysis controls.
@@ -97,12 +93,6 @@ def graph_tests(name):
         targets = node_targets,
         config_settings = {str(Label("//msbuild:single_node")): True},
         impl = lambda env, targets: _node_policy(env, targets, True),
-    )
-    analysis_test(
-        name = name + "_sync_profile_flag",
-        target = Label("//msbuild:sync_profile"),
-        config_settings = {str(Label("//msbuild:sync_profile")): True},
-        impl = _sync_profile,
     )
     msbuild_graph_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])
     msbuild_graph_restore(name = "unsafe_restore", **common)

@@ -20,15 +20,11 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
         Root = ownedRoot
             ? WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("graph-sync-").FullName)
             : source;
-        using var profile = SyncProfile.Measure("offline-preparation");
         try
         {
             if (ownedRoot)
             {
-                using (SyncProfile.Measure("workspace-copy"))
-                {
-                    WorkspaceView.CopyWorkspaceEntries(source, Root, WorkspaceCopyPolicy.Restore);
-                }
+                WorkspaceView.CopyWorkspaceEntries(source, Root, WorkspaceCopyPolicy.Restore);
             }
             properties = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk) };
             var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
@@ -56,17 +52,13 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             bool HasLockFiles() => Directory.EnumerateFiles(Root, "*.lock.json", SearchOption.AllDirectories).Any(NuGetLocks.IsLockFile);
             Dictionary<string, string> RestoreProperties(string entry) =>
                 OfflineRestore.EntryProperties(Root, entry, properties, mappings.EntryProperties, bundledVersionsProps: null, HasLockFiles);
-            using (SyncProfile.Measure("offline-restore"))
+            if (OfflineRestore.Run(start, config, feed, roots, RestoreProperties, singleNode) != 0)
             {
-                if (OfflineRestore.Run(start, config, feed, roots, RestoreProperties, singleNode) != 0)
-                {
-                    throw new InvalidDataException("Graph sync offline Restore failed for " + string.Join(", ", roots) + "; check the declared package closure");
-                }
+                throw new InvalidDataException("Graph sync offline Restore failed for " + string.Join(", ", roots) + "; check the declared package closure");
             }
 
             if (mappings.CppCliHelpers.Count != 0)
             {
-                using var helperProfile = SyncProfile.Measure("offline-cpp-cli-restore");
                 var metadata = NuGetRestoreMetadata.Read(Root);
                 var restored = metadata.Select(item => RelativePathComponents.LogicalRelative(Root, item.ProjectPath))
                     .ToHashSet(RelativePathComponents.NativeComparer);

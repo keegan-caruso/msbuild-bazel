@@ -51,7 +51,6 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
         var graph = evaluation.Graph;
         var root = evaluation.Root;
         var inputs = evaluation.Inputs.Values.SelectMany(paths => paths).Concat(shared);
-        using var profile = SyncProfile.Measure("compiler-inventory");
         if (selected.Length == 0)
         {
             throw new InvalidDataException("Compiler input resolution requires at least one supported reference boundary");
@@ -89,7 +88,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             ReferenceQualification.SdkReferences => ["FindReferenceAssembliesForReferences", "_CopyFilesMarkedCopyLocal"],
             _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
-        var counter = !SyncProfile.Enabled && !inferReferences ? null : new MSBuildEvaluationCounter(trackCompilerTiming: SyncProfile.Enabled, verbosity: LoggerVerbosity.Quiet);
+        var counter = inferReferences ? new MSBuildEvaluationCounter(verbosity: LoggerVerbosity.Quiet) : null;
         var oldDirectory = Directory.GetCurrentDirectory();
         var oldPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         GraphBuildResult result;
@@ -113,35 +112,15 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             {
                 parameters.Loggers = parameters.Loggers.Append(counter);
             }
-            result = SyncProfile.Run("private-build", () => manager.Build(parameters,
-                new GraphBuildRequestData(graph, targets, null, BuildRequestDataFlags.ProvideProjectStateAfterBuild)));
+            result = manager.Build(parameters,
+                new GraphBuildRequestData(graph, targets, null, BuildRequestDataFlags.ProvideProjectStateAfterBuild));
         }
         finally
         {
             Directory.SetCurrentDirectory(oldDirectory);
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", oldPackages);
         }
-        if (counter is not null && SyncProfile.Enabled)
-        {
-            // Count private products only when profiling. The intermediate
-            // directories include the files written by the preceding Restore.
-            var productsOnDisk = graph.ProjectNodes.SelectMany(node => new[] { "OutputPath", "BaseIntermediateOutputPath" }
-                .Select(node.ProjectInstance.GetPropertyValue).Where(path => path.Length != 0)
-                .Select(path => Full(node.ProjectInstance, path)))
-                .Distinct(StringComparer.Ordinal).Where(path => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) && Directory.Exists(path))
-                .SelectMany(path => Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)).Distinct(StringComparer.Ordinal)
-                .ToArray();
-            Console.Error.WriteLine("PROJECT_SYNC_EVALUATION " + System.Text.Json.JsonSerializer.Serialize(new
-            {
-                qualificationMode = mode.ToString(),
-                workerEvaluations = counter.Evaluations,
-                compilations = counter.CompilerTasks,
-                compilerSeconds = counter.CompilerSeconds,
-                productFiles = productsOnDisk.Length,
-                productBytes = productsOnDisk.Sum(path => new FileInfo(path).Length)
-            }));
-        }
-        if (inferReferences && counter!.CompilerTasks != 0)
+        if (counter is { CompilerTasks: > 0 })
         {
             throw new InvalidDataException("Reference inference unexpectedly invoked a compiler");
         }

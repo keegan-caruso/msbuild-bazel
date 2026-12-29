@@ -4,17 +4,10 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class Program
 {
-    public static async Task<int> Main(string[] args)
+    public static Task<int> Main(string[] args)
     {
-        try
-        {
-            Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
-            return await Execute(args, preparation: null);
-        }
-        finally
-        {
-            SyncFiles.Report();
-        }
+        Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
+        return Execute(args, preparation: null);
     }
 
     private static async Task<int> Execute(string[] args, PreparedWorkspace? preparation)
@@ -36,7 +29,6 @@ internal static class Program
                 runtime.Add(request);
                 runtime.SetAction(parseResult =>
                 {
-                    using var profile = SyncProfile.Measure("sync-total");
                     using var sdk = ConfigureSdk(parseResult.GetRequiredValue(sdkArgument));
                     run(sdk.Path, parseResult.GetRequiredValue(request));
                     return 0;
@@ -51,7 +43,6 @@ internal static class Program
             init.Add(initSdk);
             init.SetAction(async (parseResult, _) =>
             {
-                using var profile = SyncProfile.Measure("sync-total");
                 using var sdkDirectory = ConfigureSdk(parseResult.GetRequiredValue(initSdk));
                 await WorkspaceInit.Run(
                     WorkspaceView.PhysicalPath(parseResult.GetRequiredValue(initWorkspace)),
@@ -72,7 +63,6 @@ internal static class Program
             update.Add(updateAction);
             update.SetAction(parseResult =>
             {
-                using var profile = SyncProfile.Measure("sync-total");
                 using var sdkDirectory = ConfigureSdk(parseResult.GetRequiredValue(updateSdk));
                 WorkspaceUpdate.Run(
                     WorkspaceView.PhysicalPath(parseResult.GetRequiredValue(updateWorkspace)),
@@ -122,7 +112,6 @@ internal static class Program
             prepare.Add(sdkArg);
             prepare.SetAction(async (parseResult, _) =>
             {
-                using var profile = SyncProfile.Measure("sync-total");
                 using var preparedWorkspace = new PreparedWorkspace();
                 var configured = preparedWorkspace.Configure([
                     parseResult.GetRequiredValue(sourcesArg),
@@ -197,7 +186,6 @@ internal static class Program
             var runfiles = parseResult.GetValue(runfilesOpt) is { } runfilesVal ? Path.GetFullPath(runfilesVal) : null;
             var mappings = parseResult.GetValue(mappingsOpt) is { } mappingsVal ? Path.GetFullPath(mappingsVal, Path.GetFullPath(workspacePath)) : null;
 
-            using var profile = preparation is null ? SyncProfile.Measure("sync-total") : null;
             using var sdkDirectory = ConfigureSdk(sdkPath);
             var rootPath = WorkspaceView.PhysicalPath(workspacePath);
             // Consume the runner setting before MSBuild imports environment variables as properties.
@@ -226,11 +214,7 @@ internal static class Program
                 : null;
             var staging = !packageBuild ? WorkspaceStagingMode.Evaluation :
                 preparation is null ? WorkspaceStagingMode.PackageCopy : WorkspaceStagingMode.PreparedPackage;
-            using var view = SyncProfile.Run("producer-bindings", () => WorkspaceView.Create(
-                rootPath,
-                inputs,
-                runfiles,
-                staging));
+            using var view = WorkspaceView.Create(rootPath, inputs, runfiles, staging);
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");

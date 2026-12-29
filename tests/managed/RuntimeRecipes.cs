@@ -242,8 +242,14 @@ public sealed class RuntimeRecipes : ToolFixture
             ["build/src"] = PathOf("projected/build/src"),
             ["build/eng"] = PathOf("projected/build/eng"),
         };
-        var discover = Execute("runtime-project", projection);
-        Assert.DoesNotContain("\"phase\":\"private-build\"", discover);
+        // A broken source must project successfully. Only qualification should compile it.
+        const string invalid = "#error Projection must not compile";
+        Write("invalid.cs", invalid);
+        var overlay = projection["Overlay"]!.AsObject();
+        overlay["src/managed/Library.cs"] = PathOf("invalid.cs");
+        Execute("runtime-project", projection);
+        Assert.Equal(invalid, Read("projected/build/src/managed/Library.cs"));
+        overlay.Remove("src/managed/Library.cs");
 
         // Mirror Bazel's transport of individual files and tree artifacts.
         Directory.CreateDirectory(PathOf("transport"));
@@ -258,8 +264,9 @@ public sealed class RuntimeRecipes : ToolFixture
         qualification["Config"] = projection["Config"]!.DeepClone();
         qualification["Inventory"] = projection["Inventory"]!.DeepClone();
         qualification["Contract"] = PathOf("scoped.json");
-        var qualify = Execute("runtime-qualify", qualification);
-        Assert.Contains("\"qualificationMode\":\"FullBuild\"", qualify);
+        Assert.Contains("qualification Build failed", Execute("runtime-qualify", qualification, success: false));
+        Write("transport/Library.cs", Read(source + "/src/managed/Library.cs"));
+        Execute("runtime-qualify", qualification);
         Assert.True((bool)JsonNode.Parse(Read("scoped.json"))!["Projects"]![project]!["Configurations"]![0]!["CompilerReferencesComplete"]!);
 
         projection["Contract"] = PathOf("full.json");
@@ -276,9 +283,10 @@ public sealed class RuntimeRecipes : ToolFixture
         Write("stale.json", inventory.ToJsonString());
         qualification["Inventory"] = PathOf("stale.json");
         qualification["Contract"] = PathOf("rejected.json");
+        // Reject stale scope before the private build can fail on the invalid body.
+        Write("transport/Library.cs", invalid);
         var reject = Execute("runtime-qualify", qualification, success: false);
         Assert.Contains("differ from the source projection inventory", reject);
-        Assert.DoesNotContain("\"phase\":\"private-build\"", reject);
         Assert.False(File.Exists(PathOf("rejected.json")));
 
         Directory.CreateSymbolicLink(PathOf("projected/build/src/linked"), PathOf("transport"));
@@ -287,8 +295,7 @@ public sealed class RuntimeRecipes : ToolFixture
         string Execute(string command, JsonObject request, bool success = true)
         {
             Write(command + ".json", request.ToJsonString());
-            var result = Run(Dotnet, [Runner, command, SelectedSdk, PathOf(command + ".json")],
-                env: new Dictionary<string, string?> { ["RULES_MSBUILD_SYNC_PROFILE"] = "1" });
+            var result = Run(Dotnet, [Runner, command, SelectedSdk, PathOf(command + ".json")]);
             var log = result.Stdout + result.Stderr;
             Assert.True((result.Code == 0) == success, log);
             return log;

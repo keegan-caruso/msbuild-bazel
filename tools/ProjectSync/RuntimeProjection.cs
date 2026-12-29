@@ -143,20 +143,17 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
         {
             throw new InvalidDataException("Expected one projected output for every runtime root file");
         }
-        using (SyncProfile.Measure("runtime-input-materialization"))
+        foreach (var tree in trees.Values)
         {
-            foreach (var tree in trees.Values)
+            Directory.CreateDirectory(tree);
+        }
+        StageTrees("restore", Restore, restoreRoots);
+        StageTrees("build", Build, buildRoots);
+        if (rootFiles is not null)
+        {
+            foreach (var (path, output) in rootFiles)
             {
-                Directory.CreateDirectory(tree);
-            }
-            StageTrees("restore", Restore, restoreRoots);
-            StageTrees("build", Build, buildRoots);
-            if (rootFiles is not null)
-            {
-                foreach (var (path, output) in rootFiles)
-                {
-                    Copy(path, output);
-                }
+                Copy(path, output);
             }
         }
 
