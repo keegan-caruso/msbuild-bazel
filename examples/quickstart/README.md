@@ -13,7 +13,7 @@ bazel run //:app
 bazel test //:tests
 ```
 
-Prints `Hello from MSBuild and Bazel` using a Bazel-supplied SDK (no host SDK required). [global.json](global.json) pins 11.0.100 with roll-forward disabled; [MODULE.bazel](MODULE.bazel) selects it:
+Prints `Hello from MSBuild and Bazel` using a Bazel-supplied SDK (no host SDK required). [global.json](global.json) pins 11.0.101 with roll-forward disabled; [MODULE.bazel](MODULE.bazel) selects it:
 
 ```starlark
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")

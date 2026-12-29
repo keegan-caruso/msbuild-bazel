@@ -1,6 +1,6 @@
 # Open graph design-time state in Zed
 
-This example exports a C# `DesignTimeBuild` report into a fresh, writable editor snapshot. Zed's ordinary C# extension runs the unmodified **csharp-ls 0.29.0** server (Roslyn **5.12.0**) against import-free static project descriptors. Sources, compiler arguments, framework references and project edges come from the graph report; the editor does not load the authored SDK projects. Bazel remains the build interface; these descriptors are metadata transport, not build projects.
+This example exports a C# `DesignTimeBuild` report into a fresh, writable editor snapshot. Zed's ordinary C# extension runs the unmodified **csharp-ls 0.30.0** server against import-free static project descriptors. Sources, compiler arguments, framework references and project edges come from the graph report; the editor does not load the authored SDK projects. Bazel remains the build interface; these descriptors are metadata transport, not build projects.
 
 ## Prerequisites
 

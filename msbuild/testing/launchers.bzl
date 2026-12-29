@@ -2,7 +2,7 @@
 
 load("//msbuild/private:project_launch.bzl", "create_executable_launcher")
 load("//msbuild/private:providers.bzl", "MSBuildRuntimeInfo")
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN", "shell_launcher_attrs", "write_shell_script")
+load("//msbuild/private:shell_launcher.bzl", "LAUNCHER_MAKER_TOOLCHAIN", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher_attrs", "write_shell_script")
 
 def _launchers(ctx):
     lookup = ctx.actions.declare_file("lookup")
@@ -41,7 +41,7 @@ def _launchers(ctx):
             label = struct(name = name),
             runfiles = ctx.runfiles,
             target_platform_has_constraint = ctx.target_platform_has_constraint,
-            toolchains = {SHELL_TOOLCHAIN: ctx.toolchains[SHELL_TOOLCHAIN]},
+            toolchains = {SHELL_TOOLCHAIN: ctx.toolchains[SHELL_TOOLCHAIN], LAUNCHER_MAKER_TOOLCHAIN: ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN]},
             workspace_name = ctx.workspace_name,
         )
         data = [struct(file = ctx.file._project_launch_template, destination = "App.dll")] if mode == "conflict" else []
@@ -52,5 +52,5 @@ def _launchers(ctx):
 launcher_fixtures = rule(
     implementation = _launchers,
     attrs = dict(shell_launcher_attrs(), _project_launch_template = attr.label(default = Label("//msbuild/private:project_launch.sh.tpl"), allow_single_file = True)),
-    toolchains = [SHELL_TOOLCHAIN],
+    toolchains = SHELL_LAUNCHER_TOOLCHAINS,
 )

@@ -641,7 +641,7 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
         contract_json = contract_json,
         tags = ["manual"],
         visibility = ["//visibility:private"],
-        **{key: kwargs[key] for key in ["contract", "project_outputs", "project_artifacts", "reference_inputs", "resolve_external_dependencies", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
+        **{key: kwargs[key] for key in ["contract", "project_outputs", "project_artifacts", "reference_inputs", "resolve_external_dependencies", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs},
     )
     kwargs["partition_contracts"] = ":" + name + "__contracts"
     for target, selection in targets.items():
@@ -680,7 +680,7 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
         parts = [":" + target for target in targets],
         contract = kwargs["contract"],
         project_outputs = kwargs["project_outputs"],
-        **{key: kwargs[key] for key in ["tags", "visibility", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
+        **{key: kwargs[key] for key in ["tags", "visibility", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs},
     )
 
 def msbuild_graph_restore(name, **kwargs):
