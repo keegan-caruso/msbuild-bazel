@@ -101,7 +101,7 @@ internal static partial class Program
             remoteHits = actions.Count - 1,
             localPreparation = new
             {
-                mnemonic = Toolchain, targetLabel = "//native:tools", reason = "Declared no-remote because dpkg-deb is host-provided",
+                mnemonic = Toolchain, targetLabel = "//native:tools", reason = "Local archive assembly preserves empty symlink targets",
                 treeEntries = actual.Count, treeSha256 = TreeDigest(actual), matchesColdBytesModesLinks = true,
             },
         })!;

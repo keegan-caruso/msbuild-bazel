@@ -21,7 +21,7 @@ def unified_artifact_tools(ctx):
     tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
     return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
 
-def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", controller = None, **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", controller = None, extra_tools = [], **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -32,6 +32,7 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         mode: Select "artifact_tools", "launcher", or "unified" for commands that
             require unified native tools or the in-tree managed helper. Use "managed" for in-tree changes.
         controller: Explicit downloaded SDK provider for bootstrap actions that cannot resolve the SDK toolchain.
+        extra_tools: Additional execution-platform tools invoked by ArtifactTools.
         **kwargs: Remaining ctx.actions.run options.
     """
     tools = ctx.toolchains[NATIVE_TOOLS_TYPE] if controller == None else None
@@ -54,7 +55,7 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
     ctx.actions.run(
         executable = executable,
         toolchain = toolchain,
-        tools = runtime,
+        tools = depset(extra_tools, transitive = [runtime]),
         arguments = arguments,
         inputs = depset(inputs, transitive = transitive),
         **kwargs,

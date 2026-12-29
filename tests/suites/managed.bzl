@@ -74,6 +74,7 @@ _GRAPH_CASES = {
 _RAW_GRAPH = ["//tests/graph_build:upstream/RuntimeRawGraph.cs.txt", "//tests/graph_build:upstream/RuntimeRawGraph.csproj.txt"]
 
 _DATA = {
+    "NativePackages": ["//msbuild/private:deb_decoder"],
     "GraphInputIntegrity": ["//tools/GraphBuild:sources"],
     "GraphEntryProperties": _RAW_GRAPH,
     "GraphMeasurements": _RAW_GRAPH,
@@ -101,6 +102,11 @@ def _managed_test(case, tools):
     args = ["$(rootpath @test_dotnet//:dotnet)", "$(rootpath :ManagedTests)", case]
     for tool in tools:
         args.append("RULES_MSBUILD_%s=$(rootpath :%s)/%s.dll" % (tool.upper(), tool, tool))
+    if case == "NativePackages":
+        args = args + select({
+            "@platforms//os:linux": ["RULES_MSBUILD_DEB_DECODER=$(rootpath //msbuild/private:deb_decoder)"],
+            "//conditions:default": [],
+        })
     sh_test(
         name = target,
         srcs = ["run_managed.sh"],

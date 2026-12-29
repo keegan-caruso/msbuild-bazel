@@ -97,6 +97,18 @@ def _components(env, target):
         check(sets.restore, ["dotnet", path])
         check(sets.managed, ["dotnet", path])
 
+def _package_action(env, target):
+    assembly = action(target, "MSBuildNativeToolchainPackages")
+    env.expect.that_str(assembly.argv[0]).contains("tests/analysis/dotnet")
+    env.expect.that_str(assembly.argv[1]).contains("tests/analysis/Runner.dll")
+    env.expect.that_str(assembly.argv[2]).equals("native-toolchain-packages")
+
+    # The decoder is only available on Linux execution platforms.
+    decoder = assembly.env.get("RULES_MSBUILD_DEB_DECODER")
+    declared = [file.path for file in assembly.inputs.to_list() if file.basename == "7zzs"]
+    env.expect.that_collection(declared).contains_exactly([decoder] if decoder else [])
+    return assembly
+
 def _accounts(env, targets):
     sdk = request(targets.sdk_tools, ".json")
     env.expect.that_str(sdk["archiveFiles"]["etc/passwd"]).equals("root:x:0:0:root:/tmp:/bin/bash\nbuilder:x:1000:1000:Build user:/tmp:/bin/bash\n")
@@ -107,14 +119,11 @@ def _accounts(env, targets):
     env.expect.that_collection([f.path for f in targets.sdk.files.to_list()]).contains_exactly([sdk["archive"]])
     runtime = request(targets.runtime_tools, ".json")
     env.expect.that_bool("archiveFiles" in runtime or "caCertificatesBundle" in runtime or "usr/lib/ssl/cert.pem" in runtime["archiveSymlinks"]).equals(False)
-    assembly = action(targets.sdk_tools, "MSBuildNativeToolchainPackages")
+    assembly = _package_action(env, targets.sdk_tools)
     env.expect.that_collection(paths(assembly.inputs)).contains_at_least(["tests/analysis/dotnet", "tests/analysis/Runner.dll"])
 
 def _native_bootstrap(env, target):
-    assembly = action(target, "MSBuildNativeToolchainPackages")
-    env.expect.that_str(assembly.argv[0]).contains("tests/analysis/dotnet")
-    env.expect.that_str(assembly.argv[1]).contains("tests/analysis/Runner.dll")
-    env.expect.that_str(assembly.argv[2]).equals("native-toolchain-packages")
+    assembly = _package_action(env, target)
     payload = request(target, ".json")
     env.expect.that_dict(payload["archiveSymlinks"]).contains_exactly({"bin": "usr/bin"})
     env.expect.that_collection(payload["archiveEmptyDirs"]).contains_exactly(["source", "tmp"])

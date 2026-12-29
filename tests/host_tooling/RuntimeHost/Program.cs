@@ -46,7 +46,6 @@ internal sealed class RuntimeHost
         };
         Script("container", File.ReadAllText(Combine(Here, "container.sh")));
         Script("git", "#!/bin/sh\nprintf '.bazelversion\\0scripts/setup-source-runtime.py\\0'\n");
-        Script("dpkg-deb", "#!/bin/sh\nexit 1\n");
     }
     void Script(string name, string body)
     {

@@ -58,3 +58,29 @@ exports_files(
         "//tests/suites:__pkg__",
     ],
 )
+
+config_setting(
+    name = "linux_arm64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+config_setting(
+    name = "linux_x64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+filegroup(
+    name = "deb_decoder",
+    srcs = select({
+        ":linux_arm64": ["@msbuild_7zip_linux_arm64//:7zzs"],
+        ":linux_x64": ["@msbuild_7zip_linux_x64//:7zzs"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//tests/suites:__pkg__"],
+)

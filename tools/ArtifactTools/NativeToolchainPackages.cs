@@ -163,21 +163,34 @@ internal static class NativeToolchainPackages
 
     private static void ReadPackage(NativeToolchainPackage package, Action<TarEntry> copy)
     {
-        var extract = new ProcessStartInfo("/usr/bin/dpkg-deb") { RedirectStandardOutput = true, RedirectStandardError = true };
-        extract.ArgumentList.Add("--fsys-tarfile");
+        var decoder = Environment.GetEnvironmentVariable("RULES_MSBUILD_DEB_DECODER");
+        if (string.IsNullOrEmpty(decoder))
+        {
+            throw new InvalidDataException("Native package assembly requires a declared Debian package decoder");
+        }
+
+        // Require the outer ar container and decode its data member (xz, gzip or
+        // zstd) to stdout. Only TarReader and CopySelected see filesystem paths.
+        var extract = new ProcessStartInfo(Path.GetFullPath(decoder)) { RedirectStandardOutput = true, RedirectStandardError = true };
+        extract.ArgumentList.Add("x");
+        extract.ArgumentList.Add("-so");
+        extract.ArgumentList.Add("-t*.Ar");
         extract.ArgumentList.Add(Path.GetFullPath(package.Archive));
-        using var process = Process.Start(extract) ?? throw new InvalidDataException("Could not start dpkg-deb");
+        extract.ArgumentList.Add("data.tar");
+        using var process = Process.Start(extract) ?? throw new InvalidDataException("Could not start native package decoder");
         var errorTask = process.StandardError.ReadToEndAsync();
         var output = process.StandardOutput.BaseStream;
         string error;
+        var found = false;
         try
         {
             using var tar = new TarReader(output, leaveOpen: true);
             while (tar.GetNextEntry() is { } entry)
             {
+                found = true;
                 copy(entry);
             }
-            // TarReader stops at the end marker. Drain any dpkg-deb padding.
+            // TarReader stops at the end marker. Drain padding before checking decoder integrity.
             output.CopyTo(Stream.Null);
             process.WaitForExit();
         }
@@ -191,7 +204,7 @@ internal static class NativeToolchainPackages
             }
             error = errorTask.GetAwaiter().GetResult();
         }
-        if (process.ExitCode != 0)
+        if (process.ExitCode != 0 || !found)
         {
             throw new InvalidDataException("Could not read native package " + package.Name + ": " + error);
         }

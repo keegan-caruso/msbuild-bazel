@@ -12,10 +12,10 @@ public sealed class NativePackages : ArtifactFixture
                 .Any(dir => File.Exists(Path.Combine(dir, "dpkg-deb"))), "Linux package assembler");
     }
 
-    private JsonObject Deb(string name, string packageName)
+    private JsonObject Deb(string name, string packageName, string compression = "zstd")
     {
         var archive = PathOf(name + ".deb");
-        var built = Run("dpkg-deb", ["--build", PathOf("deb"), archive]);
+        var built = Run("dpkg-deb", ["-Z" + compression, "--build", PathOf("deb"), archive]);
         Assert.True(built.Code == 0, built.Stdout + built.Stderr);
         return new JsonObject
         {
@@ -86,9 +86,17 @@ public sealed class NativePackages : ArtifactFixture
             Assert.Equal(TarEntryType.SymbolicLink, alias.EntryType);
             Assert.Equal("../lib/fixture/libc_nonshared.a", alias.LinkName);
         }
-        foreach (var name in new[] { "second", "third" })
-            Invoke(Packages, new { packages, request.manifest, output = PathOf(name), archive = PathOf(name + ".tar") });
-        Assert.Equal(File.ReadAllBytes(PathOf("second.tar")), File.ReadAllBytes(PathOf("third.tar")));
+        // Only the independent fixture producer can look up dpkg-deb.
+        foreach (var codec in new[] { "xz", "gzip", "zstd" })
+            Invoke(Packages, new
+            {
+                packages = new[] { Deb(codec, "fixture", codec) },
+                request.manifest,
+                output = PathOf(codec),
+                archive = PathOf(codec + ".tar")
+            }, env: new() { ["PATH"] = "" });
+        Assert.Equal(File.ReadAllBytes(PathOf("xz.tar")), File.ReadAllBytes(PathOf("gzip.tar")));
+        Assert.Equal(File.ReadAllBytes(PathOf("xz.tar")), File.ReadAllBytes(PathOf("zstd.tar")));
 
         foreach (var (name, target, error) in new[] { ("escaped", "../escape", "Unsafe logical path"), ("dangling", "usr/bin/missing", "dangling") })
             Assert.Contains(error, Reject(Packages, new
@@ -98,8 +106,12 @@ public sealed class NativePackages : ArtifactFixture
                 output = PathOf(name),
                 symlinks = new Dictionary<string, string> { ["usr/bin/fixture"] = target }
             }));
+        Assert.Contains("declared Debian package decoder", Invoke(Packages, request with { output = PathOf("undeclared") },
+            success: false, env: new() { ["RULES_MSBUILD_DEB_DECODER"] = null }));
         Write("fixture.deb", "changed package");
         Assert.Contains("locked SHA-256", Reject(Packages, request with { output = PathOf("bad") }));
+        packages[0]["sha256"] = Digest(PathOf("fixture.deb"));
+        Assert.Contains("Could not read native package", Reject(Packages, request with { output = PathOf("invalid") }));
     }
 
     [Fact]

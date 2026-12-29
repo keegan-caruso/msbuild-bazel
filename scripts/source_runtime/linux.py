@@ -65,8 +65,6 @@ def setup(args):
     supplied_readonly = getattr(args, 'bazel_cache_read_only', None)
     if supplied_readonly is not None and type(supplied_readonly) is not bool:
         raise ValueError('Invalid Bazel cache policy')
-    if not args.native_toolchain and not shutil.which('dpkg-deb'):
-        raise ValueError('Native package assembly requires dpkg-deb; use containers/runtime-demo.Dockerfile')
     recipe = read_recipe(architecture)
     supplied_toolchain_sha256 = digest(args.native_toolchain) if args.native_toolchain else None
     supplied_sandbox_sha256 = digest(args.sandbox) if args.sandbox else None

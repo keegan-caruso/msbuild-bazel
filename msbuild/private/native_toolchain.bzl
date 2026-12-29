@@ -84,22 +84,24 @@ def _native_toolchain_packages(ctx):
     if bwrap:
         payload["exportFiles"] = {"usr/bin/bwrap": bwrap.path}
     controller = getattr(ctx.attr, "controller", None)
-    needs_archive_features = bwrap or ctx.attr.archive_symlinks or ctx.attr.archive_empty_dirs or ctx.attr.archive_files or ctx.attr.ca_certificates_bundle
+    env = {"LANG": "C.UTF-8"}
+    if ctx.files._deb_decoder:
+        env["RULES_MSBUILD_DEB_DECODER"] = ctx.files._deb_decoder[0].path
     ctx.actions.write(request, json.encode(payload))
     artifact_action(
         ctx,
         arguments = ["native-toolchain-packages", request.path],
         inputs = archives + ctx.files.manifest + [request],
-        # Released v0.1.1 silently ignores archive extras and file exports.
-        mode = "unified" if needs_archive_features else "artifact_tools",
+        # Released v0.1.1 still invokes host dpkg-deb and ignores archive extras.
+        mode = "managed",
+        extra_tools = ctx.files._deb_decoder,
         controller = controller[platform_common.ToolchainInfo] if controller else None,
         outputs = [root] + ([bundle] if bundle else []) + ([bwrap] if bwrap else []),
         mnemonic = "MSBuildNativeToolchainPackages",
-        env = {"LANG": "en_US.UTF-8"},
-        # dpkg-deb comes from the qualified Ubuntu build image, not a declared tool.
-        # Disk cache recovery can drop empty directories referenced by package
-        # symlinks. Reassemble the link-preserving bundle before using the SDK.
-        execution_requirements = {"block-network": "1", "no-remote": "1"} | ({"no-cache": "1"} if bundle else {}),
+        env = env,
+        # Tree recovery can drop empty directories referenced by package symlinks.
+        # Keep bundle assembly local and uncached until those survive recovery.
+        execution_requirements = {"block-network": "1"} | ({"no-cache": "1", "no-remote-exec": "1"} if bundle else {}),
     )
     groups = {"archive": depset([bundle] if bundle else [])}
     if bwrap:
@@ -107,6 +109,7 @@ def _native_toolchain_packages(ctx):
     return [DefaultInfo(files = depset([root])), OutputGroupInfo(**groups)]
 
 _PACKAGE_ATTRS = {
+    "_deb_decoder": attr.label(default = Label("//msbuild/private:deb_decoder"), cfg = "exec"),
     "packages": attr.label_keyed_string_dict(allow_files = [".deb"], mandatory = True),
     "manifest": attr.label(allow_single_file = True, doc = "Optional sorted file selection. Omit to retain all package files under usr and etc."),
     "symlinks": attr.string_dict(doc = "Explicit post-install aliases, with both paths relative to the toolchain root."),
