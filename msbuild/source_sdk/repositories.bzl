@@ -22,8 +22,8 @@ def _inputs(ctx):
             "sha256": pin["bootstrapSdk"]["sha256"],
         },
         "source.sig": {
-            "url": "https://github.com/dotnet/dotnet/releases/download/v11.0.100/dotnet-11.0.100.tar.gz.sig",
-            "sha256": "f0576b489d6e88f133ebf9faf1982a9252f45831a001089b6d73b8d1b4f668f9",
+            "url": "https://github.com/dotnet/dotnet/releases/download/v11.0.101/dotnet-11.0.101.tar.gz.sig",
+            "sha256": "9ff8a195fa41f29343dd31ee6d479103fd7db0240b2dfd2b785e0a3c0c0c1b78",
         },
         "key.asc": {
             "url": "https://dot.net/release-key-2023",
@@ -31,8 +31,8 @@ def _inputs(ctx):
         },
     }
     packages = json.decode(ctx.read(ctx.attr._packages))
-    version = "11.0.0-rc.2.26504.105"
     for filename, record in packages.items():
+        version = record["version"]
         package = filename.lower().removesuffix("." + version + ".nupkg")
         downloads[filename] = {
             "url": _FLAT % _FEEDS[record["feed"]] + "/".join([package, version, filename.lower()]),
@@ -67,7 +67,7 @@ def _producer(ctx):
   </PropertyGroup>
 </Project>
 """)
-    doctor = sdk_doctor(ctx, "11.0.100", "11.0.0", ["linux-arm64"], "components" if ctx.attr.components else "source")
+    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1", ["linux-arm64"], "components" if ctx.attr.components else "source")
     ctx.file("BUILD.bazel", doctor + """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
 sdk_doctor_command(name = "doctor", script = "doctor.sh")
@@ -95,7 +95,7 @@ def source_repositories(tag, runtime_only):
         tag: The source SDK or runtime declaration.
         runtime_only: Expose just the execution runtime.
     """
-    version = "11.0.0" if runtime_only else "11.0.100"
+    version = "11.0.1" if runtime_only else "11.0.101"
     kind = "source_runtime" if runtime_only else "source_sdk"
     if tag.version != version or tag.platforms != ["linux-arm64"]:
         fail("dotnet.%s supports only version %s with platforms = [\"linux-arm64\"]" % (kind, version))

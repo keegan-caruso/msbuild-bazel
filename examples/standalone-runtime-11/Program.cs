@@ -3,7 +3,7 @@ using System.Text.Json;
 
 var host = Environment.ProcessPath ?? throw new InvalidOperationException("Missing runtime host");
 var root = Path.GetDirectoryName(host)!;
-var shared = Path.Combine(root, "shared", "Microsoft.NETCore.App", "11.0.0");
+var shared = Path.Combine(root, "shared", "Microsoft.NETCore.App", "11.0.1");
 if (Directory.Exists(Path.Combine(root, "sdk")) || Path.GetDirectoryName(typeof(object).Assembly.Location) != shared)
 {
     throw new InvalidOperationException($"Expected standalone CoreCLR at {root}");

@@ -4,10 +4,11 @@ internal sealed partial class Qualification
     private static string Revision => (string)Read(Combine(Source, "pin-linux-arm64-11.json"))["sourceRevision"]!;
 
     private const string ReleaseSdkVersion = "11.0.101";
-    private const string SourceSdkVersion = "11.0.100";
-    private static string RuntimeVersion(string sdkVersion) => sdkVersion == SourceSdkVersion ? "11.0.0" : "11.0.1";
+    private const string SourceSdkVersion = "11.0.101";
+    private const string RetainedArchiveSdkVersion = "11.0.100";
+    private static string RuntimeVersion(string sdkVersion) => sdkVersion == RetainedArchiveSdkVersion ? "11.0.0" : "11.0.1";
     private const string VmrArchiveSha256 = "993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85";
-    private static string ArchiveSdkVersion(string archive) => Digest(archive) == VmrArchiveSha256 ? SourceSdkVersion : ReleaseSdkVersion;
+    private static string ArchiveSdkVersion(string archive) => Digest(archive) == VmrArchiveSha256 ? RetainedArchiveSdkVersion : ReleaseSdkVersion;
 
     private JsonNode ArchiveSdk(string root, string archive, bool managed, bool core = false, bool lean = false)
     {
@@ -17,7 +18,7 @@ internal sealed partial class Qualification
         string sha = Digest(staged);
         Require(sha == mac || sha == VmrArchiveSha256, "Expected the pinned macOS ARM64 release or retained Ubuntu ARM64 VMR archive");
         string rid = sha == mac ? "osx-arm64" : "linux-arm64";
-        string sdkVersion = sha == mac ? ReleaseSdkVersion : SourceSdkVersion;
+        string sdkVersion = sha == mac ? ReleaseSdkVersion : RetainedArchiveSdkVersion;
         string runtimeVersion = RuntimeVersion(sdkVersion);
         Require(!lean || (core && sha == mac), "Lean layout requires the pinned macOS Core SDK");
         Require(!core || managed, "Core SDK requires a split managed layout");

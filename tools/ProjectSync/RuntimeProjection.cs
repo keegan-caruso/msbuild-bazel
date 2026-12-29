@@ -27,7 +27,7 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
         }
         var inputs = contract.Projects.Values.SelectMany(project => project.AllInputs()).ToHashSet(StringComparer.Ordinal);
         inputs.UnionWith(contract.SharedInputs);
-        if (version == "11.0.0")
+        if (version == "11.0.1")
         {
             // XliffTasks and ApiCompat read these after compilation in .NET 11.
             var extra = new SortedSet<string>(StringComparer.Ordinal);

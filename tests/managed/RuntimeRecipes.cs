@@ -9,7 +9,7 @@ public sealed class RuntimeRecipes : ToolFixture
 {
     [Theory]
     [InlineData("10.0.0", 172, 54)]
-    [InlineData("11.0.0", 181, 63)]
+    [InlineData("11.0.1", 181, 63)]
     public void ProductSelectionDrivesSync(string version, int count, int multiTarget)
     {
         var root = Path.Combine(Repository, "msbuild/source_runtime");
@@ -47,8 +47,8 @@ public sealed class RuntimeRecipes : ToolFixture
     [Theory]
     [InlineData("10.0.0", "11.0.100")]
     [InlineData("10.0.0", "11.0.101")]
-    [InlineData("11.0.0", "11.0.100")]
-    [InlineData("11.0.0", "11.0.101")]
+    [InlineData("11.0.1", "11.0.100")]
+    [InlineData("11.0.1", "11.0.101")]
     public void RuntimeProjectionOmitsNativeSources(string version, string sdkVersion)
     {
         const string project = "src/managed/Library.csproj";
@@ -65,7 +65,7 @@ public sealed class RuntimeRecipes : ToolFixture
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
         Write(source + "/src/native/library.c", "int old_value;");
-        if (version == "11.0.0")
+        if (version == "11.0.1")
         {
             for (var index = 0; index < 21; index++)
             {
@@ -94,7 +94,7 @@ public sealed class RuntimeRecipes : ToolFixture
         Assert.Equal(baseline.Where(pair => pair.Key != "build/" + code),
             managedEdit.Where(pair => pair.Key != "build/" + code));
         Assert.NotEqual(baseline["build/" + code], managedEdit["build/" + code]);
-        if (version == "11.0.0")
+        if (version == "11.0.1")
         {
             Assert.Contains("restore/src/managed/CompatibilitySuppressions.xml", baseline.Keys);
             Assert.Contains("build/src/managed/Resources/xlf/Strings.0.xlf", baseline.Keys);
@@ -138,7 +138,7 @@ public sealed class RuntimeRecipes : ToolFixture
             return;
         }
 
-        const string version = "11.0.0";
+        const string version = "11.0.1";
         const string revision = "fixture";
         const string source = "runtime-" + revision;
         const string name = "Microsoft.Extensions.ProjectionFixture";
@@ -158,7 +158,7 @@ public sealed class RuntimeRecipes : ToolFixture
             Write($"{source}/src/managed/Resources/xlf/Strings.{index}.xlf", "<xliff/>");
         }
         Write("NuGet.config", MSBuildPolicy.OfflineNuGetConfigXml);
-        Write("recipe.json", """{"version":"11.0.0","evaluationItems":[],"documents":{},"multiTarget":[]}""");
+        Write("recipe.json", """{"version":"11.0.1","evaluationItems":[],"documents":{},"multiTarget":[]}""");
         Write("common.json", """
             {
               "projectDefaults":{"properties":{"TargetArchitecture":"arm64"},"inputItems":{},"evaluationItems":[],"documents":{},"outputFiles":[]},

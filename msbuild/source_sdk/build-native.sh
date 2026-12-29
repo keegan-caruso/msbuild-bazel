@@ -64,10 +64,10 @@ cat > src/sdk/src/Layout/redist/targets/GenerateArchives.targets <<'TARGETS'
 </Project>
 TARGETS
 sed -i '/<Target Name="ExtractSdkArchive"/,/<\/Target>/d' eng/extract-sdk-archive.proj
-sed -i '/<Target Name="DetermineSourceBuiltSdkVersion"/,/<\/Target>/c\  <Target Name="DetermineSourceBuiltSdkVersion"><PropertyGroup><SourceBuiltSdkVersion>11.0.100</SourceBuiltSdkVersion></PropertyGroup></Target>' Directory.Build.targets
+sed -i '/<Target Name="DetermineSourceBuiltSdkVersion"/,/<\/Target>/c\  <Target Name="DetermineSourceBuiltSdkVersion"><PropertyGroup><SourceBuiltSdkVersion>11.0.101</SourceBuiltSdkVersion></PropertyGroup></Target>' Directory.Build.targets
 # Preserve the source-build leak checks on the same SDK files.
 sed -i 's|<SdkArchive Include=.*|<SdkArchive Include="$(DotNetSdkExtractDir)**/*" />|' eng/PublishSourceBuild.props
-log_build /usr/bin/time -v -o build.time ./build.sh -sb --clean-while-building --configuration Release --arch arm64 --official-build-id 20261029.18 --source-repository https://github.com/dotnet/dotnet --source-version 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f /p:BuildInParallel=false
+log_build /usr/bin/time -v -o build.time ./build.sh -sb --clean-while-building --configuration Release --arch arm64 --official-build-id 20261119.4 --source-repository https://github.com/dotnet/dotnet --source-version d203efbcc95e6e682202de9bfe890a1bfd20a3f9 /p:BuildInParallel=false
 test -z "$(find artifacts/assets -name 'dotnet-sdk-*.tar.gz' -print -quit)"
 if declare -F finish_component >/dev/null; then
     finish_component
@@ -76,12 +76,12 @@ if declare -F finish_component >/dev/null; then
 fi
 sdk=artifacts/obj/extracted-dotnet-sdk
 test -x "$sdk/dotnet"
-test -f "$sdk/sdk/11.0.100/MSBuild.dll"
-test -f "$sdk/host/fxr/11.0.0/libhostfxr.so"
+test -f "$sdk/sdk/11.0.101/MSBuild.dll"
+test -f "$sdk/host/fxr/11.0.1/libhostfxr.so"
 for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
-    stamp="$sdk/shared/$framework/11.0.0/.version"
-    test "$(head -n 1 "$stamp")" = 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f
-    test "$(sed -n '2p' "$stamp")" = 11.0.0
+    stamp="$sdk/shared/$framework/11.0.1/.version"
+    test "$(head -n 1 "$stamp")" = d203efbcc95e6e682202de9bfe890a1bfd20a3f9
+    test "$(sed -n '2p' "$stamp")" = 11.0.1
 done
 "$sdk/dotnet" --info > sdk-info.txt
 mv "$sdk" result

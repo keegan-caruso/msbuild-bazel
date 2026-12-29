@@ -132,8 +132,8 @@ def _developer_sdk(ctx, sdk, names):
     if sdk.metadata_urls:
         fail("Source builds use pinned inputs. Remove metadata_urls or use the downloaded SDK.")
     version = global_json_sdk(ctx.read(sdk.global_json))["version"] if sdk.global_json else sdk.version
-    if version != "11.0.100" or sdk.platforms not in [["auto"], ["linux-arm64"]]:
-        fail("Source SDK and standalone runtime selection requires SDK 11.0.100 and linux-arm64")
+    if version != "11.0.101" or sdk.platforms not in [["auto"], ["linux-arm64"]]:
+        fail("Source SDK and standalone runtime selection requires SDK 11.0.101 and linux-arm64")
     standalone = sdk.runtime == "standalone"
     compiler = sdk.name + "_compiler" if standalone else sdk.name
     runtime = sdk.name + "_standalone"
@@ -144,13 +144,13 @@ def _developer_sdk(ctx, sdk, names):
     if sdk.source:
         source_repositories(struct(name = compiler, version = version, platforms = ["linux-arm64"], components = True), False)
     if standalone:
-        standalone_repositories(ctx, struct(name = runtime, version = "11.0.0", platforms = ["linux-arm64"], kind = "coreclr", system_bwrap = False), names)
+        standalone_repositories(ctx, struct(name = runtime, version = "11.0.1", platforms = ["linux-arm64"], kind = "coreclr", system_bwrap = False), names)
         _pack_selection(name = sdk.name, runtime = runtime, compiler = compiler if sdk.source else runtime + "_bootstrap", source = sdk.source)
 
 def _pack_selection_impl(ctx):
     runtime = "@" + ctx.attr.runtime + "//:"
     compiler = "@" + ctx.attr.compiler + "//:"
-    doctor = sdk_doctor(ctx, "11.0.100", "11.0.0 standalone", ["linux-arm64"], "components-standalone" if ctx.attr.source else "downloaded-standalone")
+    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1 standalone", ["linux-arm64"], "components-standalone" if ctx.attr.source else "downloaded-standalone")
     ctx.file("BUILD.bazel", doctor + """load(%s, "runtime_pack_sdk")
 package(default_visibility = ["//visibility:public"])
 sdk_doctor_command(name = "doctor", script = "doctor.sh")

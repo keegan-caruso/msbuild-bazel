@@ -45,8 +45,8 @@ internal sealed partial class Qualification
 
         File.WriteAllText(log, """
             {"mnemonic":"TestRunner","commandArgs":["/test-setup.sh"],"metrics":{"executionWallTime":"0.076s"},"inputs":[
-              {"path":"bin/smoke.runfiles/main/a/shared/Microsoft.NETCore.App/11.0.0/core","digest":{"sizeBytes":"42"}},
-              {"path":"bin/smoke.runfiles/main/b/shared/Microsoft.NETCore.App/11.0.0/core","digest":{"sizeBytes":"42"}},
+              {"path":"bin/smoke.runfiles/main/a/shared/Microsoft.NETCore.App/11.0.1/core","digest":{"sizeBytes":"42"}},
+              {"path":"bin/smoke.runfiles/main/b/shared/Microsoft.NETCore.App/11.0.1/core","digest":{"sizeBytes":"42"}},
               {"path":"bin/other.runfiles/ignored","digest":{"sizeBytes":"100"}}]}
             {"mnemonic":"TestRunner","commandArgs":["/xml.sh"],"metrics":{"executionWallTime":"10s"},"inputs":[{"path":"bin/smoke.runfiles/ignored"}]}
             {"mnemonic":"TestRunner","cacheHit":true,"commandArgs":["/test-setup.sh"],"metrics":{"executionWallTime":"10s"}}
@@ -59,7 +59,7 @@ internal sealed partial class Qualification
         Require(ExecutionSeconds(actions) == null, "Unavailable timing");
         var inventory = JsonSerializer.SerializeToNode(Inventory(Combine(root, "files.json"), files, null))!;
         Require((long)inventory["logicalBytes"]! == 84 && inventory["frameworkLayouts"]!.AsObject().Count == 2 && files.Count == 2, "Runfiles inventory");
-        Reject(() => Inventory(Combine(root, "invalid.json"), files, "11.0.0"), "one runtime layout");
+        Reject(() => Inventory(Combine(root, "invalid.json"), files, "11.0.1"), "one runtime layout");
 
         File.WriteAllText(log, """
             {"traceEvents":[
@@ -96,7 +96,7 @@ internal sealed partial class Qualification
             var folder = Combine(root, mode);
             var workspace = Combine(folder, "workspace");
             bool smoke = mode is not ("full" or "legacy");
-            var sdk = mode == "legacy" ? "10.0.100" : "11.0.100";
+            var sdk = mode == "legacy" ? "10.0.100" : "11.0.101";
             Write(Combine(seed, "app-contract.json"), new { SdkVersion = sdk });
             int calls = 0;
             Result Simulate(ProcessStartInfo start)
@@ -120,7 +120,7 @@ internal sealed partial class Qualification
                 if (mode != "missing") File.AppendAllText(log, JsonSerializer.Serialize(new { mnemonic = "MSBuildGraph", cacheHit = !edit }));
                 if (smoke || edit) File.AppendAllText(log, JsonSerializer.Serialize(new { mnemonic = "TestRunner", cacheHit = mode == "cached",
                     commandArgs = new[] { "/test-setup.sh" }, metrics = new { executionWallTime = "0.076s" },
-                    inputs = new[] { new { path = "bin/smoke.runfiles/main/runtime/shared/Microsoft.NETCore.App/11.0.0/core", digest = new { sizeBytes = "42" } } } }));
+                    inputs = new[] { new { path = "bin/smoke.runfiles/main/runtime/shared/Microsoft.NETCore.App/11.0.1/core", digest = new { sizeBytes = "42" } } } }));
                 Require(start.ArgumentList.Contains("--generate_json_trace_profile") && start.ArgumentList.Contains("--noslim_profile")
                     && start.ArgumentList.Contains("--experimental_profile_include_target_label"), "Trace arguments");
                 File.WriteAllText(Argument(start, "--profile"), "[]");
@@ -165,7 +165,7 @@ internal sealed partial class Qualification
         {
             var folder = Combine(root, "scenario-" + mode);
             var workspace = Combine(folder, "project");
-            var sdk = mode == "legacy" ? "10.0.100" : "11.0.100";
+            var sdk = mode == "legacy" ? "10.0.100" : "11.0.101";
             var tfm = "net" + sdk[..sdk.LastIndexOf('.')];
             Directory.CreateDirectory(workspace);
             File.WriteAllText(Combine(workspace, "BUILD.bazel"), "");

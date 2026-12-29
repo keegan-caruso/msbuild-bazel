@@ -1,7 +1,7 @@
 {
   "Version": 1,
   "Entry": "Publish.csproj",
-  "SdkVersion": "11.0.100",
+  "SdkVersion": "11.0.101",
   "Properties": {
     "Configuration": "Release"
   },

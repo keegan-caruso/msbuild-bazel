@@ -72,7 +72,7 @@ def _repository(ctx):
     ctx.file("driver-contract.json", json.encode({
         "Version": 1,
         "Entry": "Task.csproj",
-        "SdkVersion": "11.0.100",
+        "SdkVersion": "11.0.100" if ctx.attr.version == "10.0.0" else "11.0.101",
         "Properties": {"Configuration": "Release"},
         "SharedInputs": [],
         "Projects": {"Task.csproj": {

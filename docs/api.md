@@ -460,7 +460,7 @@ Run `bazel run @dotnet//:doctor` (or `-- --storage` for a read-only `external`/`
 
 ### Choose the SDK and application runtime
 
-On Ubuntu 26.04 ARM64 with exact SDK `11.0.100`, `dotnet.sdk` can select source-built compiler/runtime combinations while keeping `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")`:
+On Ubuntu 26.04 ARM64 with exact SDK `11.0.101`, `dotnet.sdk` can select source-built compiler/runtime combinations while keeping `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")`:
 
 | Options on `dotnet.sdk` | Compiler | App runtime & packs |
 | --- | --- | --- |
@@ -471,13 +471,13 @@ On Ubuntu 26.04 ARM64 with exact SDK `11.0.100`, `dotnet.sdk` can select source-
 
 Reserves `_standalone` and `_compiler` repo suffixes; `@dotnet//:runtime` exposes the app runtime.
 
-### Build SDK 11.0.100 from source
+### Build SDK 11.0.101 from source
 
 ```starlark
-dotnet.source_sdk(name = "dotnet", version = "11.0.100", platforms = ["linux-arm64"])
+dotnet.source_sdk(name = "dotnet", version = "11.0.101", platforms = ["linux-arm64"])
 ```
 
-Ubuntu 26.04 ARM64 and `11.0.100` only; reserves `_controller`, `_inputs`, and `_native` suffixes. Exposes `@dotnet//:layout`, `@dotnet//:dotnet`, and optional `@dotnet//:archive` (see [source-sdk-app](../examples/source-sdk-app/README.md)).
+Ubuntu 26.04 ARM64 and `11.0.101` only; reserves `_controller`, `_inputs`, and `_native` suffixes. Exposes `@dotnet//:layout`, `@dotnet//:dotnet`, and optional `@dotnet//:archive` (see [source-sdk-app](../examples/source-sdk-app/README.md)).
 
 #### Cache SDK components separately
 
@@ -490,7 +490,7 @@ dotnet.source_runtime(name = "app_runtime", version = "10.0.0", kind = "coreclr"
 use_repo(dotnet, "app_runtime")
 ```
 
-Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.0` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.0) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native`, `_native_tools`, and `_packages`. Set `system_bwrap = True` only when root-owned `/usr/bin/bwrap` matches the declared digest.
+Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.1` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.1) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native`, `_native_tools`, and `_packages`. Set `system_bwrap = True` only when root-owned `/usr/bin/bwrap` matches the declared digest.
 
 Bazel runs ProjectSync with the bootstrap SDK to [generate the runtime contract](design.md#standalone-runtime-graphs). The first uncached build includes offline Restore and a private compilation to resolve compiler references. Changing a consumer app does not change the inputs to runtime synchronization.
 
@@ -499,7 +499,7 @@ Maintainers review the shared and version-specific mappings alongside the runtim
 #### Standalone ASP.NET Core
 
 ```starlark
-dotnet.source_runtime(name = "dotnet", version = "11.0.0", kind = "aspnetcore-standalone")
+dotnet.source_runtime(name = "dotnet", version = "11.0.1", kind = "aspnetcore-standalone")
 use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:pack_sdk_registered", "@dotnet//:runtime_registered")
 ```
@@ -508,7 +508,7 @@ Adds source-built `Microsoft.AspNetCore.App` and `:aspnet_targeting_pack` on top
 
 ### Run with a source-built .NET 11 runtime
 
-`dotnet.source_runtime(name = "app_runtime", version = "11.0.0", platforms = ["linux-arm64"])` defaults to `kind = "aspnetcore"` (full VMR build; see [examples/source-runtime-11](../examples/source-runtime-11/README.md)).
+`dotnet.source_runtime(name = "app_runtime", version = "11.0.1", platforms = ["linux-arm64"])` defaults to `kind = "aspnetcore"` (full VMR build; see [examples/source-runtime-11](../examples/source-runtime-11/README.md)).
 
 ### Custom SDK toolchains and action inputs
 

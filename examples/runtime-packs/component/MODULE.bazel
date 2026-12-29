@@ -18,7 +18,7 @@ dotnet.source_sdk(
     name = "dotnet",
     components = True,
     platforms = ["linux-arm64"],
-    version = "11.0.100",
+    version = "11.0.101",
 )
 use_repo(dotnet, compiler = "dotnet", runtime = "standalone")
 

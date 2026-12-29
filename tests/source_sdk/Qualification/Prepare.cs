@@ -7,6 +7,15 @@ internal sealed partial class Qualification
 {
     private static string NativeEnvironment => Combine(Rules, "tests/runtime/native_environment.py");
     private static string Release11 => Combine(Rules, "msbuild/source_sdk/pin-linux-arm64-11.json");
+
+    private static string Runtime(string sdk)
+    {
+        var release = Read(Release11)["releaseManifest"]!;
+        return sdk == (string?)release["sdkVersion"]
+            ? release["runtimeVersion"]!.ToString()
+            : sdk[..sdk.LastIndexOf('.')] + ".0";
+    }
+
     private static void VerifyHost(string path, string arch)
     {
         using var file = File.OpenRead(path);
@@ -32,7 +41,7 @@ internal sealed partial class Qualification
     {
         var sdk = pin["releaseManifest"]!["sdkVersion"]!.ToString();
         var runtime = pin["releaseManifest"]!["runtimeVersion"]!.ToString();
-        bool split = arch == "arm64" && sdk == "11.0.100" && runtime == "11.0.0";
+        bool split = arch == "arm64" && sdk == "11.0.101" && runtime == "11.0.1";
         Require(!managed || split, "Managed extraction requires the qualified ARM64 SDK 11 pin");
         var metadata = arch == "x64" ? ",metadata_urls=[" + Literal(new Uri(Combine(rules, "tests/integration/sdk-10.0.400.metadata.json")).AbsoluteUri) + "]" : "";
         List<string> module = [

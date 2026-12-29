@@ -31,7 +31,7 @@ internal sealed partial class Qualification
         {
             var relative = GetRelativePath(fixture, path);
             var target = Combine(scenarios, relative == "BUILD.bazel.in" ? "BUILD.bazel" : relative);
-            File.WriteAllText(target, File.ReadAllText(path).Replace("net11.0", framework).Replace("11.0.100", sdk));
+            File.WriteAllText(target, File.ReadAllText(path).Replace("net11.0", framework).Replace("11.0.101", sdk));
         }
 
         List<object> reports = [];
@@ -134,7 +134,7 @@ internal sealed partial class Qualification
             foreach (var (stage, value) in new[] { ("seed", 1), ("body", 2), ("independent-recovery", 2), ("recovered-edit", 3) })
             {
                 var lines = File.ReadAllLines(Combine(root, stage + ".log"));
-                Require(lines.Contains($"VB:{value}") && lines.Contains("VMR_RUNTIME=11.0.0"), stage);
+                Require(lines.Contains($"VB:{value}") && lines.Contains("VMR_RUNTIME=11.0.1"), stage);
             }
             CheckGraph(Combine(root, "independent-recovery.json"));
             Console.WriteLine("PASS VB edits, VMR runtime and fresh-base graph recovery");

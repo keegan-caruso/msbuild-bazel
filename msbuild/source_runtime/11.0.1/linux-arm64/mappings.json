@@ -1,5 +1,5 @@
 {
-  "version": "11.0.0",
+  "version": "11.0.1",
   "multiTarget": [
     "Microsoft.Extensions.Caching.Abstractions",
     "Microsoft.Extensions.Configuration.Abstractions",
@@ -18,10 +18,10 @@
   ],
   "documents": {
     "src/libraries/Directory.Build.targets": {
-      "sha256": "89b733929e066704f3083d104e11481193a1bc29110b9e8eed569211960193db"
+      "sha256": "8f9bca0a852ba5816c7572f24e2aa373de8eee076edf424a825d2ed20a39729c"
     },
     "Directory.Build.targets": {
-      "sha256": "b3f43a8ba0162c988d683a60ef02e54b11d5e1d57fecc5e921dcc11a65562d81"
+      "sha256": "58dd3728a2413add6a0cff7b186f1957909d04aa1238f3e0df8fa5f8c24a1426"
     },
     "eng/liveILLink.targets": {
       "sha256": "8fe4319a799c600fd867cd71b9893964a80bca60cbfb9e90e6ef054756949764"
@@ -33,8 +33,11 @@
       "sha256": "df159a3372e3c8d128793f3b15d9958c19078b9b96f1651198677492285c4456"
     },
     "eng/toolAot.targets": {
-      "sha256": "3e5da1b54e844a7c34e961c3638f609fd1f41f3a3e99918700a41ea7ea8ac844",
-      "targets": []
+      "sha256": "352bee2402c12656b3852c9ed732eee952d85ee166068d4dcce74e0d32847073",
+      "targets": [
+        "AdHocSignHost",
+        "GenerateHostInfoPlist"
+      ]
     },
     "eng/generators.targets": {
       "sha256": "c78554ec7ed6fbe9c43694a391c049f11522c37dcd4ac5d432bfbe15ba6e7ed7"
@@ -65,7 +68,7 @@
       ]
     },
     "eng/packaging.targets": {
-      "sha256": "35471b9d5a5d103a0e2159f1d7b75342b0ee9a757cb71864f0e79948dddd8bb2"
+      "sha256": "6be34ee74c16c2eb45259428c68f0ee329c9c7d16d47422904488a3b2fcd6b01"
     },
     "eng/illink.targets": {
       "sha256": "0fd58fc7a93f1cccd497125d69bfcd2396c93714057d5f7a58bb1910c28bac95"

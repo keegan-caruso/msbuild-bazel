@@ -8,8 +8,8 @@ internal static class FrameworkChecks
     {
         var host = Environment.ProcessPath ?? throw new InvalidOperationException("Missing process path");
         var root = Path.GetDirectoryName(host)!;
-        var core = Path.Combine(root, "shared", "Microsoft.NETCore.App", "11.0.0");
-        var web = Path.Combine(root, "shared", "Microsoft.AspNetCore.App", "11.0.0");
+        var core = Path.Combine(root, "shared", "Microsoft.NETCore.App", "11.0.1");
+        var web = Path.Combine(root, "shared", "Microsoft.AspNetCore.App", "11.0.1");
         using var runtime = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "source-runtime.json")));
         using var framework = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "source-aspnetcore.json")));
         if (Directory.Exists(Path.Combine(root, "sdk")) ||

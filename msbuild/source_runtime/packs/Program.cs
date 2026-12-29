@@ -9,7 +9,7 @@ using System.Xml.Linq;
 
 // Generate the developer packs from declared products only. Never inspect
 // the running SDK for reference assemblies, native hosts or pack metadata.
-const string version = "11.0.0";
+const string version = "11.0.1";
 const string tfm = "net11.0";
 const string rid = "linux-arm64";
 var framework = args[0] == "aspnet" ? "Microsoft.AspNetCore.App" : "Microsoft.NETCore.App";

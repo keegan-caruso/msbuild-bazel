@@ -73,7 +73,7 @@ _HOST = {
 _PRODUCTS = {"coreclr": _CORECLR, "libraries": _LIBRARIES, "host": _HOST}
 
 def _products(component, version):
-    if component == "host" and version == "11.0.0":
+    if component == "host" and version == "11.0.1":
         return dict(_HOST, apphost = "apphost")
     return _PRODUCTS[component]
 
@@ -94,7 +94,7 @@ mkdir result""" % (machine, machine)]
     if component == "coreclr":
         # Starting in .NET 11, runtime.proj explicitly enables the JIT in
         # the VM. Building the jit component alone only produces libclrjit.
-        if ctx.attr.version == "11.0.0":
+        if ctx.attr.version == "11.0.1":
             flags += " -cmakeargs -DFEATURE_DYNAMIC_CODE_COMPILED=1"
         lines.append("./src/coreclr/build-runtime.sh %s -component runtime -component jit -component hosts" % flags)
         directory = "artifacts/bin/coreclr/linux.%s.Release/" % arch

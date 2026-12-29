@@ -30,7 +30,7 @@ def aspnet_framework(name, core, inputs, outputs, provenance):
         graph = ":graph",
         projects = sorted(outputs.keys()),
         framework_name = "Microsoft.AspNetCore.App",
-        version = "11.0.0",
+        version = "11.0.1",
         target_framework = "net11.0",
         target_framework_moniker = ".NETCoreApp,Version=v11.0",
         runtime_identifier = "linux-arm64",

@@ -88,7 +88,6 @@ internal sealed partial class Qualification
 
     private static JsonNode Read(string path) => JsonNode.Parse(File.ReadAllBytes(path))!;
     private static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Format) + "\n");
-    private static string Runtime(string sdk) => sdk[..sdk.LastIndexOf('.')] + ".0";
 
     private static void Fresh(string path)
     {

@@ -20,7 +20,7 @@ var inventory = Load("nuget.lock.json");
 var product = Load("runtime-product.json");
 var version = product.GetProperty("version").GetString();
 var sdkVersion = inventory.GetProperty("sdkVersion").GetString();
-if (version is not ("10.0.0" or "11.0.0") || sdkVersion is not ("11.0.100" or "11.0.101"))
+if (version is not ("10.0.0" or "11.0.1") || sdkVersion is not ("11.0.100" or "11.0.101"))
 {
     throw new InvalidDataException("Unexpected runtime or bootstrap SDK version");
 }

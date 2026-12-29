@@ -49,7 +49,7 @@ def _apphost(ctx):
         inputs = [ctx.file.host],
         outputs = [output],
         arguments = [ctx.file.host.path, output.path],
-        command = 'install -D -m 755 "$1" "$2/11.0.0/runtimes/linux-arm64/native/apphost"',
+        command = 'install -D -m 755 "$1" "$2/11.0.1/runtimes/linux-arm64/native/apphost"',
         mnemonic = "SourceAppHostPack",
     )
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
@@ -80,7 +80,7 @@ def _sdk_impl(ctx):
         command = """set -euo pipefail
 base=$1
 root=$2
-test -d "$base/sdk/11.0.100"
+test -d "$base/sdk/11.0.101"
 cp -RL "$base"/{dotnet,host,shared,sdk} "$root/"
 # SDK Restore also probes the ASP.NET targeting pack.
 mkdir -p "$root/packs"
@@ -90,9 +90,9 @@ cp -RL "$4" "$root/packs/Microsoft.NETCore.App.Runtime.linux-arm64"
 cp -RL "$5" "$root/packs/Microsoft.NETCore.App.Host.linux-arm64"
 # The source SDK asks for its own RID while bootstrapping GraphBuild.
 # Supply the standalone apphost there as well as for portable publishes.
-if grep -Fq '<NETCoreSdkRuntimeIdentifier>ubuntu.26.04-arm64</NETCoreSdkRuntimeIdentifier>' "$base/sdk/11.0.100/Microsoft.NETCoreSdk.BundledVersions.props"; then
-    install -D -m 755 "$5/11.0.0/runtimes/linux-arm64/native/apphost" \\
-        "$root/packs/Microsoft.NETCore.App.Host.ubuntu.26.04-arm64/11.0.0/runtimes/ubuntu.26.04-arm64/native/apphost"
+if grep -Fq '<NETCoreSdkRuntimeIdentifier>ubuntu.26.04-arm64</NETCoreSdkRuntimeIdentifier>' "$base/sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props"; then
+    install -D -m 755 "$5/11.0.1/runtimes/linux-arm64/native/apphost" \\
+        "$root/packs/Microsoft.NETCore.App.Host.ubuntu.26.04-arm64/11.0.1/runtimes/ubuntu.26.04-arm64/native/apphost"
 fi
 """,
         mnemonic = "SourcePackSdkLayout",
@@ -168,7 +168,7 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
             kind = "aspnet",
             driver = ":pack_driver",
             graph = web + "graph",
-            manifest = Label(":11.0.0/aspnet/projects.json"),
+            manifest = Label(":11.0.1/aspnet/projects.json"),
             **common,
         )
         bootstrap_product(name = "aspnet_targeting_pack", actual = ":Microsoft.AspNetCore.App.Ref", bootstrap = bootstrap)
@@ -212,8 +212,8 @@ def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = N
         name = name,
         dotnet = ":" + name + "_dotnet",
         files = [":" + name + "_layout"],
-        sdk_version = "11.0.100",
-        runtime_version = "11.0.0",
+        sdk_version = "11.0.101",
+        runtime_version = "11.0.1",
         runtime_identifier = "linux-arm64",
         frameworks = ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"],
         share_native_runtime = application_runtime != None,
