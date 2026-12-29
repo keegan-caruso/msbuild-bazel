@@ -430,8 +430,11 @@ def _register_graph(ctx, prepare):
     # optional SDK payloads (templates, F#, NativeAOT/ILCompiler).
     sdk_inputs = (tc.restore if prepare else tc.managed) if (shared or ctx.attr.managed_sdk) else tc.sdk
     compiler_files = getattr(selection, "compiler_files", depset())
-    action_tools = depset([tc.dotnet, runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []), transitive = [sdk_inputs])
-    action_inputs = depset(sources + [contract], transitive = [restore_inputs, compiler_files, source_inputs, packages] + ([lock.validations] if lock else []))
+
+    # Keep the SDK payload in inputs. Registering every SDK file as a tool
+    # increases analysis time for each graph action.
+    action_tools = depset([tc.dotnet, runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []))
+    action_inputs = depset(sources + [contract], transitive = [sdk_inputs, restore_inputs, compiler_files, source_inputs, packages] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
