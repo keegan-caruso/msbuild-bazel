@@ -20,7 +20,7 @@ def _toolchain(ctx):
         managed = sdk.managed,
         restore = sdk.restore,
         runner = ctx.file.runner,
-        runner_support = depset(ctx.files.runner_support),
+        runner_support = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.runner_support]),
         sdk_version = ctx.attr.sdk_version,
         reuse_sdk_assemblies = ctx.attr.reuse_sdk_assemblies,
     )]

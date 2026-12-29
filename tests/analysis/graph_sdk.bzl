@@ -2,9 +2,10 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_runner")
+load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/testing:defs.bzl", "sdk_runner", "sdk_runtime")
-load(":helpers.bzl", "action", "paths", "request")
+load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 _NativeToolsProbeInfo = provider("Whether native helper tools resolved in this configuration.", fields = ["enabled"])
 
@@ -47,6 +48,34 @@ def _sdk_host_runfiles_host(env, target):
     env.expect.that_bool(direct != None).equals(True)
     env.expect.that_str(direct.dotnet.short_path).equals("tests/analysis/dotnet")
     env.expect.that_collection(paths(direct.files)).contains("tests/analysis/sdk.txt")
+
+def _bootstrap_inputs(env, targets, mnemonic):
+    expected = paths(targets.sources[DefaultInfo].files) + paths(targets.sdk[DefaultInfo].files)
+    env.expect.that_collection(paths(action(targets.runner, mnemonic).inputs)).contains_at_least(expected)
+
+def _graph_bootstrap_inputs(env, targets):
+    _bootstrap_inputs(env, targets, "MSBuildGraphBootstrap")
+
+def _sync_bootstrap_inputs(env, targets):
+    _bootstrap_inputs(env, targets, "MSBuildSyncBootstrap")
+
+def _runtime_membership(env, target, runtime_only):
+    root = "tests/analysis/generated_sdk/"
+    expected = [root + path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock"]]
+    sdk_file = root + "sdk/11.0.101/mock.targets"
+    if not runtime_only:
+        expected.append(sdk_file)
+    env.expect.that_collection(paths(target[MSBuildRuntimeInfo].runfiles_host.files)).contains_exactly(expected)
+    inputs = paths(action(target, "DotnetSdkRuntime").inputs)
+    env.expect.that_collection(inputs).contains_at_least(expected)
+    if runtime_only:
+        env.expect.that_collection(inputs).not_contains(sdk_file)
+
+def _runtime_filtered(env, target):
+    _runtime_membership(env, target, True)
+
+def _runtime_unfiltered(env, target):
+    _runtime_membership(env, target, False)
 
 def _native_helpers_in_exec(env, target, expected):
     env.expect.that_bool(target[_NativeToolsProbeInfo].enabled).equals(expected)
@@ -113,6 +142,33 @@ def sdk_tests(name):
         target = ":fake_sdk_host",
         impl = _sdk_host_runfiles_host,
     )
+    for runtime_only in [False, True]:
+        suffix = "filtered" if runtime_only else "unfiltered"
+        sdk_runtime(
+            name = "generated_sdk_" + suffix,
+            dotnet = ":generated_sdk_dotnet",
+            files = ":generated_sdk",
+            runtime_identifier = "linux-arm64",
+            runtime_only = runtime_only,
+            tags = ["manual"],
+            version = "11.0.1",
+        )
+        analysis_test(
+            name = name + "_runtime_" + suffix,
+            target = ":generated_sdk_" + suffix,
+            impl = _runtime_filtered if runtime_only else _runtime_unfiltered,
+        )
+    native.filegroup(name = "generated_sdk_off_root", srcs = [":generated_sdk", "sdk.txt"], tags = ["manual"])
+    sdk_runtime(
+        name = "generated_sdk_invalid_runtime",
+        dotnet = ":generated_sdk_dotnet",
+        files = ":generated_sdk_off_root",
+        runtime_identifier = "linux-arm64",
+        runtime_only = True,
+        tags = ["manual"],
+        version = "11.0.1",
+    )
+    failure_test(name + "_runtime_excluded_root_guard", ":generated_sdk_invalid_runtime", "SDK artifacts must be rooted beside dotnet:")
     _native_tools_probe(name = "native_tools_probe", tags = ["manual"])
     _exec_probe_wrapper(name = "exec_native_tools_probe", dep = ":native_tools_probe", tags = ["manual"])
     analysis_test(
@@ -130,5 +186,16 @@ def sdk_tests(name):
     msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
     native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])
+    msbuild_sync_runner(name = "sdk_sync_runner", tags = ["manual"])
+    analysis_test(
+        name = name + "_graph_bootstrap_inputs",
+        targets = {"runner": ":adapter_runner", "sources": "//tools/GraphBuild:sources", "sdk": ":sdk_files"},
+        impl = _graph_bootstrap_inputs,
+    )
+    analysis_test(
+        name = name + "_sync_bootstrap_inputs",
+        targets = {"runner": ":sdk_sync_runner", "sources": "//tools/ProjectSync:sources", "sdk": ":sdk_files"},
+        impl = _sync_bootstrap_inputs,
+    )
     analysis_test(name = name + "_adapter_defaults", target = ":adapter_runner", impl = _adapter_defaults)
     analysis_test(name = name + "_adapter_reuse", target = ":adapter_runner", config_settings = {"//command_line_option:extra_toolchains": [str(Label(":adapter_toolchain"))]}, impl = _adapter_flags)

@@ -26,7 +26,7 @@ def _prepare(ctx):
         direct = getattr(controller, "runfiles_host", None)
         host_dotnet = direct.dotnet if direct else controller.directory.path + "/dotnet"
         host_files = direct.files if direct else controller.files
-        inputs = depset(common_inputs + ctx.files.runner, transitive = [host_files, packages])
+        inputs = depset(common_inputs, transitive = [host_files, packages, ctx.attr.runner[DefaultInfo].files])
         tools = []
         arguments.add_all([host_dotnet, ctx.file.entry], expand_directories = False)
         source_arg = "$5"
