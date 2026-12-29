@@ -65,7 +65,7 @@ internal sealed partial class Scenario
         PackageSync(false);
         DeclarePackageTest();
         Append("BUILD.bazel", """
-            app_graph(name="cached", cache_restore=True, debug_binlog=True)
+            app_graph(name="cached", cache_restore=True)
             app_graph(name="parts", cache_restore=True, partitions={
                 "app":["App/App.csproj"], "tests":["Tests/Tests.csproj"], "library":["Library/Library.csproj"],
             })

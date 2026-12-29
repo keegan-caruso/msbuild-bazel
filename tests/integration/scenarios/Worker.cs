@@ -12,8 +12,8 @@ internal sealed partial class Scenario
         new Dictionary<string, object> { [path] = new { sha256 = Hash(path), targets } };
     void WorkerNode(string project, string xml) => Replace(project, "</Project>", xml + "</Project>");
     void WorkerProperty(string project, string xml) => Replace(project, "</PropertyGroup>", xml + "</PropertyGroup>");
-    void WorkerApp(string options = ", debug_binlog=True") =>
-        Append(BuildFile, $$"""
+    void WorkerApp() =>
+        Append(BuildFile, """
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
             app_graph(name="graph")
