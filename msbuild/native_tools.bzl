@@ -100,17 +100,29 @@ def _native_toolchain_archive_repo(ctx):
         output = "root",
         type = "tar.gz",
     )
-    ctx.file("BUILD.bazel", """package(default_visibility = ["//visibility:public"])
-filegroup(
-    name = "files",
-    srcs = glob(["root/**"], allow_empty = False),
-)
-""")
+    for directory in ["usr", "etc"]:
+        path = ctx.path("root/" + directory)
+        if not path.exists or not path.is_dir or path.realpath != path:
+            fail("Native toolchain archive must contain usr and etc directories")
+    ctx.file("BUILD.bazel", """load(%s, "native_archive_files")
+native_archive_files(name = "files")
+""" % json.encode(str(ctx.attr._rules)))
     return ctx.repo_metadata(reproducible = True)
+
+def native_archive_files(name):
+    """Expose an extracted sysroot without silently omitting nested packages."""
+    if native.subpackages(include = ["root/**"], allow_empty = True):
+        fail("Native toolchain archive contains nested Bazel packages")
+    native.filegroup(
+        name = name,
+        srcs = native.glob(["root/**"], allow_empty = False),
+        visibility = ["//visibility:public"],
+    )
 
 native_toolchain_archive = repository_rule(
     implementation = _native_toolchain_archive_repo,
     attrs = {
+        "_rules": attr.label(default = Label("//msbuild:native_tools.bzl")),
         "urls": attr.string_list(mandatory = True, allow_empty = False),
         "sha256": attr.string(mandatory = True),
     },
