@@ -11,7 +11,7 @@ if (args.Length != 1)
     throw new ArgumentException("Expected the root of the extracted source trees.");
 }
 var root = Path.GetFullPath(args[0]);
-var destination = Path.GetFullPath("msbuild/source_runtime/11.0.0/aspnet/projects.json");
+var destination = Path.GetFullPath("msbuild/source_runtime/11.0.1/aspnet/projects.json");
 foreach (var extension in new[] { "proj", "props", "targets" })
 {
     var file = "Export." + extension;
@@ -19,8 +19,8 @@ foreach (var extension in new[] { "proj", "props", "targets" })
 }
 
 var sdk = Directory.GetParent(typeof(object).Assembly.Location)!.Parent!.Parent!.Parent!.FullName;
-var core = Path.Combine(sdk, "packs/Microsoft.NETCore.App.Ref/11.0.0");
-var web = Path.Combine(sdk, "packs/Microsoft.AspNetCore.App.Ref/11.0.0/data/FrameworkList.xml");
+var core = Path.Combine(sdk, "packs/Microsoft.NETCore.App.Ref/11.0.1");
+var web = Path.Combine(sdk, "packs/Microsoft.AspNetCore.App.Ref/11.0.1/data/FrameworkList.xml");
 var tokens = XDocument.Load(web).Descendants("File").Where(x => (string?)x.Attribute("Type") == "Managed")
     .ToDictionary(x => (string)x.Attribute("AssemblyName")!, x => (string)x.Attribute("PublicKeyToken")!);
 Directory.SetCurrentDirectory(root);
@@ -132,7 +132,7 @@ var contract = new
     corePack = Directory.GetFiles(core + "/ref/net11.0", "*.dll")
         .Concat(Directory.GetFiles(core + "/analyzers/dotnet/cs", "*.dll"))
         .Concat(Directory.GetFiles(core + "/data"))
-        .Select(x => "packs/Microsoft.NETCore.App.Ref/11.0.0/" + Path.GetRelativePath(core, x)).Order(StringComparer.Ordinal),
+        .Select(x => "packs/Microsoft.NETCore.App.Ref/11.0.1/" + Path.GetRelativePath(core, x)).Order(StringComparer.Ordinal),
     tools = Directory.GetFiles("arcade/tools/net", "*.dll").Order(StringComparer.Ordinal),
 };
 File.WriteAllText(destination, JsonSerializer.Serialize(contract, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n");

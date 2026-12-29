@@ -11,6 +11,8 @@ internal sealed partial class Qualification
 
     private void SelfTest() => Temporary(folder =>
     {
+        Require(RuntimeVersion(SourceSdkVersion) == "11.0.1" && RuntimeVersion(RetainedArchiveSdkVersion) == "11.0.0",
+            "Current source and retained archive runtime identities differ");
         var root = Combine(folder, "fixture");
         Generate(root, [2, 2], 1, Rules, split: true);
         Require(Digest(Combine(root, "Leaf0/Payload.bin")) == "e0d0ce5b7562a183e69d8f5e946527dd66df1fe5c72882bb3ffa59caf3c77758", "Payload changed");
@@ -180,7 +182,7 @@ internal sealed partial class Qualification
         Write(Combine(seed, "acquisition.json"), receipt);
         File.WriteAllText(Combine(seed, "MODULE.bazel"), $"local_path_override(module_name=\"rules_msbuild\",path={Literal(Rules)})\nregister_toolchains(\"//:produced_managed_registered\")\n");
         File.WriteAllText(Combine(seed, "MODULE.bazel.lock"), "seed");
-        File.WriteAllText(Combine(seed, "BUILD.bazel"), "load(\":sdk_declarations.bzl\", \"sdk_targets\")\nsdk_targets(sdk_version=\"11.0.100\",runtime_version=\"11.0.0\",architecture=\"arm64\",managed_only=True)\n");
+        File.WriteAllText(Combine(seed, "BUILD.bazel"), "load(\":sdk_declarations.bzl\", \"sdk_targets\")\nsdk_targets(sdk_version=\"11.0.101\",runtime_version=\"11.0.1\",architecture=\"arm64\",managed_only=True)\n");
         if (mode == "current") File.Copy(Combine(Rules, "tests/source_sdk/sdk_declarations.bzl"), Combine(seed, "sdk_declarations.bzl"));
         Directory.CreateDirectory(Combine(seed, "bazel-bin"));
         File.WriteAllText(Combine(root, "BUILD.bazel"), "app_graph(name=\"grouped\")\n");

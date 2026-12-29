@@ -147,17 +147,17 @@ def _runtime_layout(ctx):
 mkdir -p "$1"
 cp -pRL "${@:3}" "$1/"
 test -x "$1/dotnet"
-test -f "$1/host/fxr/11.0.0/libhostfxr.so"
+test -f "$1/host/fxr/11.0.1/libhostfxr.so"
 for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
-    stamp="$1/shared/$framework/11.0.0/.version"
-    if [[ "$(head -n 1 "$stamp")" != "$2" || "$(sed -n '2p' "$stamp")" != 11.0.0 ]]; then
-        echo "Expected $framework 11.0.0 from VMR commit $2" >&2
+    stamp="$1/shared/$framework/11.0.1/.version"
+    if [[ "$(head -n 1 "$stamp")" != "$2" || "$(sed -n '2p' "$stamp")" != 11.0.1 ]]; then
+        echo "Expected $framework 11.0.1 from VMR commit $2" >&2
         exit 1
     fi
 done
 """,
         mnemonic = "SourceRuntimeLayout",
-        progress_message = "Staging the .NET and ASP.NET Core 11.0.0 runtimes",
+        progress_message = "Staging the .NET and ASP.NET Core 11.0.1 runtimes",
     )
     return [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
 
@@ -234,7 +234,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
             layout = ":layout",
             entry_point = "dotnet",
             runtime_identifier = "linux-arm64",
-            version = "11.0.0",
+            version = "11.0.1",
             target_compatible_with = platforms,
         )
         runtime_package(name = "runtime_package", constraints = platforms)
@@ -249,8 +249,8 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         frameworks = ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"],
         dotnet = ":dotnet",
         files = [":layout"],
-        sdk_version = "11.0.100",
-        runtime_version = "11.0.0",
+        sdk_version = "11.0.101",
+        runtime_version = "11.0.1",
         runtime_identifier = "linux-arm64",
         share_native_runtime = True,
     )

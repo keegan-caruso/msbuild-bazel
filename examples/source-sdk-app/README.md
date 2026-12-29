@@ -1,6 +1,6 @@
 # Build the .NET SDK and run an app
 
-This example builds SDK 11.0.100, Core and ASP.NET Core 11.0.0 from the signed .NET release source. It uses the same three projects as the [downloaded SDK quick start](../quickstart/README.md). Run it inside a checkout containing this example. The 0.1.0 release predates this feature.
+This example builds SDK 11.0.101, Core and ASP.NET Core 11.0.1 from the signed .NET release source. It uses the same three projects as the [downloaded SDK quick start](../quickstart/README.md). Run it inside a checkout containing this example. The 0.1.0 release predates this feature.
 
 ## Prerequisites
 

@@ -77,7 +77,7 @@ internal sealed partial class Qualification
                 module.Contains("\"//:produced_managed_registered\",\"//:produced_managed_native_runtime_registered\",\"//:produced_runtime_registered\""),
                 "Registered toolchains");
             targets = Targets(path);
-            Require((string?)targets["produced"]!["sdk_version"] == "11.0.100" && (string?)targets["produced"]!["runtime_version"] == "11.0.0" &&
+            Require((string?)targets["produced"]!["sdk_version"] == "11.0.101" && (string?)targets["produced"]!["runtime_version"] == "11.0.1" &&
                 targets["graph"]!["project_outputs"]!["App.csproj|net11.0"] != null, "SDK 11 identity");
             Require((string?)targets["smoke"]!["runtime_host"] == ":stripped_console_runtime" &&
                 (string?)targets["stripped_console_runtime"]!["runtime"] == ":console_runtime" && (bool)targets["layout"]!["split_frameworks"]! &&
@@ -99,8 +99,8 @@ internal sealed partial class Qualification
         var compact = runner.BuildScript("arm64", release, false);
         var full = runner.BuildScript("arm64", release, true);
         Require(compact.Split("mkdir evidence")[0] == full.Split("tar --sort=name")[0] &&
-            compact.Contains("--arch arm64 --official-build-id 20261029.18") &&
-            compact.Contains("--source-version 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f") &&
+            compact.Contains("--arch arm64 --official-build-id 20261119.4") &&
+            compact.Contains("--source-version d203efbcc95e6e682202de9bfe890a1bfd20a3f9") &&
             compact.Contains("export TAR_OPTIONS=--no-same-owner") && !compact.Contains("patch -p1") &&
             compact.Contains("tail -120 build.log") && compact.Contains("grep -R -m2 \"error NU\"") &&
             compact.Contains("tail -100 preparation.log") && full.Contains("sdk-info.txt artifacts/log"), "Build identity or diagnostics");

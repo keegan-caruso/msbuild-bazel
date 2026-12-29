@@ -10,12 +10,12 @@ dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
 dotnet.sdk(
     name = "compiler",
     platforms = ["linux-arm64"],
-    version = "11.0.100",
+    version = "11.0.101",
 )
 dotnet.source_runtime(
     name = "dotnet",
     platforms = ["linux-arm64"],
-    version = "11.0.0",
+    version = "11.0.1",
 )
 use_repo(dotnet, "compiler", "dotnet")
 

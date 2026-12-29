@@ -2,7 +2,9 @@
 
 See [qualification prerequisites](README.md) for the managed driver SDK and offline setup.
 
-Targets SDK **11.0.100** with `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` **11.0.0** (VMR commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f`, build ID `20261029.18`). Use the build-produced source archive from the [upstream release](https://github.com/dotnet/dotnet/releases/tag/v11.0.100) (release signature covers its ownership metadata).
+Targets SDK **11.0.101** with `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` **11.0.1** (VMR commit `d203efbcc95e6e682202de9bfe890a1bfd20a3f9`, build ID `20261119.4`). Use the build-produced source archive from the [upstream release](https://github.com/dotnet/dotnet/releases/tag/v11.0.101) (release signature covers its ownership metadata).
+
+The release inputs and patch guards are verified. Native source production, component parity and cache recovery for this servicing pin still require qualification on Ubuntu ARM64; earlier .NET 11.0.100 results do not qualify this update.
 
 ## Prepare the bootstrap on Linux ARM64
 
@@ -10,20 +12,21 @@ In an empty directory with Bash, `curl`, GnuPG, GNU `tar`, `sha256sum`, and netw
 
 ```bash
 set -euo pipefail
-release=https://github.com/dotnet/dotnet/releases/download/v11.0.100
+release=https://github.com/dotnet/dotnet/releases/download/v11.0.101
 feed=https://builds.dotnet.microsoft.com/dotnet
-rc=11.0.100-rc.2.26504.105
-raw=Private.SourceBuilt.Artifacts.$rc.centos.10-x64.tar.gz
-curl -fLsS "$feed/source-build/dotnet-source-11.0.100-rtm.26529.118.tar.gz" -o source.tar.gz
-curl -fLsS "$release/dotnet-11.0.100.tar.gz.sig" -o source.sig
+bootstrap=11.0.100
+previous=11.0.100-rtm.26529.118
+raw=Private.SourceBuilt.Artifacts.$previous.centos.10-x64.tar.gz
+curl -fLsS "$feed/source-build/dotnet-source-11.0.101-servicing.26569.104.tar.gz" -o source.tar.gz
+curl -fLsS "$release/dotnet-11.0.101.tar.gz.sig" -o source.sig
 curl -fLsS https://dot.net/release-key-2023 | gpg --dearmor > release-key.gpg
 gpgv --keyring "$PWD/release-key.gpg" source.sig source.tar.gz
-curl -fLsS "$feed/Sdk/$rc/dotnet-sdk-$rc-linux-arm64.tar.gz" -o sdk-bootstrap.tar.gz
+curl -fLsS "$feed/Sdk/$bootstrap/dotnet-sdk-$bootstrap-linux-arm64.tar.gz" -o sdk-bootstrap.tar.gz
 curl -fLsS "$feed/source-build/$raw" -o "$raw"
 sha256sum -c <<HASHES
-87df2a2d4b8931e50c88e4fb2b150092960135d649a57bfb41bec72085e9d38a  source.tar.gz
-a63f77bda2335c85d4f9f76a57f9cc216d3d6bfc5277fc26a492c637bc502898  sdk-bootstrap.tar.gz
-5bd1bbf2bf9ef75d24a816f976ebefcbf7a46c1dade359c3b0186f2d3993e527  $raw
+9c4b9e31a3246e914aa7a854771981abea6eeb7dd0f635c42fe42694e4a70149  source.tar.gz
+699951697c76af6ba714fbbe9b45372d1f189d00f303a67ba2e90d53acf630b2  sdk-bootstrap.tar.gz
+61aa98655e3c023899b08099c453072470b2f9692824296e898886fe06294da0  $raw
 HASHES
 mkdir vmr
 tar -xzf source.tar.gz --strip-components=1 -C vmr
@@ -42,7 +45,7 @@ tar -xzf "$raw" -C vmr/artifacts/prep-bootstrap PackageVersions.props
 sha256sum vmr/prereqs/packages/archive/Private.SourceBuilt.Artifacts.Bootstrap.tar.gz
 ```
 
-Signature verifies with key `A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E`. Bootstrap consumes the CentOS x64 package collection and replaces target-specific packages via Linux ARM64 restore. Record the generated archive digest with the binlog. The RC SDK runs bootstrap and source build; product tests use the resulting 11.0.100 SDK.
+Signature verifies with key `A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E`. Bootstrap consumes the CentOS x64 package collection and replaces target-specific packages via Linux ARM64 restore. Record the generated archive digest with the binlog. The 11.0.100 bootstrap SDK runs bootstrap and source build; product tests use the resulting 11.0.101 SDK.
 
 ## Run the Bazel producer
 
@@ -64,7 +67,7 @@ bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.cs
 )
 ```
 
-`//:smoke` consumes the SDK as a Bazel toolchain, builds a `net11.0` executable, and verifies its runtime version. The smoke test uses `//:stripped_console_runtime`, built with the qualified Linux C++ toolchain’s ELF strip tool. The strip action reads the declared Core host and framework files directly from the compiler’s execution layout. Request `//:console_runtime` separately for native debugging with the original symbols. The controller SDK compiles the Bazel driver; the VMR uses its pinned RC SDK to build the product toolchain.
+`//:smoke` consumes the SDK as a Bazel toolchain, builds a `net11.0` executable, and verifies its runtime version. The smoke test uses `//:stripped_console_runtime`, built with the qualified Linux C++ toolchain’s ELF strip tool. The strip action reads the declared Core host and framework files directly from the compiler’s execution layout. Request `//:console_runtime` separately for native debugging with the original symbols. The controller SDK compiles the Bazel driver; the VMR uses its pinned 11.0.100 bootstrap SDK to build the product toolchain.
 
 ## Run an app with the runtime alone
 

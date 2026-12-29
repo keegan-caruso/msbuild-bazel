@@ -17,7 +17,7 @@ def layout:
           else error("invalid SDK output " + .path) end]
     | sort_by(.path)
     | if (any(.path | endswith("/product/dotnet")))
-         and (any(.path | endswith("/product/sdk/11.0.100/MSBuild.dll")))
+         and (any(.path | endswith("/product/sdk/11.0.101/MSBuild.dll")))
          and (any(.path | endswith("/product.generated/sdk.modes")))
          and (length == (unique_by(.path) | length))
       then . else error("incomplete or duplicate SDK output") end;

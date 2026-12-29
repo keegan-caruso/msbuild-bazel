@@ -1,7 +1,7 @@
 _FILES = glob(
     [
         "*.bzl",
-        "11.0.0/aspnet/Directory.Build.*",
+        "11.0.1/aspnet/Directory.Build.*",
         "check/*.cs",
         "check/*.csproj",
         "packs/*.cs",

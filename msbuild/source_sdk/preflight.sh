@@ -5,8 +5,8 @@ set -euo pipefail
 doctor=false
 selection="source"
 platforms="linux-arm64"
-sdk="11.0.100"
-runtime="11.0.0"
+sdk="11.0.101"
+runtime="11.0.1"
 # BAZEL_SDK_SELECTION
 
 fail() {

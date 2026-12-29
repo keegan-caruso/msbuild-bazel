@@ -8,7 +8,7 @@ bazel run //:app --jobs=1
 bazel test //:smoke --jobs=1 --nocache_test_results --test_output=errors
 ```
 
-The [module](MODULE.bazel) selects `kind = "aspnetcore-standalone"`. Bazel builds CoreCLR, its packs and the ASP.NET Core shared framework. SDK 11.0.100 supplies the bootstrap compiler. The app compiles against source-built .NET and ASP.NET Core reference packs. Register both toolchains shown in the module to share one runtime build between the compiler and app on this platform.
+The [module](MODULE.bazel) selects `kind = "aspnetcore-standalone"`. Bazel builds CoreCLR, its packs and the ASP.NET Core shared framework. SDK 11.0.101 supplies the bootstrap compiler. The app compiles against source-built .NET and ASP.NET Core reference packs. Register both toolchains shown in the module to share one runtime build between the compiler and app on this platform.
 
 The app starts Kestrel on an ephemeral port, verifies the response and shuts down. It prints `Hello from source-built ASP.NET Core` on success. The smoke test also checks the two source receipts, loads all 132 web assemblies from the runtime-only layout and verifies that the Windows EventLog API throws on Linux.
 

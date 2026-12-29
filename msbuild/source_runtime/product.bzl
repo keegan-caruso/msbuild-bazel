@@ -26,7 +26,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
     arch = platform.removeprefix("linux-")
     constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + {"arm64": "aarch64", "x64": "x86_64"}[arch])]
     version = source["version"]
-    framework = version.removesuffix(".0")
+    framework = ".".join(version.split(".")[:-1])
     packages = "@" + prefix + "_packages//:"
     inputs = runtime_sync("sync", prefix, source, platform, overlay, packages + "packages", constraints)
     msbuild_graph_restore(
@@ -87,7 +87,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
         env = {"RUNTIME_PROVIDER": "source"},
         target_compatible_with = constraints,
     )
-    if version == "11.0.0" and platform == "linux-arm64":
+    if version == "11.0.1" and platform == "linux-arm64":
         runtime_packs("pack_sdk", bootstrap, prefix, constraints, web = companion)
     runtime_package(name = "runtime_package", constraints = constraints, native_layout = web)
     if web:

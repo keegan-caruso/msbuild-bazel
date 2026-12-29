@@ -7,7 +7,7 @@ cd examples/runtime-packs
 bazel test //:verify --jobs=1 --nocache_test_results --test_output=all
 ```
 
-The [module](MODULE.bazel) registers an opt-in compiler SDK. It uses the verified .NET 11.0.100 SDK to run the tools and replaces all `Microsoft.NETCore.App` packs with outputs from the [pinned runtime](../../msbuild/source_runtime/11.0.0/source.json). This builds the .NET runtime and its packs from source. The compiler, its own runtime and the ASP.NET Core reference pack still come from the download.
+The [module](MODULE.bazel) registers an opt-in compiler SDK. It uses the verified .NET 11.0.101 SDK to run the tools and replaces all `Microsoft.NETCore.App` packs with outputs from the [pinned runtime](../../msbuild/source_runtime/11.0.1/source.json). This builds the .NET runtime and its packs from source. The compiler, its own runtime and the ASP.NET Core reference pack still come from the download.
 
 To run the same publish checks with a source-built compiler, use the [component SDK example](component/README.md).
 

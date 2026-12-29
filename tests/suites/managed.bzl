@@ -88,8 +88,8 @@ _DATA = {
         "//msbuild/source_runtime:mappings.json",
         "//msbuild/source_runtime:10.0.0/linux-arm64/mappings.json",
         "//msbuild/source_runtime:10.0.0/linux-arm64/outputs.json",
-        "//msbuild/source_runtime:11.0.0/linux-arm64/mappings.json",
-        "//msbuild/source_runtime:11.0.0/linux-arm64/outputs.json",
+        "//msbuild/source_runtime:11.0.1/linux-arm64/mappings.json",
+        "//msbuild/source_runtime:11.0.1/linux-arm64/outputs.json",
     ],
     "ToolChecks": ["//:.bazelversion", "//:scripts/toolchains.json"],
 }

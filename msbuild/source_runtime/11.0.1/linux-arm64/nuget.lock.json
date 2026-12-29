@@ -1,7 +1,7 @@
 {
   "generatedBy": "RulesMSBuild.NuGetUpdate",
   "version": 1,
-  "sdkVersion": "11.0.100",
+  "sdkVersion": "11.0.101",
   "projects": [
     "src/libraries/sfx-src.proj"
   ],
@@ -389,20 +389,20 @@
     },
     {
       "id": "Microsoft.AspNetCore.App.Ref",
-      "version": "10.0.15",
-      "sha256": "ed66582a4c429d1af4b573cf769128d51774d079d1705e2f83a90d8915bfb7b4",
-      "archiveSha512": "scmS5owAPL7EYn5egcNtAU4AbuMFmOCkpf26W9m2GRgosPd6bL1KurB4jRADbfc0jOeBjuII6oxK3/EnOUBstA==",
+      "version": "10.0.16",
+      "sha256": "c362c367dec550214adb7303e0a1fc687af0016efd732a6a60c22a57e2647cc5",
+      "archiveSha512": "rmDeWxsb2OQX0CIfeXL5cOalx/\u002BF/PoqXWYSSabTw2vxu7vyjNtykv8HG/hijUUnfBGsGN3DZTx3MJ3Xbd92UQ==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.aspnetcore.app.ref/10.0.15/microsoft.aspnetcore.app.ref.10.0.15.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.aspnetcore.app.ref/10.0.16/microsoft.aspnetcore.app.ref.10.0.16.nupkg"
       ]
     },
     {
       "id": "Microsoft.Bcl.AsyncInterfaces",
-      "version": "10.0.0",
-      "sha256": "9463c891bfd03be08936a5a35365377bbc24e48eb2ca47fbb5db12e96d8edf8d",
-      "archiveSha512": "3HqmWl57VHdP18TtKeRpM62/ACKgg58AEX9j1Zof\u002BHA879/aGJ6s0WgngeLTEzlUAB9tRxm3kGfkIDJRV168BQ==",
+      "version": "11.0.0",
+      "sha256": "0aad37c8a5ac211d389b03ce6171023f9ff0271b357b2e9ce07cc028dd4763a6",
+      "archiveSha512": "5R9\u002B89gMQmYB7iQBmCxJP5U3Cd\u002BMNvYg9wlZ3zYiA9oCz4zfcPBvlOh2xQB/7CqVt3rPpnSr7BQ1mG0iDP\u002B7ug==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.bcl.asyncinterfaces/10.0.0/microsoft.bcl.asyncinterfaces.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.bcl.asyncinterfaces/11.0.0/microsoft.bcl.asyncinterfaces.11.0.0.nupkg"
       ]
     },
     {
@@ -434,11 +434,11 @@
     },
     {
       "id": "Microsoft.Bcl.Memory",
-      "version": "10.0.0",
-      "sha256": "4aab0401241c03b7ced62a28ed419de7304dcc766a734e08119fd256f06c290d",
-      "archiveSha512": "gP4skrltie3xbrXIKZ0j8gnnT\u002BMoslGYsC2Eqi3Ap9g3QSnu1KYp92d96cZZQ31VfvI1AYx/rEmSfCU2K6R2zg==",
+      "version": "11.0.0",
+      "sha256": "dd80ecdd5bee6e64e0c214c8f4542c1a59010cbfbb1332ca4069de0449ce753a",
+      "archiveSha512": "tfaiTaHq2i9KqSTV/AWNijiUq\u002BFEi1YaKUPKYXyYpAFajLIY57EIQtPmrs/FipKp4ceFHQVu2BApzLLGGL7HUA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.bcl.memory/10.0.0/microsoft.bcl.memory.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.bcl.memory/11.0.0/microsoft.bcl.memory.11.0.0.nupkg"
       ]
     },
     {
@@ -470,20 +470,20 @@
     },
     {
       "id": "Microsoft.CodeAnalysis.Analyzers",
-      "version": "5.12.0-1.26465.108",
-      "sha256": "f814ff5a53f1a97d0040906fa1346f44e8c6ea1034a8758bdad4cede333d8cc8",
-      "archiveSha512": "kb1eAvi5vAijso\u002B4lHIjvtxWp4qIAiCSMcT8N0Bfilz4AEK3cS9OTBva9nNb32hKZSurclFQdE81\u002By5L4COYPA==",
+      "version": "5.12.0-1.26565.102",
+      "sha256": "80a69622f2778dc0cecce37d817259c08252e272bb440c87b95f3d76feb75322",
+      "archiveSha512": "wM2Btyh9qaydNg\u002BaWzZoogduDtXAefF2JwRMoBwebItXSMH40q/zKZEiy9cucc1AGPZpfDZBPeroDdliaDeKPA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/d1622942-d16f-48e5-bc83-96f4539e7601/nuget/v3/flat2/microsoft.codeanalysis.analyzers/5.12.0-1.26465.108/microsoft.codeanalysis.analyzers.5.12.0-1.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/d1622942-d16f-48e5-bc83-96f4539e7601/nuget/v3/flat2/microsoft.codeanalysis.analyzers/5.12.0-1.26565.102/microsoft.codeanalysis.analyzers.5.12.0-1.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.CodeAnalysis.BannedApiAnalyzers",
-      "version": "5.12.0-1.26465.108",
-      "sha256": "fa45cbfd4d22bb99f841150c5e6c5b7d5647d92ed0f89d4acb49c8d01147fda9",
-      "archiveSha512": "0FgFFKaq3tCYsXiMwo1MZg9hT/OegXmSt2Con8ark50GIviL8ZBfQeHvXzP/HoJGRlstYrrnBx7HTFAvzdD5ig==",
+      "version": "5.12.0-1.26565.102",
+      "sha256": "2b7ad3d92e02cb70c01f7be198ffd7c39f937833d00115340b9cdff92ef7194b",
+      "archiveSha512": "mGW3n5KzFCMMt\u002BKOIk/Ww2i/NU0piO8ax6JJ8fRJbBuq7ivGk1\u002BtCTRv\u002BXNjD0JyZYhehJQpb3lpzW5y8m8/\u002Bw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/d1622942-d16f-48e5-bc83-96f4539e7601/nuget/v3/flat2/microsoft.codeanalysis.bannedapianalyzers/5.12.0-1.26465.108/microsoft.codeanalysis.bannedapianalyzers.5.12.0-1.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/d1622942-d16f-48e5-bc83-96f4539e7601/nuget/v3/flat2/microsoft.codeanalysis.bannedapianalyzers/5.12.0-1.26565.102/microsoft.codeanalysis.bannedapianalyzers.5.12.0-1.26565.102.nupkg"
       ]
     },
     {
@@ -605,11 +605,11 @@
     },
     {
       "id": "Microsoft.CodeAnalysis.NetAnalyzers",
-      "version": "11.0.100-rc.2.26465.108",
-      "sha256": "9cf340ad8c165530ae4ac855db38658608a5058a1f96e777dd743bdefee1f47a",
-      "archiveSha512": "kPiGTGbBWmbZOfqFHXEi0gSB0mL9VTpt3dAhcscrMug9ZegOnzI4m2/Pl8A/eUc9KnqbP/f3lg2qjHDjQkDABw==",
+      "version": "11.0.101",
+      "sha256": "f82ff8d3defd32005300a355cca3fb92e6b11bf9e861dab65a0431fe7768ba9e",
+      "archiveSha512": "g6WrsBnACZTQKo/EL3Lh8BcN/iC9LZiKEOTIXvnxFxDJd/n44rBj/vAIj1lMRYxniYCGDWAjRQMvW0fgeKQf0g==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/2303eb2b-8177-4b47-977a-e7278e3abf72/nuget/v3/flat2/microsoft.codeanalysis.netanalyzers/11.0.100-rc.2.26465.108/microsoft.codeanalysis.netanalyzers.11.0.100-rc.2.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.codeanalysis.netanalyzers/11.0.101/microsoft.codeanalysis.netanalyzers.11.0.101.nupkg"
       ]
     },
     {
@@ -677,191 +677,191 @@
     },
     {
       "id": "Microsoft.DotNet.ApiCompat.Task",
-      "version": "11.0.100-rc.2.26465.108",
-      "sha256": "1ee5c307acaed985ff5cf9408f6b620f6863b756b3868dad4e257e4d019bcc8a",
-      "archiveSha512": "QrVQGKnyWoFDR\u002BreXRlwGOe6GWblinXBdxwsHeDk\u002B/M88GtMX0\u002B9Mh15PTm6dvttTgNf66xuHNeT9fYsQp5mpg==",
+      "version": "11.0.101",
+      "sha256": "4c432316adbaa76e79e227e545000b038feb688f85c2134999af95c823e80a0e",
+      "archiveSha512": "ll\u002BouJMZ1mzmVYkHKP3u5rpNWMAGqvsWz87aXux6Q2DWbomeVDaTcjRkXh3qYIPQz8L\u002BO4o14xs\u002BWn9ueBvUeA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/2303eb2b-8177-4b47-977a-e7278e3abf72/nuget/v3/flat2/microsoft.dotnet.apicompat.task/11.0.100-rc.2.26465.108/microsoft.dotnet.apicompat.task.11.0.100-rc.2.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.dotnet.apicompat.task/11.0.101/microsoft.dotnet.apicompat.task.11.0.101.nupkg"
       ]
     },
     {
       "id": "Microsoft.DotNet.Arcade.Sdk",
-      "version": "11.0.0-beta.26465.108",
-      "sha256": "4fd193e95c5ed846c89caf2c1435cbb6ac6be058db237ee809ee85993acd8e4d",
-      "archiveSha512": "nooY67v5/V9w4Dz7z7NF12c1jbfU2NvLPp0CvuZGI0ZDoeu7uL4URjuxIJe6JZUOa9SB6/zsssPxgLyikuTaJg==",
+      "version": "11.0.0-beta.26565.102",
+      "sha256": "e3f3756c5c97fe16190af23867244762325d3833977a0b09586c853528351bd7",
+      "archiveSha512": "fQplA9DfBKH1oNtoaJyqz6dEOsNLsWWDrlSPUnw4RFIKnzWo9AzifJ2G8DSdzaEJ4WrfR8A7BI6eJZIuCVW8qA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.arcade.sdk/11.0.0-beta.26465.108/microsoft.dotnet.arcade.sdk.11.0.0-beta.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.arcade.sdk/11.0.0-beta.26565.102/microsoft.dotnet.arcade.sdk.11.0.0-beta.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.DotNet.Build.Tasks.TargetFramework",
-      "version": "11.0.0-beta.26465.108",
-      "sha256": "e585c338db314dbbc8a345af159f7cd8ae1730b366618311b7243482f812c5a5",
-      "archiveSha512": "Z5uRb7IUZkZgfsQh7ivdlBaqlZAIlocF1yDH1iY6BALRwgS9UDTYWA\u002BDjbMSoBkwnwHc2PlVwEFEpzCVr8BJsQ==",
+      "version": "11.0.0-beta.26565.102",
+      "sha256": "ef3a1dba54772b942d545840d2331c6f2d9d2cd47ee8ffd243996f020abcf550",
+      "archiveSha512": "87L6Dj10043D6eCYyXveo8mOfuyl5ayVTGam/erUjzcMvNYMo\u002BFYdgRetW0Li\u002BeZZb2i7XWx5sZcJg0HF/c2Ow==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.build.tasks.targetframework/11.0.0-beta.26465.108/microsoft.dotnet.build.tasks.targetframework.11.0.0-beta.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.build.tasks.targetframework/11.0.0-beta.26565.102/microsoft.dotnet.build.tasks.targetframework.11.0.0-beta.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.DotNet.Build.Tasks.Templating",
-      "version": "11.0.0-beta.26465.108",
-      "sha256": "96e3838047f3ba4d8d0794953a6915e988cb6d85b811ef915581c960c6d93a18",
-      "archiveSha512": "TGIbqdvgTFOEfawSMLKDYgE7FqBGgr3YIMeuFZhzDw4rEhU/2NAp1P5JDS8j75aZkn5/SZ7cvnPW7oCQlcuQ6g==",
+      "version": "11.0.0-beta.26565.102",
+      "sha256": "84d0f4778ff775f2e9cf4a1a027f44eaf4d6a096bbe6c8bdd65535b7503e73bd",
+      "archiveSha512": "xjmV9AzI5Fd2Gx0ECtg6ycuRfoPRWyF\u002B1M4izx1\u002BG6JYt6qnv/toi9uaO0iEw2nfKLgWdF2lHcv\u002BZFXjp1Kx1g==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.build.tasks.templating/11.0.0-beta.26465.108/microsoft.dotnet.build.tasks.templating.11.0.0-beta.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.build.tasks.templating/11.0.0-beta.26565.102/microsoft.dotnet.build.tasks.templating.11.0.0-beta.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.DotNet.Cecil",
-      "version": "0.11.5-preview.26465.108",
-      "sha256": "6fa379b782f223ae10c9589b8ac8e1a48777bfd292555a63e38f8559fb7444ec",
-      "archiveSha512": "lo6xKRyj075AHdjpkkMSrpr7nj7tNxpSJlGCWCf4/djtMWv82M7njr4lANfxz2rY0xc42hhy3s3WeSnpBTf1Lg==",
+      "version": "0.11.5-preview.26565.102",
+      "sha256": "a106c09fa3fd429241e35ecc837ddd33b010fc283cbc9201b40ab287bbb2a010",
+      "archiveSha512": "pSNzwcNDxVOxOkM8yOV4zZd4LOu6qJ7j6mg/r5usFYRJsOJVatpiqGd16GerruS0hp/WDaKtbZK4U9os7cY6dw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/a57d0dd1-b586-4233-8880-21626fab1f1a/nuget/v3/flat2/microsoft.dotnet.cecil/0.11.5-preview.26465.108/microsoft.dotnet.cecil.0.11.5-preview.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/a57d0dd1-b586-4233-8880-21626fab1f1a/nuget/v3/flat2/microsoft.dotnet.cecil/0.11.5-preview.26565.102/microsoft.dotnet.cecil.0.11.5-preview.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.DotNet.CodeAnalysis",
-      "version": "11.0.0-beta.26465.108",
-      "sha256": "0ff4ced2d30e4ce9681682230eacb6c275727fefa60ac656296734bdd3964164",
-      "archiveSha512": "nzK8GdFQ7/pxhyFxJLCwkAUjvkmvyK2lGRbE3KYRKtw2Cm7a3xtYVzb2hZoFqQQAAv5cCf/A/IKJ\u002BCDmG5Y5Ow==",
+      "version": "11.0.0-beta.26565.102",
+      "sha256": "ad4cdab4c8b1815eb39a52d186d40baef4b8d2935d531b30060ebc8cff630f41",
+      "archiveSha512": "VfA8aA9HV8GJuK7g/DR6g6c07PfooB9h\u002BFOI3WgzfWm5We/Q6mlmZhSz6IBbMl74Z2bCcbvmObRya6wR4aqsNA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.codeanalysis/11.0.0-beta.26465.108/microsoft.dotnet.codeanalysis.11.0.0-beta.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.codeanalysis/11.0.0-beta.26565.102/microsoft.dotnet.codeanalysis.11.0.0-beta.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.DotNet.GenAPI",
-      "version": "11.0.0-beta.26465.108",
-      "sha256": "ed0f3fda6db815e67d9f193544c54afadd18fcf3032c06b94eba4c6e01ce2235",
-      "archiveSha512": "tmqNiZVwI0luyFplIoUs5CNlaOhtFCnkPp5fsX1jLofeevg4g2ifEyH6wlagdBX1fi1pSUR0a/tVMaD9Yvh/Rw==",
+      "version": "11.0.0-beta.26565.102",
+      "sha256": "c46087cff5424a1cb83607a45e30fa01b650d3c26f9aaa469f826f97c4c67e67",
+      "archiveSha512": "6FJ0RyB/TlXiAb2kHRGvfwZDqTKl7Jfr4/L81VwgKZkWSMolfXQR3tYt3doez2m6z4y8txaZFnATELixfBmI5Q==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.genapi/11.0.0-beta.26465.108/microsoft.dotnet.genapi.11.0.0-beta.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.genapi/11.0.0-beta.26565.102/microsoft.dotnet.genapi.11.0.0-beta.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.DotNet.GenFacades",
-      "version": "11.0.0-beta.26465.108",
-      "sha256": "2c3613c4be21b365cdf5bfbc087e7be0abe475fdeee6c4fb6987418552a24bb7",
-      "archiveSha512": "mQRdpjnkqGl8Bt2ww6ATPbOj4Uk3ocOxVAijB6FWoK7MQgfqMvXqEKyTrtHq\u002BQm3IgS9no5cHly9fNkIUVcCGQ==",
+      "version": "11.0.0-beta.26565.102",
+      "sha256": "234a5083949407a6f0427e2dec87787338cdd6d1a7efdbadf3afcdf2ad5d9207",
+      "archiveSha512": "pa4QxhTxx7yrrkgwFW3pQ71YKaFPxPbG1\u002BHFfYKikcriCB6RC3CQ3wQt38dUS5imRZU5quCWU4K0Fa77T0EXqA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.genfacades/11.0.0-beta.26465.108/microsoft.dotnet.genfacades.11.0.0-beta.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.genfacades/11.0.0-beta.26565.102/microsoft.dotnet.genfacades.11.0.0-beta.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.DotNet.XliffTasks",
-      "version": "11.0.0-beta.26465.108",
-      "sha256": "f2f3751d97772aea5f21bbb427e47b638654092da6390885804bd8ae5aa3e007",
-      "archiveSha512": "W/2hfdGuGon/7x3GqQPtaz7WgK9LeJR1iwUEsHjy7\u002B1HO1qWWsj/NO6X6ilpNAuK1PFqb3Nh2tU6Xn0sGC7Q5g==",
+      "version": "11.0.0-beta.26565.102",
+      "sha256": "fd18067d09d1df3d672576ce90c19c13a39cfe510898ff1dd83775906b751c23",
+      "archiveSha512": "R1a/qWw5kyep2W7fLny\u002BLW0h2YlRFmeeAh9IDc9fazfi\u002ByvIC5frGZBhRecSbtkIDsv00NxjztMb063W4MxCHw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.xlifftasks/11.0.0-beta.26465.108/microsoft.dotnet.xlifftasks.11.0.0-beta.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/1a5f89f6-d8da-4080-b15f-242650c914a8/nuget/v3/flat2/microsoft.dotnet.xlifftasks/11.0.0-beta.26565.102/microsoft.dotnet.xlifftasks.11.0.0-beta.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.Caching.Abstractions",
-      "version": "10.0.0",
-      "sha256": "21c88044f9d7c7f4ba1d9738b76103d3a5325307d923d2ca4b3c0a486769b1f2",
-      "archiveSha512": "P3T2yx6u3QpPlhVEfbW/xiZIexHo25IGDY5qgT2dTMJyLQ0ynWY5BI6jTkwVKEW/tSQdVyvTAEib2Vu4r29PhA==",
+      "version": "11.0.0",
+      "sha256": "6b145aaecc0af00687747d4f1039b44d11273bda06023fd1efc1a911783c359e",
+      "archiveSha512": "8DOZo89WmvCvEERfMhlTKQ42BuPQX0pZ81oSmdLeF1iguxarJYuepVlmCkVQ5EuiwmTo\u002ByvWMU0/cCnRCp5kYA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.caching.abstractions/10.0.0/microsoft.extensions.caching.abstractions.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.caching.abstractions/11.0.0/microsoft.extensions.caching.abstractions.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.Configuration.Abstractions",
-      "version": "10.0.0",
-      "sha256": "19c82b9d302278257b0154f5df3c8e8dfc302fce9ef7d8a23bf32230ec4f186d",
-      "archiveSha512": "Y8QH4IjWknpk7NhN3qfodzXFFk6k86h3Q1um3h816DofDVZaIXnKfH6q3rz8zFBpKuzhDgISp8PVgDIpRGxuFg==",
+      "version": "11.0.0",
+      "sha256": "408e96ed0ec019c9ca54ef2b30c7ac9de91e6dc06628c5681d2a9761c18bd85b",
+      "archiveSha512": "b7wh4SGjWNJdx1OfUmRPqMw6a8ja7c9E0LvmeMZhSaI92mnWIaxFzWUSE4gK\u002BdA6d\u002Bu/d8RzPdpVSIW8gmzTrw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.configuration.abstractions/10.0.0/microsoft.extensions.configuration.abstractions.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.configuration.abstractions/11.0.0/microsoft.extensions.configuration.abstractions.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.DependencyInjection.Abstractions",
-      "version": "10.0.0",
-      "sha256": "f62a1d5cfdfd62a831a269ce3cec5dfe6cdb1b425f3925f3168354de8993d8fb",
-      "archiveSha512": "R1JUmDhx81zXARj7/3QwSexiO9lNE2PBPXyK47sblSGIOl4Jd60iLY8wtmJ/NzhpXtPBiSOTMn2KFYuf7QaRIw==",
+      "version": "11.0.0",
+      "sha256": "2bb9ba44ab003c647b323e2c8a632b2e2ed54d735346340e1ea7787eaf37f270",
+      "archiveSha512": "RXIrtH5Fn2U/zbSzHB5LkqG93qczPhYxBlBly6jLXl7/bKAabtSBPkNoavySUpJM6PT\u002Bxcv1/iuBLA5PuTveGQ==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.dependencyinjection.abstractions/10.0.0/microsoft.extensions.dependencyinjection.abstractions.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.dependencyinjection.abstractions/11.0.0/microsoft.extensions.dependencyinjection.abstractions.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.Diagnostics.Abstractions",
-      "version": "10.0.0",
-      "sha256": "722c7b43143f837b23eab797bb78e7d1c46fd918a3cdc79a2cb91c844193b791",
-      "archiveSha512": "8dkT57qrPe80rEjtkQpo8mc6Z4cx1LkF0LbDF0h2uGUgQFJivXquaEpJVyMYGpDZnW9LprDN7IAqf7M18bwF6A==",
+      "version": "11.0.0",
+      "sha256": "5d72e61da8a388bf195c6ce5eca8e7f0061f43c867a9d3a229522644e9f03565",
+      "archiveSha512": "5\u002BzLu\u002BBLLdALr674vLwXRUBJrOgNJnIbvBMxB/i0AGdiJ6IFCv4lvRu\u002BZ6u\u002BJBz4ZuEk//Qb1ERVhZ9EUZTwLg==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.diagnostics.abstractions/10.0.0/microsoft.extensions.diagnostics.abstractions.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.diagnostics.abstractions/11.0.0/microsoft.extensions.diagnostics.abstractions.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.FileProviders.Abstractions",
-      "version": "10.0.0",
-      "sha256": "0870ecd8708df1071fb9842980d56ccd9e5d7d715ee324bd2b61a841779c736d",
-      "archiveSha512": "l0wkZS/2Ts65dSyBS\u002BgHunb4DLrKy8Cp632ujR2dXBGE9Wp2efoMs286Ak9ID//GIHNQNN2tXFx66PeH\u002BjqrTg==",
+      "version": "11.0.0",
+      "sha256": "d59a0e432f045a04a91d63219c5a6cf9a15c2e68f60a53a35a97d20cbc458b84",
+      "archiveSha512": "IRm4uTMKP9qC4n2GBKvUFdE6podwHs3jUHZ79a6/Os5RNi2/eq\u002BX2KQzU/neQfxgS79ssQ6QmL7V9k4cxQ4lgQ==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.fileproviders.abstractions/10.0.0/microsoft.extensions.fileproviders.abstractions.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.fileproviders.abstractions/11.0.0/microsoft.extensions.fileproviders.abstractions.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.Hosting.Abstractions",
-      "version": "10.0.0",
-      "sha256": "4ae6f74e16b2ffe791f3870438393f9cf875a18218b5ac2f0d7eabd1db917aaa",
-      "archiveSha512": "1L/dJq4QoVCAIIY/T5X9pdwT/SFEMKLh/qs1NLBqt88N5CZkjtsb5JLj4R0q8PVhlvNLxJRAWdVYl\u002Bn45yxXZg==",
+      "version": "11.0.0",
+      "sha256": "080be4fff71a2ed37df8ba7a25903dd5fba59dab2bbeb70e84d66a828058c361",
+      "archiveSha512": "yHWTU2ZUaTmIbEo5Ojx2f18LcyQmL1GyQEB5CL2aKu5xLuL\u002BGc3xhjranKcHX5mvz4qRXvnhosk3UTqVxLEhpw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.hosting.abstractions/10.0.0/microsoft.extensions.hosting.abstractions.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.hosting.abstractions/11.0.0/microsoft.extensions.hosting.abstractions.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.Logging.Abstractions",
-      "version": "10.0.0",
-      "sha256": "067860199734d47c134b1a206afabb51eab857b88c037c0f9db7d1c10e118469",
-      "archiveSha512": "CElGLz6i7loG2KuKixPwXzz0Zt5m67xqCpysS\u002B/JHOsYCuA8QgiasMp6Jsp/5bTtGo9z4jXhMI2Zl8lSnDad0Q==",
+      "version": "11.0.0",
+      "sha256": "8bf2e244848021a81502e342d7ae282f60f04c9d57a8c4e2ea5219293941fc71",
+      "archiveSha512": "6Ga5k6Y\u002BSvLteKN8Kbx1WXPB0QociO8HLV1fd13IetT2aH6i0GbNhuXVQRvaczet7/mWu\u002B3foNIQ2v4fRKprdA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.logging.abstractions/10.0.0/microsoft.extensions.logging.abstractions.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.logging.abstractions/11.0.0/microsoft.extensions.logging.abstractions.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.Options",
-      "version": "10.0.0",
-      "sha256": "8f930ea9948a794b71c739998f364c1b2d2f10b1ddbcfadaab04d0410355b180",
-      "archiveSha512": "olgvJlmRKzxNWACXtbRTNQBSj9IvAHQzJthPFZbHRULVVRg1wK98lWp20zUWGCePPtHEERkKg2O5G6RGZ1CzYw==",
+      "version": "11.0.0",
+      "sha256": "bf32112e786768ba6ed07f4a84ded2ce81d9d316e3c0f56a494f4f75e1f618a5",
+      "archiveSha512": "VnEjqIY3EIZEhvLHML\u002BTeiK\u002BiU8DL6j1044PNhJe66cp9mUzgjYe3Ni67zLs/ULbxW8Kcd3RGYBKoCYgggKBOg==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.options/10.0.0/microsoft.extensions.options.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.options/11.0.0/microsoft.extensions.options.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Extensions.Primitives",
-      "version": "10.0.0",
-      "sha256": "0eea74f0a729b4b8e59e9379b79ffffa9e27f0551381102ae27ff0d6ceaeb3e2",
-      "archiveSha512": "q7BfP5mrTfRnuM0qBFh\u002BVWpXauE8LTzXtIL1SZg0h/MyOYGLKnsPPbXrRR0odHcYxA5On3IQdKLdqTOMNAk7bQ==",
+      "version": "11.0.0",
+      "sha256": "9a50d36b575222def721c36babaeace2b0af6f6007671fae0ec9008a5ada3913",
+      "archiveSha512": "GAPT7e\u002BlNR1FIpxnTZh6svaFvIta7RN1vFnxpSxD3p69lU8J1ZwqQCOalAC4d7K49K\u002BPDaNp\u002BLk7Gwj8Ag/0mg==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.primitives/10.0.0/microsoft.extensions.primitives.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.extensions.primitives/11.0.0/microsoft.extensions.primitives.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.Net.Compilers.Toolset",
-      "version": "5.12.0-1.26465.108",
-      "sha256": "04d8b51729ebd8db73e38ddedf6a729c42e05cb7aed9783d3f237ca065c9de27",
-      "archiveSha512": "syk6P6Ji\u002BUKdVCHZHeikvRI5CNSWz0xOcO9Seu\u002BA2YUSLjQwQ1s7vnrGfO/TPXZRNoFvGAHw5kf3/bIRS2DkhA==",
+      "version": "5.12.0-1.26565.102",
+      "sha256": "99175f33bab834d2c7e439f468914d01d5ddd14ff9e10fdc54def132b704956b",
+      "archiveSha512": "vm7fOvO3l4Oav4P/x7LmeKGd4FcvlxbGdVAFz7cRNkWWQlSwylLBdY9ve\u002BDbVvK9x12vSqJlBZGERmgU0TDuOw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/d1622942-d16f-48e5-bc83-96f4539e7601/nuget/v3/flat2/microsoft.net.compilers.toolset/5.12.0-1.26465.108/microsoft.net.compilers.toolset.5.12.0-1.26465.108.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/d1622942-d16f-48e5-bc83-96f4539e7601/nuget/v3/flat2/microsoft.net.compilers.toolset/5.12.0-1.26565.102/microsoft.net.compilers.toolset.5.12.0-1.26565.102.nupkg"
       ]
     },
     {
       "id": "Microsoft.NET.ILLink.Tasks",
-      "version": "10.0.0",
-      "sha256": "b48b3cb567f4b0924c50803f83ec15df37b0e4c11afba0a244a2dd310beb72b3",
-      "archiveSha512": "nmdgBAyTi4gyuP18U9I7JhVSC31\u002BmZyyQQzmldKxkaVQCB5mcPjgvnfkJCQjN84VRFE\u002B\u002BhXW0xBqPSbUuny0QQ==",
+      "version": "11.0.0",
+      "sha256": "5222303e533aa1e27baf757e65e8af3a67463b85bf8aef69c70d9af75e41422f",
+      "archiveSha512": "RkPFHxgjzoPhOne9ujHLjGj1PnxtWTUbuntGPA0tRp4mXzvTamWNqO5h5JUj2FmPsPWlj73wY5JBUVWtWi13/A==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.net.illink.tasks/10.0.0/microsoft.net.illink.tasks.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.net.illink.tasks/11.0.0/microsoft.net.illink.tasks.11.0.0.nupkg"
       ]
     },
     {
       "id": "Microsoft.NETCore.App.Ref",
-      "version": "10.0.15",
-      "sha256": "71d5c46b014531d3226cb716e82b1a6e5434ac4a151a941d37ea34e1eb5e1c8e",
-      "archiveSha512": "fS\u002BR/OlE7AEqsnQ5FzHYUAR5dw4l3jF4eXpmk8dCCas0BFRd4LNlpzZ4BYcLoOOY3IM7JuEoF/1gwdgr8rfF8Q==",
+      "version": "10.0.16",
+      "sha256": "a77bf9e3cd00f9872931e4bc510edf7130a9cbb9c1975cfadcd83c66c3d95819",
+      "archiveSha512": "gVSGLyRMhdayfRvriGy6DGbdVdc3Bq9wMxCfPglAB61BrU37o6bMCOU1W7BE2Dx\u002BwaK9oQ/GLXG9fTx/WtK1YA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.netcore.app.ref/10.0.15/microsoft.netcore.app.ref.10.0.15.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/microsoft.netcore.app.ref/10.0.16/microsoft.netcore.app.ref.10.0.16.nupkg"
       ]
     },
     {
@@ -983,11 +983,11 @@
     },
     {
       "id": "System.Collections.Immutable",
-      "version": "10.0.0",
-      "sha256": "776bb3d64eb3537616186458aeeeaea4c16906a6c056ce789ff3b7395371b851",
-      "archiveSha512": "X8f2K6WYvpYzbYT4QLhZfzEXLp8RG7VYKRpFQtcrOcBnfA5ifRxwTN3G2EE6N7MwdNfH8ygbmtB18ql62Uzqjw==",
+      "version": "11.0.0",
+      "sha256": "48cc34693bf66e99c609d92f032a94ce72445625ca3eb0ba2b175658f579fdc5",
+      "archiveSha512": "ypBVL\u002BVX12YGNF4LsLck24UmOYIcfbP02LHwHBo4VOV25hXGdYg1HFMyEghOd/6jvWMWIz5bK9s/UoB0/j9bGQ==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.collections.immutable/10.0.0/system.collections.immutable.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.collections.immutable/11.0.0/system.collections.immutable.11.0.0.nupkg"
       ]
     },
     {
@@ -1199,29 +1199,29 @@
     },
     {
       "id": "System.Diagnostics.DiagnosticSource",
-      "version": "10.0.0",
-      "sha256": "b7b35a92604d4996cc214f34d84a5f3f03541f04bb49df4695e6ce1ef62dcbe3",
-      "archiveSha512": "dfZpoOq/ZMvhES22AH4FHC94wmtRHVfysnDylX0MjMmgDQKDESe8hUVlFnY/EEPmQSYNXQOmhgLTqRMKsH/2Bg==",
+      "version": "11.0.0",
+      "sha256": "16e694e83a96da9e27e15038b10c0a37a87605433287cb464fc4d1f9e4597647",
+      "archiveSha512": "jmPgzzVvK/8wichOvjJa/maIUAB2eiO8sheTCK\u002BvWR8zrtOkd/P7c\u002BMLTnt/yI1WYRfVxoThOVbyizuYbsmjWA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.diagnostics.diagnosticsource/10.0.0/system.diagnostics.diagnosticsource.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.diagnostics.diagnosticsource/11.0.0/system.diagnostics.diagnosticsource.11.0.0.nupkg"
       ]
     },
     {
       "id": "System.Formats.Asn1",
-      "version": "10.0.0",
-      "sha256": "2bd2b191aece6d3172789241c8fb5e482cea136e97d002a4940ccfc9c9834a3f",
-      "archiveSha512": "poVwi5cODIDVq4MUAN9VsSCdRfVk8jYSTwucnuJGLlQla598IRj3PItZcV7cqVeMOkXq5JitMnRgfZ0KN4w9pw==",
+      "version": "11.0.0",
+      "sha256": "4bfa5deb012efb78cd5afb550f182d530f58765523bd12d805fa3315326ef90b",
+      "archiveSha512": "G7cbal479ioyNxUkQkxRCByWh6corYOIxvXDi6jPatk3972ALYNrVe6n03WA90U/Xnws7AdxzTUt/QTDkDlSYg==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.formats.asn1/10.0.0/system.formats.asn1.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.formats.asn1/11.0.0/system.formats.asn1.11.0.0.nupkg"
       ]
     },
     {
       "id": "System.IO.Pipelines",
-      "version": "10.0.0",
-      "sha256": "d1a788c4b144067f41a026bddd454d8a4765aa03e5dc1d6799808b43d62ef409",
-      "archiveSha512": "u/DHKOwXB6sPdswZln\u002Bdu\u002BjUpWYkik9bFjT3KinfYey/wKBV845m4Y2ul3HtkEJ2BJJnfTYN556iQ6xc/MEvqg==",
+      "version": "11.0.0",
+      "sha256": "4437f27fa5a33dbee9e3c79630469bba2f96cb9e200dae670658c30f8fcda941",
+      "archiveSha512": "7BtbUb\u002BDWQLpq/70lP45DDDWZlsbv2st7YGr5VgfCGdoMoG01TW6nnXFmdohYqb0rwNRsMbqd39kw5zpuS2NAg==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.io.pipelines/10.0.0/system.io.pipelines.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.io.pipelines/11.0.0/system.io.pipelines.11.0.0.nupkg"
       ]
     },
     {
@@ -1253,11 +1253,11 @@
     },
     {
       "id": "System.Linq.AsyncEnumerable",
-      "version": "10.0.0",
-      "sha256": "d48172d45394ecb3c8c0d3843bdba1ac93987a5bdf29a39192939f2d066543a2",
-      "archiveSha512": "ZV4ozvIPcgyyVIX3o/tt20A/krScx3fiTLo7ZUY6U1t61awhPRPv4loD8PZWSTnpcBM5HcafK4nyJDl9LnQFBg==",
+      "version": "11.0.0",
+      "sha256": "cd66be770094e12f87dca49a4fcac81f486008f919b7ac1f3a8df62272dba8b6",
+      "archiveSha512": "\u002BC2Tp\u002BdDbtwSuV0XldeFCaMIZ7C4SUlmeHnZN72eG9DA0I/P9mn82f2LMgeaeYso\u002BA3CygXqNGUPA3bN6QvZzA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.linq.asyncenumerable/10.0.0/system.linq.asyncenumerable.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.linq.asyncenumerable/11.0.0/system.linq.asyncenumerable.11.0.0.nupkg"
       ]
     },
     {
@@ -1298,20 +1298,20 @@
     },
     {
       "id": "System.Net.Http.Json",
-      "version": "10.0.0",
-      "sha256": "fd3f4f0830c9e9bee14248aa130b53363adc15ee5deed9d0fd1346802bd700d2",
-      "archiveSha512": "qqKUsWIYLAW6a7KFQUIyDjLpcHpKx1ClAzeGNLmOXCFIQ8c4HTU/Ed87iw08zGbX38TvzXTkyrDGLmxxdVUspA==",
+      "version": "11.0.0",
+      "sha256": "1897716273c52175282315ad3ef896573efc8e18bc4bf4d154132c2ba82c90f0",
+      "archiveSha512": "FXGxkMuuSUX/Tz2PuONmLuv0PgTcPWmgokMFxsfBdcjWkWxfAllpuPdSn2q8OrOZ9mWnG47R3vUofWG7rOgPtw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.net.http.json/10.0.0/system.net.http.json.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.net.http.json/11.0.0/system.net.http.json.11.0.0.nupkg"
       ]
     },
     {
       "id": "System.Net.ServerSentEvents",
-      "version": "10.0.0",
-      "sha256": "133f76be7c650041f5ab4b65ed5c0e8a1954e3d7820f57806d8114e03c9e76cf",
-      "archiveSha512": "WReYanbcxOouzRxUz1xixxx8Uf/EcxWhKHxQxpQ\u002BcsBoMHW10g4dvNgW/8USaSdC6gqjorH\u002BXss1G6\u002BRyrVkdg==",
+      "version": "11.0.0",
+      "sha256": "b6a9923f5abace4038bd7211646091d4f4fb1d9acc9cea0e7bf9c5b2c0d23f3f",
+      "archiveSha512": "\u002BWBGqsHm6m2SVKXn4m9u/\u002B/r3hW5SzTUlCGI\u002B1zEWVPPmuG81pp6pkaUWV\u002Bn0V9Wyrc\u002B2gRLVy8zD/T\u002BYfMa6A==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.net.serversentevents/10.0.0/system.net.serversentevents.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.net.serversentevents/11.0.0/system.net.serversentevents.11.0.0.nupkg"
       ]
     },
     {
@@ -1361,11 +1361,11 @@
     },
     {
       "id": "System.Reflection.Metadata",
-      "version": "10.0.0",
-      "sha256": "9c51030ed075adbda53ba35d018a896bf4adf47abf7fcc9d2b09caa7e8315685",
-      "archiveSha512": "se\u002BgXT13zqFct0l43vU8SbjExvQ/4oUD/kyf0OP4dVzxJHQdow49oSVYZ5XlMthXyNTvJ\u002BsdZDBtPoP7yNdKOg==",
+      "version": "11.0.0",
+      "sha256": "3ea7606f8e90ae3de719886a312167441beaac209a11013d9f11a6d5cb5649d0",
+      "archiveSha512": "SaOqxvjJv1fzpT/39qz8IT5cwzmbx\u002B8SVygBXdxv3mp3U16AgOlHFTPPAvU1fYFGo7IdoPR\u002Bo2sfHKdTvdKc9g==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.reflection.metadata/10.0.0/system.reflection.metadata.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.reflection.metadata/11.0.0/system.reflection.metadata.11.0.0.nupkg"
       ]
     },
     {
@@ -1451,11 +1451,11 @@
     },
     {
       "id": "System.Runtime.Serialization.Formatters",
-      "version": "10.0.0",
-      "sha256": "5a084d800e873cb48975e232a6b89d6bfaedd3bcbc3ef469ad0863149bc9d04d",
-      "archiveSha512": "iYnoKsCN5mIGT/PeBdcpi27ZY0rVcUNPhmrQEYzOD1kHA2CaYcerMJlJevY\u002BVnDJbUcbm3QJsjdPxjcjHUFAnw==",
+      "version": "11.0.0",
+      "sha256": "cc4dd770dbd555740ffa37605a1b2234eeb1c16e5aac5b40b5c6c333a370647e",
+      "archiveSha512": "FSxzvbPkxz7oT8xlPuP5cqzqkcBEgbazGhXSLDxCEbDrKKFD1Z52\u002BzE01ys6hqLPq4vHPsoOraq4GpJt8S29PQ==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.runtime.serialization.formatters/10.0.0/system.runtime.serialization.formatters.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.runtime.serialization.formatters/11.0.0/system.runtime.serialization.formatters.11.0.0.nupkg"
       ]
     },
     {
@@ -1478,11 +1478,11 @@
     },
     {
       "id": "System.Text.Encoding.CodePages",
-      "version": "10.0.0",
-      "sha256": "681a50afd5e35161e0e3b22f1121d9ec9519a0eb312c416b47b9bdfbbfcfa964",
-      "archiveSha512": "okG5NSnh\u002BQ9OYFrwgx0KAaUKXkBmhhI2fjUjB2K9RPboJcpeAplMR4JqbKGOTjHzAZhx6/b05KV3d4B4g7chfQ==",
+      "version": "11.0.0",
+      "sha256": "41667a5baba8d1bd4ae4968a1cee0295e4f86457aafb30d5edc1958be20ae673",
+      "archiveSha512": "3uJW/3Jlqfl1XklKUoSH\u002Bz/g9vj5Q8vjbe1KjMoDiBZeMESX\u002BPj4uM8Z6MCIuQN4Yclz/5fHdR4mdLe7eTCMmQ==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.text.encoding.codepages/10.0.0/system.text.encoding.codepages.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.text.encoding.codepages/11.0.0/system.text.encoding.codepages.11.0.0.nupkg"
       ]
     },
     {
@@ -1514,38 +1514,38 @@
     },
     {
       "id": "System.Text.Encodings.Web",
-      "version": "10.0.0",
-      "sha256": "3abb20a803df1238e8f82cf3ac0ce42935cdbf7557c36766dd6a67fae44708cf",
-      "archiveSha512": "6A9PH5FEXVw7SJ0KpOkTJYxgC0APEsuqyy9MwpnzCeGbzuO6fcFKicEZyYUI3LzYN\u002BDD7XPxYrFtV\u002BGMQ8Fkjw==",
+      "version": "11.0.0",
+      "sha256": "158559041c95d986f68e09ae61791dc5615e14453fb9380a06ed638e7987e151",
+      "archiveSha512": "kAPyIIjl\u002BOHtfrK9jMOp\u002BnU08DuQLxaHItC/PdqIkFKwv1wiUV5TBLM\u002BHg2QL5HEKg4OhtOTfiRLeXWC3bdLgw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.text.encodings.web/10.0.0/system.text.encodings.web.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.text.encodings.web/11.0.0/system.text.encodings.web.11.0.0.nupkg"
       ]
     },
     {
       "id": "System.Text.Json",
-      "version": "10.0.0",
-      "sha256": "67200c213df240325acd800e6c0957992706b21183f4c55981898ba87c880aad",
-      "archiveSha512": "5WpnZHlwZM72e5\u002Bu4px1DBKvDvmhd8X8R17SdVICk0hhVD334nUrM9s/Ylmi1g7\u002BmIo5g9riOqFIq8ZHlGh0OA==",
+      "version": "11.0.0",
+      "sha256": "03f5c915d50d0d9601354c3e529e40965581866075bbbddf756b4164842a080d",
+      "archiveSha512": "Q0E3RGqMDtxt1G3Ou/TvNugb5q2YmsOKWwexxxHUDv8JA9xqw6KP0Nqj2Qj9\u002BKh/d1sna41W/WeWVNose2oAdA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.text.json/10.0.0/system.text.json.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.text.json/11.0.0/system.text.json.11.0.0.nupkg"
       ]
     },
     {
       "id": "System.Threading.AccessControl",
-      "version": "10.0.0",
-      "sha256": "32b3b15a79780615654ee92224a4cdd837ba5e273fc6437c96571067ebcf5f6c",
-      "archiveSha512": "YxIF\u002Brvy6/bglfNmEl299hhECjl6aYNlT/3reR/zd2zOmrpEosYr9ft\u002Bj64v\u002BaWTG5f7eOwXTQ1wU0paOB5t3g==",
+      "version": "11.0.0",
+      "sha256": "c5242395f0b7e528840e94538d5872bb94565e6baa6c4bef11edef4e0b219aea",
+      "archiveSha512": "b0U4R/WSSsWwYuzlb3ICMw\u002BiQWPMdFfgffvDstMKfyicpQpDJhSwGPN63C9lmY7w7KthZ7wnBUG/BLgq72wbqA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.threading.accesscontrol/10.0.0/system.threading.accesscontrol.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.threading.accesscontrol/11.0.0/system.threading.accesscontrol.11.0.0.nupkg"
       ]
     },
     {
       "id": "System.Threading.Channels",
-      "version": "10.0.0",
-      "sha256": "915c333239a5765b7a8c99d8a27878c5ab13ee4c3d19f605f6cd82484f579f66",
-      "archiveSha512": "8eOjQcZanQbdFWIgrf13QPEme7lxkSBucz513v5iEvKZLZEdkNNhHBU21fP2fI02wWGeYTfa\u002BS5eMnTiiDcZQg==",
+      "version": "11.0.0",
+      "sha256": "f33e48842a1014a0ca2efb985d266089ec6a7984f2eae0258d5e45afeeec455a",
+      "archiveSha512": "vUSSeqRwfuoq\u002BR1iqeYj/z3nhKlny8K4kcsP55X2ISUZbFaE5qPuGYvZSDppW1sWlULohWFycFDQww1eohwTcw==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.threading.channels/10.0.0/system.threading.channels.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.threading.channels/11.0.0/system.threading.channels.11.0.0.nupkg"
       ]
     },
     {
@@ -1559,11 +1559,11 @@
     },
     {
       "id": "System.Threading.Tasks.Dataflow",
-      "version": "10.0.0",
-      "sha256": "6193bce00eed0926acfc94b0e60842997d7328ae2976023bbf8f8009ce4e7ce9",
-      "archiveSha512": "k9sHJRdJnT1Si6J\u002BcIBwPEK3JpJXgXEtkFL836YH9nOGa8FhDf3BsCUd96huwKjwNbs711QAn4hSe1e0vV11YA==",
+      "version": "11.0.0",
+      "sha256": "d156ceb034777f7f8211ce95cdf9d3de278d7eedf913ddd3be6b119534230125",
+      "archiveSha512": "xTFQINQqyLNP2nBUSIGz5sXIvkhMbpV6qrJI2VP5KDRvMBuH/YXiZ9agzycgdkDZ2skI2ol6QawOvP3O4ffTBA==",
       "urls": [
-        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.threading.tasks.dataflow/10.0.0/system.threading.tasks.dataflow.10.0.0.nupkg"
+        "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/45bacae2-5efb-47c8-91e5-8ec20c22b4f8/nuget/v3/flat2/system.threading.tasks.dataflow/11.0.0/system.threading.tasks.dataflow.11.0.0.nupkg"
       ]
     },
     {

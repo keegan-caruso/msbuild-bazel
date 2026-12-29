@@ -1,6 +1,6 @@
 """Pinned Linux ASP.NET Core shared framework source and project graph."""
 
-_SOURCE = "1def4cdc07dc10fc267136060e3ef5c1a96d4a99"
+_SOURCE = "eaa350d1b3433cb72cdc1c80529274914e73374e"
 _MESSAGEPACK = "be938cda59c823ee4a672d45d1d7d642a3f34396"
 _KEYS = {
     "adb9793829ddae60": "AspNetCore",
@@ -11,7 +11,7 @@ _KEYS = {
 def _sources(ctx):
     source = ctx.download_and_extract(
         url = "https://codeload.github.com/dotnet/aspnetcore/tar.gz/" + _SOURCE,
-        sha256 = "9c35c50f0736fa49933e12c316995a4a566b84941d54725112c15d73ca357d8f",
+        sha256 = "5cf0b477c85a2cfaf07141c4cfea36f14a6f532a43521b572fb7d51dfd5997a6",
         type = "tar.gz",
         output = "upstream",
         stripPrefix = "aspnetcore-" + _SOURCE,
@@ -118,7 +118,7 @@ def _prepare(ctx):
     projects[entry] = {"Inputs": [entry], "OutputDirectories": ["bin/Release/net11.0", "obj/Release/net11.0"]}
     ctx.file("graph.json", json.encode({
         "Version": 1,
-        "SdkVersion": "11.0.100",
+        "SdkVersion": "11.0.101",
         "Properties": {"Configuration": "Release"},
         "Entry": entry,
         "SharedInputs": shared + plan["corePack"],
@@ -148,9 +148,9 @@ aspnet_repository = repository_rule(
         "core": attr.string(mandatory = True),
         "runtime_build": attr.label(mandatory = True),
         "inventory": attr.label(mandatory = True),
-        "plan": attr.label(default = Label(":11.0.0/aspnet/projects.json")),
-        "props": attr.label(default = Label(":11.0.0/aspnet/Directory.Build.props")),
-        "targets": attr.label(default = Label(":11.0.0/aspnet/Directory.Build.targets")),
+        "plan": attr.label(default = Label(":11.0.1/aspnet/projects.json")),
+        "props": attr.label(default = Label(":11.0.1/aspnet/Directory.Build.props")),
+        "targets": attr.label(default = Label(":11.0.1/aspnet/Directory.Build.targets")),
         "_product": attr.label(default = Label(":aspnet_product.bzl")),
     },
 )
