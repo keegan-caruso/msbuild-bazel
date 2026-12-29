@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/testing:defs.bzl", "sdk_runner", "sdk_runtime")
+load("//msbuild/testing:defs.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_runner", "sdk_runtime")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 _NativeToolsProbeInfo = provider("Whether native helper tools resolved in this configuration.", fields = ["enabled"])
@@ -37,6 +37,18 @@ def _generated_sdk_impl(ctx):
     return [DefaultInfo(files = depset(files), executable = dotnet), OutputGroupInfo(dotnet = depset([dotnet]))]
 
 _generated_sdk = rule(implementation = _generated_sdk_impl, executable = True)
+
+def _classified_sdk(env, targets):
+    files = targets.raw[DefaultInfo].files
+    env.expect.that_collection(paths(targets.classified[DefaultInfo].files)).contains_exactly(paths(files))
+    dotnet = targets.raw[DefaultInfo].files_to_run.executable
+    direct = sdk_components_for_target(dotnet, targets.raw, "11.0.101")
+    shared = sdk_components_for_target(dotnet, targets.classified, "11.0.101")
+    env.expect.that_dict(shared.identity).contains_exactly(direct.identity)
+    for field in ["runtime", "managed", "restore"]:
+        env.expect.that_collection(paths(getattr(shared, field))).contains_exactly(paths(getattr(direct, field)))
+    for field in ["host", "runtime", "targets", "compiler", "nuget", "packs", "optional", "other"]:
+        env.expect.that_collection(paths(getattr(shared.parts, field))).contains_exactly(paths(getattr(direct.parts, field)))
 
 def _sdk_runner_exec_alignment(env, target):
     bootstrap = action(target, "MSBuildRunnerBootstrap")
@@ -112,6 +124,42 @@ def sdk_tests(name):
 
     _generated_sdk(name = "generated_sdk", tags = ["manual"])
     native.filegroup(name = "generated_sdk_dotnet", srcs = [":generated_sdk"], output_group = "dotnet", tags = ["manual"])
+    sdk_components_target(
+        name = "generated_sdk_components",
+        dotnet = ":generated_sdk_dotnet",
+        sdk = ":generated_sdk",
+        sdk_version = "11.0.101",
+        tags = ["manual"],
+    )
+    analysis_test(
+        name = name + "_classified_sdk_membership",
+        targets = {"raw": ":generated_sdk", "classified": ":generated_sdk_components"},
+        impl = _classified_sdk,
+    )
+    sdk_runner(
+        name = "classified_sdk_runner",
+        dotnet = ":generated_sdk_dotnet",
+        sdk = ":generated_sdk_components",
+        sdk_version = "11.0.101",
+        project = "App.csproj",
+        sources = ":sdk_files",
+        tags = ["manual"],
+    )
+    analysis_test(
+        name = name + "_classified_sdk_runner",
+        target = ":classified_sdk_runner",
+        impl = lambda env, target: env.expect.that_collection(paths(action(target, "MSBuildRunnerBootstrap").inputs)).contains_at_least(["tests/analysis/generated_sdk/dotnet", "tests/analysis/generated_sdk/sdk/11.0.101/mock.targets", "tests/analysis/sdk.txt"]),
+    )
+    for mismatch in ["version", "dotnet"]:
+        msbuild_toolchain(
+            name = "classified_sdk_bad_" + mismatch,
+            dotnet = "dotnet" if mismatch == "dotnet" else ":generated_sdk_dotnet",
+            sdk = ":generated_sdk_components",
+            sdk_version = "11.0.100" if mismatch == "version" else "11.0.101",
+            runner = "Runner.dll",
+            tags = ["manual"],
+        )
+        failure_test(name + "_classified_sdk_bad_" + mismatch, ":classified_sdk_bad_" + mismatch, "SDK classification must match the declared dotnet and SDK version")
     sdk_runner(
         name = "generated_sdk_runner",
         dotnet = ":generated_sdk_dotnet",
