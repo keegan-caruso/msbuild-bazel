@@ -47,3 +47,36 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     assert_contains failure.log "Building roslyn"
     assert_contains failure.log "App.csproj: error NU1101: missing"
 )
+
+(
+    cd "$TEST_TMPDIR"
+    source "$sdk_dir/build-native.sh"
+    # Verify the properties on the VMR command and in fresh child processes.
+    log_build() {
+        printf '%s\n' "$@" > args
+        assert_contains args /p:Deterministic=true
+        assert_contains args /p:DeterministicTimestamp=1980-01-01T00:00:00Z
+        bash -c '[[ $Deterministic == true && $DeterministicTimestamp == 1980-01-01T00:00:00Z ]]'
+        echo "elapsed 127" > build.time
+        printf '  [10:01] Building runtime\n  [10:02] Building runtime...done\n  [10:03] Building roslyn...done\n' > repositories.log
+    }
+    build_vmr 2> progress
+    assert_contains progress "elapsed 127"
+    assert_contains progress "[10:02] Building runtime...done"
+
+    # The Ubuntu producer uses GNU tar. Vary the order, clock and file mode.
+    if tar --version | grep -q 'GNU tar'; then
+        umask 077
+        write_report
+        [[ $(tar -tf result.tar) == repositories.txt ]]
+        [[ $(TZ=UTC LC_ALL=C tar -tvf result.tar) == *"1970-01-01 00:00 repositories.txt" ]]
+        printf 'roslyn\nruntime\n' > expected
+        tar -xOf result.tar repositories.txt | cmp - expected
+        mv result.tar first.tar
+        echo "elapsed 7" > build.time
+        printf '[12:00] Building roslyn...done\n[12:01] Building runtime...done\n' > repositories.log
+        chmod 644 repositories.txt
+        write_report
+        cmp first.tar result.tar
+    fi
+)
