@@ -412,7 +412,7 @@ def partitions_tests(name, common):
         },
         **common,
     )
-    analysis_test(name = name + "_project_edges", targets = {"app": ":diamond__app", "contracts": ":diamond__contracts", "root": ":diamond__projects/App.csproj"}, impl = _project_edges)
+    analysis_test(name = name + "_project_edges", targets = {"app": ":diamond__app", "contracts": ":diamond__contracts", "root": ":diamond__projects/0"}, impl = _project_edges)
     deep_projects = ["App", "Outer", "Inner", "Leaf"]
     deep_common = dict(
         common,

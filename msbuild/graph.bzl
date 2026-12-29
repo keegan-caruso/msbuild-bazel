@@ -19,6 +19,7 @@ load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "Proje
 load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts", "merge_artifacts")
 load("//msbuild/private:graph_execution.bzl", "run_direct_graph", "run_staged_graph")
 load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_layouts = "msbuild_graph_layouts", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
+load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
 load("//msbuild/private:packages.bzl", "package_archive_staging")
 load("//msbuild/private:partitions.bzl", "partition_targets")
@@ -599,6 +600,28 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
       output_layouts: Owned project paths whose complete output directories are published; None keeps all and [] keeps none. Requires split grouped Build.
       **kwargs: Graph configuration and inputs supplied by ProjectSync.
     """
+    require_static(partitions = partitions, cache_restore = kwargs.get("cache_restore"), entry_projects = kwargs.get("entry_projects"))
+    if partitions != None:
+        # These values control the target graph and the per-partition globs.
+        require_static(
+            automatic_partitions = automatic_partitions,
+            target = kwargs.get("target"),
+            restore = kwargs.get("restore"),
+            retain_intermediates = kwargs.get("retain_intermediates"),
+            external_projects = kwargs.get("external_projects"),
+            share_restore = kwargs.get("share_restore"),
+            project_references = kwargs.get("project_references"),
+            shared_srcs = kwargs.get("shared_srcs"),
+            project_compile_globs = kwargs.get("project_compile_globs"),
+            project_inputs = kwargs.get("project_inputs"),
+            project_definitions = kwargs.get("project_definitions"),
+            source_root = kwargs.get("source_root"),
+            input_paths = kwargs.get("input_paths"),
+        )
+        if kwargs.get("cache_restore"):
+            require_static(package_lock = kwargs.get("package_lock"))
+    elif kwargs.get("entry_projects"):
+        require_static(project_references = kwargs.get("project_references"), contract_json = kwargs.get("contract_json"))
     kwargs.pop("srcs_scoped", None)
     kwargs.pop("skip_workspace", None)
     kwargs["select_output_layouts"] = output_layouts != None
@@ -627,7 +650,7 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     shared_srcs = kwargs.pop("shared_srcs", None)
     project_compile_globs = kwargs.pop("project_compile_globs", {})
     contract_json = kwargs.pop("contract_json", "")
-    if kwargs.get("cache_restore") and not kwargs.get("package_lock") and not kwargs.get("share_restore") and targets != None:
+    if targets != None and kwargs.get("cache_restore") and not kwargs.get("package_lock") and not kwargs.get("share_restore"):
         kwargs["share_restore"] = True
         kwargs["cache_restore"] = False
     if kwargs.get("cache_restore"):
