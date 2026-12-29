@@ -1,11 +1,22 @@
 internal sealed partial class Qualification
 {
+    private const string EntryBin = "Entry/bin/Release/net11.0/";
+
     private void Incremental(Options options)
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Incremental controls require a POSIX host");
         int projects = options.Positive("projects") ?? 1000;
         var feed = options.Value("feed");
         bool locked = feed != null;
+        bool grouped = options.Flag("grouped");
+        string? comparison = options.Value("compare");
+        Require(grouped == (comparison != null), "Use --grouped with --compare pointing to a completed whole-graph run");
+        if (comparison != null)
+        {
+            comparison = Resolved(comparison);
+            Require((int)Read(Combine(comparison, "seed.summary.json"))["projects"]! == projects,
+                "Whole-graph comparison must have the same project count");
+        }
         Require(projects >= 5 && (!locked || projects == 73 && Directory.Exists(feed)),
             "Expected at least five projects or --projects 73 with a local --feed");
         string[] extra = [.. options.Values("bazel-option")];
@@ -21,6 +32,14 @@ internal sealed partial class Qualification
         else Executable(root, false);
         File.Delete(Combine(root, "contract.json"));
         Write(Combine(root, "mappings.json"), Mappings(true, null));
+        var (targets, editedBranch) = grouped ? IncrementalGroups(root, sizes, locked) : (WholeIncrementalGraph(root, locked), null);
+        using var server = Interactive(Python, Host, "cache", Combine(folder, "cache"));
+        try { MeasureIncremental(root, folder, server, projects, leaves + 2 * branches, targets, comparison, editedBranch, extra); }
+        finally { Close(server); }
+    }
+
+    private static string[] WholeIncrementalGraph(string root, bool locked)
+    {
         File.WriteAllText(Combine(root, "BUILD.bazel"), $$"""
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph")
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
@@ -29,13 +48,57 @@ internal sealed partial class Qualification
             msbuild_sync(name="contract", projects=["{{Entry}}"], srcs=SOURCES, mappings="mappings.json", contract_only=True{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
             msbuild_graph(name="graph", srcs=SOURCES, contract=":contract", managed_sdk=True, profile_build=True{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
             """);
-        using var server = Interactive(Python, Host, "cache", Combine(folder, "cache"));
-        try { MeasureIncremental(root, folder, server, projects, leaves + 2 * branches, extra); }
-        finally { Close(server); }
+        return ["//:graph"];
     }
 
-    private void MeasureIncremental(string root, string folder, Process server, int projects, int expected, string[] extra)
+    private static (string[] Targets, string EditedBranch) IncrementalGroups(string root, int[] sizes, bool locked)
     {
+        var groups = Groups(sizes);
+        string leaf = Project("Leaf1");
+        string leafBranch = groups.Single(group => group.Value.Contains(leaf)).Key;
+        groups[leafBranch].Remove(leaf);
+        groups.Add("leaf1", [leaf]);
+        string[] branches = [.. Enumerable.Range(0, sizes.Length).Select(i => $"branch{i}")];
+        using var build = File.CreateText(Combine(root, "BUILD.bazel"));
+        build.WriteLine("""
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_group_contract", "msbuild_project_group")
+            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            """);
+        // The original payloads are EmbeddedResources. Package-free Sync must
+        // use content inputs for these projects and retain the original mappings.
+        string preparation = locked ? "package_lock=\"@nuget//:packages\", infer_references=True" : "package_build=False";
+        build.WriteLine($"""
+            msbuild_sync(name="contract", group=":entry", contract_only=True, mappings="mappings.json", {preparation})
+            """);
+        foreach (var (name, owned) in groups)
+        {
+            string[] dependencies = name switch
+            {
+                "entry" => branches,
+                var branch when branch == leafBranch => ["shared", "leaf1"],
+                "shared" or "leaf1" => [],
+                _ => ["shared"]
+            };
+            var sources = from project in owned
+                          from pattern in new[] { "*.cs", "*.csproj", "*.bin", "packages.lock.json" }
+                          select project[..project.LastIndexOf('/')] + "/" + pattern;
+            build.WriteLine($$"""
+                msbuild_project_group(name="{{name}}", projects={{Literal(owned)}}, framework="net11.0",
+                    srcs=glob({{Literal(sources)}}, allow_empty=True), shared_srcs=["global.json"],
+                    deps={{Literal(dependencies.Select(d => ":" + d))}}, executable_projects={{Literal(name == "entry" ? new[] { Entry } : [])}})
+                msbuild_group_contract(name="{{name}}_contract", sync=":contract", group=":{{name}}")
+                msbuild_graph(name="{{name}}_build", contract=":{{name}}_contract", external_projects={{Literal(dependencies.Select(d => ":" + d + "_build"))}},
+                    managed_sdk=True, profile_build=True, split_outputs=True, cache_restore=True, linux_stable_paths=False)
+                """);
+        }
+        build.WriteLine($"""msbuild_graph_layout(name="delivery", graph=":entry_build", project="{Entry}")""");
+        return (["//:delivery", .. groups.Keys.Select(name => $"//:{name}_build")], leafBranch + "_build");
+    }
+
+    private void MeasureIncremental(string root, string folder, Process server, int projects, int expected,
+        string[] targets, string? comparison, string? editedBranch, string[] extra)
+    {
+        bool grouped = comparison != null;
         string url = $"http://127.0.0.1:{int.Parse(Receive(server))}";
         string source = Inside(root, "Leaf1/Code.cs");
         string added = Inside(root, "Leaf1/Added.cs");
@@ -58,52 +121,112 @@ internal sealed partial class Qualification
                 string log = Combine(folder, name + ".log");
                 string measurement = Combine(folder, name + ".memory.json");
                 string[] args = ["--batch", "--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + basePath,
-                    "build", "//:graph", "--jobs=2", "--local_resources=cpu=2", "--@rules_msbuild//msbuild:single_node",
-                    "--@rules_msbuild//msbuild:sync_profile", "--output_groups=+workspace,+diagnostics", "--disk_cache=", "--remote_cache=" + url,
+                    "build", .. targets, "--jobs=2", "--local_resources=cpu=2", "--@rules_msbuild//msbuild:single_node",
+                    "--@rules_msbuild//msbuild:sync_profile", grouped ? "--output_groups=+diagnostics" : "--output_groups=+workspace,+diagnostics",
+                    "--disk_cache=", "--remote_cache=" + url,
                     "--remote_cache_async=false", "--remote_download_outputs=all", "--remote_upload_local_results=" + (readOnly ? "false" : "true"),
                     "--execution_log_json_file=" + trace, .. extra];
                 Write(Combine(folder, name + ".command.json"), new { cwd = root, executable = Bazel, args });
                 var result = Run(root, [Host, "measure", measurement, Bazel, .. args], log, executable: Python);
                 var memory = Read(measurement);
                 var cache = Phase(server, readOnly);
-                var actions = RecoveryTools.ExecutionLog(trace, [], ["mnemonic", "cacheHit", "runner"]).ToArray();
+                var actions = RecoveryTools.ExecutionLog(trace, [], ["mnemonic", "cacheHit", "targetLabel", "listedOutputs"]).ToArray();
                 var actionCounts = actions.GroupBy(a => (string)a["mnemonic"]!).ToDictionary(g => g.Key,
                     g => new { executed = g.Count(a => (bool?)a["cacheHit"] != true), hits = g.Count(a => (bool?)a["cacheHit"] == true) });
-                bool built = actions.Any(a => (string?)a["mnemonic"] == "MSBuildGraph" && (bool?)a["cacheHit"] != true);
-                string output = Combine(root, "bazel-bin/graph.graph");
-                JsonNode? build = built ? Read(Combine(output, "report.json")) : null;
-                if (build != null) File.Copy(Combine(output, "report.json"), Combine(folder, name + ".graph.json"));
-                string workspace = Combine(output, "workspace");
-                var snapshot = JsonSerializer.SerializeToNode(Directory.EnumerateFiles(workspace, "*", SearchOption.AllDirectories)
-                    .ToDictionary(path => GetRelativePath(workspace, path), path => OperatingSystem.IsWindows()
+                var executed = actions.Where(a => (bool?)a["cacheHit"] != true).ToArray();
+                var graphBuilds = executed.Where(a => (string?)a["mnemonic"] == "MSBuildGraph").ToDictionary(
+                    action => ((string)action["targetLabel"]!)["//:".Length..], action => ReadBuildReport(root, folder, name, action, grouped));
+                string output = Combine(root, grouped ? "bazel-bin/delivery.layout" : "bazel-bin/graph.graph/workspace");
+                var snapshot = JsonSerializer.SerializeToNode(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)
+                    .ToDictionary(path => GetRelativePath(output, path), path => OperatingSystem.IsWindows()
                         ? throw new PlatformNotSupportedException("Unix mode comparisons require a POSIX host")
                         : new { sha256 = Digest(path), mode = (int)File.GetUnixFileMode(path) }))!;
                 control ??= snapshot;
                 Write(Combine(folder, name + ".outputs.json"), snapshot);
-                string value = Dot(root, Combine(workspace, "Entry/bin/Release/net11.0/Entry.dll"));
-                int compile = (int?)build?["compilerTasks"] ?? 0;
+                var app = Run(root, [Combine(output, (grouped ? "" : EntryBin) + "Entry.dll")],
+                    Combine(folder, name + ".app.log"), success: null, executable: Dotnet);
+                string value = app.Output.Trim();
+                int compile = graphBuilds.Values.Sum();
+                var syncLines = ExecutedSyncLines(result.Lines, executed).ToArray();
+                var syncProfile = ProfileRows(syncLines, "PROJECT_SYNC_PROFILE ");
+                var syncEvaluation = ProfileRows(syncLines, "PROJECT_SYNC_EVALUATION ");
+                int syncCompilerTasks = syncEvaluation.Sum(row => (int)row["compilations"]!);
                 var summary = new
                 {
                     @case = name, projects, wallSeconds = memory[0], commandMaxRssBytes = memory[1], processTree = memory[2],
                     actionCounts, spawns = actions.Length, compilerTasks = compile, cache, files = snapshot.AsObject().Count, value,
-                    syncProfile = ProfileRows(result.Lines, "PROJECT_SYNC_PROFILE "),
-                    syncEvaluation = ProfileRows(result.Lines, "PROJECT_SYNC_EVALUATION ")
+                    appExitCode = app.Status,
+                    graphBuilds, syncCompilerTasks, totalCompilerTasks = compile + syncCompilerTasks,
+                    syncProfile, syncEvaluation
                 };
                 Write(Combine(folder, name + ".summary.json"), summary);
                 Print(new { @case = name, summary.wallSeconds, summary.spawns, summary.compilerTasks });
-                Require(value == (expected + (name == "body" ? 41 : 0)).ToString(), "Unexpected application output: " + value);
+                Require(syncProfile.Count(row => (string?)row["phase"] == "sync-total") ==
+                    executed.Count(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare"), "Missing executed Sync profile records");
+                if (comparison != null) MatchEntryLayout(comparison, name, snapshot.AsObject());
+                Require(app.Status == 0 && value == (expected + (name == "body" ? 41 : 0)).ToString(), "Unexpected application output: " + app.Log);
                 if (seed) Require(compile == projects, "Incomplete seed compilation");
                 if (noop) Require(actions.Length == 0, "Unexpected no-op spawns");
-                if (recovery) Require(!built && (int)cache["uploads"]! == 0 &&
+                if (recovery) Require(executed.Length == 0 && (int)cache["uploads"]! == 0 &&
                     actionCounts.TryGetValue("MSBuildSyncPrepare", out var sync) && sync.hits > 0 && sync.executed == 0 &&
                     actionCounts.TryGetValue("MSBuildGraph", out var graph) && graph.hits > 0, "Expected cached Sync and Build");
                 if (readOnly) Require(JsonNode.DeepEquals(control, snapshot), "Recovered outputs differ: " + name);
+                if (grouped)
+                {
+                    Require(syncCompilerTasks == 0, "Grouped Sync compiled projects: " + name);
+                    if (name == "body") Require(compile == 1 && graphBuilds.ContainsKey("leaf1_build"), "Expected only the edited leaf to compile");
+                    if (name == "membership") Require(compile >= 1 && graphBuilds.ContainsKey("leaf1_build") &&
+                        !graphBuilds.Keys.Any(target => target is "shared_build" ||
+                            target.StartsWith("branch", StringComparison.Ordinal) && target != editedBranch),
+                        "Membership edit failed to compile the leaf or recompiled an unrelated group");
+                }
             }
         }
         finally
         {
             File.WriteAllBytes(source, original);
             File.Delete(added);
+        }
+    }
+
+    private static int ReadBuildReport(string root, string folder, string phase, JsonObject action, bool grouped)
+    {
+        string report = action["listedOutputs"]!.AsArray().Select(path => (string)path!)
+            .Single(path => path.EndsWith("/report.json", StringComparison.Ordinal));
+        string path = Combine(root, report);
+        string target = GetFileName(GetDirectoryName(path)!).Replace(".graph", "", StringComparison.Ordinal);
+        File.Copy(path, Combine(folder, phase + (grouped ? "." + target : "") + ".graph.json"));
+        return (int)Read(path)["compilerTasks"]!;
+    }
+
+    private static void MatchEntryLayout(string comparison, string phase, JsonObject snapshot)
+    {
+        var whole = Read(Combine(comparison, phase + ".outputs.json")).AsObject();
+        var entry = whole.Where(row => row.Key.StartsWith(EntryBin, StringComparison.Ordinal))
+            .ToDictionary(row => row.Key[EntryBin.Length..], row => row.Value);
+        var differences = entry.Keys.Union(snapshot.Select(row => row.Key), StringComparer.Ordinal)
+            .Where(key => !entry.TryGetValue(key, out var value) || !JsonNode.DeepEquals(value, snapshot[key])).ToArray();
+        Require(entry.Count > 0 && differences.Length == 0,
+            $"Grouped Entry layout differs in {phase} ({differences.Length} paths): {string.Join(", ", differences.Take(10))}");
+    }
+
+    private static IEnumerable<string> ExecutedSyncLines(string[] lines, JsonObject[] executed)
+    {
+        var headings = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var action in executed.Where(a => (string?)a["mnemonic"] == "MSBuildSyncPrepare"))
+        {
+            string path = (string)action["listedOutputs"]!.AsArray()[0]!;
+            string directory = GetDirectoryName(path)!;
+            string heading = directory.Contains(".sync-groups/", StringComparison.Ordinal)
+                ? "Qualifying MSBuild group " + GetFileName(directory)
+                : "Qualifying declared MSBuild graph @@" + (string)action["targetLabel"]!;
+            headings.Add("INFO: From " + heading + ":");
+        }
+        bool active = false;
+        foreach (string line in lines)
+        {
+            if (line.StartsWith("INFO: From ", StringComparison.Ordinal)) active = headings.Contains(line);
+            if (active) yield return line;
         }
     }
 

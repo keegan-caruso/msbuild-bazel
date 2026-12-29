@@ -423,6 +423,8 @@ integration(
 
 integration(name = "locked_group_builds")
 
+integration(name = "shared_group_sources")
+
 integration(name = "design_time")
 
 integration(name = "generated_package")
