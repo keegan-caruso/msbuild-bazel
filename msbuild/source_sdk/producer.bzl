@@ -10,38 +10,34 @@ load(":source_action.bzl", "native_driver", "source_sdk")
 def _prepare(ctx):
     sources = ctx.actions.declare_file(ctx.label.name + "/sources.tar")
     bootstrap = ctx.actions.declare_file(ctx.label.name + "/bootstrap.tar")
-    common_inputs = [ctx.file.source, ctx.file.signature, ctx.file.key, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin] + ctx.files.packages
-    common_args = [
-        ctx.file.source.path,
-        ctx.file.sdk.path,
-        ctx.file.raw.path,
-        ctx.file._script.path,
-        ctx.file._pin.path,
-        sources.path,
-        bootstrap.path,
-    ] + [p.path for p in ctx.files.packages]
+    common_inputs = [ctx.file.source, ctx.file.signature, ctx.file.key, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin]
+    packages = ctx.attr.packages[DefaultInfo].files
     native_tool = unified_artifact_tools(ctx)
+    arguments = ctx.actions.args()
+    arguments.add_all([ctx.file.key, ctx.file.signature], expand_directories = False)
     if native_tool:
-        inputs = depset(common_inputs)
+        inputs = depset(common_inputs, transitive = [packages])
         tools = [native_tool]
-        arguments = [ctx.file.key.path, ctx.file.signature.path, native_tool.path] + common_args
+        arguments.add(native_tool)
         source_arg = "$4"
         dispatch = 'tool="$3"; shift 3\n"$tool" prepare-sdk "$@"'
     else:
         controller = ctx.attr.host[MSBuildRuntimeInfo]
         direct = getattr(controller, "runfiles_host", None)
-        host_dotnet = direct.dotnet.path if direct else controller.directory.path + "/dotnet"
+        host_dotnet = direct.dotnet if direct else controller.directory.path + "/dotnet"
         host_files = direct.files if direct else controller.files
-        inputs = depset(common_inputs + ctx.files.runner, transitive = [host_files])
+        inputs = depset(common_inputs + ctx.files.runner, transitive = [host_files, packages])
         tools = []
-        arguments = [ctx.file.key.path, ctx.file.signature.path, host_dotnet, ctx.file.entry.path] + common_args
+        arguments.add_all([host_dotnet, ctx.file.entry], expand_directories = False)
         source_arg = "$5"
         dispatch = 'host="$3"; tool="$4"; shift 4\n"$host" "$tool" prepare-sdk "$@"'
+    arguments.add_all([ctx.file.source, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin, sources, bootstrap], expand_directories = False)
+    arguments.add_all(packages, expand_directories = False)
     ctx.actions.run_shell(
         inputs = inputs,
         tools = tools,
         outputs = [sources, bootstrap],
-        arguments = arguments,
+        arguments = [arguments],
         command = """set -euo pipefail
 export HOME=$(mktemp -d)
 trap 'rm -rf "$HOME"' EXIT
@@ -92,8 +88,12 @@ _sdk_view = rule(
 )
 
 def _archive(ctx):
-    root = ctx.attr.layout[OutputGroupInfo].dotnet.to_list()[0].dirname
-    modes = ctx.attr.layout[OutputGroupInfo].modes.to_list()[0]
+    dotnet_files = ctx.attr.layout[OutputGroupInfo].dotnet.to_list()
+    mode_files = ctx.attr.layout[OutputGroupInfo].modes.to_list()
+    if len(dotnet_files) != 1 or len(mode_files) != 1:
+        fail("SDK archive requires one dotnet executable and one modes file")
+    root = dotnet_files[0].dirname
+    modes = mode_files[0]
     archive = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")
     ctx.actions.run_shell(
         inputs = depset([modes], transitive = [ctx.attr.layout.files]),

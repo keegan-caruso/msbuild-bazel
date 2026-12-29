@@ -1,5 +1,6 @@
 """Create launchers for explicit executable and test projects."""
 
+load(":coverage.bzl", "coverage_source_map")
 load(":native_tools.bzl", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
@@ -99,7 +100,7 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
         ctx: Project rule context.
         assembly: Entry assembly filename.
         runtime: Application output tree, or None when split_inputs or app_files is supplied.
-        runtime_data: Direct runtime data file destinations, or a compatibility depset.
+        runtime_data: Direct runtime data file destinations.
         test: Whether to apply executable test options.
         app_files: Optional read-only runtime files keyed by app-relative path.
         split_inputs: Optional deferred runtime_manifest_inputs descriptor to bypass MSBuildGraphRuntime.
@@ -107,7 +108,6 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     Returns:
         Executable and optional test environment providers.
     """
-    runtime_data = runtime_data.to_list() if type(runtime_data) == "depset" else runtime_data
     host = _runtime_host(ctx)
     if app_files and (host.launch_mode != "dotnet" or host.environment):
         fail("native_runfiles requires a dotnet host without custom environment")
@@ -199,7 +199,7 @@ input="$RULES_MSBUILD_RESOLVED_RUNFILE" """ % _quote(_runfile(ctx, runtime))
         runfiles = runfiles,
     )]
 
-def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage_sources = {}, split_inputs = None):
+def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage_sources = None, split_inputs = None):
     """Return the managed MTP/VSTest adapter and test environment.
 
     Args:
@@ -207,8 +207,8 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         tc: MSBuild toolchain.
         name: Assembly name.
         runtime: Compiled runtime output tree, or None when split_inputs is supplied.
-        runtime_data: Direct runtime data file destinations, or a compatibility depset.
-        coverage_sources: Declared workspace source paths mapped to Bazel paths.
+        runtime_data: Direct runtime data file destinations.
+        coverage_sources: Shared logical source path and File rows, highest priority first.
         split_inputs: Optional deferred runtime_manifest_inputs descriptor to bypass MSBuildGraphRuntime.
 
     Returns:
@@ -216,7 +216,6 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     """
     if ctx.attr.test_protocol not in ["mtp", "vstest"]:
         fail("Managed test adapter requires the mtp or vstest protocol")
-    runtime_data = runtime_data.to_list() if type(runtime_data) == "depset" else runtime_data
     test_tools = ([ctx.attr.test_runner] if ctx.attr.test_runner else []) + ctx.attr.test_adapters + ([ctx.attr.test_coverage_collector] if ctx.attr.test_coverage_collector else [])
     runner = None
     runner_files = [tool[MSBuildTestToolInfo].files for tool in test_tools]
@@ -238,7 +237,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         "testOptions": {
             "protocol": ctx.attr.test_protocol,
             "coverage": ctx.attr.test_coverage,
-            "coverageSources": coverage_sources if ctx.attr.test_coverage else {},
+            "coverageSources": coverage_source_map(coverage_sources) if ctx.attr.test_coverage else {},
             "coverageCollector": _runfile(ctx, ctx.attr.test_coverage_collector[MSBuildTestToolInfo].directory) + "/" + ctx.attr.test_coverage_collector[MSBuildTestToolInfo].path if ctx.attr.test_coverage_collector else None,
             "settings": _runfile(ctx, ctx.file.test_settings) if ctx.file.test_settings else None,
             "settingsOutput": ctx.attr.test_settings_output or None,

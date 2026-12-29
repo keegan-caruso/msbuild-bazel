@@ -178,8 +178,9 @@ def _shared_products(env, targets):
         if product.compile.dependencies:
             env.expect.that_collection(inputs).contains(product.compile.dependencies.short_path)
     env.expect.that_bool(products["Leaf/Leaf.csproj"].runtime.layout_omitted).equals(True)
-    ordinary = targets.ordinary[MSBuildGraphInfo].boundary.products
-    env.expect.that_str(type(ordinary)).equals("dict")
+    boundary = targets.ordinary[MSBuildGraphInfo].boundary
+    env.expect.that_collection(boundary.products.keys()).contains_exactly(["Consumer/Consumer.csproj"])
+    ordinary = dict(boundary.product_rows.to_list())
     env.expect.that_bool(ordinary["Leaf/Leaf.csproj"] == leaf).equals(True)
     env.expect.that_collection(ordinary.keys()).contains_exactly(["Leaf/Leaf.csproj", "Consumer/Consumer.csproj"])
     env.expect.that_collection(paths(action(targets.ordinary, "MSBuildGraph").inputs)).contains(leaf.compile.reference.short_path)

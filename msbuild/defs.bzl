@@ -92,7 +92,7 @@ def msbuild_app(name, project, graph = None, tests = [], library = False, mappin
         package_lock: Default archive inventory, also enables update_packages.
         mappings: Optional reviewed ProjectSync mappings, including compileGlobs.
     """
-    if project in tests or len(depset(tests).to_list()) != len(tests):
+    if project in tests or len({path: True for path in tests}) != len(tests):
         fail("msbuild_app needs distinct application and test projects")
     test_projects = tests.values() if type(tests) == "dict" else tests
     if not _declare_workspace_common(name, [project] + tests, graph, test_projects, mappings, package_lock, test_options, True, "msbuild_app"):
@@ -126,7 +126,7 @@ def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappin
         package_lock: Default NuGet inventory.
     """
     projects = apps.values() + libraries.values() + tests.values()
-    if not projects or len(depset(projects).to_list()) != len(projects):
+    if not projects or len({path: True for path in projects}) != len(projects):
         fail("Expected distinct workspace entry projects")
     test_projects = tests.values() if type(tests) == "dict" else tests
     _declare_workspace_common(name, projects, graph, test_projects, mappings, package_lock, test_options, bool(apps), "msbuild_workspace")

@@ -11,6 +11,10 @@ load(":providers.bzl", "MSBuildLayoutInfo")
 def _safe(value):
     return require_safe_relative_path(value, "Runtime layout requires a safe relative path")
 
+def _layout_entry(row):
+    file, path = row
+    return json.encode({"source": file.path, "path": path})
+
 def _runtime_layout(ctx):
     graph = ctx.attr.graph[MSBuildGraphInfo]
     shared = "shared/" + _safe(ctx.attr.framework_name) + "/" + _safe(ctx.attr.version)
@@ -40,6 +44,7 @@ def _runtime_layout(ctx):
         args = workspace_selection_args(ctx, graph.directory, selections)
     native = {}
     destinations = {}
+    layout_entries = []
     for target, path in ctx.attr.native.items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1 or files[0].is_directory:
@@ -49,12 +54,13 @@ def _runtime_layout(ctx):
             fail("Duplicate native runtime member: " + path)
         native[file.basename] = {"label": str(target.label), "path": _safe(path)}
         destinations[path] = True
-        args.add(json.encode({"source": file.path, "path": path}))
+        layout_entries.append((file, path))
     for target, path in ctx.attr.data.items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1 or files[0].is_directory:
             fail("Runtime data requires one declared file per label")
-        args.add(json.encode({"source": files[0].path, "path": _safe(path)}))
+        layout_entries.append((files[0], _safe(path)))
+    args.add_all(layout_entries, map_each = _layout_entry, expand_directories = False)
     output = ctx.actions.declare_directory(ctx.label.name + ".layout")
     request = ctx.actions.declare_file(ctx.label.name + ".runtime-layout.json")
     provenance = json.decode(ctx.attr.provenance)
