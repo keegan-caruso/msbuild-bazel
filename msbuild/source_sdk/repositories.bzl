@@ -88,12 +88,13 @@ _producer_repo = repository_rule(
     },
 )
 
-def source_repositories(tag, runtime_only):
+def source_repositories(tag, runtime_only, names):
     """Declare repositories without fetching VMR inputs during toolchain resolution.
 
     Args:
         tag: The source SDK or runtime declaration.
         runtime_only: Expose just the execution runtime.
+        names: Repository names reserved by the dotnet extension.
     """
     version = "11.0.1" if runtime_only else "11.0.101"
     kind = "source_runtime" if runtime_only else "source_sdk"
@@ -101,8 +102,14 @@ def source_repositories(tag, runtime_only):
         fail("dotnet.%s supports only version %s with platforms = [\"linux-arm64\"]" % (kind, version))
     name = tag.name
     controller = name + "_controller"
-    _inputs_repo(name = name + "_inputs")
-    native_repositories(name = name + "_native", controller = "@" + controller + "//:sdk_toolchain")
+    inputs = name + "_inputs"
+    tools = name + "_native"
+    for repo in [controller, inputs, tools]:
+        if repo in names:
+            fail("Duplicate SDK/runtime repository name: " + repo)
+        names[repo] = True
+    _inputs_repo(name = inputs)
+    native_repositories(name = tools, controller = "@" + controller + "//:sdk_toolchain")
     sdk_archive(
         name = controller,
         platform = "linux-arm64",

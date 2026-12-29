@@ -131,7 +131,11 @@ def _release_repositories(ctx):
             sha256 = digest,
             urls = ["https://github.com/keegan-caruso/msbuild-bazel/releases/download/native-v0.1.1/rules-msbuild-tools-%s.tar.gz?download=1" % rid],
         )
-    return ctx.extension_metadata(reproducible = True)
+    return ctx.extension_metadata(
+        reproducible = True,
+        root_module_direct_deps = "all" if ctx.root_module_has_non_dev_dependency else [],
+        root_module_direct_dev_deps = "all" if ctx.modules[0].is_root and not ctx.root_module_has_non_dev_dependency else [],
+    )
 
 released_tools = module_extension(implementation = _release_repositories)
 

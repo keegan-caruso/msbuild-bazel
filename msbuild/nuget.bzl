@@ -104,10 +104,18 @@ filegroup(name = "files", srcs = files, visibility = ["//visibility:public"])
 
 def _nuget(ctx):
     names = {}
+    direct = []
+    dev = []
     for mod in ctx.modules:
         for tag in mod.tags.lock:
             nuget_repositories(ctx, tag.name, tag.lockfile, names, tag.extract)
-    return ctx.extension_metadata(reproducible = True)
+            if mod.is_root:
+                (dev if ctx.is_dev_dependency(tag) else direct).extend([tag.name] + tag.extract.keys())
+    return ctx.extension_metadata(
+        reproducible = True,
+        root_module_direct_deps = direct,
+        root_module_direct_dev_deps = dev,
+    )
 
 _lock = tag_class(attrs = {
     "name": attr.string(mandatory = True),
