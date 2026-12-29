@@ -149,6 +149,9 @@ internal sealed partial class Scenario
         Check(dependency["contentHash"]!.ToString() != archive["archiveSha512"]!.ToString(), "Signed archive hash");
         Replace("MODULE.bazel", "nuget.lock(", "nuget.lock(extract={\"json_assets\":\"Newtonsoft.Json/" + archive["version"] + "\"},");
         Replace("MODULE.bazel", "use_repo(nuget, \"nuget\")", "use_repo(nuget, \"nuget\", \"json_assets\")");
+        Append(BuildFile, """
+            msbuild_sync(name="sync", projects=["Web/Web.csproj","Tests/Tests.csproj"], mappings="mappings.json", package_lock="@nuget//:packages")
+            """);
         string sync = Temp + "/sync-actions.json", graph = Temp + "/graph-actions.json";
         Bazel("run", "//:sync", "--remote_cache=", "--disk_cache=", "--execution_log_json_file=" + sync);
         Bazel("run", "//:sync", "--", "--check");
@@ -157,6 +160,8 @@ internal sealed partial class Scenario
         foreach (var path in locks.Select(n => n!.ToString()))
             Check(contract["DefinitionDigests"]![path] != null && contract["SharedInputs"]!.AsArray().Any(n => (string?)n == path), path);
         Bazel("test", "//:tests", "//:web_test", "//:published_test", "--remote_cache=", "--disk_cache=", "--test_output=errors", "--execution_log_json_file=" + graph);
+        Bazel("build", "//:contract");
+        Check(Hash(Contract) == Hash("bazel-bin/contract.sync-prepared/" + Contract), "Build contract differs from explicit sync");
         foreach (var (file, count) in new[] { (sync, 1), (graph, 0) })
         {
             var actions = Actions(file).Select(a => (string?)a["mnemonic"]).ToArray();

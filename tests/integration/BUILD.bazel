@@ -106,6 +106,7 @@ integration(
 
 integration(
     name = "catalog_web",
+    data = ["catalog-web.bazel.in"],
     fixture = "catalog-web",
     helpers = ["raw_namespace.sh"],
     inherit = ["SDK_WEB_CACHE_URL"],

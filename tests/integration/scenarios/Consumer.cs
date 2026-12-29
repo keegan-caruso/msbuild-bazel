@@ -96,7 +96,9 @@ internal sealed partial class Scenario
             return Message.Text() == "{{greeting}}" ? 0 : 1;
             """);
         foreach (var dir in new[] { "bin", "obj" }) Write($"Library/{dir}/Ignore.cs", "not C#");
+        QuickstartSync();
         Bazel("run", "//:sync");
+        QuickstartTargets();
         Contains(Read(GraphDefs), $"\"{folder}*.cs\"");
         Bazel("run", "//:sync", "--", "--check");
         App(0);

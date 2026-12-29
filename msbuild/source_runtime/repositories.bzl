@@ -10,9 +10,12 @@ def _prepare(ctx):
     ctx.report_progress("Extracting dotnet/runtime " + source["version"])
     ctx.extract(archive = ctx.path(ctx.attr.archive), stripPrefix = "runtime-" + source["revision"])
 
+    overlay = ["NuGet.config"]
+
     # Match the reviewed source adjustment for CA1830 in the bootstrap SDK.
     if source["version"] == "10.0.0":
         path = "src/tools/illink/src/linker/Linker/Driver.cs"
+        overlay.append(path)
         text = ctx.read(path)
         before = r"argBuilder.Append(new string('\\', numBackslash));"
         if text.count(before) != 1:
@@ -23,18 +26,9 @@ def _prepare(ctx):
     for path, indices in locks["files"].items():
         if not path.startswith(("eng/", "src/")) or not path.endswith(".lock.json") or ".." in path.split("/") or "\\" in path:
             fail("Invalid project lock path: " + path)
+        overlay.append(path)
         ctx.file(path, "\n".join([locks["lines"][i] for i in indices]), executable = False)
 
-    contract = json.decode(ctx.read(ctx.attr.graph))
-    if contract["SdkVersion"] != "11.0.100" or "linux-" + contract["Properties"]["TargetArchitecture"] != ctx.attr.platform:
-        fail("Standalone runtime graph has the wrong SDK or architecture")
-    restore = contract["Restore"]["Inputs"]
-    inputs = {p: True for p in contract["SharedInputs"] + restore}
-    for project in contract["Projects"].values():
-        for config in project.get("Configurations") or [project]:
-            for path in config["Inputs"]:
-                inputs[path] = True
-    ctx.symlink(ctx.attr.graph, "graph.generated.json")
     ctx.file("BUILD.bazel", """load(%s, "standalone_runtime")
 package(default_visibility = ["//visibility:public"])
 standalone_runtime(
@@ -44,8 +38,7 @@ standalone_runtime(
     bootstrap = %s,
     source = %s,
     outputs = %s,
-    inputs = %s,
-    restore_inputs = %s,
+    overlay = %s,
     packs = %s,
     web = %s,
 )
@@ -56,8 +49,7 @@ standalone_runtime(
         json.encode(str(ctx.attr.bootstrap)),
         json.encode(source),
         json.encode(json.decode(ctx.read(ctx.attr.outputs))),
-        json.encode(sorted(inputs.keys())),
-        json.encode(restore),
+        json.encode(overlay),
         json.encode(ctx.attr.packs),
         repr(ctx.attr.web),
     ))
@@ -71,7 +63,6 @@ _product = repository_rule(
         "platform": attr.string(mandatory = True),
         "archive": attr.label(mandatory = True),
         "source": attr.label(mandatory = True),
-        "graph": attr.label(mandatory = True),
         "config": attr.label(mandatory = True),
         "locks": attr.label(mandatory = True),
         "outputs": attr.label(mandatory = True),
@@ -131,7 +122,6 @@ def standalone_repositories(ctx, tag, names):
         platform = platform,
         source = pin,
         archive = "@" + native_name + "//:runtime.tar.gz",
-        graph = Label(metadata + "graph.generated.json"),
         config = Label(metadata + "NuGet.config"),
         locks = Label(metadata + "projects.lock.json"),
         outputs = Label(metadata + "outputs.json"),

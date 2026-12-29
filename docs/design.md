@@ -7,7 +7,7 @@ MSBuild builds each selected project graph in a fresh Bazel action. Bazel owns d
 | Component | Runtime model | Owns |
 | --- | --- | --- |
 | **Bazel** | Host / remote executor | Declared inputs and toolchains, action graph, AC/CAS caching, test execution |
-| **ProjectSync** | Bootstrapped against declared SDK | Project evaluation, offline Restore/qualification, emitting committed contracts and `app_graph` wrappers, `init`/`update` |
+| **ProjectSync** | Bootstrapped against declared SDK | Project evaluation, offline Restore/qualification, generating execution contracts and optional `app_graph` wrappers, `init`/`update` |
 | **GraphBuild** | Bootstrapped against declared SDK | Executing fresh MSBuild graphs (`Build`, `Pack`, `Publish`, `DesignTimeBuild`), input/reference/output verification, split publication |
 | **ArtifactTools** | Native AOT helper (managed/shell fallback) | Package validation/extraction, layout and runtime composition, MTP/VSTest protocol launch, coverage mapping, native `.deb` assembly, graph staging/bootstrapping, contract projection, `explain`/`profile` |
 | **Tooling** | Native AOT helper (managed fallback) | Repository scaffold, Starlark, and pin checks |
@@ -18,12 +18,20 @@ SDKs, runtimes, NuGet archives, and task tools are declared Bazel artifacts. Com
 
 ## Contracts and synchronization
 
-`ProjectSync` evaluates the project graph once and commits two revision-specific declarations:
+When the BUILD file declares the source set and output paths, [`msbuild_sync(contract_only = True)`](api.md#sync) produces a JSON file for `msbuild_graph` in the same Bazel invocation. Bazel can cache this action. Any change to the declared file contents can cause synchronization to run again.
+
+For workspaces that need ProjectSync to generate the Bazel targets too, explicit Sync publishes two revision-specific files before Bazel loads the generated macro.
 
 - **`graph.generated.json`:** The execution contract consumed by `GraphBuild`. Nodes are keyed by workspace-relative project path + global properties. Records definition digests, declared inputs and reviewed `compileGlobs`, bound tools/trees, output ownership directories/files, target-scoped `PackOutputFiles`/`PublishDirectory` (`ForTarget`), and qualified compiler/copy boundaries.
 - **`graph.generated.bzl`:** The generated `app_graph` macro wiring declared `srcs`, `project_outputs`, `project_artifacts`, `runtime_copies`, and direct project-reference metadata into Bazel rules.
 
 NuGet resolution runs only during explicit `msbuild_nuget_update` (or `init`/`update`), writing native project locks and `nuget.lock.json` for offline Restore. With complete `srcs`, `msbuild_sync` runs evaluation, offline Restore, and private compiler qualification (or reviewed `infer_references`) inside a cacheable Bazel action (`MSBuildSyncPrepare`); a local launcher publishes or `--check`s both files. Custom MSBuild targets, task reads, and non-default outputs require reviewed `mappings.json` attestations because evaluation does not trace arbitrary file access.
+
+### Standalone runtime graphs
+
+The runtime repository declares the source archive, locked project files, package inventory and framework producers. The product selection in `outputs.json` gives Bazel the assembly names and paths it needs during analysis.
+
+`RuntimeGraphSync` uses the bootstrap SDK and ProjectSync to evaluate the pinned sources and qualify compiler references offline. It checks the selected producers against the product declaration. It then writes the contract and copies the selected files from the pristine sources into separate `src` and `eng` trees for Restore and Build. Root files are declared individually. Both actions consume the same contract. The runtime build has no dependency on a graph in the checkout.
 
 ## Partitioning, split outputs, and invalidation
 

@@ -16,7 +16,9 @@ internal static class GraphGenerator
         }
     }
 
-    internal static void Run(SyncOptions options)
+    internal static void Run(SyncOptions options) => Evaluate(options, PublishGraph);
+
+    internal static void Evaluate(SyncOptions options, Action<EvaluatedGraph, AnalyzedGraph, GraphContract, SyncOptions> consume)
     {
         if (options.ResolveReferences && !options.PackageBuild)
         {
@@ -53,11 +55,15 @@ internal static class GraphGenerator
         using var collection = new ProjectCollection();
         var evaluated = GraphEvaluation.Evaluate(collection, resolved, sdkRoot, solution, properties, restored);
         var qualified = GraphBoundaryAnalysis.Analyze(evaluated, collection, resolved);
-        var initialContract = BuildContract(evaluated, qualified, resolved);
+        consume(evaluated, qualified, BuildContract(evaluated, qualified, resolved), resolved);
+    }
+
+    private static void PublishGraph(EvaluatedGraph evaluated, AnalyzedGraph qualified, GraphContract initialContract, SyncOptions resolved)
+    {
         var emission = GraphStarlarkEmitter.Emit(evaluated, qualified, initialContract, resolved);
         var contract = JsonSerializer.Serialize(emission.Contract, IndentedJson) + "\n";
-        Publish(options.PublicationRoot ?? options.OutputRoot, options.Check, contract, emission.Text);
-        if (options.PartitionReport)
+        Publish(resolved.PublicationRoot ?? resolved.OutputRoot, resolved.Check, contract, emission.Text);
+        if (resolved.PartitionReport)
         {
             PartitionGraph.Report(emission.PartitionGraph, emission.Plan);
         }

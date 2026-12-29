@@ -7,7 +7,7 @@ internal sealed partial class Scenario
     {
         if (!web) SyntheticLock(false);
         SelectSdk();
-        StableSdkGraph();
+        QuickstartSync();
         var paths = Env(web ? "ASPNET_TEST_METADATA" : "RUNTIME_TEST_METADATA").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         string[] hosts = web ? ["web", "future"] : ["older", "patched", "future"];
         Check(paths.Length == hosts.Length, "Unexpected runtime metadata");
@@ -81,6 +81,7 @@ internal sealed partial class Scenario
         string[] options = SdkOptions("RUNTIME_CACHE_URL");
         string tests = web ? "--test_output=all" : "--test_output=errors";
         Bazel("run", "//:sync");
+        QuickstartTargets(stable: true);
         var output = Bazel(["run", web ? "//:web_app" : "//:patched_app", ..options]);
         Contains(output, web ? "HTTP: " + Greeting : Greeting);
         Contains(output, ".NET 10.0.12");

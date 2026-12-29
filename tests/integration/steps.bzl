@@ -18,14 +18,20 @@ _CHECK = command("run", "//:sync", "--", "--check")
 _TEST = command("test", "//:tests", "--test_output=errors")
 
 QUICKSTART = [
-    _CHECK,
     command("run", "//:app", contains = ["Hello from MSBuild and Bazel"]),
     _TEST,
-    _CHECK,
+    write("Library/Auto.cs", 'public class Auto { public const string Value = "auto source"; }'),
+    write("App/Program.cs", "System.Console.WriteLine(Auto.Value);"),
+    command("run", "//:app", contains = ["auto source"]),
+    struct(absent = "graph.generated.json"),
+    struct(absent = "graph.generated.bzl"),
+    struct(delete = "Library/Auto.cs"),
+    write("App/Program.cs", "return 0;"),
     _app(),
     write("sources.json", '{"projects":{"Library/Library.csproj":{"compileGlobs":["Library/*.cs"]}}}'),
     _SYNC,
     _app(graph = True),
+    _CHECK,
     write("Library/Added.cs", 'public class Added { public const string Value = "new source"; }'),
     write("App/Program.cs", "System.Console.WriteLine(Added.Value);"),
     command("run", "//:app", contains = ["new source"]),

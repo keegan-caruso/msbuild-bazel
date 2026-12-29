@@ -9,6 +9,7 @@ _CASES = {
     "GraphOutputs": ["ArtifactTools"],
     "NativePackages": ["ArtifactTools"],
     "RuntimeLayouts": ["ArtifactTools"],
+    "RuntimeRecipes": [],
     "PackageExtraction": ["ArtifactTools"],
     "SourceSdkArchiveTests": ["ArtifactTools"],
     "Coverage": ["ArtifactTools"],
@@ -83,6 +84,13 @@ _DATA = {
     "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],
+    "RuntimeRecipes": [
+        "//msbuild/source_runtime:mappings.json",
+        "//msbuild/source_runtime:10.0.0/linux-arm64/mappings.json",
+        "//msbuild/source_runtime:10.0.0/linux-arm64/outputs.json",
+        "//msbuild/source_runtime:11.0.0/linux-arm64/mappings.json",
+        "//msbuild/source_runtime:11.0.0/linux-arm64/outputs.json",
+    ],
     "ToolChecks": ["//:.bazelversion", "//:scripts/toolchains.json"],
 }
 

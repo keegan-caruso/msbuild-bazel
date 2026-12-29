@@ -7,8 +7,9 @@ load(":check.bzl", "runtime_package_check")
 load(":native_product.bzl", "runtime_files")
 load(":package.bzl", "runtime_package")
 load(":packs.bzl", "runtime_packs")
+load(":sync.bzl", "runtime_sync")
 
-def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, inputs, restore_inputs, packs, web = False):
+def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overlay, packs, web = False):
     """Create the product and a reproducible tarball in the source repository.
 
     Args:
@@ -18,8 +19,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
         platform: Native Linux runtime identifier.
         source: Pinned dotnet/runtime source record.
         outputs: Configured framework assembly outputs selected by MSBuild.
-        inputs: Source closure from the qualified graph.
-        restore_inputs: Declared inputs to the prepared Restore.
+        overlay: Locked project files, config and patched sources.
         packs: Targeting packs needed by an app using the bootstrap SDK.
         web: Include the ASP.NET Core shared framework and targeting pack.
     """
@@ -28,22 +28,25 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, input
     version = source["version"]
     framework = version.removesuffix(".0")
     packages = "@" + prefix + "_packages//:"
+    inputs = runtime_sync("sync", prefix, source, platform, overlay, packages + "packages", constraints)
     msbuild_graph_restore(
         name = "restore",
-        contract = "graph.generated.json",
+        contract = ":sync",
         linux_stable_paths = True,
-        srcs = restore_inputs,
+        srcs = inputs.restore,
+        input_paths = inputs.restore_paths,
         package_lock = packages + "packages",
         exec_compatible_with = constraints,
         target_compatible_with = constraints,
     )
     msbuild_graph(
         name = "graph",
-        contract = "graph.generated.json",
+        contract = ":sync",
         linux_stable_paths = True,
         retain_intermediates = True,
         restore = ":restore",
-        srcs = inputs,
+        srcs = inputs.build,
+        input_paths = inputs.build_paths,
         package_lock = packages + "packages",
         project_outputs = outputs,
         exec_compatible_with = constraints,

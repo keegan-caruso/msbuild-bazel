@@ -57,9 +57,9 @@ def main():
     assert text.count('path = "../msbuild-bazel"') == 1
     module.write_text(text.replace('path = "../msbuild-bazel"', 'path = '+json.dumps(str(ROOT))))
     build = work/'BUILD.bazel'
-    build.write_text(build.read_text().replace('app_graph(name = "build")',
-        'app_graph(name = "build", linux_stable_paths=True)').replace(
-        'name = "publish",', 'name = "publish", linux_stable_paths=True,'))
+    template = (ROOT/'tests/integration/catalog-web.bazel.in').read_text()
+    split = template.index('load(":graph.generated.bzl"')
+    build.write_text(template[:split])
     mapping = work/'mappings.json'
     data = json.loads(mapping.read_text())
     data['projectDefaults']['preparedRestore'] = True
@@ -108,6 +108,7 @@ def main():
 
     try:
         invoke('bootstrap-sync', 'run', ['//:sync'])
+        build.write_text(template)
         invoke('bootstrap-check', 'run', ['//:sync'], ['--', '--check'])
         invoke('seed', 'run', ['//:app'], ['--', '--smoke'], 'HTTP: warehouse-v1')
         reference = work/f'bazel-bin/build.graph/workspace/Data/obj/Release/{framework}/ref/Data.dll'

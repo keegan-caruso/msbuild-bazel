@@ -195,23 +195,6 @@ def main():
                                  capture_output=True, text=True, timeout=120)
         if version.returncode or '9.3.3' not in version.stdout + version.stderr:
             raise RuntimeError('Expected Bazel 9.3.3: ' + version.stdout + version.stderr)
-        sync_base = [str(bazel), '--ignore_all_rc_files', '--host_jvm_args=-Xmx1024m',
-                     '--output_base=' + str(folder / 'sync-base')]
-        sync_flags = ['--jobs=2', '--local_test_jobs=1', '--disk_cache=', '--remote_cache=']
-        if args.repository_cache:
-            sync_flags.append('--repository_cache=' + str(args.repository_cache.resolve()))
-        try:
-            sync = subprocess.run(sync_base + ['run', '//:sync'] + sync_flags + ['--', '--check'],
-                                  cwd=workspace, env=environment, capture_output=True, text=True, timeout=900)
-            (folder / 'sync.log').write_text(sync.stdout + sync.stderr)
-            if sync.returncode:
-                raise RuntimeError('Public sync --check failed; see sync.log')
-        finally:
-            stopped = subprocess.run(sync_base + ['shutdown'], cwd=workspace, env=environment,
-                                     capture_output=True, text=True, timeout=60)
-            (folder / 'sync-shutdown.log').write_text(stopped.stdout + stopped.stderr)
-            if stopped.returncode:
-                raise RuntimeError('Could not stop sync Bazel server')
         for phase in ('seed', 'consumer'):
             with server.lock:
                 server.phase = phase
@@ -240,6 +223,9 @@ def main():
                     if case == 'app' and 'Hello from MSBuild and Bazel' not in output:
                         raise AssertionError(phase + ' app did not run')
                     phase_rows.extend(rows(execution))
+                sync = [r for r in phase_rows if r.get('mnemonic') == 'MSBuildSyncPrepare']
+                if len(sync) != 1 or bool(sync[0].get('cacheHit')) != (phase == 'consumer'):
+                    raise AssertionError(phase + ' unexpected contract cache status: ' + repr(sync))
                 graph = [r for r in phase_rows if r.get('mnemonic') == 'MSBuildGraph']
                 tests = [r for r in phase_rows if r.get('mnemonic') == 'TestRunner' and
                          r.get('commandArgs') and r['commandArgs'][0].endswith('/test-setup.sh')]
@@ -247,12 +233,18 @@ def main():
                     raise AssertionError(phase + ' unexpected graph action cache status: ' + repr(graph))
                 if not tests or any(r.get('cacheHit') for r in tests):
                     raise AssertionError(phase + ' test did not execute: ' + repr(tests))
+                # Bazel can leave a local parameter file beside the action's
+                # declared outputs. Only those outputs travel through the cache.
                 graph_tree = workspace / 'bazel-bin/graph.graph'
-                if not graph_tree.is_dir():
-                    raise AssertionError('Graph output tree missing')
-                snapshots[phase] = tree(graph_tree)
+                outputs = {Path(path).name for row in graph for path in row['listedOutputs']}
+                if (outputs != {'workspace', 'report.json'} or not (graph_tree / 'workspace').is_dir()
+                        or not (graph_tree / 'report.json').is_file()):
+                    raise AssertionError('Unexpected or missing quickstart graph outputs: ' + repr(outputs))
+                snapshots[phase] = {path: metadata for path, metadata in tree(graph_tree).items()
+                                    if Path(path).parts[0] in outputs}
                 (folder / (phase + '-tree.json')).write_text(json.dumps(snapshots[phase], indent=2, sort_keys=True) + '\n')
-                report['phases'][phase] = {'graphActions': len(graph), 'graphHits': sum(bool(x.get('cacheHit')) for x in graph),
+                report['phases'][phase] = {'contractHit': bool(sync[0].get('cacheHit')),
+                                           'graphActions': len(graph), 'graphHits': sum(bool(x.get('cacheHit')) for x in graph),
                                            'executedTests': len(tests), 'treeEntries': len(snapshots[phase])}
             finally:
                 stopped = subprocess.run(base + ['shutdown'], cwd=workspace, env=environment, capture_output=True, text=True, timeout=60)

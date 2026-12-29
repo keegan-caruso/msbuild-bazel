@@ -1,0 +1,139 @@
+{
+  "version": "11.0.0",
+  "multiTarget": [
+    "Microsoft.Extensions.Caching.Abstractions",
+    "Microsoft.Extensions.Configuration.Abstractions",
+    "Microsoft.Extensions.DependencyInjection.Abstractions",
+    "Microsoft.Extensions.Diagnostics.Abstractions",
+    "Microsoft.Extensions.FileProviders.Abstractions",
+    "Microsoft.Extensions.Hosting.Abstractions",
+    "Microsoft.Extensions.Logging.Abstractions",
+    "Microsoft.Extensions.Options",
+    "Microsoft.Extensions.Primitives"
+  ],
+  "evaluationItems": [
+    "AdditionalTargetFrameworkInfoProperty",
+    "CompilerVisibleItemMetadata",
+    "PackageValidationBaselineFrameworkToIgnore"
+  ],
+  "documents": {
+    "src/libraries/Directory.Build.targets": {
+      "sha256": "89b733929e066704f3083d104e11481193a1bc29110b9e8eed569211960193db"
+    },
+    "Directory.Build.targets": {
+      "sha256": "b3f43a8ba0162c988d683a60ef02e54b11d5e1d57fecc5e921dcc11a65562d81"
+    },
+    "eng/liveILLink.targets": {
+      "sha256": "8fe4319a799c600fd867cd71b9893964a80bca60cbfb9e90e6ef054756949764"
+    },
+    "eng/targetingpacks.targets": {
+      "sha256": "3bdd4eb2c8080a448f3849afe17c526b5b34a9f569885f34496fd6b0b62eed6b"
+    },
+    "eng/liveBuilds.targets": {
+      "sha256": "df159a3372e3c8d128793f3b15d9958c19078b9b96f1651198677492285c4456"
+    },
+    "eng/toolAot.targets": {
+      "sha256": "3e5da1b54e844a7c34e961c3638f609fd1f41f3a3e99918700a41ea7ea8ac844",
+      "targets": []
+    },
+    "eng/generators.targets": {
+      "sha256": "c78554ec7ed6fbe9c43694a391c049f11522c37dcd4ac5d432bfbe15ba6e7ed7"
+    },
+    "eng/resolveContract.targets": {
+      "sha256": "7e47a05e9ee9f7c6dc71e6d6c1e5fa1a5b1d229e31178c371460752047b6606a",
+      "targets": [
+        "AddImplementationAssembliesToGenAPIResolutionPath",
+        "AddResolvedMatchingContractToCompileInput",
+        "AnnotateTargetPathWithTargetPlatformMonikerWithReferenceAssembly",
+        "GenerateConditionalTypeLists",
+        "SetGenAPIProperties"
+      ]
+    },
+    "eng/versioning.targets": {
+      "sha256": "1828f2cc38e20bd7d16377baa94f574114ff60a638e7068b5b983fd05a459754"
+    },
+    "eng/intellisense.targets": {
+      "sha256": "d78f247443303e81f14d0fecf067db1673dc046202fc06867d8d455ea6a8c36f",
+      "targets": [
+        "AddCanonicalDocSourceReference",
+        "AnnotateTargetPathWithTargetPlatformMonikerWithDocFileItem",
+        "ChangeDocumentationFileForPackaging",
+        "ConsumeCanonicalDocSource",
+        "GetCanonicalDocSourceTargetFramework",
+        "PrepareIntellisensePackageXmlFile",
+        "ValidateIntellisensePackageXmlFilePathExists"
+      ]
+    },
+    "eng/packaging.targets": {
+      "sha256": "35471b9d5a5d103a0e2159f1d7b75342b0ee9a757cb71864f0e79948dddd8bb2"
+    },
+    "eng/illink.targets": {
+      "sha256": "0fd58fc7a93f1cccd497125d69bfcd2396c93714057d5f7a58bb1910c28bac95"
+    },
+    "src/tools/illink/src/ILLink.Tasks/build/Microsoft.NET.ILLink.targets": {
+      "sha256": "f01f7a4087385633e6d79bed73ecb729f24062b858aadf590e1480f19c0e97aa",
+      "targets": [
+        "ILLink",
+        "PrepareForILLink",
+        "_ComputeManagedAssemblyToLink",
+        "_PrepareTrimConfiguration",
+        "_RunILLink"
+      ]
+    },
+    "src/tools/illink/src/ILLink.Tasks/ILLink.Tasks.csproj": {
+      "sha256": "b3376f5cc8f20e8bac12841cc48b437d131eb04a4bdb393ef7112803f2c2e4da"
+    },
+    "src/tools/illink/src/linker/Mono.Linker.csproj": {
+      "sha256": "67e01b7d5b59560284592a129c7273da28b21c7ae10fbd0653a958f4ffa8a533"
+    },
+    "src/libraries/System.Runtime.InteropServices/src/System.Runtime.InteropServices.csproj": {
+      "sha256": "438d1b61f4fb83163d1f4e9c4b760dfe7c40e2852611036fed39d63c3de41cf4"
+    },
+    "src/libraries/System.Linq/src/System.Linq.csproj": {
+      "sha256": "04509b252be14b9cdcadb802a7ad02a11300bebf4b6cc8bb849a9144404a98c3"
+    },
+    "src/libraries/System.Diagnostics.DiagnosticSource/src/System.Diagnostics.DiagnosticSource.csproj": {
+      "sha256": "a8118d62db1dee19a9ed273e76b74979b02ae44546180e08c56bcd8c5be68b9b"
+    },
+    "src/libraries/System.Runtime.InteropServices/gen/ComInterfaceGenerator/ComInterfaceGenerator.csproj": {
+      "sha256": "8865c8c88eed034e11da046ad30f5356556b29735e3cab48ca24f25e5db7ac96"
+    },
+    "src/libraries/System.Runtime.InteropServices/gen/LibraryImportGenerator/LibraryImportGenerator.csproj": {
+      "sha256": "772161ab539f9142094cad16a8f2a7ca92ef0c3d0912ea2f66d4211edfd707ad"
+    },
+    "src/libraries/System.Runtime.InteropServices/gen/DownlevelLibraryImportGenerator/DownlevelLibraryImportGenerator.csproj": {
+      "sha256": "ab27b925b60ea495458ae2a9196efc5ecd7af54c8c091e5127b05491b03f9243"
+    },
+    "src/libraries/System.Runtime.InteropServices/gen/Microsoft.Interop.SourceGeneration/Microsoft.Interop.SourceGeneration.csproj": {
+      "sha256": "3ebde280198543a27f955236b3553be25ff196690fb7653099a60c2398e1dc17"
+    },
+    "src/libraries/System.Text.Json/gen/System.Text.Json.SourceGeneration.Roslyn4.0.csproj": {
+      "sha256": "229fe533b86e56fbb1ab487fa05dfc835fbddd62e575b1508036eac0aec2f3d5"
+    },
+    "src/libraries/System.Text.Json/gen/System.Text.Json.SourceGeneration.Roslyn4.4.csproj": {
+      "sha256": "9e7c9c49c31d00a9421c6103b427c5d6209c5b0a766f5638f12c42f72568d0a6"
+    },
+    "eng/common/native/LocateNativeCompiler.targets": {
+      "sha256": "107bed7514d6e26fc84165c780c5ed9b95b835af63c830b2eb5ebff8798828b8",
+      "targets": [
+        "LocateNativeCompiler"
+      ],
+      "tasks": [],
+      "inputs": [
+        "eng/common/native/init-compiler.sh"
+      ]
+    },
+    "src/libraries/System.Linq.Expressions/src/System.Linq.Expressions.csproj": {
+      "sha256": "19dcdd4132d02adb975b0bf83e5814cd992889d8f0732085c0d1044c486e94d1"
+    },
+    "src/libraries/System.Net.NameResolution/src/System.Net.NameResolution.csproj": {
+      "sha256": "d99589368a6efe36473df4ade40645ba7f3dc2272f7f7c34c94c7c8d01c1df44"
+    },
+    "src/libraries/System.Net.Quic/src/System.Net.Quic.csproj": {
+      "sha256": "fabb6c45ff79057454221a6e34ade68461cec074c58a3584ad7b1b34aa744b77"
+    },
+    "src/libraries/System.Net.Security/src/System.Net.Security.csproj": {
+      "sha256": "0d63d276ecf599c2ba9d49cdeaafb420f8c4aedc93a1d7fa9bbaaa6519802e20"
+    }
+  }
+}
