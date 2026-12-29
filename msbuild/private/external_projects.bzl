@@ -378,7 +378,8 @@ def select_projects(ctx, graphs, tc):
         return None
     if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.restore or ctx.attr.retain_intermediates:
         fail("Project selection requires split_outputs on Build with fresh Restore and no intermediate export")
-    if ctx.attr.bindings or ctx.attr.input_paths or ctx.attr.packages or (ctx.attr.package_lock and not (ctx.attr.cache_restore)):
+    mapped_sources = ctx.attr.share_restore and not tc.is_windows
+    if ctx.attr.bindings or (ctx.attr.input_paths and not mapped_sources) or ctx.attr.packages or (ctx.attr.package_lock and not ctx.attr.cache_restore):
         fail("Project selection requires plain synchronized SDK projects")
 
     batch = ctx.attr.partition_contracts[PartitionContractsInfo] if ctx.attr.partition_contracts else None

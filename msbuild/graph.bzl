@@ -82,7 +82,7 @@ def _restore_outputs(ctx):
         # can be consumed independently when the directories do not overlap.
         inputs = {project: [] for project in ctx.attr.project_inputs}
         folders = {project.rpartition("/")[0]: True for project in inputs}
-        if not inputs or "" in folders or len(folders) != len(inputs) or any(["/" in folder for folder in folders]):
+        if not inputs or "" in folders or len(folders) != len(inputs):
             return None
 
     # Reserve both shared outputs before declaring any project trees. Check
@@ -181,7 +181,7 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, group):
                                         ctx.attr.share_restore or ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
     shared = ctx.attr.share_restore and not per_partition
-    if shared and (tc.is_windows or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock or ctx.attr.input_paths):
+    if shared and (tc.is_windows or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
     if prepare and (per_partition or (tc.is_windows and ctx.attr.optional_restore)):
         return struct(skip_prepare = True)
@@ -347,7 +347,7 @@ def _register_graph(ctx, prepare):
     if selection:
         for destination, artifact in selection.compiler_inputs.items():
             stage(artifact, destination)
-    build_inputs = {path: True for paths in ctx.attr.project_inputs.values() for path in paths} if shared and prepare else {}
+    build_inputs = {path: True for paths in ctx.attr.project_inputs.values() for path in paths} if shared and (prepare or ctx.attr.input_paths) else {}
     for path in ctx.attr.project_definitions:
         build_inputs.pop(path, None)
     compile_only = {path: True for path in ctx.attr.restore_compile_inputs} if cached and prepare and not group else {}
@@ -358,7 +358,7 @@ def _register_graph(ctx, prepare):
         if not path.startswith(prefix):
             fail("Graph source is outside source_root: " + path)
         relative = path[len(prefix):]
-        if relative in build_inputs or (selection and relative in selection.excluded):
+        if (prepare and relative in build_inputs) or (selection and relative in selection.excluded):
             continue
         if direct_build and (not file.is_source or file.path != relative or file.is_directory):
             fail("sandbox_inputs requires regular source files at their workspace paths")
@@ -376,12 +376,25 @@ def _register_graph(ctx, prepare):
             coverage_sources.update({file.path: file for file in source_set.own_compile})
         else:
             coverage_dependencies.append(source_set.coverage)
+    remapped = []
+    mapped_compile = {path: True for path in ctx.attr.restore_compile_inputs} if shared and ctx.attr.input_paths else {}
     for target, relative in ctx.attr.input_paths.items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1:
             fail("Graph input_paths requires one file or directory per label")
         if not safe_relative_path(relative):
             fail("Graph input_paths requires safe workspace-relative paths")
+        if shared:
+            # Sync supplies logical Compile inputs. Keep generated C# out of
+            # Restore and unrelated partitions just like authored sources.
+            file = files[0]
+            if (file.is_source or file.is_directory or file.extension != "cs" or not file.path.startswith("bazel-out/") or
+                not relative.endswith(".cs") or relative not in build_inputs or not mapped_compile.pop(relative, None) or relative in coverage_sources or
+                any([part.startswith(".") or part.lower() in ["external", "bazel-out", "bin", "obj"] for part in relative.split("/")])):
+                fail("share_restore input_paths requires unique generated C# project inputs: " + relative)
+            if prepare or relative in selection.excluded:
+                continue
+            remapped.append((file, relative))
         stage(files[0], relative)
         if files[0].extension == "cs":
             coverage_sources[relative] = files[0]
@@ -443,6 +456,7 @@ def _register_graph(ctx, prepare):
         env = action_env,
         resources = resources,
         prepare = prepare,
+        remapped = remapped,
         source_staging = source_staging,
         package_staging = package_staging,
     )
@@ -502,6 +516,7 @@ _COMMON_GRAPH_ATTRS = {
     "partition_contracts": attr.label(providers = [PartitionContractsInfo]),
     "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
     "project_definitions": attr.string_list(),
+    "restore_compile_inputs": attr.string_list(),
     "resolve_external_dependencies": attr.bool(),
     "reference_inputs": attr.bool(),
     "project_outputs": attr.string_list_dict(),
@@ -526,7 +541,6 @@ _BUILD_ATTRS = {
 _RESTORE_ATTRS = {
     "optional_restore": attr.bool(default = False),
     "project_packages": attr.string_list_dict(),
-    "restore_compile_inputs": attr.string_list(),
     "restore_partition": attr.string(),
 }
 
@@ -676,6 +690,8 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
         _msbuild_graph(name = name, **kwargs)
         return
 
+    if kwargs.get("share_restore") and kwargs.get("input_paths"):
+        kwargs["restore_compile_inputs"] = restore_compile_inputs
     definitions_set = {path: True for path in kwargs.get("project_definitions", [])}
     project_inputs_map = kwargs.get("project_inputs", {})
     glob_excludes = ["**/bin/**/*.cs", "**/obj/**/*.cs", "**/bazel-*/**/*.cs", "**/.*/**/*.cs", "**/.*"]

@@ -33,6 +33,26 @@ public sealed class ProducerInputs : InputFixture
     }
 
     [Fact]
+    public void SharedEvaluationProducersCannotSkipRestore()
+    {
+        using var producer = new TemporaryFolder();
+        File.WriteAllText(producer.At("Mapped.cs"), "public class Generated {}");
+        var flags = Manifest(producer, """
+            {"inputs":[{"path":"App/Mapped.cs","label":":producer","runfile":"Mapped.cs"}],"packages":[]}
+            """);
+        const string app = "App/App.csproj";
+        Write("Lib/Lib.csproj", Project.Replace("<OutputType>Exe</OutputType>", ""));
+        string xml = Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup></Project>""");
+        Write(app, xml);
+        Sync(flags: flags, entry: app);
+        Assert.Contains("restore_compile_inputs = [\"App/Mapped.cs\"]", Read(Declaration));
+        Write(app, xml.Replace("</ItemGroup>", """<ProducerFiles Include="Mapped.cs" /></ItemGroup>"""));
+        Sync(Mapping(app, new { evaluationItems = new[] { "ProducerFiles" } }), flags, entry: app);
+        Assert.Contains("App/Mapped.cs", Strings(Graph()["SharedInputs"]));
+        Assert.Contains("restore_compile_inputs = []", Read(Declaration));
+    }
+
+    [Fact]
     public void RemovedModeFlagIsRejected() => Assert.Contains("Unknown", Sync(flags: ["--graph"], success: false));
 
     [Fact]

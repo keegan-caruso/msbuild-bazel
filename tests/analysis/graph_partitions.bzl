@@ -11,6 +11,20 @@ def _sandbox_inputs_flag(env, target, expected_direct):
     is_direct = "sandbox-action" in build.argv
     env.expect.that_bool(is_direct).equals(expected_direct)
 
+def _sandbox_generated_input(env, targets):
+    build = action(targets.app, "MSBuildGraph")
+    env.expect.that_collection(build.argv).contains("sandbox-action")
+    source = "tests/analysis/Produced.cs"
+    env.expect.that_collection(paths(build.inputs)).contains(source)
+    env.expect.that_bool(build.argv[build.argv.index("src/App/Mapped.cs") - 1].endswith("/" + source)).equals(True)
+    lib = paths(action(targets.lib, "MSBuildGraph").inputs)
+    env.expect.that_collection(lib).not_contains(source)
+    prefix = "tests/analysis/mapped_partition_restore.restore/src/"
+    env.expect.that_collection(lib).contains(prefix + "Lib/obj")
+    env.expect.that_collection(lib).not_contains(prefix + "App/obj")
+    env.expect.that_collection(paths(build.inputs)).contains(prefix + "App/obj")
+    env.expect.that_collection(paths(action(targets.restore, "MSBuildGraphRestore").inputs)).not_contains(source)
+
 def _xmldoc_mode(env, targets):
     restore = action(targets.restore, "MSBuildGraphRestore")
     env.expect.that_str(restore.env.get("NUGET_XMLDOC_MODE", "")).equals("skip")
@@ -254,6 +268,34 @@ def partitions_tests(name, common):
         },
         impl = lambda env, target: _sandbox_inputs_flag(env, target, False),
     )
+    native.genrule(name = "produced_cs", outs = ["Produced.cs"], cmd = "touch $@", tags = ["manual"])
+    app = "src/App/App.csproj"
+    lib = "src/Lib/Library.csproj"
+    mapped = dict(
+        boundary,
+        source_root = "",
+        runner = ":adapter_runner",
+        split_outputs = False,
+        share_restore = True,
+        sandbox_inputs = True,
+        partitions = {"app": [app], "lib": [lib]},
+        project_inputs = {app: [app, "src/App/Mapped.cs"], lib: [lib]},
+        project_definitions = [app, lib],
+        project_references = {app: [lib], lib: []},
+        project_outputs = {app + "|net10.0": ["app", "App.dll", "Exe"], lib + "|net10.0": ["lib", "Library.dll", "Library"]},
+        project_artifacts = {lib + "|net10.0": ["obj/ref/Library.dll", "lib/Library.pdb"]},
+    )
+    msbuild_graph(name = "mapped_shared", input_paths = {":produced_cs": "src/App/Mapped.cs"}, **mapped)
+    failure_test(name + "_sandbox_shared_mapping", ":mapped_shared_partition_restore", "requires unique generated C# project inputs")
+    mapped["restore_compile_inputs"] = ["src/App/Mapped.cs"]
+    msbuild_graph(name = "mapped", input_paths = {":produced_cs": "src/App/Mapped.cs"}, **mapped)
+    analysis_test(
+        name = name + "_sandbox_generated_input",
+        targets = {"app": ":mapped__app", "lib": ":mapped__lib", "restore": ":mapped_partition_restore"},
+        impl = _sandbox_generated_input,
+    )
+    msbuild_graph(name = "mapped_source", input_paths = {"Source.cs": "src/App/Mapped.cs"}, **mapped)
+    failure_test(name + "_sandbox_source_mapping", ":mapped_source__app", "requires unique generated C# project inputs")
     msbuild_graph(
         name = "cpu_graph",
         partitions = groups,

@@ -132,16 +132,16 @@ internal static class SandboxBuild
             ? contract.ExternalProjects.Values.Where(project => !project.ReferenceOnly)
                 .Select(project => project.DependenciesPath).ToHashSet(StringComparer.Ordinal)
             : [];
-        var copies = new Dictionary<string, string>(StringComparer.Ordinal);
+        var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
         var files = new ContractFiles(normalizedRoot, normalizedRoot, links);
         var inputs = contract.SharedInputs.ToHashSet(StringComparer.Ordinal);
-        var folders = new HashSet<string>(StringComparer.Ordinal);
+        var folders = new SandboxProjectFolders();
         foreach (var (project, declaration) in contract.Projects)
         {
             if (declaration.Configurations is not [var configuration] || declaration.OutputDirectories.Length != 0 ||
-                !GraphProjectKind.HasSandboxLayout(project, configuration.OutputDirectories, folders))
+                !folders.TryAdd(project, configuration.OutputDirectories))
             {
-                throw new InvalidDataException("sandbox_inputs requires separate top-level projects with standard bin and obj directories: " + project);
+                throw new InvalidDataException("sandbox_inputs requires disjoint project folders with standard bin and obj directories: " + project);
             }
             var folder = Path.GetDirectoryName(project);
             inputs.Add(project);
@@ -165,6 +165,44 @@ internal static class SandboxBuild
         inputs.ExceptWith(references);
         string? outerRoot = null;
         var checkedParents = new HashSet<string>(StringComparer.Ordinal) { normalizedRoot };
+        for (var i = 0; i < referencePaths.Length; i += 2)
+        {
+            var path = referencePaths[i];
+            var relative = referencePaths[i + 1];
+            var generated = path.EndsWith(".cs", StringComparison.Ordinal) && relative.EndsWith(".cs", StringComparison.Ordinal) &&
+                SandboxProjectFolders.IsWorkspacePath(relative) && !contract.Projects.ContainsKey(relative) &&
+                contract.DefinitionDigests?.ContainsKey(relative) != true && inputs.Remove(relative);
+            var required = generated || references.Remove(relative);
+            if ((!required && !unusedGroupMetadata.Remove(relative)) || !path.StartsWith("bazel-out/", StringComparison.Ordinal) ||
+                !RelativePathComponents.IsSafeRelative(path))
+            {
+                throw new InvalidDataException("Unexpected sandbox reference: " + relative);
+            }
+            if (!required)
+            {
+                continue;
+            }
+            if (!RelativePathComponents.IsSafeRelative(relative))
+            {
+                throw new InvalidDataException("Unsafe sandbox reference: " + relative);
+            }
+            var linkPath = Path.Combine(normalizedRoot, path);
+            ContractFiles.RequireRealParents(normalizedRoot, linkPath, relative, checkedParents);
+            var target = ResolveSandboxLink(normalizedRoot, linkPath, relative, path, sourceInput: false, ref outerRoot);
+            links.Add(relative, target);
+            if (generated && Path.Exists(files.Resolve(relative)))
+            {
+                throw new InvalidDataException("Expected an empty sandbox input path: " + relative);
+            }
+            if (direct && !generated)
+            {
+                links.AddReference(relative, linkPath);
+            }
+            else
+            {
+                aliases.Add(relative, target);
+            }
+        }
         foreach (var relative in inputs)
         {
             if (!RelativePathComponents.IsSafeRelative(relative) || relative.StartsWith("bazel-out/", StringComparison.Ordinal) ||
@@ -177,42 +215,21 @@ internal static class SandboxBuild
             var target = ResolveSandboxLink(normalizedRoot, linkPath, relative, relative, sourceInput: true, ref outerRoot);
             links.Add(relative, target);
         }
-        for (var i = 0; i < referencePaths.Length; i += 2)
-        {
-            var path = referencePaths[i];
-            var relative = referencePaths[i + 1];
-            var required = references.Remove(relative);
-            if ((!required && !unusedGroupMetadata.Remove(relative)) || !path.StartsWith("bazel-out/", StringComparison.Ordinal) ||
-                !RelativePathComponents.IsSafeRelative(path))
-            {
-                throw new InvalidDataException("Unexpected sandbox reference: " + relative);
-            }
-            if (!required)
-            {
-                continue;
-            }
-            if (direct)
-            {
-                var linkPath = Path.Combine(normalizedRoot, path);
-                ContractFiles.RequireRealParents(normalizedRoot, linkPath, relative, checkedParents);
-                var target = ResolveSandboxLink(normalizedRoot, linkPath, relative, path, sourceInput: false, ref outerRoot);
-                links.Add(relative, target);
-                links.AddReference(relative, linkPath);
-            }
-            else
-            {
-                copies.Add(relative, path);
-            }
-        }
         if (references.Count != 0)
         {
             throw new InvalidDataException("Missing sandbox references");
         }
-        foreach (var (relative, source) in copies)
+        // Preserve SDK adjacency without copying the declared files. Use the
+        // verified absolute targets, so aliases never chain through other links.
+        foreach (var (relative, target) in aliases)
         {
             var destination = files.Resolve(relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(source, destination);
+            File.CreateSymbolicLink(destination, target);
+            if (relative.StartsWith(".graph-refs/", StringComparison.Ordinal))
+            {
+                links.AddReference(relative, destination);
+            }
         }
         return links;
     }

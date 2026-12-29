@@ -3,20 +3,41 @@ using Microsoft.Build.Graph;
 
 namespace RulesMSBuild;
 
+// Sync selects the default and the runner rechecks it before writing.
+// Disallow nested projects in either discovery order. Siblings can share
+// ancestors because their private bin and obj directories are disjoint.
+internal sealed class SandboxProjectFolders
+{
+    private readonly HashSet<string> folders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> parents = new(StringComparer.OrdinalIgnoreCase);
+
+    internal static bool IsWorkspacePath(string path) => RelativePathComponents.IsSafeRelative(path) &&
+        !path.Split('/').Any(part => part.StartsWith('.') || part.ToLowerInvariant() is "external" or "bazel-out" or "bin" or "obj");
+
+    internal bool TryAdd(string project, string[] outputs)
+    {
+        var folder = RelativePathComponents.LogicalParent(project);
+        if (folder is null || !IsWorkspacePath(project) || parents.Contains(folder) || !folders.Add(folder))
+        {
+            return false;
+        }
+        for (var parent = RelativePathComponents.LogicalParent(folder); parent is not null; parent = RelativePathComponents.LogicalParent(parent))
+        {
+            if (folders.Contains(parent))
+            {
+                return false;
+            }
+            parents.Add(parent);
+        }
+        return outputs.All(path => RelativePathComponents.IsSafeRelative(path) &&
+            (path.StartsWith(folder + "/bin/", StringComparison.Ordinal) || path.StartsWith(folder + "/obj/", StringComparison.Ordinal)));
+    }
+}
+
 // Traversal and NoTargets import the .NET SDK without compiling an assembly.
 // Keep evaluated properties intact; only artifact/cache classification differs.
 internal static class GraphProjectKind
 {
-    // Sync selects the default and the runner rechecks this before writing.
-    internal static bool HasSandboxLayout(string project, string[] outputs, HashSet<string> folders)
-    {
-        var folder = Path.GetDirectoryName(project);
-        return !string.IsNullOrEmpty(folder) && !folder.Contains('/') && !folder.Contains('\\') &&
-            !folder.StartsWith('.') && folder is not ("external" or "bazel-out") && folders.Add(folder) &&
-            outputs.All(path => path.StartsWith(folder + "/bin/", StringComparison.Ordinal) ||
-                path.StartsWith(folder + "/obj/", StringComparison.Ordinal));
-    }
-
     // C++/CLI can consume implementation DLLs through custom reference items.
     // F# inline bodies and optimization metadata live in implementation DLLs.
     internal static HashSet<ProjectGraphNode> ImplementationReferenceNodes(ProjectGraph graph)

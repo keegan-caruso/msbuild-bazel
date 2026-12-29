@@ -298,7 +298,7 @@ internal static class GraphBoundaryAnalysis
     {
         var packaging = new PackagingOutputs(evaluated.Graph, evaluated.Relative);
         var declarations = new Dictionary<string, ProjectContract>(StringComparer.Ordinal);
-        var sandboxFolders = new HashSet<string>(StringComparer.Ordinal);
+        var sandboxFolders = new SandboxProjectFolders();
         var sandboxLayout = true;
         var dependencyCopies = new List<KeyValuePair<string, string>>();
         foreach (var group in evaluated.Graph.ProjectNodes.GroupBy(node => metadata[node].RelativePath)
@@ -339,7 +339,7 @@ internal static class GraphBoundaryAnalysis
                     PublishDirectory: packaging.PublishDirectory(node));
             }).ToArray();
             sandboxLayout = sandboxLayout && configurations.Length == 1 &&
-                GraphProjectKind.HasSandboxLayout(group.Key, configurations[0].OutputDirectories, sandboxFolders);
+                sandboxFolders.TryAdd(group.Key, configurations[0].OutputDirectories);
             foreach (var configured in configurations)
             {
                 dependencyCopies.AddRange(configured.DependencyCopies!);
