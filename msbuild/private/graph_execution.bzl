@@ -1,6 +1,6 @@
 """Graph action execution dispatch: direct sandbox, BuildLauncher, shell, and Bubblewrap."""
 
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
+load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 load(":native_tools.bzl", "NATIVE_TOOLS_TYPE", "build_launcher", "unified_native_tools")
 load(":paths.bzl", "TOOLCHAIN")
 
@@ -63,7 +63,7 @@ def run_direct_graph(ctx, plan, exec_spec):
     action_inputs = exec_spec.inputs
     outputs = exec_spec.outputs
     unused = exec_spec.unused
-    action_env = exec_spec.env
+    action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
     resources = exec_spec.resources
     shared = plan.shared
     cached = plan.cached
@@ -124,7 +124,7 @@ def run_staged_graph(ctx, plan, exec_spec):
     action_inputs = exec_spec.inputs
     outputs = exec_spec.outputs
     unused = exec_spec.unused
-    action_env = exec_spec.env
+    action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
     resources = exec_spec.resources
     linux_stable_paths = exec_spec.linux_stable_paths
     prepare = exec_spec.prepare
@@ -190,6 +190,10 @@ def run_staged_graph(ctx, plan, exec_spec):
         params.set_param_file_format("multiline")
         params.use_param_file("@%s", use_always = True)
     if native_launcher and not linux_stable_paths:
+        # v0.1.1 owns a random staging directory. Let GraphBuild claim the
+        # stable name for the duration of an in-process publication only.
+        if not prepare and args["target"] != "DesignTimeBuild":
+            action_env["RULES_MSBUILD_RELEASED_GRAPH_OUTPUT"] = args["output"]
         ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", params], **action)
         return
 

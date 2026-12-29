@@ -62,13 +62,14 @@ _graph_command_rule = rule(
 
 def _graph_args(env, target, direct, deferred, native, placeholder = False):
     info = target[_CommandInfo]
+    build = action(target, "MSBuildGraph")
+    env.expect.that_bool("RULES_MSBUILD_RELEASED_GRAPH_OUTPUT" in build.env).equals(False)
     expected = [("" if placeholder and index == 1 else info.source.path, "direct ' $path" + str(index)) for index in range(direct)]
     expected += [(info.tree.path if index == 0 else ("" if placeholder else info.source.path), "deferred ' $path" + str(index)) for index in range(deferred)]
     if native:
         data = request(target, ".graph-request.json")
         env.expect.that_str(json.encode([(row["source"], row["destination"]) for row in data["inputs"]])).equals(json.encode(expected))
     else:
-        build = action(target, "MSBuildGraph")
         start = build.argv.index(info.source.path)
 
         # The runner occupies field 1; source/destination pairs follow all

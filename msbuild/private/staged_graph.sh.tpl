@@ -14,12 +14,14 @@ shift 12
 scratch=$(mktemp -d)
 staging=""
 trap 'rm -rf "$scratch"; if test -n "$staging"; then rm -rf "$staging"; fi' EXIT
-if test "$mode" = action && test "$target" != DesignTimeBuild; then
-    # Keep private staging on the output volume for same-volume publication.
+if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then
+    staging="$scratch/restore"
+elif test "$mode" = action && test "$target" != DesignTimeBuild; then
+    # Arm cleanup only after claiming our own directory on the output volume.
     mkdir -p "$output"
-    staging=$(mktemp -d "$output/.stage.XXXXXXXX")
+    mkdir "$output/.stage"
+    staging="$output/.stage"
 fi
-if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then staging="$scratch/restore"; fi
 build_root="${staging:-$output}"
 workspace="$build_root/workspace"
 mkdir -p "$workspace"

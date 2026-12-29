@@ -28,6 +28,47 @@ public sealed class GraphPackagingOutputs : ToolFixture
         .Select(p => Path.GetRelativePath(PathOf(path), p).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray() : [];
 
     [Fact]
+    public void ReleasedLauncherBorrowsOnlyItsOwnStagingDirectory()
+    {
+        const string staging = "out/.stage.random", root = staging + "/workspace";
+        Write(root + "/Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <Deterministic>false</Deterministic>
+                <AssemblyName Condition="'$(Deterministic)' != 'true'">Unexpected</AssemblyName>
+              </PropertyGroup>
+            </Project>
+            """);
+        Write(root + "/Lib/Code.cs", "public class Lib {}");
+        Invoke(Runner, true, PathOf(root), SelectedSdk, "Lib/Lib.csproj");
+        File.Copy(PathOf(root + "/graph.generated.json"), PathOf("contract.json"));
+        (int Code, string Stdout, string Stderr) Build(string declared = "out", string contract = "contract.json") =>
+            Run(Dotnet, [GraphRunner, "action", Path.GetFullPath(PathOf(root)), PathOf(contract), Path.GetFullPath(PathOf(staging + "/report.json")),
+                "Build", "--publish", PathOf("out"), "0"], env: new Dictionary<string, string?>
+                {
+                    ["RULES_MSBUILD_RELEASED_GRAPH_OUTPUT"] = PathOf(declared)
+                });
+
+        Assert.Contains("Unexpected released graph staging", Build("another").Stderr);
+        Write("out/.stage/occupied", "other action");
+        Assert.NotEqual(0, Build().Code);
+        Assert.Equal("other action", Read("out/.stage/occupied"));
+        Directory.Move(PathOf("out/.stage"), PathOf("occupied"));
+        Assert.NotEqual(0, Build(contract: "missing.json").Code);
+        Assert.False(Directory.Exists(PathOf("out/.stage")));
+        Assert.True(File.Exists(PathOf(root + "/Lib/Code.cs")));
+        var result = Build();
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        // Windows can present the workspace through a shorter directory alias.
+        if (!OperatingSystem.IsWindows())
+            Assert.Contains(".stage/workspace/Lib/bin/Release/net11.0/Lib.dll", result.Stdout.Replace('\\', '/'));
+        Assert.True(File.Exists(PathOf("out/workspace/Lib/bin/Release/net11.0/Lib.dll")));
+        Assert.True(Directory.Exists(PathOf(staging)));
+        Assert.False(Directory.Exists(PathOf("out/.stage")));
+    }
+
+    [Fact]
     public void IsolatedPublicationSeparatesOnlyEvaluatedIntermediateRoots()
     {
         Manifest(new { Inputs = new[] { "App.csproj" }, OutputDirectories = new[] { "build/tmp", "obj/product" }, OutputFiles = new[] { "build/tmp/explicit.txt" } });

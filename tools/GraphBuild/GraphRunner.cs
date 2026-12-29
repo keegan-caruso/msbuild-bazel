@@ -107,7 +107,6 @@ internal static class GraphRunner
             {
                 Properties = new(contract.Properties, StringComparer.OrdinalIgnoreCase)
                 {
-                    ["Deterministic"] = "true",
                     ["DeterministicTimestamp"] = "1980-01-01T00:00:00Z"
                 }
             };
