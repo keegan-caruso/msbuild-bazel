@@ -87,7 +87,7 @@ native_repositories = repository_rule(
     implementation = _native,
     attrs = {
         "controller": attr.string(mandatory = True),
-        "_runtime": attr.label(default = Label("//:tests/runtime/native-packages.json")),
-        "_overlay": attr.label(default = Label("//:tests/source_sdk/native_overlay/packages.json")),
+        "_runtime": attr.label(default = Label("//msbuild/source_native:native-packages.json")),
+        "_overlay": attr.label(default = Label("//msbuild/source_native:sdk-overlay.json")),
     },
 )

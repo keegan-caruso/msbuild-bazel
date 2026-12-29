@@ -22,9 +22,12 @@ internal static partial class Preparation
             foreach (string name in new[] { "__init__.py", "common.py", "native.py", "recipes.py", "state.py" })
                 File.Copy(Combine(Root, "scripts/source_runtime", name), Combine(scripts, name));
             foreach (string name in new[] { "native_assembly.py", "native_environment.py", "native_driver.py", "system_bwrap.py",
-                "NativeBuild.cs.txt", "NativePreparation.cs.txt", "native_action.bzl", "native_inputs.bzl", "source_repository.bzl",
-                "native-packages.json", "native-packages-shared-x64.json", "native-packages-x64.json", "native-packages-sdk-x64.json" })
+                "native_inputs.bzl", "source_repository.bzl", "native-packages-sdk-x64.json" })
                 File.WriteAllBytes(Combine(runtime, name), File.ReadAllBytes(Combine(Root, "tests/runtime", name)));
+            string assets = Directory.CreateDirectory(Combine(root, "msbuild/source_native")).FullName;
+            foreach (string name in new[] { "NativeBuild.cs.txt", "NativePreparation.cs.txt", "native_action.bzl",
+                "native-packages.json", "native-packages-shared-x64.json", "native-packages-x64.json" })
+                File.WriteAllBytes(Combine(assets, name), File.ReadAllBytes(Combine(Root, "msbuild/source_native", name)));
 
             var arm = Read(Combine(Example, "source.json"));
             var x64 = Read(Combine(Example, "source-x64.json"));
@@ -110,7 +113,7 @@ internal static partial class Preparation
             Require(accounts.Length > 0 && Run("python3", [environment, "sdk-prefix", "x64"]) == sdkInputs["prefix"] + accounts,
                 "Missing SDK account guard");
             TestAccounts(root, accounts);
-            TestToolchainPins(runtime);
+            TestToolchainPins(runtime, assets);
 
             var original = Expanded(Catalog("x64"));
             foreach (var (field, value, message) in new[]
@@ -121,7 +124,7 @@ internal static partial class Preparation
             {
                 var changed = original.DeepClone();
                 changed["packages"]!.AsArray().Single(p => (string?)p!["name"] == "clang-18")![field] = value;
-                Write(Combine(runtime, "native-packages-x64.json"), changed);
+                Write(Combine(assets, "native-packages-x64.json"), changed);
                 Fails(() => Catalog("x64"), message);
             }
             Console.WriteLine("Native catalog, SDK account and architecture checks passed");
@@ -162,7 +165,7 @@ internal static partial class Preparation
         }
     }
 
-    static void TestToolchainPins(string runtime)
+    static void TestToolchainPins(string runtime, string assets)
     {
         var inputs = File.ReadAllText(Combine(runtime, "native_inputs.bzl"));
         Require(inputs.Contains("sealed_defaults = True") && inputs.Contains("aliases[\"lib64\"] = \"usr/lib64\""), "Changed compiler defaults");
@@ -171,7 +174,7 @@ internal static partial class Preparation
         foreach (string name in new[] { "clang", "clang++", "ld.lld", "llvm-ar", "llvm-objcopy", "llvm-strip" })
             Require(aliases.Contains($"\"usr/bin/{name}\": \"usr/bin/{name}-18\""), "Incorrect tool alias: " + name);
         var docker = File.ReadAllText(Combine(Root, "containers/runtime-demo.Dockerfile"));
-        var catalog = Read(Combine(runtime, "native-packages.json"));
+        var catalog = Read(Combine(assets, "native-packages.json"));
         var packages = catalog["packages"]!.AsArray().ToDictionary(p => p!["name"]!.ToString(), p => p!["version"]!.ToString());
         Require(!docker.Contains("clang clang-") && !docker.Contains("build-essential") &&
             (string?)catalog["distribution"] == "ubuntu-26.04" && packages.ContainsKey("coreutils-from-gnu") &&

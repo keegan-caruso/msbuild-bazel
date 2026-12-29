@@ -1,8 +1,8 @@
 """Standalone CoreCLR, libraries and host actions for Ubuntu Linux."""
 
-load("//:tests/runtime/native_action.bzl", "native_graph_driver", "native_runtime")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
+load("//msbuild/source_native:native_action.bzl", "native_graph_driver", "native_runtime")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
 

@@ -1,0 +1,9 @@
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(
+    glob(["test_*.py"]),
+    visibility = ["//tests/suites:__pkg__"],
+)

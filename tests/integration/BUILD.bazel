@@ -7,6 +7,7 @@ load(":steps.bzl", "QUICKSTART")
 
 filegroup(
     name = "starlark_sources",
+    testonly = True,
     srcs = ["BUILD.bazel"] + glob(
         [
             "*.bzl",
@@ -20,6 +21,7 @@ filegroup(
 
 filegroup(
     name = "integration_sources",
+    testonly = True,
     srcs = [
         "Integration.csproj",
         "Scenario.cs",
@@ -54,7 +56,7 @@ filegroup(
 pkg_tar(
     name = "native_preparation_helpers",
     testonly = True,
-    srcs = ["//:native_preparation_sources"],
+    srcs = ["//tests/runtime:native_preparation_sources"],
     out = "native-preparation.tar",
     mtime = 0,
     portable_mtime = False,
@@ -422,7 +424,7 @@ integration(name = "group_builds")
 
 integration(
     name = "group_recovery",
-    data = ["//:private_http_cache"],
+    data = ["//tests/graph_build:private_http_cache"],
     platforms = UNIX,
 )
 

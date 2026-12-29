@@ -2,9 +2,9 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "testing_aspect")
-load("//:tests/runtime/native_inputs.bzl", "native_toolchain_inputs")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_native_packages", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
+load("//tests/runtime:native_inputs.bzl", "native_toolchain_inputs")
 load(":helpers.bzl", "action", "paths", "request")
 
 def _generated_windows_sdk_impl(ctx):

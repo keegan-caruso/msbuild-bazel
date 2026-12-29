@@ -1,4 +1,4 @@
-"""Qualification-only CMake bootstrap with a declared Linux filesystem."""
+"""CMake bootstrap with a declared Linux filesystem."""
 
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout")
 

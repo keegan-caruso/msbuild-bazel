@@ -25,11 +25,13 @@ _PROJECTS = [
 
 filegroup(
     name = "mappings",
+    testonly = True,
     srcs = _PROJECTS,
 )
 
 filegroup(
     name = "starlark_sources",
+    testonly = True,
     srcs = [
         "BUILD.bazel",
         "//tests/desktop/packs:BUILD.bazel",
@@ -40,6 +42,7 @@ filegroup(
 
 filegroup(
     name = "sources",
+    testonly = True,
     srcs = [
         "Desktop.cs",
         "Desktop.csproj",

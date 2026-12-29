@@ -38,49 +38,10 @@ exports_files(
     visibility = ["//tests/suites:__pkg__"],
 )
 
-_SOURCE_BUILD_FILES = [
-    "tests/runtime/NativeBuild.cs.txt",
-    "tests/runtime/NativePreparation.cs.txt",
-    "tests/runtime/native-packages-shared-x64.json",
-    "tests/runtime/native-packages-x64.json",
-    "tests/runtime/native-packages.json",
-    "tests/runtime/native_action.bzl",
-    "tests/source_sdk/native_overlay/packages.json",
-]
-
-exports_files(_SOURCE_BUILD_FILES)
-
 exports_files(
-    ["tests/graph_build/linux_action_recovery.py"],
+    ["scripts/shared-cache-guest-relay.py"],
     visibility = [
-        "//tests/integration:__pkg__",
-        "//tests/suites:__pkg__",
-    ],
-)
-
-filegroup(
-    name = "private_http_cache",
-    testonly = True,
-    srcs = [
-        "scripts/shared-cache-guest-relay.py",
-        "tests/graph_build/fixture_host.py",
-        "tests/graph_build/linux_action_recovery.py",
-        "tests/graph_build/private_http_cache.py",
-    ],
-    visibility = ["//tests/integration:__pkg__"],
-)
-
-filegroup(
-    name = "native_preparation_sources",
-    srcs = [
-        "tests/runtime/NativeBuild.cs.txt",
-        "tests/runtime/NativePreparation.cs.txt",
-        "tests/runtime/native_action.bzl",
-        "tests/runtime/native_inputs.bzl",
-        "tests/runtime/source_repository.bzl",
-    ],
-    visibility = [
-        "//tests/integration:__pkg__",
+        "//tests/graph_build:__pkg__",
         "//tests/suites:__pkg__",
     ],
 )
@@ -88,6 +49,7 @@ filegroup(
 # Declared sources for independent integration consumers; no checkout access.
 filegroup(
     name = "catalog_web_sources",
+    testonly = True,
     srcs = [
         "examples/catalog-web/.bazelversion",
         "examples/catalog-web/BUILD.bazel",
@@ -142,7 +104,7 @@ filegroup(
         "//tools/GraphBuild:sources",
         "//tools/ProjectSync:BUILD.bazel",
         "//tools/ProjectSync:sources",
-    ] + _SOURCE_BUILD_FILES,
+    ],
     visibility = [
         "//tests/integration:__pkg__",
         "//tests/suites:__pkg__",
@@ -151,6 +113,7 @@ filegroup(
 
 filegroup(
     name = "quickstart_sources",
+    testonly = True,
     srcs = [
         "examples/quickstart/.bazelversion",
         "examples/quickstart/App/App.csproj",
@@ -169,6 +132,7 @@ filegroup(
 
 filegroup(
     name = "shell_scripts",
+    testonly = True,
     srcs = glob(
         ["scripts/*.sh"],
         allow_empty = True,
@@ -178,15 +142,8 @@ filegroup(
 
 filegroup(
     name = "starlark_sources",
-    srcs = glob(
-        [
-            "tests/graph_build/**/*.bzl",
-            "tests/runtime/**/*.bzl",
-            "tests/source_sdk/**/*.bzl",
-            "tests/tooling/**/*.bzl",
-        ],
-        allow_empty = True,
-    ) + [
+    testonly = True,
+    srcs = [
         "BUILD.bazel",
         "MODULE.bazel",
         "//msbuild:integration_sources",
@@ -195,10 +152,16 @@ filegroup(
         "//msbuild/source_sdk:integration_sources",
         "//msbuild/testing:starlark_sources",
         "//tests/analysis:starlark_sources",
+        "//tests/benchmarks:BUILD.bazel",
         "//tests/desktop:starlark_sources",
+        "//tests/graph_build:starlark_sources",
+        "//tests/host_tooling:BUILD.bazel",
         "//tests/integration:starlark_sources",
         "//tests/managed:BUILD.bazel",
+        "//tests/runtime:starlark_sources",
+        "//tests/source_sdk:starlark_sources",
         "//tests/support:starlark_sources",
+        "//tests/tooling:starlark_sources",
         "//tools:BUILD.bazel",
         "//tools/ArtifactTools:BUILD.bazel",
         "//tools/DesktopGraphHost:BUILD.bazel",
@@ -206,92 +169,6 @@ filegroup(
         "//tools/ProjectSync:BUILD.bazel",
         "//tools/Tooling:BUILD.bazel",
     ],
-    visibility = ["//tests/suites:__pkg__"],
-)
-
-# Consumer archives omit the qualification projects and their host fixtures.
-filegroup(
-    name = "source_sdk_scenarios",
-    srcs = glob(
-        ["tests/source_sdk/scenarios/**"],
-        allow_empty = True,
-        exclude = [
-            "**/bin/**",
-            "**/obj/**",
-        ],
-    ),
-    visibility = ["//tests/suites:__pkg__"],
-)
-
-_QUALIFICATION_PROJECTS = {
-    "application_qualification": (
-        "tests/graph_build/Applications",
-        [
-            "//tests/managed:GraphChain.cs",
-            "tests/runtime/Measurement/RecoveryTools.cs",
-            "tests/source_sdk/Qualification/QualificationHost.cs",
-        ],
-    ),
-    "desktop_qualification": (
-        "tests/graph_build/DesktopQualification",
-        [
-            "tests/runtime/Measurement/RecoveryTools.cs",
-            "//tests/desktop/packs:WinFormsProducts.cs.txt",
-        ],
-    ),
-    "runtime_host": ("tests/host_tooling/RuntimeHost", []),
-    "runtime_measurement": (
-        "tests/runtime/Measurement",
-        ["tests/graph_build/upstream/Qualification/Products.cs"],
-    ),
-    "runtime_preparation": (
-        "tests/runtime/Preparation",
-        [
-            "tests/runtime/Measurement/RecoveryTools.cs",
-            "tests/runtime/NativePreparation.cs.txt",
-            "tests/runtime/NativeBuild.cs.txt",
-            "//tools/ProjectSync:StarlarkLiteral.cs",
-        ],
-    ),
-    "runtime_qualification": (
-        "tests/graph_build/upstream/Qualification",
-        [
-            "tests/runtime/Measurement/RecoveryTools.cs",
-            "tests/runtime/Preparation/RuntimePins.cs",
-            "//tools/ProjectSync:StarlarkLiteral.cs",
-        ],
-    ),
-    "source_sdk_sdk_benchmark": (
-        "tests/graph_build/Benchmarks",
-        [
-            "//tests/managed:GraphChain.cs",
-            "tests/source_sdk/Qualification/QualificationHost.cs",
-            "tests/runtime/Measurement/RecoveryTools.cs",
-        ],
-    ),
-    "source_sdk_qualification": ("tests/source_sdk/Qualification", []),
-}
-
-[
-    filegroup(
-        name = name + "_sources",
-        srcs = glob(
-            [
-                folder + "/*.cs",
-                folder + "/*.csproj",
-            ],
-            allow_empty = True,
-        ) + shared,
-        visibility = ["//tests/suites:__pkg__"],
-    )
-    for name, (folder, shared) in _QUALIFICATION_PROJECTS.items()
-]
-
-exports_files(
-    glob(
-        [folder + "/*.csproj" for folder, _ in _QUALIFICATION_PROJECTS.values()],
-        allow_empty = True,
-    ),
     visibility = ["//tests/suites:__pkg__"],
 )
 
@@ -308,15 +185,8 @@ _RUNTIME_APP = [
 
 filegroup(
     name = "runtime_preparation_fixtures",
-    srcs = glob(
-        [
-            "tests/graph_build/upstream/runtime*.json",
-        ],
-        allow_empty = True,
-    ) + [
-        "tests/runtime/subset_slices.json",
-        "//msbuild/source_runtime:mappings.json",
-    ] + _RUNTIME_APP,
+    testonly = True,
+    srcs = _RUNTIME_APP + ["//msbuild/source_runtime:mappings.json"],
     visibility = ["//tests/suites:__pkg__"],
 )
 
@@ -325,29 +195,10 @@ exports_files(
     glob(
         [
             "benchmarks/*.py",
-            "tests/benchmarks/test_*.py",
-            "tests/host_tooling/test_*.py",
-            "tests/host_tooling/RuntimeHost/*.py",
-            "tests/host_tooling/RuntimeHost/*.sh",
-            "tests/source_sdk/*.json",
-            "tests/source_sdk/patches/*.patch",
-            "tests/source_sdk/*.bzl",
-            "tests/runtime/native-packages*.json",
-            "tests/source_sdk/*.py",
-            "tests/source_sdk/native_overlay/*.json",
-            "tests/graph_build/*.py",
-            "tests/graph_build/*.cs.txt",
-            "tests/graph_build/upstream/*.py",
-            "tests/graph_build/upstream/RuntimeRawGraph.*.txt",
-            "tests/graph_build/upstream/*.json",
-            "tests/graph_build/upstream/wpf/*.cs",
-            "tests/runtime/*.py",
-            "tests/tooling/test_*.py",
             "scripts/source_runtime/*.py",
             "scripts/source_runtime/*.sh",
         ],
         allow_empty = True,
-        exclude = ["tests/graph_build/linux_action_recovery.py"] + _SOURCE_BUILD_FILES,
     ) + [
         "examples/graph-editor/export.py",
         "global.json",
@@ -358,12 +209,9 @@ exports_files(
         "scripts/release-native-tools.sh",
         "scripts/run-apple-container.sh",
         "scripts/setup-source-runtime.py",
-        "scripts/shared-cache-guest-relay.py",
         "scripts/starlark-tools.json",
         "scripts/setup-runtime-demo.py",
         "scripts/toolchains.json",
-        "tests/runtime/Inventory.csproj.txt",
-        "tests/runtime/RawTimingLog.cs.txt",
     ] + _RUNTIME_APP,
     visibility = ["//tests/suites:__pkg__"],
 )

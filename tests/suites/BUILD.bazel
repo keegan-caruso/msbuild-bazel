@@ -1,8 +1,8 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
 load("//tests/suites:test_support.bzl", "test_adapter")
+load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
 load(":contributor_tests.bzl", "contributor_tests")
 load(":managed.bzl", "managed_tests")
 load(":repo_checks.bzl", "dotnet_tool_check", "native_tools_bundle", "release_bundle")
@@ -52,6 +52,7 @@ test_suite(
 
 filegroup(
     name = "suite_starlark_sources",
+    testonly = True,
     srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
 )
 
@@ -194,6 +195,7 @@ py_test(
     srcs = ["release_bundle_test.py"],
     args = ["$(rootpath :release_bundle)"],
     data = [":release_bundle"],
+    legacy_create_init = False,
     python_version = "3.15",
 )
 
@@ -231,6 +233,6 @@ test_suite(
 filegroup(
     name = "launcher_tty",
     testonly = True,
-    srcs = ["//:tests/graph_build/launcher_tty.py"],
+    srcs = ["//tests/graph_build:launcher_tty.py"],
     visibility = ["//tests/integration:__pkg__"],
 )

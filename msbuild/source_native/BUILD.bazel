@@ -1,14 +1,13 @@
-exports_files([
-    "assembly.bzl",
-    "repositories.bzl",
+_FILES = glob([
+    "*.bzl",
+    "*.cs.txt",
+    "*.json",
 ])
+
+exports_files(_FILES)
 
 filegroup(
     name = "integration_sources",
-    srcs = [
-        "BUILD.bazel",
-        "assembly.bzl",
-        "repositories.bzl",
-    ],
+    srcs = _FILES + ["BUILD.bazel"],
     visibility = ["//:__pkg__"],
 )
