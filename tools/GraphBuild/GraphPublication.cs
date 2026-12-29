@@ -57,7 +57,8 @@ internal static class GraphPublication
     private sealed record Report(IntermediateOutput[]? intermediates);
 
     private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null,
-        Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null, bool Grouped = false);
+        Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null, bool Grouped = false,
+        string[]? OmittedDirectories = null);
 
     internal static void Publish(PublicationRequest request)
     {
@@ -120,21 +121,52 @@ internal static class GraphPublication
         // Publish nested products and explicit files (including Pack archives)
         // before discarding or separately retaining the rest of the intermediates.
         directories.ExceptWith(intermediateRoots);
-        foreach (var directory in directories.OrderBy(path => path.Length))
-        {
-            MoveDirectory(source, products, directory);
-        }
-        foreach (var file in files)
-        {
-            MoveFile(source, products, file);
-        }
+        Plan? plan = null;
+        var omitted = new HashSet<string>(StringComparer.Ordinal);
         if (split)
         {
             if (targetName != "Build")
             {
                 throw new InvalidDataException("Split outputs require Build");
             }
-            PublishSplit(request, contract, source, products);
+            plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(planPath!))
+                ?? throw new InvalidDataException("Missing artifact publication plan");
+            if (plan.OmittedDirectories is { Length: > 0 } omittedDirectories)
+            {
+                var selected = plan.Directories.ToHashSet(StringComparer.Ordinal);
+                var selectedParents = plan.Directories.SelectMany(Parents).ToHashSet(StringComparer.Ordinal);
+                var ownedParents = directories.SelectMany(Parents).ToHashSet(StringComparer.Ordinal);
+                var intermediateParents = intermediateRoots.SelectMany(Parents).ToHashSet(StringComparer.Ordinal);
+                foreach (var directory in omittedDirectories)
+                {
+                    if (!RelativePathComponents.IsSafeRelative(directory) || !directories.Contains(directory) ||
+                        !omitted.Add(directory) || selected.Contains(directory) || selectedParents.Contains(directory) ||
+                        ownedParents.Contains(directory) || intermediateParents.Contains(directory) ||
+                        Parents(directory).Any(parent => selected.Contains(parent) || directories.Contains(parent) || intermediateRoots.Contains(parent)))
+                    {
+                        throw new InvalidDataException("Invalid omitted runtime directory, rerun sync: " + directory);
+                    }
+                }
+                // Exact file products remain public even inside an omitted layout.
+                // The validated owned root proves these are products, not inputs.
+                // All other files stay private, including dependency copies.
+                files.UnionWith(plan.Files.Where(file => Parents(file).Any(omitted.Contains)));
+            }
+        }
+        foreach (var directory in directories.OrderBy(path => path.Length))
+        {
+            if (!omitted.Contains(directory))
+            {
+                MoveDirectory(source, products, directory);
+            }
+        }
+        foreach (var file in files)
+        {
+            MoveFile(source, products, file);
+        }
+        if (plan is not null)
+        {
+            PublishSplit(request, contract, source, products, plan);
         }
         if (retainIntermediates)
         {
@@ -155,13 +187,19 @@ internal static class GraphPublication
         }
     }
 
-    private static void PublishSplit(PublicationRequest request, GraphContract contract, ContractFiles source, ContractFiles products)
+    private static IEnumerable<string> Parents(string path)
+    {
+        for (var slash = path.LastIndexOf('/'); slash > 0; slash = path.LastIndexOf('/', slash - 1))
+        {
+            yield return path[..slash];
+        }
+    }
+
+    private static void PublishSplit(PublicationRequest request, GraphContract contract, ContractFiles source, ContractFiles products, Plan plan)
     {
         var output = request.Output;
         // Partition only the products already selected by the ownership contract.
         // A stale plan cannot promote staged inputs or private intermediates.
-        var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(request.PlanPath!))
-            ?? throw new InvalidDataException("Missing artifact publication plan");
         var artifacts = new ContractFiles(Path.Combine(output, "files"), output);
         var extras = new ContractFiles(Path.Combine(output, "extras"), output);
         foreach (var file in plan.Files)
@@ -256,6 +294,7 @@ internal static class GraphPublication
             declared.UnionWith(project.AllDependencyCopies());
         }
         var directories = plan.Directories.ToHashSet(StringComparer.Ordinal);
+        var omitted = (plan.OmittedDirectories ?? []).ToHashSet(StringComparer.Ordinal);
         var sources = artifacts.ResolveInputs(plan.Files);
         var digests = new Dictionary<string, string>(StringComparer.Ordinal);
         var externalDigests = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -275,7 +314,8 @@ internal static class GraphPublication
             foreach (var (destination, producer) in declared)
             {
                 var slash = destination.LastIndexOf('/');
-                if (slash > 0 && external.ContainsKey(producer) && directories.Contains(destination[..slash]))
+                if (slash > 0 && external.ContainsKey(producer) &&
+                    (directories.Contains(destination[..slash]) || omitted.Contains(destination[..slash])))
                 {
                     required.Add(destination);
                 }
@@ -293,6 +333,11 @@ internal static class GraphPublication
         }
         foreach (var (directory, candidates) in plan.Copies ?? [])
         {
+            var selected = directories.Contains(directory);
+            if (!selected && !omitted.Contains(directory))
+            {
+                throw new InvalidDataException("Undeclared runtime copy directory, rerun sync: " + directory);
+            }
             var matched = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var source in candidates)
             {
@@ -301,15 +346,24 @@ internal static class GraphPublication
                 var declaredCopy = declared.Contains(new(destination, source));
                 if (plan.Grouped && !declaredCopy)
                 {
-                    if (external.ContainsKey(source) && File.Exists(extras.Resolve(destination)))
+                    if (external.ContainsKey(source) && File.Exists((selected ? extras : workspace).Resolve(destination)))
                     {
                         throw new InvalidDataException("Undeclared external runtime copy: " + destination);
                     }
                     continue;
                 }
-                if (!directories.Contains(directory) || !declaredCopy || sources.ContainsKey(destination))
+                if (!declaredCopy || sources.ContainsKey(destination))
                 {
                     throw new InvalidDataException("Undeclared runtime copy, rerun sync: " + destination);
+                }
+                if (!selected)
+                {
+                    if (!external.ContainsKey(source) && !sources.ContainsKey(source))
+                    {
+                        throw new InvalidDataException("Undeclared runtime copy, rerun sync: " + destination);
+                    }
+                    required.Remove(destination);
+                    continue;
                 }
                 var copy = extras.Resolve(destination);
                 if (external.TryGetValue(source, out var binding))
@@ -354,9 +408,12 @@ internal static class GraphPublication
                     matched.Add(name);
                 }
             }
-            var index = indexes.Resolve(directory + ".json");
-            Directory.CreateDirectory(Path.GetDirectoryName(index)!);
-            File.WriteAllText(index, JsonSerializer.Serialize(matched));
+            if (selected)
+            {
+                var index = indexes.Resolve(directory + ".json");
+                Directory.CreateDirectory(Path.GetDirectoryName(index)!);
+                File.WriteAllText(index, JsonSerializer.Serialize(matched));
+            }
         }
         if (required.Count != 0)
         {

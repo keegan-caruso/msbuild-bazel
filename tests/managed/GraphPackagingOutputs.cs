@@ -130,6 +130,162 @@ public sealed class GraphPackagingOutputs : ToolFixture
         }
     }
 
+    [Fact]
+    public void OmittedLayoutsPreserveFilesAndEvaluatedReferenceMetadata()
+    {
+        const string implementation = "app/Main.dll", active = "lib/Microsoft.Build.dll", inactive = "lib/Microsoft.Build.Framework.dll";
+        string[] files = [implementation, active, inactive];
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" }, OutputFiles = new[] { "app/explicit.txt" },
+            DependencyCopies = new Dictionary<string, string> { ["app/Microsoft.Build.dll"] = active } });
+        string? reference = null;
+        foreach (string name in new[] { "all", "omitted", "none" })
+        {
+            string staging = name + "/staging", output = name + "/output";
+            Populate(staging, ["app/Main.deps.json", "app/explicit.txt", "app/data/config.json", "lib/state.txt"]);
+            foreach (var (path, source) in new[] { (implementation, GraphRunner), (active, Path.Combine(SelectedSdk, "Microsoft.Build.dll")),
+                (inactive, Path.Combine(SelectedSdk, "Microsoft.Build.Framework.dll")) })
+            {
+                string destination = PathOf(staging + "/workspace/" + path);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(source, destination);
+            }
+            // The evaluated dependency exists in metadata even when its copy is
+            // missing or transformed. The inactive candidate must never enter it.
+            if (name != "none") Write(staging + "/workspace/app/Microsoft.Build.dll", "transformed");
+            Json(staging + "/report.json", new { });
+            Json(name + "/plan.json", new { Files = files, Directories = name == "all" ? new[] { "app", "lib" } : name == "omitted" ? ["lib"] : Array.Empty<string>(),
+                OmittedDirectories = name == "all" ? Array.Empty<string>() : name == "omitted" ? ["app"] : new[] { "app", "lib" },
+                Copies = new Dictionary<string, string[]> { ["app"] = [active, inactive] }, References = new[] { implementation }, Grouped = true,
+                Versions = new Dictionary<string, Dictionary<string, string>> { [implementation] = new() { ["Library.csproj"] = active } } });
+            Publish(staging, output, plan: name + "/plan.json");
+            string metadata = Read(output + "/references/" + implementation + ".json");
+            reference ??= metadata;
+            Assert.Equal(reference, metadata);
+            Assert.Equal(new[] { "Microsoft.Build" }, JsonNode.Parse(metadata)!["Names"]!.Deserialize<string[]>());
+            Assert.Single(JsonNode.Parse(metadata)!["Versions"]!.AsObject());
+            foreach (string file in files) Assert.True(File.Exists(PathOf(output + "/files/" + file)));
+            Assert.Equal("app/explicit.txt", Read(output + (name == "all" ? "/extras" : "/other") + "/app/explicit.txt"));
+            if (name == "all")
+            {
+                Assert.Equal("transformed", Read(output + "/extras/app/Microsoft.Build.dll"));
+                Assert.Empty(JsonNode.Parse(Read(output + "/copies/app.json"))!.AsArray());
+            }
+            else
+            {
+                Assert.False(Directory.Exists(PathOf(output + "/extras/app")));
+                Assert.False(File.Exists(PathOf(output + "/copies/app.json")));
+                Assert.Equal("app/Main.deps.json", Read(staging + "/workspace/app/Main.deps.json"));
+                Assert.Equal(new[] { "app/explicit.txt" }, Files(output + "/other"));
+            }
+            if (name == "none") Assert.False(Directory.Exists(PathOf(output + "/extras")));
+        }
+    }
+
+    [Theory]
+    [InlineData("unknown", "lib")]
+    [InlineData("../app", "lib")]
+    [InlineData("obj", "lib")]
+    [InlineData("obj/product", "lib")]
+    [InlineData("external", "lib")]
+    [InlineData("app", "app")]
+    [InlineData("app", "app/data")]
+    [InlineData("app", "app/data/nested")]
+    [InlineData("app/data", "app")]
+    public void OmittedLayoutsRejectUnownedIntermediateAndOverlappingRoots(string omitted, string selected)
+    {
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "app/data", "lib", "obj", "obj/product" } },
+            2, new Dictionary<string, object> { ["Library.csproj"] = new { Implementation = "external/Library.dll", Symbols = "", Reference = "" } },
+            new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "external" } });
+        Populate("staging", ["app/private.txt", "obj/private.txt", "external/Library.dll"]);
+        Json("staging/report.json", new { intermediates = new[] { new { Directory = "obj" } } });
+        Json("plan.json", new { Files = Array.Empty<string>(), Directories = new[] { selected }, OmittedDirectories = new[] { omitted } });
+        Assert.Contains("Invalid omitted runtime directory", Publish("staging", "output", plan: "plan.json", success: false));
+        Assert.Empty(Files("output"));
+        Assert.Equal("app/private.txt", Read("staging/workspace/app/private.txt"));
+    }
+
+    [Fact]
+    public void OmittedLayoutsRejectDuplicateRootsAndStaleCopyCandidates()
+    {
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" },
+            DependencyCopies = new Dictionary<string, string> { ["app/Missing.dll"] = "lib/Missing.dll" } });
+        foreach (string name in new[] { "duplicate", "source", "copy", "directory", "input" })
+        {
+            Populate(name + "/staging", ["app/private.txt", "lib/declared.dll", "Code.cs"]);
+            Json(name + "/staging/report.json", new { });
+            Json(name + "/plan.json", new { Files = name == "input" ? new[] { "Code.cs" } : new[] { "lib/declared.dll" }, Directories = new[] { "lib" },
+                OmittedDirectories = name == "duplicate" ? new[] { "app", "app" } : new[] { "app" },
+                Copies = new Dictionary<string, string[]> { [name == "directory" ? "unknown" : "app"] = [name == "copy" ? "lib/Unknown.dll" : "lib/Missing.dll"] } });
+            string result = Publish(name + "/staging", name + "/output", plan: name + "/plan.json", success: false);
+            Assert.Contains(name == "duplicate" ? "Invalid omitted runtime directory" : name == "input" ? "Missing declared assembly product" : "Undeclared runtime copy", result);
+            Assert.False(File.Exists(PathOf(name + "/output/files/Code.cs")));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OmittedExternalCopiesRemainPrivate(bool grouped)
+    {
+        const string producer = "lib/Library.dll", symbols = "lib/Library.pdb";
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app" },
+            DependencyCopies = new Dictionary<string, string> { ["app/Library.dll"] = producer, ["app/Library.pdb"] = symbols } },
+            2, new Dictionary<string, object> { ["Library.csproj"] = new { Framework = "net11.0", Implementation = producer, Symbols = symbols, Reference = "obj/ref/Library.dll" } },
+            new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "lib" } });
+        foreach (string name in new[] { "missing-index", "missing-candidate", "valid" })
+        {
+            Populate(name + "/staging", ["app/Library.dll", "app/Library.pdb", "app/App.deps.json", ".graph-refs/" + producer]);
+            Json(name + "/staging/report.json", new { });
+            var copies = new Dictionary<string, string[]>();
+            if (name != "missing-index") copies["app"] = name == "missing-candidate" ? [symbols] : [symbols, producer];
+            Json(name + "/plan.json", new { Files = Array.Empty<string>(), Directories = Array.Empty<string>(), OmittedDirectories = new[] { "app" },
+                Copies = copies, Grouped = grouped });
+            string result = Publish(name + "/staging", name + "/output", plan: name + "/plan.json", success: name == "valid");
+            if (name != "valid") Assert.Contains("Missing external runtime copy", result);
+            Assert.Empty(Files(name + "/output/other"));
+            Assert.Empty(Files(name + "/output/extras"));
+            Assert.Empty(Files(name + "/output/copies"));
+            foreach (string file in new[] { "app/Library.dll", "app/Library.pdb", "app/App.deps.json" })
+                Assert.Equal(file, Read(name + "/staging/workspace/" + file));
+        }
+    }
+
+    [Fact]
+    public void OmittedLayoutsPreserveExternalReferenceVersions()
+    {
+        const string implementation = "app/Main.dll", producer = "lib/Microsoft.Build.dll";
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app" },
+            DependencyCopies = new Dictionary<string, string> { ["app/Microsoft.Build.dll"] = producer } },
+            2, new Dictionary<string, object> { ["Library.csproj"] = new { Framework = "net11.0", Implementation = producer, Symbols = "", Reference = "" } },
+            new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "lib" } });
+        string? metadata = null;
+        foreach (bool omitted in new[] { false, true })
+        {
+            string name = omitted ? "omitted" : "selected", staging = name + "/staging", output = name + "/output";
+            foreach (var (path, source) in new[] { (implementation, GraphRunner), (".graph-refs/" + producer, Path.Combine(SelectedSdk, "Microsoft.Build.dll")),
+                ("app/Microsoft.Build.dll", Path.Combine(SelectedSdk, "Microsoft.Build.dll")) })
+            {
+                string destination = PathOf(staging + "/workspace/" + path);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(source, destination);
+            }
+            Json(staging + "/report.json", new { });
+            Json(name + "/plan.json", new { Files = new[] { implementation }, Directories = omitted ? Array.Empty<string>() : new[] { "app" },
+                OmittedDirectories = omitted ? new[] { "app" } : Array.Empty<string>(), Copies = new Dictionary<string, string[]> { ["app"] = [producer] },
+                References = new[] { implementation }, Versions = new Dictionary<string, Dictionary<string, string>> { [implementation] = new() { ["Library.csproj"] = producer } } });
+            Publish(staging, output, plan: name + "/plan.json");
+            string actual = Read(output + "/references/" + implementation + ".json");
+            metadata ??= actual;
+            Assert.Equal(metadata, actual);
+            Assert.Equal(new[] { "Microsoft.Build" }, JsonNode.Parse(actual)!["Names"]!.Deserialize<string[]>());
+            Assert.Contains("Microsoft.Build, Version=", JsonNode.Parse(actual)!["Versions"]!["Library.csproj"]!.GetValue<string>());
+            Assert.Empty(Files(output + "/other"));
+            Assert.Empty(Files(output + "/extras"));
+            Assert.Equal(omitted, File.Exists(PathOf(staging + "/workspace/app/Microsoft.Build.dll")));
+            Assert.Equal(!omitted, File.Exists(PathOf(output + "/copies/app.json")));
+        }
+    }
+
     [Theory]
     [InlineData("", "Pack", "Library/bin/Release/Library.1.0.0.nupkg")]
     [InlineData("<PackageOutputPath>../packages/</PackageOutputPath><PackageId>Demo</PackageId><PackageVersion>1.2.3.0+build</PackageVersion><IncludeSymbols>true</IncludeSymbols><SymbolPackageFormat>snupkg</SymbolPackageFormat>", "Pack", "packages/Demo.1.2.3.nupkg|packages/Demo.1.2.3.snupkg")]

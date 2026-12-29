@@ -4,6 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_tool")
 load(":graph_layouts.bzl", "layouts_tests")
 load(":graph_partitions.bzl", "partitions_tests")
+load(":graph_publication.bzl", "publication_tests")
 load(":graph_sdk.bzl", "sdk_tests")
 load(":helpers.bzl", "action", "failure_test", "paths")
 
@@ -54,6 +55,7 @@ def graph_tests(name):
 
     layouts_tests(name, common)
     partitions_tests(name, common)
+    publication_tests(name)
 
     for case, attrs, message in [
         ("source_root", {"source_root": "other"}, "Graph source is outside source_root"),

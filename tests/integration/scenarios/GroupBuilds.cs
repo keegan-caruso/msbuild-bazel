@@ -55,6 +55,10 @@ internal sealed partial class Scenario
         const string leafReference = "bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll";
         const string leafRuntime = "bazel-bin/delivery.layout/Leaf.dll";
         VerifyGroupBuild("cold", 2, "leaf_build", "left_build", "right_build", "app_build");
+        VerifyGroupPublication("leaf_build", "Leaf", true, false);
+        VerifyGroupPublication("left_build", "Left", true);
+        VerifyGroupPublication("right_build", "Right", true);
+        VerifyGroupPublication("app_build", "App", true);
         string referenceDigest = Hash(leafReference), runtimeDigest = Hash(leafRuntime);
         VerifyGroupBuild("no-op", 2);
         Replace("Leaf/Code.cs", "=> 1", "=> 2");
@@ -80,6 +84,97 @@ internal sealed partial class Scenario
         Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/delivery.layout"), InventoryFiles("bazel-bin/control.layout")), "Inactive edge runtime layout parity");
 
         GroupBuildsWithDirectCompilerReferences();
+        SelectedGroupBuilds();
+    }
+
+    private static string SelectGroupLayouts(string declarations) => declarations
+        .Replace("name = \"leaf_build\", contract", "name = \"leaf_build\", output_layouts = [], contract")
+        .Replace("name = \"left_build\", contract", "name = \"left_build\", output_layouts = [], contract")
+        .Replace("name = \"right_build\", contract", "name = \"right_build\", output_layouts = [], contract")
+        .Replace("name = \"app_build\", contract", "name = \"app_build\", output_layouts = [\"App/App.csproj\"], contract");
+
+    private static void VerifyGroupPublication(string graph, string project, bool selected, bool copies = true)
+    {
+        string root = $"bazel-bin/{graph}.graph";
+        string directory = $"{project}/bin/Release/net11.0";
+        foreach (string path in new[] { $"{directory}/{project}.dll", $"{directory}/{project}.pdb", $"{project}/obj/Release/net11.0/ref/{project}.dll" })
+            Check(File.Exists($"{root}/files/{path}"), $"{graph} lost individual output {path}");
+        Check(Directory.Exists($"{root}/extras/{directory}") == selected, graph + " runtime directory selection");
+        Check(File.Exists($"{root}/copies/{directory}.json") == (selected && copies), graph + " copy index selection");
+        if (Directory.Exists(root + "/other"))
+            Check(!Directory.EnumerateFiles(root + "/other", "*", SearchOption.AllDirectories).Any(),
+                graph + " leaked private runtime products into other/");
+    }
+
+    private void SelectedGroupBuilds()
+    {
+        Reset();
+        Diamond();
+        Copy("App/App.csproj", "App2/App2.csproj");
+        Write("App2/Code.cs", "System.Console.WriteLine(Left.Value() + Right.Value());");
+        string declarations = SelectGroupLayouts(GroupBuildDeclarations)
+            .Replace("\"msbuild_group_contract\", \"msbuild_project_group\")", "\"msbuild_group_contract\", \"msbuild_project_group\", \"msbuild_graph_output\")")
+            .Replace("projects = [\"App/App.csproj\"], framework", "projects = [\"App/App.csproj\", \"App2/App2.csproj\"], framework")
+            .Replace("glob([\"App/*\"])", "glob([\"App/*\", \"App2/*\"])")
+            .Replace("executable_projects = [\"App/App.csproj\"]", "executable_projects = [\"App/App.csproj\", \"App2/App2.csproj\"]")
+            .Replace("output_layouts = [\"App/App.csproj\"]", "output_layouts = [\"App/App.csproj\", \"App2/App2.csproj\"]")
+            .Replace("name = \"left_build\", output_layouts = []", "name = \"left_build\", output_layouts = [\"Left/Left.csproj\"]")
+            .Replace("SOURCES = glob([\"App/*\",", "SOURCES = glob([\"App/*\", \"App2/*\",")
+            .Replace("projects = [\"App/App.csproj\"], srcs = SOURCES", "projects = [\"App/App.csproj\", \"App2/App2.csproj\"], srcs = SOURCES")
+            .Replace("\"App.dll\", \"Exe\"]}", "\"App.dll\", \"Exe\"], \"App2/App2.csproj|net11.0\": [\"App2/bin/Release/net11.0\", \"App2.dll\", \"Exe\"], \"Left/Left.csproj|net11.0\": [\"Left/bin/Release/net11.0\", \"Left.dll\", \"Library\"]}");
+        Write(BuildFile, declarations + """
+            msbuild_graph_layout(name = "second_delivery", graph = ":app_build", project = "App2/App2.csproj")
+            msbuild_graph_layout(name = "second_control", graph = ":whole", project = "App2/App2.csproj")
+            msbuild_graph_output(name = "library", graph = ":left_build", path = "Left/bin/Release/net11.0", directory = True)
+            msbuild_graph_layout(name = "library_control", graph = ":whole", project = "Left/Left.csproj")
+            """);
+        void Verify(string edit, int value, params string[] compiled)
+        {
+            string trace = Path.Combine(Temp, "selected-" + edit + ".json");
+            Bazel("build", "//:delivery", "//:control", "//:second_delivery", "//:second_control", "//:library", "//:library_control",
+                "--jobs=1", "--execution_log_json_file=" + trace);
+            GroupCompilers(edit, trace, compiled, new Dictionary<string, int> { ["app_build"] = 2 });
+            if (compiled.Length > 0) VerifyWholeCompile(edit, trace, 5);
+            VerifyGroupLayout(edit, "delivery", "control");
+            VerifyGroupLayout(edit, "second_delivery", "second_control");
+            Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/library/net11.0"), InventoryFiles("bazel-bin/library_control.layout")),
+                edit + " library export paths, bytes or modes differ");
+            Check(File.Exists("bazel-bin/library/net11.0/Left.deps.json"), "Selected library lost its runtime metadata");
+            foreach (string app in new[] { "delivery.layout/App", "second_delivery.layout/App2" })
+                Check(Run(HostDotnet, "bazel-bin/" + app + ".dll").Trim() == value.ToString(), edit + " " + app + " result");
+            VerifyGroupPublication("leaf_build", "Leaf", false, false);
+            VerifyGroupPublication("left_build", "Left", true);
+            VerifyGroupPublication("right_build", "Right", false);
+            VerifyGroupPublication("app_build", "App", true);
+            VerifyGroupPublication("app_build", "App2", true);
+        }
+        Verify("selected cold", 2, "leaf_build", "left_build", "right_build", "app_build");
+        string reference = Hash("bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll");
+        string runtime = Hash("bazel-bin/delivery.layout/Leaf.dll");
+        Verify("selected no-op", 2);
+        Replace("Leaf/Code.cs", "=> 1", "=> 2");
+        Verify("selected body", 4, "leaf_build");
+        Check(Hash("bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll") == reference &&
+            Hash("bazel-bin/delivery.layout/Leaf.dll") != runtime, "Selected publication lost the reference boundary or runtime update");
+        Replace("Leaf/Code.cs", "{ public", "{ public const int NewValue = 42; public");
+        Verify("selected API", 4, "leaf_build", "left_build", "right_build", "app_build");
+        Check(Hash("bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll") != reference, "Selected API reference stayed stale");
+        const string metadata = "bazel-bin/app_build.graph/extras/App/bin/Release/net11.0/App.runtimeconfig.json";
+        string digest = Hash(metadata);
+        int mode = FileModeBits(metadata);
+        string parent = Path.GetDirectoryName(metadata)!;
+        Check(new DirectoryInfo(parent).LinkTarget == null, "Repair fixture must own its metadata directory");
+        if (OperatingSystem.IsWindows()) Delete(metadata);
+        else
+        {
+            UnixFileMode directoryMode = File.GetUnixFileMode(parent);
+            File.SetUnixFileMode(parent, directoryMode | UnixFileMode.UserWrite);
+            try { Delete(metadata); }
+            finally { File.SetUnixFileMode(parent, directoryMode); }
+        }
+        Bazel("build", "//:delivery", "//:second_delivery", "//:library", "--jobs=1");
+        Check(Hash(metadata) == digest && FileModeBits(metadata) == mode, "Missing selected tree member was not repaired");
+        Verify("selected repair", 4);
     }
 
     private void GroupBuildsWithDirectCompilerReferences()
@@ -169,6 +264,13 @@ internal sealed partial class Scenario
         Declare("2.0.0", 9);
         VerifyGroupBuild("locked package update", 20, "leaf_build", "left_build", "right_build", "app_build");
         Check(Json("bazel-bin/app_build.graph/report.json")["cachedPackageRestore"]!.GetValue<bool>(), "Updated package did not use portable Restore");
+        Reset();
+        Write(BuildFile, SelectGroupLayouts(Read(BuildFile)));
+        VerifyGroupBuild("locked selected publication", 20, "leaf_build", "left_build", "right_build", "app_build");
+        VerifyGroupPublication("leaf_build", "Leaf", false, false);
+        VerifyGroupPublication("left_build", "Left", false);
+        VerifyGroupPublication("right_build", "Right", false);
+        VerifyGroupPublication("app_build", "App", true);
     }
 
     private void VerifyGroupBuild(string edit, int expected, params string[] compiled)
@@ -182,7 +284,7 @@ internal sealed partial class Scenario
         Check(Run(HostDotnet, "bazel-bin/delivery.layout/App.dll").Trim() == expected.ToString(), edit + " result");
     }
 
-    private static void GroupCompilers(string edit, string trace, string[] compiled)
+    private static void GroupCompilers(string edit, string trace, string[] compiled, IReadOnlyDictionary<string, int>? counts = null)
     {
         var actual = Actions(trace)
             .Where(action => (string?)action["mnemonic"] == "MSBuildGraph" && (bool?)action["cacheHit"] != true)
@@ -192,7 +294,7 @@ internal sealed partial class Scenario
             $"{edit} compiled [{string.Join(", ", actual)}], expected [{string.Join(", ", compiled)}]");
         foreach (string graph in actual)
         {
-            Check((int?)Json($"bazel-bin/{graph}.graph/report.json")["compilerTasks"] == 1, $"{edit} compiler count for {graph}");
+            Check((int?)Json($"bazel-bin/{graph}.graph/report.json")["compilerTasks"] == (counts?.GetValueOrDefault(graph, 1) ?? 1), $"{edit} compiler count for {graph}");
         }
         Console.WriteLine($"{edit} compiled [{string.Join(", ", actual)}]");
     }

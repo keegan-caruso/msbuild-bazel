@@ -413,6 +413,8 @@ def select_projects(ctx, graphs, tc):
             compiler_inputs[staged + ".references.json"] = product.compile.dependencies
         elif binding["ResolveDependencies"]:
             if not product.runtime.index:
+                if getattr(product.runtime, "layout_omitted", False):
+                    fail("Output layout omitted for " + project + "; include " + project + " in output_layouts on its producer for external assembly resolution")
                 fail("Missing copy index for external assembly resolution: " + key)
             compiler_inputs[staged] = product.runtime.implementation
             compiler_inputs[staged + ".copies.json"] = product.runtime.index
@@ -472,6 +474,7 @@ def project_boundary(ctx, selection, artifacts):
                 implementation = product.implementation,
                 symbols = product.symbols,
                 index = artifacts.indexes.get(selection.outputs[key][0]),
+                layout_omitted = selection.outputs[key][0] in artifacts.omitted_directories,
             ),
         )
     return struct(contract = ctx.file.contract, products = products, group = getattr(selection, "group", None))
