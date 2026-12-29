@@ -9,7 +9,7 @@ _CASES = {
     "GraphOutputs": ["ArtifactTools"],
     "NativePackages": ["ArtifactTools"],
     "RuntimeLayouts": ["ArtifactTools"],
-    "RuntimeRecipes": [],
+    "RuntimeRecipes": ["ProjectSync"],
     "PackageExtraction": ["ArtifactTools"],
     "SourceSdkArchiveTests": ["ArtifactTools"],
     "Coverage": ["ArtifactTools"],

@@ -1,4 +1,8 @@
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using RulesMSBuild;
 using RulesMSBuild.ProjectSync;
 
 public sealed class RuntimeRecipes : ToolFixture
@@ -38,5 +42,213 @@ public sealed class RuntimeRecipes : ToolFixture
         Write("missing.json", producers.ToJsonString());
         var error = Assert.Throws<InvalidDataException>(() => RuntimeMappings.Write(recipe, PathOf("missing.json"), destination, common));
         Assert.Contains("Missing multi-target producers", error.Message);
+    }
+
+    [Theory]
+    [InlineData("10.0.0")]
+    [InlineData("11.0.0")]
+    public void RuntimeProjectionOmitsNativeSources(string version)
+    {
+        const string project = "src/managed/Library.csproj";
+        const string code = "src/managed/Library.cs";
+        const string revision = "fixture";
+        const string source = "runtime-" + revision;
+        Write(source + "/global.json", "{}");
+        Write(source + "/eng/Versions.props", "<Project/>");
+        Write(source + "/" + project, "<Project/>");
+        Write(source + "/" + code, "public class Library {}");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(PathOf(source + "/" + code),
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        Write(source + "/src/native/library.c", "int old_value;");
+        if (version == "11.0.0")
+        {
+            for (var index = 0; index < 21; index++)
+            {
+                Write($"{source}/src/managed/Resources/xlf/Strings.{index}.xlf", "<xliff/>");
+            }
+            Write(source + "/src/managed/CompatibilitySuppressions.xml", "<Suppressions/>");
+        }
+
+        var contract = new GraphContract(10, project, "11.0.100",
+            new() { ["TargetOS"] = "linux", ["TargetArchitecture"] = "arm64" },
+            ["global.json"], new() { [project] = new([project, code], []) },
+            DefinitionDigests: new() { [project] = "project", ["eng/Versions.props"] = "eng" },
+            Restore: new(["global.json", "eng/Versions.props", project], []));
+        var baseline = Project("baseline");
+        Write(source + "/src/native/library.c", "int new_value;");
+        var nativeEdit = Project("native-edit");
+        Assert.NotEqual(FileDigests.Sha256Lower(PathOf("baseline.tar.gz")), FileDigests.Sha256Lower(PathOf("native-edit.tar.gz")));
+        Assert.Equal(baseline, nativeEdit);
+
+        Write(source + "/src/native/untracked.marker", "new archive member");
+        var addedNativeFile = Project("native-add");
+        Assert.Equal(baseline, addedNativeFile);
+
+        Write(source + "/" + code, "public sealed class Library {}");
+        var managedEdit = Project("managed-edit");
+        Assert.Equal(baseline.Where(pair => pair.Key != "build/" + code),
+            managedEdit.Where(pair => pair.Key != "build/" + code));
+        Assert.NotEqual(baseline["build/" + code], managedEdit["build/" + code]);
+        if (version == "11.0.0")
+        {
+            Assert.Contains("restore/src/managed/CompatibilitySuppressions.xml", baseline.Keys);
+            Assert.Contains("build/src/managed/Resources/xlf/Strings.0.xlf", baseline.Keys);
+            File.Delete(PathOf(source + "/src/managed/Resources/xlf/Strings.0.xlf"));
+            Assert.Throws<InvalidDataException>(() => RuntimeProjection.Create(PathOf(source), version, contract));
+        }
+
+        SortedDictionary<string, string> Project(string destination)
+        {
+            var archive = PathOf(destination + ".tar.gz");
+            using (var gzip = new GZipStream(File.Create(archive), CompressionLevel.Fastest))
+            {
+                TarFile.CreateFromDirectory(PathOf(source), gzip, includeBaseDirectory: true);
+            }
+            var extraction = PathOf(destination + "-extract");
+            Directory.CreateDirectory(extraction);
+            var extracted = RuntimeProjection.ExtractArchive(archive, revision, extraction);
+            var projection = RuntimeProjection.Create(extracted, version, contract);
+            projection.ValidateScope();
+            projection.Stage(extracted, ["global.json"], ["global.json"],
+                new Dictionary<string, string>
+                {
+                    ["restore/src"] = PathOf(destination + "/restore/src"),
+                    ["restore/eng"] = PathOf(destination + "/restore/eng"),
+                    ["build/src"] = PathOf(destination + "/build/src"),
+                    ["build/eng"] = PathOf(destination + "/build/eng"),
+                },
+                new Dictionary<string, string> { ["global.json"] = PathOf(destination + "/root/global.json") });
+            return new SortedDictionary<string, string>(Directory.EnumerateFiles(PathOf(destination), "*", SearchOption.AllDirectories)
+                .ToDictionary(path => Path.GetRelativePath(PathOf(destination), path).Replace('\\', '/'),
+                    path => FileDigests.Sha256Lower(path) + (OperatingSystem.IsWindows() ? "" : ":" + File.GetUnixFileMode(path))),
+                StringComparer.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void RuntimeQualificationChecksProjectionBeforeBuild()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        const string version = "11.0.0";
+        const string revision = "fixture";
+        const string source = "runtime-" + revision;
+        const string name = "Microsoft.Extensions.ProjectionFixture";
+        const string project = "src/managed/" + name + ".csproj";
+        Write(source + "/global.json", JsonSerializer.Serialize(new { sdk = new { version = SdkVersion } }));
+        Write(source + "/" + project, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+              </PropertyGroup>
+            </Project>
+            """);
+        Write(source + "/src/managed/Library.cs", "public class Library {}");
+        for (var index = 0; index < 22; index++)
+        {
+            Write($"{source}/src/managed/Resources/xlf/Strings.{index}.xlf", "<xliff/>");
+        }
+        Write("NuGet.config", MSBuildPolicy.OfflineNuGetConfigXml);
+        Write("recipe.json", """{"version":"11.0.0","evaluationItems":[],"documents":{},"multiTarget":[]}""");
+        Write("common.json", """
+            {
+              "projectDefaults":{"properties":{"TargetArchitecture":"arm64"},"inputItems":{},"evaluationItems":[],"documents":{},"outputFiles":[]},
+              "linux":{
+                "evaluationItems":[],"forwardedTypeStubs":[],"analyzers":{},"multiTarget":[],"noReferenceOutput":[],
+                "documents":{"src/libraries/System.Net.NameResolution/src/System.Net.NameResolution.csproj":{}}
+              }
+            }
+            """);
+        Write("outputs.json", JsonSerializer.Serialize(new Dictionary<string, string[]>
+        {
+            [project + "|net11.0"] = ["src/managed/bin/Release/net11.0", name + ".dll", "Library"]
+        }));
+        var archive = PathOf("source.tar.gz");
+        using (var output = new GZipStream(File.Create(archive), CompressionLevel.Fastest))
+        {
+            TarFile.CreateFromDirectory(PathOf(source), output, includeBaseDirectory: true);
+        }
+        var shared = new JsonObject
+        {
+            ["Version"] = version,
+            ["Recipe"] = PathOf("recipe.json"),
+            ["Common"] = PathOf("common.json"),
+            ["Outputs"] = PathOf("outputs.json"),
+            ["Packages"] = new JsonArray(),
+        };
+        var projection = (JsonObject)shared.DeepClone();
+        projection["Archive"] = archive;
+        projection["Revision"] = revision;
+        projection["Overlay"] = new JsonObject { ["NuGet.config"] = PathOf("NuGet.config") };
+        projection["RestoreRoot"] = new JsonArray("global.json");
+        projection["BuildRoot"] = new JsonArray("global.json");
+        projection["RootFiles"] = new JsonObject { ["global.json"] = PathOf("projected/root/global.json") };
+        projection["Config"] = PathOf("projected/root/NuGet.config");
+        projection["Inventory"] = PathOf("projected/inventory.json");
+        projection["Trees"] = new JsonObject
+        {
+            ["restore/src"] = PathOf("projected/restore/src"),
+            ["restore/eng"] = PathOf("projected/restore/eng"),
+            ["build/src"] = PathOf("projected/build/src"),
+            ["build/eng"] = PathOf("projected/build/eng"),
+        };
+        var discover = Execute("runtime-project", projection);
+        Assert.DoesNotContain("\"phase\":\"private-build\"", discover);
+
+        // Mirror Bazel's transport of individual files and tree artifacts.
+        Directory.CreateDirectory(PathOf("transport"));
+        Directory.CreateSymbolicLink(PathOf("transport/src"), PathOf("projected/build/src"));
+        File.CreateSymbolicLink(PathOf("transport/global.json"), PathOf("projected/root/global.json"));
+        File.Move(PathOf("projected/build/src/managed/Library.cs"), PathOf("transport/Library.cs"));
+        File.CreateSymbolicLink(PathOf("projected/build/src/managed/Library.cs"), PathOf("transport/Library.cs"));
+
+        var qualification = (JsonObject)shared.DeepClone();
+        qualification["Trees"] = new JsonObject { ["src"] = PathOf("transport/src"), ["eng"] = PathOf("projected/build/eng") };
+        qualification["RootFiles"] = new JsonObject { ["global.json"] = PathOf("transport/global.json") };
+        qualification["Config"] = projection["Config"]!.DeepClone();
+        qualification["Inventory"] = projection["Inventory"]!.DeepClone();
+        qualification["Contract"] = PathOf("scoped.json");
+        var qualify = Execute("runtime-qualify", qualification);
+        Assert.Contains("\"qualificationMode\":\"FullBuild\"", qualify);
+        Assert.True((bool)JsonNode.Parse(Read("scoped.json"))!["Projects"]![project]!["Configurations"]![0]!["CompilerReferencesComplete"]!);
+
+        projection["Contract"] = PathOf("full.json");
+        foreach (var (stage, _) in projection["Trees"]!.AsObject().ToArray())
+        {
+            projection["Trees"]![stage] = PathOf("control/" + stage);
+        }
+        projection.Remove("RootFiles");
+        Execute("runtime-sync", projection);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Read("full.json")), JsonNode.Parse(Read("scoped.json"))));
+
+        var inventory = JsonNode.Parse(Read("projected/inventory.json"))!;
+        inventory["ScopeDigest"] = "stale";
+        Write("stale.json", inventory.ToJsonString());
+        qualification["Inventory"] = PathOf("stale.json");
+        qualification["Contract"] = PathOf("rejected.json");
+        var reject = Execute("runtime-qualify", qualification, success: false);
+        Assert.Contains("differ from the source projection inventory", reject);
+        Assert.DoesNotContain("\"phase\":\"private-build\"", reject);
+        Assert.False(File.Exists(PathOf("rejected.json")));
+
+        Directory.CreateSymbolicLink(PathOf("projected/build/src/linked"), PathOf("transport"));
+        Assert.Contains("must not contain directory links", Execute("runtime-qualify", qualification, success: false));
+
+        string Execute(string command, JsonObject request, bool success = true)
+        {
+            Write(command + ".json", request.ToJsonString());
+            var result = Run(Dotnet, [Runner, command, SelectedSdk, PathOf(command + ".json")],
+                env: new Dictionary<string, string?> { ["RULES_MSBUILD_SYNC_PROFILE"] = "1" });
+            var log = result.Stdout + result.Stderr;
+            Assert.True((result.Code == 0) == success, log);
+            return log;
+        }
     }
 }

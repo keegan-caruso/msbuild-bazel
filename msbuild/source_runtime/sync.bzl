@@ -15,16 +15,20 @@ def _sync(ctx):
     if not lock.archive_by_directory:
         fail("Runtime sync requires canonical locked NuGet archives")
     contract = ctx.actions.declare_file("graph.generated.json")
-    trees = {name: ctx.actions.declare_directory(name) for name in _TREES}
-    request = ctx.actions.declare_file(ctx.label.name + ".json")
-    ctx.actions.write(request, json.encode({
-        "Archive": ctx.file.archive.path,
-        "Revision": ctx.attr.revision,
+    trees = {name: ctx.actions.declare_directory("projected/" + name) for name in _TREES}
+    root_files = {name: ctx.actions.declare_file("projected/root/" + name) for name in _BUILD}
+    config = ctx.actions.declare_file("projected/root/NuGet.config")
+    inventory = ctx.actions.declare_file("projected/inventory.json")
+    assembly = runner.path + "/ProjectSync.dll"
+    sdk = tc.dotnet.dirname + "/sdk/" + tc.sdk_version
+    env = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"} | sync_profile_env(ctx)
+    tool_inputs = [runner, ctx.file.recipe, ctx.file.outputs, ctx.file._common]
+    dependencies = [tc.sdk, lock.archives, lock.validations]
+    product = {
         "Version": ctx.attr.version,
         "Recipe": ctx.file.recipe.path,
         "Common": ctx.file._common.path,
         "Outputs": ctx.file.outputs.path,
-        "Overlay": {file.owner.name: file.path for file in ctx.files.overlay},
         "Packages": [
             {
                 "Id": row["id"],
@@ -34,29 +38,66 @@ def _sync(ctx):
             }
             for row in lock.rows
         ],
-        "Contract": contract.path,
+    }
+    projection = ctx.actions.declare_file(ctx.label.name + ".projection.json")
+    roots = {name: file.path for name, file in root_files.items()}
+    ctx.actions.write(projection, json.encode(product | {
+        "Archive": ctx.file.archive.path,
+        "Revision": ctx.attr.revision,
+        "Overlay": {file.owner.name: file.path for file in ctx.files.overlay},
         "RestoreRoot": _ROOT,
         "BuildRoot": _BUILD,
         "Trees": {name: tree.path for name, tree in trees.items()},
+        "RootFiles": roots,
+        "Config": config.path,
+        "Inventory": inventory.path,
+    }))
+    ctx.actions.run(
+        mnemonic = "RuntimeSourceProjection",
+        progress_message = "Projecting standalone runtime sources %s" % ctx.label,
+        executable = tc.dotnet,
+        arguments = [assembly, "runtime-project", sdk, projection.path],
+        inputs = depset(tool_inputs + [projection, ctx.file.archive] + ctx.files.overlay, transitive = dependencies),
+        outputs = trees.values() + root_files.values() + [config, inventory],
+        env = env,
+        execution_requirements = {"block-network": "1"},
+        resource_set = graph_resources,
+    )
+
+    # Qualification is keyed only on the projected Build closure and checked inventory.
+    build_trees = {name: trees["build/" + name] for name in ["src", "eng"]}
+    request = ctx.actions.declare_file(ctx.label.name + ".json")
+    ctx.actions.write(request, json.encode(product | {
+        "Contract": contract.path,
+        "Trees": {name: tree.path for name, tree in build_trees.items()},
+        "RootFiles": roots,
+        "Config": config.path,
+        "Inventory": inventory.path,
     }))
     ctx.actions.run(
         mnemonic = "RuntimeGraphSync",
         progress_message = "Synchronizing standalone runtime %s" % ctx.label,
         executable = tc.dotnet,
-        arguments = [runner.path + "/ProjectSync.dll", "runtime-sync", tc.dotnet.dirname + "/sdk/" + tc.sdk_version, request.path],
-        inputs = depset(
-            [request, runner, ctx.file.archive, ctx.file.recipe, ctx.file.outputs, ctx.file._common] + ctx.files.overlay,
-            transitive = [tc.sdk, lock.archives, lock.validations],
-        ),
-        outputs = [contract] + trees.values(),
-        env = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"} | sync_profile_env(ctx),
+        arguments = [assembly, "runtime-qualify", sdk, request.path],
+        inputs = depset(tool_inputs + [request, config, inventory] + root_files.values() + build_trees.values(), transitive = dependencies),
+        outputs = [contract],
+        env = env,
         execution_requirements = {"block-network": "1"},
         resource_set = graph_resources,
     )
+    groups = {name.replace("/", "_"): depset([tree]) for name, tree in trees.items()}
+    groups.update({_root_group(name): depset([file]) for name, file in root_files.items()})
     return [
         DefaultInfo(files = depset([contract])),
-        OutputGroupInfo(**{name.replace("/", "_"): depset([tree]) for name, tree in trees.items()}),
+        OutputGroupInfo(
+            root_files = depset(root_files.values() + [config]),
+            projection_inventory = depset([inventory]),
+            **groups
+        ),
     ]
+
+def _root_group(path):
+    return "projected_root_" + path.replace(".", "_").replace("-", "_")
 
 _runtime_sync = rule(
     implementation = _sync,
@@ -88,7 +129,7 @@ def runtime_sync(name, prefix, source, platform, overlay, packages, constraints)
         constraints: Linux ARM64 execution and target constraints.
 
     Returns:
-        Root files and directory mappings for each graph action.
+        Logical paths for each graph action's file and directory inputs.
     """
     metadata = ":" + source["version"] + "/" + platform + "/"
     _runtime_sync(
@@ -106,9 +147,10 @@ def runtime_sync(name, prefix, source, platform, overlay, packages, constraints)
     for tree in _TREES:
         group = tree.replace("/", "_")
         native.filegroup(name = group, srcs = [":" + name], output_group = group)
+    for path in _BUILD:
+        group = _root_group(path)
+        native.filegroup(name = group, srcs = [":" + name], output_group = group)
     return struct(
-        restore = _ROOT,
-        build = _BUILD,
-        restore_paths = {":restore_src": "src", ":restore_eng": "eng"},
-        build_paths = {":build_src": "src", ":build_eng": "eng"},
+        restore_paths = {":restore_src": "src", ":restore_eng": "eng"} | {":" + _root_group(path): path for path in _ROOT},
+        build_paths = {":build_src": "src", ":build_eng": "eng"} | {":" + _root_group(path): path for path in _BUILD},
     )

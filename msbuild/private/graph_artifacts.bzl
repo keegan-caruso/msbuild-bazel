@@ -24,13 +24,16 @@ def declare_artifacts(ctx, prefix, selection):
     Returns:
       Publication plan and configured products indexed by key and logical path.
     """
-    if ctx.attr.target != "Build" or not ctx.attr.project_outputs:
+    if ctx.attr.target != "Build" or not (selection.outputs if selection else ctx.attr.project_outputs):
         fail("split_outputs requires Build with configured project_outputs")
     files = {}
     trees = {}
     producers = dict(selection.runtime_files) if selection else {}
     copies = selection.copies if selection else ctx.attr.runtime_copies
     outputs = selection.outputs if selection else ctx.attr.project_outputs
+    project_artifacts = getattr(selection, "artifacts", ctx.attr.project_artifacts)
+    reference_inputs = getattr(selection, "reference_inputs", ctx.attr.reference_inputs)
+    grouped = getattr(selection, "group", None) != None
     projects = {}
     references = {}
     versions = {}
@@ -40,7 +43,7 @@ def declare_artifacts(ctx, prefix, selection):
         if directory in trees or "/" in assembly:
             fail("Expected a unique project directory and an assembly name: " + key)
         implementation = directory + "/" + _safe(assembly)
-        reference, symbols = ctx.attr.project_artifacts.get(key, ["", ""])
+        reference, symbols = project_artifacts.get(key, ["", ""])
         for path in [implementation, reference, symbols]:
             if not path:
                 continue
@@ -51,14 +54,15 @@ def declare_artifacts(ctx, prefix, selection):
         if symbols:
             producers[symbols] = files[symbols]
         trees[directory] = ctx.actions.declare_directory(prefix + "extras/" + directory)
-        if selection and ctx.attr.reference_inputs and kind == "Library" and selection.references[key.split("|")[0]]:
+        if selection and reference_inputs and kind == "Library" and selection.references[key.split("|")[0]]:
             references[implementation] = ctx.actions.declare_file(prefix + "references/" + implementation + ".json")
-            project, framework = key.split("|")
-            versions[implementation] = {
-                child: ctx.attr.project_artifacts[child + "|" + framework][0]
-                for child in selection.references[project]
-                if ctx.attr.project_artifacts.get(child + "|" + framework, ["", ""])[0]
-            }
+            if not grouped:
+                project, framework = key.split("|")
+                versions[implementation] = {
+                    child: project_artifacts[child + "|" + framework][0]
+                    for child in selection.references[project]
+                    if project_artifacts.get(child + "|" + framework, ["", ""])[0]
+                }
         projects[key] = struct(
             dependencies = references.get(implementation),
             implementation = files[implementation],
@@ -100,7 +104,10 @@ def declare_artifacts(ctx, prefix, selection):
     indirect = selection.runtime_inputs if selection else {}
     unused = ctx.actions.declare_file(prefix + "unused.txt") if indirect else None
     plan = ctx.actions.declare_file(ctx.label.name + ".publication.json")
-    ctx.actions.write(plan, json.encode({"Files": files.keys(), "Directories": trees.keys(), "Copies": copies, "References": references.keys(), "Versions": versions, "Indirect": indirect}))
+    publication = {"Files": files.keys(), "Directories": trees.keys(), "Copies": copies, "References": references.keys(), "Versions": versions, "Indirect": indirect}
+    if grouped:
+        publication["Grouped"] = True
+    ctx.actions.write(plan, json.encode(publication))
     other = [ctx.actions.declare_directory(prefix + "other")]
     return struct(plan = plan, runfiles_extras = ctx.attr.runfiles_extras, unused = unused, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, other = other, outputs = files.values() + trees.values() + other + indexes.values() + references.values())
 

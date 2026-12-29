@@ -114,7 +114,7 @@ For a reviewed package-free C# graph, `compile_membership = True` makes Sync dep
 For a standard SDK-style C# graph, declare group ownership and direct dependencies in the root BUILD file. A group can own several projects on one target framework. Each group has a cacheable Sync action over its authored sources and declared dependency closure.
 
 ```starlark
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_group_contract", "msbuild_project_group")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_group_contract", "msbuild_project_group")
 load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
 
 COMMON = ["global.json", "Directory.Build.props"]
@@ -140,13 +140,83 @@ msbuild_project_group(
 msbuild_sync(name = "contract", group = ":application", contract_only = True,
              package_build = False)
 msbuild_group_contract(name = "library_contract", sync = ":contract", group = ":library")
+msbuild_group_contract(name = "app_contract", sync = ":contract", group = ":application")
+msbuild_graph(name = "graph", contract = ":app_contract", cache_restore = True)
 ```
 
 Build `//:contract` for the application contract, or build `//:library_contract` to request the library's contract from the same Sync target. Add `--output_groups=+group_contracts` to a build of `//:contract` to request every reachable group's contract. The actions share the Sync configuration, SDK and mappings. With [Compile membership mode](#build-time-contracts), a C# body edit leaves the contracts reusable.
 
 Declare every project's authored inputs, including imports and shared configuration, in its group's `srcs` or `shared_srcs`. List each direct cross-group reference in `deps`. A dependency can be inactive for a given MSBuild configuration. Bazel rejects dependency cycles, and Sync rejects undeclared evaluated edges, inputs and conflicting project configurations. Sync uses the same global properties for every group in a closure, including properties from the selected mappings.
 
+For offline qualification, include each project's native `packages.lock.json` in its group sources and supply the closed package inventory. On POSIX, ProjectSync automatically uses [reference inference](#reference-inference) for eligible groups with reviewed reference boundaries. Other supported groups qualify with a private Build of their declared closure, using the current source bytes. For example, a source generator referenced across groups needs a dependency on its owning group. Its consumers qualify with the generator's implementation.
+
+```starlark
+msbuild_sync(name = "qualified", group = ":application", contract_only = True,
+             package_lock = "@nuget//:packages", mappings = "mappings.json")
+msbuild_sync(name = "strict_inference", group = ":application", contract_only = True,
+             package_lock = "@nuget//:packages", mappings = "mappings.json",
+             infer_references = True)
+```
+
+The first target keys on source contents to support private compilation when needed. The second keys on Compile membership and requires every requested group's closure to pass the inference checks. A native lock or source edit affects the owning group's action and the actions that include it. The SDK, mappings, package inventory, and Sync-level producer and tool bindings are shared inputs for all group actions under a Sync target. Use separate Sync roots for disconnected graphs with separate inventories or bindings.
+
 Group metadata expects standard SDK output paths under `bin/<configuration>/<framework>/`. Use `assembly_names` to declare a different assembly basename. The scoped mode supports explicit imports and reference paths. Use whole-graph Sync for multi-targeting, per-entry global properties, or authored imports and references that depend on filesystem probes or wildcards.
+
+The selected group supplies Build with the authored source closure and package inventory used by Sync. With `cache_restore = True`, Bazel caches a separate offline Restore for that closure on supported POSIX execution platforms. Declare project locks and imported configuration in each affected group. Use separate Sync package inventories for independently changing closures. Reviewed Compile-only membership allows reuse across source body edits. Windows, Linux stable paths, and projects or packages with unsupported Restore logic run Restore inside Build.
+
+#### Compile and run groups
+
+Select each group's contract and pass the matching direct group builds through `external_projects`. The group declarations supply the source closures, configurations and standard assembly paths. Build stages each dependency's reference assembly. A runtime layout uses each producer's implementation DLL and PDB.
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl",
+     "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout",
+     "msbuild_group_contract", "msbuild_project_group")
+load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+
+msbuild_project_group(
+    name = "core",
+    projects = ["Core/Core.csproj"],
+    srcs = glob(["Core/*.cs", "Core/*.csproj"]),
+    framework = "net11.0",
+)
+msbuild_project_group(
+    name = "library",
+    projects = ["Library/Library.csproj"],
+    srcs = glob(["Library/*.cs", "Library/*.csproj"]),
+    framework = "net11.0",
+    deps = [":core"],
+)
+msbuild_project_group(
+    name = "application",
+    projects = ["App/App.csproj"],
+    srcs = glob(["App/*.cs", "App/*.csproj"]),
+    framework = "net11.0",
+    executable_projects = ["App/App.csproj"],
+    deps = [":library"],
+)
+
+msbuild_sync(name = "sync", group = ":application", contract_only = True,
+             package_build = False, compile_membership = True)
+msbuild_group_contract(name = "core_contract", sync = ":sync", group = ":core")
+msbuild_group_contract(name = "library_contract", sync = ":sync", group = ":library")
+msbuild_group_contract(name = "app_contract", sync = ":sync", group = ":application")
+
+msbuild_graph(name = "core_build", contract = ":core_contract", split_outputs = True)
+msbuild_graph(name = "library_build", contract = ":library_contract", split_outputs = True,
+              external_projects = [":core_build"])
+msbuild_graph(name = "app_build", contract = ":app_contract", split_outputs = True,
+              external_projects = [":library_build"])
+
+msbuild_graph_binary(name = "app", graph = ":app_build", project = "App/App.csproj")
+msbuild_graph_layout(name = "layout", graph = ":app_build", project = "App/App.csproj")
+```
+
+With matching ProjectReference items from App to Library and Library to Core, run `bazel run //:app`. `bazel build //:layout` stages the runtime files under `bazel-bin/layout.layout`. The application's logical assembly path is `App/bin/Release/net11.0/App.dll`. To add a project to an existing group, list its project path and sources there. To add a new group, declare its selector and Build target, add the group to the consuming group's `deps`, and add its Build target to the consumer's `external_projects`.
+
+For a locked SDK graph, pass the package lock to Sync and enable `cache_restore = True` on each selected Build. The Build rules use the lock and closure from the selectors. Locked split dependencies require qualified partition references.
+
+Split groups support ordinary Build with standard SDK reference assemblies, portable PDBs and distinct assembly names throughout the declared closure. Bazel can schedule a declared dependency even when an evaluated condition disables its reference. The runtime layout includes only copies selected by that Build. Use the whole-graph path for Pack, Publish, custom outputs or implementation dependencies such as analyzer project references.
 
 ### Explicit workspace sync
 
@@ -344,12 +414,12 @@ For plain POSIX single-config C# graphs with a package lock, set `app_graph(name
 
 #### Reference inference
 
-Set `msbuild_sync(..., infer_references = True)` with complete `srcs`, a default `package_lock`, and `projectDefaults.referenceBoundary = true`. Sync keys `.cs` inputs on their paths. Build still compiles their contents and verifies the selected project references.
+Set `msbuild_sync(..., infer_references = True)` with complete `srcs` or a declared `group`, a default `package_lock`, and `projectDefaults.referenceBoundary = true`. Sync keys `.cs` inputs on their paths. Build still compiles their contents and verifies the selected project references.
 
 - For entry projects with no project references, include each native NuGet lock. Sync runs the SDK's compiler-reference resolution and copy-local targets. Package copy destinations are checked against their restored bytes.
 - For graphs with project references, set `DisableTransitiveProjectReferences = "true"` in the project or mapping properties. Eligible graphs use a single target framework. Single-entry graphs can also set `RestoreUseStaticGraphEvaluation = "true"` in mapping properties.
 
-Both modes require standard C# SDK projects and plain managed NuGet libraries. `Directory.Build.props` can supply unconditional literal settings for `OutputType`, `TargetFramework`, `UseAppHost`, `Nullable`, `ImplicitUsings`, `DisableTransitiveProjectReferences`, `LangVersion`, `NoWarn`, and `TreatWarningsAsErrors`. Leave `infer_references` unset for custom targets, package build assets, and other unsupported shapes to use full qualification where supported. See the [measured Sync comparison](performance.md#sync-without-compilation).
+Both modes require standard C# SDK projects and plain managed NuGet libraries. `Directory.Build.props` can supply unconditional literal settings for `OutputType`, `TargetFramework`, `UseAppHost`, `Nullable`, `ImplicitUsings`, `DisableTransitiveProjectReferences`, `LangVersion`, `NoWarn`, and `TreatWarningsAsErrors`. Leave `infer_references` unset to use full qualification for supported configurations with custom targets or package build assets. See the [measured Sync comparison](performance.md#sync-without-compilation).
 
 #### Partitioning a locked graph
 

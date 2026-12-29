@@ -57,7 +57,7 @@ internal static class GraphPublication
     private sealed record Report(IntermediateOutput[]? intermediates);
 
     private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null,
-        Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null);
+        Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null, bool Grouped = false);
 
     internal static void Publish(PublicationRequest request)
     {
@@ -206,6 +206,14 @@ internal static class GraphPublication
                 var destination = references.Resolve(implementation + ".json");
                 var implDir = Path.GetDirectoryName(implementation)!.Replace('\\', '/');
                 var candidates = plan.Copies?.GetValueOrDefault(implDir) ?? [];
+                if (plan.Grouped)
+                {
+                    // Group declarations are a superset of evaluated conditional dependencies.
+                    var known = contract.Projects.Values.SelectMany(project => project.AllDependencyCopies())
+                        .Where(copy => Path.GetDirectoryName(copy.Key)?.Replace('\\', '/') == implDir)
+                        .Select(copy => copy.Value).ToHashSet(StringComparer.Ordinal);
+                    candidates = candidates.Where(known.Contains).ToArray();
+                }
                 var versions = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var (child, reference) in plan.Versions?.GetValueOrDefault(implementation) ?? [])
                 {
@@ -290,7 +298,16 @@ internal static class GraphPublication
             {
                 var name = Path.GetFileName(source);
                 var destination = directory + "/" + name;
-                if (!directories.Contains(directory) || !declared.Contains(new(destination, source)) || sources.ContainsKey(destination))
+                var declaredCopy = declared.Contains(new(destination, source));
+                if (plan.Grouped && !declaredCopy)
+                {
+                    if (external.ContainsKey(source) && File.Exists(extras.Resolve(destination)))
+                    {
+                        throw new InvalidDataException("Undeclared external runtime copy: " + destination);
+                    }
+                    continue;
+                }
+                if (!directories.Contains(directory) || !declaredCopy || sources.ContainsKey(destination))
                 {
                     throw new InvalidDataException("Undeclared runtime copy, rerun sync: " + destination);
                 }

@@ -15,7 +15,7 @@ internal sealed record GraphBoundaries(
 
 internal sealed record AnalyzedGraph(
     GraphLayout Layout, GraphBoundaries Boundaries, RestoreContract? Restore,
-    bool CachedPackages, bool PartitionPackages, QualifiedGraph? Qualification)
+    bool CachedPackages, bool PartitionPackages, QualifiedGraph? Qualification, bool? GroupRestoreEligible)
 {
     internal string[] Shared => Layout.Shared;
     internal Dictionary<ProjectGraphNode, string[]> CompileGlobs => Layout.CompileGlobs;
@@ -60,11 +60,16 @@ internal static class GraphBoundaryAnalysis
         var restore = CreateRestoreContract(evaluated, metadata, options, ref shared);
         var (compileGlobs, dynamicPatterns) = ResolveCompileGlobs(evaluated, metadata, shared, restore, options);
         var selection = SelectPartitionBoundaries(evaluated, metadata, restore, dynamicPatterns, options);
+        bool? groupRestoreEligible = options.GroupPlan is null ? null :
+            evaluated.GroupRestore && evaluated.StandardSdkRestore && restore is null && dynamicPatterns.Length == 0 &&
+            options.View is { Labels.Count: 0, GraphBindingLabels.Count: 0 } &&
+            (!options.PackageBuild && options.View.DefaultPackageLock is null || options.PackageBuild && options.View.DefaultPackageLock is not null) &&
+            evaluated.Graph.ProjectNodes.All(HasProjectLocalAssets);
 
         var qualificationMode = ChooseQualificationMode(evaluated, metadata, selection, options, shared);
-        if (options.CompileMembership)
+        if (options.CompileMembership && InvalidCompileSource(evaluated, options.DeclaredSources!, shared) is { } invalid)
         {
-            ValidateCompileSources(evaluated, options.DeclaredSources!, shared, "Compile membership");
+            throw new InvalidDataException("Compile membership requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
         }
 
         var qualification = selection.QualificationNodes.Length != 0 ? ResolvedGraphInputs.Build(
@@ -76,14 +81,15 @@ internal static class GraphBoundaryAnalysis
         }
         var copySources = selection.PartitionPackages ? qualification!.CopySources() : null;
         var (declarations, sandboxLayout, dependencyCopies) = BuildProjectDeclarations(
-            evaluated, metadata, compileGlobs, selection, qualification?.Selections, copySources);
+            evaluated, metadata, compileGlobs, selection, qualification?.Selections, copySources,
+            inferUnqualifiedCopies: !options.ClassifyReferences || options.ResolveReferences);
         var (inputDirectories, temporaryDirectories) = CollectWorkspaceDirectories(evaluated, metadata, options.View);
 
         return new AnalyzedGraph(
             new(shared, inputDirectories, temporaryDirectories, metadata.Values.Select(info => info.Binding).ToArray(),
                 sandboxLayout, compileGlobs, dynamicPatterns),
             new(selection.ImplementationDependencies, selection.Boundaries, declarations, dependencyCopies),
-            restore, selection.CachedPackages, selection.PartitionPackages, qualification);
+            restore, selection.CachedPackages, selection.PartitionPackages, qualification, groupRestoreEligible);
     }
 
     private static string[] CollectSharedInputs(EvaluatedGraph evaluated, SyncOptions options)
@@ -238,12 +244,7 @@ internal static class GraphBoundaryAnalysis
             evaluated.CustomRestoreDocuments.IsEmpty && dynamicPatterns.Length == 0 &&
             view.GraphBindingLabels.Count == 0 && view.Labels.Count == 0 &&
             graph.ProjectNodes.Select(node => node.ProjectInstance.FullPath).Distinct(StringComparer.Ordinal).Count() == graph.ProjectNodes.Count &&
-            graph.ProjectNodes.All(node =>
-                node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
-                node.ProjectInstance.GetPropertyValue("ProjectAssetsFile") ==
-                    Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj", "project.assets.json") &&
-                node.ProjectInstance.GetPropertyValue("MSBuildProjectExtensionsPath").TrimEnd('/', '\\') ==
-                    Path.Combine(Path.GetDirectoryName(node.ProjectInstance.FullPath)!, "obj"));
+            graph.ProjectNodes.All(HasProjectLocalAssets);
         var partitionPackages = cachedPackages && evaluated.PlainReferences && qualificationNodes.Length == graph.ProjectNodes.Count && graph.ProjectNodes.Count > 1 &&
             graph.ProjectNodes.All(node => implementationDependencies[node].Length == 0 &&
                 node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
@@ -258,13 +259,23 @@ internal static class GraphBoundaryAnalysis
             partitionPackages);
     }
 
+    private static bool HasProjectLocalAssets(ProjectGraphNode node)
+    {
+        var project = node.ProjectInstance;
+        var obj = Path.Combine(Path.GetDirectoryName(project.FullPath)!, "obj");
+        return project.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+            project.GetPropertyValue("ProjectAssetsFile") == Path.Combine(obj, "project.assets.json") &&
+            project.GetPropertyValue("MSBuildProjectExtensionsPath").TrimEnd('/', '\\') == obj;
+    }
+
     private static (Dictionary<string, ProjectContract> Declarations, bool SandboxLayout, List<KeyValuePair<string, string>> DependencyCopies) BuildProjectDeclarations(
         EvaluatedGraph evaluated,
         Dictionary<ProjectGraphNode, NodeMetadata> metadata,
         Dictionary<ProjectGraphNode, string[]> compileGlobs,
         PartitionBoundarySelection selection,
         Dictionary<ProjectGraphNode, ResolvedGraphInputs>? resolved,
-        Dictionary<string, string>? copySources)
+        Dictionary<string, string>? copySources,
+        bool inferUnqualifiedCopies)
     {
         var packaging = new PackagingOutputs(evaluated.Graph, evaluated.Relative);
         var declarations = new Dictionary<string, ProjectContract>(StringComparer.Ordinal);
@@ -296,7 +307,9 @@ internal static class GraphBoundaryAnalysis
                     Inputs: nodeInputs,
                     OutputDirectories: info.OutputDirectories,
                     ReferenceBoundary: useBoundary,
-                    DependencyCopies: useBoundary ? DependencyCopies(evaluated, metadata, resolved, copySources, node) : new Dictionary<string, string>(),
+                    DependencyCopies: useBoundary
+                        ? DependencyCopies(evaluated, metadata, resolved, copySources, node, inferUnqualifiedCopies)
+                        : new Dictionary<string, string>(),
                     OutputFiles: outputs,
                     ImplementationDependencies: selection.ImplementationDependencies[node],
                     CompilerReference: CompilerReference(evaluated, metadata, node),
@@ -346,11 +359,15 @@ internal static class GraphBoundaryAnalysis
         SyncOptions options,
         string[] shared)
     {
-        if (!options.InferReferences)
+        if (!options.InferReferences && !options.TryInferGroupReferences)
         {
             return ReferenceQualification.FullBuild;
         }
         var graph = evaluated.Graph;
+        if (!options.InferReferences && graph.ProjectNodes.Any(node => !evaluated.HasReviewedReferenceDocuments(node)))
+        {
+            return ReferenceQualification.FullBuild;
+        }
         var declaredSources = options.DeclaredSources;
         var isolatedProjects = selection.CachedPackages && selection.QualificationNodes.Length == graph.ProjectNodes.Count &&
             graph.ProjectNodes.All(node => node.ProjectReferences.Count == 0 && graph.EntryPointNodes.Contains(node) &&
@@ -363,9 +380,12 @@ internal static class GraphBoundaryAnalysis
             options.ResolvedMappings.Properties.Keys.Any(key => key is not ("DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries") &&
                 !(evaluated.LockedStaticRestore && key == "RestoreUseStaticGraphEvaluation")))
         {
-            throw new InvalidDataException("Reference inference requires declared, locked SDK projects without project references or a supported single-framework graph with direct references");
+            return RejectInference("Reference inference requires declared, locked SDK projects without project references or a supported single-framework graph with direct references");
         }
-        ValidateCompileSources(evaluated, declaredSources, shared, "Reference inference");
+        if (InvalidCompileSource(evaluated, declaredSources, shared) is { } invalid)
+        {
+            return RejectInference("Reference inference requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
+        }
         if (LibraryAssets.Select(
             graph.ProjectNodes.Select(node => metadata[node].RelativePath),
             evaluated.Root,
@@ -373,21 +393,26 @@ internal static class GraphBoundaryAnalysis
                 .Select(path => RelativePathComponents.LogicalRelative(evaluated.Root, path)),
             evaluated.AssetsCache) is null)
         {
-            throw new InvalidDataException("Reference inference requires plain managed NuGet libraries");
+            return RejectInference("Reference inference requires plain managed NuGet libraries");
         }
         return isolatedProjects ? ReferenceQualification.SdkReferences : ReferenceQualification.DirectProjectReferences;
-    }
 
-    private static void ValidateCompileSources(EvaluatedGraph evaluated, IReadOnlySet<string> declaredSources, string[] shared, string mode)
-    {
-        var invalid = declaredSources.Where(path => path.EndsWith(".cs", StringComparison.Ordinal) &&
-            (!evaluated.CompilerSources.ContainsKey(path) || evaluated.Definitions.ContainsKey(path) || shared.Contains(path)))
-            .Order(StringComparer.Ordinal).FirstOrDefault();
-        if (invalid is not null)
+        ReferenceQualification RejectInference(string diagnostic)
         {
-            throw new InvalidDataException(mode + " requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
+            if (options.InferReferences)
+            {
+                throw new InvalidDataException(diagnostic);
+            }
+            // Group preparation staged real sources, so this closure can
+            // still run the ordinary private qualification Build.
+            return ReferenceQualification.FullBuild;
         }
     }
+
+    private static string? InvalidCompileSource(EvaluatedGraph evaluated, IReadOnlySet<string> declaredSources, string[] shared) =>
+        declaredSources.Where(path => path.EndsWith(".cs", StringComparison.Ordinal) &&
+            (!evaluated.CompilerSources.ContainsKey(path) || evaluated.Definitions.ContainsKey(path) || shared.Contains(path)))
+            .Order(StringComparer.Ordinal).FirstOrDefault();
 
     private static string[] ImplementationDependencies(EvaluatedGraph evaluated, Dictionary<ProjectGraphNode, NodeMetadata> metadata, ProjectGraphNode node)
     {
@@ -587,7 +612,8 @@ internal static class GraphBoundaryAnalysis
         Dictionary<ProjectGraphNode, NodeMetadata> metadata,
         Dictionary<ProjectGraphNode, ResolvedGraphInputs>? resolved,
         Dictionary<string, string>? copySources,
-        ProjectGraphNode node)
+        ProjectGraphNode node,
+        bool inferUnqualifiedCopies)
     {
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         var project = node.ProjectInstance;
@@ -632,6 +658,13 @@ internal static class GraphBoundaryAnalysis
                 return selection.DependencyCopies.Keys.ToDictionary(destination => destination, destination => copySources[destination], StringComparer.Ordinal);
             }
             return selection.DependencyCopies;
+        }
+        // Source projection inventories files before qualification. The
+        // conservative fallback can include ambiguous copies in multitargeted
+        // graphs, which private qualification will resolve before publication.
+        if (!inferUnqualifiedCopies)
+        {
+            return copies;
         }
         foreach (var dependency in RuntimeDependencies(node).Where(current => GraphProjectKind.HasAssembly(current.ProjectInstance))
             .OrderBy(evaluated.Key, StringComparer.Ordinal))

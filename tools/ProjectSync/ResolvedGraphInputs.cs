@@ -133,6 +133,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
                 .ToArray();
             Console.Error.WriteLine("PROJECT_SYNC_EVALUATION " + System.Text.Json.JsonSerializer.Serialize(new
             {
+                qualificationMode = mode.ToString(),
                 workerEvaluations = counter.Evaluations,
                 compilations = counter.CompilerTasks,
                 compilerSeconds = counter.CompilerSeconds,
