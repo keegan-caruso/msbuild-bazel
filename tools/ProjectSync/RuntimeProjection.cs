@@ -20,10 +20,10 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
 
     internal static RuntimeProjection Create(string source, string version, GraphContract contract)
     {
-        if (contract.SdkVersion != "11.0.100" || contract.Properties["TargetArchitecture"] != "arm64" ||
+        if (contract.SdkVersion is not ("11.0.100" or "11.0.101") || contract.Properties["TargetArchitecture"] != "arm64" ||
             contract.Properties["TargetOS"] != "linux" || contract.Restore is not { } restore)
         {
-            throw new InvalidDataException("Expected a prepared Linux ARM64 runtime graph with SDK 11.0.100");
+            throw new InvalidDataException("Expected a prepared Linux ARM64 runtime graph with SDK 11.0.100 or 11.0.101");
         }
         var inputs = contract.Projects.Values.SelectMany(project => project.AllInputs()).ToHashSet(StringComparer.Ordinal);
         inputs.UnionWith(contract.SharedInputs);

@@ -12,7 +12,7 @@ internal sealed partial class Scenario
         foreach (var file in new[] { "NativeBuild.cs.txt", "NativePreparation.cs.txt", "native_action.bzl", "native_inputs.bzl" })
             Copy(runtime + file, "native/" + file.Replace(".txt", ""));
         Copy(runtime + "source_repository.bzl", "source_repository.bzl");
-        WorkerWrite("global.json", new { sdk = new { version = "11.0.100", rollForward = "disable" } });
+        WorkerWrite("global.json", new { sdk = new { version = "11.0.101", rollForward = "disable" } });
         var metadata = new Uri(Env("SDK_METADATA")).AbsoluteUri;
         Replace("MODULE.bazel", "dotnet.sdk(", $"dotnet.sdk(platforms = [\"linux-arm64\"], metadata_urls = [\"{metadata}\"],");
         Write("native/Task.csproj", """
@@ -26,13 +26,13 @@ internal sealed partial class Scenario
             """ + "\n");
         Write(BuildFile, "exports_files([\"source_repository.bzl\"])\n");
         Append("MODULE.bazel", """
-            bazel_dep(name="rules_pkg",version="1.3.0")
-            bazel_dep(name="rules_python",version="1.7.0")
+            bazel_dep(name="rules_pkg",version="1.4.0")
+            bazel_dep(name="rules_python",version="2.5.2")
             runtime_source=use_repo_rule("//:source_repository.bzl","runtime_source")
             """ + "\n");
         var template = Read("MODULE.bazel");
         Write("native/driver-contract.json", """
-            {"Version":1,"Entry":"Task.csproj","SdkVersion":"11.0.100","Properties":{"Configuration":"Release"},"SharedInputs":[],
+            {"Version":1,"Entry":"Task.csproj","SdkVersion":"11.0.101","Properties":{"Configuration":"Release"},"SharedInputs":[],
             "Projects":{"Task.csproj":{"Inputs":["Task.csproj","NativeBuild.cs","NativePreparation.cs"],"OutputDirectories":["bin/Release/net11.0","obj/Release/net11.0"]}}}
             """);
         const string sources = "//native:sources", tar = "bazel-bin/native/sources.tar", version = "bazel-bin/native/versions/_version.c";

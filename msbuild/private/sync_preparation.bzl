@@ -180,7 +180,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
         executable = tc.dotnet,
         env = environment,
         arguments = [prefix, paths, arguments],
-        **action
+        **action,
     )
 
     return prepared

@@ -31,7 +31,7 @@ bazel_dep(name = "rules_msbuild", version = "0.0.0")
 local_path_override(module_name = "rules_msbuild", path = "../msbuild-bazel")
 
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(name = "dotnet", version = "11.0.100")
+dotnet.sdk(name = "dotnet", version = "11.0.101")
 use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 ```
@@ -447,7 +447,7 @@ After [reference inference](#reference-inference), eligible graphs with a nonemp
 
 ```starlark
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(name = "dotnet", global_json = "//:global.json")  # or version = "11.0.100"
+dotnet.sdk(name = "dotnet", global_json = "//:global.json")  # or version = "11.0.101"
 use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 ```
@@ -585,8 +585,8 @@ Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, a
 
 | Previous | Replacement |
 | --- | --- |
-| Official SDK archive | `dotnet.sdk(name = "dotnet", version = "11.0.100")` + `register_toolchains("@dotnet//:all")` |
-| Official runtime archive | `dotnet.runtime(name = "app_runtime", version = "11.0.0")` + `runtime_host = "@app_runtime//:runtime"` |
+| Official SDK archive | `dotnet.sdk(name = "dotnet", version = "11.0.101")` + `register_toolchains("@dotnet//:all")` |
+| Official runtime archive | `dotnet.runtime(name = "app_runtime", version = "11.0.1")` + `runtime_host = "@app_runtime//:runtime"` |
 | Source SDK archive | [`dotnet.source_sdk`](../examples/source-sdk-app/MODULE.bazel) |
 | Source runtime archive | [`dotnet.source_runtime`](../examples/standalone-runtime-11/MODULE.bazel) |
 

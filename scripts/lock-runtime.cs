@@ -19,7 +19,8 @@ void Write(string file, string text) => File.WriteAllText(Path.Combine(destinati
 var inventory = Load("nuget.lock.json");
 var product = Load("runtime-product.json");
 var version = product.GetProperty("version").GetString();
-if (version is not ("10.0.0" or "11.0.0") || inventory.GetProperty("sdkVersion").GetString() != "11.0.100")
+var sdkVersion = inventory.GetProperty("sdkVersion").GetString();
+if (version is not ("10.0.0" or "11.0.0") || sdkVersion is not ("11.0.100" or "11.0.101"))
 {
     throw new InvalidDataException("Unexpected runtime or bootstrap SDK version");
 }
@@ -62,7 +63,7 @@ foreach (var entry in inventory.GetProperty("lockFiles").EnumerateArray())
 var contract = Load("graph.generated.json");
 var graphProperties = contract.GetProperty("Properties");
 if (contract.GetProperty("GeneratedBy").GetString() != "ProjectSync" ||
-    contract.GetProperty("SdkVersion").GetString() != "11.0.100" ||
+    contract.GetProperty("SdkVersion").GetString() != sdkVersion ||
     graphProperties.GetProperty("TargetOS").GetString() != "linux" ||
     graphProperties.GetProperty("TargetArchitecture").GetString() != "arm64")
 {

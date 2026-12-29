@@ -9,7 +9,7 @@ internal sealed partial class Scenario
         {
             bool mtp = name == "Platform";
             string properties = mtp ? "<OutputType>Exe</OutputType><UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>" : "";
-            string sdk = mtp ? "" : """<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1"/>""";
+            string sdk = mtp ? "" : """<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0"/>""";
             Write($"{name}/{name}.csproj", $"""
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup><TargetFramework>net11.0</TargetFramework>{properties}</PropertyGroup>
@@ -23,11 +23,11 @@ internal sealed partial class Scenario
             Write($"{name}/Checks.cs", code + "\n");
         }
         const string xunit = "using Xunit; public class Checks { [Fact] public void Passes() {} }";
-        Framework("XChecks", xunit, "xunit", "2.9.3", "xunit.runner.visualstudio", "3.1.1");
-        Framework("NChecks", "using NUnit.Framework; public class Checks { [Test] public void Passes() {} }", "NUnit", "4.3.2", "NUnit3TestAdapter", "5.0.0");
+        Framework("XChecks", xunit, "xunit", "2.9.3", "xunit.runner.visualstudio", "4.0.2");
+        Framework("NChecks", "using NUnit.Framework; public class Checks { [Test] public void Passes() {} }", "NUnit", "5.0.0", "NUnit3TestAdapter", "6.4.0");
         Framework("MChecks", "using Microsoft.VisualStudio.TestTools.UnitTesting; [TestClass] public class Checks { [TestMethod] public void Passes() {} }",
-            "MSTest.TestFramework", "3.8.3", "MSTest.TestAdapter", "3.8.3");
-        Framework("Platform", xunit, "xunit.v3.mtp-v2", "4.0.0", "Microsoft.Testing.Extensions.TrxReport", "2.3.3");
+            "MSTest.TestFramework", "4.5.3", "MSTest.TestAdapter", "4.5.3");
+        Framework("Platform", xunit, "xunit.v3.mtp-v2", "4.0.4", "Microsoft.Testing.Extensions.TrxReport", "2.5.3");
         Bazel("run", "@rules_msbuild//:init", "--", "--workspace");
         foreach (var protocol in new[] { "mtp", "vstest" }) Contains(Read("BUILD.bazel"), $"\"test_protocol\":\"{protocol}\"");
         Bazel("test", "//:xchecks", "//:nchecks", "//:mchecks", "--test_filter=Passes", "--test_output=errors");

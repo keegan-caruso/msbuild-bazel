@@ -10,8 +10,8 @@ import sys
 def recompress(source, output, provenance):
     from compression import zstd
 
-    if sys.version_info[:2] != (3, 14) or zstd.zstd_version_info != (1, 5, 7):
-        raise ValueError('SDK compression requires Python 3.14 and libzstd 1.5.7')
+    if sys.version_info[:2] not in ((3, 14), (3, 15)) or zstd.zstd_version_info != (1, 5, 7):
+        raise ValueError('SDK compression requires Python 3.14 or 3.15 and libzstd 1.5.7')
     options = {
         zstd.CompressionParameter.compression_level: 9,
         zstd.CompressionParameter.window_log: 26,

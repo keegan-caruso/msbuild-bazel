@@ -36,7 +36,7 @@ def main():
     count = sum(bool(project['OutputDirectories']) for project in declarations)
     assert count == 23, count
     prefix = bazel_startup('--output_base=' + str(args.output_base.resolve()))
-    env = bazel_environment(USE_BAZEL_VERSION='9.3.3')
+    env = bazel_environment(USE_BAZEL_VERSION='9.4.0')
     probe = results / 'inspect'
     probe.mkdir(exist_ok=True)
     (probe / 'Program.cs').write_text((ROOT / 'tests/fixtures/Inspect.cs.txt').read_text())

@@ -35,13 +35,13 @@ def main():
             f'local_path_override(module_name="rules_msbuild",path={json.dumps(str(ROOT))})\n'
             'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")\n'
             'dotnet.sdk(name="dotnet",global_json="//:global.json")\nuse_repo(dotnet,"dotnet")\nregister_toolchains("@dotnet//:all")\n')
-        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root, SDK / 'sdk/11.0.100', 'P2/P2.csproj', )
+        run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root, SDK / 'sdk/11.0.101', 'P2/P2.csproj', )
         (root / 'BUILD.bazel').write_text('load(":graph.generated.bzl","app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")\n'
             'app_graph(name="graph",linux_stable_paths=True)\n'
             'msbuild_graph_binary(name="app",graph=":graph",project="P2/P2.csproj")\n')
         digests = []
-        steps = [('9.3.3', 'seed', 1), ('9.3.3', 'recover', 1), ('9.3.3', 'edit', 2)]
+        steps = [('9.4.0', 'seed', 1), ('9.4.0', 'recover', 1), ('9.4.0', 'edit', 2)]
         if args.phase == 'producer':
             steps = steps[:1]
         elif args.phase == 'consumer':

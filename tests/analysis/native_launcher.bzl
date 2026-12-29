@@ -7,11 +7,21 @@ load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuild_graph_test")
 load("//msbuild:native_tools.bzl", "msbuild_native_tools")
 load("//msbuild:sync.bzl", "msbuild_explain", "msbuild_profile")
-load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
+load("//msbuild/testing:defs.bzl", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
 load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
 load(":helpers.bzl", "action", "paths", "request")
 
 ScriptInfo = provider("The original script wrapped by the launcher probe.", fields = ["file"])
+
+_LAUNCHER_MAKER_TOOLCHAIN = Label("@bazel_tools//tools/launcher:launcher_maker_toolchain_type")
+
+def _synthetic_launcher_maker(ctx):
+    binary = ctx.actions.declare_file(ctx.label.name + ".sh")
+    ctx.actions.write(binary, "#!/usr/bin/env bash\nexit 1\n", is_executable = True)
+    return [platform_common.ToolchainInfo(binary = binary)]
+
+# Analysis-only Windows platforms must not build Bazel's C++ launcher maker.
+synthetic_launcher_maker = rule(implementation = _synthetic_launcher_maker)
 
 def _probe(ctx):
     script = ctx.file.script
@@ -25,11 +35,13 @@ probe = rule(
     implementation = _probe,
     attrs = dict(shell_launcher_attrs(), script = attr.label(allow_single_file = True)),
     executable = True,
-    toolchains = [config_common.toolchain_type(SHELL_TOOLCHAIN, mandatory = False)],
+    toolchains = SHELL_LAUNCHER_TOOLCHAINS,
 )
 
 def _windows(env, target):
     generated = action(target, "MSBuildShellLauncher")
+    env.expect.that_str(generated.argv[0]).contains("_synthetic_launcher_maker.sh")
+    env.expect.that_collection(paths(generated.inputs)).not_contains("tests/analysis/dotnet")
     script = target[ScriptInfo].file
     executable = target[DefaultInfo].files_to_run.executable
     env.expect.that_str(executable.extension).equals("exe")
@@ -130,7 +142,15 @@ def native_launcher_tests(name):
     native.platform(name = name + "_windows", constraint_values = ["@platforms//os:windows", "@platforms//cpu:x86_64"])
     native.platform(name = name + "_unix", constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"])
     native.platform(name = name + "_unix_arm64", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
-    sh_toolchain(name = name + "_shell", path = "C:/Program Files/Git/bin/bash.exe", launcher = ":launcher-template.txt", launcher_maker = ":dotnet", tags = ["manual"])
+    synthetic_launcher_maker(name = name + "_synthetic_launcher_maker", tags = ["manual"])
+    native.toolchain(
+        name = name + "_maker_toolchain",
+        toolchain = ":" + name + "_synthetic_launcher_maker",
+        toolchain_type = _LAUNCHER_MAKER_TOOLCHAIN,
+        target_compatible_with = ["@platforms//os:windows"],
+    )
+    maker_toolchains = [str(Label(":" + name + "_maker_toolchain"))]
+    sh_toolchain(name = name + "_shell", path = "C:/Program Files/Git/bin/bash.exe", launcher = ":launcher-template.txt", tags = ["manual"])
     native.toolchain(name = name + "_toolchain", toolchain = ":" + name + "_shell", toolchain_type = SHELL_TOOLCHAIN)
     sh_toolchain(name = name + "_missing_shell", path = "C:/bash.exe", tags = ["manual"])
     native.toolchain(name = name + "_missing_toolchain", toolchain = ":" + name + "_missing_shell", toolchain_type = SHELL_TOOLCHAIN)
@@ -138,7 +158,7 @@ def native_launcher_tests(name):
 
     # An inert external file exercises repository-relative lookup; no launcher executes.
     probe(name = name + "_external", script = "@platforms//:LICENSE", tags = ["manual"])
-    settings = {"//command_line_option:platforms": str(Label(":" + name + "_windows")), "//command_line_option:extra_toolchains": [str(Label(":" + name + "_toolchain"))], "//command_line_option:enable_runfiles": "no"}
+    settings = {"//command_line_option:platforms": str(Label(":" + name + "_windows")), "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_toolchain"))], "//command_line_option:enable_runfiles": "no"}
     for suffix in ["generated", "external"]:
         analysis_test(name = name + "_" + suffix + "_test", target = ":" + name + "_" + suffix, config_settings = settings, impl = _windows)
 
@@ -148,7 +168,7 @@ def native_launcher_tests(name):
     analysis_test(name = name + "_symlinks_test", target = ":" + name + "_generated", config_settings = symlinks, impl = _windows)
     analysis_test(name = name + "_unix_test", target = ":" + name + "_generated", config_settings = {"//command_line_option:platforms": str(Label(":" + name + "_unix"))}, impl = _unix)
     missing = dict(settings)
-    missing["//command_line_option:extra_toolchains"] = [str(Label(":" + name + "_missing_toolchain"))]
+    missing["//command_line_option:extra_toolchains"] = maker_toolchains + [str(Label(":" + name + "_missing_toolchain"))]
     analysis_test(name = name + "_missing_test", target = ":" + name + "_generated", config_settings = missing, expect_failure = True, impl = lambda env, subject: env.expect.that_target(subject).failures().contains_predicate(matching.contains("require a shell toolchain")))
     msbuild_graph_test(name = name + "_mtp_target_runtime", graph = ":graph", project = "App.csproj", test_protocol = "mtp", tags = ["manual"])
     analysis_test(
@@ -234,7 +254,7 @@ def native_launcher_tests(name):
         config_settings = {
             "//command_line_option:platforms": str(Label(":" + name + "_windows")),
             "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
-            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_win_x64")), str(Label(":" + name + "_toolchain"))],
+            "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_unified_win_x64")), str(Label(":" + name + "_toolchain"))],
             str(Label("//msbuild:native_helpers")): False,
         },
         impl = _windows_unified_executable,
@@ -245,7 +265,7 @@ def native_launcher_tests(name):
         config_settings = {
             "//command_line_option:platforms": str(Label(":" + name + "_windows")),
             "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
-            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_legacy_win_x64")), str(Label(":" + name + "_toolchain"))],
+            "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_legacy_win_x64")), str(Label(":" + name + "_toolchain"))],
             str(Label("//msbuild:native_helpers")): False,
         },
         impl = _windows_legacy_executable,
@@ -289,7 +309,7 @@ def native_launcher_tests(name):
         windows = {
             "//command_line_option:platforms": str(Label(":" + name + "_windows")),
             "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
-            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_win_x64")), str(Label(":" + name + "_toolchain"))],
+            "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_unified_win_x64")), str(Label(":" + name + "_toolchain"))],
             str(Label("//msbuild:native_helpers")): False,
         },
         posix = {

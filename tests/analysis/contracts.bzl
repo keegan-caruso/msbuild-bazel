@@ -12,7 +12,7 @@ def _generated_windows_sdk_impl(ctx):
     dotnet = ctx.actions.declare_file(root + "dotnet.exe")
     ctx.actions.write(dotnet, "", is_executable = True)
     files = [dotnet]
-    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.100/space directory/reference file.dll"]:
+    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.101/space directory/reference file.dll"]:
         file = ctx.actions.declare_file(root + relative)
         ctx.actions.write(file, "")
         files.append(file)
@@ -71,14 +71,14 @@ _commands = rule(
 def _components(env, target):
     host = [file for file in target[DefaultInfo].files.to_list() if file.basename == "dotnet"][0]
     dotnet = struct(path = host.path, dirname = host.dirname)
-    sdk = "sdk/11.0.100/"
+    sdk = "sdk/11.0.101/"
     normal = ["host/fxr", "shared/Microsoft.NETCore.App/core.dll", sdk + "NuGet.Build.Tasks.dll", sdk + "Sdks/a.targets", "packs/Microsoft.NETCore.App.Ref/ref.dll", sdk + "DotnetTools/link-target"]
     compiler = sdk + "Roslyn/bincore/csc.dll"
     optional = ["templates/app.nupkg", sdk + "FSharp/fsc.dll", "packs/Microsoft.DotNet.ILCompiler/tool"]
     root = dotnet.dirname + "/"
 
     def classify(names):
-        return sdk_components(dotnet, [dotnet] + [struct(path = root + path) for path in names], "11.0.100")
+        return sdk_components(dotnet, [dotnet] + [struct(path = root + path) for path in names], "11.0.101")
 
     def check(files, expected):
         env.expect.that_collection([f.path[len(root):] for f in files.to_list()]).contains_exactly(expected)
@@ -205,7 +205,7 @@ def contract_tests(name):
         files = ":windows_sdk",
         runtime_identifier = "win-x64",
         runtime_only = False,
-        sdk_version = "11.0.100",
+        sdk_version = "11.0.101",
         tags = ["manual"],
         version = "11.0.0",
     )

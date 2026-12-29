@@ -15,7 +15,7 @@ using RulesMSBuild.GraphBuild;
 // not a persistence format or an opt-in on the production graph worker.
 var root = Path.GetFullPath(args[0]);
 var sdk = Path.GetFullPath(args[1]);
-var engine = Path.Combine(sdk, "sdk", "10.0.400");
+var engine = Path.Combine(sdk, "sdk", "10.0.405");
 Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(engine, "MSBuild.dll"));
 Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(engine, "Sdks"));
 Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(sdk, "dotnet"));

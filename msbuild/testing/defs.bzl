@@ -11,14 +11,15 @@ load("//msbuild/private:sdk_components.bzl", _sdk_components = "sdk_components")
 load("//msbuild/private:sdk_identity.bzl", _RunnerSdkInfo = "RunnerSdkInfo")
 load("//msbuild/private:sdk_layout_files.bzl", _MSBuildSdkLayoutInfo = "MSBuildSdkLayoutInfo", _sdk_files = "sdk_files", _sdk_layout_info = "sdk_layout_info")
 load("//msbuild/private:sdk_repositories.bzl", _sdk_archive = "sdk_archive")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs")
 
-visibility(["//tests/...", "//:__pkg__"])
+visibility(["//:__pkg__", "//tests/..."])
 
 DOTNET_ISOLATED_ENV = _DOTNET_ISOLATED_ENV
 MSBuildSdkLayoutInfo = _MSBuildSdkLayoutInfo
 NATIVE_TOOLS = _NATIVE_TOOLS
 SHELL_TOOLCHAIN = _SHELL_TOOLCHAIN
+SHELL_LAUNCHER_TOOLCHAINS = _SHELL_LAUNCHER_TOOLCHAINS
 SyncProfileSettingInfo = _SyncProfileSettingInfo
 RunnerSdkInfo = _RunnerSdkInfo
 PartitionContractsInfo = _PartitionContractsInfo

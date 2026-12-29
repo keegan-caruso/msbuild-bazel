@@ -1,6 +1,6 @@
 # App on a source-built .NET 10 runtime
 
-Bazel downloads SDK 11.0.100 to compile a net10.0 app and builds the host, CoreCLR, CoreLib and libraries from [pinned dotnet/runtime source](../../msbuild/source_runtime/10.0.0/source.json). The app runs on this unsigned IL runtime. It does not build a new SDK.
+Bazel downloads SDK 11.0.101 to compile a net10.0 app and builds the host, CoreCLR, CoreLib and libraries from [pinned dotnet/runtime source](../../msbuild/source_runtime/10.0.0/source.json). The app runs on this unsigned IL runtime. It does not build a new SDK.
 
 ## Linux ARM64 with Bazel
 

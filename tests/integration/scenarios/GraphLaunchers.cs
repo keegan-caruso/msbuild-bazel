@@ -111,9 +111,9 @@ internal sealed partial class Scenario
             Check(selected.StartsWith(tree + "/", StringComparison.Ordinal), selected);
             Probe([], 1, "declared runtime host", ("RUNFILES_DIR", empty), ("RUNFILES_MANIFEST_FILE", ""), ("RUNFILES_MANIFEST_ONLY", "0"));
         }
-        Check((string?)data["version"] == "11.0.0" && Directory.GetParent(core)!.Name == "11.0.0", data.ToString());
+        Check((string?)data["version"] == "11.0.1" && Directory.GetParent(core)!.Name == "11.0.1", data.ToString());
         // A runfiles tree may link each file individually while the SDK directory itself is real.
-        string declared = Path.Combine(selected, "shared", "Microsoft.NETCore.App", "11.0.0", "System.Private.CoreLib.dll");
+        string declared = Path.Combine(selected, "shared", "Microsoft.NETCore.App", "11.0.1", "System.Private.CoreLib.dll");
         Check(string.Equals(Canonical(core), Canonical(declared), Windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal), data.ToString());
         Check(Canonical(data["host"]!.ToString()) == Canonical(Path.Combine(selected, Windows ? "dotnet.exe" : "dotnet")), data.ToString());
         Check(data["roots"]!.AsArray().Count == 4 && data["roots"]!.AsArray().All(p => Canonical(p!.ToString()) == Canonical(selected)), data.ToString());

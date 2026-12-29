@@ -1,43 +1,43 @@
 {
   "buildifier": {
-    "version": "8.2.1",
+    "version": "10.3.0",
     "platforms": {
       "Darwin-arm64": {
-        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v8.2.1/buildifier-darwin-arm64",
-        "sha256": "cfab310ae22379e69a3b1810b433c4cd2fc2c8f4a324586dfe4cc199943b8d5a"
+        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.3.0/buildifier-darwin-arm64",
+        "sha256": "acd6c073fe7fba522e01493d624bef9ce10fb9792fc49edf8447a8e17983b2ac"
       },
       "Linux-x86_64": {
-        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v8.2.1/buildifier-linux-amd64",
-        "sha256": "6ceb7b0ab7cf66fceccc56a027d21d9cc557a7f34af37d2101edb56b92fcfa1a"
+        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.3.0/buildifier-linux-amd64",
+        "sha256": "5593d3228f4b1d81a43d6f9672dccd9c09bb760352e5c990250475f03f541e0a"
       },
       "Linux-aarch64": {
-        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v8.2.1/buildifier-linux-arm64",
-        "sha256": "3baa1cf7eb41d51f462fdd1fff3a6a4d81d757275d05b2dd5f48671284e9a1a5"
+        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.3.0/buildifier-linux-arm64",
+        "sha256": "fd1aac1714bd0beb9a905b780151e305ec550f0acf2e039677015f06703dea25"
       },
       "Windows-x86_64": {
-        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v8.2.1/buildifier-windows-amd64.exe",
-        "sha256": "802104da0bcda0424a397ac5be0004c372665a70289a6d5146e652ee497c0dc6"
+        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.3.0/buildifier-windows-amd64.exe",
+        "sha256": "65e88c94e1c332d7db7853f8c6e017af70970d732eaa0df5062af4e2992fbab3"
       }
     }
   },
   "buildozer": {
-    "version": "8.2.1",
+    "version": "10.3.0",
     "platforms": {
       "Darwin-arm64": {
-        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v8.2.1/buildozer-darwin-arm64",
-        "sha256": "a981182561f67ed697b0e810714307c8475bce68c069f819212fe36f12d77872"
+        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.3.0/buildozer-darwin-arm64",
+        "sha256": "ee09954b64d60a7fc489fc03127e692f9024f8a6802496cc623c9e5a5a0f4a65"
       },
       "Linux-x86_64": {
-        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v8.2.1/buildozer-linux-amd64",
-        "sha256": "04454a6a89c64c603027cc3371eb1c36e48727e04558e077c20ec37c9c2f831a"
+        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.3.0/buildozer-linux-amd64",
+        "sha256": "6416c0ef84c22bfc13c53ef4d3f26af3340cee0d3d34c6a1fa6837222f5e70c4"
       },
       "Linux-aarch64": {
-        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v8.2.1/buildozer-linux-arm64",
-        "sha256": "e55b56861a390cc993402d2974d5b74a097694f64eb08599dc704bdd7dde6484"
+        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.3.0/buildozer-linux-arm64",
+        "sha256": "5b3d72a9056448a1de09fa5cd1c788eaaa5ff4287b26aee2604b5fb5665fd78b"
       },
       "Windows-x86_64": {
-        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v8.2.1/buildozer-windows-amd64.exe",
-        "sha256": "6e3b8520904394adc31a610544fc2f86609c0433e39ae3a5b5f992e20dabb0d3"
+        "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.3.0/buildozer-windows-amd64.exe",
+        "sha256": "cd3c8dbf3f9cec1ad8fd8883044a32641e9f5827982937b0b6a109fdae9ddada"
       }
     }
   }

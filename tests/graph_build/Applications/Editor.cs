@@ -31,7 +31,7 @@ internal sealed partial class Qualification
         if (!edited)
         {
             Directory.CreateDirectory(producer);
-            GraphChain.Create(producer, 3, "11.0.100", args => Run(producer, args, executable: Dotnet).Output);
+            GraphChain.Create(producer, 3, "11.0.101", args => Run(producer, args, executable: Dotnet).Output);
             File.WriteAllText(source, """
                 namespace Shared;
                 public static class Api

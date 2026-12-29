@@ -21,7 +21,7 @@ except ImportError:
 
 
 class SdkZstdTests(unittest.TestCase):
-    @unittest.skipUnless(zstd and sys.version_info[:2] == (3, 14), 'requires Python 3.14 compression.zstd')
+    @unittest.skipUnless(zstd and sys.version_info[:2] in ((3, 14), (3, 15)), 'requires Python 3.14 or 3.15 compression.zstd')
     def test_lossless_deterministic_checksum_and_actual_layout_extraction(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

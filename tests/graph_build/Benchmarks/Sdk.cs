@@ -3,21 +3,28 @@ internal sealed partial class Qualification
     private static string Source => Combine(Rules, "msbuild/source_sdk");
     private static string Revision => (string)Read(Combine(Source, "pin-linux-arm64-11.json"))["sourceRevision"]!;
 
+    private const string ReleaseSdkVersion = "11.0.101";
+    private const string SourceSdkVersion = "11.0.100";
+    private static string RuntimeVersion(string sdkVersion) => sdkVersion == SourceSdkVersion ? "11.0.0" : "11.0.1";
+    private const string VmrArchiveSha256 = "993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85";
+    private static string ArchiveSdkVersion(string archive) => Digest(archive) == VmrArchiveSha256 ? SourceSdkVersion : ReleaseSdkVersion;
+
     private JsonNode ArchiveSdk(string root, string archive, bool managed, bool core = false, bool lean = false)
     {
-        const string vmr = "993765849ca1f97d64ca1a157b34158b37dc75facff43d41707365dc8724ec85";
         var mac = (string)Read(Combine(Rules, "scripts/toolchains.json"))["dotnet"]!["platforms"]!["osx-arm64"]!["sha256"]!;
         var staged = Combine(root, "sdk.tar.gz");
         File.Copy(archive, staged);
         string sha = Digest(staged);
-        Require(sha == mac || sha == vmr, "Expected the pinned macOS ARM64 release or retained Ubuntu ARM64 VMR archive");
+        Require(sha == mac || sha == VmrArchiveSha256, "Expected the pinned macOS ARM64 release or retained Ubuntu ARM64 VMR archive");
         string rid = sha == mac ? "osx-arm64" : "linux-arm64";
+        string sdkVersion = sha == mac ? ReleaseSdkVersion : SourceSdkVersion;
+        string runtimeVersion = RuntimeVersion(sdkVersion);
         Require(!lean || (core && sha == mac), "Lean layout requires the pinned macOS Core SDK");
         Require(!core || managed, "Core SDK requires a split managed layout");
         File.Copy(Combine(Source, "source_action.bzl"), Combine(root, "source_action.bzl"));
         string module = Combine(root, "MODULE.bazel");
         File.WriteAllText(module, File.ReadAllText(module).Split("dotnet = use_extension")[0] + """
-            bazel_dep(name="platforms",version="1.0.0")
+            bazel_dep(name="platforms",version="1.1.0")
             register_toolchains("//:built_registered","//:built_native_runtime_registered","//:built_runtime_registered")
 
             """);
@@ -30,14 +37,14 @@ internal sealed partial class Qualification
             string[] Children(string prefix, bool dirs) => [.. names.Where(n => n.StartsWith(prefix, StringComparison.Ordinal)
                     && n != prefix && n.EndsWith('/') == dirs)
                 .Select(n => n[prefix.Length..].TrimEnd('/')).Where(n => !n.Contains('/')).Order(StringComparer.Ordinal)];
-            const string sdk = "sdk/11.0.100/";
+            string sdk = $"sdk/{sdkVersion}/";
             var packs = Children("packs/", true);
             var aot = packs.Where(p => p.Contains(".Runtime.NativeAOT.") || p.EndsWith(".ILCompiler", StringComparison.Ordinal));
-            options += $""",managed_only=True,sdk_version="11.0.100",sdk_files={Literal(Children(sdk, false))},sdk_directories={Literal(Children(sdk, true))},pack_names={Literal(packs)},native_aot_packs={Literal(aot)}""";
+            options += $""",managed_only=True,sdk_version="{sdkVersion}",sdk_files={Literal(Children(sdk, false))},sdk_directories={Literal(Children(sdk, true))},pack_names={Literal(packs)},native_aot_packs={Literal(aot)}""";
             if (sha == mac) options += ",keep_dotnet_tools=True";
             if (lean)
             {
-                const string format = sdk + "DotnetTools/dotnet-format/";
+                string format = sdk + "DotnetTools/dotnet-format/";
                 var skipped = Children(format, true).Union(Children(format, false)).Except(["BuildHost-net472", "Microsoft.CodeAnalysis.VisualBasic.dll"]);
                 options += ",lean_format_exclusions=" + Literal(skipped.Order(StringComparer.Ordinal));
             }
@@ -49,7 +56,7 @@ internal sealed partial class Qualification
         build.WriteLine($"""sdk_layout(name="layout",archive="sdk.tar.gz"{options})""");
         build.WriteLine("""filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")""");
         if (core) build.WriteLine("""filegroup(name="core",srcs=[":layout"],output_group="core")""");
-        build.WriteLine($"""msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=["{files}"],{(lean ? "reuse_sdk_assemblies=True," : "")}sdk_version="11.0.100",runtime_version="11.0.0",runtime_identifier="{rid}")""");
+        build.WriteLine($"""msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=["{files}"],{(lean ? "reuse_sdk_assemblies=True," : "")}sdk_version="{sdkVersion}",runtime_version="{runtimeVersion}",runtime_identifier="{rid}")""");
         return JsonSerializer.SerializeToNode(new { archiveSha256 = sha, rid, managedOnly = managed })!;
     }
 

@@ -10,7 +10,7 @@ internal static partial class Program
 {
     const string GraphContract = "graph.generated.json";
     const string Generated = "graph.generated.bzl";
-    const string Version = "9.3.3";
+    const string Version = "9.4.0";
     static string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } s ? s : null;
     static string Repo => Env("RULES_MSBUILD_TEST_ROOT") ?? Environment.CurrentDirectory;
     static string Upstream => Combine(Repo, "tests/graph_build/upstream");
@@ -19,7 +19,7 @@ internal static partial class Program
         ["product-recovery"] = ("close|close-sync|seed|check WORKSPACE OUTPUT [--preparation-base BASE] [--seed FILE --actions FILE]", ProductRecovery),
         ["source-trials"] = ("RULES WORKSPACE OUTPUT_BASE RESULTS --qualification-mappings FILE --expected-mappings-sha256 SHA256 --oracle FILE --revision REV", SourceTrials),
         ["full-source"] = ("SOURCE_ARCHIVE WORKSPACE RESULTS [--inventory-only] [--prepare-only] [--bootstrap-unused-locks]", FullSource),
-        ["qualify"] = ("WORKSPACE RESULTS --output-base BASE [--versions 9.3.3]", Qualify),
+        ["qualify"] = ("WORKSPACE RESULTS --output-base BASE [--versions 9.4.0]", Qualify),
         ["complete-remote"] = ("WORKSPACE RESULTS --output-base BASE --cache-url URL --phase producer|consumer [--seed-evidence FILE] [--edits] [--diagnostics] [--trim-between-rows] [--host-space-path PATH]", CompleteRemote),
         ["benchmark"] = ("WORKSPACE RESULTS --output-base BASE [--samples N] [--cold-build] [--memory-gib N] [--body-only] [--slice NAME] [--continue-api-from RESULTS] [--qualified-raw-results RESULTS] [--edit-case FILE] [--reference-bindings FILE] [--failure-recovery] [--diagnostics] [--diagnostics-only] [--trim-between-rows] [--host-space-path PATH]", Benchmark),
         ["suite"] = ("WORKSPACE VSTEST [--slice NAME]", Suite),

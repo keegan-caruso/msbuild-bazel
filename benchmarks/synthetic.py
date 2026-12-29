@@ -17,7 +17,7 @@ def prepare(output, count, linux_stable_paths=False):
     (output/'MODULE.bazel').write_text('''module(name="benchmark_fixture")
 bazel_dep(name="rules_msbuild", version="0.0.0")
 local_path_override(module_name="rules_msbuild", path=%s)
-''' % json.dumps(str(ROOT)) + sdk_declarations())
+''' % json.dumps(str(ROOT)) + sdk_declarations(version='10.0.405'))
     for i in range(count):
         folder = output/('P'+str(i)); folder.mkdir()
         reference = f'<ItemGroup><ProjectReference Include="../P{i-1}/P{i-1}.csproj" /></ItemGroup>' if i else ''
@@ -26,7 +26,7 @@ local_path_override(module_name="rules_msbuild", path=%s)
             (folder/'Message.txt').write_text('original')
         (folder/f'P{i}.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>'+reference+resource+'</Project>')
         (folder/'Value.cs').write_text(f'public static class P{i} {{ public static int Value() => '+(f'P{i-1}.Value()' if i else '1')+'; }')
-    contract = dict(Version=1, Entry=f'P{count-1}/P{count-1}.csproj', SdkVersion='10.0.400', Properties={'Configuration':'Release'}, SharedInputs=[], Projects={})
+    contract = dict(Version=1, Entry=f'P{count-1}/P{count-1}.csproj', SdkVersion='10.0.405', Properties={'Configuration':'Release'}, SharedInputs=[], Projects={})
     inputs = []
     for i in range(count):
         files = [f'P{i}/P{i}.csproj', f'P{i}/Value.cs'] + (['P0/Message.txt'] if i == 0 else [])

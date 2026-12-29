@@ -9,5 +9,5 @@ export DOTNET_ROOT="$1"
 server="$2"
 shift 2
 export DOTNET_HOST_PATH="$DOTNET_ROOT/dotnet"
-export MSBUILD_EXE_PATH="$DOTNET_ROOT/sdk/11.0.100/MSBuild.dll"
+export MSBUILD_EXE_PATH="$DOTNET_ROOT/sdk/11.0.101/MSBuild.dll"
 exec "$DOTNET_HOST_PATH" "$server" "$@"

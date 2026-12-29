@@ -106,6 +106,6 @@ def fixture_test(name, src = None, data = [], sdk = False, project = None):
         args = args + ["--"] + ["$(rootpaths %s)" % label for label in files],
         data = inputs,
         legacy_create_init = False,
-        python_version = "3.14",
+        python_version = "3.15",
         size = "medium",
     )

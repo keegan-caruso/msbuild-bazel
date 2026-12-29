@@ -6,7 +6,7 @@ Current methods remain separate from historical benchmark results:
 | --- | --- |
 | `scenarios.py` | Runtime, Avalonia and synthetic workload adapters |
 | `qualification.py` | Paired private compiler qualification against explicit runner paths |
-| `synthetic.py`, `synthetic_edits.py` | SDK 10.0.400 graph fixture and raw/Bazel edit parity |
+| `synthetic.py`, `synthetic_edits.py` | SDK 10.0.405 graph fixture and raw/Bazel edit parity |
 | `sustained.py` | Repeated catalog-app edits, HTTP/tests and Publish on qualified Linux ARM64 |
 | `measure.py`, `resources.py`, `snapshot.py` | Timing and failure records, resource sampling and owned input snapshots |
 

@@ -59,10 +59,10 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
         var version = JsonNode.Parse(Read("global.json"))!["sdk"]!["version"]!.GetValue<string>();
         probe.Install(FakeDotnet, version);
         var bazel = PathOf(OperatingSystem.IsWindows() ? "bazel.exe" : "bazel");
-        probe.Install(bazel, "bazel 9.3.3");
+        probe.Install(bazel, "bazel 9.4.0");
         environment = new()
         {
-            ["DOTNET_ROOT"] = PathOf("sdk"), ["RULES_MSBUILD_DOTNET_ROOT"] = null, ["RULES_MSBUILD_BAZEL"] = bazel, ["USE_BAZEL_VERSION"] = "9.3.3"
+            ["DOTNET_ROOT"] = PathOf("sdk"), ["RULES_MSBUILD_DOTNET_ROOT"] = null, ["RULES_MSBUILD_BAZEL"] = bazel, ["USE_BAZEL_VERSION"] = "9.4.0"
         };
         if (OperatingSystem.IsWindows())
         {

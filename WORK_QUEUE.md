@@ -14,7 +14,7 @@ Earlier [cache and worker checkpoints](https://github.com/keegan-caruso/msbuild-
 
 ## Agreed release scope
 
-- Bazel **9.3.3** and SDK **11.0.100** (current `.bazelversion` / `global.json` pins; retain earlier pins for historical evidence).
+- Use the [Bazel version](.bazelversion) and [downloaded SDK](global.json) pinned in the checkout. Retain earlier pins for historical evidence and version-specific source builds.
 - Linux ARM64 in the qualified Ubuntu 26.04 environment, with stable paths and fresh graph actions.
 - Native macOS ARM64 with ordinary actions; native Linux x64 is not a launch blocker.
 - Downloaded SDKs and source-built SDK/runtime workflows (define exact producer/consumer/Build/test/Pack/Publish/execution boundaries; do not infer full upstream parity or signing).

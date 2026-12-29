@@ -176,25 +176,25 @@ def main():
         raise ValueError('Quickstart rules override not found')
     module.write_text(text)
     global_json = json.loads((workspace / 'global.json').read_text())
-    if global_json['sdk']['version'] != '11.0.100':
-        raise ValueError('Expected reviewed SDK 11.0.100 quickstart')
+    if global_json['sdk']['version'] != '11.0.101':
+        raise ValueError('Expected reviewed SDK 11.0.101 quickstart')
     server = Cache(cache_dir, 1024**3)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     url = 'http://127.0.0.1:' + str(server.server_port)
-    environment = dict(os.environ, USE_BAZEL_VERSION='9.3.3')
+    environment = dict(os.environ, USE_BAZEL_VERSION='9.4.0')
     snapshots = {}
     pins = json.loads((rules / 'scripts/toolchains.json').read_text())
-    if pins['dotnet']['version'] != '11.0.100':
+    if pins['dotnet']['version'] != '11.0.101':
         raise ValueError('Rules checkout SDK pin differs from quickstart')
     arm = platform.machine() == 'aarch64'
     archive = pins['dotnet']['platforms']['linux-arm64'] if arm else pins['dotnet']
-    report = {'architecture': platform.machine(), 'rulesRevision': revision, 'sdk': '11.0.100',
-              'sdkArchiveSha256': archive['sha256'], 'bazel': '9.3.3', 'phases': {}}
+    report = {'architecture': platform.machine(), 'rulesRevision': revision, 'sdk': '11.0.101',
+              'sdkArchiveSha256': archive['sha256'], 'bazel': '9.4.0', 'phases': {}}
     try:
         version = subprocess.run([str(bazel), '--version'], cwd=workspace, env=environment,
                                  capture_output=True, text=True, timeout=120)
-        if version.returncode or '9.3.3' not in version.stdout + version.stderr:
-            raise RuntimeError('Expected Bazel 9.3.3: ' + version.stdout + version.stderr)
+        if version.returncode or '9.4.0' not in version.stdout + version.stderr:
+            raise RuntimeError('Expected Bazel 9.4.0: ' + version.stdout + version.stderr)
         for phase in ('seed', 'consumer'):
             with server.lock:
                 server.phase = phase

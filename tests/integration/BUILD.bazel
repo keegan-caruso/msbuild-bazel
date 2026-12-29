@@ -78,9 +78,9 @@ integration(
     name = "sdk_versions",
     data = [
         "sdk-10.0.302.metadata.json",
-        "sdk-11.0.100.metadata.json",
+        "sdk-11.0.101.metadata.json",
     ],
-    env = {"SDK_VERSION_METADATA": "$(rootpath sdk-10.0.302.metadata.json) $(rootpath sdk-11.0.100.metadata.json)"},
+    env = {"SDK_VERSION_METADATA": "$(rootpath sdk-10.0.302.metadata.json) $(rootpath sdk-11.0.101.metadata.json)"},
     inherit = ["SDK_VERSION_CACHE_URL"],
     platforms = ARM,
 )
@@ -89,10 +89,10 @@ integration(
     name = "runtime_lock",
     data = [
         "runtime-10.0.12.metadata.json",
-        "runtime-11.0.0.metadata.json",
+        "runtime-11.0.1.metadata.json",
         "runtime-9.0.20.metadata.json",
     ],
-    env = {"RUNTIME_TEST_METADATA": "$(rootpath runtime-9.0.20.metadata.json) $(rootpath runtime-10.0.12.metadata.json) $(rootpath runtime-11.0.0.metadata.json)"},
+    env = {"RUNTIME_TEST_METADATA": "$(rootpath runtime-9.0.20.metadata.json) $(rootpath runtime-10.0.12.metadata.json) $(rootpath runtime-11.0.1.metadata.json)"},
     inherit = ["RUNTIME_CACHE_URL"],
     platforms = ARM,
     suite = "runtime_locks",
@@ -127,11 +127,11 @@ integration(
     name = "aspnet_runtime",
     data = [
         "aspnet-10.0.12.metadata.json",
-        "aspnet-11.0.0.metadata.json",
+        "aspnet-11.0.1.metadata.json",
         "runtime-10.0.12.metadata.json",
     ],
     env = {
-        "ASPNET_TEST_METADATA": "$(rootpath aspnet-10.0.12.metadata.json) $(rootpath aspnet-11.0.0.metadata.json)",
+        "ASPNET_TEST_METADATA": "$(rootpath aspnet-10.0.12.metadata.json) $(rootpath aspnet-11.0.1.metadata.json)",
         "CORE_TEST_METADATA": "$(rootpath runtime-10.0.12.metadata.json)",
     },
     inherit = ["RUNTIME_CACHE_URL"],
@@ -142,12 +142,12 @@ integration(
 integration(
     name = "native_preparation",
     data = [
-        "sdk-11.0.100.metadata.json",
+        "sdk-11.0.101.metadata.json",
         ":native_preparation_helpers",
     ],
     env = {
         "NATIVE_HELPERS": "$(rootpath :native_preparation_helpers)",
-        "SDK_METADATA": "$(rootpath sdk-11.0.100.metadata.json)",
+        "SDK_METADATA": "$(rootpath sdk-11.0.101.metadata.json)",
     },
     fixture = "worker",
     platforms = ARM,

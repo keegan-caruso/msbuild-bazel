@@ -1,7 +1,7 @@
 {
   "generatedBy": "RulesMSBuild.NuGetUpdate",
   "version": 1,
-  "sdkVersion": "10.0.400",
+  "sdkVersion": "10.0.405",
   "projects": [
     "App/App.csproj"
   ],

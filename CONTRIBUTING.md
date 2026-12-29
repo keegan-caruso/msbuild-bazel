@@ -4,13 +4,13 @@ Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild 
 
 ## Focused Bazel tests
 
-Install Bazelisk (CI uses 1.29.0). From this checkout, run `bazelisk test //tests/suites:repo_checks`. Bazelisk reads `.bazelversion` and downloads Bazel 9.3.3. The first run needs network access unless downloads are cached.
+Install Bazelisk (CI uses 1.31.0). From this checkout, run `bazelisk test //tests/suites:repo_checks`. Bazelisk reads `.bazelversion` and downloads Bazel 9.4.0. The first run needs network access unless downloads are cached.
 
 For a Bazelisk binary outside PATH, substitute its absolute path for `bazelisk` in these commands. Contributor scripts prefer `RULES_MSBUILD_BAZEL`, then `RULES_MSBUILD_BAZELISK`, then `bazelisk` on PATH. Use absolute paths for overrides. Nested builds set `USE_BAZEL_VERSION` from the rules checkout’s `.bazelversion` unless a version was selected explicitly. For one-shot commands run `bazelisk --batch <command>`. Set `RULES_MSBUILD_BAZEL_MODE=batch` for scripts that launch Bazel.
 
 Run a suite or target from the rules checkout on macOS or Linux. The unit and direct graph tests share the SDK pinned by `global.json` and locked xUnit archives. Bazel fetches both. No prior Release build or host Python is required.
 
-Portable tooling and contributor suites also use Bazel-managed Python 3.14. Its launcher requires a C++ toolchain. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu.
+Portable tooling and contributor suites also use Bazel-managed Python 3.15. Its launcher requires a C++ toolchain. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu.
 
 ```sh
 bazelisk test //tests/suites:fast_unit_tests --test_output=errors

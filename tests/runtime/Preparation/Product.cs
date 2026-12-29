@@ -138,9 +138,9 @@ internal static partial class Preparation
         };
         var projects = product["producers"]!.AsObject().Select(row => row.Value!["project"] + "|" + row.Value!["framework"]).Order(StringComparer.Ordinal);
         File.AppendAllText(Combine(root, "MODULE.bazel"), """
-            bazel_dep(name="platforms",version="1.0.0")
-            bazel_dep(name="rules_pkg",version="1.3.0")
-            bazel_dep(name="rules_python",version="1.7.0")
+            bazel_dep(name="platforms",version="1.1.0")
+            bazel_dep(name="rules_pkg",version="1.4.0")
+            bazel_dep(name="rules_python",version="2.5.2")
 
             """);
         File.AppendAllText(Combine(root, "BUILD.bazel"), $"""

@@ -1,6 +1,6 @@
 # Windows desktop graph fixture
 
-Run on native Windows x64 from the rules checkout. Set `DOTNET_ROOT` to the SDK 11.0.100 directory.
+Run on native Windows x64 from the rules checkout. Set `DOTNET_ROOT` to the SDK 11.0.101 directory.
 
 ```powershell
 $env:RULES_MSBUILD_BAZEL = 'C:\path\to\bazelisk.exe'

@@ -41,7 +41,7 @@ def fixture(root, count=3):
                                           f'public class P{index} {{ public static int Value() => ' + (f'P{index - 1}.Value(); }}' if index else '1; }'))
     run(DOTNET, 'restore', root / f'P{count - 1}/P{count - 1}.csproj', '--source', root, '-p:NuGetAudit=false')
     return {
-        'Version': 1, 'Entry': f'P{count - 1}/P{count - 1}.csproj', 'SdkVersion': '11.0.100',
+        'Version': 1, 'Entry': f'P{count - 1}/P{count - 1}.csproj', 'SdkVersion': '11.0.101',
         'Properties': {'Configuration': 'Release'}, 'SharedInputs': ['Directory.Build.props'],
         'Projects': {f'P{i}/P{i}.csproj': {
             'Inputs': sorted(p.relative_to(root).as_posix() for p in (root / f'P{i}').rglob('*') if p.is_file()),
