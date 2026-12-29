@@ -85,7 +85,7 @@ def deferred_launcher_tests(name, windows, posix, cross):
         targets[key] = ":" + target
         protocols[key] = "mtp"
     target = name + "_vstest"
-    msbuild_graph_test(name = target, test_protocol = "vstest", test_sdk_runner = True, **common)
+    msbuild_graph_test(name = target, test_protocol = "vstest", test_runner = ":executable_test_tool", **common)
     targets["vstest"] = ":" + target
     protocols["vstest"] = "vstest"
     analysis_test(
@@ -112,7 +112,7 @@ def deferred_launcher_tests(name, windows, posix, cross):
     singleton = name + "_singleton_graph"
     msbuild_graph(name = singleton, contract = ":product_leaf_contract", runner = ":runner_payload", split_outputs = True, output_layouts = ["Leaf/Leaf.csproj"], tags = ["manual"])
     msbuild_graph_test(name = name + "_singleton", graph = ":" + singleton, project = "Leaf/Leaf.csproj", test_protocol = "vstest", test_sdk_runner = True, tags = ["manual"])
-    analysis_test(name = name + "_empty_candidates", target = ":" + name + "_singleton", config_settings = posix, impl = _empty_manifest)
+    analysis_test(name = name + "_empty_candidates", target = ":" + name + "_singleton", config_settings = cross, impl = _empty_manifest)
     for suffix, data, message in [
         ("conflicting_data", {":payload.txt": "App.dll"}, "Unsafe or conflicting runfile: App.dll"),
         ("multiple_data_files", {":sdk_files": "data"}, "data_paths requires one file per label"),

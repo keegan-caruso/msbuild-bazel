@@ -2,7 +2,7 @@
 
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
-load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "require_target_sdk")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -87,6 +87,7 @@ def _sync_runner_impl(ctx):
         depset(transitive = [ctx.attr._sources[DefaultInfo].files, tc.managed]),
         [payload],
         "MSBuildSyncBootstrap",
+        sdk_toolchain = _TOOLCHAIN,
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and ctx.attr.allow_reuse_sdk_assemblies,
     )
     return [DefaultInfo(files = depset([payload]))]
@@ -283,8 +284,7 @@ def _explain_impl(ctx):
     target = ctx.attr.target
 
     tc = ctx.toolchains[_TOOLCHAIN]
-    if tc == None:
-        fail("msbuild_explain requires a registered MSBuild SDK toolchain")
+    require_target_sdk(ctx, tc, "Managed msbuild_explain")
 
     runtime_tc = ctx.toolchains[_RUNTIME_TOOLCHAIN]
     if runtime_tc != None and runtime_tc.runtime.launch_mode == "dotnet":

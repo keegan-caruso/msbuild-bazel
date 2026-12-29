@@ -18,6 +18,7 @@ def _products_tool(ctx):
         depset([ctx.file._project] + ctx.files._srcs, transitive = [sdk.managed]),
         [tool],
         "WinFormsProductsBootstrap",
+        sdk_toolchain = _SDK,
     )
     return [DefaultInfo(files = depset([tool]))]
 

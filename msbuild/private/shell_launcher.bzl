@@ -6,7 +6,7 @@ SHELL_TOOLCHAIN = Label("@rules_shell//shell:toolchain_type")
 LAUNCHER_MAKER_TOOLCHAIN = Label("@bazel_tools//tools/launcher:launcher_maker_toolchain_type")
 SHELL_LAUNCHER_TOOLCHAINS = [
     config_common.toolchain_type(SHELL_TOOLCHAIN, mandatory = False),
-    LAUNCHER_MAKER_TOOLCHAIN,
+    config_common.toolchain_type(LAUNCHER_MAKER_TOOLCHAIN, mandatory = False),
 ]
 
 def shell_launcher_attrs():
@@ -86,6 +86,9 @@ def shell_launcher(ctx, script):
     shell = ctx.toolchains[SHELL_TOOLCHAIN]
     if not shell or not shell.path or not shell.launcher:
         fail("Windows MSBuild launchers require a shell toolchain with Bash and launcher; set BAZEL_SH to bash.exe on Windows")
+    maker = ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN]
+    if not maker:
+        fail("Windows MSBuild shell launchers require a launcher-maker toolchain")
     executable = ctx.actions.declare_file(ctx.label.name + ".exe")
     info = ctx.actions.args()
     info.use_param_file("%s", use_always = True)
@@ -98,7 +101,7 @@ def shell_launcher(ctx, script):
     info.add(shell.path, format = "bash_bin_path=%s")
     info.add(runfile(ctx, script), format = "bash_file_rlocationpath=%s")
     ctx.actions.run(
-        executable = ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN].binary,
+        executable = maker.binary,
         inputs = [shell.launcher],
         outputs = [executable],
         arguments = [shell.launcher.path, info, executable.path],

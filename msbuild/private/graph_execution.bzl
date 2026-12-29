@@ -2,7 +2,6 @@
 
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 
-load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 def _staging_arguments(row):
     source, destination = row
@@ -175,16 +174,13 @@ def run_staged_graph(ctx, plan, exec_spec):
         },
         is_executable = True,
     )
-    if unused:
-        # run_shell does not accept unused_inputs_list.
-        shell = ctx.toolchains[SHELL_TOOLCHAIN]
-        if shell and shell.path:
-            action["inputs"] = depset([launcher], transitive = [action_inputs])
-            ctx.actions.run(executable = shell.path, arguments = [launcher.path, params], **action)
-        elif tc.is_windows:
-            fail("Windows graph builds with unused_inputs_list require a configured shell toolchain (BAZEL_SH)")
-        else:
-            ctx.actions.run(executable = launcher, arguments = [params], **action)
+    if unused and not tc.is_windows:
+        # Execute the script by its shebang on the execution platform.
+        ctx.actions.run(executable = launcher, arguments = [params], **action)
     else:
+        # Windows needs Bazel's execution shell. run_shell cannot prune
+        # unused inputs, so keep the full input set for this fallback.
+        if unused:
+            action.pop("unused_inputs_list")
         action["inputs"] = depset([launcher], transitive = [action_inputs])
         ctx.actions.run_shell(command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)

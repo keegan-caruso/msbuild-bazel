@@ -32,6 +32,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         fail("Unsupported SDK platform: " + runtime_identifier)
     if not sdk_version or not runtime_version:
         fail("SDK and runtime versions must be explicit")
+    constraints = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]]
     common = {"visibility": visibility} if visibility != None else {}
     sdk_files(name = name + "_files", dotnet = dotnet, srcs = files, **common)
 
@@ -47,6 +48,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
     )
     sdk_runner(
         name = name + "_runner_payload",
+        exec_compatible_with = constraints,
         dotnet = dotnet,
         sdk = ":" + name + "_components",
         sdk_version = sdk_version,
@@ -60,6 +62,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
     msbuild_toolchain(
         runtime_version = runtime_version,
         name = name + "_toolchain",
+        tags = ["manual"],
         dotnet = dotnet,
         sdk = ":" + name + "_components",
         runner = ":" + name + "_runner",
@@ -69,13 +72,12 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         runtime_identifier = runtime_identifier,
         **identity,
     )
-    sdk_runtime(name = name + "_runtime", dotnet = dotnet, files = ":" + name + "_files", runtime_identifier = runtime_identifier, version = runtime_version, runtime_only = True, **identity)
-    sdk_runtime(name = name + "_host", dotnet = dotnet, files = ":" + name + "_files", runtime_identifier = runtime_identifier, version = runtime_version, sdk_version = sdk_version, **identity)
+    sdk_runtime(name = name + "_runtime", dotnet = dotnet, files = ":" + name + "_files", target_compatible_with = constraints, runtime_identifier = runtime_identifier, version = runtime_version, runtime_only = True, **identity)
+    sdk_runtime(name = name + "_host", dotnet = dotnet, files = ":" + name + "_files", target_compatible_with = constraints, runtime_identifier = runtime_identifier, version = runtime_version, sdk_version = sdk_version, **identity)
     sdk_runtime_toolchain(name = name + "_runtime_toolchain", runtime = application_runtime or ":" + name + "_runtime", **common)
-    native.toolchain(name = name + "_registered", toolchain = ":" + name + "_toolchain", toolchain_type = Label("//msbuild:toolchain_type"), exec_compatible_with = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]], **common)
-    native.toolchain(name = name + "_runtime_registered", toolchain = ":" + name + "_runtime_toolchain", toolchain_type = Label("//msbuild:runtime_toolchain_type"), target_compatible_with = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]], **common)
+    native.toolchain(name = name + "_registered", toolchain = ":" + name + "_toolchain", toolchain_type = Label("//msbuild:toolchain_type"), exec_compatible_with = constraints, **common)
+    native.toolchain(name = name + "_runtime_registered", toolchain = ":" + name + "_runtime_toolchain", toolchain_type = Label("//msbuild:runtime_toolchain_type"), target_compatible_with = constraints, **common)
     if share_native_runtime:
-        constraints = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]]
         sdk_native_runtime_toolchain(name = name + "_native_runtime_toolchain", runtime = application_runtime or ":" + name + "_runtime", **common)
         native.toolchain(
             name = name + "_native_runtime_registered",

@@ -25,7 +25,6 @@ load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAI
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildCompileMembershipInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk", _RunnerSdkInfo = "RunnerSdkInfo")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN")
 
 MSBuildGraphInfo = _MSBuildGraphInfo
 MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
@@ -47,6 +46,7 @@ def _runner(ctx):
         [output],
         "MSBuildGraphBootstrap",
         path_map = True,
+        sdk_toolchain = _TOOLCHAIN,
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies,
     )
 
@@ -489,13 +489,13 @@ _RESTORE_ATTRS = {
 _msbuild_graph = rule(
     implementation = _build_action,
     attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
-    toolchains = ["//msbuild:toolchain_type", config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
+    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
     implementation = _restore_action,
     attrs = _COMMON_GRAPH_ATTRS | _RESTORE_ATTRS,
-    toolchains = ["//msbuild:toolchain_type", config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
+    toolchains = ["//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):

@@ -4,6 +4,9 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 
+# The analysis-only SDK has a fixed linux-arm64 runtime identifier.
+FAKE_SDK_PLATFORM = {"//command_line_option:platforms": str(Label(":native_launcher_unix_arm64"))}
+
 def action(target, mnemonic):
     matches = [a for a in target[TestingAspectInfo].actions if a.mnemonic == mnemonic]
     if len(matches) != 1:

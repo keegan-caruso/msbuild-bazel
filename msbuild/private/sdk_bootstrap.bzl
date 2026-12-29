@@ -16,7 +16,7 @@ _RUNNER_FILES = [
     "System.CommandLine.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None):
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, sdk_toolchain = None):
     """Build a managed tool against a local restore source.
 
     Args:
@@ -28,6 +28,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         mnemonic: Bazel action mnemonic.
         private_home: Set HOME to the action's scratch directory.
         path_map: Preserve portable debug symbols with mapped source paths.
+        sdk_toolchain: Toolchain supplying dotnet, or None for an explicit SDK attribute.
         packages: Optional declared directory of pinned packages for a locked test project.
         reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
@@ -48,6 +49,7 @@ cd "$scratch"
     if reuse_sdk_assemblies:
         properties += " -p:UseAppHost=false -p:RulesMSBuildCopyEngine=false"
     ctx.actions.run_shell(
+        toolchain = sdk_toolchain,
         inputs = inputs,
         tools = [dotnet],
         env = {"rules_msbuild_platform": "windows" if dotnet.extension == "exe" else "posix"},
@@ -116,6 +118,7 @@ def _runtime(ctx):
     args.set_param_file_format("multiline")
     args.use_param_file("%s", use_always = True)
     ctx.actions.run_shell(
+        toolchain = None,
         inputs = files,
         outputs = [output],
         arguments = [args],

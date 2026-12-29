@@ -15,6 +15,7 @@ def _packs(ctx):
         depset([ctx.file._project, ctx.file._props, ctx.file._source, ctx.file._metadata], transitive = [sdk.managed]),
         [tool],
         name + "Bootstrap",
+        sdk_toolchain = _SDK,
     )
     refs = ctx.actions.declare_directory(ctx.label.name + ".ref")
     runtime = ctx.actions.declare_directory(ctx.label.name + ".runtime")
