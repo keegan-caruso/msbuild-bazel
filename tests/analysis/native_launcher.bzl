@@ -115,6 +115,8 @@ def _mtp_posix_cross_managed_fallback(env, target):
     env.expect.that_collection(runfiles).contains("tests/analysis/Runner.dll")
 
 def _windows_unified_executable(env, target):
+    default = target[DefaultInfo]
+    env.expect.that_collection(default.default_runfiles.files.to_list()).contains(default.files_to_run.executable)
     mnemonics = [a.mnemonic for a in target[TestingAspectInfo].actions]
     env.expect.that_collection(mnemonics).contains("MSBuildNativeLauncher")
     env.expect.that_collection(mnemonics).not_contains("MSBuildGraphRuntime")

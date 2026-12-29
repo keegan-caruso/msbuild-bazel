@@ -107,10 +107,14 @@ if [[ "$is_test" = 1 ]]; then
 fi
 [[ -x "$host" ]] || fail 'declared runtime host is missing or not executable'
 [[ -f "$input/"@@ASSEMBLY@@ ]] || fail 'declared entry assembly is missing'
+scratch="${TEST_TMPDIR:-${TMPDIR:-/tmp}}"
+case "$rules_msbuild_platform" in windows) scratch="$(cygpath -au "$scratch")" ;; esac
+[[ "$scratch" = /* ]] || scratch="$PWD/$scratch"
+if [[ -n "${TEST_TMPDIR:-}" ]]; then export TEST_TMPDIR="$(native_path "$scratch")"; fi
 if [[ "$readonly" = 1 ]]; then
   runtime="$input"
 else
-  temporary=$(mktemp -d "${TEST_TMPDIR:-${TMPDIR:-/tmp}}/msbuild-run-XXXXXXXX")
+  temporary=$(mktemp -d "$scratch/msbuild-run-XXXXXXXX")
   runtime="$temporary/"@@WORKING_DIRECTORY@@
   mkdir -p -- "$runtime"
   cp -pRL "$input/." "$runtime/"
@@ -131,7 +135,7 @@ if [[ "$is_test" = 1 && "$readonly" != 1 ]]; then
   mkdir -p -- "$output"
 @@OUTPUTS@@
 fi
-launch=(env @@HOST_ENV@@ "$host" "$native_runtime/"@@ASSEMBLY@@ "$@")
+launch=(env -- @@HOST_ENV@@ "$host" "$native_runtime/"@@ASSEMBLY@@ "$@")
 if [[ "$readonly" = 1 ]]; then exec "${launch[@]}"; fi
 cd -- "$runtime"
 # Keep terminal readers in the inherited foreground process group. Other

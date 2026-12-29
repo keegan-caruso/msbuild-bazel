@@ -6,7 +6,7 @@ load(":group_metadata.bzl", "group_scopes", "group_selection_errors")
 load(":native_tools.bzl", "require_target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo")
-load(":shell_launcher.bzl", "runfiles_prelude", "shell_launcher", "shell_runfiles")
+load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")
 
 def _sync_flags(ctx):
     """Collect common project synchronization options.
@@ -286,8 +286,4 @@ exec "$dotnet" "$runner" %s""" % (quote(runfile(ctx, tc.dotnet)), quote(runner),
     content.add_all(arguments, map_each = _shell_argument_line, expand_directories = False)
     content.add(suffix + ' "$@"\n')
     ctx.actions.write(launcher, content, is_executable = True)
-    return [DefaultInfo(
-        files = depset([prepared]) if prepared else None,
-        executable = shell_launcher(ctx, launcher),
-        runfiles = shell_runfiles(ctx, files = [launcher] + files, transitive_files = transitive),
-    )]
+    return [shell_default_info(ctx, launcher, files, transitive_files = transitive, outputs = depset([prepared]) if prepared else None)]

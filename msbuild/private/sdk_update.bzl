@@ -11,7 +11,7 @@ def _update(ctx):
         is_executable = True,
     )
     executable = shell_launcher(ctx, script)
-    return [DefaultInfo(executable = executable, runfiles = ctx.runfiles(files = [script]))]
+    return [DefaultInfo(executable = executable, runfiles = ctx.runfiles(files = [script, executable]))]
 
 sdk_update = rule(
     implementation = _update,
