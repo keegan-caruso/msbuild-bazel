@@ -1,6 +1,6 @@
 # Performance versus raw MSBuild
 
-Current measurements use Bazel **9.3.3** and .NET SDK **11.0.100** with Bazel-only action caching (no project cache or platform workers). Full pre-retirement benchmark logs are preserved at pinned revisions [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/performance.md) and [`a7c86358`](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
+The [servicing update comparison](#warm-builds-after-the-net-11-servicing-update) covers Bazel **9.4.0** and .NET SDK **11.0.101**. Earlier graph measurements use Bazel **9.3.3** and .NET SDK **11.0.100** with Bazel-only action caching (no project cache or platform workers). Full pre-retirement benchmark logs are preserved at pinned revisions [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/performance.md) and [`a7c86358`](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
 
 ## WPF source edits on Windows x64
 
@@ -373,6 +373,31 @@ Forced reanalysis finished sooner in all 60 pairs. Unchanged analysis stayed at 
 **Parity.** The same 247, 569 and 477 actions retained their input and output paths. A separate aspect requested the JSON files so their contents could be checked even when `aquery` omitted the deferred writes. All 485 JSON files matched after parsing and treating staged source membership as unordered. Sync source arguments changed order without changing membership. The qualification workspace retains commands, traces, events and comparisons under `.cache/qualified-artifacts/incremental-80559c47/ig53/`.
 
 **Execution.** The integration checks at `2689b087` and `e1169221` used the same production rules. Run `bazelisk test //tests/integration:group_recovery --jobs=2 --local_test_jobs=1 --test_output=errors` in a checkout with a disposable temporary directory outside the source tree. The unchanged build executed zero actions. Adding an independent project compiled just that project. Adding a referenced project compiled it and its new consumer. A fresh output base recovered all 23 actions via read-only loopback HTTP, matched 59 files by path, digest and mode, and uploaded nothing. This checks reuse on one host. `//tests/integration:graph_coverage` also passed with MTP and VSTest, including cached LCOV and source-path checks.
+
+### Warm builds after the .NET 11 servicing update
+
+On a Mac mini (macOS ARM64), the median warm no-op fell **7.7%** for all 35 targets and **7.3%** for delivery alone. The comparison used the [selected layout](#selected-project-output-layouts) with 1,000 package-free projects in 34 groups. It compares the complete pin update from `944df11b` (Bazelisk 1.29.0, Bazel 9.3.3, SDK 11.0.100) to `adaaf76c` (1.31.0, 9.4.0, 11.0.101). The fixtures use downloaded SDKs. This comparison measures the combined effect of the pin changes.
+
+| Request | Before, median / p95 ms | After, median / p95 ms | Median paired saving, ms | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| All 35 targets | 153.56 / 166.20 | 141.78 / 160.00 | 11.32 | 27/30 |
+| Delivery | 148.56 / 159.03 | 137.66 / 149.45 | 10.69 | 28/30 |
+
+All 120 timed execution logs were empty. On each revision, all 12,163 files matched the initial build’s SHA-256 digests before and after timing. Modes stayed unchanged. Across revisions the 10,161 declared Build and Restore files and 2,002 delivered files matched in path and mode. Recompilation changed the delivered DLLs and PDBs. Both applications printed `1030` with their respective SDK hosts.
+
+In 12 separate pairs of all-target profiles, Bazel's `handleDiffs` median dropped from 45.63 to 36.08 ms. Output verification fell from 53.78 to 51.01 ms, including 52.24 to 49.76 ms in `statFiles`. The largest measured change was in checking for input changes. Output verification still accounted for about 51 ms of a warm build.
+
+Repeat the [direct staging experiment](#private-staging-for-selected-output-files) with the same source tree in two fresh workspaces. Select each revision's Bazelisk, `.bazelversion` and exact `global.json`. Seed each with six jobs, then use two jobs and `--local_resources=cpu=2` for six warmup pairs and 30 timed pairs per request. Collect 12 separate all-target profile pairs. Keep one server per checkout, alternate which runs first, disable disk and remote caches, and leave output verification enabled.
+
+**Analysis and heap.** On a MacBook Pro (macOS ARM64), repeating the [analysis-only procedure](#shared-rule-metadata-and-launcher-arguments) with these pins produced the medians below. Forced analysis fell in 59 of 60 pairs. Unchanged analysis stayed at 2 ms. Each heap median covers three fresh servers per revision.
+
+| Workload | Forced analysis, ms | Unchanged client wall, ms | Post-GC heap, MB |
+| --- | ---: | ---: | ---: |
+| 1,000 projects, 34 groups | 88 → 79 | 81.51 → 75.36 | 66 → 63 |
+| 80 projects in a chain | 93.5 → 84 | 73.66 → 65.05 | 57 → 54 |
+| 1,000 projects plus 32 overlapping tests | 99 → 90 | 84.06 → 76.79 | 67 → 64 |
+
+Each graph referenced 4,624 distinct SDK input paths, down from 6,014. The overlap case lost five Bazel coverage-helper actions and gained shell runfiles for the 32 test launchers. All 1,288 shared actions had matching input and output paths after accounting for the SDK and shell changes. All 485 materialized JSON files matched after accounting for runtime-host versions and unordered source membership.
 
 ### JSON-only contract preparation
 
