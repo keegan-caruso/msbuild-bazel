@@ -6,7 +6,7 @@ load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS"
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs", _shell_runfiles = "shell_runfiles", _write_shell_script = "write_shell_script")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_default_info = "shell_default_info", _shell_launcher_attrs = "shell_launcher_attrs", _write_shell_script = "write_shell_script")
 load("//msbuild/private:sync_preparation.bzl", "prepare_sync", "sync_launcher")
 
 def _source_globs_impl(ctx):
@@ -305,10 +305,7 @@ workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
 case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
 exec "$tool" %s "$workspace" %s "$@"
 """ % (_quote(_runfile(ctx, tools.artifact_tools)), _quote(command), _quote(target)))
-        return [DefaultInfo(
-            executable = _shell_launcher(ctx, launcher),
-            runfiles = _shell_runfiles(ctx, files = [launcher, tools.artifact_tools]),
-        )]
+        return [_shell_default_info(ctx, launcher, [tools.artifact_tools])]
 
     tc = ctx.toolchains[_TOOLCHAIN]
     require_target_sdk(ctx, tc, "Managed msbuild_" + command)
@@ -352,10 +349,7 @@ exec "$dotnet" "$runner" %s "$workspace" %s "$@"
         _quote(command),
         _quote(target),
     ))
-    return [DefaultInfo(
-        executable = _shell_launcher(ctx, launcher),
-        runfiles = _shell_runfiles(ctx, files = [launcher, host_inputs.input, tc.runner], transitive_files = depset(transitive = [host_inputs.files, tc.runner_support])),
-    )]
+    return [_shell_default_info(ctx, launcher, [host_inputs.input, tc.runner], transitive_files = depset(transitive = [host_inputs.files, tc.runner_support]))]
 
 _diagnostic = rule(
     implementation = _diagnostic_impl,

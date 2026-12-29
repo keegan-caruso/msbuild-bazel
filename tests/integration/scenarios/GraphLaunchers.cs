@@ -108,6 +108,8 @@ internal sealed partial class Scenario
         }
         else
         {
+            // Keep the bootstrap library so this tests a missing host, not adjacent-tree discovery.
+            CopyLibrary(tree + "/" + LibraryKey, empty + "/" + LibraryKey);
             Check(selected.StartsWith(tree + "/", StringComparison.Ordinal), selected);
             Probe([], 1, "declared runtime host", ("RUNFILES_DIR", empty), ("RUNFILES_MANIFEST_FILE", ""), ("RUNFILES_MANIFEST_ONLY", "0"));
         }
@@ -226,7 +228,11 @@ internal sealed partial class Scenario
         }
         Generate("binary");
         string[] argv = ["space argument", "", "$HOME", "a'b"];
-        var observed = JsonNode.Parse(Complete(Start(argv)))!;
+        Directory.CreateDirectory("relative tmp");
+        var relative = Start(argv);
+        relative.Environment["RUNFILES_DIR"] = "runfiles space";
+        relative.Environment["TEST_TMPDIR"] = "relative tmp";
+        var observed = JsonNode.Parse(Complete(relative))!;
         Check(observed["args"]!.Deserialize<string[]>()!.Skip(1).SequenceEqual(argv), observed.ToString());
         Check((bool)observed["executable"]! && observed["core"] == null && (string?)observed["custom"] == "space ' $value", observed.ToString());
         Check((string?)observed["stdin"] == "stdin payload" && !Directory.Exists(observed["cwd"]!.ToString()), observed.ToString());
@@ -353,6 +359,9 @@ internal sealed partial class Scenario
             Write(manifest, $" {LibraryKey} {Escape(target)}\n repo/escaped\\skey {Escape(entry)}\n");
         }
         Manifest(bootstrap, physical);
+        Resolve(physical, manifest, ("RUNFILES_DIR", directory), ("RUNFILES_MANIFEST_FILE", "lookup manifest"), ("RUNFILES_MANIFEST_ONLY", "1"));
+        Copy(manifest, directory + "/MANIFEST");
+        Resolve(physical, directory + "/MANIFEST", ("RUNFILES_DIR", directory), ("RUNFILES_MANIFEST_ONLY", "1"));
         Resolve(physical, manifest, ("RUNFILES_MANIFEST_FILE", "lookup manifest"), ("RUNFILES_MANIFEST_ONLY", "1"));
         foreach (string suffix in new[] { ".runfiles_manifest", ".exe.runfiles_manifest" })
         {
