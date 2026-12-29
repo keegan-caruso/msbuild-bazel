@@ -18,7 +18,7 @@ The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS A
 
 <a id="native-aot-tools"></a>
 
-- **Source release 0.1.0:** Standalone BCR-compatible registry bundle passed `.bcr/smoke`, public API targets, and downloaded-SDK quickstart (app, test, sync `--check`) on macOS ARM64 with no checkout override. See [release preparation](../CONTRIBUTING.md#source-releases).
+- **Source release 0.1.0:** On macOS ARM64 the packaged `.bcr/smoke` module built `//:layout`, the public API targets and `@rules_msbuild//:init` through a temporary registry pointing to the local source archive. Both archive checksums passed and the layout matched its input byte for byte. The public release URL was outside this check. See [release preparation](../CONTRIBUTING.md#source-releases).
 - **Native AOT helpers ([native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1)):** Verified SHA-256 archives for `osx-arm64`, `linux-arm64`, `linux-x64`, and `win-x64`. Passed quickstart byte parity against the managed baseline (22 assembly paths on POSIX, 12 on Windows) with direct `BuildLauncher` and `ArtifactTools` actions. On Windows Server 2025 x64 (requires Microsoft Visual C++ x64 Redistributable, tested 14.44+), both MTP and VSTest passed 6/6 controls each with `BAZEL_SH` missing (see [the current standalone adapter check](../CONTRIBUTING.md#standalone-tools)).
 - **Local Native AOT build on macOS ARM64.** `bash scripts/check-native-tools.sh /tmp/new-aot-check` verified the packaged Tooling executable and matched the managed quickstart byte for byte across 22 assembly paths. Use a fresh directory outside Git.
 - **Limits:** Windows ARM64 native helpers and cross-host binary reproducibility are unqualified.
@@ -42,16 +42,16 @@ On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`comp
 
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
-On macOS ARM64, Bazelisk 1.31.0 selected Bazel 9.4.0 and `bazelisk run //tests/suites:dotnet -- --version` reported SDK 11.0.101. With the module lock enforced, 288 repository and analysis targets and eight nested checks passed across two Macs, including MTP and VSTest coverage.
+On macOS ARM64, Bazelisk 1.31.0 selected Bazel 9.4.0 and `bazelisk run //tests/suites:dotnet -- --version` reported SDK 11.0.101. With the module lock enforced, all 348 Bazel tests passed (56 executed, 292 cached). The 13 nested tests ran locally, including grouped Sync, MTP and VSTest coverage, SDK repositories, package SDKs and launchers.
 
-The managed tests skipped three Linux package cases and one Windows SDK path case on macOS. The Windows launcher checks use a synthetic toolchain for analysis. Native Windows and Linux execution need separate validation.
+Analysis rejected duplicate, nested and reserved Restore paths and mismatched group sources. Managed tests exercised manifest-only runfiles, repository mappings and relative links. Three Linux package cases and one Windows SDK path case skipped on macOS. Windows launcher analysis uses a synthetic toolchain. This run did not exercise native Windows, Linux source builds or remote execution.
 
 ```sh
 bazelisk test //tests/suites:repo_checks //tests/analysis:all \
     //tests/integration:execution_requirements //tests/integration:sdk_repository \
-    //tests/integration:quickstart //tests/integration:init_tests \
-    //tests/integration:graph_protocols //tests/integration:graph_coverage \
-    --lockfile_mode=error --jobs=2 --local_test_jobs=1 --test_output=errors
+    //tests/suites:acceptance //tests/integration:project_groups \
+    //tests/integration:graph_coverage //tests/suites:managed_GraphRunfiles \
+    --lockfile_mode=error --jobs=2 --local_test_jobs=1 --test_output=errors --keep_going
 ```
 
 See [standalone tools](../CONTRIBUTING.md#standalone-tools) and [Starlark tools](../CONTRIBUTING.md#checks) for setup. The Ubuntu image results below use the previous pins.
