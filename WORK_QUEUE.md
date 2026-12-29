@@ -12,7 +12,6 @@ All initial release qualification gates passed (latest `main` at `9377a27`; evid
 
 ## Agreed release scope
 
-- Bazel **9.3.2** only (8.x dropped; qualify later 9.x explicitly; keep historical measurement pins intact).
 - Linux ARM64 in the qualified Ubuntu 26.04 environment, with stable paths and fresh graph actions.
 - Native macOS ARM64 with ordinary actions; native Linux x64 is not a launch blocker.
 - MSBuild graph backend, declared toolchains, and explicit inputs only.
