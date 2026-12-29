@@ -47,25 +47,28 @@ internal sealed partial class Qualification
         return graph;
     }
 
-    private static IEnumerable<(string Name, double Seconds)> ActionSpans(string profile)
+    private static IEnumerable<(string Mnemonic, string Name, double Seconds)> ActionSpans(string profile)
     {
         using var file = File.OpenRead(profile);
         using var stream = new GZipStream(file, CompressionMode.Decompress);
         foreach (var item in JsonNode.Parse(stream)!["traceEvents"]!.AsArray().OfType<JsonObject>())
             if ((string?)item["cat"] == "action processing" && item["dur"] is JsonNode duration)
-                yield return ((string)item["name"]!, (double)duration / 1e6);
+            {
+                // Custom progress messages replace the mnemonic in the display name.
+                string name = (string)item["name"]!;
+                yield return ((string?)item["args"]?["mnemonic"] ?? name.Split(' ', 2)[0], name, (double)duration / 1e6);
+            }
     }
 
     private static List<JsonObject> Actions(string profile, string output, List<string> sdkActions)
     {
         List<JsonObject> rows = [];
-        foreach (var (name, seconds) in ActionSpans(profile))
+        foreach (var (mnemonic, name, seconds) in ActionSpans(profile))
         {
-            var parts = name.Split(' ', 2);
-            if (parts[0] is "SourceSdkLayout" or "SourceSdkBuild" or "SourceComponentBuild" or "MSBuildSdkDigest"
+            if (mnemonic is "SourceSdkLayout" or "SourceSdkBuild" or "SourceComponentBuild" or "MSBuildSdkDigest"
                 or "DotnetSdkRuntime" or "MSBuildGraphContract") sdkActions.Add(name);
-            if (parts[0] != "MSBuildGraph") continue;
-            string target = GetFileName(parts[1].Split(".graph/")[0]);
+            if (mnemonic != "MSBuildGraph") continue;
+            string target = GetFileName(name.Split(' ', 2)[1].Split(".graph/")[0]);
             var report = Read(Combine(output, target + ".graph/report.json"));
             JsonObject row = new()
             {

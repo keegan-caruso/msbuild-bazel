@@ -50,11 +50,11 @@ internal sealed partial class Qualification
         Require(Bytes(output) == 3 + "extras/report.json".Length, "Incorrect symlink byte count");
         string profile = Combine(folder, "trace.gz");
         using (var stream = new GZipStream(File.Create(profile), CompressionMode.Compress))
-            JsonSerializer.Serialize(stream, new { traceEvents = new[]
+            JsonSerializer.Serialize(stream, new { traceEvents = new object[]
             {
                 new { cat = "action processing", name = "SourceSdkLayout sdk", dur = 1 },
                 new { cat = "action processing", name = "MSBuildGraph dir/target.graph/result", dur = 123000 },
-                new { cat = "action processing", name = "MSBuildSyncPrepare graph", dur = 1000 },
+                new { cat = "action processing", name = "Qualifying declared MSBuild graph @@//:contract", args = new { mnemonic = "MSBuildSyncPrepare" }, dur = 1000 },
                 new { cat = "action processing", name = "RuntimeSourceProjection source", dur = 2000 },
                 new { cat = "action processing", name = "RuntimeGraphSync graph", dur = 3000 },
                 new { cat = "other", name = "MSBuildGraph missing.graph/result", dur = 0 }

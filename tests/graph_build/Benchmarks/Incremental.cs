@@ -276,7 +276,7 @@ internal sealed partial class Qualification
     }
 
     private static Dictionary<string, double[]> SyncSpans(string profile) =>
-        ActionSpans(profile).GroupBy(span => span.Name.Split(' ', 2)[0])
+        ActionSpans(profile).GroupBy(span => span.Mnemonic)
             .Where(group => group.Key is "MSBuildSyncPrepare" or "RuntimeSourceProjection" or "RuntimeGraphSync")
             .ToDictionary(group => group.Key, group => group.Select(span => span.Seconds).ToArray());
 }
