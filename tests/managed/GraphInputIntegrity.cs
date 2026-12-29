@@ -42,11 +42,6 @@ foreach (var configurations in new[] { Array.Empty<ProjectConfiguration>(), new[
     }
     catch (InvalidDataException) { }
 }
-GraphProfile.Reset(false);
-GraphProfile.RecordBytes("disabled", 1);
-GraphProfile.Enabled = true;
-if (JsonSerializer.Serialize(GraphProfile.Report) != "{}") throw new Exception("Disabled profiling collected data");
-GraphProfile.Reset(false);
 foreach (var path in new[] { "", ".", "..", "/", "/absolute", "a/", "a//b", "a/./b", "a/../b", "../outside", "a\\b" })
 {
     if (RelativePathComponents.IsSafeRelative(path)) throw new Exception("Unsafe path components accepted");

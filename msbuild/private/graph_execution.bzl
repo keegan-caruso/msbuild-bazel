@@ -35,7 +35,7 @@ def _shell_args(ctx, request, staging):
         request["sandbox"] or "-",
         "prepare" if request["prepare"] else "action",
         request["prepared"] or "-",
-        "1" if request["profile"] else "0",
+        "0",  # Reserved by the v0.1.1 launcher.
         "1" if request["retain"] else "0",
         request["plan"] or "-",
     ])
@@ -95,8 +95,6 @@ def run_direct_graph(ctx, plan, exec_spec):
     if getattr(selection, "group", None):
         direct.add_all(selection.compiler_staging, map_each = _staging_arguments, expand_directories = False)
     action_env.update(DOTNET_ISOLATED_ENV)
-    if exec_spec.profile:
-        action_env["RULES_MSBUILD_GRAPH_PROFILE"] = "1"
     ctx.actions.run(
         executable = tc.dotnet,
         toolchain = TOOLCHAIN,

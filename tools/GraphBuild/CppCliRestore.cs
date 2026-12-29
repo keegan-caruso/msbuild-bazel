@@ -145,7 +145,6 @@ internal static class CppCliRestore
             System.IO.Directory.CreateDirectory(directory);
             File.Copy(files.Resolve(CppCliHelperContract.StableLock(native)), files.Resolve(helper.Lock));
         }
-        using var timing = GraphProfile.Measure("cppCliRestore");
         var build = OfflineRestore.BuildProperties(contract.Properties, feed, config, Path.Combine(root, ".nuget"));
         string HelperTarget(string entry) => CppHelperBinding.Target(entry, helpers[entry].Project);
         if (DesktopGraph.Host(contract) is { } host)

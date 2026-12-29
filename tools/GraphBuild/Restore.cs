@@ -74,10 +74,9 @@ internal static class Restore
         Dictionary<string, string> RestoreProperties(string entry) =>
             OfflineRestore.EntryProperties(root, entry, contract.Properties, contract.EntryProperties ?? [], bundledVersionsProps, HasSharedLockFiles);
 
-        void Invoke(string[] roots, string operation, string? option = null)
+        void Invoke(string[] roots, string? option = null)
         {
             var process = OfflineRestore.CreateStartInfo(sdkRoot, root, cppRestorePhase: contract.CppCliHelpers is { Count: > 0 });
-            using var timing = GraphProfile.Measure(operation);
             if (OfflineRestore.Run(process, config, source, roots, RestoreProperties, singleNode, option) != 0)
             {
                 throw new InvalidOperationException("Offline graph Restore failed");
@@ -87,18 +86,18 @@ internal static class Restore
         switch (plan.Mode)
         {
             case RestoreMode.StaticGraph:
-                Invoke(plan.Entries, "staticGraphRestore", "-p:RestoreUseStaticGraphEvaluation=true");
+                Invoke(plan.Entries, "-p:RestoreUseStaticGraphEvaluation=true");
                 break;
             case RestoreMode.Batch:
-                Invoke([plan.Entries[0]], "batchRestore", $"-p:RestoreGraphProjectInput=\"{plan.BatchInput}\"");
+                Invoke([plan.Entries[0]], $"-p:RestoreGraphProjectInput=\"{plan.BatchInput}\"");
                 break;
             case RestoreMode.Coordinated:
-                Invoke(plan.Entries, "coordinatedRestore");
+                Invoke(plan.Entries);
                 break;
             case RestoreMode.PerEntry:
                 foreach (var entry in plan.Entries)
                 {
-                    Invoke([entry], "restoreEntry");
+                    Invoke([entry]);
                 }
                 break;
         }

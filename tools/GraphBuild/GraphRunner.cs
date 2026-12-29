@@ -13,32 +13,26 @@ internal static class GraphRunner
         {
             throw new InvalidDataException("Read-only packages require a prepared graph action");
         }
-        GraphProfile.Reset(options.Profile);
-        var totalTimer = System.Diagnostics.Stopwatch.StartNew();
         var rawContract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(request.Contract))
             ?? throw new InvalidDataException("Missing graph contract");
         var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", rawContract.SdkVersion));
         MSBuildContext.Bind(selectedSdk.Path);
-        return RunBound(request, options, sandboxReferences, rawContract, selectedSdk.Path, totalTimer, out published);
+        return RunBound(request, options, sandboxReferences, rawContract, selectedSdk.Path, out published);
     }
 
     private sealed record BuildExecutionOutcome(
-        double ExecutionSeconds,
-        double VerificationSeconds,
         int TemporaryDirectoriesRemoved,
         MSBuildEvaluationCounter? Evaluation,
         IReadOnlyDictionary<string, string> VerifiedRelativeDigests);
 
     // The JIT can load MSBuild types before the first instruction in this method.
     private static int RunBound(GraphRunRequest request, GraphRunOptions options,
-        SandboxInputs? sandboxReferences, GraphContract rawContract, string sdk, System.Diagnostics.Stopwatch totalTimer,
+        SandboxInputs? sandboxReferences, GraphContract rawContract, string sdk,
         out PublishedGraphState? published)
     {
         published = null;
         var contract = rawContract;
-        var profile = options.Profile;
-        var allocatedBefore = profile ? GC.GetTotalAllocatedBytes(precise: true) : 0;
         var root = request.Root;
         var report = Path.GetFullPath(request.Report);
         var destination = request.Output is null ? null : Path.GetFullPath(request.Output);
@@ -84,15 +78,11 @@ internal static class GraphRunner
         if (request.Mode == "prepare")
         {
             PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode, verifiedDigests, options.TrustedSdk);
-            File.WriteAllText(report, profile ? JsonSerializer.Serialize(new
-            {
-                preparationSeconds = totalTimer.Elapsed.TotalSeconds
-            }) : "{}");
+            File.WriteAllText(report, "{}");
             return 0;
         }
         RestoredInputs? prepared;
-        double restoreSeconds;
-        (contract, prepared, restoreSeconds) = PrepareRestore(
+        (contract, prepared) = PrepareRestore(
             request, options, restoreContract, contract, engine, root, sdkRoot, ref links, verifiedDigests, fallbackDigests);
         var designTime = target == "DesignTimeBuild";
         if (designTime)
@@ -134,7 +124,7 @@ internal static class GraphRunner
             }
             published = WriteReportAndPublish(
                 rawContract, contract, inputs, target, report, options, sandboxInputCount,
-                sandboxReferences, restoreSeconds, prepared, execution, allocatedBefore, totalTimer);
+                sandboxReferences, prepared, execution);
             return 0;
         }
         File.WriteAllText(report, JsonSerializer.Serialize(inputs.Graph.ProjectNodes.Select(node => new
@@ -160,7 +150,7 @@ internal static class GraphRunner
         return verifiedDigests;
     }
 
-    private static (GraphContract Contract, RestoredInputs? Prepared, double RestoreSeconds) PrepareRestore(
+    private static (GraphContract Contract, RestoredInputs? Prepared) PrepareRestore(
         GraphRunRequest request,
         GraphRunOptions options,
         GraphContract restoreContract,
@@ -173,7 +163,6 @@ internal static class GraphRunner
         IReadOnlyDictionary<string, string>? fallbackDigests)
     {
         RestoredInputs? prepared = null;
-        var restoreTimer = System.Diagnostics.Stopwatch.StartNew();
         if (request.Mode == "action")
         {
             if (options.PartitionAssets is { } assets)
@@ -202,8 +191,7 @@ internal static class GraphRunner
                 contract = prepared.Contract.ForTarget(request.Target);
             }
         }
-        restoreTimer.Stop();
-        return (contract, prepared, restoreTimer.Elapsed.TotalSeconds);
+        return (contract, prepared);
     }
 
     private static BuildExecutionOutcome? ExecuteAndVerify(
@@ -215,11 +203,7 @@ internal static class GraphRunner
         string report,
         GraphRunOptions options)
     {
-        TemporaryOutputs temporaryOutputs;
-        using (GraphProfile.Measure("temporaryOutputValidation"))
-        {
-            temporaryOutputs = new TemporaryOutputs(contract, inputs);
-        }
+        var temporaryOutputs = new TemporaryOutputs(contract, inputs);
         if (target is not ("Build" or "Pack" or "Publish"))
         {
             throw new InvalidDataException("The graph runner currently qualifies Build, Pack and Publish; execute tests through Bazel test actions");
@@ -254,24 +238,18 @@ internal static class GraphRunner
                 ExternalProjects.Stage(inputs, external);
             }
         }
-        var timer = System.Diagnostics.Stopwatch.StartNew();
         var outcome = engine.Execute(contract, inputs, target, report, options);
         if (!outcome.Succeeded)
         {
             return null;
         }
-        var executionSeconds = timer.Elapsed.TotalSeconds;
-        var verificationTimer = System.Diagnostics.Stopwatch.StartNew();
         inputs.VerifyUnchangedInputs();
         CppCliRestore.Verify(contract, contractFiles);
         var temporaryDirectoriesRemoved = outcome.DiscardTemporaryOutputs(temporaryOutputs);
         inputs.VerifyPackagingOutputs(target);
         var verification = new GraphVerification(inputs, temporaryOutputs);
         outcome.Verify(verification, inputs);
-        verificationTimer.Stop();
         return new BuildExecutionOutcome(
-            executionSeconds,
-            verificationTimer.Elapsed.TotalSeconds,
             temporaryDirectoriesRemoved,
             outcome.Evaluation,
             verification.VerifiedRelativeDigests);
@@ -286,57 +264,31 @@ internal static class GraphRunner
         GraphRunOptions options,
         int? sandboxInputCount,
         SandboxInputs? sandboxReferences,
-        double restoreSeconds,
         RestoredInputs? prepared,
-        BuildExecutionOutcome execution,
-        long allocatedBefore,
-        System.Diagnostics.Stopwatch totalTimer)
+        BuildExecutionOutcome execution)
     {
         var intermediates = GraphPublication.Intermediates(inputs, target)
             .OrderBy(item => item.Directory, StringComparer.Ordinal)
             .ThenBy(item => item.Reference, StringComparer.Ordinal)
             .ThenBy(item => item.PublishDirectory, StringComparer.Ordinal)
             .ToArray();
-        var published = new PublishedGraphState(rawContract, intermediates, execution.VerifiedRelativeDigests);
         var buildEvaluation = execution.Evaluation;
-        var data = new Dictionary<string, object?>
+        File.WriteAllText(report, JsonSerializer.Serialize(new
         {
-            ["intermediates"] = intermediates,
-            ["externalProjects"] = contract.ExternalProjects?.Keys.Order(StringComparer.Ordinal),
-            ["evaluatedProjects"] = inputs.Graph.ProjectNodes.Count,
-            ["ownedOnly"] = inputs.OwnedOnly,
-            ["sandboxInputCount"] = sandboxInputCount,
-            ["directReferenceCount"] = sandboxReferences?.Links.References.Count,
-            ["operations"] = GraphProfile.Report,
-            ["preparedRestore"] = prepared is not null,
-            ["partitionRestore"] = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
-            ["cachedPackageRestore"] = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
-            ["readOnlyPreparedPackages"] = prepared?.ReadOnlyPackages == true,
-            ["temporaryDirectoriesRemoved"] = execution.TemporaryDirectoriesRemoved,
-            ["buildNodeEvaluations"] = buildEvaluation?.Evaluations,
-            ["compilerTasks"] = buildEvaluation?.CompilerTasks,
-        };
-        if (options.Profile)
-        {
-            data["restoreSeconds"] = restoreSeconds;
-            data["executionSeconds"] = execution.ExecutionSeconds;
-            data["verificationSeconds"] = execution.VerificationSeconds;
-            data["evaluationSeconds"] = inputs.EvaluationSeconds;
-            data["compilerSeconds"] = buildEvaluation?.CompilerSeconds;
-            data["runnerAllocatedBytes"] = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
-            long? processPeakRssBytes = null;
-            if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
-            {
-                using var process = System.Diagnostics.Process.GetCurrentProcess();
-                processPeakRssBytes = process.PeakWorkingSet64;
-            }
-            data["processPeakRssBytes"] = processPeakRssBytes;
-            // MSBuild reports absolute paths in the action's private workspace.
-            data["compilerProjects"] = buildEvaluation?.CompilerProjects;
-            data["inputHashSeconds"] = inputs.InputHashSeconds;
-            data["totalSeconds"] = totalTimer.Elapsed.TotalSeconds;
-        }
-        File.WriteAllText(report, JsonSerializer.Serialize(data));
-        return published;
+            intermediates,
+            externalProjects = contract.ExternalProjects?.Keys.Order(StringComparer.Ordinal),
+            evaluatedProjects = inputs.Graph.ProjectNodes.Count,
+            ownedOnly = inputs.OwnedOnly,
+            sandboxInputCount,
+            directReferenceCount = sandboxReferences?.Links.References.Count,
+            preparedRestore = prepared is not null,
+            partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
+            cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
+            readOnlyPreparedPackages = prepared?.ReadOnlyPackages == true,
+            temporaryDirectoriesRemoved = execution.TemporaryDirectoriesRemoved,
+            buildNodeEvaluations = buildEvaluation?.Evaluations,
+            compilerTasks = buildEvaluation?.CompilerTasks,
+        }));
+        return new PublishedGraphState(rawContract, intermediates, execution.VerifiedRelativeDigests);
     }
 }

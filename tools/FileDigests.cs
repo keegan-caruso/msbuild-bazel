@@ -15,13 +15,6 @@ internal static class FileDigests
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
-    internal static string Sha256Lower(string path, out long bytes)
-    {
-        using var stream = File.OpenRead(path);
-        bytes = stream.Length;
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
-    }
-
     internal static string Sha256Upper(string path)
     {
         using var stream = File.OpenRead(path);

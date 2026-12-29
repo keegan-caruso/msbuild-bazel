@@ -26,7 +26,6 @@ def _graph_command(ctx):
         "sandbox": None,
         "prepare": False,
         "prepared": None,
-        "profile": False,
         "retain": False,
         "plan": None,
         "inputs": direct,
