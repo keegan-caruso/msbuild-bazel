@@ -87,7 +87,7 @@ internal static class PartitionMetadata
                 }
             }
         }
-        foreach (var (path, input) in indirect)
+        foreach (var (path, input) in indirect.OrderBy(pair => pair.Value, StringComparer.Ordinal))
         {
             var binding = external[path];
             if (configuration.CompilerReferences?.ContainsKey(path) != true &&

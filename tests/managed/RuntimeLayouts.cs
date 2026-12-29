@@ -71,6 +71,30 @@ public sealed class RuntimeLayouts : ArtifactFixture
         Assert.Equal(Digest(PathOf("graph.json")), info["graphContractSha256"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("source-runtime.json")]
+    [InlineData(Shared + "/Microsoft.NETCore.App.deps.json")]
+    public void AssetOrderDoesNotChangeRuntimeDocuments(string file)
+    {
+        var request = RuntimeRequest();
+        foreach (string output in new[] { "forward", "reverse" })
+        {
+            string[] names = output == "forward" ? ["a", "Z"] : ["Z", "a"];
+            request["output"] = PathOf(output);
+            request["managed"] = JsonSerializer.SerializeToNode(names.ToDictionary(name => name + ".dll",
+                name => new { project = name + ".csproj", framework = "net10.0", path = "bin/" + name + ".dll" }));
+            request["native"] = JsonSerializer.SerializeToNode(names.ToDictionary(name => name + ".so",
+                name => new { label = "//:" + name, path = Shared + "/" + name + ".so" }));
+            Invoke("runtime-layout", request, ManifestArgument);
+        }
+        Assert.Equal(File.ReadAllBytes(PathOf("forward", file)), File.ReadAllBytes(PathOf("reverse", file)));
+        var document = JsonNode.Parse(Read("forward/" + file))!;
+        var assets = document["runtimeTarget"]?["name"] is { } name
+            ? document["targets"]![name.GetValue<string>()]!["Microsoft.NETCore.App.Runtime.linux-arm64/10.0.0"]!
+            : document;
+        Assert.Equal(new[] { "Z.so", "a.so" }, assets["native"]!.AsObject().Select(pair => pair.Key));
+    }
+
     [Fact]
     public void WebRuntimeUsesMatchingCoreFramework()
     {

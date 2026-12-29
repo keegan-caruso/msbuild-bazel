@@ -1,5 +1,7 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RulesMSBuild;
@@ -7,6 +9,45 @@ using RulesMSBuild.ProjectSync;
 
 public sealed class RuntimeRecipes : ToolFixture
 {
+    [Theory]
+    [InlineData("ref", 176)]
+    [InlineData("aspnet", 132)]
+    public void DeveloperPackManifestsIgnoreSelectionOrder(string kind, int count)
+    {
+        using var driver = new TemporaryFolder();
+        var packs = RawGraphFixture.Assemble(driver, "msbuild/source_runtime/packs/Program.cs", "msbuild/source_runtime/packs/Packs.csproj");
+        void WriteAssembly(string path)
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(name) { Version = new Version(11, 0, 1, 0) }, typeof(object).Assembly);
+            assembly.DefineDynamicModule(name);
+            Directory.CreateDirectory(Path.GetDirectoryName(PathOf(path))!);
+            assembly.Save(PathOf(path));
+        }
+
+        // Exercise the real membership and identity checks with empty managed assemblies.
+        const string bin = "artifacts/bin/";
+        var names = Enumerable.Range(0, count).Select(i => $"Assembly{i}").ToArray();
+        if (kind == "ref")
+        {
+            for (int i = 0; i < 6; i++) WriteAssembly(bin + $"microsoft.netcore.app.ref/analyzers/dotnet/cs/Analyzer{i}.dll");
+            WriteAssembly(bin + "Microsoft.Extensions.Logging.Generators.Roslyn4.4/Release/netstandard2.0/Microsoft.Extensions.Logging.Generators.dll");
+            WriteAssembly(bin + "Microsoft.Extensions.Options.SourceGeneration/Release/netstandard2.0/Microsoft.Extensions.Options.SourceGeneration.dll");
+            Write("manifest", "Sample|${ProductVersion}");
+        }
+        else Write("manifest", JsonSerializer.Serialize(new { members = names.ToDictionary(name => name, _ => new { token = "" }) }));
+        foreach (string name in names)
+            WriteAssembly(kind == "ref" ? bin + $"{name}/ref/Release/net11.0/{name}.dll" : $"framework/{name}/obj/Release/net11.0/ref/{name}.dll");
+        foreach (string order in new[] { "forward", "reverse" })
+        {
+            Write("selection.json", JsonSerializer.Serialize(names.ToDictionary(name => name + ".csproj", name => new[] { "", name + ".dll" })));
+            Command(packs, kind, PathOf(order), Root, PathOf("selection.json"), PathOf("manifest"));
+            Array.Reverse(names);
+        }
+        foreach (string file in new[] { "FrameworkList.xml", "PlatformManifest.txt", "PackageOverrides.txt" })
+            Assert.Equal(File.ReadAllBytes(PathOf("forward", "11.0.1/data", file)), File.ReadAllBytes(PathOf("reverse", "11.0.1/data", file)));
+    }
+
     [Theory]
     [InlineData("10.0.0", 172, 54)]
     [InlineData("11.0.1", 181, 63)]
