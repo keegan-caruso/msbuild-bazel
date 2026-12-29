@@ -34,6 +34,10 @@ internal static partial class Preparation
             return new[] { "_version.h", "runtime_version.h", "_version.c" }.Select(file => File.ReadAllText(Combine(root, file))).ToArray();
         }
         var first = Generate();
+        var literal = File.ReadAllText(props);
+        File.WriteAllText(props, literal.Replace("<ProductVersion>10.0.0", "<ProductVersion>$(MajorVersion).$(MinorVersion).$(PatchVersion)"));
+        Require(first.SequenceEqual(Generate()), "Composed native version differs from literal");
+        File.WriteAllText(props, literal);
         Require(first.SequenceEqual(Generate()) && first[0].StartsWith("// authored header\n") && first[0].Contains("VER_PRODUCTVERSION 10,0,0,0")
             && first[1].Contains("#define RuntimeAssemblyMajorVersion 10\n") && first[2].Contains("10.0.0 @Commit: " + Commit), "Native version mismatch");
         Reject(() => Versions(root, root, "invalid"), "source commit");
