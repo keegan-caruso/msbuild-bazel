@@ -23,7 +23,6 @@ namespace RulesMSBuild.ArtifactTools;
 [JsonSerializable(typeof(Package.Receipt))]
 [JsonSerializable(typeof(List<Package.Receipt>), TypeInfoPropertyName = "Receipts")]
 [JsonSerializable(typeof(Package.Metadata))]
-[JsonSerializable(typeof(NativeToolchainRequest))]
 [JsonSerializable(typeof(TestProtocolRequest))]
 [JsonSerializable(typeof(DiagnosticLaunch))]
 [JsonSerializable(typeof(SyncLaunch))]

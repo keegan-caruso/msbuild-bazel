@@ -95,6 +95,7 @@ internal sealed partial class Scenario
 
     private void RuntimeRepositoryTests()
     {
+        NativeArchiveTests();
         Write(BuildFile, "");
         var step = 0;
 
@@ -159,6 +160,49 @@ internal sealed partial class Scenario
         QueryCase("dotnet.runtime(name=\"runtime\",version=\"10.0.0\",kind=\"unknown\")", error: "kind");
         QueryCase("dotnet.runtime(name=\"runtime\",version=\"42.0.7\",kind=\"aspnetcore\",metadata_urls=[METADATA])",
             error: "Release metadata must identify exactly one aspnetcore");
+    }
+
+    private void NativeArchiveTests()
+    {
+        void Archive(string name, string member, string? error = null, bool badHash = false)
+        {
+            var path = name + ".tar.gz";
+            using (var gzip = new GZipStream(File.Create(path), CompressionMode.Compress))
+            using (var tar = new TarWriter(gzip))
+            {
+                foreach (var entry in new[] { "usr/bin/tool", member })
+                {
+                    if (entry.EndsWith('/'))
+                    {
+                        tar.WriteEntry(new PaxTarEntry(TarEntryType.Directory, entry));
+                        continue;
+                    }
+                    using var payload = new MemoryStream("tool"u8.ToArray());
+                    tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, entry) { DataStream = payload });
+                }
+            }
+            var digest = badHash ? new string('0', 64) : Hash(path);
+            Write(ModuleFile, SdkExtension + $$"""
+                archive = use_repo_rule("@rules_msbuild//msbuild:sysroot_archive.bzl", "native_toolchain_archive")
+                archive(name="sysroot", urls=[{{JsonSerializer.Serialize(SdkUri(path))}}], sha256="{{digest}}")
+                """);
+            Write(BuildFile, """
+                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_native_toolchain")
+                msbuild_native_toolchain(name="native", root="@sysroot//:files")
+                """);
+            string[] args = ["build", "//:native", "--lockfile_mode=off"];
+            if (error != null) Contains(Fails(args), error);
+            else
+            {
+                Bazel(args);
+                Contains(Bazel("query", "deps(@sysroot//:files)", "--lockfile_mode=off"), "root/usr/bin/tool");
+            }
+        }
+        Archive("good", "etc/config");
+        Archive("mismatch", "etc/config", "Checksum", badHash: true);
+        Archive("missing", "missing/config", "must contain usr and etc");
+        Archive("empty", "etc/", "must declare files in usr and etc");
+        Archive("nested", "etc/BUILD.bazel", "nested Bazel packages");
     }
 
     private void WindowsArchivesTests()
