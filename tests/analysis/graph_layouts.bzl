@@ -73,10 +73,17 @@ def _artifact_consumers(env, targets):
         env.expect.that_collection(inputs).contains_exactly(expected)
 
 def _direct_runtime_runfiles(env, targets):
+    host = targets.host[MSBuildRuntimeInfo]
+    data = ["tests/analysis/payload.txt", "tests/analysis/Source.cs"]
+    layout = "tests/analysis/direct_host_layout.layout"
+    env.expect.that_collection(paths(targets.host[DefaultInfo].files)).contains_exactly([layout] + data)
+    env.expect.that_collection(paths(host.files)).contains_exactly([layout] + data)
+    host_files = paths(targets.sdk[DefaultInfo].files) + data
+    env.expect.that_collection(paths(host.runfiles_host.files)).contains_exactly(host_files)
     app = targets.app[DefaultInfo]
     runfiles = paths(app.default_runfiles.files)
     env.expect.that_collection(runfiles).contains("tests/analysis/dotnet")
-    env.expect.that_collection(runfiles).contains("tests/analysis/host/fxr/mock")
+    env.expect.that_collection(runfiles).contains_at_least(host_files)
     env.expect.that_collection(runfiles).not_contains("tests/analysis/direct_host_layout.layout")
     env.expect.that_collection([a.mnemonic for a in targets.app[TestingAspectInfo].actions]).not_contains("MSBuildGraphRuntime")
 
@@ -162,11 +169,14 @@ def layouts_tests(name, common):
     msbuild_graph_test(name = "coverage_test", graph = ":graph", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
     analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = {"//command_line_option:collect_code_coverage": True})
     msbuild_layout(name = "direct_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
+    native.filegroup(name = "runtime_data_leaf", srcs = ["payload.txt"], tags = ["manual"])
+    native.filegroup(name = "runtime_data_transitive", srcs = [":runtime_data_leaf", "Source.cs"], tags = ["manual"])
     msbuild_runtime(
         name = "direct_host",
         layout = ":direct_host_layout",
         runfiles_entry = "dotnet",
-        runfiles_files = [":sdk_files"],
+        runfiles_files = [":sdk_files", "dotnet"],
+        data = [":runtime_data_leaf", ":runtime_data_transitive", "payload.txt"],
         entry_point = "dotnet",
         runtime_identifier = "linux-arm64",
         version = "11.0.0",
@@ -182,10 +192,19 @@ def layouts_tests(name, common):
     )
     analysis_test(
         name = name + "_direct_runtime_runfiles",
-        targets = {"app": ":direct_runfiles_app"},
+        targets = {"app": ":direct_runfiles_app", "host": ":direct_host", "sdk": ":sdk_files"},
         config_settings = {"//command_line_option:platforms": "@platforms//host"},
         impl = _direct_runtime_runfiles,
     )
+    msbuild_runtime(
+        name = "invalid_runfiles_root",
+        layout = ":direct_host_layout",
+        runfiles_entry = "host/fxr/mock",
+        runfiles_files = [":sdk_files"],
+        entry_point = "mock",
+        tags = ["manual"],
+    )
+    failure_test(name + "_runfiles_root", ":invalid_runfiles_root", "runfiles_files must be rooted beside runfiles_entry")
     msbuild_graph_test(name = "registered_smoke", graph = ":graph", project = "App.csproj", tags = ["manual"])
     analysis_test(
         name = name + "_coverage_executable_enabled",

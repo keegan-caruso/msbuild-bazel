@@ -109,7 +109,7 @@ def _runtime_layout(ctx):
     artifact_action(
         ctx,
         arguments = ["runtime-layout", request.path, args],
-        inputs = products + [graph.contract, request] + ctx.files.native + ctx.files.data,
+        inputs = products + [graph.contract, request] + [file for file, _path in layout_entries],
         transitive = transitive,
         outputs = [output],
         # Released helpers predate the ASP.NET Core framework dependency.
