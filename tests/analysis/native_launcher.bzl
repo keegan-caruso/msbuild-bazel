@@ -8,6 +8,7 @@ load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuil
 load("//msbuild:native_tools.bzl", "msbuild_native_tools")
 load("//msbuild:sync.bzl", "msbuild_explain", "msbuild_profile")
 load("//msbuild/testing:defs.bzl", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
+load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "paths", "request")
 
@@ -54,6 +55,12 @@ def _windows(env, target):
     ])
     env.expect.that_collection(target[DefaultInfo].default_runfiles.files.to_list()).contains_at_least([script, executable])
     env.expect.that_collection([file.basename for file in generated.inputs.to_list()]).contains("launcher-template.txt")
+
+def _fixture_launchers(env, target):
+    files = [f.basename for f in target[DefaultInfo].files.to_list()]
+    for mode in ["binary", "writable", "corerun", "conflict"]:
+        script = "launch_" + mode
+        env.expect.that_collection(files).contains_at_least([script, script + ".exe"])
 
 def _unix(env, target):
     env.expect.that_str(target[DefaultInfo].files_to_run.executable.path).equals(target[ScriptInfo].file.path)
@@ -161,6 +168,8 @@ def native_launcher_tests(name):
     # An inert external file exercises repository-relative lookup; no launcher executes.
     probe(name = name + "_external", script = "@platforms//:LICENSE", tags = ["manual"])
     settings = {"//command_line_option:platforms": str(Label(":" + name + "_windows")), "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_toolchain"))], "//command_line_option:enable_runfiles": "no"}
+    launcher_fixtures(name = name + "_fixtures", testonly = True, tags = ["manual"])
+    analysis_test(name = name + "_fixtures_test", target = ":" + name + "_fixtures", config_settings = settings, impl = _fixture_launchers)
     for suffix in ["generated", "external"]:
         analysis_test(name = name + "_" + suffix + "_test", target = ":" + name + "_" + suffix, config_settings = settings, impl = _windows)
 

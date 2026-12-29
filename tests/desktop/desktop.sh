@@ -1,17 +1,29 @@
 #!/usr/bin/env bash
 # Bazel supplies the pinned inputs. VS build.cmd and nested Bazel need a fresh Windows checkout.
 set -euo pipefail
-framework=$1 revision=$2 version=$3 root=D:/d11
+# rules_shell's Bash launcher initializes runfiles.bash for trees and manifests.
+framework=$1 revision=$2 version=$3
+if [[ -n ${DESKTOP_ROOT:-} ]]; then
+    root=$(cygpath -am "$DESKTOP_ROOT")
+    mkdir "$root"
+else
+    root=$(mktemp -d)
+    root=$(cygpath -am "$root")
+fi
 src=$root/src out=$root/evidence
-mkdir "$root"
+echo "Desktop evidence: $out"
 mkdir "$out"
 exec > >(tee "$out/setup.log") 2>&1
 echo "Image ${ImageOS:-local} ${ImageVersion:-local}, $framework $revision" | tee "$out/image.txt"
-if [[ -n ${RUNFILES_DIR:-} ]]; then cd "$RUNFILES_DIR/_main"; fi
 tar_exe=$(cygpath -u "$WINDIR")/System32/tar.exe
 # The upstream build installs additional runtimes, so keep Bazel's SDK immutable.
-cp -RL "$(dirname "$4")" "$root/sdk"
-cp -RL "$5" "$root/bin"
+sdk_host=$(rlocation "$4")
+driver=$(rlocation "$5/Desktop.dll")
+[[ -f "$sdk_host" && -f "$driver" ]] || { echo "Missing desktop SDK or driver runfile" >&2; exit 1; }
+sdk_host=$(cygpath -au "$sdk_host")
+driver=$(cygpath -au "$driver")
+cp -RL "${sdk_host%/*}" "$root/sdk"
+cp -RL "${driver%/*}" "$root/bin"
 shift 5
 git init -q "$src"
 git -C "$src" config core.longpaths true
@@ -20,13 +32,15 @@ git -C "$src" remote add origin "https://github.com/dotnet/$framework.git"
 git -C "$src" fetch -q --depth 1 origin "$revision"
 git -C "$src" checkout -q --detach "$revision"
 for input; do
-    name=${input%%=*} file=${input#*=}
+    name=${input%%=*}
+    file=$(rlocation "${input#*=}")
     if [[ $name == */* ]]; then
         dest="$src/.tools/native/bin/$name"
         mkdir -p "$dest"
         "$tar_exe" -xf "$file" -C "$dest"
     else
-        cat "$file" > "$root/$name.json"
+        mapping=$(<"$file")
+        printf '%s\n' "${mapping//@@DESKTOP_ROOT@@/"$root"}" > "$root/$name.json"
     fi
 done
 cd "$src"
@@ -61,7 +75,7 @@ export MSYS2_ARG_CONV_EXCL='*'
 graph() (
     set -e
     name=$1 index=$2
-    work=D:/g$index result=$out/$name
+    work=$root/g$index result=$out/$name
     mkdir "$work" "$result"
     cd "$work"
     "$tar_exe" -xf "$root/source.tar"
@@ -90,7 +104,7 @@ SLN
     [[ $name != PresentationCore && $name != PresentationFramework ]] || mapping=WindowsBase
     # Init works on a writable copy. Bazel outputs have the Windows read-only attribute.
     cat "$root/$mapping.json" > mappings.json
-    bazel=("$bazelisk" --ignore_all_rc_files "--output_base=D:/b$index")
+    bazel=("$bazelisk" --ignore_all_rc_files "--output_base=$root/b$index")
     trap '"${bazel[@]}" shutdown' EXIT
     if ! "${bazel[@]}" run @rules_msbuild//:init --jobs=2 -- "${selection[@]}" --mappings mappings.json 2>&1 | tee "$result/init.log"; then
         [[ $mapping != "$name" ]] && grep -F "DirectWriteForwarder.vcxproj' could not be loaded when referenced by" "$result/init.log"

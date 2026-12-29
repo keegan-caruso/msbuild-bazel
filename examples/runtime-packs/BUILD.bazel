@@ -2,7 +2,29 @@ load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout"
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":verify.bzl", "sdk_product")
 
-msbuild_graph_runner(name = "runner")
+_LINUX_ARM64 = [
+    "@platforms//os:linux",
+    "@platforms//cpu:aarch64",
+]
+
+# Export the standalone packs to the component SDK example.
+[
+    alias(
+        name = pack,
+        actual = "@dotnet//:" + pack,
+        visibility = ["//visibility:public"],
+    )
+    for pack in [
+        "apphost_packs",
+        "runtime_packs",
+        "targeting_packs",
+    ]
+]
+
+msbuild_graph_runner(
+    name = "runner",
+    target_compatible_with = _LINUX_ARM64,
+)
 
 [
     msbuild_graph(
@@ -20,6 +42,7 @@ msbuild_graph_runner(name = "runner")
         ]},
         runner = ":runner",
         target = "Publish",
+        target_compatible_with = _LINUX_ARM64,
     )
     for mode in [
         "framework",
@@ -32,6 +55,7 @@ msbuild_graph_runner(name = "runner")
         name = mode,
         graph = ":" + mode + "_graph",
         project = "App.csproj",
+        target_compatible_with = _LINUX_ARM64,
     )
     for mode in [
         "framework",
@@ -42,11 +66,13 @@ msbuild_graph_runner(name = "runner")
 sdk_product(
     name = "runtime_layout",
     product = "@dotnet//:layout",
+    target_compatible_with = _LINUX_ARM64,
 )
 
 sdk_product(
     name = "runtime_pack",
     product = "@dotnet//:runtime_packs",
+    target_compatible_with = _LINUX_ARM64,
 )
 
 sh_test(
@@ -64,4 +90,5 @@ sh_test(
         ":runtime_pack",
         ":self_contained",
     ],
+    target_compatible_with = _LINUX_ARM64,
 )

@@ -12,7 +12,7 @@ _PROJECTS = [
 [
     desktop_mapping(
         name = prefix + project,
-        perl = "D:\\d11\\src\\.tools\\native\\bin\\strawberry-perl\\%s\\portableshell.bat" % WPF_TOOLS["strawberry-perl"][0],
+        perl = "@@DESKTOP_ROOT@@/src/.tools/native/bin/strawberry-perl/%s/portableshell.bat" % WPF_TOOLS["strawberry-perl"][0],
         project = project,
         windows = bool(prefix),
     )
@@ -50,16 +50,26 @@ filegroup(
     ],
 )
 
+_WIN_X64 = [
+    "@platforms//os:windows",
+    "@platforms//cpu:x86_64",
+]
+
+config_setting(
+    name = "win_x64",
+    constraint_values = _WIN_X64,
+)
+
 test_adapter(
     name = "Desktop",
     srcs = ":sources",
     dotnet = select({
-        "@platforms//os:windows": "@desktop_sdk//:sdk/dotnet.exe",
+        ":win_x64": "@desktop_sdk//:sdk/dotnet.exe",
         "//conditions:default": "@test_dotnet//:dotnet",
     }),
     project = "Desktop.csproj",
     sdk = select({
-        "@platforms//os:windows": "@desktop_sdk//:files",
+        ":win_x64": "@desktop_sdk//:files",
         "//conditions:default": "@test_dotnet//:files",
     }),
 )
@@ -75,10 +85,10 @@ _TOOLS = {"@%s//file" % tool.replace("-", "_"): tool + "/" + version for tool, (
             framework,
             revision,
             SDK,
-            "$(rootpath @desktop_sdk//:sdk/dotnet.exe)",
-            "$(rootpath :Desktop)",
-        ] + ["%s=$(rootpath %s)" % (directory, tool) for tool, directory in tools.items()] + [
-            "%s=$(rootpath :win_%s)" % (project, project)
+            "$(rlocationpath @desktop_sdk//:sdk/dotnet.exe)",
+            "$(rlocationpath :Desktop)",
+        ] + ["%s=$(rlocationpath %s)" % (directory, tool) for tool, directory in tools.items()] + [
+            "%s=$(rlocationpath :win_%s)" % (project, project)
             for project in projects
         ],
         data = [
@@ -87,10 +97,8 @@ _TOOLS = {"@%s//file" % tool.replace("-", "_"): tool + "/" + version for tool, (
             "@desktop_sdk//:sdk/dotnet.exe",
         ] + tools.keys() + [":win_" + project for project in projects],
         tags = ["manual"],
-        target_compatible_with = [
-            "@platforms//os:windows",
-            "@platforms//cpu:x86_64",
-        ],
+        target_compatible_with = _WIN_X64,
+        use_bash_launcher = True,
     )
     for framework, revision, tools, projects in [
         (
