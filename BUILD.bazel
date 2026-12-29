@@ -29,6 +29,15 @@ exports_files(
     visibility = ["//visibility:public"],
 )
 
+exports_files(
+    [
+        ".bcr/release.BUILD",
+        ".bcr/smoke/BUILD.bazel",
+        ".bcr/smoke/MODULE.bazel",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
 _SOURCE_BUILD_FILES = [
     "tests/runtime/NativeBuild.cs.txt",
     "tests/runtime/NativePreparation.cs.txt",
@@ -192,6 +201,7 @@ filegroup(
         "//tests/support:starlark_sources",
         "//tools:BUILD.bazel",
         "//tools/ArtifactTools:BUILD.bazel",
+        "//tools/DesktopGraphHost:BUILD.bazel",
         "//tools/GraphBuild:BUILD.bazel",
         "//tools/ProjectSync:BUILD.bazel",
         "//tools/Tooling:BUILD.bazel",
