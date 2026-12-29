@@ -359,6 +359,12 @@ For a single-entry Windows x64 graph without temporary directories, bind `Deskto
 
 Default `Build`/`Pack`/`Publish` outputs live under `bazel-bin/NAME.graph/workspace` (`MSBuildGraphInfo.directory`). Output groups: `+diagnostics` (`report.json` and, with `profile_build = True`, `report.binlog`), `+intermediates` (with `retain_intermediates = True`, exportable via `msbuild_graph_output(..., intermediate = True)`), `+runner` (exec-configured runner), and `+workspace` (on split graphs).
 
+Default graph reports include structural metadata and compiler counts. Set `profile_build = True` to add timings, allocation statistics and compiler project paths. [Profiled diagnostics](support.md#cache-diagnosis-and-maintenance) vary between runs.
+
+ProjectSync and GraphBuild set `Deterministic=true`. Omit `Deterministic` from graph and entry property overrides. Direct and staged graph actions use UTC and `C.UTF-8`. Ordinary staged builds evaluate under a private `.stage/workspace` in the action output directory.
+
+For `target = "Pack"`, the runner sets `DeterministicTimestamp=1980-01-01T00:00:00Z` after Restore. The SDK's NuGet targets stamp the archive entries when creating the package. Custom packaging and signing steps control their own output.
+
 Custom consumers of `MSBuildGraphInfo.coverage_sources` receive a preorder depset of `(logical path, File)` pairs. Forward it unchanged until a coverage report needs a path map. The first pair for a path takes precedence, including local overrides.
 
 **Design-time editor export:** `app_graph(name = "editor", target = "DesignTimeBuild")` writes compiler inputs for single-framework C# projects to `bazel-bin/editor.graph/report.json` (expand `{workspace}` / `{sdk}`). See [examples/graph-editor/README.md](../examples/graph-editor/README.md) and [support](support.md#graph-editor-snapshots).
@@ -385,7 +391,7 @@ msbuild_runtime_layout(
 
 For a prebuilt sysroot, use `use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_toolchain_archive")` in MODULE.bazel with `urls` and `sha256`. Bind its `@<name>//:files` to `msbuild_native_toolchain(root = ...)` in place of the retired `msbuild_native_toolchain_archive` build rule. The archive must include real `usr` and `etc` directories containing files and no nested Bazel packages. Consumers declare the toolchain’s `files` and use `root_path` in arguments. Only a produced tree has a `root` File.
 
-`msbuild_native_toolchain_packages` assembles SHA-256-locked `.deb` files using host `dpkg-deb` (`manifest` or `exclude_prefixes`, `symlinks`, optional USTAR `archive = True`). Handwritten graphs pass `contract`, `srcs`, and `project_outputs` (`project|framework → [dir, assembly, output_type]`); see [msbuild/graph.bzl](../msbuild/graph.bzl).
+`msbuild_native_toolchain_packages` assembles SHA-256-locked `.deb` files using the managed ArtifactTools runner and a SHA-256-pinned 7-Zip decoder for Linux ARM64 or x64 (`manifest` or `exclude_prefixes`, `symlinks`, optional USTAR `archive = True`). Handwritten graphs pass `contract`, `srcs`, and `project_outputs` (`project|framework → [dir, assembly, output_type]`); see [msbuild/graph.bzl](../msbuild/graph.bzl).
 
 ### Configured assembly outputs
 
@@ -491,7 +497,7 @@ Ubuntu 26.04 ARM64 and `11.0.101` only; reserves `_controller`, `_inputs`, and `
 
 #### Cache SDK components separately
 
-Set `components = True` on `dotnet.source_sdk` to split the VMR build into `SourceSdkComponentRuntime`, `SourceSdkComponentCompiler`, and `SourceSdkAssemble`. Add `split_fsharp = True` to build `SourceSdkComponentFsharp` in parallel with the other compiler repos. Request `--output_groups=components` to stop before SDK assembly, or `--output_groups=+profile` for timing/repo reports.
+Set `components = True` on `dotnet.source_sdk` to split the VMR build into `SourceSdkComponentRuntime`, `SourceSdkComponentCompiler`, and `SourceSdkAssemble`. Add `split_fsharp = True` to build `SourceSdkComponentFsharp` in parallel with the other compiler repos. Request `--output_groups=components` to stop before SDK assembly, or `--output_groups=+profile` for all stage reports. Each tar contains a sorted `repositories.txt` of completed repositories. The `evidence` group exports the final report. The build sends timings, repository events and SDK information to stderr.
 
 ### Standalone CoreCLR runtime
 

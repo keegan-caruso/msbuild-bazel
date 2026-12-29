@@ -90,7 +90,7 @@ bazelisk test //tests/integration:{execution_requirements,sdk_repository,quickst
 
 The managed checks cover conditional inner-framework package discovery, Starlark escaping, linked inputs, malformed NuGet metadata, rollback, cancellation and desktop input validation. Desktop tests use SDK MSBuild on macOS. They do not qualify Windows path behavior or the .NET Framework host.
 
-The Unix discovery test verifies that a child holding inherited pipes is terminated after its parent exits. Cleanup after parent exit on Windows remains best effort. Native package assembly with `dpkg-deb` requires Linux. GNU tar headers support long link targets and change the digest of newly assembled toolchains. Existing pinned archives remain unchanged.
+The Unix discovery test verifies that a child holding inherited pipes is terminated after its parent exits. Cleanup after parent exit on Windows remains best effort. Native package assembly requires a Linux ARM64 or x64 execution platform and a declared .NET SDK. GNU tar headers support long link targets and change the digest of newly assembled toolchains. Existing pinned archives remain unchanged.
 
 ## Core workflows and validation
 
@@ -146,7 +146,7 @@ All current .NET 11 source builds target **Ubuntu 26.04 ARM64** (4 CPUs, 11–12
 
 ### SDK and runtime preparation checks
 
-**Debian package extraction.** On Ubuntu 26.04.1 ARM64, Bazel 9.4.0 ran the `rules_distroless` 0.9.4 private `deb_import` data target in a Linux sandbox. With a SHA-256-pinned `dpkg-deb -Zzstd --build` fixture, `bazelisk --batch build @demo//:data` produced a gzip stream whose decompressed tar matched `dpkg-deb --fsys-tarfile` byte for byte, including an executable, symlink, empty directory and license. This tests payload conversion only. The [assembler](../tools/ArtifactTools/NativeToolchainPackages.cs) still needs linker script rewriting, merged directory aliases and license checks. Full sysroot and cross-host recovery parity remain open. Keep the host `dpkg-deb` action local.
+**Debian package extraction.** The [assembler](../tools/ArtifactTools/NativeToolchainPackages.cs) streams the data member through a declared static 7-Zip 26.06 decoder. On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_NativePackages` exercised gzip, xz and zstd with an empty decoder search path. Only fixture creation used `dpkg-deb`. Building the runtime [sysroot](../msbuild/source_native/assembly.bzl) from 194 locked packages matched the previous extractor at `421c7927` for file hashes, modes, links, empty directories, Bubblewrap and the 981 MiB archive. Archive actions remain local and uncached because tree recovery can lose empty directories. This comparison excludes x64 execution and remote recovery.
 
 Run the portable controls with the repository's Bazel and SDK pins.
 
@@ -333,6 +333,28 @@ On macOS ARM64 ([`watch`](../tests/graph_build/Applications/README.md)), `debug_
 - **Sync profiling** — Pass `--@rules_msbuild//msbuild:sync_profile` (or `--//msbuild:sync_profile` from this checkout) to enable profiles for prepared Sync and standalone runtime Sync. Set `RULES_MSBUILD_SYNC_PROFILE=1` for direct ProjectSync commands. Profile records on stderr cover discovery, evaluation, source materialization, offline Restore, qualification and contract serialization. Nested phases overlap. The `input-discovery` duration sums work across project configurations, including concurrent work.
 - **Compiler profiling** — Set `profile_build = True` or pass `--action_env=RULES_MSBUILD_GRAPH_PROFILE=1`. Request `--output_groups=+diagnostics` for `report.json` and `report.binlog`. The GraphBuild report and Sync qualification records count C#, VB and F# compiler tasks and sum their durations across workers. On Linux and Windows, `processPeakRssBytes` measures the runner process alone. Use a process-tree sampler to include workers and Restore subprocesses. Keep logs and binlogs outside Git.
 - **Security & dependency triage.** Maintainers pin bootstrap tools and package catalogs with fresh-environment validation before release. The [archived benchmark runner](../benchmarks/README.md#archived-external-benchmark-runner) includes its own dependency pins.
+
+## Clean-build reproducibility
+
+On macOS ARM64 with Bazelisk 1.31.0, Bazel 9.4.0 and downloaded SDK 11.0.101, the following controls compared separately executed actions with disk and remote action caches disabled. Use `bazelisk clean` before each build or independent output bases. Verify the expected spawns in separate `--execution_log_json_file` logs.
+
+| Check | Observed result |
+| --- | --- |
+| Graph report | Two builds of `//tests/suites:smoke_build --extra_toolchains=@test_dotnet//:all --output_groups=+diagnostics` produced identical default `report.json` hashes. Profiling restored seven timing fields. |
+| Staged and direct graphs | Built a two-project App → Lib fixture using the released launcher with `bazelisk build //:direct //:staged --output_groups=+diagnostics`. Eight graph actions ran over two clean builds. All 22 files matched between builds. The nine non-report outputs in each mode also matched across modes. |
+| NuGet Pack | Two clean builds of the smoke fixture with `target = "Pack"` produced identical packages. All six ZIP entries used the 1980 epoch and their uncompressed bytes matched the original package. `//tests/suites:graph_packaging_outputs` also checked symbols and unversioned packages. |
+| Bootstrap | Two fresh builds each with the released launcher and shell fallback matched all four DLLs across runs and launchers. The native driver used its production source in a .NET 11 fixture. This check excludes PDBs. |
+| Output ordering | Six permutation tests failed on the old writers. `bazelisk test //tests/suites:{managed_RuntimeLayouts,managed_RuntimeRecipes,graph_packaging_outputs} --nocache_test_results` passed after sorting runtime and split graph metadata and developer pack manifests. The pack fixtures used synthetic assemblies. |
+
+On Ubuntu 26.04.1 ARM64, the same direct and staged fixture reproduced all 22 declared files across two fresh guests. Two fresh guests also built `@dotnet//:driver` in [source-sdk-app](../examples/source-sdk-app/README.md) with the 10.0.400 controller. The two `Driver.dll` hashes matched. In [standalone-runtime-11](../examples/standalone-runtime-11/README.md), expose `dotnet_native` in `use_repo` and run the following in two clean guests with the same pinned inputs.
+
+```sh
+bazelisk --batch build @dotnet_native//:runtime_host @dotnet_native//:runtime_libraries --jobs=1 --disk_cache= --remote_cache=
+```
+
+All 11 outputs matched across the two builds of runtime 11.0.1, including the host files, five shared libraries and two archives. CoreCLR was outside this comparison.
+
+For source SDK reports, `bazelisk test //tests/suites:source_sdk_host` produced identical GNU tar bytes after varying the clock, repository order and permissions. A synthetic SDK 11.0.101 pack and restore on macOS produced identical packages and `.deps.json` files using either explicit VMR properties or inherited environment values. The recorded SHA-512 matched the package. The full VMR build and third-party packaging steps remain unverified.
 
 ## Limits
 
