@@ -31,17 +31,19 @@ def _layout(ctx):
     output = ctx.actions.declare_directory(ctx.label.name + ".layout")
     request = ctx.actions.declare_file(ctx.label.name + ".layout.json")
     args = layout_param_args(ctx)
+    inputs = [request]
     for target, path in ctx.attr.paths.items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1:
             fail("Layout paths require exactly one file or directory per label")
         add_layout_input(args, files[0], path)
+        inputs.append(files[0])
     ctx.actions.write(request, json.encode({"output": output.path}))
 
     artifact_action(
         ctx,
         arguments = ["layout", request.path, args],
-        inputs = [request] + ctx.files.paths,
+        inputs = inputs,
         outputs = [output],
         mnemonic = "MSBuildLayout",
     )
@@ -67,20 +69,25 @@ def _runtime(ctx):
     else:
         identity = product(ctx, ctx.attr.version)
     directory = ctx.attr.layout[MSBuildLayoutInfo].directory
-    files = depset([directory] + ctx.files.data)
+    data = [target[DefaultInfo].files for target in ctx.attr.data]
+    files = depset([directory], transitive = data)
     runfiles_host = None
-    if ctx.file.runfiles_entry or ctx.files.runfiles_files:
-        if not ctx.file.runfiles_entry or not ctx.files.runfiles_files:
+    runfiles_files = ctx.files.runfiles_files
+    if ctx.file.runfiles_entry or runfiles_files:
+        if not ctx.file.runfiles_entry or not runfiles_files:
             fail("runfiles_entry and runfiles_files must be provided together")
         if ctx.file.runfiles_entry.basename != path:
             fail("runfiles_entry basename must match entry_point: " + path)
         root = ctx.file.runfiles_entry.dirname + "/"
-        for file in ctx.files.runfiles_files:
+        for file in runfiles_files:
             if file != ctx.file.runfiles_entry and not file.path.startswith(root):
                 fail("runfiles_files must be rooted beside runfiles_entry: " + file.path)
         runfiles_host = struct(
             dotnet = ctx.file.runfiles_entry,
-            files = depset([ctx.file.runfiles_entry] + ctx.files.runfiles_files + ctx.files.data),
+            files = depset(
+                [ctx.file.runfiles_entry],
+                transitive = [target[DefaultInfo].files for target in ctx.attr.runfiles_files] + data,
+            ),
         )
     return [DefaultInfo(files = files), identity, MSBuildRuntimeInfo(
         product = identity,
