@@ -8,6 +8,18 @@ _ROOT = ["Directory.Build.props", "Directory.Build.targets", "global.json"]
 _BUILD = _ROOT + [".editorconfig", "THIRD-PARTY-NOTICES.TXT"]
 _TREES = ["restore/src", "restore/eng", "build/src", "build/eng"]
 
+def _package_json(row):
+    package_id, version, file = row
+    return json.encode({"Id": package_id, "Version": version, "Runfile": file.path, "Archive": True})
+
+def _write_request(ctx, output, request, packages):
+    content = ctx.actions.args()
+    content.set_param_file_format("multiline")
+    content.add(json.encode(request)[:-1] + ',"Packages":[')
+    content.add_joined(packages, map_each = _package_json, join_with = ",", expand_directories = False)
+    content.add("]}")
+    ctx.actions.write(output, content)
+
 def _sync(ctx):
     tc = ctx.toolchains[_SDK]
     lock = ctx.attr.packages[MSBuildPackageLockInfo]
@@ -29,19 +41,11 @@ def _sync(ctx):
         "Recipe": ctx.file.recipe.path,
         "Common": ctx.file._common.path,
         "Outputs": ctx.file.outputs.path,
-        "Packages": [
-            {
-                "Id": row["id"],
-                "Version": row["version"],
-                "Runfile": lock.archive_by_directory[row["directory"]].path,
-                "Archive": True,
-            }
-            for row in lock.rows
-        ],
     }
+    packages = [(row["id"], row["version"], lock.archive_by_directory[row["directory"]]) for row in lock.rows]
     projection = ctx.actions.declare_file(ctx.label.name + ".projection.json")
     roots = {name: file.path for name, file in root_files.items()}
-    ctx.actions.write(projection, json.encode(product | {
+    _write_request(ctx, projection, product | {
         "Archive": ctx.file.archive.path,
         "Revision": ctx.attr.revision,
         "Overlay": {file.owner.name: file.path for file in ctx.files.overlay},
@@ -51,7 +55,7 @@ def _sync(ctx):
         "RootFiles": roots,
         "Config": config.path,
         "Inventory": inventory.path,
-    }))
+    }, packages)
     ctx.actions.run(
         mnemonic = "RuntimeSourceProjection",
         progress_message = "Projecting standalone runtime sources %s" % ctx.label,
@@ -67,13 +71,13 @@ def _sync(ctx):
     # Qualification is keyed only on the projected Build closure and checked inventory.
     build_trees = {name: trees["build/" + name] for name in ["src", "eng"]}
     request = ctx.actions.declare_file(ctx.label.name + ".json")
-    ctx.actions.write(request, json.encode(product | {
+    _write_request(ctx, request, product | {
         "Contract": contract.path,
         "Trees": {name: tree.path for name, tree in build_trees.items()},
         "RootFiles": roots,
         "Config": config.path,
         "Inventory": inventory.path,
-    }))
+    }, packages)
     ctx.actions.run(
         mnemonic = "RuntimeGraphSync",
         progress_message = "Synchronizing standalone runtime %s" % ctx.label,

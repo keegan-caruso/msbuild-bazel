@@ -1,24 +1,24 @@
 """Exercise SDK pack artifact declarations and the actual extraction command."""
-import ast
 import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+from starlark_fixture import Args, File, capture, load_function
+
 
 def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_files=None,
            sdk_directories=None, managed_only=False, keep_dotnet_tools=False, lean=()):
     """Run the Starlark implementation's Python-compatible body with action capture."""
-    source = (Path(__file__).parents[2] / 'msbuild/source_sdk/source_action.bzl').read_text()
-    node = next(node for node in ast.parse(source).body
-                if isinstance(node, ast.FunctionDef) and node.name == '_sdk_layout')
+    rules = Path(__file__).parents[2]
     namespace = dict(depset=list, DefaultInfo=lambda **kw: kw, OutputGroupInfo=lambda **kw: kw,
+                     MSBuildSdkLayoutInfo=SimpleNamespace,
                      fail=lambda message: (_ for _ in ()).throw(ValueError(message)))
-    exec(compile(ast.Module(body=[node], type_ignores=[]), 'source_action.bzl', 'exec'), namespace)
+    load_function(rules / 'msbuild/private/sdk_layout_files.bzl', 'sdk_layout_info', namespace)
+    load_function(rules / 'msbuild/source_sdk/source_action.bzl', '_sdk_layout', namespace)
     calls = []
     def declare(name):
-        path = root / name
-        return SimpleNamespace(path=str(path), dirname=str(path.parent))
+        return File(root / name)
     ctx = SimpleNamespace(label=SimpleNamespace(name='layout'),
                           attr=SimpleNamespace(lean_format_exclusions=list(lean), managed_only=managed_only, keep_dotnet_tools=keep_dotnet_tools,
                                                pack_names=packs, native_aot_packs=native_aot,
@@ -27,8 +27,9 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
                                                sdk_directories=sdk_directories or []),
                           file=SimpleNamespace(archive=declare('sdk.tar.gz')),
                           files=SimpleNamespace(packages=[]),
-                          actions=SimpleNamespace(declare_file=declare, declare_directory=declare,
-                                                  run_shell=lambda **kw: calls.append(kw)))
+                          actions=SimpleNamespace(args=Args, declare_file=declare,
+                                                  declare_directory=lambda name: File(root / name, directory=True),
+                                                  run_shell=lambda **kw: capture(calls, **kw)))
     groups = namespace['_sdk_layout'](ctx)
     # Full, split, managed and lean gzip layouts all work without host Python.
     calls[0]['command'] = 'python3() { return 99; }\n' + calls[0]['command']

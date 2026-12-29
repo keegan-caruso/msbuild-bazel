@@ -12,12 +12,15 @@ def _stripped_runtime(ctx):
     # Consume only its declared roots, never the enclosing SDK directory.
     direct = getattr(runtime, "runfiles_host", None)
     source = direct.dotnet.dirname if direct else runtime.directory.path
-    roots = [file.path for file in direct.files.to_list()] if direct else []
+    args = ctx.actions.args()
+    args.add_all([source, output, cc_toolchain.strip_executable], expand_directories = False)
+    if direct:
+        args.add_all(direct.files, expand_directories = False)
     ctx.actions.run_shell(
         inputs = direct.files if direct else runtime.files,
         tools = cc_toolchain.all_files,
         outputs = [output],
-        arguments = [source, output.path, cc_toolchain.strip_executable] + roots,
+        arguments = [args],
         command = """python3 - "$@" <<'PYTHON'
 from pathlib import Path
 import shutil

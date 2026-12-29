@@ -1,16 +1,15 @@
 """Verify the derivative strips only ELF files and preserves debug inputs/modes."""
-import ast
 from pathlib import Path
 import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
 
+from starlark_fixture import Args, File, capture, load_function
+
 
 class RuntimeStripTests(unittest.TestCase):
     def test_actual_action_keeps_inputs_and_non_elf_files(self):
-        source = Path(__file__).with_name('runtime_strip.bzl').read_text()
-        node = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef))
         calls = []
         runtime = SimpleNamespace(directory=SimpleNamespace(path='debug'), files=['debug'],
                                   entry_point='dotnet', launch_mode='dotnet',
@@ -23,9 +22,9 @@ class RuntimeStripTests(unittest.TestCase):
         namespace = dict(MSBuildRuntimeInfo=provider, find_cpp_toolchain=lambda ctx: toolchain,
                          depset=list, DefaultInfo=lambda **fields: fields)
         ctx = SimpleNamespace(attr=SimpleNamespace(runtime={provider: runtime}), label=SimpleNamespace(name='lean'),
-                              actions=SimpleNamespace(declare_directory=lambda name: SimpleNamespace(path=name),
-                                                      run_shell=lambda **kw: calls.append(kw)))
-        exec(compile(ast.Module(body=[node], type_ignores=[]), 'runtime_strip.bzl', 'exec'), namespace)
+                              actions=SimpleNamespace(args=Args, declare_directory=lambda name: File(name, directory=True),
+                                                      run_shell=lambda **kw: capture(calls, **kw)))
+        load_function(Path(__file__).with_name('runtime_strip.bzl'), '_stripped_runtime', namespace)
         namespace['_stripped_runtime'](ctx)
         action = calls[0]
         self.assertEqual(action['tools'], ['declared-strip'])

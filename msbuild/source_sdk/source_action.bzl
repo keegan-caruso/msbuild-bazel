@@ -35,27 +35,23 @@ native_driver = rule(
 
 def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stage = None, previous = []):
     inputs = [driver, ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, ctx.file.bootstrap]
-    args = [
-        driver.path + "/Driver.dll",
-        ctx.file.sandbox.path,
-        ctx.file.native_tools.path,
-        ctx.file.sources.path,
-        "/source/build-native.sh",
-        report.path,
-    ] + [f.path for f in outputs] + ["--bootstrap", ctx.file.bootstrap.path]
+    args = ctx.actions.args()
+    args.add_all([driver], format_each = "%s/Driver.dll", expand_directories = False)
+    args.add_all([ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, "/source/build-native.sh", report], expand_directories = False)
+    args.add_all(outputs, expand_directories = False)
+    args.add_all([ctx.file.bootstrap], before_each = "--bootstrap", expand_directories = False)
     if stage:
         inputs += [stage] + previous
-        args += ["--sdk-stage", stage.path]
-        for tree in previous:
-            args += ["--sdk-input", tree.path]
+        args.add("--sdk-stage", stage)
+        args.add_all(previous, before_each = "--sdk-input", expand_directories = False)
     if ctx.attr.direct_layout:
-        args.append("--sdk-product")
+        args.add("--sdk-product")
     if ctx.attr.system_bwrap:
-        args.append("--system-bwrap")
+        args.add("--system-bwrap")
     direct = getattr(bootstrap, "runfiles_host", None)
     ctx.actions.run(
         executable = direct.dotnet if direct else bootstrap.directory.path + "/dotnet",
-        arguments = args,
+        arguments = [args],
         inputs = depset(inputs, transitive = [direct.files if direct else bootstrap.files]),
         outputs = outputs + [report],
         mnemonic = mnemonic,
@@ -257,12 +253,27 @@ def _sdk_layout(ctx):
     managed_directories = [directory for name, directory in zip(directory_names, directories) if name not in omitted]
     host = directories[0]
     frameworks = directories[1:1 + len(shared)]
+    args = ctx.actions.args()
+    args.add_all([ctx.file.archive, dotnet.dirname, "split" if ctx.attr.split_frameworks else "full"], expand_directories = False)
+    args.add_joined(pack_names, join_with = " ", omit_if_empty = False)
+    args.add(sdk_version)
+    args.add_joined(sdk_files, join_with = " ", omit_if_empty = False)
+    args.add_joined(sdk_directories, join_with = " ", omit_if_empty = False)
+    args.add_joined(exclusions, join_with = " ", omit_if_empty = False)
+    args.add(ctx.file._zipper if ctx.attr.packages else "")
+    packages = []
+    for target, destination in ctx.attr.packages.items():
+        package = target[DefaultInfo].files.to_list()
+        if len(package) != 1 or package[0].is_directory:
+            fail("SDK overlay packages require one archive per label")
+        packages.append(package[0])
+        args.add_all([package[0], destination], expand_directories = False)
     ctx.actions.run_shell(
-        inputs = [ctx.file.archive] + ctx.files.packages,
+        inputs = [ctx.file.archive] + packages,
         tools = [ctx.file._zipper] if ctx.attr.packages else [],
         outputs = files + directories,
         env = {"CHECK_SDK_LINKS": "1"} if lean else {},
-        arguments = [ctx.file.archive.path, dotnet.dirname, "split" if ctx.attr.split_frameworks else "full", " ".join(pack_names), sdk_version, " ".join(sdk_files), " ".join(sdk_directories), " ".join(exclusions), ctx.file._zipper.path if ctx.attr.packages else ""] + [value for package, destination in ctx.attr.packages.items() for value in [package.files.to_list()[0].path, destination]],
+        arguments = [args],
         command = """set -euo pipefail
 archive="$1"; root="$2"; framework_mode="$3"; declared_packs="$4"; sdk_version="$5"; sdk_files="$6"; sdk_directories="$7"; shift 7
 # Only validated path components occur in these patterns. Never glob them in the shell.

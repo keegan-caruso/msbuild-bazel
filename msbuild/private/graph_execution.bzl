@@ -12,6 +12,16 @@ def _staging_json(row):
     source, destination = row
     return json.encode({"source": source.path if source else "", "destination": destination})
 
+def _input_source(item):
+    source = item["source"]
+    return source.path if type(source) == "File" else source
+
+def _input_arguments(item):
+    return [_input_source(item), item["destination"]]
+
+def _input_json(item):
+    return json.encode({"source": _input_source(item), "destination": item["destination"]})
+
 def _shell_args(ctx, request, staging):
     # Only the pinned v0.1.1 BuildLauncher and the Bash fallback use this wire format.
     args = ctx.actions.args()
@@ -29,8 +39,7 @@ def _shell_args(ctx, request, staging):
         "1" if request["retain"] else "0",
         request["plan"] or "-",
     ])
-    for item in request["inputs"]:
-        args.add_all([item["source"], item["destination"]])
+    args.add_all(request["inputs"], map_each = _input_arguments, expand_directories = False)
     if staging != None:
         args.add_all(staging, map_each = _staging_arguments, expand_directories = False)
     return args
@@ -75,12 +84,13 @@ def run_direct_graph(ctx, plan, exec_spec):
     if processors:
         action_env["DOTNET_PROCESSOR_COUNT"] = processors
     direct = ctx.actions.args()
-    direct.add_all(["exec", runner.path + "/GraphBuild.dll", "sandbox-action", tc.dotnet.dirname, contract.path, root, artifacts.plan.path])
+    direct.add("exec")
+    direct.add_all([runner], format_each = "%s/GraphBuild.dll", expand_directories = False)
+    direct.add_all(["sandbox-action", tc.dotnet.dirname, contract, root, artifacts.plan], expand_directories = False)
 
     # The contract already names all source files. Only generated boundary
     # references have a different physical path in the execroot.
-    for destination, artifact in selection.compiler_inputs.items():
-        direct.add_all([artifact.path, destination])
+    direct.add_all([(file, destination) for destination, file in selection.compiler_inputs.items()], map_each = _staging_arguments, expand_directories = False)
     if getattr(selection, "group", None):
         direct.add_all(selection.compiler_staging, map_each = _staging_arguments, expand_directories = False)
     action_env.update(DOTNET_ISOLATED_ENV)
@@ -155,20 +165,18 @@ def run_staged_graph(ctx, plan, exec_spec):
             "singleNode": action_env.pop(SINGLE_NODE_ENV, None) == "1",
             "scopedRestore": action_env.pop("RULES_MSBUILD_SCOPED_RESTORE", None) == "1",
         })
-        if staging == None:
-            ctx.actions.write(request, json.encode(args))
-        else:
-            # Args keeps package and compiler depsets shared through analysis. JSON
-            # permits newlines between fragments; the input objects retain
-            # the unified launcher's existing wire format.
-            content = ctx.actions.args()
-            content.set_param_file_format("multiline")
-            header = json.encode({key: value for key, value in args.items() if key != "inputs"})[:-1] + ',"inputs":['
-            header += ",".join([json.encode(item) for item in args["inputs"]])
-            content.add(header + ("," if args["inputs"] else ""))
-            content.add_joined(staging, map_each = _staging_json, join_with = ",", omit_if_empty = False, expand_directories = False)
-            content.add("]}")
-            ctx.actions.write(request, content)
+
+        # Keep direct Files and transitive source/package/compiler rows in
+        # Args until request expansion. Empty segments contribute no commas.
+        content = ctx.actions.args()
+        content.set_param_file_format("multiline")
+        header = json.encode({key: value for key, value in args.items() if key != "inputs"})[:-1] + ',"inputs":['
+        content.add(header)
+        content.add_joined(args["inputs"], map_each = _input_json, join_with = ",", expand_directories = False)
+        if staging != None:
+            content.add_joined(staging, map_each = _staging_json, join_with = ",", format_joined = ",%s" if args["inputs"] else "%s", expand_directories = False)
+        content.add("]}")
+        ctx.actions.write(request, content)
         action["inputs"] = depset([request], transitive = [action_inputs])
         ctx.actions.run(executable = native_launcher, arguments = ["graph", request.path], **action)
         return

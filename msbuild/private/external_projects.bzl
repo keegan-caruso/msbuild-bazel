@@ -50,15 +50,48 @@ def declare_project_references(name, references):
         )
     return labels
 
-def _selection(ctx, entries, reachable, external):
+def _output_projects(outputs):
+    projects = {}
+    for key, values in outputs.items():
+        project, framework = key.split("|")
+        projects.setdefault(project, []).append((key, framework, values))
+    return projects
+
+def _reference_edges(roots):
+    # Join shared reference closures once at the action or partition batch.
+    rows = depset(transitive = [root[ProjectReferencesInfo].edges for root in roots])
+    edges = {}
+    for project, children in rows.to_list():
+        if project in edges and edges[project] != children:
+            fail("Conflicting synchronized project references: " + project)
+        edges[project] = children
+    return edges
+
+def _reachable(entries, edges):
+    reachable = {}
+    queued = {path: True for path in entries}
+    stack = list(queued)
+
+    # Queue each project once. The bound does not scan unvisited components.
+    for _ in range(len(edges) + 1):
+        if not stack:
+            break
+        project = stack.pop()
+        if project not in edges:
+            fail("Unknown synchronized project: " + project)
+        children = edges[project]
+        reachable[project] = children
+        for child in children:
+            if child not in queued:
+                queued[child] = True
+                stack.append(child)
+    return reachable
+
+def _selection(ctx, entries, reachable, external, outputs):
     # A single downstream consumer can reconstruct indirect runtime edges
     # from its producers' assembly reference tables when every producer with
     # children and every indirect dependency exposes a reference assembly.
-    artifacts_by_project = {
-        key.split("|")[0]: ctx.attr.project_artifacts[key][0]
-        for key in ctx.attr.project_outputs
-        if key.split("|")[0] in external
-    }
+    artifacts_by_project = {project: ctx.attr.project_artifacts[key][0] for project in external for key, _, _ in outputs.get(project, [])}
     indirect = ctx.attr.reference_inputs and len(reachable) == len(external) + 1 and all([
         bool(artifacts_by_project.get(path)) and bool(artifacts_by_project.get(child))
         for path in external
@@ -66,9 +99,8 @@ def _selection(ctx, entries, reachable, external):
     ])
 
     bindings = {}
-    for key, value in ctx.attr.project_outputs.items():
-        project, framework = key.split("|")
-        if project in external:
+    for project in sorted(external):
+        for key, framework, value in outputs.get(project, []):
             directory, assembly, _kind = value
             reference, symbols = ctx.attr.project_artifacts[key]
             resolve = ctx.attr.resolve_external_dependencies and bool(reachable[project])
@@ -127,11 +159,11 @@ def _select_contract(contract, selection):
         Entry = entries[0],
         Entries = entries,
         Projects = projects,
-        DefinitionDigests = {k: v for k, v in definitions.items() if k in kept_inputs},
+        DefinitionDigests = {k: definitions[k] for k in sorted(kept_inputs) if k in definitions},
         ExternalProjects = external_map,
     )
     if contract.get("PartitionReferences") != None:
-        projected["PartitionReferences"] = {k: v for k, v in contract["PartitionReferences"].items() if k in projects}
+        projected["PartitionReferences"] = {k: contract["PartitionReferences"][k] for k in projects if k in contract["PartitionReferences"]}
     return projected
 
 def _source_json(file):
@@ -165,25 +197,26 @@ def _write_contracts(ctx, plans, grouped = False, staged_sources = None):
         mnemonic = "MSBuildGraphContract",
     )
 
-PartitionContractsInfo = provider("Selected contracts by partition target.", fields = ["files", "bindings", "reachable"])
+PartitionContractsInfo = provider("Selected contracts and shared edge/output lookups.", fields = ["files", "bindings", "edges", "outputs"])
 
 def _contracts(ctx):
-    roots = {root[ProjectReferencesInfo].project: root[ProjectReferencesInfo].edges for root in ctx.attr.project_roots}
+    edges = _reference_edges(ctx.attr.project_roots)
+    outputs = _output_projects(ctx.attr.project_outputs)
     plans = {}
     files = {}
-    reachable_by_partition = {}
     for name, entries in ctx.attr.entries.items():
-        reachable = dict(depset(transitive = [roots[path] for path in entries]).to_list())
-        reachable_by_partition[name] = reachable
-        external = {path: True for path in reachable if path not in ctx.attr.owners[name]}
+        reachable = _reachable(entries, edges)
+        owned = {path: True for path in ctx.attr.owners[name]}
+        external = {path: True for path in reachable if path not in owned}
         file = ctx.actions.declare_file(name + ".contract.json")
         files[name] = file
-        plans[file] = _selection(ctx, entries, reachable, external)
+        plans[file] = _selection(ctx, entries, reachable, external, outputs)
     _write_contracts(ctx, plans)
     return [PartitionContractsInfo(
         files = files,
         bindings = {name: plans[file]["ExternalProjects"] for name, file in files.items()},
-        reachable = reachable_by_partition,
+        edges = edges,
+        outputs = outputs,
     )]
 
 partition_contracts = rule(
@@ -342,40 +375,46 @@ def select_projects(ctx, graphs, tc, linux_stable_paths = False):
 
     batch = ctx.attr.partition_contracts[PartitionContractsInfo] if ctx.attr.partition_contracts else None
     target = (getattr(ctx.attr, "restore_partition", None) or ctx.label.name) if batch else None
-    if batch and target in batch.reachable:
-        reachable = batch.reachable[target]
-    else:
-        # Materialize once where the action needs a flat contract and input map.
-        edges = depset(transitive = [root[ProjectReferencesInfo].edges for root in ctx.attr.project_roots])
-        reachable = dict(edges.to_list())
-    for entry in entries:
-        if entry not in reachable:
-            fail("Unknown synchronized project: " + entry)
-    external = {}
+    edges = batch.edges if batch else _reference_edges(ctx.attr.project_roots)
+    configured = batch.outputs if batch else _output_projects(ctx.attr.project_outputs)
+    reachable = _reachable(entries, edges)
+    producer_rows = []
     for graph in graphs:
         if not graph.boundary or graph.boundary.contract != ctx.file.contract or graph.dotnet != tc.dotnet or not same_sdk(graph, tc):
             fail("External projects must use the same synchronized contract and SDK")
-        used = False
-        rows = getattr(graph.boundary, "product_rows", None)
-        for path, product in (rows.to_list() if rows != None else graph.boundary.products.items()):
-            if path not in reachable:
-                continue
-            if path in entries:
-                fail("Cannot use an external project as an entry: " + path)
-            if path in external and product.runtime.implementation != external[path].runtime.implementation:
-                fail("Multiple producers for external project: " + path)
-            external[path] = product
-            if product.key in graph.projects:
-                used = True
+        used = any([path in reachable and product.key in graph.projects for path, product in graph.boundary.products.items()])
         if not used:
             fail("External graph has no owned project reachable from this selection")
+        rows = getattr(graph.boundary, "product_rows", None)
+        producer_rows.append(rows if rows != None else depset(graph.boundary.products.items()))
+    joined = depset(transitive = producer_rows)
+    external = {}
+    narrowed = False
+
+    # One keyed join is required for precise compiler and runtime bindings.
+    # Do not expand an overlapping producer closure once per input graph.
+    joined_rows = joined.to_list()
+    for row in joined_rows:
+        path, product = row
+        if path not in reachable:
+            narrowed = True
+            continue
+        if path in entries:
+            fail("Cannot use an external project as an entry: " + path)
+        if path in external and product.runtime.implementation != external[path].runtime.implementation:
+            fail("Multiple producers for external project: " + path)
+        external[path] = product
+
+    # A narrowed boundary must never re-expose unrelated ancestor entries.
+    # Whole producer closures retain their original shared depset structure.
+    products = depset([row for row in joined_rows if row[0] in reachable]) if narrowed else joined
 
     if batch:
         contract = batch.files[target]
         bindings = batch.bindings[target]
     else:
         contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
-        selection = _selection(ctx, entries, reachable, external)
+        selection = _selection(ctx, entries, reachable, external, configured)
         bindings = selection["ExternalProjects"]
         _write_contracts(ctx, {contract: selection})
 
@@ -388,43 +427,41 @@ def select_projects(ctx, graphs, tc, linux_stable_paths = False):
     compiler_inputs = {}
     runtime_files = {}
     directories = {}
-    for key, value in ctx.attr.project_outputs.items():
-        project, _framework = key.split("|")
-        if project not in reachable:
-            continue
-        directory, assembly, kind = value
-        if project not in external:
-            outputs[key] = value
-            directories[directory] = True
-            continue
-        product = external[project]
-        if product.key != key or kind != "Library":
-            fail("Expected a matching external library configuration: " + key)
-        implementation = directory + "/" + assembly
-        reference, symbols = ctx.attr.project_artifacts[key]
-        binding = bindings[project]
-        staged = ".graph-refs/" + implementation
-        if binding["ReferenceOnly"]:
-            if not product.compile.reference or not product.compile.dependencies:
-                fail("Missing partition reference products: " + key)
-            compiler_inputs[staged] = product.compile.reference
-            compiler_inputs[staged + ".references.json"] = product.compile.dependencies
-        elif binding["ResolveDependencies"]:
-            if not product.runtime.index:
-                if getattr(product.runtime, "layout_omitted", False):
-                    fail("Output layout omitted for " + project + "; include " + project + " in output_layouts on its producer for external assembly resolution")
-                fail("Missing copy index for external assembly resolution: " + key)
-            compiler_inputs[staged] = product.runtime.implementation
-            compiler_inputs[staged + ".copies.json"] = product.runtime.index
-            if product.compile.reference:
-                compiler_inputs[".graph-refs/" + reference] = product.compile.reference
-        else:
-            compiler_inputs[staged] = product.compile.reference or product.runtime.implementation
-        if prune and project not in direct and product.compile.reference:
-            runtime_inputs[project] = product.compile.reference.path
-        runtime_files[implementation] = product.runtime.implementation
-        if product.runtime.symbols:
-            runtime_files[symbols] = product.runtime.symbols
+    for project in reachable:
+        for key, _framework, value in configured.get(project, []):
+            directory, assembly, kind = value
+            if project not in external:
+                outputs[key] = value
+                directories[directory] = True
+                continue
+            product = external[project]
+            if product.key != key or kind != "Library":
+                fail("Expected a matching external library configuration: " + key)
+            implementation = directory + "/" + assembly
+            reference, symbols = ctx.attr.project_artifacts[key]
+            binding = bindings[project]
+            staged = ".graph-refs/" + implementation
+            if binding["ReferenceOnly"]:
+                if not product.compile.reference or not product.compile.dependencies:
+                    fail("Missing partition reference products: " + key)
+                compiler_inputs[staged] = product.compile.reference
+                compiler_inputs[staged + ".references.json"] = product.compile.dependencies
+            elif binding["ResolveDependencies"]:
+                if not product.runtime.index:
+                    if getattr(product.runtime, "layout_omitted", False):
+                        fail("Output layout omitted for " + project + "; include " + project + " in output_layouts on its producer for external assembly resolution")
+                    fail("Missing copy index for external assembly resolution: " + key)
+                compiler_inputs[staged] = product.runtime.implementation
+                compiler_inputs[staged + ".copies.json"] = product.runtime.index
+                if product.compile.reference:
+                    compiler_inputs[".graph-refs/" + reference] = product.compile.reference
+            else:
+                compiler_inputs[staged] = product.compile.reference or product.runtime.implementation
+            if prune and project not in direct and product.compile.reference:
+                runtime_inputs[project] = product.compile.reference.path
+            runtime_files[implementation] = product.runtime.implementation
+            if product.runtime.symbols:
+                runtime_files[symbols] = product.runtime.symbols
 
     if len(outputs) + len(bindings) != len(reachable):
         fail("Expected a single synchronized configuration per selected project")
@@ -448,6 +485,7 @@ def select_projects(ctx, graphs, tc, linux_stable_paths = False):
         runtime_inputs = runtime_inputs,
         runtime_files = runtime_files,
         copies = {directory: copies for directory, copies in ctx.attr.runtime_copies.items() if directory in directories},
+        product_rows = products,
     )
 
 def project_boundary(ctx, selection, artifacts):
@@ -464,7 +502,7 @@ def project_boundary(ctx, selection, artifacts):
     if not selection:
         return None
     grouped = getattr(selection, "group", None)
-    products = {} if grouped else dict(selection.external)
+    products = {}
     compiler_files = []
     compiler_staging = []
     for key, product in artifacts.projects.items():
@@ -479,7 +517,7 @@ def project_boundary(ctx, selection, artifacts):
             ),
         )
     if not grouped:
-        return struct(contract = ctx.file.contract, products = products, group = None)
+        return struct(contract = ctx.file.contract, products = products, product_rows = depset(products.items(), transitive = [selection.product_rows]), group = None)
     for product in products.values():
         if not product.compile.reference or not product.runtime.symbols:
             fail("Expected matching external library reference and symbols for " + product.key)
