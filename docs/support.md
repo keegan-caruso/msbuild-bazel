@@ -1,6 +1,6 @@
 # Support and limits
 
-The downloaded toolchain uses Bazel **9.4.0**, .NET SDK **11.0.101**, runtime **11.0.1**, and [native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) helpers. The [source SDK](api.md#build-sdk-110100-from-source) still targets 11.0.100. Full pre-retirement and earlier Bazel 8.8–9.3.2 logs are preserved at pinned revision [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md).
+The downloaded toolchain uses Bazel **9.4.0**, .NET SDK **11.0.101**, runtime **11.0.1**, and [native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) helpers. The [source SDK](api.md#build-sdk-110101-from-source) targets the same SDK and runtime versions. Full pre-retirement and earlier Bazel 8.8–9.3.2 logs are preserved at pinned revision [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md).
 
 The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS ARM64. The matrix also includes earlier results on the versions recorded below.
 
@@ -155,7 +155,17 @@ Sealed package assembly uses ArtifactTools built with the producer's pinned down
 
 ### .NET 11 VMR on Ubuntu ARM64
 
-- **Direct VMR SDK (`dotnet.source_sdk`):** Builds SDK 11.0.100 + Core/ASP.NET 11.0.0 from signed VMR `297acf93` directly into `@dotnet//:layout` without an archive step; optional `@dotnet//:archive` matches layout paths, modes, and symlinks. The [consumer scenarios](../tests/source_sdk/README.md) passed Pack, package consumption, Razor rendering, and Publish/run. `@dotnet//:doctor` checks prerequisites and disk usage without building the VMR.
+The [11.0.101 source pin](../msbuild/source_sdk/pin-linux-arm64-11.json) uses signed VMR `d203efbc` and bootstrap SDK 11.0.100. The [standalone producer](../msbuild/source_runtime/11.0.1/source.json) uses runtime `ee358105` and ASP.NET Core `eaa350d1`. See [release inputs and preparation](../tests/source_sdk/LINUX_ARM64_11.md).
+
+On macOS ARM64, the [repository and analysis checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) plus `//tests/integration:source_sdk`, `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` passed with `--lockfile_mode=error` (293 targets, four platform-specific cases skipped).
+
+On Ubuntu 26.04 ARM64 with Bazel 9.4.0, run `bazelisk build @dotnet//:prepare --jobs=2` in [source-sdk-app](../examples/source-sdk-app/README.md) to verify the signature and prepare the SDK sources and bootstrap. Both archives were produced. The bootstrap inventory matched all 384 upstream packages, including 15 ARM64 replacements.
+
+In [standalone-runtime-11](../examples/standalone-runtime-11/README.md), `bazelisk build @dotnet//:sync --output_groups=projection_inventory --jobs=2` verified the projected input inventory for 702 project configurations. The 344 regenerated project locks reproduced the Linux restore bytes and the ASP.NET Core manifest matched all 132 projects. Full Sync was interrupted after the 6 GiB guest recorded an out-of-memory kill during compiler qualification. Use the 12 GiB setup below for the full run.
+
+The following end-to-end results apply to the previous release. Full native builds, component parity, consumer execution and cache recovery remain unverified for the servicing release.
+
+- **Direct VMR SDK (`dotnet.source_sdk`):** Built SDK 11.0.100 + Core/ASP.NET 11.0.0 from signed VMR `297acf93` directly into `@dotnet//:layout` without an archive step; optional `@dotnet//:archive` matches layout paths, modes, and symlinks. The [consumer scenarios](../tests/source_sdk/README.md) passed Pack, package consumption, Razor rendering, and Publish/run. `@dotnet//:doctor` checks prerequisites and disk usage without building the VMR.
 - **<a id="component-sdk-qualification"></a>Component SDK (`components = True`, optional `split_fsharp = True`):** Passes the same app, edit, sync, archive, and consumer scenario checks as the full VMR build; all 7,560 paths/modes/symlinks and all binary payloads match (only 20 `.deps.json` and 10 `.nupkg` files differ in ZIP timestamps and package SHA-512 metadata).
 - **<a id="component-cache-checks"></a>Private HTTP cache checks:** Disposable loopback service (`python3 tests/graph_build/private_http_cache.py serve --sdk`) supports read-only phase switching and `tests/source_sdk/verify-recovery.jq` metadata verification.
 
@@ -170,7 +180,7 @@ Both [projected runtime graphs](design.md#standalone-runtime-graphs) passed Sync
 | Runtime pin | Project configurations | Build / Restore contract paths | Projected files | Managed assemblies |
 | --- | ---: | ---: | ---: | ---: |
 | [10.0.0](../msbuild/source_runtime/10.0.0/source.json) | 631 | 10,061 / 856 | 10,915 | 172 |
-| [11.0.0](../msbuild/source_runtime/11.0.0/source.json) | 702 | 10,715 / 941 | 11,654 | 181 |
+| 11.0.0 | 702 | 10,715 / 941 | 11,654 | 181 |
 
 Both no-ops recorded zero execution spawns. For each runtime, a fresh output base recovered all seven actions from the same guest's read-only HTTP cache with zero uploads. Repacking the pinned source archive with a single CoreCLR C++ comment reran only projection and hit the cache for the other six actions. Both controls preserved the contract and matched the projected and managed output paths, hashes and modes. The portable `//tests/suites:managed_RuntimeRecipes` suite covers projection and full qualification with synthetic inputs. See [paired timings and reproduction](performance.md#standalone-runtime-managed-graphs).
 
