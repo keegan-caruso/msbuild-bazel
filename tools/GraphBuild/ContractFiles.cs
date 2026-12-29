@@ -148,10 +148,7 @@ internal sealed class ContractFiles(string root, string sdk, InputLinks? links =
         return paths;
     }
 
-    internal static string Digest(string path)
-    {
-        return FileDigests.Sha256Lower(path);
-    }
+    internal static string Digest(string path) => FileDigests.Sha256Lower(path);
 
     internal static string InputDigest(string path) => InputDigest(Digest(path), UnixMode(path));
 

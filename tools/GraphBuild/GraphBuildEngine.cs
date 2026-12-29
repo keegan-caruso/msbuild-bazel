@@ -47,19 +47,13 @@ internal sealed class InProcGraphBuildEngine : IGraphBuildEngine
         string reportPath,
         GraphRunOptions options)
     {
-        var buildEvaluation = contract.ExternalProjects is not null
-            ? new MSBuildEvaluationCounter()
-            : null;
+        var buildEvaluation = new MSBuildEvaluationCounter(verbosity: Microsoft.Build.Framework.LoggerVerbosity.Quiet);
         var parameters = new BuildParameters(inputs.Collection)
         {
             MaxNodeCount = options.SingleNode ? 1 : 4,
             EnableNodeReuse = false,
-            Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal)],
+            Loggers = [new Microsoft.Build.Logging.ConsoleLogger(Microsoft.Build.Framework.LoggerVerbosity.Minimal), buildEvaluation],
         };
-        if (buildEvaluation is not null)
-        {
-            parameters.Loggers = parameters.Loggers.Append(buildEvaluation);
-        }
         if (options.DebugBinlog)
         {
             parameters.Loggers = parameters.Loggers.Append(new Microsoft.Build.Logging.BinaryLogger
@@ -91,7 +85,7 @@ internal sealed class InProcGraphBuildEngine : IGraphBuildEngine
         {
             foreach (var path in producers.Keys)
             {
-                if (buildEvaluation!.CompilerProjects.ContainsKey(inputs.Files.ResolveInput(path)))
+                if (buildEvaluation.CompilerProjects.ContainsKey(inputs.Files.ResolveInput(path)))
                 {
                     throw new InvalidDataException("External project unexpectedly compiled: " + path);
                 }

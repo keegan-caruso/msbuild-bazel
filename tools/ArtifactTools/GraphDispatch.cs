@@ -6,7 +6,7 @@ namespace RulesMSBuild.ArtifactTools;
 internal sealed record BootstrapRequest(string Dotnet, string Project, string Output, bool PrivateHome, bool PathMap, bool Reuse, string? Packages);
 internal sealed record GraphInput(string Source, string Destination);
 internal sealed record GraphRequest(string Dotnet, string Runner, string Output, string Contract, string Target,
-    bool Prepare, string? Prepared, bool DebugBinlog, bool Retain, string? Plan,
+    bool Prepare, string? Prepared, bool Retain, string? Plan,
     GraphInput[] Inputs, string? PartitionRestore, bool SingleNode, bool ScopedRestore);
 
 internal static class GraphDispatch
@@ -161,10 +161,6 @@ internal static class GraphDispatch
         if (request.SingleNode)
         {
             env["TMPDIR"] = scratch.Root;
-        }
-        if (request.DebugBinlog)
-        {
-            env["RULES_MSBUILD_GRAPH_BINLOG"] = "1";
         }
         if (restore == "apply")
         {

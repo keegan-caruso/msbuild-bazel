@@ -18,6 +18,10 @@ def _publication(env, targets):
         env.expect.that_collection(inputs).not_contains(report)
     root = "tests/analysis/diagnostic.graph/"
     env.expect.that_collection(paths(targets.diagnostic[OutputGroupInfo].diagnostics)).contains_exactly([root + "report.json", root + "report.binlog"])
+    diagnostic = action(targets.diagnostic, "MSBuildGraph")
+    env.expect.that_collection(paths(diagnostic.outputs)).contains(root + "report.binlog")
+    env.expect.that_str(diagnostic.env.get("RULES_MSBUILD_GRAPH_BINLOG")).equals("1")
+    env.expect.that_bool("RULES_MSBUILD_GRAPH_BINLOG" in action(targets.graph, "MSBuildGraph").env).equals(False)
     env.expect.that_collection(paths(targets.diagnostic[OutputGroupInfo].intermediates)).contains_exactly([root + "intermediates"])
     inputs = paths(action(targets.intermediate, "MSBuildGraphOutput").inputs)
     env.expect.that_collection(inputs).contains(root + "intermediates")

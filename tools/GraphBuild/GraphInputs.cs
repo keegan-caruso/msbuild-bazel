@@ -42,67 +42,53 @@ internal sealed class GraphInputs : IDisposable
         contract = CompileGlobInputs.Expand(contract, Files);
         this.contract = contract;
         declaredRestore = (contract.Restore?.Outputs ?? []).ToHashSet(StringComparer.Ordinal);
-        Dictionary<string, string> resolvedShared;
+        var resolvedShared = Files.ResolveInputs(contract.SharedInputs);
+        sharedPaths = resolvedShared.Values.ToHashSet(StringComparer.Ordinal);
+        foreach (var path in sharedPaths)
         {
-            resolvedShared = Files.ResolveInputs(contract.SharedInputs);
-            sharedPaths = resolvedShared.Values.ToHashSet(StringComparer.Ordinal);
-            foreach (var path in sharedPaths)
+            if (!File.Exists(path))
             {
-                if (!File.Exists(path))
-                {
-                    throw new InvalidDataException("Declared graph input is missing: " + path);
-                }
+                throw new InvalidDataException("Declared graph input is missing: " + path);
             }
-            if (contract.Version is < 1 or > GraphContract.MaxVersion || contract.Projects.Count == 0)
-            {
-                throw new InvalidDataException($"Expected graph contract version 1..{GraphContract.MaxVersion} with explicit project inputs and outputs");
-            }
+        }
+        if (contract.Version is < 1 or > GraphContract.MaxVersion || contract.Projects.Count == 0)
+        {
+            throw new InvalidDataException($"Expected graph contract version 1..{GraphContract.MaxVersion} with explicit project inputs and outputs");
         }
         collection = new ProjectCollection();
         Graph = GraphEvaluator.Evaluate(contract, Files, collection, imports, debugSourceRoot, links is not null);
+        foreach (var node in Graph.ProjectNodes)
         {
-            foreach (var node in Graph.ProjectNodes)
+            var declaration = Select(node, out var selected);
+            if (selected?.PackOutputFiles is not null || selected?.PublishDirectory is not null)
             {
-                var declaration = Select(node, out var selected);
-                if (selected?.PackOutputFiles is not null || selected?.PublishDirectory is not null)
-                {
-                    packaging.Add(selected);
-                }
-                projects.Add(node, restored ? RestoreInputs(node, declaration) : declaration);
+                packaging.Add(selected);
             }
+            projects.Add(node, restored ? RestoreInputs(node, declaration) : declaration);
         }
-        Dictionary<string, string> outputPaths;
+        resolvedInputs = new Dictionary<string, string>(resolvedShared, StringComparer.Ordinal);
+        var projectOnly = projects.Values.SelectMany(p => p.Inputs).Where(path => !resolvedShared.ContainsKey(path));
+        foreach (var (relative, resolved) in Files.ResolveInputs(projectOnly))
         {
-            resolvedInputs = new Dictionary<string, string>(resolvedShared, StringComparer.Ordinal);
-            var projectOnly = projects.Values.SelectMany(p => p.Inputs).Where(path => !resolvedShared.ContainsKey(path));
-            foreach (var (relative, resolved) in Files.ResolveInputs(projectOnly))
-            {
-                resolvedInputs[relative] = resolved;
-            }
-            outputPaths = Files.ResolveInputs(projects.Values.SelectMany(project => project.OutputDirectories.Concat(project.OutputFiles ?? [])), allowInputLinks: false);
-            foreach (var node in Graph.ProjectNodes)
-            {
-                var declaration = For(node);
-                nodeOutputDirectories[node] = declaration.OutputDirectories.Select(path => outputPaths[path]).ToArray();
-                nodeDeclaredOutputFiles[node] = (declaration.OutputFiles ?? []).Select(path => outputPaths[path]).ToArray();
-            }
+            resolvedInputs[relative] = resolved;
         }
+        var outputPaths = Files.ResolveInputs(projects.Values.SelectMany(project => project.OutputDirectories.Concat(project.OutputFiles ?? [])), allowInputLinks: false);
+        foreach (var node in Graph.ProjectNodes)
         {
-            var validator = new GraphContractValidator(contract, Files, sharedPaths, helperOutputs.Values, resolvedInputs, Graph, CompilerProducts);
-            foreach (var node in Graph.ProjectNodes)
-            {
-                validator.Validate(node, For(node), imports[node.ProjectInstance]);
-            }
+            var declaration = For(node);
+            nodeOutputDirectories[node] = declaration.OutputDirectories.Select(path => outputPaths[path]).ToArray();
+            nodeDeclaredOutputFiles[node] = (declaration.OutputFiles ?? []).Select(path => outputPaths[path]).ToArray();
         }
+        var validator = new GraphContractValidator(contract, Files, sharedPaths, helperOutputs.Values, resolvedInputs, Graph, CompilerProducts);
+        foreach (var node in Graph.ProjectNodes)
         {
-            ownership = new(Files.Root,
-                Graph.ProjectNodes.SelectMany(node => nodeOutputDirectories[node].Select(path => (node, path))),
-                Graph.ProjectNodes.SelectMany(node => nodeDeclaredOutputFiles[node].Select(path => (node, path))),
-                resolvedInputs.Values);
+            validator.Validate(node, For(node), imports[node.ProjectInstance]);
         }
-        {
-            ownership.Validate();
-        }
+        ownership = new(Files.Root,
+            Graph.ProjectNodes.SelectMany(node => nodeOutputDirectories[node].Select(path => (node, path))),
+            Graph.ProjectNodes.SelectMany(node => nodeDeclaredOutputFiles[node].Select(path => (node, path))),
+            resolvedInputs.Values);
+        ownership.Validate();
         digests = new(Files, options, resolvedInputs.Concat(helperOutputs));
     }
 

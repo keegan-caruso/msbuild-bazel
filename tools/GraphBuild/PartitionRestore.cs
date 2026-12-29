@@ -173,7 +173,6 @@ internal static class PartitionRestore
         }
     }
 
-
     private static IEnumerable<(string Local, string Portable)> ProjectAssets(GraphContract contract, ContractFiles files, string assets)
     {
         foreach (var project in contract.Projects.Keys)

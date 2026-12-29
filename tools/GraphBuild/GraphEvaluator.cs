@@ -17,7 +17,6 @@ internal static class GraphEvaluator
         ConcurrentDictionary<ProjectInstance, string[]> imports, string? debugSourceRoot, bool hasLinks)
     {
         var partitionReferenceCache = new PartitionReferenceCache();
-        ProjectGraph graph;
         Dictionary<string, string> Properties()
         {
             var sdk = Path.Combine(files.Sdk, "sdk", contract.SdkVersion);
@@ -44,43 +43,36 @@ internal static class GraphEvaluator
         }
         var properties = Properties();
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
-        {
-            GraphSolutions.Validate(files.Root, contract.Entries ?? [contract.Entry], contract.Properties.Keys.Concat((contract.EntryProperties ?? []).Values.SelectMany(values => values.Keys)));
-            graph = new ProjectGraph((contract.Entries ?? [contract.Entry]).Select(entry => new ProjectGraphEntryPoint(files.ResolveInput(entry), GraphEntryProperties.For(entry, properties, contract.EntryProperties ?? []))), collection,
-                (path, globals, projects) =>
+        GraphSolutions.Validate(files.Root, contract.Entries ?? [contract.Entry], contract.Properties.Keys.Concat((contract.EntryProperties ?? []).Values.SelectMany(values => values.Keys)));
+        var graph = new ProjectGraph((contract.Entries ?? [contract.Entry]).Select(entry => new ProjectGraphEntryPoint(files.ResolveInput(entry), GraphEntryProperties.For(entry, properties, contract.EntryProperties ?? []))), collection,
+            (path, globals, projects) =>
+            {
+                var external = contract.ExternalProjects?.ContainsKey(RelativePathComponents.LogicalRelative(files.Root, path)) == true;
+                var options = new ProjectOptions
                 {
-                    var external = contract.ExternalProjects?.ContainsKey(RelativePathComponents.LogicalRelative(files.Root, path)) == true;
-                    var options = new ProjectOptions
-                    {
-                        GlobalProperties = globals,
-                        ProjectCollection = projects,
-                        // Graph builds do not need IDE-only items from inactive conditions.
-                        LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
-                        EvaluationContext = evaluationContext
-                    };
-                    ProjectInstance instance;
-                    {
-                        instance = ProjectInstance.FromFile(path, options);
-                        AnalyzerConfigs.Bound(instance, files.Root, files.Sdk);
-                    }
-                    var imported = instance.ImportPaths;
-                    if (contract.OwnedOnly)
-                    {
-                        PartitionBinding.Bind(instance, contract, files, partitionReferenceCache);
-                    }
-                    if (external)
-                    {
-                        // Keep the SDK ProjectReference protocol without invoking CoreBuild.
-                        instance.SetProperty("BuildDependsOn", "GetTargetPath");
-                    }
-                    // Transfer targets and task registrations to out-of-process nodes.
-                    instance.TranslateEntireState = true;
-                    {
-                        imports[instance] = imported.Distinct().ToArray();
-                    }
-                    return instance;
-                });
-        }
+                    GlobalProperties = globals,
+                    ProjectCollection = projects,
+                    // Graph builds do not need IDE-only items from inactive conditions.
+                    LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
+                    EvaluationContext = evaluationContext
+                };
+                var instance = ProjectInstance.FromFile(path, options);
+                AnalyzerConfigs.Bound(instance, files.Root, files.Sdk);
+                var imported = instance.ImportPaths;
+                if (contract.OwnedOnly)
+                {
+                    PartitionBinding.Bind(instance, contract, files, partitionReferenceCache);
+                }
+                if (external)
+                {
+                    // Keep the SDK ProjectReference protocol without invoking CoreBuild.
+                    instance.SetProperty("BuildDependsOn", "GetTargetPath");
+                }
+                // Transfer targets and task registrations to out-of-process nodes.
+                instance.TranslateEntireState = true;
+                imports[instance] = imported.Distinct().ToArray();
+                return instance;
+            });
         if (debugSourceRoot is not null && graph.ProjectNodes.Any(node => !node.ProjectInstance.GetPropertyValue("Configuration").Equals("Debug", StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidDataException("Debug source root requires Debug configuration for every graph node");
