@@ -56,8 +56,14 @@ internal sealed partial class Scenario
         Delete(metadata);
         SdkClone("recovery", () => SdkBatch("recovery-base", ["build", latest, StrictLock]), Directory.GetFiles(".", "*.json"));
         Replace("latest_patch.json", "latestPatch", "latestFeature");
-        Contains(Fails("build", latest, StrictLock), "lockfile");
+        // The preview declaration already locked this policy. Reuse it offline.
+        Bazel("build", latest, StrictLock);
         Replace("latest_patch.json", "latestFeature", "latestPatch");
+        Replace("latest_patch.json", "10.0.100", "10.0.101");
+        Save(metadata, data);
+        Contains(Fails("build", latest, StrictLock), "changed its facts");
+        Delete(metadata);
+        Replace("latest_patch.json", "10.0.101", "10.0.100");
 
         void EditFacts(Action<JsonObject> edit)
         {
