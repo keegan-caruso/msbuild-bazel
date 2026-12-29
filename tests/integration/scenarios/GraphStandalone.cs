@@ -14,7 +14,7 @@ internal sealed partial class Scenario
             string[] startup = standalone!;
             string RootBazel(params string[] args) => Invoke(startup[0], [.. startup[1..], .. args], stdoutOnly: true).Trim();
             RootBazel("build", "//tests/integration:launchers");
-            string library = RootBazel("cquery", "@rules_shell//shell/runfiles:runfiles.bash", "--output=files", "--lockfile_mode=off");
+            string library = RootBazel("cquery", "//tests/integration:runfiles_library", "--output=files");
             Environment.SetEnvironmentVariable("RUNFILES_LIBRARY", Path.Combine(RootBazel("info", "output_base"), library));
         }
         Directory.SetCurrentDirectory(Consumer);
