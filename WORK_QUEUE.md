@@ -54,3 +54,13 @@ Host addresses, service files, and client overrides stay outside Git (ignored `.
 ## Active work
 
 No active assignments. The [retirement qualification record](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md#active-work) preserves the gate sequence and evidence locations.
+
+### Native Bazel follow-ups
+
+The [platform checks](docs/support.md#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover the migrated paths. These three replacements remain blocked.
+
+| Item | Current behavior | Acceptance criteria |
+| --- | --- | --- |
+| NB02 · Windows launcher | Keep the executable copy for Windows targets. | On native Windows, compare a Bazel symlink with the installed launcher under `bazel run`, `bazel test` and direct invocation. Verify `argv[0]`, process path, sibling launch request and manifest-only runfiles. |
+| NB03 · SDK and runtime archives | Keep GNU tar for directory trees. The `rules_pkg` 1.4.0 probe changed modes and flattened a symlink. | Compare extracted archives against the existing outputs. Preserve read-only runtime modes, SDK installer permissions and relative symlink targets, including those recorded at execution time. |
+| NB11 · Execution requirements | Keep the nested `aquery` check. Bazel 9.4.0 omits `executionInfo` from Starlark action inspection. | Move the assertions to analysis tests once the API exposes the registered requirements. Verify `block-network` on graph and bootstrap actions and an empty set on layout. |
