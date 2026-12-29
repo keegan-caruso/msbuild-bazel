@@ -1,16 +1,19 @@
 load("@bazel_binaries//:defs.bzl", "bazel_binaries")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load("//tests/suites:test_support.bzl", "test_adapter")
-load(":integration.bzl", "ARM", "LINUX", "UNIX", "integration")
+load(":integration.bzl", "ARM", "FIXTURE_EXCLUDES", "LINUX", "UNIX", "integration", "runfiles_library")
 load(":steps.bzl", "QUICKSTART")
 
 filegroup(
     name = "starlark_sources",
-    srcs = ["BUILD.bazel"] + glob([
-        "*.bzl",
-        "fixtures/**/MODULE.bazel",
-        "fixtures/**/*.bzl",
-    ]),
+    srcs = ["BUILD.bazel"] + glob(
+        [
+            "*.bzl",
+            "fixtures/**/MODULE.bazel",
+            "fixtures/**/*.bzl",
+        ],
+        exclude = FIXTURE_EXCLUDES,
+    ),
     visibility = ["//:__pkg__"],
 )
 
@@ -497,6 +500,11 @@ test_suite(
         ":quickstart",
     ],
     visibility = ["//tests/suites:__pkg__"],
+)
+
+runfiles_library(
+    name = "runfiles_library",
+    testonly = True,
 )
 
 launcher_fixtures(

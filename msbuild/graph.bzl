@@ -73,15 +73,34 @@ def _restore_outputs(ctx):
         folders = {project.rpartition("/")[0]: True for project in inputs}
         if not inputs or "" in folders or len(folders) != len(inputs) or any(["/" in folder for folder in folders]):
             return None
+
+    # Reserve both shared outputs before declaring any project trees. Check
+    # parents against the full set so input order cannot hide a nested obj.
+    directories = {}
+    owners = {"managed-libraries": "package marker", ".nuget": "package store"} if ctx.attr.cache_restore else {}
+    for project in inputs:
+        if not safe_relative_path(project):
+            fail("Invalid Restore project: " + project)
+        relative = project.rpartition("/")[0] + "/obj" if "/" in project else "obj"
+        key = relative.lower()
+        if key in owners:
+            fail("Overlapping Restore outputs for %s and %s: %s" % (owners[key], project, relative))
+        owners[key] = project
+        directories[project] = relative
+    for project, relative in directories.items():
+        parts = relative.lower().split("/")
+        for i in range(1, len(parts)):
+            parent = "/".join(parts[:i])
+            if parent in owners:
+                fail("Overlapping Restore outputs for %s and %s: %s" % (owners[parent], project, relative))
+
     marker = ctx.actions.declare_file(prefix + "managed-libraries") if ctx.attr.cache_restore else None
     packages = {}
     projects = {}
     root = marker.dirname if marker else None
     outputs = [marker] if marker else []
     for project, paths in inputs.items():
-        if not safe_relative_path(project):
-            fail("Invalid Restore project: " + project)
-        relative = "/".join(project.split("/")[:-1] + ["obj"])
+        relative = directories[project]
         obj = ctx.actions.declare_directory(prefix + relative)
         if not root:
             root = obj.path.removesuffix("/" + relative)

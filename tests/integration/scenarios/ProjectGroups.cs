@@ -79,6 +79,18 @@ internal sealed partial class Scenario
             )
 
             """;
+        Write("check_coverage.bzl", """
+            def _check(ctx):
+                info = ctx.attr.sync[InstrumentedFilesInfo]
+                sources = sorted([f.path for f in info.instrumented_files.to_list()])
+                if sources != ["App/Code.cs", "Leaf/Code.cs", "Left/Code.cs", "Right/Code.cs"]:
+                    fail("Unexpected grouped Sync coverage sources: " + str(sources))
+                return []
+            check_coverage = rule(implementation = _check, attrs = {"sync": attr.label()})
+            """);
+        Write(BuildFile, "load(\":check_coverage.bzl\", \"check_coverage\")\n" + declarations +
+            "check_coverage(name = \"check_coverage\", sync = \":scoped\")\n");
+        Bazel("build", "//:check_coverage", "--nobuild", "--collect_code_coverage", "--instrumentation_filter=^//");
         Write(BuildFile, declarations);
         string scopedContract = GroupContract("scoped", "app");
         const string controlContract = "bazel-bin/control.sync-prepared/graph.generated.json";

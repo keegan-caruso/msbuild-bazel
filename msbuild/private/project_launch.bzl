@@ -197,11 +197,17 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     """
     if ctx.attr.test_protocol not in ["mtp", "vstest"]:
         fail("Managed test adapter requires the mtp or vstest protocol")
-    test_tools = ([ctx.attr.test_runner] if ctx.attr.test_runner else []) + ctx.attr.test_adapters + ([ctx.attr.test_coverage_collector] if ctx.attr.test_coverage_collector else [])
+    coverage = ctx.attr.test_coverage if ctx.configuration.coverage_enabled else ""
+    collector = ctx.attr.test_coverage_collector[MSBuildTestToolInfo] if coverage and ctx.attr.test_coverage_collector else None
     runner = None
-    runner_files = [tool[MSBuildTestToolInfo].files for tool in test_tools]
+    runner_files = [tool[MSBuildTestToolInfo].files for tool in ctx.attr.test_adapters]
+    if collector:
+        # Bazel 9.4 restricts coverage_support_files to private callers.
+        # The adapter resolves this directory through the coverage test's runfiles.
+        runner_files.append(collector.files)
     if ctx.attr.test_runner:
         def_tool = ctx.attr.test_runner[MSBuildTestToolInfo]
+        runner_files.append(def_tool.files)
         runner = _runfile(ctx, def_tool.directory) + "/" + def_tool.path
     elif ctx.attr.test_sdk_runner:
         require_target_sdk(ctx, tc, "test_sdk_runner")
@@ -217,9 +223,9 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         "assembly": name,
         "testOptions": {
             "protocol": ctx.attr.test_protocol,
-            "coverage": ctx.attr.test_coverage,
-            "coverageSources": coverage_source_map(coverage_sources) if ctx.attr.test_coverage else {},
-            "coverageCollector": _runfile(ctx, ctx.attr.test_coverage_collector[MSBuildTestToolInfo].directory) + "/" + ctx.attr.test_coverage_collector[MSBuildTestToolInfo].path if ctx.attr.test_coverage_collector else None,
+            "coverage": coverage,
+            "coverageSources": coverage_source_map(coverage_sources) if coverage else {},
+            "coverageCollector": _runfile(ctx, collector.directory) + "/" + collector.path if collector else None,
             "settings": _runfile(ctx, ctx.file.test_settings) if ctx.file.test_settings else None,
             "settingsOutput": ctx.attr.test_settings_output or None,
             "filterArgument": ctx.attr.test_filter_argument,

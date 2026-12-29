@@ -344,6 +344,19 @@ def partitions_tests(name, common):
         restore_compile_inputs = ["Source.cs"],
         **common,
     )
+    for case, projects in {
+        "duplicate": ["app/App.csproj", "app/Other.csproj"],
+        "nested": ["app/obj/generated/Other.csproj", "app/App.csproj"],
+        "marker": ["managed-libraries/App.csproj"],
+        "packages": [".nuget/pkg/1/App.csproj"],
+    }.items():
+        target = "overlap_" + case
+        msbuild_graph(
+            name = target,
+            **dict(locked, project_packages = {project: [] for project in projects}),
+        )
+        failure_test(name + "_" + target, ":" + target + "_restore", "Overlapping Restore outputs")
+
     msbuild_graph(name = "locked", **locked)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
     analysis_test(

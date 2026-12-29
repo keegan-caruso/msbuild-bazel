@@ -77,6 +77,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         providers = [
             DefaultInfo(files = depset([contracts[group.label]])),
             OutputGroupInfo(group_contracts = depset(contracts.values())),
+            coverage_common.instrumented_files_info(ctx, dependency_attributes = ["group"]),
             ProjectGroupContractsInfo(
                 label = ctx.label,
                 group = group,
