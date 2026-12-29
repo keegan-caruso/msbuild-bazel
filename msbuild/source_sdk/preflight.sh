@@ -35,7 +35,7 @@ echo "Declared platforms $platforms"
 if [[ $selection != downloaded ]]; then
     source /etc/os-release
     [[ "$ID/$VERSION_ID" == ubuntu/26.04 ]] || fail "Use Ubuntu 26.04 ARM64."
-    for tool in dpkg-deb tar unshare df; do
+    for tool in tar unshare df; do
         command -v "$tool" >/dev/null || fail "Install $tool before building the SDK."
     done
     if [[ $selection != downloaded-standalone ]]; then

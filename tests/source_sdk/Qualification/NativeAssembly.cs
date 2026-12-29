@@ -109,7 +109,6 @@ internal sealed partial class Qualification
             var release = File.ReadLines("/etc/os-release").Where(line => line.Contains('=')).Select(line => line.Split('=', 2))
                 .ToDictionary(pair => pair[0], pair => pair[1].Trim('"'));
             Require(release.GetValueOrDefault("ID") == "ubuntu" && release.GetValueOrDefault("VERSION_ID") == "26.04", ubuntu);
-            Require(File.Exists("/usr/bin/dpkg-deb"), "Native package assembly requires /usr/bin/dpkg-deb");
             Require(Run(Rules, ["-c", "command -v gcc || command -v clang"], executable: "bash", success: null).Status == 0, "Bazel assembly requires a host C compiler for Python launchers");
             Require(!probe || RuntimeInformation.OSArchitecture == (architecture == "arm64" ? Architecture.Arm64 : Architecture.X64),
                 "The sealed execution probe requires the selected native architecture");

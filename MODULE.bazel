@@ -75,6 +75,23 @@ register_toolchains(
     "//msbuild:released_win-x64",
 )
 
+# Static decoders for Linux native packages, selected for the execution platform.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "msbuild_7zip_linux_arm64",
+    build_file_content = 'exports_files(["7zzs"])',
+    sha256 = "edcc408aacce77da5223728f2eceb5e9f6dc713b8a9df934ad21e2a7f7560627",
+    urls = ["https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-arm64.tar.xz"],
+)
+
+http_archive(
+    name = "msbuild_7zip_linux_x64",
+    build_file_content = 'exports_files(["7zzs"])',
+    sha256 = "2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e",
+    urls = ["https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz"],
+)
+
 desktop = use_extension("//tests/desktop:deps.bzl", "desktop_inputs", dev_dependency = True)
 use_repo(desktop, "desktop_sdk", "net_framework_48_ref_assemblies", "strawberry_perl", "windows_sdk_d3d_redist")
 

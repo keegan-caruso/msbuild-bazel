@@ -19,7 +19,6 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     id() { echo 1000; }
     gpg() { :; }
     gpgv() { :; }
-    dpkg-deb() { :; }
     unshare() { :; }
     df() { [[ "$3" == "/work/base" ]] && echo 80G; }
     launcher() {
