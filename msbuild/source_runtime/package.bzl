@@ -13,7 +13,8 @@ def runtime_package(name, constraints, native_layout = False):
         srcs = [] if native_layout else [":layout"],
         tools = [":layout"] if native_layout else [],
         outs = ["runtime.tar.gz"],
-        # Sandbox input directories may be writable even when the output tree is read-only.
+        # pkg_tar 1.4.0 emits tree directories as 0755 even with preserve_mode.
+        # Strip write bits from the whole tree, including sandbox directories.
         cmd = "LC_ALL=C tar --dereference --mode=a-w --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -I 'gzip -n' -cf \"$@\" -C \"$(execpath :layout)\" .",
         exec_compatible_with = constraints,
         target_compatible_with = constraints,

@@ -1,5 +1,7 @@
 """Bazel-owned .NET warning/format checks, Native AOT publishing, and release packaging."""
 
+load("@rules_pkg//pkg:providers.bzl", "PackageFilesInfo")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV")
 
@@ -28,8 +30,13 @@ def dotnet_tool_check(name, project, srcs):
         ],
     )
 
-def _native_tools_bundle_impl(ctx):
-    output = ctx.actions.declare_directory(ctx.label.name)
+_METADATA = attr.label(default = Label(":release_metadata"), executable = True, cfg = "exec")
+
+def _native_tools_publish_impl(ctx):
+    binaries = ctx.actions.declare_directory(ctx.label.name + "/bin")
+    licenses = ctx.actions.declare_directory(ctx.label.name + "/licenses")
+    rid = ctx.actions.declare_file(ctx.label.name + "/RID")
+    sums = ctx.actions.declare_file(ctx.label.name + "/SHA256SUMS")
     packages = ctx.files.packages
     if ctx.attr.packages and not packages:
         fail("Native tools require a nonempty package feed when packages is specified")
@@ -37,11 +44,12 @@ def _native_tools_bundle_impl(ctx):
     ctx.actions.run_shell(
         inputs = sources + ctx.files.license_files + packages,
         tools = depset([ctx.executable.dotnet], transitive = [ctx.attr.sdk[DefaultInfo].files]),
-        env = DOTNET_ISOLATED_ENV,
-        outputs = [output],
+        # The Unix AOT targets spawn sh, clang and the host linker.
+        env = DOTNET_ISOLATED_ENV | ({} if ctx.executable.dotnet.extension == "exe" else {"PATH": "/usr/bin:/bin"}),
+        outputs = [binaries, licenses, rid],
         arguments = [
             ctx.executable.dotnet.path,
-            output.path,
+            rid.dirname,
             str(len(sources)),
             str(len(packages)),
             str(len(ctx.files.license_files)),
@@ -87,14 +95,6 @@ case "$rid" in
     win-x64|win-arm64) suffix=.exe ;;
     *) suffix= ;;
 esac
-sha256_file() {
-    if command -v sha256sum >/dev/null; then
-        sha256sum "$@"
-    else
-        shasum -a 256 "$@"
-    fi
-}
-published=()
 for project in "$@"; do
     tool="$(basename "$project" .csproj)"
     "$dotnet" publish "$scratch/work/$project" -c Release -r "$rid" \\
@@ -102,13 +102,8 @@ for project in "$@"; do
         -p:PublishAot=true -p:DebugType=None -p:UseSharedCompilation=false \\
         -p:NuGetAudit=false ${restore_args[@]+"${restore_args[@]}"}
     cp "$scratch/$tool/$tool$suffix" "$output/bin/"
-    published+=("$tool$suffix")
 done
 printf '%s\\n' "$rid" > "$output/RID"
-(
-    cd "$output/bin"
-    sha256_file "${published[@]}" > SHA256SUMS
-)
 for license in "${licenses[@]}"; do
     cp "$license" "$output/licenses/"
 done
@@ -117,24 +112,27 @@ cp "$DOTNET_ROOT/ThirdPartyNotices.txt" "$output/licenses/dotnet-notices.txt"
 pack="$NUGET_PACKAGES/microsoft.netcore.app.runtime.nativeaot.$rid/$version"
 cp "$pack/LICENSE.TXT" "$output/licenses/runtime.txt"
 cp "$pack/THIRD-PARTY-NOTICES.TXT" "$output/licenses/runtime-notices.txt"
-archive="rules-msbuild-tools-$rid.tar.gz"
-COPYFILE_DISABLE=1 tar -czf "$output/$archive" -C "$output" RID licenses -C "$output/bin" \\
-    "${published[@]}" SHA256SUMS
-(
-    cd "$output"
-    sha256_file "$archive" > "$archive.sha256"
-)
 """,
         # Native AOT requires the host compiler and linker. The default feed
         # also resolves packages online, so the bundle is local and uncached.
         execution_requirements = {"no-remote": "1", "no-cache": "1", "block-network" if packages else "requires-network": "1"},
         mnemonic = "MSBuildNativeToolsPublish",
     )
-    return [DefaultInfo(files = depset([output]))]
+    ctx.actions.run(
+        executable = ctx.executable._metadata,
+        arguments = ["checksums", sums.path, binaries.path],
+        inputs = [binaries],
+        outputs = [sums],
+        mnemonic = "MSBuildNativeToolChecksums",
+    )
 
-native_tools_bundle = rule(
-    implementation = _native_tools_bundle_impl,
+    # Keep only executables at the archive root with executable mode.
+    return _mapped_files({".": binaries, licenses.basename: licenses, rid.basename: rid, sums.basename: sums})
+
+_native_tools_publish = rule(
+    implementation = _native_tools_publish_impl,
     attrs = {
+        "_metadata": _METADATA,
         "dotnet": attr.label(default = "@test_dotnet//:dotnet", executable = True, allow_single_file = True, cfg = "exec"),
         "license_files": attr.label_list(allow_files = True, mandatory = True),
         "packages": attr.label(allow_files = [".nupkg"]),
@@ -144,32 +142,156 @@ native_tools_bundle = rule(
     },
 )
 
-def _release_bundle_impl(ctx):
-    output = ctx.actions.declare_directory(ctx.label.name)
-    args = ctx.actions.args()
-    args.add(output.path)
-    args.add(ctx.file.module_file.path)
-    args.add(ctx.file.metadata.path)
-    args.add(ctx.file.presubmit.path)
-    args.add_all(ctx.files.srcs)
-    args.set_param_file_format("multiline")
-    args.use_param_file("@%s", use_always = True)
-    ctx.actions.run(
-        executable = ctx.executable._packager,
-        arguments = [args],
-        inputs = [ctx.file.module_file, ctx.file.metadata, ctx.file.presubmit] + ctx.files.srcs,
-        outputs = [output],
-        mnemonic = "MSBuildReleaseBundle",
-    )
-    return [DefaultInfo(files = depset([output]))]
+_TAR = dict(
+    extension = "tar.gz",
+    mtime = 0,
+    portable_mtime = False,
+    stamp = 0,
+)
 
-release_bundle = rule(
-    implementation = _release_bundle_impl,
+def _mapped_files(files):
+    return [
+        DefaultInfo(files = depset(files.values())),
+        PackageFilesInfo(dest_src_map = files, attributes = {}),
+    ]
+
+def _source_files_impl(ctx):
+    files = {file.short_path: file for file in ctx.files.srcs}
+    files["BUILD.bazel"] = files.pop(".bcr/release.BUILD")
+    ignore = ctx.actions.declare_file(ctx.label.name + "/.bazelignore")
+    ctx.actions.write(ignore, ".bcr/smoke\n")
+    files[".bazelignore"] = ignore
+    return _mapped_files(files)
+
+_source_files = rule(
+    implementation = _source_files_impl,
+    attrs = {"srcs": attr.label_list(allow_files = True)},
+)
+
+def _registry_files_impl(ctx):
+    source = ctx.actions.declare_file(ctx.label.name + "/source.json")
+    version = ctx.attr.version
+    ctx.actions.run(
+        executable = ctx.executable._metadata,
+        arguments = ["source", source.path, version, ctx.file.archive.path],
+        inputs = [ctx.file.archive],
+        outputs = [source],
+        mnemonic = "MSBuildRegistryIntegrity",
+    )
+    prefix = "modules/rules_msbuild/" + version + "/"
+    return _mapped_files({
+        "modules/rules_msbuild/metadata.json": ctx.file.metadata,
+        prefix + "MODULE.bazel": ctx.file.module_file,
+        prefix + "presubmit.yml": ctx.file.presubmit,
+        prefix + "source.json": source,
+    })
+
+_registry_files = rule(
+    implementation = _registry_files_impl,
     attrs = {
+        "version": attr.string(mandatory = True),
+        "archive": attr.label(allow_single_file = True, mandatory = True),
         "module_file": attr.label(allow_single_file = True, mandatory = True),
         "metadata": attr.label(allow_single_file = True, mandatory = True),
         "presubmit": attr.label(allow_single_file = True, mandatory = True),
-        "srcs": attr.label_list(allow_files = True, mandatory = True),
-        "_packager": attr.label(default = Label(":package_release_tool"), executable = True, cfg = "exec"),
+        "_metadata": _METADATA,
     },
 )
+
+def _release_bundle_impl(ctx):
+    output = ctx.actions.declare_directory(ctx.label.name)
+    arguments = ["bundle", output.path] + [f.path for f in ctx.files.archives]
+    if ctx.attr.native:
+        files = ctx.attr.native[PackageFilesInfo].dest_src_map
+        arguments = ["native", output.path, ctx.files.archives[0].path] + [
+            files[name].path
+            for name in ["RID", ".", "licenses", "SHA256SUMS"]
+        ]
+    ctx.actions.run(
+        executable = ctx.executable._metadata,
+        arguments = arguments,
+        inputs = ctx.files.archives + ctx.files.native,
+        outputs = [output],
+        mnemonic = "MSBuildReleaseChecksums",
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+_release_bundle = rule(
+    implementation = _release_bundle_impl,
+    attrs = {
+        "archives": attr.label_list(mandatory = True),
+        "native": attr.label(providers = [PackageFilesInfo]),
+        "_metadata": _METADATA,
+    },
+)
+
+def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
+    """Package the public rules and registry entry for the current module.
+
+    Args:
+        name: Directory containing both archives and SHA256SUMS.
+        srcs: Source distribution inputs including the replacement root BUILD.
+        module_file: Registry copy of MODULE.bazel.
+        metadata: Registry module metadata.
+        presubmit: Registry smoke test declaration.
+        tags: Tags for the bundle and intermediate targets.
+    """
+    version = native.module_version()
+    root = "rules_msbuild-" + version
+    prefix = name + ".archives/" + root
+    _source_files(name = name + "_files", srcs = srcs, tags = tags)
+    pkg_tar(
+        name = name + "_source",
+        srcs = [":" + name + "_files"],
+        out = prefix + ".tar.gz",
+        package_dir = root,
+        create_parents = False,
+        # Give the script its Unix mode even when packaging on Windows.
+        mode = "0644",
+        modes = {"msbuild/graph-sandbox.sh": "0755"},
+        tags = tags,
+        **_TAR,
+    )
+    _registry_files(
+        name = name + "_registry_files",
+        archive = ":" + name + "_source",
+        version = version,
+        module_file = module_file,
+        metadata = metadata,
+        presubmit = presubmit,
+        tags = tags,
+    )
+    pkg_tar(
+        name = name + "_registry",
+        srcs = [":" + name + "_registry_files"],
+        out = prefix + "-bcr.tar.gz",
+        mode = "0644",
+        create_parents = False,
+        tags = tags,
+        **_TAR,
+    )
+    _release_bundle(name = name, archives = [":" + name + "_source", ":" + name + "_registry"], tags = tags)
+
+def native_tools_bundle(name, tags = [], **kwargs):
+    """Publish the host executables and package them alongside their licenses.
+
+    Args:
+        name: Directory with loose tools, checksums and the RID-named archive.
+        tags: Tags for the bundle and intermediate targets.
+        **kwargs: Native AOT publisher inputs.
+    """
+    _native_tools_publish(name = name + "_publish", tags = tags, **kwargs)
+    pkg_tar(
+        name = name + "_archive",
+        srcs = [":" + name + "_publish"],
+        mode = "0644",
+        modes = {".": "0755"},
+        tags = tags,
+        **_TAR,
+    )
+    _release_bundle(
+        name = name,
+        archives = [":" + name + "_archive"],
+        native = ":" + name + "_publish",
+        tags = tags,
+    )

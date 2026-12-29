@@ -24,6 +24,10 @@ rid=$(cat "$root/release/RID")
 archive="$root/release/rules-msbuild-tools-$rid.tar.gz"
 mkdir "$root/extracted"
 tar -xzf "$archive" -C "$root/extracted"
+cmp "$root/release/RID" "$root/extracted/RID"
+for file in "$root/release/bin/"*; do
+    cmp "$file" "$root/extracted/${file##*/}"
+done
 for notice in LICENSE THIRD_PARTY_NOTICES.md dotnet.txt dotnet-notices.txt runtime.txt runtime-notices.txt; do
     test -s "$root/extracted/licenses/$notice"
 done
