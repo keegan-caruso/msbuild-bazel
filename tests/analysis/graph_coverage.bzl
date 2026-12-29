@@ -7,7 +7,7 @@ load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 # Exercise the precedence helper with real File identities and an overlapping DAG.
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
-load(":helpers.bzl", "FAKE_SDK_PLATFORM", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "paths", "request")
 
 def _coverage_view_impl(ctx):
     base = ctx.attr.graph[MSBuildGraphInfo]
@@ -44,6 +44,15 @@ _coverage_view = rule(
 def _sources(env, target, expected):
     data = request(target, ".launch.json")
     env.expect.that_dict(data["testOptions"]["coverageSources"]).contains_exactly(expected)
+
+def _collector(env, target, enabled):
+    options = request(target, ".launch.json")["testOptions"]
+    package = "tests/analysis/package.package"
+    env.expect.that_bool(package in paths(target[DefaultInfo].default_runfiles.files)).equals(enabled)
+    env.expect.that_str(options["coverage"]).equals("coverlet" if enabled else "")
+    env.expect.that_bool(bool(options["coverageSources"])).equals(enabled)
+    expected = "_main/" + package + "/Runner.dll" if enabled else None
+    env.expect.that_bool(options["coverageCollector"] == expected).equals(True)
 
 def _row_metadata(env, targets):
     for target in [targets.ordinary, targets.partitioned, targets.grouped, targets.whole, targets.diamond]:
@@ -83,6 +92,23 @@ def coverage_tests(name):
         project_outputs = {"App.csproj|net11.0": ["app", "App.dll", "Exe"]},
         **common,
     )
+    msbuild_graph_test(
+        name = "coverage_collector",
+        graph = ":graph",
+        project = "App.csproj",
+        test_protocol = "vstest",
+        test_sdk_runner = True,
+        test_coverage = "coverlet",
+        test_coverage_collector = ":executable_test_tool",
+        tags = ["manual"],
+    )
+    for enabled in [False, True]:
+        analysis_test(
+            name = name + "_collector_" + ("enabled" if enabled else "disabled"),
+            target = ":coverage_collector",
+            impl = lambda env, target, enabled = enabled: _collector(env, target, enabled),
+            config_settings = FAKE_SDK_PLATFORM | {"//command_line_option:collect_code_coverage": enabled},
+        )
     ordinary = {"tests/analysis/Source.cs": "tests/analysis/Source.cs"}
     grouped = {"tests/analysis/" + path: "tests/analysis/" + path for path in ["Source.cs", "Library.cs", "Group shared's file.cs"]}
     for case, graph, project, expected, enabled in [
@@ -97,7 +123,7 @@ def coverage_tests(name):
         ("local", ":coverage_diamond_local", "App.csproj", ordinary | {"shared.cs": "tests/analysis/Group shared's file.cs"}, True),
     ]:
         target = "coverage_rows_" + case
-        msbuild_graph_test(name = target, graph = graph, project = project, test_protocol = "mtp", test_coverage = "coverlet" if enabled else None, tags = ["manual"])
+        msbuild_graph_test(name = target, graph = graph, project = project, test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
         analysis_test(
             name = name + "_coverage_rows_" + case,
             target = ":" + target,

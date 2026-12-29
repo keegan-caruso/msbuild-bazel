@@ -179,6 +179,13 @@ internal sealed partial class Scenario
         return args.Contains("seven") ? 7 : 0;
     }
 
+    private static void CopyLibrary(string library, string destination)
+    {
+        Copy(library, destination);
+        Copy(Path.Combine(Path.GetDirectoryName(library)!, "runfiles.sh"),
+            Path.Combine(Path.GetDirectoryName(destination)!, "runfiles.sh"));
+    }
+
     private const string LibraryKey = "bazel_tools/tools/bash/runfiles/runfiles.bash";
     private string BashPath(string path) => Windows ? Run(Bash, "-c", "cygpath -au \"$1\"", "--", path).Trim() : path;
     private ProcessStartInfo Shell(string file, params string[] args)
@@ -195,7 +202,7 @@ internal sealed partial class Scenario
         string tree = Consumer + "/runfiles space", app = tree + "/_main/tests/integration/probe_app";
         string host = tree + "/_main/tests/integration/probe_host";
         string library = Path.GetFullPath(Env("RUNFILES_LIBRARY"), runfiles);
-        Copy(library, tree + "/" + LibraryKey);
+        CopyLibrary(library, tree + "/" + LibraryKey);
         Copy(Rules + "/msbuild/private/project_launch.sh.tpl", tree + "/_main/msbuild/private/project_launch.sh.tpl");
         Write(app + "/App.dll", "assembly");
         File.SetAttributes(app + "/App.dll", FileAttributes.ReadOnly);
@@ -321,7 +328,7 @@ internal sealed partial class Scenario
         string lookup = workspace + "/lookup", directory = workspace + "/library tree", physical = workspace + "/payload space";
         string manifest = workspace + "/lookup manifest";
         Copy(IntegrationDir + "/lookup", lookup);
-        Copy(library, directory + "/" + LibraryKey);
+        CopyLibrary(library, directory + "/" + LibraryKey);
         Write(physical, "payload");
         Copy(physical, directory + "/" + logical);
         void Resolve(string expected, string context, params (string, string)[] settings)
@@ -339,7 +346,7 @@ internal sealed partial class Scenario
         Resolve(adjacent + "/" + logical, adjacent);
         Delete(adjacent);
         string bootstrap = workspace + (Windows ? "/bootstrap library space.bash" : "/bootstrap library space\\name.bash");
-        Copy(library, bootstrap);
+        CopyLibrary(library, bootstrap);
         void Manifest(string target, string entry)
         {
             static string Escape(string path) => path.Replace("\\", "\\b").Replace("\n", "\\n");
@@ -360,7 +367,7 @@ internal sealed partial class Scenario
         if (Windows) return;
         string newline = workspace + "/payload ending\n", trailing = workspace + "/library ending\n";
         Write(newline, "payload");
-        Copy(library, trailing);
+        CopyLibrary(library, trailing);
         foreach (string path in new[] { bootstrap, trailing })
         {
             Manifest(path, newline);
