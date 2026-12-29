@@ -5,7 +5,7 @@ bazel_dep(name = "rules_msbuild", version = "0.1.0")
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
 dotnet.sdk(
     name = "dotnet",
-    version = "11.0.100",
+    version = "11.0.101",
 )
 use_repo(dotnet, "dotnet")
 

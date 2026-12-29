@@ -48,9 +48,12 @@ def main() -> None:
 
     with open(archive_path, "wb") as raw:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
-            with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tar:
-                for path in sorted(set(sources)):
-                    tar.add(path, arcname=f"{name}/{path}", recursive=False, filter=_normalize)
+            # Bazel stages action inputs as symlinks. Publish their contents.
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT, dereference=True) as tar:
+                _write_bytes(tar, f"{name}/.bazelignore", b".bcr/smoke\n")
+                for path in sorted(set(sources) - {"BUILD.bazel"}):
+                    dest = "BUILD.bazel" if path == ".bcr/release.BUILD" else path
+                    tar.add(path, arcname=f"{name}/{dest}", recursive=False, filter=_normalize)
 
     archive_bytes = open(archive_path, "rb").read()
     digest = hashlib.sha256(archive_bytes).digest()

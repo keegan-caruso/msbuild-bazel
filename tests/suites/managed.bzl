@@ -83,7 +83,7 @@ _DATA = {
     "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
     "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
-    "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools:DesktopGraphHost/Program.cs"],
+    "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools/DesktopGraphHost:Program.cs"],
     "RuntimeRecipes": [
         "//msbuild/source_runtime:mappings.json",
         "//msbuild/source_runtime:10.0.0/linux-arm64/mappings.json",

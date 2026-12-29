@@ -1,3 +1,4 @@
+load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
@@ -138,6 +139,7 @@ test_suite(
         ":contributor_tests",
         ":dotnet_checks",
         ":portable_tooling",
+        ":release_bundle_test",
         ":shell_syntax",
         ":starlark_lint",
         ":unit_tests",
@@ -164,6 +166,9 @@ native_tools_bundle(
 release_bundle(
     name = "release_bundle",
     srcs = [
+        "//:.bcr/release.BUILD",
+        "//:.bcr/smoke/BUILD.bazel",
+        "//:.bcr/smoke/MODULE.bazel",
         "//:LICENSE",
         "//:THIRD_PARTY_NOTICES.md",
         "//:integration_rule_sources",
@@ -172,6 +177,15 @@ release_bundle(
     module_file = "//:MODULE.bazel",
     presubmit = "//:.bcr/presubmit.yml",
     tags = ["manual"],
+)
+
+py_test(
+    name = "release_bundle_test",
+    size = "small",
+    srcs = ["release_bundle_test.py"],
+    args = ["$(rootpath :release_bundle)"],
+    data = [":release_bundle"],
+    python_version = "3.15",
 )
 
 [

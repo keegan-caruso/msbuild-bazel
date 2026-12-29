@@ -1,0 +1,10 @@
+exports_files(
+    [
+        "BUILD.bazel",
+        "Program.cs",
+    ],
+    visibility = [
+        "//:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
+)
