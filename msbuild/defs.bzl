@@ -2,7 +2,7 @@
 
 load("//msbuild:graph.bzl", _msbuild_graph = "msbuild_graph", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_layouts = "msbuild_graph_layouts", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_restore = "msbuild_graph_restore", _msbuild_graph_runner = "msbuild_graph_runner", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild:groups.bzl", _msbuild_group_contract = "msbuild_group_contract", _msbuild_project_group = "msbuild_project_group")
-load("//msbuild:sync.bzl", _msbuild_explain = "msbuild_explain", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_profile = "msbuild_profile", _msbuild_sync = "msbuild_sync", _msbuild_update = "msbuild_update")
+load("//msbuild:sync.bzl", _msbuild_explain = "msbuild_explain", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_sync = "msbuild_sync", _msbuild_update = "msbuild_update")
 load("//msbuild/private:inputs.bzl", _msbuild_file_binding = "msbuild_file_binding", _msbuild_tool = "msbuild_tool")
 load("//msbuild/private:layouts.bzl", _msbuild_layout = "msbuild_layout", _msbuild_native_tool = "msbuild_native_tool", _msbuild_runtime = "msbuild_runtime")
 load("//msbuild/private:macro.bzl", "require_static")
@@ -71,7 +71,6 @@ def _declare_workspace_common(name, projects, graph, test_projects, mappings, pa
         return False
     graph(name = "graph")
     _msbuild_explain(name = "explain", target = "//:" + name, tags = ["manual"])
-    _msbuild_profile(name = "profile", target = "//:" + name, tags = ["manual"])
     if publish:
         graph(name = "publish_graph", target = "Publish", runner = ":graph_runner")
     return True

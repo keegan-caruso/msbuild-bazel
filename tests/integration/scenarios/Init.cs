@@ -138,15 +138,15 @@ internal sealed partial class Scenario
         Write(hit, """{"targetLabel":"//:graph","mnemonic":"MSBuildGraph","runner":"remote","cacheHit":true,"listedOutputs":["out"],"inputs":[],"commandArgs":["secret"]}""");
         var result = BazelStdout("run", "//:explain", "--", hit, hit);
         Contains(result, "cache hit (remote)");
-        var summary = BazelStdout("run", "//:profile", "--", hit);
-        Contains(summary, "Recorded actions 1, cache hits 1");
-        Contains(summary, "unknown  1 x MSBuildGraph");
-        Append("Library/Message.cs", "// profile\n");
-        var live = BazelStdout("run", "//:profile");
-        Contains(live, "Build elapsed");
-        Contains(live, "1 x MSBuildGraph  executed");
-        Check(!Directory.EnumerateFiles(history, "*.json").Select(Read).Append(summary).Append(result).Any(s => s.Contains("secret")),
+        Check(!Directory.EnumerateFiles(history, "*.json").Select(Read).Append(result).Any(s => s.Contains("secret")),
             "Command arguments leaked into history or output");
+        Append("Library/Message.cs", "// profile\n");
+        string trace = Scratch + "/trace.json", actions = Scratch + "/actions.bin";
+        Bazel("build", "//:app", "--profile=" + trace, "--execution_log_compact_file=" + actions);
+        Check(Json(trace)["traceEvents"]!.AsArray().OfType<JsonObject>().Any(e =>
+            (string?)e["cat"] == "action processing" && ((string)e["name"]!).StartsWith("MSBuildGraph ", StringComparison.Ordinal)),
+            "Bazel profile omitted MSBuildGraph");
+        Check(new FileInfo(actions).Length > 0, "Empty compact execution log");
 
         Launcher(command + " \"$@\"");
         Append(defs, "# stale\n");

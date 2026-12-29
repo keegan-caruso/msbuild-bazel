@@ -6,7 +6,7 @@ load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuild_graph_test")
 load("//msbuild:native_tools.bzl", "msbuild_native_tools")
-load("//msbuild:sync.bzl", "msbuild_explain", "msbuild_profile")
+load("//msbuild:sync.bzl", "msbuild_explain")
 load("//msbuild/testing:defs.bzl", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
@@ -296,7 +296,6 @@ def native_launcher_tests(name):
         impl = _windows_legacy_executable,
     )
     msbuild_explain(name = name + "_explain", target = "//:graph", tags = ["manual"])
-    msbuild_profile(name = name + "_profile", target = "//:graph", tags = ["manual"])
     analysis_test(
         name = name + "_unified_stable_graph_test",
         target = ":stable",
@@ -322,8 +321,8 @@ def native_launcher_tests(name):
         impl = _diagnostic_managed_no_sdk,
     )
     analysis_test(
-        name = name + "_profile_managed_test",
-        target = ":" + name + "_profile",
+        name = name + "_explain_managed_test",
+        target = ":" + name + "_explain",
         config_settings = FAKE_SDK_PLATFORM | {str(Label("//msbuild:native_helpers")): False},
         impl = _diagnostic_managed_no_sdk,
     )
@@ -332,7 +331,7 @@ def native_launcher_tests(name):
         ("sdk_runner", ":" + name + "_sdk_runner", "test_sdk_runner"),
         ("managed_adapter", ":" + name + "_mtp_target_runtime", "Managed MTP/VSTest adapter"),
         ("sync", "//:init", "ProjectSync launcher"),
-        ("diagnostic", ":" + name + "_profile", "Managed msbuild_profile"),
+        ("diagnostic", ":" + name + "_explain", "Managed msbuild_explain"),
     ]:
         analysis_test(
             name = name + "_" + suffix + "_mismatch_test",
@@ -373,7 +372,7 @@ def native_launcher_tests(name):
         "unified_stable_graph",
         "explain_unified_native",
         "explain_cross_managed",
-        "profile_managed",
+        "explain_managed",
         "sdk_runner_mismatch",
         "managed_adapter_mismatch",
         "sync_mismatch",

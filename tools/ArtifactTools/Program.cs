@@ -69,15 +69,13 @@ internal static class Program
                         return ProcessRunner.Run(sync.Configure(files, context, args), "Could not start the SDK");
                     case (false, true, false):
                         var diagnostic = request.Deserialize(ArtifactJson.Default.DiagnosticLaunch)!;
-                        var profile = diagnostic.Command switch
+                        if (diagnostic.Command != "explain")
                         {
-                            "profile" => true,
-                            "explain" => false,
-                            _ => throw new InvalidDataException("Unknown diagnostic command: " + diagnostic.Command)
-                        };
+                            throw new InvalidDataException("Unknown diagnostic command: " + diagnostic.Command);
+                        }
                         var workspace = Environment.GetEnvironmentVariable("BUILD_WORKSPACE_DIRECTORY")
                             ?? throw new InvalidOperationException("Run with bazel run");
-                        return BuildExplanation.Run(workspace, diagnostic.Target, args, profile);
+                        return BuildExplanation.Run(workspace, diagnostic.Target, args);
                     case (false, false, true):
                         return TestProtocolLaunch.Run(request.Deserialize(ArtifactJson.Default.TestProtocolRequest)!, args, files);
                     default:
@@ -93,8 +91,7 @@ internal static class Program
 
         var root = CliHost.CreateRoot("Compose MSBuild artifacts, verify NuGet packages, run tests, and dispatch graph builds.");
         GraphDispatch.AddCommands(root);
-        root.Add(BuildExplanation.CreateCommand(profile: false));
-        root.Add(BuildExplanation.CreateCommand(profile: true));
+        root.Add(BuildExplanation.CreateCommand());
 
         var graphOutput = CliHost.CreateCommand("graph-output", "Export a single file or directory from a graph workspace.");
         var graphOutputReq = new Argument<string>("request");
