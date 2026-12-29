@@ -2,7 +2,7 @@
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node")
-load(":group_metadata.bzl", "group_scopes")
+load(":group_metadata.bzl", "group_scopes", "group_selection_errors")
 
 load(":paths.bzl", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo")
@@ -82,6 +82,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
                 group = group,
                 contracts = contracts,
                 plans = {label: scope.plan for label, scope in scopes.items()},
+                selection_errors = group_selection_errors(scopes),
                 configuration = ctx.attr.configuration,
                 framework = ctx.attr.framework,
                 dotnet = tc.dotnet,

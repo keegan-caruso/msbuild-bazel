@@ -154,7 +154,7 @@ def run_staged_graph(ctx, plan, exec_spec):
         action["unused_inputs_list"] = unused
 
     deferred = [rows for rows in [exec_spec.source_staging, exec_spec.package_staging] if rows != None]
-    if getattr(plan.selection, "group", None) and plan.selection.external:
+    if getattr(plan.selection, "group", None) and plan.selection.has_external:
         deferred.append(plan.selection.compiler_staging)
     staging = depset(transitive = deferred) if deferred else None
 

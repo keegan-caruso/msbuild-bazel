@@ -18,6 +18,7 @@ def _sync_view_impl(ctx):
         group = original.group,
         contracts = {original.group.label: contract},
         plans = {original.group.label: original.group.plan},
+        selection_errors = {original.group.label: original.selection_error} if original.selection_error else {},
         configuration = original.configuration,
         framework = original.framework,
         dotnet = original.dotnet,
