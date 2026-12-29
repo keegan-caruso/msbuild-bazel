@@ -79,7 +79,7 @@ internal static class GraphStarlarkEmitter
         return new StarlarkEmission(text, finalContract, partitionGraph, plan);
     }
 
-    private static Dictionary<string, string[]> CollectRuntimeOutputs(EvaluatedGraph evaluated)
+    internal static Dictionary<string, string[]> CollectRuntimeOutputs(EvaluatedGraph evaluated)
     {
         var graph = evaluated.Graph;
         var ambiguousOutput = graph.ProjectNodes.Where(node => GraphProjectKind.HasAssembly(node.ProjectInstance))

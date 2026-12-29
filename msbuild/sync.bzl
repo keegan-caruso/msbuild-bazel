@@ -1,4 +1,4 @@
-"""Local project synchronization, invoked explicitly with bazel run."""
+"""Project synchronization for build actions and explicit workspace updates."""
 
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
 load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS")
@@ -162,44 +162,53 @@ def _sync_impl(ctx):
         return prepare_sync(ctx, tc, payload, manifest, files, validations)
     return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)
 
+_SYNC_ATTRS = {
+    "projects": attr.string_list(mandatory = True),
+    "srcs": attr.label_list(allow_files = True),
+    "output": attr.string(default = "nuget.lock.json"),
+    "nuget_update": attr.bool(),
+    "command": attr.string(values = ["", "init", "update"]),
+    "configuration": attr.string(default = "Release"),
+    "framework": attr.string(),
+    "package_build": attr.bool(),
+    "resolve_references": attr.bool(),
+    "infer_references": attr.bool(),
+    "package_inputs": attr.string_list(),
+    "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
+    "inputs": attr.label_keyed_string_dict(allow_files = True),
+    "build_inputs": attr.label_keyed_string_dict(allow_files = True),
+    "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
+    "package_lock_name": attr.string(),
+    "package_locks": attr.label_list(providers = [MSBuildPackageLockInfo]),
+    "mappings": attr.label(allow_single_file = [".json"]),
+    "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec"),
+    "_nuget_runner": attr.label(default = Label("//tools/ProjectSync:nuget_runner"), cfg = "exec"),
+    "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
+}
+
 _sync = rule(
     implementation = _sync_impl,
     executable = True,
     toolchains = [_TOOLCHAIN, config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
-    attrs = {
-        "projects": attr.string_list(mandatory = True),
-        "srcs": attr.label_list(allow_files = True),
-        "output": attr.string(default = "nuget.lock.json"),
-        "nuget_update": attr.bool(),
-        "command": attr.string(values = ["", "init", "update"]),
-        "configuration": attr.string(default = "Release"),
-        "framework": attr.string(),
-        "package_build": attr.bool(),
-        "resolve_references": attr.bool(),
-        "infer_references": attr.bool(),
-        "package_inputs": attr.string_list(),
-        "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
-        "inputs": attr.label_keyed_string_dict(allow_files = True),
-        "build_inputs": attr.label_keyed_string_dict(allow_files = True),
-        "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
-        "package_lock_name": attr.string(),
-        "package_locks": attr.label_list(providers = [MSBuildPackageLockInfo]),
-        "mappings": attr.label(allow_single_file = [".json"]),
-        "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec"),
-        "_nuget_runner": attr.label(default = Label("//tools/ProjectSync:nuget_runner"), cfg = "exec"),
-        "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
-    } | _shell_launcher_attrs(),
+    attrs = _SYNC_ATTRS | _shell_launcher_attrs(),
+)
+
+_contract = rule(
+    implementation = _sync_impl,
+    toolchains = [_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
+    attrs = _SYNC_ATTRS | {"_contract_only": attr.bool(default = True)},
 )
 
 def msbuild_init(name, **kwargs):
     """Expose ProjectSync's create-only workspace initializer."""
     _sync(name = name, projects = [], command = "init", **kwargs)
 
-def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, *, infer_references = False, **kwargs):
+def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = None, bindings = [], package_locks = [], configuration = "Release", framework = "", package_build = None, package_inputs = [], resolve_references = None, build_inputs = {}, srcs = None, *, infer_references = False, contract_only = False, **kwargs):
     """Declare a tool that evaluates local projects and writes graph.generated.json and graph.generated.bzl.
 
     Args:
-        name: Runnable target name, conventionally sync.
+        name: Target name, conventionally sync for a publisher or contract for a build input.
+        contract_only: Return a single JSON artifact for msbuild_graph instead of a runnable publisher. Requires srcs.
         projects: Workspace-relative project paths or a single .sln/.slnx, not labels. References are discovered at run time.
         srcs: Optional complete authored workspace snapshot. Bazel caches preparation; use inputs for generated producers. Exclude generated declarations and build outputs.
         configuration: Graph configuration, default Release.
@@ -218,6 +227,8 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
     """
     if any([label in inputs for label in build_inputs]):
         fail("A producer cannot be both inputs and build_inputs")
+    if contract_only and not srcs:
+        fail("contract_only requires a complete srcs workspace snapshot")
     if srcs != None and not srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
     if not projects:
@@ -237,7 +248,8 @@ def msbuild_sync(name, projects, mappings = None, inputs = {}, package_lock = No
 
     # Keep apparent external labels portable across Bazel canonical-name changes.
     lock_name = package_lock if type(package_lock) == "string" and package_lock.startswith("@") and not package_lock.startswith("@@") else ""
-    _sync(name = name, projects = projects, srcs = srcs or [], package_lock_name = lock_name, configuration = configuration, framework = framework, package_build = package_build, package_inputs = package_inputs, resolve_references = resolve_references, infer_references = infer_references, mappings = mappings, inputs = inputs, build_inputs = build_inputs, package_lock = package_lock, package_locks = package_locks, bindings = bindings, **kwargs)
+    target = _contract if contract_only else _sync
+    target(name = name, projects = projects, srcs = srcs or [], package_lock_name = lock_name, configuration = configuration, framework = framework, package_build = package_build, package_inputs = package_inputs, resolve_references = resolve_references, infer_references = infer_references, mappings = mappings, inputs = inputs, build_inputs = build_inputs, package_lock = package_lock, package_locks = package_locks, bindings = bindings, **kwargs)
 
 def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configuration = "Release", framework = "", mappings = None, **kwargs):
     """Resolve with the declared SDK's NuGet; commit native locks and archive manifest.

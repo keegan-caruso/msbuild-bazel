@@ -39,10 +39,10 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         validations: Package validation receipts required only by the action.
 
     Returns:
-        DefaultInfo containing prepared declarations and their publisher.
+        DefaultInfo with the JSON contract or the prepared declarations and their publisher.
     """
     if ctx.label.repo_name:
-        fail("Cached sync publishes in the main workspace; declare it in that workspace's root package")
+        fail("Cached sync requires the main workspace root package")
     if not ctx.files.srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
 
@@ -70,7 +70,19 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
             {"path": path, "file": file.path, "tree": file in producer_trees}
             for path, file in {runfile(ctx, file): file for file in bound_files}.items()
         ]))
-    prepared = ctx.actions.declare_directory(ctx.label.name + ".sync-prepared")
+
+    # A build can consume the JSON directly. The Starlark companion is also
+    # produced by ProjectSync, but cannot be loaded during the same analysis.
+    contract_only = getattr(ctx.attr, "_contract_only", False)
+    directory = ctx.label.name + ".sync-prepared"
+    if contract_only:
+        prepared = ctx.actions.declare_file(directory + "/graph.generated.json")
+        outputs = [prepared, ctx.actions.declare_file(directory + "/graph.generated.bzl")]
+        destination = prepared.dirname
+    else:
+        prepared = ctx.actions.declare_directory(directory)
+        outputs = [prepared]
+        destination = prepared.path
     flags = _sync_flags(ctx)
     environment = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
     if single_node(ctx):
@@ -83,7 +95,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     action = dict(
         inputs = depset(inputs, transitive = [tc.sdk, validations]),
         tools = [tc.dotnet],
-        outputs = [prepared],
+        outputs = outputs,
         resource_set = graph_resources if ctx.attr.resolve_references else None,
         execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildSyncPrepare",
@@ -103,7 +115,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
             payload.path + "/ProjectSync.dll",
             "prepare",
             paths,
-            prepared.path,
+            destination,
             stage.path if stage else "-",
             manifest.path,
             ctx.file.mappings.path if ctx.file.mappings else "-",
@@ -112,6 +124,8 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
         **action
     )
 
+    if contract_only:
+        return [DefaultInfo(files = depset([prepared]))]
     return sync_launcher(ctx, tc, payload, prepared = prepared)
 
 def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = [], validations = None):
