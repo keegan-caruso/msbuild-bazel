@@ -3,6 +3,11 @@
 load(":paths.bzl", "quote", "runfile")
 
 SHELL_TOOLCHAIN = Label("@rules_shell//shell:toolchain_type")
+LAUNCHER_MAKER_TOOLCHAIN = Label("@bazel_tools//tools/launcher:launcher_maker_toolchain_type")
+SHELL_LAUNCHER_TOOLCHAINS = [
+    config_common.toolchain_type(SHELL_TOOLCHAIN, mandatory = False),
+    LAUNCHER_MAKER_TOOLCHAIN,
+]
 
 def shell_launcher_attrs():
     return {
@@ -65,7 +70,8 @@ def bash_dotnet_host_prelude(ctx, host_input, direct, entry_point, root_var = "h
 def shell_launcher(ctx, script):
     """Return the original script or a Windows PE launcher for its runfile.
 
-    The shell toolchain owns the interpreter and generic launcher binaries.
+    The shell toolchain owns the interpreter and generic launcher template.
+    Bazel's launcher-maker toolchain supplies the executable that assembles it.
     Callers include the script in their runfiles alongside the returned executable.
 
     Args:
@@ -78,8 +84,8 @@ def shell_launcher(ctx, script):
     if not ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]):
         return script
     shell = ctx.toolchains[SHELL_TOOLCHAIN]
-    if not shell or not shell.path or not shell.launcher or not shell.launcher_maker:
-        fail("Windows MSBuild launchers require a shell toolchain with Bash, launcher, and launcher_maker; set BAZEL_SH to bash.exe on Windows")
+    if not shell or not shell.path or not shell.launcher:
+        fail("Windows MSBuild launchers require a shell toolchain with Bash and launcher; set BAZEL_SH to bash.exe on Windows")
     executable = ctx.actions.declare_file(ctx.label.name + ".exe")
     info = ctx.actions.args()
     info.use_param_file("%s", use_always = True)
@@ -92,12 +98,12 @@ def shell_launcher(ctx, script):
     info.add(shell.path, format = "bash_bin_path=%s")
     info.add(runfile(ctx, script), format = "bash_file_rlocationpath=%s")
     ctx.actions.run(
-        executable = shell.launcher_maker,
+        executable = ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN].binary,
         inputs = [shell.launcher],
         outputs = [executable],
         arguments = [shell.launcher.path, info, executable.path],
         use_default_shell_env = True,
-        toolchain = SHELL_TOOLCHAIN,
+        toolchain = LAUNCHER_MAKER_TOOLCHAIN,
         mnemonic = "MSBuildShellLauncher",
     )
     return executable

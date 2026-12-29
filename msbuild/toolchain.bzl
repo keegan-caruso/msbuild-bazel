@@ -35,6 +35,6 @@ msbuild_toolchain = rule(
         "runner_support": attr.label_list(allow_files = True, cfg = "exec"),
         "runtime_identifier": attr.string(),
         "reuse_sdk_assemblies": attr.bool(),
-        "sdk_version": attr.string(default = "11.0.100"),
+        "sdk_version": attr.string(default = "11.0.101"),
     },
 )

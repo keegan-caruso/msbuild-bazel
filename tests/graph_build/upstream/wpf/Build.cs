@@ -1,6 +1,6 @@
 #:property PublishAot=false
 #:property UseAppHost=false
-// Run from the rules checkout with SDK 11.0.100. See ../desktop11.md.
+// Run from the rules checkout with SDK 11.0.101. See ../desktop11.md.
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -31,7 +31,7 @@ var sdk = Combine(rc, "sdk", version);
 var sync = Combine(work, "sync-bin/ProjectSync.dll");
 var dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
 if (string.IsNullOrWhiteSpace(dotnetRoot))
-    throw new ArgumentException("Set DOTNET_ROOT to the 11.0.100 SDK root");
+    throw new ArgumentException("Set DOTNET_ROOT to the 11.0.101 SDK root");
 var dotnet = Combine(GetFullPath(dotnetRoot), "dotnet.exe");
 if (Directory.Exists(work))
     throw new IOException("Use a fresh directory");

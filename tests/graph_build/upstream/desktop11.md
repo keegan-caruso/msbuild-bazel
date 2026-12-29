@@ -18,7 +18,7 @@ and C++/CLI. Bazel verifies the SDK and WPF prerequisite archives.
 
 ## Windows Bazel graphs
 
-On a fresh Windows runner with Git Bash, Bazelisk 1.29.0 on PATH
+On a fresh Windows runner with Git Bash, Bazelisk 1.31.0 on PATH
 and a writable D: drive, run one target per machine.
 The [targets](../../desktop/BUILD.bazel) use short paths under D: and
 require physical runfiles. The example enables both optional checks.
@@ -48,7 +48,7 @@ The upstream solutions retain their original settings.
 ## PresentationFramework with C++/CLI
 
 Use Windows x64, the VS 2026 prerequisites above, Git Bash, Bazelisk,
-SDK 11.0.100 and a short, unused work directory. Keep Windows SDK
+SDK 11.0.101 and a short, unused work directory. Keep Windows SDK
 10.0.26100.0 under `%ProgramFiles(x86)%\Windows Kits\10` and .NET Framework
 4.x targets under `%WINDIR%\Microsoft.NET\Framework\v4.0.30319`.
 
@@ -212,13 +212,13 @@ bazel run //:sync -- --check
 
 For the separate [stable SDK comparison](../../../docs/performance.md#managed-desktop-projects)
 use a fresh archive. Set the module's SDK version and only `sdk.version`
-in global.json to 11.0.100. Keep the Arcade pins. With ProjectSync built
+in global.json to 11.0.101. Keep the Arcade pins. With ProjectSync built
 in Release, set RULES to the absolute rules checkout and resolve the SDK from there.
 
 ```sh
 sdk=$(cd "$RULES" && bazelisk run //tests/suites:dotnet -- --print-sdk-root)
 "$sdk/dotnet" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
-  "$PWD" "$sdk/sdk/11.0.100" --init --project "$PROJECT" --mappings mappings.json
+  "$PWD" "$sdk/sdk/11.0.101" --init --project "$PROJECT" --mappings mappings.json
 bazel build //:app --jobs=2
 bazel build //:app --jobs=2 --execution_log_json_file="$PWD/../warm.json"
 bazel run //:sync -- --check

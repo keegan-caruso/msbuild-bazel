@@ -37,10 +37,10 @@ internal sealed partial class Qualification
         var metadata = arch == "x64" ? ",metadata_urls=[" + Literal(new Uri(Combine(rules, "tests/integration/sdk-10.0.400.metadata.json")).AbsoluteUri) + "]" : "";
         List<string> module = [
             "module(name=\"source_sdk_action\")",
-            "bazel_dep(name=\"platforms\",version=\"1.0.0\")",
+            "bazel_dep(name=\"platforms\",version=\"1.1.0\")",
             "bazel_dep(name=\"rules_msbuild\",version=\"0.0.0\")"
         ];
-        if (split) module.Add("bazel_dep(name=\"rules_cc\",version=\"0.2.17\")");
+        if (split) module.Add("bazel_dep(name=\"rules_cc\",version=\"0.2.31\")");
         module.Add($"local_path_override(module_name=\"rules_msbuild\",path={Literal(rules)})");
         module.Add("dotnet=use_extension(\"@rules_msbuild//msbuild:extensions.bzl\",\"dotnet\")");
         module.Add($"dotnet.sdk(name=\"controller\",version=\"10.0.400\",platforms=[\"linux-{arch}\"]{metadata})");

@@ -45,9 +45,11 @@ public sealed class RuntimeRecipes : ToolFixture
     }
 
     [Theory]
-    [InlineData("10.0.0")]
-    [InlineData("11.0.0")]
-    public void RuntimeProjectionOmitsNativeSources(string version)
+    [InlineData("10.0.0", "11.0.100")]
+    [InlineData("10.0.0", "11.0.101")]
+    [InlineData("11.0.0", "11.0.100")]
+    [InlineData("11.0.0", "11.0.101")]
+    public void RuntimeProjectionOmitsNativeSources(string version, string sdkVersion)
     {
         const string project = "src/managed/Library.csproj";
         const string code = "src/managed/Library.cs";
@@ -72,7 +74,7 @@ public sealed class RuntimeRecipes : ToolFixture
             Write(source + "/src/managed/CompatibilitySuppressions.xml", "<Suppressions/>");
         }
 
-        var contract = new GraphContract(10, project, "11.0.100",
+        var contract = new GraphContract(10, project, sdkVersion,
             new() { ["TargetOS"] = "linux", ["TargetArchitecture"] = "arm64" },
             ["global.json"], new() { [project] = new([project, code], []) },
             DefinitionDigests: new() { [project] = "project", ["eng/Versions.props"] = "eng" },

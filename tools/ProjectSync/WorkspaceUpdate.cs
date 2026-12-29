@@ -18,7 +18,7 @@ internal static class WorkspaceUpdate
             var parsed = command.Parse(args, CliHost.Parser);
             if (parsed.Errors.Count > 0)
             {
-                throw new ArgumentException("Usage: bazel run //:upgrade -- --sdk 11.0.100");
+                throw new ArgumentException("Usage: bazel run //:upgrade -- --sdk 11.0.101");
             }
             version = parsed.GetRequiredValue(sdkOption);
         }

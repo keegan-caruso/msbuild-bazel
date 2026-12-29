@@ -25,7 +25,7 @@ def _sync_view_impl(ctx):
         package_lock = original.package_lock,
         restore_sources_only = original.restore_sources_only,
         compile_placeholders = original.compile_placeholders,
-        **_payload(ctx)
+        **_payload(ctx),
     )]
 
 _sync_view = rule(implementation = _sync_view_impl, attrs = {
@@ -45,7 +45,7 @@ def _graph_view_impl(ctx):
         dotnet = graph.dotnet,
         projects = graph.projects,
         coverage_sources = graph.coverage_sources,
-        **_payload(ctx)
+        **_payload(ctx),
     )]
 
 _graph_view = rule(implementation = _graph_view_impl, attrs = {
@@ -60,7 +60,7 @@ def _restore_view_impl(ctx):
         contract = restore.contract,
         runner = restore.runner,
         scope = getattr(restore, "scope", None),
-        **_payload(ctx)
+        **_payload(ctx),
     )]
 
 _restore_view = rule(implementation = _restore_view_impl, attrs = {
@@ -117,7 +117,7 @@ def sdk_identity_tests(name):
             external_projects = [":" + prefix + "_external"],
             project_outputs = {"Consumer/Consumer.csproj|net11.0": ["consumer", "Consumer.dll", "Library"], "Leaf/Leaf.csproj|net11.0": ["Leaf/bin/Release/net11.0", "Leaf.dll", "Library"]},
             project_artifacts = {"Consumer/Consumer.csproj|net11.0": ["consumer/ref/Consumer.dll", "consumer/Consumer.pdb"], "Leaf/Leaf.csproj|net11.0": ["Leaf/obj/Release/net11.0/ref/Leaf.dll", "Leaf/bin/Release/net11.0/Leaf.pdb"]},
-            **common
+            **common,
         )
         for case, message in [
             ("group", "Group Build and Restore require the SDK selected by Sync"),

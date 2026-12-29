@@ -3,7 +3,7 @@ internal sealed partial class Qualification
     private JsonNode Chain(string root, int count = 3)
     {
         Fresh(root);
-        return GraphChain.Create(root, count, "11.0.100", args => Dot(Rules, args));
+        return GraphChain.Create(root, count, ReleaseSdkVersion, args => Dot(Rules, args));
     }
 
     private void Synthetic(Options options) => Temporary(folder =>
@@ -23,7 +23,7 @@ internal sealed partial class Qualification
             foreach (var engine in engines)
                 Edit(Combine(folder, engine, "Directory.Build.props"), "</PropertyGroup>",
                     "<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences></PropertyGroup>");
-            Dot(Rules, Tool("ProjectSync"), root, Combine(Sdk, "sdk/11.0.100"), (string)contract["Entry"]!);
+            Dot(Rules, Tool("ProjectSync"), root, Combine(Sdk, "sdk", ReleaseSdkVersion), (string)contract["Entry"]!);
             contract = Read(Combine(root, "graph.generated.json"));
             foreach (var (path, project) in contract["Projects"]!.AsObject())
             {

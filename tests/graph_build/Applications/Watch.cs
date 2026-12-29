@@ -103,7 +103,7 @@ internal sealed partial class Qualification
             string dotnet = Resolved(Combine(Invoke("execution-root", "info", "execution_root").Output.Trim(), binary));
             string sdk = GetDirectoryName(dotnet)!;
             string version = Run(workspace, ["--version"], Combine(root, "sdk-version.log"), executable: dotnet, environment: env).Output.Trim();
-            Require(version == "11.0.100", version);
+            Require(version == "11.0.101", version);
             env["DOTNET_ROOT"] = env["DOTNET_ROOT_ARM64"] = sdk;
             env["DOTNET_HOST_PATH"] = dotnet;
             env["DOTNET_MULTILEVEL_LOOKUP"] = "0";

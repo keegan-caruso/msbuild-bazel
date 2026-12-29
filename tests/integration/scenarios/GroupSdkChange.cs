@@ -58,7 +58,7 @@ internal sealed partial class Scenario
             VerifyWholeCompile("SDK " + version, trace, 1);
             VerifyGroupLayout("SDK " + version, "delivery", "control");
         }
-        Build("11.0.100");
+        Build("11.0.101");
         // Keep the target framework and all project sources fixed across the SDK edit.
         Write("global.json", """{"sdk":{"version":"10.0.302","rollForward":"disable"}}""");
         const string global = """global_json = "//:global.json",""";

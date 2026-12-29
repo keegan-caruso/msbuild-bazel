@@ -48,7 +48,7 @@ internal sealed partial class Qualification
         Fresh(old);
         Reject(() => Declarations(old, "/rules", "arm64", legacy, managed: true), "ARM64 SDK 11");
         Declarations(old, "/rules", "arm64", legacy, zstd: true);
-        Require(Digest(Combine(old, "MODULE.bazel")) == "e8e2a25e615539c65d17621e854db881f8f037dcd27cf005f044f97898aaaf66", "Default module drift");
+        Require(Digest(Combine(old, "MODULE.bazel")) == "b69941f714ce87b655b22c8985dcb6bbb060f3737d556b96f81f3a625e75c984", "Default module drift");
         var targets = Targets(old);
         var sdk = targets["sdk"]!;
         foreach (var (key, value) in new Dictionary<string, string>

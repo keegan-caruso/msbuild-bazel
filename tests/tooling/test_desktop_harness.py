@@ -52,8 +52,8 @@ class FixtureHost(unittest.TestCase):
         expected = (ROOT / '.bazelversion').read_text().strip()
         self.assertEqual(host.bazel_environment()['USE_BAZEL_VERSION'], expected)
         self.assertEqual(host.bazel_environment(USE_BAZEL_VERSION='8.8.0')['USE_BAZEL_VERSION'], '8.8.0')
-        os.environ.update(RULES_MSBUILD_BAZEL=sys.executable, RULES_MSBUILD_BAZEL_VERSION='ignored', USE_BAZEL_VERSION='9.3.3')
-        self.assertEqual(host.bazel_environment()['USE_BAZEL_VERSION'], '9.3.3')
+        os.environ.update(RULES_MSBUILD_BAZEL=sys.executable, RULES_MSBUILD_BAZEL_VERSION='ignored', USE_BAZEL_VERSION='9.4.0')
+        self.assertEqual(host.bazel_environment()['USE_BAZEL_VERSION'], '9.4.0')
         os.environ['USE_BAZEL_VERSION'] = ''
         (self.root / '.bazelversion').write_text('0.0.0')
         command = host.bazel_startup('-c', "import os; print(os.getcwd()); print(os.environ['USE_BAZEL_VERSION'])")
@@ -82,13 +82,13 @@ class FixtureHost(unittest.TestCase):
             for arch, rid in [('AMD64', 'win-x64'), ('x86_64', 'win-x64'), ('ARM64', 'win-arm64'), ('aarch64', 'win-arm64')]:
                 machine.return_value = arch
                 self.assertIn(f'platforms=["{rid}"]', host.sdk_declaration(global_json='//:global.json'))
-                self.assertIn(f'platforms=["{rid}"]', host.sdk_declarations(version='11.0.100'))
+                self.assertIn(f'platforms=["{rid}"]', host.sdk_declarations(version='11.0.101'))
             machine.return_value = 'unknown'
-            self.assertRaisesRegex(ValueError, 'Unsupported Windows', host.sdk_declaration, version='11.0.100')
+            self.assertRaisesRegex(ValueError, 'Unsupported Windows', host.sdk_declaration, version='11.0.101')
             self.assertRaisesRegex(ValueError, 'Unsupported fixture', host.sdk_declarations)
         with patch.object(host, 'WINDOWS', False):
-            self.assertNotIn('platforms=', host.sdk_declaration(version='11.0.100'))
-        self.assertRaises(ValueError, host.sdk_declaration, version='11.0.100', global_json='//:global.json')
+            self.assertNotIn('platforms=', host.sdk_declaration(version='11.0.101'))
+        self.assertRaises(ValueError, host.sdk_declaration, version='11.0.101', global_json='//:global.json')
 
     def test_iter_and_read_execution_log(self):
         file = self.root / "log"

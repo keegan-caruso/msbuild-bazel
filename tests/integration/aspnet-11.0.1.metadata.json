@@ -1,0 +1,83 @@
+{
+  "releases": [
+    {
+      "aspnetcore-runtime": {
+        "version": "11.0.1",
+        "files": [
+          {
+            "name": "aspnetcore-runtime-linux-arm64.tar.gz",
+            "rid": "linux-arm64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-runtime-11.0.1-linux-arm64.tar.gz",
+            "hash": "6eb30320c2dfeed911f0421bdde6d33b9f6ae1b176f296bde78932316644fb09f3235f8b090910e96f943851a38089ff02beed7fb88f5be0bffaa17341dba54c"
+          },
+          {
+            "name": "aspnetcore-runtime-linux-x64.tar.gz",
+            "rid": "linux-x64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-runtime-11.0.1-linux-x64.tar.gz",
+            "hash": "dd0209247d4d0502e72a41a4bee8466eb78e0c2684d9fe247c1cb6403d9f6f01fb289169a66d7cb4ac26f0aca0b88b987204278b5bada62066439d5534b851e9"
+          },
+          {
+            "name": "aspnetcore-runtime-osx-arm64.tar.gz",
+            "rid": "osx-arm64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-runtime-11.0.1-osx-arm64.tar.gz",
+            "hash": "d634f6bfd21cf29d682d94b31f461fc685697c83940be764d5d37dd67b48cba118bc3dc0d09345c308ff72a6a78c0cd1eabb3264c7e98f5990e14ae23a071ad6"
+          },
+          {
+            "name": "aspnetcore-runtime-osx-x64.tar.gz",
+            "rid": "osx-x64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-runtime-11.0.1-osx-x64.tar.gz",
+            "hash": "fcf65a6263b1cc981943edea14e689c879f2518c1d06403444d3390aa6231978d28ae05de5beb8b581448f03add5a9b801400740973714ef3970b1facd99992c"
+          },
+          {
+            "name": "aspnetcore-runtime-composite-linux-arm64.tar.gz",
+            "rid": "linux-arm64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-runtime-composite-11.0.1-linux-arm64.tar.gz",
+            "hash": "da8d78f25650adfc34fe34420f1a5995e5350288eb9b481199068b72f7d5d9f76df674b648ff1cb45711425d8cb8ae94cf4b101b9292710e947fd0839773f7de"
+          },
+          {
+            "name": "aspnetcore-runtime-composite-linux-x64.tar.gz",
+            "rid": "linux-x64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-runtime-composite-11.0.1-linux-x64.tar.gz",
+            "hash": "9c24e0a15f2bb54d8a487bce8240dc0e0fdba847037317e59fef4506863704dd01833b373521cbf823c5410371dda389afd83ce0a0a40e4a3d2e51d055be95a9"
+          },
+          {
+            "name": "aspnetcore-runtime-composite-osx-arm64.tar.gz",
+            "rid": "osx-arm64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-runtime-composite-11.0.1-osx-arm64.tar.gz",
+            "hash": "d640b380acf17e8f3077c5affbbc888726f266b8cafb2d895bfa8a017080d85393829829682b89ce57b33c4b2972c747c678d343d958c8793df1835c3651fb12"
+          },
+          {
+            "name": "aspnetcore-runtime-composite-osx-x64.tar.gz",
+            "rid": "osx-x64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-runtime-composite-11.0.1-osx-x64.tar.gz",
+            "hash": "482dee694b755ee320e463cb0eb280816f6d487c266ce3f08f81e654a3d3e5169fa2c7e7f3743675b932ef23d797dffa497fbaff1111dee59147a10c140446ac"
+          },
+          {
+            "name": "aspnetcore-targeting-pack-linux-arm64.tar.gz",
+            "rid": "linux-arm64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-targeting-pack-11.0.1-linux-arm64.tar.gz",
+            "hash": "9556c890919e5109101f0be45f58eb05e6cc592d1333cdd75970b52a989ce297e782f54779d7406ada33985771c3a02645e245f5160385622840b8428675fc83"
+          },
+          {
+            "name": "aspnetcore-targeting-pack-linux-x64.tar.gz",
+            "rid": "linux-x64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-targeting-pack-11.0.1-linux-x64.tar.gz",
+            "hash": "a83f0441ca560640dfab13599f4a28cc839bf7727f7318c6a716a4b16f9581f6d274d8e2ee35ed438177fb6335c2e5cc77458d448419a87c3d3f4d36d798cddf"
+          },
+          {
+            "name": "aspnetcore-targeting-pack-osx-arm64.tar.gz",
+            "rid": "osx-arm64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-targeting-pack-11.0.1-osx-arm64.tar.gz",
+            "hash": "4c27b188023fa1aebfcd1a3dc1618576561db64959822bc6925842042757d2ed7cee07beee8f4dba5760d221ba5cadf73a34ea2e2ca677e89f78c2095a1f9257"
+          },
+          {
+            "name": "aspnetcore-targeting-pack-osx-x64.tar.gz",
+            "rid": "osx-x64",
+            "url": "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/11.0.1/aspnetcore-targeting-pack-11.0.1-osx-x64.tar.gz",
+            "hash": "0636542744aba64afb0d89c7267cf01f4b9f0dbe8762b1ebf6dc14008691823096a9bc87b0eab500647e71e086da8384ff52a7d5cf505a737a42c736cf024061"
+          }
+        ]
+      }
+    }
+  ]
+}

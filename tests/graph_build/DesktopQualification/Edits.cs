@@ -107,7 +107,7 @@ internal static partial class Desktop
         string parent = Parent(producer);
         string rc = Combine(parent, "rc");
         string? dotnet = Environment.GetEnvironmentVariable("DOTNET_ROOT");
-        Require(!string.IsNullOrWhiteSpace(dotnet), "Set DOTNET_ROOT to the 11.0.100 SDK root");
+        Require(!string.IsNullOrWhiteSpace(dotnet), "Set DOTNET_ROOT to the 11.0.101 SDK root");
         string sync = Combine(parent, "sync-bin/ProjectSync.dll");
         if (!File.Exists(sync)) sync = Combine(Root, "tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll");
         var command = Command(producer, Combine(dotnet!, "dotnet.exe"), sync, producer, Combine(rc, "sdk", SdkRc), "driver/Runtime.proj",

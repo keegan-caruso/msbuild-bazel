@@ -2,7 +2,7 @@ tasks:
   public_api:
     name: Load the public MSBuild rules
     platform: ubuntu2404
-    bazel: 9.3.3
+    bazel: 9.4.0
     build_targets:
       - '@rules_msbuild//msbuild:defs.bzl'
       - '@rules_msbuild//msbuild:toolchain_type'
@@ -12,6 +12,6 @@ bcr_test_module:
     layout:
       name: Assemble files using the released helpers
       platform: ubuntu2404
-      bazel: 9.3.3
+      bazel: 9.4.0
       build_targets:
         - //:layout

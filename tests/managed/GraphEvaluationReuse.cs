@@ -18,9 +18,9 @@ public sealed class GraphEvaluationReuse : GraphFixture
             var sdk = args[2];
             Directory.SetCurrentDirectory(root);
             System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (context, name) =>
-                File.Exists(Path.Combine(sdk, "sdk/11.0.100", name.Name + ".dll")) ? context.LoadFromAssemblyPath(Path.Combine(sdk, "sdk/11.0.100", name.Name + ".dll")) : null;
+                File.Exists(Path.Combine(sdk, "sdk/11.0.101", name.Name + ".dll")) ? context.LoadFromAssemblyPath(Path.Combine(sdk, "sdk/11.0.101", name.Name + ".dll")) : null;
             var options = new GraphEvaluationOptions(root, sdk);
-            MSBuildContext.ConfigureEnvironment(Path.Combine(sdk, "sdk/11.0.100"));
+            MSBuildContext.ConfigureEnvironment(Path.Combine(sdk, "sdk/11.0.101"));
             var contract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(args[1]))!;
             using (var first = new GraphInputs(contract, options))
             {

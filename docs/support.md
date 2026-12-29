@@ -1,6 +1,8 @@
 # Support and limits
 
-Baseline: Bazel **9.3.3**, .NET SDK **11.0.100**, runtime **11.0.0**, and [native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) helpers. Full pre-retirement and earlier Bazel 8.8–9.3.2 logs are preserved at pinned revision [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md).
+The downloaded toolchain uses Bazel **9.4.0**, .NET SDK **11.0.101**, runtime **11.0.1**, and [native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) helpers. The [source SDK](api.md#build-sdk-110100-from-source) still targets 11.0.100. Full pre-retirement and earlier Bazel 8.8–9.3.2 logs are preserved at pinned revision [`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md).
+
+The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS ARM64. The matrix also includes earlier results on the versions recorded below.
 
 ## Current support matrix
 
@@ -40,9 +42,19 @@ On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`comp
 
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
-With Bazelisk 1.29.0 and no checkout-local tool installation, `bazelisk --version` reported Bazel 9.3.3. `bazelisk run //tests/suites:dotnet -- --version` reported SDK 11.0.100. Replacing `--version` with `--print-sdk-root` returned the SDK directory in Bazel’s repository cache. See [standalone tools](../CONTRIBUTING.md#standalone-tools).
+On macOS ARM64, Bazelisk 1.31.0 selected Bazel 9.4.0 and `bazelisk run //tests/suites:dotnet -- --version` reported SDK 11.0.101. With the module lock enforced, 288 repository and analysis targets and eight nested checks passed across two Macs, including MTP and VSTest coverage.
 
-On macOS ARM64, `bazelisk test //tests/suites:starlark_lint //tests/suites:managed_ToolChecks //tests/suites:tooling_test_desktop_harness` passed. The [Starlark tools](../CONTRIBUTING.md#checks) reported Buildifier and Buildozer 8.2.1. With `RULES_MSBUILD_BAZEL_MODE=batch`, the graph fixture ran `info workspace` in a temporary workspace pinned to `0.0.0`. Bazelisk selected the rules checkout’s 9.3.3 and returned the temporary workspace path.
+The managed tests skipped three Linux package cases and one Windows SDK path case on macOS. The Windows launcher checks use a synthetic toolchain for analysis. Native Windows and Linux execution need separate validation.
+
+```sh
+bazelisk test //tests/suites:repo_checks //tests/analysis:all \
+    //tests/integration:execution_requirements //tests/integration:sdk_repository \
+    //tests/integration:quickstart //tests/integration:init_tests \
+    //tests/integration:graph_protocols //tests/integration:graph_coverage \
+    --lockfile_mode=error --jobs=2 --local_test_jobs=1 --test_output=errors
+```
+
+See [standalone tools](../CONTRIBUTING.md#standalone-tools) and [Starlark tools](../CONTRIBUTING.md#checks) for setup. The Ubuntu image results below use the previous pins.
 
 On Apple silicon, `bash scripts/build-apple-container-image.sh` staged the verified Linux SDK and Bazelisk archives. Both the image build and the guest reported Bazel 9.3.3. In that Ubuntu 26.04 ARM64 image, `bash scripts/run-apple-container.sh bazelisk test //tests/suites:fast_unit_tests --jobs=2 --local_test_jobs=1` passed all 10 fast tests with the [prebuilt image settings](../CONTRIBUTING.md#linux-on-apple-silicon).
 
@@ -133,7 +145,7 @@ bazelisk test //tests/suites:source_sdk_tests //tests/suites:runtime_tests \
   //tests/suites:tooling_test_system_bwrap
 ```
 
-The [SDK driver](../tests/source_sdk/README.md), [runtime preparation and measurement tools](../tests/runtime/README.md) and [graph qualification commands](../tests/graph_build/upstream/README.md) use SDK 11.0.100. Bazel builds their self-tests with the declared SDK. For standalone runs, `scripts/managed.sh` uses `RULES_MSBUILD_DOTNET_ROOT` or asks Bazelisk for the pinned SDK. Python still handles host setup, native archive generation, the SDK-absent product check and selected fixture helpers. The optional zstd experiment needs Python 3.14 and libzstd 1.5.7.
+The [SDK driver](../tests/source_sdk/README.md), [runtime preparation and measurement tools](../tests/runtime/README.md) and [graph qualification commands](../tests/graph_build/upstream/README.md) use SDK 11.0.101. Bazel builds their self-tests with the declared SDK. For standalone runs, `scripts/managed.sh` uses `RULES_MSBUILD_DOTNET_ROOT` or asks Bazelisk for the pinned SDK. Python still handles host setup, native archive generation, the SDK-absent product check and selected fixture helpers. The optional zstd experiment needs Python 3.14 or 3.15 with libzstd 1.5.7.
 
 On macOS ARM64, six runtime contract variants and five native component fixtures matched the previous bytes. The managed assembly command reproduced the ARM64 and x64 runtime and x64 SDK declarations. A downloaded SDK 11 workspace passed Pack, package consumption and edit, Razor rendering, and Publish/run. Package payloads matched despite ZIP timestamp differences. Regenerated SDK input archives can have new digests because the managed writer normalizes tar headers. Seed fresh workspaces before comparing cache hits.
 

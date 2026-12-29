@@ -60,6 +60,7 @@ internal sealed partial class Scenario
         }
         finally { Environment.SetEnvironmentVariable("RULES_MSBUILD_BAZEL", old); }
 
+        Write("global.json", JsonSerializer.Serialize(new { sdk = new { version = sdk, rollForward = "disable" } }));
         Declare("sdk", "source = True, global_json = \"//:global.json\"");
         Contains(BazelStdout("query", stages), "//msbuild/source_sdk:compiler.sh");
         foreach (var source in new[] { "True", "False" })

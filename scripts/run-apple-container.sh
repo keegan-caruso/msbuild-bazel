@@ -8,7 +8,7 @@ fi
 command -v container >/dev/null || { echo 'Install Apple container first.' >&2; exit 1; }
 if [[ $# == 0 ]]; then echo 'Usage: bash scripts/run-apple-container.sh COMMAND [ARGS...]' >&2; exit 2; fi
 arch="${RULES_MSBUILD_CONTAINER_ARCH:-arm64}"
-image="${RULES_MSBUILD_CONTAINER_IMAGE:-ubuntu@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96}"
+image="${RULES_MSBUILD_CONTAINER_IMAGE:-ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd}"
 case "$arch" in arm64|amd64) ;; *) echo 'RULES_MSBUILD_CONTAINER_ARCH must be arm64 or amd64.' >&2; exit 2 ;; esac
 rosetta=()
 if [[ "$arch" == amd64 ]]; then rosetta=(--rosetta); fi

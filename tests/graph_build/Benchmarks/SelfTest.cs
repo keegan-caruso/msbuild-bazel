@@ -14,6 +14,11 @@ internal sealed partial class Qualification
         var root = Combine(folder, "fixture");
         Generate(root, [2, 2], 1, Rules, split: true);
         Require(Digest(Combine(root, "Leaf0/Payload.bin")) == "e0d0ce5b7562a183e69d8f5e946527dd66df1fe5c72882bb3ffa59caf3c77758", "Payload changed");
+        var sourceFixture = Combine(folder, "source-fixture");
+        Generate(sourceFixture, [1, 1], 0, Rules, sdkVersion: SourceSdkVersion);
+        foreach (var (path, version) in new[] { (root, ReleaseSdkVersion), (sourceFixture, SourceSdkVersion) })
+            Require((string?)Read(Combine(path, "global.json"))["sdk"]!["version"] == version &&
+                (string?)Read(Combine(path, "contract.json"))["SdkVersion"] == version, "SDK selection differs from the contract");
         var projects = Read(Combine(root, "contract.json"))["Projects"]!.AsObject();
         Require(projects.Count == 7 && projects[Entry]!["DependencyCopies"]!.AsObject().Count == 12
             && Groups([2, 2]).Values.SelectMany(x => x).Order().SequenceEqual(projects.Select(p => p.Key).Order()), "Fan-out ownership");

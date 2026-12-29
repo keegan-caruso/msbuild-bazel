@@ -5,7 +5,7 @@ load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action", "unified_nat
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load(":providers.bzl", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
-load(":shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
+load(":shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _shell_launcher_attrs = "shell_launcher_attrs")
 load(":test_options.bzl", _TEST_OPTIONS_ATTRS = "TEST_OPTIONS_ATTRS", _validate_test = "validate_test")
 
 def _project_key(graph, project, framework):
@@ -175,7 +175,7 @@ msbuild_graph_binary = rule(
     implementation = _runtime,
     attrs = _RUNTIME_ATTRS,
     executable = True,
-    toolchains = ARTIFACT_TOOLCHAINS + [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+    toolchains = ARTIFACT_TOOLCHAINS + [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False)] + _SHELL_LAUNCHER_TOOLCHAINS,
 )
 
 def graph_test_rule(extra_attrs = {}, **options):
@@ -191,9 +191,9 @@ def graph_test_rule(extra_attrs = {}, **options):
     return rule(
         implementation = _test,
         attrs = _RUNTIME_ATTRS | extra_attrs | _TEST_OPTIONS_ATTRS,
-        toolchains = ARTIFACT_TOOLCHAINS + [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False), config_common.toolchain_type(_SHELL_TOOLCHAIN, mandatory = False)],
+        toolchains = ARTIFACT_TOOLCHAINS + [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False)] + _SHELL_LAUNCHER_TOOLCHAINS,
         test = True,
-        **options
+        **options,
     )
 
 msbuild_graph_test = graph_test_rule()

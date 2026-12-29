@@ -35,7 +35,7 @@ def runtime_package_check(name, bootstrap, version, rid, commit, managed_count):
 set -euo pipefail
 export LC_ALL=C
 (
-  cd "$(location :layout)"
+  cd "$(execpath :layout)"
   test -z "$$(find -L . ! -type f ! -type d -print -quit)"
   find -L . -type f -printf '%m %P\\n' | sort
   find -L . -type f -print0 | sort -z | xargs -0 sha256sum

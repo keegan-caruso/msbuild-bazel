@@ -22,7 +22,7 @@ from source_runtime.state import digest, locked_state, save as save_state, stage
 from source_runtime.validation import require_disk_space, validate_cache_url, validate_image_ref
 
 PREPARE = 'tests/runtime/Preparation/Preparation.csproj'
-CACHE_IMAGE = 'docker.io/buchgr/bazel-remote-cache@sha256:8109f1f39eb17d898cf51e08b41e4eabaaaeb1f584c2f22c1be45b7568fcc512'
+CACHE_IMAGE = 'docker.io/buchgr/bazel-remote-cache@sha256:10285c1183e606679eb450b725c2495c055a45eb532a6c80f6b6f9771f6d2f67'
 
 
 def call(*args, **kwargs):

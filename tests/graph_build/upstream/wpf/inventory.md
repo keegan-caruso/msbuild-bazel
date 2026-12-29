@@ -183,7 +183,7 @@ not exercise WindowsFormsIntegration or PresentationUI.
 
 Use a disposable source archive and keep the complete producer workspace,
 its `rc` SDK, `inputs.json`, declared tools and the ProjectSync build from
-the same checkout. Keep `DOTNET_ROOT` set to the 11.0.100 SDK used to run
+the same checkout. Keep `DOTNET_ROOT` set to the 11.0.101 SDK used to run
 the producer driver. Run the standalone consumer once with execution
 logging enabled and use the same short work path for the edit run.
 

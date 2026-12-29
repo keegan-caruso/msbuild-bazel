@@ -10,7 +10,7 @@ def _config(projects, references):
     return json.encode({
         "Version": 2,
         "Entry": projects[0] + ".csproj",
-        "SdkVersion": "11.0.100",
+        "SdkVersion": "11.0.101",
         "Properties": {"Configuration": "Release"},
         "SharedInputs": [],
         "DefinitionDigests": {project + ".csproj": "0" * 64 for project in projects},
@@ -101,7 +101,7 @@ def ordinary_partition_tests(name):
         contract_json = _config(projects, references),
         reference_inputs = True,
         resolve_external_dependencies = True,
-        **_attrs(projects, references)
+        **_attrs(projects, references),
     )
     analysis_test(name = name + "_shared_edges", targets = {"contracts": ":ordinary_scale__contracts", "root": ":ordinary_scale__N23"}, impl = _batch)
     projects = ["Leaf", "Spare", "Middle", "Tail", "SoloTail", "Left", "Right", "Top"]

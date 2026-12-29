@@ -83,10 +83,10 @@ HOST
 done
 for newline in lf crlf; do
     work="$folder/$newline"
-    mkdir -p "$work/SDK with spaces/sdk/11.0.100/space directory"
+    mkdir -p "$work/SDK with spaces/sdk/11.0.101/space directory"
     (
         cd "$work"
-        files=('SDK with spaces/dotnet.exe' 'SDK with spaces/sdk/11.0.100/space directory/reference file.dll')
+        files=('SDK with spaces/dotnet.exe' 'SDK with spaces/sdk/11.0.101/space directory/reference file.dll')
         for file in "${files[@]}"; do printf '%s' "$file" > "$file"; done
         ending='\n'
         test "$newline" != crlf || ending='\r\n'

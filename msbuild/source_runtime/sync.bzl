@@ -96,7 +96,7 @@ def _sync(ctx):
         OutputGroupInfo(
             root_files = depset(root_files.values() + [config]),
             projection_inventory = depset([inventory]),
-            **groups
+            **groups,
         ),
     ]
 

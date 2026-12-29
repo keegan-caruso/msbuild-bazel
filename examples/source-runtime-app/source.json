@@ -9,12 +9,12 @@
     "version": "10.0.0"
   },
   "sdk": {
-    "version": "11.0.100",
-    "runtime_version": "11.0.0",
+    "version": "11.0.101",
+    "runtime_version": "11.0.1",
     "platform": "linux-arm64",
     "urls": [
-      "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-linux-arm64.tar.gz"
+      "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-arm64.tar.gz"
     ],
-    "integrity": "sha512-z6JIuxN3YG6GhgL7W01m+ha3VGFWWTk30ZgvfyFC5t7XbXHEom79q5n4fEarQMPGcqsbV+9/olRJ7+WxQKVa9A=="
+    "integrity": "sha512-y40jUs1yns/b933w9PzTUwSRO/SmrURsB6g7iBkKUeyVpkM3LeylHl1a4kp+U580fa77f4s6INr3yE19aEfefg=="
   }
 }

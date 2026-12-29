@@ -31,7 +31,7 @@ internal sealed partial class Qualification
             string inputs = Combine(temp, "inputs.json");
             Write(inputs, new { Inputs = Array.Empty<string>(), Packages = new[] { new { Id = "Microsoft.AspNetCore.App.Internal.Assets", Version = "11.0.0", Runfile = "package" } }, PackageLock = "//:packages" });
             string Tool(string name) => Env("RULES_MSBUILD_" + name.ToUpperInvariant(), Combine(Rules, $"tools/{name}/bin/Release/net11.0/{name}.dll"));
-            Run(Rules, [Tool("ProjectSync"), root, Combine(Sdk, "sdk/11.0.100"), "App/App.csproj", "--inputs", inputs,
+            Run(Rules, [Tool("ProjectSync"), root, Combine(Sdk, "sdk/11.0.101"), "App/App.csproj", "--inputs", inputs,
                 "--runfiles", temp, "--package-build"], executable: Dotnet);
             string Build(string marker)
             {

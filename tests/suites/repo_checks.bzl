@@ -171,7 +171,7 @@ def release_bundle(name, **kwargs):
         name = "package_release_tool",
         srcs = ["package_release.py"],
         main = "package_release.py",
-        python_version = "3.14",
+        python_version = "3.15",
         tags = ["manual"],
     )
     _release_bundle(name = name, **kwargs)

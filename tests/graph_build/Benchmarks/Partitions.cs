@@ -3,15 +3,15 @@ using System.IO.Compression;
 internal sealed partial class Qualification
 {
     private JsonNode Prepare(string root, int[] sizes, int kib, string plan, bool restricted, string? profile,
-                             bool executable, bool ordinary, bool sandbox, bool share)
+                             bool executable, bool ordinary, bool sandbox, bool share, string sdkVersion = ReleaseSdkVersion)
     {
-        Generate(root, sizes, kib, Rules);
+        Generate(root, sizes, kib, Rules, sdkVersion: sdkVersion);
         if (executable) Executable(root, true);
         var mappings = Mappings(executable, ordinary ? "false" : null);
         if (profile != null) mappings["partitioning"] = new JsonObject { ["profile"] = Read(profile) };
         Write(Combine(root, "mappings.json"), mappings);
         const string prefix = "PROJECT_SYNC_PARTITIONS ";
-        var output = Dot(Rules, Tool("ProjectSync"), root, Combine(Sdk, "sdk/11.0.100"), Entry, "--mappings", "mappings.json", "--partition-report");
+        var output = Dot(Rules, Tool("ProjectSync"), root, Combine(Sdk, "sdk", sdkVersion), Entry, "--mappings", "mappings.json", "--partition-report");
         var graph = JsonNode.Parse(output.Split('\n').Single(x => x.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..])!;
         var groups = Groups(sizes);
         if (plan == "paired")
@@ -29,7 +29,7 @@ internal sealed partial class Qualification
         };
         if (share) options += ", share_restore=True";
         if (sandbox) options += ", sandbox_inputs=True";
-        if (restricted) File.AppendAllText(Combine(root, "MODULE.bazel"), "bazel_dep(name=\"platforms\", version=\"1.0.0\")\n");
+        if (restricted) File.AppendAllText(Combine(root, "MODULE.bazel"), "bazel_dep(name=\"platforms\", version=\"1.1.0\")\n");
         File.WriteAllText(Combine(root, "BUILD.bazel"), $"""
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")
@@ -105,7 +105,8 @@ internal sealed partial class Qualification
         string folder = options.Paths(1)[0];
         Fresh(folder);
         string root = Combine(Resolved(folder), "workspace");
-        var graph = Prepare(root, sizes, kib, plan, restricted, profile, sdk, ordinary, sandbox, share);
+        string sdkVersion = seed != null ? SourceSdkVersion : archive != null ? ArchiveSdkVersion(archive) : ReleaseSdkVersion;
+        var graph = Prepare(root, sizes, kib, plan, restricted, profile, sdk, ordinary, sandbox, share, sdkVersion);
         if (sdk) graph["sdk"] = seed == null ? ArchiveSdk(root, archive!, managed) : SourceSdk(root, seed);
         Write(Combine(folder, "graph.json"), graph);
         List<string> command = ["--batch", "--output_base=" + Combine(folder, "bazel")];
@@ -170,7 +171,7 @@ internal sealed partial class Qualification
                     && (!share || Number("MSBuildSdkDigest") == 0), "Missing sandbox inputs or unexpected digest");
                 var sdkLayout = Directory.GetDirectories(Combine(root, "bazel-out"), "*-exec*").Select(p => Combine(p, "bin/layout")).Single(Directory.Exists);
                 string value = Run(layout, [Combine(layout, "Entry.dll")], executable: Combine(sdkLayout, "dotnet")).Output.Trim();
-                Require(value == $"{expected} 11.0.0", value);
+                Require(value == $"{expected} {RuntimeVersion(sdkVersion)}", value);
                 if (native)
                 {
                     Require(archive == null || Number("DotnetSdkRuntime") == 0, "Unexpected runtime action");

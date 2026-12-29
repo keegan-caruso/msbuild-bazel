@@ -15,7 +15,7 @@ On macOS ARM64, use the repository's [standalone SDK](../../../CONTRIBUTING.md#s
 export RULES_MSBUILD_DOTNET_ROOT="$(bazelisk run //tests/suites:dotnet -- --print-sdk-root)"
 ```
 
-On Windows x64 set `RULES_MSBUILD_DOTNET_ROOT` to an SDK 11.0.100 directory.
+On Windows x64 set `RULES_MSBUILD_DOTNET_ROOT` to an SDK 11.0.101 directory.
 In Git Bash use absolute Windows paths with forward slashes. From either shell:
 
 ```sh

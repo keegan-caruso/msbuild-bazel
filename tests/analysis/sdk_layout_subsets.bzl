@@ -13,7 +13,7 @@ def _fixture(ctx):
         "host/fxr/core.so",
         "shared/Microsoft.NETCore.App/core.dll",
         "shared/Microsoft.AspNetCore.App/web.dll",
-        "sdk/11.0.100/Roslyn/csc.dll",
+        "sdk/11.0.101/Roslyn/csc.dll",
         "packs/Microsoft.AspNetCore.App.Ref/ref.dll",
         "packs/Microsoft.NETCore.App.Ref/ref.dll",
         "templates/template.nupkg",
@@ -53,7 +53,7 @@ _packs_rule = rule(implementation = _packs)
 
 def _subsets(env, targets, tree, replaced):
     base = "tests/analysis/sdk_subset_" + ("source" if tree else "downloaded") + "_input/"
-    compiler = ["dotnet", "host", "shared", "sdk"] if tree else ["dotnet", "host/fxr/core.so", "shared/Microsoft.NETCore.App/core.dll", "shared/Microsoft.AspNetCore.App/web.dll", "sdk/11.0.100/Roslyn/csc.dll"]
+    compiler = ["dotnet", "host", "shared", "sdk"] if tree else ["dotnet", "host/fxr/core.so", "shared/Microsoft.NETCore.App/core.dll", "shared/Microsoft.AspNetCore.App/web.dll", "sdk/11.0.101/Roslyn/csc.dll"]
     aspnet = ["packs"] if tree else ["packs/Microsoft.AspNetCore.App.Ref/ref.dll"]
     expected = [base + path for path in compiler + ([] if replaced else aspnet)]
     packs = "tests/analysis/sdk_subset_packs/"

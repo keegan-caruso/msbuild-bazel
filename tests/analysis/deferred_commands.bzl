@@ -91,7 +91,7 @@ def _sdk_args(env, target, large):
     args = build.argv[build.argv.index(archive.path):]
     env.expect.that_str(args[2]).equals("full")
     env.expect.that_str(args[3]).equals("Pack.A Pack.B" if large else "")
-    env.expect.that_str(args[4]).equals("11.0.100" if large else "")
+    env.expect.that_str(args[4]).equals("11.0.101" if large else "")
     env.expect.that_str(args[5]).equals(" ".join(["file" + str(index) + ".props" for index in range(256)]) if large else "")
     env.expect.that_str(args[6]).equals("DotnetTools FSharp" if large else "")
     env.expect.that_str(args[7]).equals("")
@@ -155,7 +155,7 @@ def deferred_command_tests(name):
         sdk_layout(
             name = target,
             archive = ":command_archive",
-            sdk_version = "11.0.100" if large else "",
+            sdk_version = "11.0.101" if large else "",
             sdk_files = ["file" + str(index) + ".props" for index in range(256)] if large else [],
             sdk_directories = ["DotnetTools", "FSharp"] if large else [],
             pack_names = ["Pack.A", "Pack.B"] if large else [],

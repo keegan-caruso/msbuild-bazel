@@ -20,11 +20,12 @@ internal sealed partial class Qualification
         (from dep in dependencies from ext in new[] { "dll", "pdb" } select $"{dep}.{ext}")
             .ToDictionary(file => $"{name}/bin/Release/net11.0/{file}", file => $"{GetFileNameWithoutExtension(file)}/bin/Release/net11.0/{file}");
 
-    private void Generate(string root, int[] sizes, int kib, string rules, bool split = false, bool keep = false, string? incrementalPrefix = null)
+    private void Generate(string root, int[] sizes, int kib, string rules, bool split = false, bool keep = false, string? incrementalPrefix = null, string sdkVersion = ReleaseSdkVersion)
     {
         Require(sizes.Length >= 2 && sizes.All(n => n > 0) && kib >= 0, "Invalid fan-out dimensions");
         Fresh(root);
         File.Copy(Combine(Rules, "global.json"), Combine(root, "global.json"));
+        if (sdkVersion != ReleaseSdkVersion) Edit(Combine(root, "global.json"), ReleaseSdkVersion, sdkVersion);
         string projectRoot = Combine(root, incrementalPrefix ?? "");
         var projects = new Dictionary<string, object>();
         var closure = new Dictionary<string, string[]>();
@@ -79,7 +80,7 @@ internal sealed partial class Qualification
         }
         Write(Combine(root, "contract.json"), new
         {
-            Version = 1, Entry, SdkVersion = "11.0.100", Properties = new { Configuration = "Release", DisableTransitiveProjectReferences = "true" },
+            Version = 1, Entry, SdkVersion = sdkVersion, Properties = new { Configuration = "Release", DisableTransitiveProjectReferences = "true" },
             SharedInputs = new[] { "global.json" }, Projects = projects
         });
         var extra = split ? $"split_outputs=True,project_outputs={Literal(outputs)},project_artifacts={Literal(artifacts)},runtime_copies={Literal(copies)}," : "";
@@ -140,7 +141,7 @@ internal sealed partial class Qualification
         string root = options.Paths(1)[0];
         Require(!(core && lean) && group is "branch" or "leaf" or "pair" && Directory.Exists(feed), "Invalid locked fixture options or feed");
         var sizes = Enumerable.Repeat(width, width).ToArray();
-        Generate(root, sizes, 64, Rules);
+        Generate(root, sizes, 64, Rules, sdkVersion: ArchiveSdkVersion(archive));
         var build = Combine(root, "BUILD.bazel");
         File.WriteAllText(build, "");
         ArchiveSdk(root, archive, true, core || lean, lean);
@@ -194,7 +195,7 @@ internal sealed partial class Qualification
             {
                 generatedBy = "RulesMSBuild.NuGetUpdate",
                 version = 1,
-                sdkVersion = "11.0.100",
+                sdkVersion = (string)Read(Combine(root, "global.json"))["sdk"]!["version"]!,
                 projects = new[] { projectPrefix + Entry },
                 configuration = "Release",
                 lockFiles = Directory.GetFiles(root, "packages.lock.json", SearchOption.AllDirectories)

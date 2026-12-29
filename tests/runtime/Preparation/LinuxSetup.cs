@@ -134,7 +134,7 @@ internal static partial class Preparation
                 ["workspace"] = Combine(output, "workspace"), ["bazelCacheReadOnly"] = true, ["bazelWrapperSha256"] = Digest(wrapper),
                 ["environment"] = new JsonObject
                 {
-                    ["RULES_MSBUILD_BAZELISK"] = wrapper, ["RULES_MSBUILD_BAZEL"] = "/retired", ["USE_BAZEL_VERSION"] = "9.3.3",
+                    ["RULES_MSBUILD_BAZELISK"] = wrapper, ["RULES_MSBUILD_BAZEL"] = "/retired", ["USE_BAZEL_VERSION"] = "9.4.0",
                     ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "true", ["MSBUILDUSESERVER"] = "1"
                 }
             };
@@ -145,7 +145,7 @@ internal static partial class Preparation
             {
                 var cmd = LinuxCommand(output, state, action, []);
                 Require(cmd.FileName == wrapper && cmd.Environment["RULES_MSBUILD_BAZEL"] == wrapper &&
-                    cmd.Environment["USE_BAZEL_VERSION"] == "9.3.3" && cmd.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] == "false" &&
+                    cmd.Environment["USE_BAZEL_VERSION"] == "9.4.0" && cmd.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] == "false" &&
                     cmd.Environment["MSBUILDUSESERVER"] == "0", "Saved environment");
                 if (action == "test") Require(cmd.ArgumentList.Contains("--nocache_test_results") && cmd.ArgumentList.Contains("//:runtime_test"), "Test arguments");
             }

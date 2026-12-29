@@ -24,7 +24,7 @@ internal static partial class Desktop
     static string Fixture => Combine(Root, "tests/fixtures/windows-desktop");
     static string RecipePath => Combine(Graph, "upstream/winforms-live-products.json");
     static string Sdk(string root) => File.Exists(Combine(root, "global.json"))
-        ? (string)Read<JsonObject>(Combine(root, "global.json"))["sdk"]!["version"]! : "11.0.100";
+        ? (string)Read<JsonObject>(Combine(root, "global.json"))["sdk"]!["version"]! : "11.0.101";
     static string Encode(object value) => JsonSerializer.Serialize(value);
     static string Slash(string path) => path.Replace('\\', '/');
     static string Parent(string path) => GetDirectoryName(path)!;

@@ -37,7 +37,7 @@ public sealed class AppleContainer : ToolFixture
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container forwarding uses POSIX paths");
         const string script = "scripts/run-apple-container.sh";
-        const string pin = "ubuntu@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96";
+        const string pin = "ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd";
         const string cacheUrl = "RULES_MSBUILD_SHARED_CACHE_URL";
         const string socket = "RULES_MSBUILD_SHARED_CACHE_SOCKET";
         const string allowHttp = "RULES_MSBUILD_SHARED_CACHE_ALLOW_HTTP";
@@ -97,9 +97,9 @@ public sealed class AppleContainer : ToolFixture
         Assert.Contains("export BAZELISK_HOME=/acquisition/bazelisk", Read("guest"));
         Assert.Contains("ln -s /acquisition/downloads .cache/downloads", Read("guest"));
         env[acquisition] = null;
-        env["USE_BAZEL_VERSION"] = "9.3.3";
+        env["USE_BAZEL_VERSION"] = "9.4.0";
         var version = Capture("true");
-        var index = Array.IndexOf(version, "USE_BAZEL_VERSION=9.3.3");
+        var index = Array.IndexOf(version, "USE_BAZEL_VERSION=9.4.0");
         Assert.True(index > 0);
         Assert.Equal("-e", version[index - 1]);
 

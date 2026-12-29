@@ -105,7 +105,7 @@ internal static partial class Preparation
         TestSubset(root, native, sdk);
         Write(Combine(native, "inputs.json"), new { architecture = "arm64" });
         Reject(() => DeclareProduct(root, native, new JsonObject { ["platform"] = "linux-x64" }, sdk), "architectures differ");
-        Save("11.0.101");
+        Save("11.0.999");
         Reject(() => ReferencePacks(root, SdkVersion, sdk), "SDK version differs");
         packages.RemoveAt(1);
         Save();
