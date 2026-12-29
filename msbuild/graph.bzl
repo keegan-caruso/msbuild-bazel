@@ -31,11 +31,19 @@ load("//msbuild/private:sdk_identity.bzl", "same_sdk", _RunnerSdkInfo = "RunnerS
 MSBuildGraphInfo = _MSBuildGraphInfo
 MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
 graph_test_rule = _graph_test_rule
-msbuild_graph_binary = _msbuild_graph_binary
 msbuild_graph_layout = _msbuild_graph_layout
 msbuild_graph_layouts = _msbuild_graph_layouts
 msbuild_graph_output = _msbuild_graph_output
-msbuild_graph_test = _msbuild_graph_test
+
+def msbuild_graph_test(name, native_runfiles = None, **kwargs):
+    """Run a graph test, automatically using qualified read-only runfiles."""
+    kwargs.setdefault("automatic_runfiles", native_runfiles == None)
+    _msbuild_graph_test(name = name, native_runfiles = native_runfiles, **kwargs)
+
+def msbuild_graph_binary(name, native_runfiles = None, **kwargs):
+    """Launch a graph application, automatically using qualified read-only runfiles."""
+    kwargs.setdefault("automatic_runfiles", native_runfiles == None)
+    _msbuild_graph_binary(name = name, native_runfiles = native_runfiles, **kwargs)
 
 def _runner(ctx):
     tc = ctx.toolchains[_TOOLCHAIN]

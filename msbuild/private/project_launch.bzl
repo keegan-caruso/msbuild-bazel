@@ -125,7 +125,6 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     if split_inputs != None:
         fail("Split executable inputs require a compatible Windows launcher")
     launcher = ctx.actions.declare_file(ctx.label.name)
-    setup = ["resolve_runfile " + _quote(_runfile(ctx, row.file)) + "; copy_input \"$RULES_MSBUILD_RESOLVED_RUNFILE\" \"$temporary/\"" + _quote(row.destination) for row in runtime_data]
     outputs = ["output_directory " + _quote(path) for path in ctx.attr.test_output_dirs] if test else []
     collection = ["copy_output " + _quote(path) + " || copy_status=1" for path in ctx.attr.test_output_dirs] if test else []
     owned_environment = ["CORE_ROOT", "DOTNET_ROOT", "DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP"] + ["DOTNET_ROOT_" + architecture for architecture in ["X64", "X86", "ARM", "ARM64"]]
@@ -134,11 +133,21 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     # Resolve the executable itself directly from the declared SDK when available
     # to avoid copying host/shared via DotnetSdkRuntime.
     host_inputs = resolve_host_inputs(host)
+    aliases = {}
     if app_files:
+        # Keep physical siblings for manifest-only launches and .NET's
+        # canonical entry directory. Workspace symlinks use the same names.
+        for row in runtime_data:
+            link = app_files[row.destination]
+            if not link.short_path.startswith("../"):
+                aliases[link.short_path] = link
+        files = [file for file in app_files.values() if file.short_path not in aliases]
         setup = ['cd -- "$runtime"']
         resolve = """resolve_runfile %s
 input="${RULES_MSBUILD_RESOLVED_RUNFILE%%/*}" """ % _quote(_runfile(ctx, app_files[assembly]))
     else:
+        files = [runtime] + [row.file for row in runtime_data]
+        setup = ["resolve_runfile " + _quote(_runfile(ctx, row.file)) + "; copy_input \"$RULES_MSBUILD_RESOLVED_RUNFILE\" \"$temporary/\"" + _quote(row.destination) for row in runtime_data]
         resolve = """resolve_runfile %s
 input="$RULES_MSBUILD_RESOLVED_RUNFILE" """ % _quote(_runfile(ctx, runtime))
     ctx.actions.expand_template(
@@ -170,12 +179,12 @@ input="$RULES_MSBUILD_RESOLVED_RUNFILE" """ % _quote(_runfile(ctx, runtime))
             "@@EXPECTED@@": str(ctx.attr.expected_exit_code if test else 0),
         },
     )
-    files = app_files.values() if app_files else [runtime] + [row.file for row in runtime_data]
     info = shell_default_info(
         ctx,
         launcher,
         files = [host_inputs.input] + files,
         transitive_files = host_inputs.files,
+        symlinks = aliases,
         outputs = depset(app_files.values() if app_files else [runtime]),
     )
     return ([RunEnvironmentInfo(environment = ctx.attr.env)] if test else []) + [info]

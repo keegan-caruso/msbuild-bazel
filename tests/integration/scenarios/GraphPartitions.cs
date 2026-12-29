@@ -27,6 +27,17 @@ internal sealed partial class Scenario
     {
         Diamond();
         WorkerProperty(AppProject, "<UseAppHost>false</UseAppHost>");
+        Write("payload.txt", "declared data");
+        Append("App/Code.cs", """
+            if (args.Length > 0 && args[0] == "probe")
+            {
+                const string file = "data/space ' $value.txt";
+                foreach (var root in new[] { System.Environment.CurrentDirectory, System.AppContext.BaseDirectory })
+                    if (System.IO.File.ReadAllText(System.IO.Path.Combine(root, file)) != "declared data")
+                        throw new System.Exception(root);
+                System.Console.WriteLine("RUNFILES_DATA_OK");
+            }
+            """);
         const string other = "Other/Other.csproj";
         Copy(LeafProject, other);
         Write("Other/Code.cs", "public class Other {}");
@@ -34,6 +45,7 @@ internal sealed partial class Scenario
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
             msbuild_graph_binary(name="auto", graph=":parts", project="App/App.csproj")
+            msbuild_graph_binary(name="data_app", graph=":parts", project="App/App.csproj", data_paths={"payload.txt":"data/space ' $value.txt"})
             msbuild_graph_binary(name="copy", graph=":parts", project="App/App.csproj", native_runfiles=False)
             msbuild_graph_test(name="smoke", graph=":parts", project="App/App.csproj")
             app_graph(name="whole", split_outputs=True)
@@ -43,7 +55,7 @@ internal sealed partial class Scenario
         {
             Run(HostDotnet, SyncArguments(AppProject, other));
             string trace = Scratch + "/" + row + ".json";
-            Bazel("build", "//:parts", "//:whole", "//:auto", "//:copy", "//:smoke", "--output_groups=+workspace", "--execution_log_json_file=" + trace);
+            Bazel("build", "//:parts", "//:whole", "//:auto", "//:data_app", "//:copy", "//:smoke", "--output_groups=+workspace", "--execution_log_json_file=" + trace);
             MatchTree("parts.graph/workspace", "whole.graph/workspace");
             foreach (string layout in new[] { "auto.app", "smoke.app" })
             {
@@ -60,6 +72,15 @@ internal sealed partial class Scenario
             }
         }
         Build("seed", "app", "other");
+        var launcher = Path.GetFullPath("bazel-bin/data_app");
+        var tree = launcher + ".runfiles";
+        var directory = Launch(launcher, "probe");
+        directory.Environment["RUNFILES_DIR"] = tree;
+        Contains(Complete(directory), "RUNFILES_DATA_OK");
+        var manifest = Launch(launcher, "probe");
+        manifest.Environment["RUNFILES_MANIFEST_ONLY"] = "1";
+        manifest.Environment["RUNFILES_MANIFEST_FILE"] = tree + "_manifest";
+        Contains(Complete(manifest), "RUNFILES_DATA_OK");
         WorkerNode(other, "<!-- edit -->");
         Build("definition", "other");
     }

@@ -81,13 +81,14 @@ def _native_runtime(ctx, graph, directory, assembly, data):
     for f in metadata:
         files[f.basename] = f
     for row in data:
-        if not safe_relative_path(row.destination) or row.destination in files:
+        if not safe_relative_path(row.destination) or row.destination.lower() in occupied:
             fail("Unsafe or conflicting runfile: " + row.destination)
+        occupied[row.destination.lower()] = True
         files[row.destination] = row.file
     for path in files:
         parts = path.split("/")
         for i in range(1, len(parts)):
-            if "/".join(parts[:i]) in files:
+            if "/".join(parts[:i]).lower() in occupied:
                 fail("Conflicting runfile: " + path)
     links = {}
     for path, source in files.items():
