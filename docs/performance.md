@@ -399,6 +399,12 @@ Repeat the [direct staging experiment](#private-staging-for-selected-output-file
 
 Each graph referenced 4,624 distinct SDK input paths, down from 6,014. The overlap case lost five Bazel coverage-helper actions and gained shell runfiles for the 32 test launchers. All 1,288 shared actions had matching input and output paths after accounting for the SDK and shell changes. All 485 materialized JSON files matched after accounting for runtime-host versions and unordered source membership.
 
+### SDK inputs for graph actions
+
+Graph Build and Restore declare the SDK payload as inputs and keep the .NET host, graph runner and optional Linux helper as tools. Compared with `96de7728`, this change reduced median forced analysis of the 80-project chain from **76 to 64.5 ms**. All 20 pairs were faster, with a median paired saving of 12 ms. Unchanged analysis stayed at 2 ms.
+
+The [analysis-only procedure](#shared-rule-metadata-and-launcher-arguments) ran on macOS ARM64 with Bazelisk 1.31.0, Bazel 9.4.0 and the downloaded .NET SDK 11.0.101. All 569 actions retained their input paths, output paths and arguments. All 243 generated JSON files matched after parsing. These timings exclude execution and output verification.
+
 ### Deferred grouped selection and shared SDK classification
 
 On macOS ARM64, `b88caecf` and `84d69149` used Bazel 9.4.0, Bazelisk 1.31.0 and the downloaded .NET SDK 11.0.101. The candidate defers grouped selection, shares SDK classification between the toolchain and runner, and forwards runtime and bootstrap inputs as depsets. The [analysis-only procedure](#shared-rule-metadata-and-launcher-arguments) used eight warmup and 20 alternating measured pairs per workload. Times are medians of Bazel's analysis phase.
