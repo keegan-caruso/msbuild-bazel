@@ -93,6 +93,7 @@ internal sealed partial class Scenario
             "Selected contract does not match its own closure");
         CheckGroupActions("//:scoped", allGroups: true, "app", "leaf", "right");
         Bazel("build", "//:control", "--jobs=1");
+        Check(!File.Exists("bazel-bin/control.sync-prepared/graph.generated.bzl"), "Whole contract emitted a Starlark sidecar");
         CheckControlParity("Scoped contract differs from whole Sync");
         Check(Json(scopedContract)["Projects"]!["Right/Right.csproj"] is not null, "Missing imported Release edge");
 
@@ -238,7 +239,10 @@ internal sealed partial class Scenario
         string trace = Path.Combine(Temp, "group-scope.json");
         string[] groupArgs = allGroups ? ["--output_groups=+group_contracts"] : [];
         Bazel(["build", target, "--jobs=1", "--execution_log_json_file=" + trace, .. groupArgs]);
-        var groups = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare" && (bool?)action["cacheHit"] != true)
+        var preparations = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare").ToArray();
+        Check(preparations.All(action => action["listedOutputs"]!.AsArray().Count == 1 &&
+            action["listedOutputs"]![0]!.ToString().EndsWith("/graph.generated.json", StringComparison.Ordinal)), "Contract preparation declared a sidecar");
+        var groups = preparations.Where(action => (bool?)action["cacheHit"] != true)
             .Select(action => action["listedOutputs"]![0]!.ToString().Split(".sync-groups/")[1].Split('/')[0])
             .Order(StringComparer.Ordinal).ToArray();
         Check(groups.SequenceEqual(expected.Order(StringComparer.Ordinal)),

@@ -279,7 +279,7 @@ Three diagnostic traces per target set ran after the timed samples. The first fo
 
 ### Selected project output layouts
 
-Selecting only Entry's runtime directory did not give a repeatable no-op improvement. The [output selection option](api.md#compile-and-run-groups) remains experimental, and omitting it continues publishing all project layouts.
+With the pre-fix staging implementation measured below, selecting only Entry's runtime directory did not give a repeatable no-op improvement. The [output selection option](api.md#compile-and-run-groups) remains experimental, and omitting it continues publishing all project layouts. The later [private staging comparison](#private-staging-for-selected-output-files) holds selection fixed and changes how its exact products are published.
 
 At `34419dbb`, the corrected package-free 1,000-project `src/` fixture used 34 groups on the same macOS ARM64 MacBook Pro, Bazel 9.3.3, SDK 11.0.100, two jobs and single-node MSBuild. Each pair used identical rules and inputs. The only difference within each pair was `output_layouts`. The original Restore layout and the IG23 flat owned-assets prototype were measured separately. The flat Restore patch remains a local experiment and is not part of the default implementation.
 
@@ -311,6 +311,44 @@ bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj increment
 ```
 
 For paired timing, retain both grouped producer bases and follow the persistent-server command method above using each `seed.command.json`. Treat the first cache-off invocation as an untimed seed, verify the delivered hashes and modes, then use six warmup rounds, 30 alternating pairs and separate profiles. Keep the original Restore comparison separate from any flat prototype patch. Retained commands, traces, verifiers and inventories are under `.cache/qualified-artifacts/incremental-80559c47/ig28/` in the qualification workspace.
+
+### Private staging for selected output files
+
+The previous implementation moved individual products through `other/` and left empty parent directories behind. Publishing those files directly reduced warm no-op medians by 44% when `output_layouts` omitted library layouts. The default still publishes every layout through its existing path. This experiment measures no speedup for that unchanged default.
+
+The retained IG28 selected producer at `34419dbb` and the staging change at `76aee0d0` used the same package-free 1,000-project `src/` fixture, 34 groups and original Restore layout with 6,093 loose files. Both selected only Entry's complete runtime directory and retained the same assembly products. These runs used the same macOS ARM64 MacBook Pro, Bazel 9.3.3, SDK 11.0.100, two jobs and single-node MSBuild. They include neither the flat Restore prototype nor the grouped reference-manifest experiment.
+
+| Request | Pre-fix selected, median / p95 (ms) | Direct staging, median / p95 (ms) | Paired median saved (ms) | Faster pairs / 30 |
+| --- | ---: | ---: | ---: | ---: |
+| All 35 targets | 339.53 / 351.98 | 190.57 / 203.02 | 146.49 | 30 |
+| Delivery | 335.19 / 339.92 | 187.19 / 193.73 | 148.12 | 30 |
+
+Separate persistent servers ran serial cache-off commands with output verification enabled. Each request used six balanced warmup rounds and 30 alternating pairs. Wall times include Bazelisk and execution logging, exclude profiling and use nearest-rank p95. Twelve separate balanced all-target profile pairs measured inclusive main-thread spans. All 168 repeats recorded zero spawns and retained their server PID. An untimed cache-off baseline prime also executed zero spawns. The fresh prototype seed compiled all 1,000 projects with the same 140-spawn distribution as the retained baseline seed.
+
+| Metric | Pre-fix selected | Direct staging |
+| --- | ---: | ---: |
+| Median output verification (ms) | 227.08 | 75.85 |
+| Median `statFiles` (ms) | 225.58 | 74.52 |
+| `other/` directories, including 34 roots | 8,067 | 42 |
+| All Build and Restore directories, including roots | 24,360 | 16,335 |
+| Declared Build and Restore files | 10,161 | 10,161 |
+
+Before and after timing, all 10,093 non-diagnostic declared Build/Restore files matched by path, SHA-256 and Unix mode, as did all 2,002 delivered files and 102 Sync/contract files. Together they account for all 12,197 non-diagnostic exports. These declared file counts exclude 34 Bazel `*-0.params` files present on disk but absent from the export manifests. All 68 diagnostic report paths and modes remained present. Report timing, allocation and private-workspace values differ. Normalized compiler projects, evaluated project counts, intermediate ownership and operation counts matched across all 34 groups. Exactly 8,025 synthetic directories disappeared, with every other directory retained. Full-layout Entry remained unchanged. These results cover selected layouts on one package-free fixture and host. They do not qualify package-backed performance or other platforms.
+
+Use the [selected-layout fixture commands](#selected-project-output-layouts) and persistent-server pairing method above with identical `--entry-layout-only` fixtures on both revisions. Retained commands, traces, full report JSON, verifiers and inventories are under `.cache/qualified-artifacts/incremental-80559c47/ig32/` in the qualification workspace.
+
+### JSON-only contract preparation
+
+On macOS ARM64, `ebc85e7c` compared JSON-only Sync with the original-Restore, selected-publication control at `1c648e8e`, before direct output staging. Both used the same 1,000-project `src/` fixture, 34 separate Restores, Bazel 9.3.3, SDK 11.0.100 and two jobs. The baseline reused its retained producer. Only the candidate was seeded fresh. Caches were off. Six balanced warmup rounds preceded 30 balanced timing pairs per target set, with 12 separate all-target profile pairs.
+
+| Target set | Baseline median / p95 (ms) | JSON-only median / p95 (ms) | Paired median / p95 difference (ms) | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| All 35 targets | 340.03 / 345.88 | 323.02 / 334.29 | -16.45 / +1.19 | 28/30 |
+| Delivery | 332.09 / 339.74 | 320.39 / 325.21 | -11.55 / +12.43 | 25/30 |
+
+All repeats recorded zero spawns with stable server PIDs. All 34 JSON contracts matched byte for byte. All 2,002 delivered paths, hashes and modes matched. Sync files fell from 68 to 34, removing 5,704,606 bytes of Starlark sidecars. Separate same-target profile medians (11 samples) reduced output verification from 225.03 to 211.03 ms and `statFiles` from 223.75 to 209.79 ms.
+
+All 150 analysis tests, `managed_PreparedInputs`, `project_groups`, `nuget_update` and `group_qualification` passed on this host. `cached_sync` was skipped by its Linux ARM64 constraint. Explicit and prepared publishers retain both files. This result covers original Restore with selected publication. It does not measure cold Sync speedup, flat Restore, or fresh-cache recovery. The saving must not be added to the separate direct output staging result. Raw [incremental driver](../tests/graph_build/Benchmarks/Incremental.cs) commands, paired traces and inventories are preserved outside Git under `incremental-80559c47/ig30`.
 
 ## Bazel-only recovery after project-cache retirement
 

@@ -147,6 +147,7 @@ internal static class Program
         };
         CliHost.RejectUnknownOptions(projectsArg);
         var checkOpt = new Option<bool>("--check");
+        var contractOnlyOpt = new Option<bool>("--contract-only");
         var partitionReportOpt = new Option<bool>("--partition-report");
         var packageBuildOpt = new Option<bool>("--package-build");
         var inferReferencesOpt = new Option<bool>("--infer-references");
@@ -170,6 +171,7 @@ internal static class Program
         root.Add(sdkDirectoryArg);
         root.Add(projectsArg);
         root.Add(checkOpt);
+        root.Add(contractOnlyOpt);
         root.Add(partitionReportOpt);
         root.Add(packageBuildOpt);
         root.Add(inferReferencesOpt);
@@ -201,6 +203,11 @@ internal static class Program
             // Consume the runner setting before MSBuild imports environment variables as properties.
             var singleNode = Environment.GetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1";
             Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_SINGLE_NODE", null);
+            var contractOnly = parseResult.GetValue(contractOnlyOpt);
+            if (contractOnly && preparation is null)
+            {
+                throw new InvalidDataException("Contract-only output requires prepared Sync");
+            }
             var packageBuild = parseResult.GetValue(packageBuildOpt);
             var inferReferences = parseResult.GetValue(inferReferencesOpt);
             var compileMembership = parseResult.GetValue(compileMembershipOpt);
@@ -251,7 +258,8 @@ internal static class Program
                 DeclaredSources: preparation?.Sources,
                 InferReferences: inferReferences,
                 GroupPlan: groupPlan,
-                CompileMembership: compileMembership));
+                CompileMembership: compileMembership,
+                ContractOnly: contractOnly));
             return 0;
         });
 

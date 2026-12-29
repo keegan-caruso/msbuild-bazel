@@ -162,6 +162,7 @@ internal sealed partial class Scenario
         Bazel("test", "//:tests", "//:web_test", "//:published_test", "--remote_cache=", "--disk_cache=", "--test_output=errors", "--execution_log_json_file=" + graph);
         Bazel("build", "//:contract");
         Check(Hash(Contract) == Hash("bazel-bin/contract.sync-prepared/" + Contract), "Build contract differs from explicit sync");
+        Check(!File.Exists("bazel-bin/contract.sync-prepared/graph.generated.bzl"), "Locked contract emitted a Starlark sidecar");
         foreach (var (file, count) in new[] { (sync, 1), (graph, 0) })
         {
             var actions = Actions(file).Select(a => (string?)a["mnemonic"]).ToArray();

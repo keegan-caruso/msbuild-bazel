@@ -182,6 +182,53 @@ public sealed class GraphPackagingOutputs : ToolFixture
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelectedLayoutsKeepExactProductsOutOfOtherTree(bool omitted)
+    {
+        const string app = "src/app/bin/net11", lib = "src/lib/bin/net11", obj = "src/lib/obj/net11";
+        string[] files = [app + "/App.dll", lib + "/Library.dll", lib + "/Library.pdb", obj + "/ref/Library.dll", "src/lib/archive/result.txt"];
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { app, lib, obj, "src/retained" }, OutputFiles = new[] { files[^1] } });
+        Populate("staging", [.. files, app + "/data/config.json", lib + "/private.json", "src/retained/state.txt"]);
+        foreach (string directory in new[] { app + "/empty", lib + "/empty", "src/retained/empty" })
+            Directory.CreateDirectory(PathOf("staging/workspace/" + directory));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(PathOf("staging/workspace/" + files[1]), (UnixFileMode)493);
+        Json("staging/report.json", new { intermediates = new[] { new { Directory = obj, Reference = files[3] } } });
+        Json("plan.json", new { Files = files, Directories = omitted ? new[] { app } : new[] { app, lib }, OmittedDirectories = omitted ? new[] { lib } : Array.Empty<string>() });
+        Publish("staging", "output", plan: "plan.json");
+        Assert.Equal(files.Order(StringComparer.Ordinal), Files("output/files"));
+        foreach (string file in files) Assert.Equal(file, Read("output/files/" + file));
+        if (!OperatingSystem.IsWindows()) Assert.Equal((UnixFileMode)493, File.GetUnixFileMode(PathOf("output/files/" + files[1])));
+        Assert.Equal(app + "/data/config.json", Read("output/extras/" + app + "/data/config.json"));
+        Assert.True(Directory.Exists(PathOf("output/extras/" + app + "/empty")));
+        Assert.True(Directory.Exists(PathOf("output/other/src/retained/empty")));
+        Assert.Equal(new[] { "src/retained/state.txt" }, Files("output/other"));
+        Assert.Equal(!omitted, Directory.Exists(PathOf("output/other/src/lib")));
+        Assert.Equal(!omitted, Directory.Exists(PathOf("output/extras/" + lib + "/empty")));
+        Assert.Equal(omitted, Directory.Exists(PathOf("staging/workspace/" + lib + "/empty")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectSelectedProductsRejectMissingFilesAndSymlinks(bool link)
+    {
+        const string file = "src/lib/bin/Library.dll";
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "src/lib/bin" } });
+        Json("staging/report.json", new { });
+        Json("plan.json", new { Files = new[] { file }, Directories = Array.Empty<string>(), OmittedDirectories = new[] { "src/lib/bin" } });
+        if (link)
+        {
+            Write("input.dll", "private");
+            Directory.CreateDirectory(PathOf("staging/workspace/src/lib/bin"));
+            File.CreateSymbolicLink(PathOf("staging/workspace/" + file), PathOf("input.dll"));
+        }
+        string result = Publish("staging", "output", plan: "plan.json", success: false);
+        Assert.Contains(link ? "Symlinks are not supported" : "Missing declared assembly product", result);
+        Assert.Empty(Files("output/files"));
+    }
+
+    [Theory]
     [InlineData("unknown", "lib")]
     [InlineData("../app", "lib")]
     [InlineData("obj", "lib")]
