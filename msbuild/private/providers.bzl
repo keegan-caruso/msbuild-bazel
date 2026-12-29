@@ -2,7 +2,10 @@
 
 MSBuildPackageInfo = provider("Locked package extraction and shared immutable dependency rows.", fields = ["id", "version", "directory", "rows", "files", "archives", "archive_staging", "validations"])
 MSBuildPackageLockInfo = provider("Pinned NuGet package inventory with validated rows.", fields = ["rows", "files", "archives", "archive_staging", "validations", "archive_by_directory"])
-MSBuildLayoutInfo = provider("A composed artifact tree with explicit destinations.", fields = ["directory"])
+MSBuildLayoutInfo = provider("A composed artifact tree with explicit destinations.", fields = {
+    "directory": "Complete declared layout tree.",
+    "static_files": "Optional complete destination-to-File map for consumers that can use individual inputs.",
+})
 MSBuildRuntimeInfo = provider("Runtime host and its complete declared tree.", fields = ["directory", "entry_point", "launch_mode", "runtime_identifier", "version", "environment", "files", "runfiles_host", "product"])
 MSBuildToolInfo = provider("Complete build-time layout in the execution configuration.", fields = ["directory", "entry_point", "files"])
 MSBuildBindingInfo = provider("Declared task property bound to a tool artifact.", fields = ["tool", "property_name"])

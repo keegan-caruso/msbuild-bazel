@@ -121,18 +121,28 @@ def _mtp_posix_cross_managed_fallback(env, target):
     runfiles = paths(target[DefaultInfo].default_runfiles.files)
     env.expect.that_collection(runfiles).contains("tests/analysis/Runner.dll")
 
-def _windows_unified_executable(env, target):
+def _windows_pe(env, target):
     default = target[DefaultInfo]
-    env.expect.that_collection(default.default_runfiles.files.to_list()).contains(default.files_to_run.executable)
+    executable = default.files_to_run.executable
+    install = action(target, "MSBuildNativeLauncher")
+    env.expect.that_str(install.argv[1]).equals("install")
+    env.expect.that_collection(install.outputs.to_list()).contains_exactly([executable])
+    env.expect.that_str(executable.basename).equals(target.label.name + ".exe")
+    env.expect.that_collection(default.default_runfiles.files.to_list()).contains(executable)
+    return install
+
+def _windows_unified_executable(env, target):
+    _windows_pe(env, target)
     mnemonics = [a.mnemonic for a in target[TestingAspectInfo].actions]
     env.expect.that_collection(mnemonics).contains("MSBuildNativeLauncher")
     env.expect.that_collection(mnemonics).not_contains("MSBuildGraphRuntime")
     launch = request(target, ".launch.json")
     env.expect.that_bool(len(launch.get("runtimeLayout", [])) > 0).equals(True)
     env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet")
+    env.expect.that_str(launch["runtimeHost"]["directory"]).equals("")
 
 def _windows_legacy_executable(env, target):
-    install = action(target, "MSBuildNativeLauncher")
+    install = _windows_pe(env, target)
     env.expect.that_str(install.argv[0]).contains("launcher-template.txt")
     env.expect.that_str(install.argv[2]).contains("tests/analysis/dotnet")
     mnemonics = [a.mnemonic for a in target[TestingAspectInfo].actions]
@@ -141,6 +151,8 @@ def _windows_legacy_executable(env, target):
     launch = request(target, ".launch.json")
     env.expect.that_bool("runtimeLayout" in launch).equals(False)
     env.expect.that_bool("entryFile" in launch["runtimeHost"]).equals(False)
+    directories = [file.short_path for file in target[DefaultInfo].default_runfiles.files.to_list() if file.is_directory]
+    env.expect.that_collection([path[3:] if path.startswith("../") else "_main/" + path for path in directories]).contains(launch["runtimeHost"]["directory"])
 
 def native_launcher_tests(name):
     """Defines native launcher analysis controls.

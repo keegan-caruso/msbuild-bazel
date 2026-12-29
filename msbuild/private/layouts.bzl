@@ -32,12 +32,19 @@ def _layout(ctx):
     request = ctx.actions.declare_file(ctx.label.name + ".layout.json")
     args = layout_param_args(ctx)
     inputs = [request]
+    static_files = {}
     for target, path in ctx.attr.paths.items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1:
             fail("Layout paths require exactly one file or directory per label")
         add_layout_input(args, files[0], path)
         inputs.append(files[0])
+        if not files[0].is_directory and safe_relative_path(path):
+            static_files[path] = files[0]
+
+    # Tree expansion and duplicate destination checks require the layout action.
+    if len(static_files) != len(ctx.attr.paths):
+        static_files = {}
     ctx.actions.write(request, json.encode({"output": output.path}))
 
     artifact_action(
@@ -47,9 +54,24 @@ def _layout(ctx):
         outputs = [output],
         mnemonic = "MSBuildLayout",
     )
-    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
+    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output, static_files = static_files)]
 
 msbuild_layout = rule(implementation = _layout, attrs = {"paths": attr.label_keyed_string_dict(allow_files = True)}, toolchains = ARTIFACT_TOOLCHAINS)
+
+def _in_place_host(layout, path, data):
+    members = getattr(layout, "static_files", {})
+    entry = members.get(path)
+    if not entry or entry.basename != path:
+        return None
+
+    # The muxer probes beside its executable. Preserve both physical paths
+    # (manifest lookup) and logical paths (runfiles directory lookup).
+    physical = entry.path.removesuffix(path)
+    logical = entry.short_path.removesuffix(path)
+    for destination, file in members.items():
+        if file.path != physical + destination or file.short_path != logical + destination:
+            return None
+    return struct(dotnet = entry, files = depset(members.values(), transitive = data))
 
 def _runtime(ctx):
     path = ctx.attr.entry_point
@@ -68,7 +90,8 @@ def _runtime(ctx):
             fail("Runtime metadata is inherited from the produced layout")
     else:
         identity = product(ctx, ctx.attr.version)
-    directory = ctx.attr.layout[MSBuildLayoutInfo].directory
+    layout = ctx.attr.layout[MSBuildLayoutInfo]
+    directory = layout.directory
     data = [target[DefaultInfo].files for target in ctx.attr.data]
     files = depset([directory], transitive = data)
     runfiles_host = None
@@ -89,6 +112,8 @@ def _runtime(ctx):
                 transitive = [target[DefaultInfo].files for target in ctx.attr.runfiles_files] + data,
             ),
         )
+    elif ctx.attr.launch_mode == "dotnet" and path in ["dotnet", "dotnet.exe"]:
+        runfiles_host = _in_place_host(layout, path, data)
     return [DefaultInfo(files = files), identity, MSBuildRuntimeInfo(
         product = identity,
         directory = directory,

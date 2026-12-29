@@ -9,6 +9,7 @@ load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layo
 load(":bootstrap.bzl", "bootstrap_product")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
+_APPHOST = "11.0.1/runtimes/linux-arm64/native/apphost"
 
 def _pack(ctx):
     sdk = ctx.toolchains[_TOOLCHAIN]
@@ -49,17 +50,19 @@ _build_pack = rule(
 )
 
 def _apphost(ctx):
+    if ctx.file.host.is_directory:
+        fail("Expected a standalone apphost file")
     output = ctx.actions.declare_directory(ctx.label.name)
     ctx.actions.run_shell(
         inputs = [ctx.file.host],
         outputs = [output],
         arguments = [ctx.file.host.path, output.path],
-        command = 'install -D -m 755 "$1" "$2/11.0.1/runtimes/linux-arm64/native/apphost"',
+        command = 'install -D -m 755 "$1" "$2/%s"' % _APPHOST,
         mnemonic = "SourceAppHostPack",
     )
-    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
+    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output, static_files = {_APPHOST: ctx.file.host})]
 
-_build_apphost = rule(
+apphost_pack = rule(
     implementation = _apphost,
     attrs = {"host": attr.label(allow_single_file = True, mandatory = True)},
 )
@@ -75,7 +78,14 @@ def _sdk_impl(ctx):
     root = ctx.label.name + "/"
     dotnet = ctx.actions.declare_file(root + "dotnet")
     dirs = [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs"]]
-    packs = [ctx.file.references, ctx.file.runtime, ctx.file.apphost]
+
+    # The standalone pack also exports its only member. Install it directly
+    # here so the pack tree is only built when requested as a directory.
+    pack = ctx.attr.apphost
+    members = getattr(pack[MSBuildLayoutInfo], "static_files", {}) if MSBuildLayoutInfo in pack else {}
+    host = members.get(_APPHOST) if len(members) == 1 else None
+    stage_host = 'install -D -m 755 "$5" "$apphost"' if host else 'cp -RL "$5" "$host_pack"'
+    packs = [ctx.file.references, ctx.file.runtime, host or ctx.file.apphost]
     if ctx.file.aspnet:
         packs.append(ctx.file.aspnet)
     ctx.actions.run_shell(
@@ -92,14 +102,16 @@ mkdir -p "$root/packs"
 cp -RL "${6:-$base/packs/Microsoft.AspNetCore.App.Ref}" "$root/packs/Microsoft.AspNetCore.App.Ref"
 cp -RL "$3" "$root/packs/Microsoft.NETCore.App.Ref"
 cp -RL "$4" "$root/packs/Microsoft.NETCore.App.Runtime.linux-arm64"
-cp -RL "$5" "$root/packs/Microsoft.NETCore.App.Host.linux-arm64"
+host_pack="$root/packs/Microsoft.NETCore.App.Host.linux-arm64"
+apphost="$host_pack/%s"
+%s
 # The source SDK asks for its own RID while bootstrapping GraphBuild.
 # Supply the standalone apphost there as well as for portable publishes.
 if grep -Fq '<NETCoreSdkRuntimeIdentifier>ubuntu.26.04-arm64</NETCoreSdkRuntimeIdentifier>' "$base/sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props"; then
-    install -D -m 755 "$5/11.0.1/runtimes/linux-arm64/native/apphost" \\
+    install -D -m 755 "$apphost" \\
         "$root/packs/Microsoft.NETCore.App.Host.ubuntu.26.04-arm64/11.0.1/runtimes/ubuntu.26.04-arm64/native/apphost"
 fi
-""",
+""" % (_APPHOST, stage_host),
         mnemonic = "SourcePackSdkLayout",
     )
     return [DefaultInfo(files = depset([dotnet] + dirs)), OutputGroupInfo(dotnet = depset([dotnet])), sdk_layout_info(dotnet, [dotnet] + dirs)]
@@ -155,7 +167,7 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
         layout = ":product_layout",
         **common,
     )
-    _build_apphost(
+    apphost_pack(
         name = "Microsoft.NETCore.App.Host.linux-arm64",
         host = native.package_relative_label("@" + prefix + "_native//:host_apphost"),
         **common,
