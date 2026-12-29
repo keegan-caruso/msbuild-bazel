@@ -4,7 +4,7 @@ load("//msbuild/private:native_tools.bzl", "unified_native_tools", _NATIVE_TOOLS
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
-load(":sdk_components.bzl", "sdk_components")
+load(":sdk_components.bzl", "sdk_components_for_target")
 
 NATIVE_TOOLS = _NATIVE_TOOLS
 build_launcher = _build_launcher
@@ -104,7 +104,7 @@ run_dotnet build "$(native_path "$project")" -c Release -o "$(native_path "$outp
 
 def _runner(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
-    sdk = sdk_components(ctx.executable.dotnet, ctx.files.sdk, ctx.attr.sdk_version)
+    sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
     bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, depset(transitive = [ctx.attr.sources[DefaultInfo].files, sdk.managed]), outputs, "MSBuildRunnerBootstrap", launcher = build_launcher(ctx))
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 

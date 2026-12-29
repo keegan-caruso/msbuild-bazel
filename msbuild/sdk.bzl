@@ -2,6 +2,7 @@
 
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain", "sdk_runner", "sdk_runtime", "sdk_runtime_toolchain")
+load("//msbuild/private:sdk_components.bzl", "sdk_components_target")
 load("//msbuild/private:sdk_layout_files.bzl", "sdk_files")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
@@ -33,10 +34,21 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         fail("SDK and runtime versions must be explicit")
     common = {"visibility": visibility} if visibility != None else {}
     sdk_files(name = name + "_files", dotnet = dotnet, srcs = files, **common)
+
+    # Only compiler consumers request classification; runtime views retain the
+    # original file target and its selective layout dependencies.
+    sdk_components_target(
+        name = name + "_components",
+        dotnet = dotnet,
+        sdk = ":" + name + "_files",
+        sdk_version = sdk_version,
+        tags = ["manual"],
+        visibility = ["//visibility:private"],
+    )
     sdk_runner(
         name = name + "_runner_payload",
         dotnet = dotnet,
-        sdk = ":" + name + "_files",
+        sdk = ":" + name + "_components",
         sdk_version = sdk_version,
         project = Label("//tools/ArtifactTools:ArtifactTools.csproj"),
         sources = Label("//tools/ArtifactTools:sources"),
@@ -49,7 +61,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         runtime_version = runtime_version,
         name = name + "_toolchain",
         dotnet = dotnet,
-        sdk = ":" + name + "_files",
+        sdk = ":" + name + "_components",
         runner = ":" + name + "_runner",
         runner_support = [":" + name + "_runner_payload"],
         reuse_sdk_assemblies = reuse_sdk_assemblies,
