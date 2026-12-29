@@ -208,12 +208,12 @@ internal static partial class Desktop
 
     static void DeclareApp(string app, bool wpf)
     {
-        string args = wpf ? "retain_intermediates=True" : "profile_build=True";
+        string args = wpf ? ",retain_intermediates=True" : "";
         string project = wpf ? "WpfApp/WpfApp.csproj" : "Consumer.csproj";
         File.AppendAllText(Combine(app, "BUILD.bazel"), $"""
             load(":graph.generated.bzl","app_graph")
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")
-            app_graph(name="graph",{args})
+            app_graph(name="graph"{args})
             msbuild_graph_binary(name="app",graph=":graph",project="{project}")
             """ + "\n");
     }

@@ -40,7 +40,6 @@ internal sealed partial class Scenario
         foreach (var path in new[] { "Utility/bin", "Empty/bin", "Utility/input.txt" })
             Check(!Path.Exists(GraphWorkspace + "/" + path), path);
 
-        Replace(BuildFile, Stable, Stable + ", profile_build=True");
         Build("replay", "42", true);
         Write("Utility/input.txt", "43\n");
         Build("input-edit", "43", true);

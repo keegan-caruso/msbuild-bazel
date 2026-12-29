@@ -44,7 +44,7 @@ internal sealed partial class Scenario
             msbuild_sync(name = "whole_contract", projects = ["SdkProbe/SdkProbe.csproj"], srcs = SOURCES,
                 contract_only = True, package_lock = ":lock", mappings = "mappings.json", resolve_references = False)
             msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES, package_lock = ":lock", linux_stable_paths = False,
-                profile_build = True, project_outputs = {"SdkProbe/SdkProbe.csproj|netstandard2.1": ["SdkProbe/bin/Release/netstandard2.1", "SdkProbe.dll", "Library"]})
+                project_outputs = {"SdkProbe/SdkProbe.csproj|netstandard2.1": ["SdkProbe/bin/Release/netstandard2.1", "SdkProbe.dll", "Library"]})
             msbuild_graph_layout(name = "control", graph = ":whole", project = "SdkProbe/SdkProbe.csproj")
             msbuild_graph_layout(name = "delivery", graph = ":probe_build", project = "SdkProbe/SdkProbe.csproj")
             """);

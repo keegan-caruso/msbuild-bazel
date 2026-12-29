@@ -19,7 +19,6 @@ internal sealed partial class Scenario
         Build("seed", 1);
         Check(baseline == SdkDigests(GraphWorkspace, "seed", products), "Worker product parity");
         Build("noop", 1);
-        Replace(BuildFile, Stable, Stable + ", profile_build=True");
         Build("replay", 1);
         SdkLibraryEdit(api: false);
         Build("body", 2);

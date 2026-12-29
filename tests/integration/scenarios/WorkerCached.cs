@@ -28,18 +28,12 @@ internal sealed partial class Scenario
             msbuild_sync(name="sync", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, srcs=glob(["P*/**", "global.json", "Directory.Build.*", "NuGet.Config"]), package_build=True, resolve_references=True)
             """ + "\n");
         string Log(string step) => $"{Temp}/{step}.actions.json";
-        void Prepare(string step, int count, bool publish = false, bool stale = false, bool profile = false)
+        void Prepare(string step, int count, bool publish = false, bool stale = false)
         {
             var command = new List<string> { "run", "//:sync", "--execution_log_json_file=" + Log(step) };
-            if (profile) command.Add("--action_env=RULES_MSBUILD_SYNC_PROFILE=1");
             command.Add("--");
             if (!publish) command.Add("--check");
-            var output = stale ? Fails(command.ToArray()) : Bazel(command.ToArray());
-            if (profile)
-            {
-                Contains(output, "\"phase\":\"private-build\"");
-                Contains(output, "\"phase\":\"sync-total\"");
-            }
+            _ = stale ? Fails(command.ToArray()) : Bazel(command.ToArray());
             var actions = Actions(Log(step)).Where(a => (string?)a["mnemonic"] == "MSBuildSyncPrepare").ToArray();
             Check(actions.Length == count, step + " preparations " + actions.Length);
             foreach (var action in actions)
@@ -124,6 +118,5 @@ internal sealed partial class Scenario
             Contains(Fails("build", "//:" + name), error);
             Write(BuildFile, valid);
         }
-        Prepare("profile", 1, profile: true);
     }
 }

@@ -85,7 +85,7 @@ internal sealed partial class Qualification
                     load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
                     app_graph(name="graph")
                     msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
-                    """ : "app_graph(name=\"build\", profile_build=True, retain_intermediates=True)\n"));
+                    """ : "app_graph(name=\"build\", retain_intermediates=True)\n"));
             string assets = Combine(root, "assets");
             if (!desktop)
             {

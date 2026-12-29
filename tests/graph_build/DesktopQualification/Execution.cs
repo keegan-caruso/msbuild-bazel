@@ -94,7 +94,7 @@ internal static partial class Desktop
         File.AppendAllText(Combine(work, "BUILD.bazel"), "\n" + """
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-            app_graph(name="graph", profile_build=True, retain_intermediates=True)
+            app_graph(name="graph", retain_intermediates=True)
             msbuild_graph_binary(name="wpf", graph=":graph", project="WpfApp/WpfApp.csproj")
             msbuild_graph_binary(name="forms", graph=":graph", project="FormsApp/FormsApp.csproj")
             """ + "\n");

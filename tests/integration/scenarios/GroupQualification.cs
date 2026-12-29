@@ -1,7 +1,7 @@
 internal sealed partial class Scenario
 {
     private static readonly string[] QualificationFlags =
-        ["--jobs=1", "--remote_cache=", "--disk_cache=", "--action_env=RULES_MSBUILD_SYNC_PROFILE=1"];
+        ["--jobs=1", "--remote_cache=", "--disk_cache="];
 
     private void GroupQualification()
     {
@@ -81,12 +81,12 @@ internal sealed partial class Scenario
 
         const string appContract = "bazel-bin/qualified.sync-groups/app/graph.generated.json";
         const string useContract = "bazel-bin/with_analyzer.sync-groups/use/graph.generated.json";
-        QualifyGroups(["//:qualified"], ("app", "DirectProjectReferences", 0));
-        QualifyGroups(["//:qualified_library"], ("library", "SdkReferences", 0));
-        QualifyGroups(["//:strict"], ("app", "DirectProjectReferences", 0));
-        QualifyGroups(["//:with_analyzer"], ("use", "FullBuild", 3));
+        QualifyGroups(["//:qualified"], "app");
+        QualifyGroups(["//:qualified_library"], "library");
+        QualifyGroups(["//:strict"], "app");
+        QualifyGroups(["//:with_analyzer"], "use");
         Contains(Fails("build", "//:strict_analyzer", "--jobs=1"), "Reference inference requires reviewed SDK projects without custom build logic");
-        QualifyGroups(["//:full_app", "//:full_use"], ("full_app", "FullBuild", 2), ("full_use", "FullBuild", 3));
+        QualifyGroups(["//:full_app", "//:full_use"], "full_app", "full_use");
         Check(Hash(appContract) == Hash("bazel-bin/strict.sync-groups/app/graph.generated.json"), "Strict inference selection differs");
         CompareQualification("app", appContract, "app_graph", "app_control", "\"value\"");
         CompareQualification("use", useContract, "use_graph", "use_control", "\"value\"1");
@@ -101,15 +101,15 @@ internal sealed partial class Scenario
         Check(useConfiguration["ImplementationDependencies"]!.AsArray().Any(node => (string?)node == generator), "Missing analyzer implementation dependency");
 
         Replace("Generator/Code.cs", "Value = 1", "Value = 2");
-        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer"], ("use", "FullBuild", 3));
-        QualifyGroups(["//:full_use"], ("full_use", "FullBuild", 3));
+        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer"], "use");
+        QualifyGroups(["//:full_use"], "full_use");
         CompareQualification("use", useContract, "use_graph", "use_control", "\"value\"2");
 
         Append("App/packages.lock.json", "\n");
-        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer"], ("app", "DirectProjectReferences", 0));
+        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer"], "app");
         Append("mappings.json", "\n");
         QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer"],
-            ("app", "DirectProjectReferences", 0), ("library", "SdkReferences", 0), ("use", "FullBuild", 3));
+            "app", "library", "use");
 
         Write("Independent/Independent.csproj", Read(LibraryProject));
         Write("Independent/Code.cs", "internal static class Independent { }");
@@ -122,7 +122,7 @@ internal sealed partial class Scenario
 
             """);
         QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer", "//:independent_sync"],
-            ("independent", "SdkReferences", 0));
+            "independent");
 
         // Extending the shared Bazel package inventory changes its consumers'
         // inputs even though only the independent project's native lock needs the new package.
@@ -131,7 +131,7 @@ internal sealed partial class Scenario
         UpdatePackages("""projects=["App/App.csproj","Use/Use.csproj","Independent/Independent.csproj"], mappings="mappings.json" """);
         Write(BuildFile, declarations);
         QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer", "//:independent_sync"],
-            ("app", "DirectProjectReferences", 0), ("independent", "SdkReferences", 0), ("library", "SdkReferences", 0), ("use", "FullBuild", 3));
+            "app", "independent", "library", "use");
 
         QualifyEmptyLockedGroups();
     }
@@ -166,9 +166,9 @@ internal sealed partial class Scenario
             msbuild_group_contract(name="plain_strict", sync=":mixed_strict", group=":plain")
             msbuild_group_contract(name="empty_strict", sync=":mixed_strict", group=":empty")
             """);
-        QualifyGroups(["//:mixed_auto", "//:plain_auto"], ("mixed", "DirectProjectReferences", 0), ("plain", "DirectProjectReferences", 0));
+        QualifyGroups(["//:mixed_auto", "//:plain_auto"], "mixed", "plain");
         QualifyGroups(["//:mixed_strict", "//:plain_strict", "//:empty_strict"],
-            ("mixed", "DirectProjectReferences", 0), ("plain", "DirectProjectReferences", 0), ("empty", "SdkReferences", 0));
+            "mixed", "plain", "empty");
         const string plain = "bazel-bin/mixed_strict.sync-groups/plain/graph.generated.json";
         var contract = Json(plain);
         Check(contract["Restore"] is null && contract["PartitionReferences"] is JsonObject &&
@@ -194,14 +194,10 @@ internal sealed partial class Scenario
             $"{group} runtime output");
     }
 
-    private void QualifyGroups(string[] targets, params (string Scope, string Mode, int Compilers)[] expected)
+    private void QualifyGroups(string[] targets, params string[] expected)
     {
         string trace = Path.Combine(Temp, "group-qualification.json");
-        string output = Bazel(["build", .. targets, .. QualificationFlags, "--execution_log_json_file=" + trace]);
-        const string prefix = "PROJECT_SYNC_EVALUATION ";
-        var rows = output.Split('\n').Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
-            .Select(line => JsonNode.Parse(line[prefix.Length..])!).ToArray();
-        var compilers = rows.Select(row => ((string?)row["qualificationMode"], (int)row["compilations"]!)).Order().ToArray();
+        Bazel(["build", .. targets, .. QualificationFlags, "--execution_log_json_file=" + trace]);
         var scopes = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare" && (bool?)action["cacheHit"] != true)
             .Select(action =>
             {
@@ -209,10 +205,8 @@ internal sealed partial class Scenario
                 return path.Contains(".sync-groups/", StringComparison.Ordinal) ? path.Split(".sync-groups/")[1].Split('/')[0] :
                     Path.GetFileName(Path.GetDirectoryName(path)!).Replace(".sync-prepared", "", StringComparison.Ordinal);
             }).Order(StringComparer.Ordinal).ToArray();
-        Check(scopes.SequenceEqual(expected.Select(row => row.Scope).Order(StringComparer.Ordinal)),
-            $"Expected [{string.Join(", ", expected.Select(row => row.Scope))}], qualified [{string.Join(", ", scopes)}]");
-        Check(compilers.SequenceEqual(expected.Select(row => ((string?)row.Mode, row.Compilers)).Order()),
-            $"Unexpected qualification profiles for [{string.Join(", ", scopes)}]\n{output}");
-        Console.WriteLine($"Qualified [{string.Join(", ", scopes)}] with [{string.Join(", ", compilers)}]");
+        Check(scopes.SequenceEqual(expected.Order(StringComparer.Ordinal)),
+            $"Expected [{string.Join(", ", expected)}], qualified [{string.Join(", ", scopes)}]");
+        Console.WriteLine($"Qualified [{string.Join(", ", scopes)}]");
     }
 }

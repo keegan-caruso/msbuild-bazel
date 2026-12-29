@@ -33,7 +33,6 @@ internal sealed partial class Scenario
             Check(ordinary == SdkDigests(GraphWorkspace, Row("seed"), products), "IL product parity");
             Check(!File.Exists(GraphWorkspace + "/Library/obj/Release/net10.0/ref/Library.dll"), "Unexpected IL reference assembly");
             Build("noop", 1);
-            Replace("BUILD.bazel", "linux_stable_paths=True", "linux_stable_paths=True, profile_build=True");
             Build("replay", 1);
             Replace(code, "ldc.i4.1", "ldc.i4.2");
             Build("body", 2);

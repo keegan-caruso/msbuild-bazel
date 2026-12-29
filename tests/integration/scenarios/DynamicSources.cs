@@ -13,7 +13,7 @@ internal sealed partial class Scenario
         const string sources = "Library/Sources/", value = sources + "Value.cs", program = "App/Program.cs";
         const string restore = "bazel-bin/graph_restore.restore/prepared/manifest.json";
         const string graph = """app_graph(name = "graph")""";
-        const string stable = """app_graph(name = "graph", linux_stable_paths = True, profile_build = True)""";
+        const string stable = """app_graph(name = "graph", linux_stable_paths = True)""";
         string added = sources + (recursive ? "New/Deep/Added.cs" : "Added.cs");
         string renamed = sources + (recursive ? "Moved/Deep/Renamed.cs" : "Renamed.cs");
         Write(DirectoryProps, $"<Project><PropertyGroup><QualificationNonce>{Guid.NewGuid():N}</QualificationNonce></PropertyGroup></Project>\n");

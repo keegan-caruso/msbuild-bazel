@@ -42,8 +42,11 @@ internal sealed partial class Scenario
 
                 """);
             Bazel("run", "//:full_sync");
-            string[] infer = ["run", "//:inferred_sync", "--action_env=RULES_MSBUILD_SYNC_PROFILE=1", "--remote_cache=", "--disk_cache="];
-            Contains(Bazel([..infer, "--", "--check"]), "\"compilations\":0");
+            string[] infer = ["run", "//:inferred_sync", "--remote_cache=", "--disk_cache="];
+            string trace = $"{Temp}/inferred-sync.json";
+            Bazel([..infer, "--execution_log_json_file=" + trace, "--", "--check"]);
+            Check(Actions(trace).Count(a => (string?)a["mnemonic"] == "MSBuildSyncPrepare" && (bool?)a["cacheHit"] != true) == 1,
+                "Expected one inferred Sync action");
             Edit(message, "\npublic class InferredApi {}\n", () =>
             {
                 Bazel([..infer, $"--execution_log_json_file={Temp}/edit-sync.json", "--", "--check"]);
@@ -62,7 +65,7 @@ internal sealed partial class Scenario
         PackageSync(false);
         DeclarePackageTest();
         Append("BUILD.bazel", """
-            app_graph(name="cached", cache_restore=True, profile_build=True, linux_stable_paths=False)
+            app_graph(name="cached", cache_restore=True, linux_stable_paths=False)
             app_graph(name="parts", cache_restore=True, linux_stable_paths=False, partitions={
                 "app":["App/App.csproj"], "tests":["Tests/Tests.csproj"], "library":["Library/Library.csproj"],
             })
@@ -116,17 +119,9 @@ internal sealed partial class Scenario
         Check((string?)Json(Contract)["Projects"]!["Tests/Tests.csproj"]!["Configurations"]![0]!["DependencyCopies"]![destination] == SelectedJson, row);
         Check(new FileInfo(runtime).LinkTarget == null && Hash(runtime) == Hash(selected), row);
         var report = Json("bazel-bin/cached.graph/report.json").AsObject();
-        var ops = report["operations"]!.AsObject();
-        Check((int)report["evaluatedProjects"]! > 0 && !report.ContainsKey("snapshotSeconds") && !ops.ContainsKey("sdkHash"), row);
+        Check((int)report["evaluatedProjects"]! > 0 && (bool)report["cachedPackageRestore"]! && !report.ContainsKey("operations"), row);
         bool exposed = row == "exposed";
         Check(Directory.Exists(package + "/lib/net45") == exposed && Directory.EnumerateFiles(package, "*.nupkg").Any() == exposed, row);
-        if (exposed) Check(ops.ContainsKey("packageCopy") && !ops.ContainsKey("packageLink"), row);
-        else
-        {
-            const UnixFileMode writable = UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
-            var op = !OperatingSystem.IsWindows() && (File.GetUnixFileMode(selected) & writable) == 0 ? "packageLink" : "packageCopy";
-            Check((long)ops[op]!["bytes"]! >= new FileInfo(selected).Length, row);
-        }
     }
 
     private void PartitionedPackages(bool initial)

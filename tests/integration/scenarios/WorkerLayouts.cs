@@ -77,8 +77,8 @@ internal sealed partial class Scenario
         WorkerSync();
         Append(BuildFile, """
             load(":graph.generated.bzl","app_graph")
-            app_graph(name="pack",target="Pack",linux_stable_paths=True,profile_build=True, retain_intermediates=True)
-            app_graph(name="publish",target="Publish",linux_stable_paths=True,profile_build=True, retain_intermediates=True)
+            app_graph(name="pack",target="Pack",linux_stable_paths=True, retain_intermediates=True)
+            app_graph(name="publish",target="Publish",linux_stable_paths=True, retain_intermediates=True)
             """ + "\n");
         Bazel("build", "//:pack", "//:publish", "--remote_cache=", "--disk_cache=", "--jobs=1");
         foreach (var target in hooks.Skip(1))
