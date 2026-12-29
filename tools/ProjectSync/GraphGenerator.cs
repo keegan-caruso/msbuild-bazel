@@ -43,11 +43,7 @@ internal static class GraphGenerator
         {
             throw new InvalidDataException("C++/CLI helper mappings require --package-build for locked offline Restore");
         }
-        bool solution;
-        using (SyncProfile.Measure("entry-discovery"))
-        {
-            solution = GraphSolutions.Validate(root, options.Entries, properties.Keys.Concat(mappings.EntryProperties.Values.SelectMany(values => values.Keys)).Concat((options.View?.GraphToolProperties ?? []).Keys));
-        }
+        var solution = GraphSolutions.Validate(root, options.Entries, properties.Keys.Concat(mappings.EntryProperties.Values.SelectMany(values => values.Keys)).Concat((options.View?.GraphToolProperties ?? []).Keys));
         using var restored = options.PackageBuild ? new GraphEvaluationWorkspace(root, sdk, options.Entries, properties,
             options.View ?? throw new InvalidDataException("Package build sync requires declared package inputs"), options.View?.GraphToolProperties, mappings, options.SingleNode) : null;
         if (restored is not null)
@@ -66,7 +62,6 @@ internal static class GraphGenerator
         options.GroupPlan?.ValidateGraph(evaluated, resolved);
         if (verifyBeforeQualification is not null)
         {
-            using var profile = SyncProfile.Measure("verify-projected-scope");
             var unqualified = resolved with
             {
                 ResolveReferences = false
@@ -75,26 +70,15 @@ internal static class GraphGenerator
             verifyBeforeQualification(evaluated, analysis, BuildContract(evaluated, analysis, unqualified));
         }
         var qualified = GraphBoundaryAnalysis.Analyze(evaluated, collection, resolved);
-        GraphContract contract;
-        using (SyncProfile.Measure("contract-construction"))
-        {
-            contract = BuildContract(evaluated, qualified, resolved);
-        }
+        var contract = BuildContract(evaluated, qualified, resolved);
         consume(evaluated, qualified, contract, resolved);
     }
 
     private static void PublishGraph(EvaluatedGraph evaluated, AnalyzedGraph qualified, GraphContract initialContract, SyncOptions resolved)
     {
-        var emission = SyncProfile.Run("starlark-emission", () => GraphStarlarkEmitter.Emit(evaluated, qualified, initialContract, resolved));
-        string contract;
-        using (SyncProfile.Measure("contract-serialization"))
-        {
-            contract = JsonSerializer.Serialize(emission.Contract, IndentedJson) + "\n";
-        }
-        using (SyncProfile.Measure("contract-publication"))
-        {
-            Publish(resolved.PublicationRoot ?? resolved.OutputRoot, resolved.Check, contract, emission.Text);
-        }
+        var emission = GraphStarlarkEmitter.Emit(evaluated, qualified, initialContract, resolved);
+        var contract = JsonSerializer.Serialize(emission.Contract, IndentedJson) + "\n";
+        Publish(resolved.PublicationRoot ?? resolved.OutputRoot, resolved.Check, contract, emission.Text);
         if (resolved.PartitionReport)
         {
             PartitionGraph.Report(emission.PartitionGraph, emission.Plan);

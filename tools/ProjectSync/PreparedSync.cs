@@ -39,40 +39,37 @@ internal sealed class PreparedWorkspace : IDisposable
 
     internal void ProjectSources(string root, bool packageBuild, bool compilePlaceholders)
     {
-        using (SyncProfile.Measure("declared-source-projection"))
+        var createdDirs = new HashSet<string>(StringComparer.Ordinal) { root };
+        foreach (var line in File.ReadLines(sourceManifest))
         {
-            var createdDirs = new HashSet<string>(StringComparer.Ordinal) { root };
-            foreach (var line in File.ReadLines(sourceManifest))
+            var path = WorkspaceView.Safe(line);
+            var membershipOnly = compilePlaceholders && path.EndsWith(".cs", StringComparison.Ordinal);
+            if (path is "graph.generated.json" or "graph.generated.bzl" || !Sources.Add(path) || (!membershipOnly && !File.Exists(path)))
             {
-                var path = WorkspaceView.Safe(line);
-                var membershipOnly = compilePlaceholders && path.EndsWith(".cs", StringComparison.Ordinal);
-                if (path is "graph.generated.json" or "graph.generated.bzl" || !Sources.Add(path) || (!membershipOnly && !File.Exists(path)))
-                {
-                    throw new InvalidDataException("Invalid declared sync source: " + path);
-                }
-                var target = Path.Combine(root, path);
-                var parent = Path.GetDirectoryName(target)!;
-                if (createdDirs.Add(parent))
-                {
-                    Directory.CreateDirectory(parent);
-                }
-                if (membershipOnly)
-                {
-                    // Preserve SDK glob and Exists() behavior even outside a sandbox.
-                    using var placeholder = File.Open(target, FileMode.CreateNew, FileAccess.Write);
-                    continue;
-                }
-                // Restore and qualification still run only on private writable copies.
-                // When --package-build is active, materialize once directly into the
-                // evaluation/restore root instead of symlinking and copying again later.
-                if (packageBuild || OperatingSystem.IsWindows())
-                {
-                    SyncFiles.Copy(path, target, ensureDirectory: false);
-                }
-                else
-                {
-                    File.CreateSymbolicLink(target, Path.GetFullPath(path));
-                }
+                throw new InvalidDataException("Invalid declared sync source: " + path);
+            }
+            var target = Path.Combine(root, path);
+            var parent = Path.GetDirectoryName(target)!;
+            if (createdDirs.Add(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+            if (membershipOnly)
+            {
+                // Preserve SDK glob and Exists() behavior even outside a sandbox.
+                using var placeholder = File.Open(target, FileMode.CreateNew, FileAccess.Write);
+                continue;
+            }
+            // Restore and qualification still run only on private writable copies.
+            // When --package-build is active, materialize once directly into the
+            // evaluation/restore root instead of symlinking and copying again later.
+            if (packageBuild || OperatingSystem.IsWindows())
+            {
+                SyncFiles.Copy(path, target, ensureDirectory: false);
+            }
+            else
+            {
+                File.CreateSymbolicLink(target, Path.GetFullPath(path));
             }
         }
         if (Sources.Count == 0)
@@ -95,7 +92,6 @@ internal static class PreparedSync
 {
     internal static void StageRunfiles(string manifest, string root)
     {
-        using var profile = SyncProfile.Measure("declared-source-staging");
         var files = JsonSerializer.Deserialize<SyncStageFile[]>(File.ReadAllText(manifest), new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true,
