@@ -126,6 +126,12 @@ internal static class SandboxBuild
         var direct = restored && contract.PartitionReferences is not null &&
             contract.ExternalProjects.Values.All(binding => !binding.ResolveDependencies || binding.ReferenceOnly);
         var references = contract.ExternalProjects.Values.SelectMany(project => project.Inputs()).ToHashSet(StringComparer.Ordinal);
+        // Bazel analysis stages candidate metadata before Sync selects the
+        // exact external bindings. Only the selected metadata can be read.
+        var unusedGroupMetadata = contract.GroupRestoreEligible.HasValue
+            ? contract.ExternalProjects.Values.Where(project => !project.ReferenceOnly)
+                .Select(project => project.DependenciesPath).ToHashSet(StringComparer.Ordinal)
+            : [];
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         var files = new ContractFiles(normalizedRoot, normalizedRoot, links);
         var inputs = contract.SharedInputs.ToHashSet(StringComparer.Ordinal);
@@ -175,10 +181,15 @@ internal static class SandboxBuild
         {
             var path = referencePaths[i];
             var relative = referencePaths[i + 1];
-            if (!references.Remove(relative) || !path.StartsWith("bazel-out/", StringComparison.Ordinal) ||
+            var required = references.Remove(relative);
+            if ((!required && !unusedGroupMetadata.Remove(relative)) || !path.StartsWith("bazel-out/", StringComparison.Ordinal) ||
                 !RelativePathComponents.IsSafeRelative(path))
             {
                 throw new InvalidDataException("Unexpected sandbox reference: " + relative);
+            }
+            if (!required)
+            {
+                continue;
             }
             if (direct)
             {

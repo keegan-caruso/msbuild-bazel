@@ -288,17 +288,23 @@ def _select_group(ctx, info, graphs, tc):
         if candidate_paths:
             copies[directory] = sorted(candidate_paths)
 
+    own_sources = {file.path: True for file in depset(transitive = [group.srcs, group.shared_srcs]).to_list()}
+    excluded = {}
+    staged_sources = []
+    for file in group.closure_srcs.to_list():
+        if file.extension == "cs" and file.path not in own_sources:
+            excluded[file.path] = True
+        else:
+            staged_sources.append(file.path)
+
     contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
     _write_contracts(ctx, {contract: {
         "Entries": group.projects,
         "Projects": sorted(group.owners),
         "ExternalProjects": bindings,
         "Grouped": True,
+        "StagedSources": sorted(staged_sources),
     }}, grouped = True)
-    own_sources = depset(transitive = [group.srcs, group.shared_srcs]).to_list()
-    excluded = {file.path: True for file in group.closure_srcs.to_list() if file.extension == "cs"}
-    for file in own_sources:
-        excluded.pop(file.path, None)
     return struct(
         contract = contract,
         group = info,

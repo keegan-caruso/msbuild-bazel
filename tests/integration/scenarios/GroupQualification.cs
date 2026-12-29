@@ -132,6 +132,52 @@ internal sealed partial class Scenario
         Write(BuildFile, declarations);
         QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer", "//:independent_sync"],
             "app", "independent", "library", "use");
+
+        QualifyEmptyLockedGroups();
+    }
+
+    private void QualifyEmptyLockedGroups()
+    {
+        Write("Empty/Empty.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>
+            """);
+        Write("Plain/Plain.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Empty/Empty.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Replace("App/App.csproj", "</ItemGroup>", """
+            <ProjectReference Include="../Plain/Plain.csproj" /></ItemGroup>
+            """);
+        string declarations = Read(BuildFile);
+        UpdatePackages("""projects=["App/App.csproj","Use/Use.csproj","Independent/Independent.csproj"], mappings="mappings.json" """);
+        Write(BuildFile, declarations);
+        Append(BuildFile, """
+            msbuild_project_group(name="empty", projects=["Empty/Empty.csproj"], framework="net11.0",
+                srcs=glob(["Empty/*"]), shared_srcs=COMMON)
+            msbuild_project_group(name="plain", projects=["Plain/Plain.csproj"], framework="net11.0",
+                srcs=glob(["Plain/*"]), shared_srcs=COMMON, deps=[":empty"])
+            msbuild_project_group(name="mixed", projects=["App/App.csproj"], framework="net11.0",
+                srcs=APP, shared_srcs=COMMON, deps=[":library", ":plain"], executable_projects=["App/App.csproj"])
+            msbuild_sync(name="mixed_auto", group=":mixed", mappings="mappings.json", package_lock=LOCK, contract_only=True)
+            msbuild_sync(name="mixed_strict", group=":mixed", mappings="mappings.json", package_lock=LOCK,
+                contract_only=True, infer_references=True)
+            msbuild_group_contract(name="plain_auto", sync=":mixed_auto", group=":plain")
+            msbuild_group_contract(name="plain_strict", sync=":mixed_strict", group=":plain")
+            msbuild_group_contract(name="empty_strict", sync=":mixed_strict", group=":empty")
+            """);
+        QualifyGroups(["//:mixed_auto", "//:plain_auto"], "mixed", "plain");
+        QualifyGroups(["//:mixed_strict", "//:plain_strict", "//:empty_strict"],
+            "mixed", "plain", "empty");
+        const string plain = "bazel-bin/mixed_strict.sync-groups/plain/graph.generated.json";
+        var contract = Json(plain);
+        Check(contract["Restore"] is null && contract["PartitionReferences"] is JsonObject &&
+            (bool?)contract["GroupRestoreEligible"] == true && contract["PackageDigests"]!.AsArray().Count > 0,
+            "Package-free branch should use portable Restore under the shared package inventory");
+        Check(Hash(plain) == Hash("bazel-bin/mixed_auto.sync-groups/plain/graph.generated.json"), "Strict empty branch contract differs");
+
+        Delete("Empty/packages.lock.json");
+        Contains(Fails("build", "//:empty_strict", "--jobs=1"), "Reference inference requires declared, locked SDK projects");
     }
 
     private void CompareQualification(string group, string contract, string graph, string control, string expected)
