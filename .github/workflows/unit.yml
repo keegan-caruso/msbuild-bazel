@@ -24,5 +24,7 @@ jobs:
       - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-version: '1.31.0'
+          bazelisk-cache: true
+          repository-cache: true
       - name: Run fast C# unit tests
-        run: bazel test //tests/suites:fast_unit_tests --test_output=errors
+        run: bazel test //tests/suites:fast_unit_tests --lockfile_mode=error --test_output=errors

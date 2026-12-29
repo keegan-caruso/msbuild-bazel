@@ -126,6 +126,11 @@ def _selection(ctx, declaration, version, facts, kind, metadata = None):
         facts[key] = selected
     return selected
 
+def _reserve(names, name):
+    if name in names:
+        fail("Duplicate SDK/runtime repository name: " + name)
+    names[name] = True
+
 def _runtimes(ctx):
     names = {}
     facts = dict(ctx.facts.get("sdk-v1", {}))
@@ -134,11 +139,14 @@ def _runtimes(ctx):
     update = ctx.getenv("RULES_MSBUILD_SDK_UPDATE", "").split(":", 1)[0]
     if update and update not in [sdk.name for mod in ctx.modules if mod.is_root for sdk in mod.tags.sdk]:
         fail("SDK update must name a dotnet.sdk declaration in the root module: " + update)
+    direct = []
+    dev = []
     for mod in ctx.modules:
+        if mod.is_root:
+            for tag in mod.tags.sdk + mod.tags.runtime:
+                (dev if ctx.is_dev_dependency(tag) else direct).append(tag.name)
         for sdk in mod.tags.sdk:
-            if sdk.name in names:
-                fail("Duplicate SDK/runtime repository name: " + sdk.name)
-            names[sdk.name] = True
+            _reserve(names, sdk.name)
             if bool(sdk.version) == bool(sdk.global_json):
                 fail("Specify exactly one of sdk.version or sdk.global_json")
             updating = mod.is_root and sdk.name == update
@@ -150,9 +158,10 @@ def _runtimes(ctx):
             repositories = {}
             for platform in platforms:
                 name = sdk.name + "_" + platform.replace("-", "_")
+                _reserve(names, name)
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
-            sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name, version = version, runtime_version = locked["runtime"])
+            sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name if mod.is_root else "", version = version, runtime_version = locked["runtime"])
         for runtime in mod.tags.runtime:
             if runtime.name in names:
                 fail("Duplicate runtime repository name: " + runtime.name)
@@ -168,11 +177,17 @@ def _runtimes(ctx):
             repositories = {}
             for platform in runtime.platforms:
                 name = runtime.name + "_" + platform.replace("-", "_")
+                _reserve(names, name)
                 repositories[platform] = name
                 _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind, **locked["platforms"][platform])
             _runtime_aliases(name = runtime.name, repositories = repositories)
 
-    return ctx.extension_metadata(facts = {"sdk-v1": facts, "runtime-v1": runtime_facts, "sdk-policy-v1": policies})
+    return ctx.extension_metadata(
+        reproducible = True,
+        facts = {"sdk-v1": facts, "runtime-v1": runtime_facts, "sdk-policy-v1": policies},
+        root_module_direct_deps = direct,
+        root_module_direct_dev_deps = dev,
+    )
 
 _dotnet_runtime = tag_class(attrs = {
     "name": attr.string(mandatory = True),

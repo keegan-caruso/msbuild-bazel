@@ -70,7 +70,10 @@ internal sealed partial class Scenario
         var wrong = sdk ? "42.0.124" : "42.0.8";
         var pinFile = sdk ? "global.json" : ModuleFile;
         Replace(pinFile, version, wrong);
-        Contains(Fails([..request, StrictLock]), "lockfile");
+        // A reproducible extension can resolve new metadata, but strict mode must reject new facts.
+        Write("releases.json", Read("unavailable.json").Replace(version, wrong));
+        Contains(Fails([..request, StrictLock]), "changed its facts");
+        Delete("releases.json");
         File.Move("unavailable.json", "releases.json");
         Contains(Fails(request), $"Release metadata must identify exactly one {(sdk ? "SDK" : "runtime")}");
         var product = metadata["releases"]![0]![kind]!;

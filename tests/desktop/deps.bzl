@@ -10,7 +10,7 @@ WPF_TOOLS = {
     "windows-sdk-d3d-redist": ("1.0.0", "a818a70f9e29d020f5ef6a5cda42a557cc8912ff44a8b781dd07866c1f1130cb"),
 }
 
-def _inputs(_ctx):
+def _inputs(ctx):
     sdk_archive(
         name = "desktop_sdk",
         platform = "win-x64",
@@ -24,6 +24,8 @@ def _inputs(_ctx):
             name = tool.replace("-", "_"),
             urls = ["https://netcorenativeassets.blob.core.windows.net/resource-packages/external/windows/{0}/{0}-{1}-win64-x64.zip".format(tool, version)],
             sha256 = digest,
+            canonical_id = digest,
         )
+    return ctx.extension_metadata(reproducible = True)
 
 desktop_inputs = module_extension(implementation = _inputs)
