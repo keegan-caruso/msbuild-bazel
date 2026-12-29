@@ -4,14 +4,13 @@ Use a pinned downloaded SDK. Requires Bazelisk and OS .NET prerequisites. For Ra
 
 ## Downloaded SDK
 
-Use the versioned release or copy this example beside a pinned rules checkout. The commands below use the checkout layout.
+Copy this example beside a pinned development checkout that provides build-time contracts. Release 0.1.0 predates this feature.
 
 ```sh
 cp -R msbuild-bazel/examples/quickstart my-app
 cd my-app
 bazel run //:app
 bazel test //:tests
-bazel run //:sync -- --check
 ```
 
 Prints `Hello from MSBuild and Bazel` using a Bazel-supplied SDK (no host SDK required). [global.json](global.json) pins 11.0.100 with roll-forward disabled; [MODULE.bazel](MODULE.bazel) selects it:
@@ -23,28 +22,10 @@ use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 ```
 
-On Windows, add `platforms = ["win-x64"]` or `platforms = ["win-arm64"]` to `dotnet.sdk` in the copied example’s `MODULE.bazel`. Run the same three commands from Git Bash. See [Windows prerequisites and qualification](../../docs/support.md).
+On Windows, add `platforms = ["win-x64"]` or `platforms = ["win-arm64"]` to `dotnet.sdk` in the copied example’s `MODULE.bazel`. Run the same two Bazel commands from Git Bash. See [Windows prerequisites and qualification](../../docs/support.md).
 
-First build resolves release metadata and writes SDK URLs/hashes to `MODULE.bazel.lock` (commit it); later builds reuse and hash-verify those archives. To change SDK versions: edit `global.json`, rerun sync, and commit the updated lockfile and graph. Adapters follow the selected SDK's bundled framework/MSBuild (no SDK-version registration needed). Build servers can enforce locks with `--lockfile_mode=error`. With a roll-forward policy, `bazel run @dotnet//:update -- --sync //:sync` refreshes SDK selection and graph (review/commit diff). Optional declared runtimes select the app/test host independently.
+The first build writes SDK URLs and hashes to `MODULE.bazel.lock`. Commit the lockfile and [global.json](global.json) together. To change SDKs, edit the pin, rebuild and review the lockfile.
 
-Web/Razor apps use the same SDK declaration (bundled ASP.NET provides the default host). To run framework-dependent published outputs:
+[BUILD.bazel](BUILD.bazel) gives ProjectSync and GraphBuild the same source list. Bazel generates the graph under `bazel-bin` and reruns preparation when you add or change a project or source file. To inspect the contract alone, run `bazel build //:contract`. There are no graph files to commit.
 
-```starlark
-app_graph(name = "published", target = "Publish")
-msbuild_graph_binary(name = "published_app", graph = ":published", project = "App/App.csproj")
-```
-
-Run `bazel run //:published_app`; the macro supplies the publish directory and declared assets (resync after project/input changes).
-
-[BUILD.bazel](BUILD.bazel) declares sync and uses the committed generated macro:
-
-```starlark
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-load(":graph.generated.bzl", "app_graph")
-
-msbuild_sync(name = "sync", projects = ["App/App.csproj", "Tests/Tests.csproj"])
-app_graph(name = "graph")
-msbuild_graph_binary(name = "app", graph = ":graph", project = "App/App.csproj")
-msbuild_graph_test(name = "tests", graph = ":graph", project = "Tests/Tests.csproj")
-```
+The app and test targets select their assemblies by path. If you change the target framework, output path or assembly name, update those paths in `BUILD.bazel`. Add any new imports, configuration or other inputs to `SOURCES`. The [web example](../catalog-web/BUILD.bazel) also demonstrates Publish and locked NuGet packages.

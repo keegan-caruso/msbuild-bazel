@@ -18,8 +18,7 @@ After changing `Directory.Packages.props`, framework, or SDK selection:
 
 ```sh
 bazel run //:update_packages
-bazel run //:sync
 bazel test //:tests //:web_test //:published_test
 ```
 
-Commit `packages.lock.json` files, `nuget.lock.json`, generated graph files, and `MODULE.bazel.lock`. Builds never resolve missing packages. Build servers can run `bazel run //:sync -- --check`; `update_packages -- --check` repeats online resolution. Body and API edits build normally. See configuration and [qualified scope](../../docs/support.md).
+Commit `packages.lock.json` files, `nuget.lock.json` and `MODULE.bazel.lock`. Builds never resolve missing packages. Run `bazel run //:update_packages -- --check` to repeat online resolution. Bazel regenerates the contract from declared sources and locked packages as needed. Build and Publish share that contract. Update assembly paths in [BUILD.bazel](BUILD.bazel) after changing the target framework. See configuration and [qualified scope](../../docs/support.md).

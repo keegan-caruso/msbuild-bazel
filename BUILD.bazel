@@ -59,8 +59,6 @@ filegroup(
         "examples/catalog-web/Web/packages.lock.json",
         "examples/catalog-web/Web/wwwroot/site.css",
         "examples/catalog-web/global.json",
-        "examples/catalog-web/graph.generated.bzl",
-        "examples/catalog-web/graph.generated.json",
         "examples/catalog-web/mappings.json",
         "examples/catalog-web/nuget.lock.json",
     ],
@@ -106,8 +104,6 @@ filegroup(
         "examples/quickstart/Tests/Program.cs",
         "examples/quickstart/Tests/Tests.csproj",
         "examples/quickstart/global.json",
-        "examples/quickstart/graph.generated.bzl",
-        "examples/quickstart/graph.generated.json",
     ],
     visibility = ["//tests/integration:__pkg__"],
 )

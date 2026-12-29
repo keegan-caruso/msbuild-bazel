@@ -1,27 +1,45 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test")
 load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-load(":graph.generated.bzl", "app_graph")
 
 exports_files(["global.json"])
 
+SOURCES = ["global.json"] + glob(
+    [
+        "**/*.cs",
+        "**/*.csproj",
+    ],
+    exclude = [
+        "**/bin/**",
+        "**/obj/**",
+    ],
+)
+
 msbuild_sync(
-    name = "sync",
+    name = "contract",
+    srcs = SOURCES,
+    contract_only = True,
+    package_build = False,
     projects = [
         "App/App.csproj",
         "Tests/Tests.csproj",
     ],
 )
 
-app_graph(name = "graph")
+msbuild_graph(
+    name = "graph",
+    srcs = SOURCES,
+    contract = ":contract",
+    managed_sdk = True,
+)
 
 msbuild_graph_binary(
     name = "app",
+    assembly = "App/bin/Release/net11.0/App.dll",
     graph = ":graph",
-    project = "App/App.csproj",
 )
 
 msbuild_graph_test(
     name = "tests",
+    assembly = "Tests/bin/Release/net11.0/Tests.dll",
     graph = ":graph",
-    project = "Tests/Tests.csproj",
 )
