@@ -1,6 +1,7 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractInfo")
+load("//msbuild/private:closure.bzl", "visit_closure")
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
 load(
     "//msbuild/private:defaults.bzl",
@@ -125,8 +126,20 @@ def _group_contract(ctx, tc):
         fail("Group Build and Restore require the SDK selected by Sync")
     if ctx.attr.source_root:
         fail("Group contracts use workspace-relative sources from the selector")
-    if ctx.files.srcs and {file: True for file in ctx.files.srcs} != {file: True for file in contract.group.closure_srcs.to_list()}:
-        fail("Group graph srcs must match the selected closure")
+    if not ctx.attr.srcs_from_contract:
+        # Legacy callers may repeat the closure explicitly. Check their files
+        # against local declarations without flattening the shared source set.
+        supplied = {file: False for file in ctx.files.srcs}
+
+        def check_sources(_node, files):
+            for file in files:
+                if file not in supplied:
+                    fail("Group graph srcs must match the selected closure")
+                supplied[file] = True
+
+        visit_closure([contract.group.source_node], check_sources)
+        if not all(supplied.values()):
+            fail("Group graph srcs must match the selected closure")
     if ctx.attr.package_lock and (not contract.package_lock or ctx.attr.package_lock.label != contract.package_lock.label):
         fail("Group Build and Restore require the package lock selected by Sync")
     return contract

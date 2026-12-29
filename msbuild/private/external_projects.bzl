@@ -3,6 +3,7 @@
 load("//msbuild:groups.bzl", "ProjectGroupContractInfo")
 load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk")
+load(":closure.bzl", "closure_node", "visit_closure")
 
 ProjectReferencesInfo = provider(
     "Synchronized project dependencies, without build actions or source files.",
@@ -246,17 +247,20 @@ def _group_products(info, graphs):
 
     if expected:
         fail("Missing direct external project group builds: " + ", ".join(sorted(expected)))
-    producers = depset(transitive = [graph.boundary.producers for graph in graphs])
-    if len(graphs) > 1:
-        # A linear chain forwards an already validated producer set. Only a
-        # multi-parent join can introduce conflicting diamond producers.
+    nodes = [graph.boundary.product_node for graph in graphs]
+    if len(nodes) > 1:
         seen = {}
-        for owner, producer, project in producers.to_list():
-            if owner in seen and seen[owner] != producer:
+
+        def check_producer(node, products):
+            project = products.keys()[0]
+            if project in seen and seen[project] != node.key:
                 fail("Multiple producers for external project: " + project)
-            seen[owner] = producer
+            seen[project] = node.key
+
+        visit_closure(nodes, check_producer, joins_only = True)
     return struct(
-        producers = producers,
+        product_nodes = nodes,
+        producers = depset(transitive = [graph.boundary.producers for graph in graphs]),
         compiler_files = depset(transitive = [graph.boundary.compiler_files for graph in graphs]),
         compiler_staging = depset(transitive = [graph.boundary.compiler_staging for graph in graphs]),
         product_rows = depset(transitive = [graph.boundary.product_rows for graph in graphs]),
@@ -344,6 +348,7 @@ def _select_group(ctx, info, graphs, tc):
         external = {},
         has_external = bool(graphs),
         producers = external.producers,
+        product_nodes = external.product_nodes,
         product_rows = external.product_rows,
         compiler_inputs = {},
         compiler_files = external.compiler_files,
@@ -381,36 +386,33 @@ def select_projects(ctx, graphs, tc):
     edges = batch.edges if batch else _reference_edges(ctx.attr.project_roots)
     configured = batch.outputs if batch else _output_projects(ctx.attr.project_outputs)
     reachable = _reachable(entries, edges)
-    producer_rows = []
+    nodes = []
     for graph in graphs:
         if not graph.boundary or graph.boundary.contract != ctx.file.contract or graph.dotnet != tc.dotnet or not same_sdk(graph, tc):
             fail("External projects must use the same synchronized contract and SDK")
         used = any([path in reachable and product.key in graph.projects for path, product in graph.boundary.products.items()])
         if not used:
             fail("External graph has no owned project reachable from this selection")
-        rows = getattr(graph.boundary, "product_rows", None)
-        producer_rows.append(rows if rows != None else depset(graph.boundary.products.items()))
-    joined = depset(transitive = producer_rows)
+        nodes.append(graph.boundary.product_node)
     external = {}
-    narrowed = False
+    omitted = [False]
 
-    # One keyed join is required for precise compiler and runtime bindings.
-    # Do not expand an overlapping producer closure once per input graph.
-    joined_rows = joined.to_list()
-    for row in joined_rows:
-        path, product = row
-        if path not in reachable:
-            narrowed = True
-            continue
-        if path in entries:
-            fail("Cannot use an external project as an entry: " + path)
-        if path in external and product.runtime.implementation != external[path].runtime.implementation:
-            fail("Multiple producers for external project: " + path)
-        external[path] = product
+    def bind(_node, products):
+        for path, product in products.items():
+            if path not in reachable:
+                omitted[0] = True
+                continue
+            if path in entries:
+                fail("Cannot use an external project as an entry: " + path)
+            if path in external and product.runtime.implementation != external[path].runtime.implementation:
+                fail("Multiple producers for external project: " + path)
+            external[path] = product
 
-    # A narrowed boundary must never re-expose unrelated ancestor entries.
-    # Whole producer closures retain their original shared depset structure.
-    products = depset([row for row in joined_rows if row[0] in reachable]) if narrowed else joined
+    visit_closure(nodes, bind)
+
+    # Only a narrowed boundary needs new rows. Cut its incoming edges so
+    # unrelated ancestor products cannot leak to downstream consumers.
+    products = depset(external.items()) if omitted[0] else depset(transitive = [graph.boundary.product_rows for graph in graphs])
 
     if batch:
         contract = batch.files[target]
@@ -489,6 +491,7 @@ def select_projects(ctx, graphs, tc):
         runtime_files = runtime_files,
         copies = {directory: copies for directory, copies in ctx.attr.runtime_copies.items() if directory in directories},
         product_rows = products,
+        product_nodes = [] if omitted[0] else nodes,
     )
 
 def project_boundary(ctx, selection, artifacts):
@@ -519,8 +522,11 @@ def project_boundary(ctx, selection, artifacts):
                 layout_omitted = selection.outputs[key][0] in artifacts.omitted_directories,
             ),
         )
+    rows = depset(products.items(), transitive = [selection.product_rows])
+    local = products | selection.external if selection.external and not selection.product_nodes else products
+    node = closure_node(products.values()[0].runtime.implementation if products else selection.contract, local, selection.product_nodes)
     if not grouped:
-        return struct(contract = ctx.file.contract, products = products, product_rows = depset(products.items(), transitive = [selection.product_rows]), group = None)
+        return struct(contract = ctx.file.contract, products = products, product_rows = rows, product_node = node, group = None)
     for product in products.values():
         if not product.compile.reference or not product.runtime.symbols:
             fail("Expected matching external library reference and symbols for " + product.key)
@@ -546,7 +552,8 @@ def project_boundary(ctx, selection, artifacts):
             [(grouped.group.label, products[grouped.group.projects[0]].runtime.implementation, grouped.group.projects[0])],
             transitive = [selection.producers],
         ),
-        product_rows = depset(products.items(), transitive = [selection.product_rows]),
+        product_rows = rows,
+        product_node = node,
         compiler_files = depset(compiler_files, transitive = [selection.compiler_files]),
         compiler_staging = depset(compiler_staging, transitive = [selection.compiler_staging]),
         runtime_files = artifacts.runtime_files,
