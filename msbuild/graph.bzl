@@ -161,7 +161,7 @@ def _restore_outputs_layout(ctx, scope):
     output = ctx.actions.declare_directory(ctx.label.name + ".restore")
     return struct(output = output, root = output.path, outputs = [output], artifacts = None)
 
-def _build_outputs(ctx, selection):
+def _build_outputs(ctx, selection, debug_binlog):
     design_time = ctx.attr.target == "DesignTimeBuild"
     artifacts = None
     diagnostics = []
@@ -171,7 +171,7 @@ def _build_outputs(ctx, selection):
     output = None if ctx.attr.skip_workspace and ctx.attr.split_outputs else ctx.actions.declare_directory(prefix + "workspace")
     root = report.dirname
     diagnostics.append(report)
-    if ctx.attr.debug_binlog and not design_time:
+    if debug_binlog:
         diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
     if ctx.attr.retain_intermediates and not design_time:
         intermediates = ctx.actions.declare_directory(prefix + "intermediates")
@@ -198,7 +198,8 @@ def _register_graph(ctx, prepare):
     restore_inputs = plan.restore_inputs
     restore_root = plan.restore_root
 
-    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection)
+    debug_binlog = not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild"
+    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection, debug_binlog)
     root = layout.root
     outputs = layout.outputs
     artifacts = layout.artifacts
@@ -305,7 +306,7 @@ def _register_graph(ctx, prepare):
 
     # Bazel owns caching and keys all declared action inputs.
     action_env = {}
-    if not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild":
+    if debug_binlog:
         action_env["RULES_MSBUILD_GRAPH_BINLOG"] = "1"
 
     # Schedule independent partitions in Bazel instead of nesting another

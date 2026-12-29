@@ -65,7 +65,9 @@ internal static class GraphEvaluation
         var evaluated = new EvaluatedGraph(
             new(options, sdkRoot, solution, properties, evaluationProperties, restored),
             inventory, new(lockedStaticRestore, packageIdentities, state.StandardSdkRestore, state.PlainReferences), graph);
-        ResolveDeferredInputs(evaluated, inventory, state.Deferred);
+        {
+            ResolveDeferredInputs(evaluated, inventory, state.Deferred);
+        }
         return evaluated;
     }
 
@@ -180,7 +182,11 @@ internal static class GraphEvaluation
             .DistinctBy(document => document.FullPath).ToArray();
         var binding = mappings.ForProject(relativePath, project.GetPropertyValue("TargetFramework"));
         ValidateTraversalAndInference(project, relativePath, traversal, documents, binding, options.InferReferences);
-        var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
+        HashSet<string> declared;
+        List<string> generated;
+        {
+            (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
+        }
 
         var instance = project.CreateProjectInstance();
         if (cpp && mappings.CppCliHelpers.TryGetValue(relativePath, out var helper))

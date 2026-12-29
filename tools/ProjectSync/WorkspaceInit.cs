@@ -136,7 +136,10 @@ internal static class WorkspaceInit
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
         var loadedProjects = new Dictionary<string, Project>(StringComparer.Ordinal);
         var explicitSelection = entries.Count != 0;
-        var candidates = explicitSelection ? entries.ToArray() : (solution is null ? Discover(root) : SolutionEntries(root, solution)).Order(StringComparer.Ordinal).ToArray();
+        string[] candidates;
+        {
+            candidates = explicitSelection ? entries.ToArray() : (solution is null ? Discover(root) : SolutionEntries(root, solution)).Order(StringComparer.Ordinal).ToArray();
+        }
         var unsupported = candidates.Where(path => Path.GetExtension(path) is not (".csproj" or ".fsproj" or ".vbproj")).ToArray();
         if (unsupported.Length != 0)
         {
