@@ -87,11 +87,11 @@ Run individual graph scenarios with `bazelisk test //tests/integration:graph_NAM
 | --- | --- |
 | Public graph consumers | `consumer`, `synced`, `publish` |
 | Task bindings, generators and tool replay | `tools`, `task_host`, `native_tools`, `mappings` |
-| Executables and managed test packages | `executable_smoke`, `executable_launcher`, `protocols`, `sharding`, `coverage` |
+| Executables and managed test packages | `executable_smoke`, `protocols`, `sharding`, `coverage` |
 | Partition ownership, edit invalidation and Restore | `partitions`, `shared_restore`, `reference_inputs`, `independent_restore`, `deep`, `static_restore` |
-| Ubuntu ARM64 stable paths, metadata, mounts and Restore | `stable`, `stable_synced`, `stable_publish`, `forwarded_types`, `sandbox`, `paths`, `prepared`, `generated_restore`, `read_only_packages` |
+| Ubuntu ARM64 stable paths, metadata, mounts and Restore | `stable`, `stable_synced`, `stable_publish`, `forwarded_types`, `prepared`, `generated_restore`, `read_only_packages` |
 
-Set `GRAPH_PROJECT_COUNT` for longer `graph_paths` chains. The separate `graph_framework` case requires `GRAPH_FRAMEWORK_PACKAGES` pointing to a NuGet cache containing Microsoft.NETFramework.ReferenceAssemblies and Microsoft.NETFramework.ReferenceAssemblies.net462 1.0.3. Use `--test_env=NAME=value` to set a test variable. Coverage reports, forwarded-type digests and prepared Restore logs go to Bazel test outputs.
+Run the launcher and SDK host checks with `bazelisk test //tests/suites:graph_executable_launcher //tests/suites:source_sdk_host`. On Ubuntu ARM64, run `graph_sandbox`, `graph_paths`, `evaluation_transfer` and `evaluation_reuse` under `//tests/suites`. Set `GRAPH_PROJECT_COUNT` for longer `graph_paths` chains. The separate `//tests/suites:graph_framework` case requires `GRAPH_FRAMEWORK_PACKAGES` pointing to a NuGet cache containing Microsoft.NETFramework.ReferenceAssemblies and Microsoft.NETFramework.ReferenceAssemblies.net462 1.0.3. Use `--test_env=NAME=value` to set a test variable. Coverage reports, forwarded-type digests and prepared Restore logs go to Bazel test outputs.
 
 Run one consumer with `bazelisk test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite includes the `design_time`, `external_projects`, `generated_package`, `package_locks` and `package_sdks` consumers. The `prepared_package_sdks` case requires the qualified Linux ARM64 guest. Linux stable-path tests require a namespace-enabled guest. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
 

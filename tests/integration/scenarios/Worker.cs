@@ -45,13 +45,10 @@ internal sealed partial class Scenario
         Check(before.Length > 0 && before.SequenceEqual(WorkerProducts(GraphWorkspace)), "Clean DLL/PDB parity");
     }
 
-    void EvaluationTransfer() => WorkerProbe(false);
-    void EvaluationReuse() => WorkerProbe(true);
-
     void WorkerProbe(bool reuse)
     {
-        Copy(BuildFile + ".in", BuildFile);
-        var sdk = SdkRoot();
+        Copy(IntegrationDir + "/fixtures/worker", Consumer);
+        var sdk = Path.GetDirectoryName(Run("realpath", Path.GetFullPath(Env("WORKER_DOTNET"), runfiles)).Trim())!;
         var probe = Scratch + "/probe";
         var name = reuse ? "EvaluationReuse" : "EvaluationTransfer";
         Directory.CreateDirectory(probe);

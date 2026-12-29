@@ -4,7 +4,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
 load(":contributor_tests.bzl", "contributor_tests")
-load(":managed.bzl", "managed_tests")
+load(":managed.bzl", "direct_probe", "managed_tests")
 load(":repo_checks.bzl", "dotnet_tool_check", "native_tools_bundle", "release_bundle")
 load(":toolchain_tests.bzl", "toolchain_tests")
 
@@ -142,6 +142,7 @@ test_suite(
         ":portable_tooling",
         ":release_bundle_test",
         ":shell_syntax",
+        ":source_sdk_host",
         ":starlark_lint",
         ":toolchain_checks",
         ":unit_tests",
@@ -216,6 +217,7 @@ test_suite(
     tags = ["manual"],
     tests = [
         ":graph_design_time",
+        ":graph_executable_launcher",
         ":graph_output_ownership",
         ":graph_packaging_outputs",
         ":graph_private_assets",
@@ -229,9 +231,67 @@ test_suite(
     ],
 )
 
-filegroup(
-    name = "launcher_tty",
-    testonly = True,
-    srcs = ["//tests/graph_build:launcher_tty.py"],
-    visibility = ["//tests/integration:__pkg__"],
+sh_test(
+    name = "source_sdk_host",
+    size = "small",
+    srcs = ["source_sdk_host.sh"],
+    data = [
+        "//msbuild/source_sdk:build-native.sh",
+        "//msbuild/source_sdk:preflight.sh",
+    ],
 )
+
+direct_probe(
+    name = "graph_executable_launcher",
+    data = [
+        "//msbuild/private:project_launch.sh.tpl",
+        "//tests/graph_build:launcher_tty.py",
+        "//tests/integration:launchers",
+        "//tests/integration:runfiles_library",
+    ],
+    env = {"RUNFILES_LIBRARY": "$(rootpath //tests/integration:runfiles_library)"},
+    inherit = [
+        "RULES_MSBUILD_BASH",
+        "BAZEL_SH",
+        "RULES_MSBUILD_PYTHON",
+    ],
+)
+
+direct_probe(
+    name = "graph_framework",
+    graph_tools = True,
+    inherit = ["GRAPH_FRAMEWORK_PACKAGES"],
+)
+
+direct_probe(
+    name = "graph_paths",
+    arm_linux = True,
+    data = ["//msbuild:graph-sandbox.sh"],
+    graph_tools = True,
+    inherit = ["GRAPH_PROJECT_COUNT"],
+)
+
+direct_probe(
+    name = "graph_sandbox",
+    arm_linux = True,
+    data = ["//msbuild:graph-sandbox.sh"],
+)
+
+[
+    direct_probe(
+        name = "evaluation_" + variant,
+        arm_linux = True,
+        data = [
+            "//tests/integration:Evaluation%s.cs.txt" % variant.capitalize(),
+            "//tests/integration:worker_projects",
+            "//tools/GraphBuild:sources",
+            "@worker_dotnet//:dotnet",
+            "@worker_dotnet//:files",
+        ],
+        env = {"WORKER_DOTNET": "$(rootpath @worker_dotnet//:dotnet)"},
+    )
+    for variant in [
+        "reuse",
+        "transfer",
+    ]
+]

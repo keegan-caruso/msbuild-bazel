@@ -1,4 +1,4 @@
-"""One focused Bazel test per xUnit class, sharing one locked assembly."""
+"""Direct managed tests for xUnit classes and standalone scenarios."""
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
@@ -124,3 +124,29 @@ def managed_tests(name):
         native.test_suite(name = "graph_" + stem, tests = tests)
         graph.extend(tests)
     native.test_suite(name = "graph_controls", tests = graph)
+
+def direct_probe(name, data = [], env = {}, inherit = [], graph_tools = False, arm_linux = False):
+    """Run one managed fixture directly, without a consumer workspace or Bazel server.
+
+    Args:
+        name: Direct scenario and test name.
+        data: Additional fixture inputs.
+        env: Runfile locations for the scenario.
+        inherit: Optional host overrides.
+        graph_tools: Use the GraphBuild and ProjectSync adapters.
+        arm_linux: Require the qualified Linux ARM64 platform.
+    """
+    if graph_tools:
+        data = data + ["//:global.json", ":GraphBuild", ":ProjectSync"]
+        env = dict(env, GRAPH_GRAPHBUILD = "$(rootpath :GraphBuild)", GRAPH_PROJECTSYNC = "$(rootpath :ProjectSync)")
+    sh_test(
+        name = name,
+        size = "large",
+        srcs = ["//tests/integration:managed.sh"],
+        args = ["direct", name],
+        data = ["//tests/integration:probe_tool", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + data,
+        env = dict(env, INTEGRATION_HOST = "$(rootpath @test_dotnet//:dotnet)", INTEGRATION_TOOL = "$(rootpath //tests/integration:probe_tool)"),
+        env_inherit = inherit,
+        tags = ["local", "manual"],
+        target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:aarch64"] if arm_linux else [],
+    )

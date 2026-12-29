@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ${OS:-} == Windows_NT ]]; then
-    export BIT_WORKSPACE_DIR="$(cygpath -am "$BIT_WORKSPACE_DIR")"
-    export BIT_BAZEL_BINARY="$(cygpath -am "$BIT_BAZEL_BINARY")"
+    if [[ -n ${BIT_WORKSPACE_DIR:-} ]]; then
+        export BIT_WORKSPACE_DIR="$(cygpath -am "$BIT_WORKSPACE_DIR")"
+        export BIT_BAZEL_BINARY="$(cygpath -am "$BIT_BAZEL_BINARY")"
+    fi
     export TEST_TMPDIR="$(cygpath -am "$TEST_TMPDIR")"
 fi
-exec "$INTEGRATION_HOST" "$INTEGRATION_TOOL/Integration.dll"
+if [[ -n ${BIT_WORKSPACE_DIR:-} ]]; then
+    set --
+else
+    export HOME="$TEST_TMPDIR" DOTNET_CLI_HOME="$TEST_TMPDIR" NUGET_PACKAGES="$TEST_TMPDIR/packages"
+    export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0 MSBUILDDISABLENODEREUSE=1
+fi
+exec "$INTEGRATION_HOST" "$INTEGRATION_TOOL/Integration.dll" "$@"
