@@ -125,14 +125,31 @@ msbuild_package_lock = rule(implementation = _package_lock, attrs = {
     "allow_multiple_versions": attr.bool(default = False, doc = "Allow configured graph nodes to use distinct versions of a package ID."),
 })
 
+def is_inventory_repo(name):
+    """Recognize repositories created by the pinned Bazel's NuGet and SDK extensions."""
+    owner = Label("//msbuild:nuget.bzl").repo_name
+    return name.startswith(owner + "+nuget+") or name.startswith(owner + "+dotnet+")
+
 # Bzlmod inventories are flat and closed. Graph actions consume archives and
-# a single validation receipt. Expanded package trees remain available on demand.
+# validation receipts for legacy or local packages. Expansion remains on demand.
 def _nuget_inventory(ctx):
     infos = [target[MSBuildPackageInfo] for target in ctx.attr.packages]
     rows, files = _package_union(infos, allow_multiple_versions = True)
     archives = depset(transitive = [info.archives for info in infos])
     validations = []
-    if infos:
+    if ctx.attr.validated_http_files:
+        # Version 2 validates the contents at update. Only the sibling http_file
+        # repositories from this extension verify those exact bytes at fetch.
+        if not is_inventory_repo(ctx.label.repo_name) or ctx.label.package or ctx.label.name != "packages":
+            fail("Expected a verified NuGet http_file archive inventory")
+        for row in rows:
+            archive = row["archive"]
+            name = row["id"].lower() + "__" + row["version"].lower()
+            expected = ctx.label.repo_name + "_" + name
+            if (not archive.is_source or archive.owner.repo_name != expected or
+                archive.owner.package != "file" or archive.basename != (row["id"] + "." + row["version"] + ".nupkg").lower()):
+                fail("Expected a verified NuGet http_file archive for " + name)
+    elif infos:
         request = ctx.actions.declare_file(ctx.label.name + ".archives.json")
         validation = ctx.actions.declare_file(ctx.label.name + ".validated.json")
         ctx.actions.write(request, json.encode([target[_LockedArchiveInfo].request for target in ctx.attr.packages]))
@@ -165,7 +182,10 @@ def _nuget_inventory(ctx):
 
 nuget_inventory = rule(
     implementation = _nuget_inventory,
-    attrs = {"packages": attr.label_list(providers = [MSBuildPackageInfo, _LockedArchiveInfo])},
+    attrs = {
+        "packages": attr.label_list(providers = [MSBuildPackageInfo, _LockedArchiveInfo]),
+        "validated_http_files": attr.bool(),
+    },
     # Every nonempty inventory already requires the SDK through its packages.
     toolchains = ARTIFACT_TOOLCHAINS,
 )

@@ -4,7 +4,9 @@
     <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../PackageContents.cs" />
     <Compile Include="../Runfiles.cs" />
+    <Reference Include="NuGet.Versioning" HintPath="$(RulesMSBuildEngineRoot)/NuGet.Versioning.dll" Private="true" />
     <Reference Include="NuGet.Build.Tasks.Pack" HintPath="$(RulesMSBuildEngineRoot)/NuGet.Build.Tasks.Pack.dll" Private="false" />
   </ItemGroup>
 </Project>

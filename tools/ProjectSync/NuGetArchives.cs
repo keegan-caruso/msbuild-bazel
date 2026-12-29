@@ -1,6 +1,4 @@
-using System.IO.Compression;
 using System.Text.Json;
-using System.Xml.Linq;
 
 namespace RulesMSBuild.ProjectSync;
 
@@ -16,21 +14,27 @@ internal static class NuGetArchives
         }
         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var filenames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rows = new SortedDictionary<string, NuGetArchive>(StringComparer.Ordinal);
         foreach (var archive in Directory.GetFiles(packages, "*.nupkg", SearchOption.AllDirectories))
         {
-            using var zip = ZipFile.OpenRead(archive);
-            var spec = zip.Entries.Single(entry => !entry.FullName.Contains('/') && entry.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
-            using var stream = spec.Open();
-            var metadata = XDocument.Load(stream).Root!.Elements().Single(element => element.Name.LocalName == "metadata");
-            var id = metadata.Elements().Single(element => element.Name.LocalName == "id").Value;
-            // NuGet's installed directory already uses normalized, lowercase versions.
-            var version = Path.GetFileName(Path.GetDirectoryName(archive)!);
-            if (!RelativePathComponents.IsSimpleAsciiName(id) || !RelativePathComponents.IsSimpleAsciiName(version))
+            var directory = Directory.GetParent(archive)!;
+            var version = directory.Name;
+            var installedId = directory.Parent!.Name;
+            if (!RelativePathComponents.IsSimpleAsciiName(installedId) || !RelativePathComponents.IsSimpleAsciiName(version))
             {
                 throw new InvalidDataException("Unsafe NuGet identity");
             }
-            var (sha256, contentHash) = FileDigests.Sha256And512Lower(archive);
+            // The HTTP inventory and distdir flatten the package hierarchy.
+            var filename = installedId + "." + version + ".nupkg";
+            if (!filenames.Add(filename))
+            {
+                throw new InvalidDataException("Colliding NuGet archive filename: " + filename);
+            }
+            using var payload = File.OpenRead(archive);
+            var (sha256, contentHash) = FileDigests.Sha256And512Lower(payload);
+            payload.Position = 0;
+            var id = PackageContents.Validate(payload, installedId, version, portable: true);
             if (File.ReadAllText(archive + ".sha512").Trim() != contentHash)
             {
                 throw new InvalidDataException("NuGet archive differs from its restored archive hash: " + id);

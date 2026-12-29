@@ -25,6 +25,7 @@ filegroup(
         "//tools:IsolatedDotnet.cs",
         "//tools:MSBuildPolicy.cs",
         "//tools:MSBuildTool.props",
+        "//tools:PackageContents.cs",
         "//tools:PathResolution.cs",
         "//tools:PreparedPackageStaging.cs",
         "//tools:RelativePathComponents.cs",

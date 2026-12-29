@@ -136,9 +136,14 @@ internal static class NuGetUpdate
             .Where(pair => !pair.Key.Equals("RestoreUseStaticGraphEvaluation", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)), []);
         var destination = Path.Combine(source, options.Output);
+        var manifestVersion = 2;
         if (File.Exists(destination))
         {
             using var existing = JsonDocument.Parse(File.ReadAllText(destination));
+            if (options.Check && existing.RootElement.GetProperty("version").GetInt32() == 1)
+            {
+                manifestVersion = 1;
+            }
             if (existing.RootElement.GetProperty("generatedBy").GetString() != "RulesMSBuild.NuGetUpdate")
             {
                 throw new InvalidDataException("Refusing to overwrite an authored NuGet manifest");
@@ -174,7 +179,7 @@ internal static class NuGetUpdate
                 await RestoreCppHelpers(env, mappings, helperProperties, locks, lockOwners, configPaths, options.Check);
             }
             var packages = await NuGetArchives.Read(env.PackageRoot);
-            var products = BuildLockManifest(version!, projects, configuration, properties, mappings, env, configPaths, originals, locks, packages, source, destination);
+            var products = BuildLockManifest(manifestVersion, version!, projects, configuration, properties, mappings, env, configPaths, originals, locks, packages, source, destination);
             prepare?.Invoke(new(workspace, env.PackageRoot, packages, products));
             VerifyAndPublish(source, originals, products, options.Check);
             if (options.Distdir is not null)
@@ -299,6 +304,7 @@ internal static class NuGetUpdate
     }
 
     private static Dictionary<string, string> BuildLockManifest(
+        int manifestVersion,
         string version,
         List<string> projects,
         string configuration,
@@ -315,7 +321,7 @@ internal static class NuGetUpdate
         var manifest = JsonSerializer.Serialize(new
         {
             generatedBy = "RulesMSBuild.NuGetUpdate",
-            version = 1,
+            version = manifestVersion,
             sdkVersion = version,
             projects = projects.Distinct().Order(StringComparer.Ordinal).ToArray(),
             configuration,
