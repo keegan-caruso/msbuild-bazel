@@ -57,11 +57,13 @@ def _native_runtime(ctx, graph, directory, assembly, data):
     # Tree children have no individual File at analysis time. Only expose the
     # manifests and synchronized package files. Reject dynamic copy selection.
     stem = assembly.removesuffix(".dll")
-    metadata = [ctx.actions.declare_file(ctx.label.name + ".app/" + stem + suffix) for suffix in [".deps.json", ".runtimeconfig.json"]]
-
-    for name in graph.artifacts.runfiles_extras.get(directory, []):
-        if not safe_relative_path(name) or "/" in name or name in files:
-            fail("Invalid runfile metadata: " + name)
+    names = [stem + ".deps.json", stem + ".runtimeconfig.json"] + graph.artifacts.runfiles_extras.get(directory, [])
+    occupied = {path.lower(): True for path in files}
+    metadata = []
+    for name in names:
+        if not safe_relative_path(name) or "/" in name or name.lower() in occupied:
+            fail("Invalid or duplicate runfile metadata: " + name)
+        occupied[name.lower()] = True
         metadata.append(ctx.actions.declare_file(ctx.label.name + ".app/" + name))
 
     # dotnet canonicalizes the entry point before probing for its siblings.

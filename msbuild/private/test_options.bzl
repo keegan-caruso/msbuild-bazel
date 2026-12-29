@@ -41,10 +41,22 @@ def validate_test(ctx):
         fail("Declare either test_settings or test_settings_output")
     for attribute in ["test_settings_output", "test_working_directory"]:
         path = getattr(ctx.attr, attribute)
-        if path and not safe_relative_path(path):
+        if path and (not safe_relative_path(path) or ":" in path):
             fail(attribute + " must be a safe relative path")
-    if ctx.attr.shard_count > 1 and ctx.attr.test_protocol == "executable":
-        fail("Executable tests do not yet support sharding")
+    directories = {path.lower(): True for path in ctx.attr.test_output_dirs}
+    if len(directories) != len(ctx.attr.test_output_dirs):
+        fail("test_output_dirs requires distinct directories")
+    for path in directories:
+        if not safe_relative_path(path) or ":" in path:
+            fail("test_output_dirs requires safe relative paths: " + path)
+        parts = path.split("/")
+        if any(["/".join(parts[:i]) in directories for i in range(1, len(parts))]):
+            fail("test_output_dirs cannot contain nested directories: " + path)
+    if ctx.attr.test_protocol == "executable":
+        if ctx.attr.shard_count > 1:
+            fail("Executable tests do not yet support sharding")
+        if ctx.attr.test_filter_argument or ctx.attr.allow_empty_tests:
+            fail("Executable tests do not support test_filter_argument or allow_empty_tests")
     if ctx.attr.test_diagnostics and ctx.attr.test_protocol != "vstest":
         fail("test_diagnostics currently requires VSTest")
     if ctx.attr.test_protocol == "vstest":
