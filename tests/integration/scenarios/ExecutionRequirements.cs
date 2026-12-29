@@ -59,7 +59,7 @@ internal sealed partial class Scenario
                 name = "graph",
                 runner = ":runner_payload",
                 contract = "contract.json",
-                srcs = ["App.csproj", "Source.cs"],
+                srcs = select({"//conditions:default": ["App.csproj", "Source.cs"]}),
             )
             """);
 
@@ -97,6 +97,21 @@ internal sealed partial class Scenario
             """);
         Contains(Fails("query", "@retired//:contract", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
             "contract_only requires a complete srcs workspace snapshot");
+        foreach (var (file, macro, option, defaultValue) in new[]
+        {
+            ("graph", "msbuild_graph", "cache_restore", "False"),
+            ("sync", "msbuild_sync", "contract_only", "True"),
+            ("defs", "msbuild_app", "tests", "[]"),
+        })
+        {
+            string project = macro == "msbuild_app" ? "project = \"App.csproj\", " : "";
+            Write(Path.Combine(retired, "BUILD.bazel"), $$"""
+                load("@rules_msbuild//msbuild:{{file}}.bzl", "{{macro}}")
+                {{macro}}(name = "probe", {{project}}{{option}} = select({"//conditions:default": {{defaultValue}},}))
+                """);
+            Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
+                option + " must be known during macro expansion and cannot use select()");
+        }
         foreach (var option in new[] { "qualification_cache", "seed_build_cache" })
         {
             foreach (var flag in new[] { "True", "False" })

@@ -2,6 +2,7 @@
 
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
+load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "require_target_sdk")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
@@ -231,8 +232,23 @@ def msbuild_sync(name, projects = None, mappings = None, inputs = {}, package_lo
         package_locks: Additional package inventories available to evaluation.
         **kwargs: Common Bazel attributes such as visibility and tags.
     """
-    if any([label in inputs for label in build_inputs]):
-        fail("A producer cannot be both inputs and build_inputs")
+    require_static(
+        projects = projects,
+        group = group,
+        srcs = srcs,
+        contract_only = contract_only,
+        compile_membership = compile_membership,
+        infer_references = infer_references,
+        package_build = package_build,
+        package_lock = package_lock,
+        resolve_references = resolve_references,
+    )
+    if package_build == None or compile_membership:
+        require_static(package_locks = package_locks)
+    if compile_membership:
+        require_static(inputs = inputs, build_inputs = build_inputs, mappings = mappings, bindings = bindings)
+    if compile_membership or infer_references:
+        require_static(package_inputs = package_inputs)
     if group and (not contract_only or projects != None or srcs != None):
         fail("group requires contract_only and supplies projects and srcs")
     if contract_only and not (srcs or group):
@@ -276,12 +292,15 @@ def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configurati
         mappings: The same graph-wide and per-entry properties supplied to sync.
         **kwargs: Common Bazel attributes.
     """
+    require_static(projects = projects)
     if not projects:
         fail("msbuild_nuget_update requires entry projects")
     _sync(name = name, projects = projects, output = output, configuration = configuration, framework = framework, mappings = mappings, nuget_update = True, **kwargs)
 
 def _explain_impl(ctx):
     target = ctx.attr.target
+    if not target.startswith("//"):
+        fail("Use a workspace target such as //:app")
 
     tc = ctx.toolchains[_TOOLCHAIN]
     require_target_sdk(ctx, tc, "Managed msbuild_explain")
@@ -323,12 +342,17 @@ _explain = rule(
 
 def msbuild_explain(name, target, **kwargs):
     """Compare workspace inputs recorded by Bazel for a local build target."""
-    if not target.startswith("//"):
-        fail("Use a workspace target such as //:app")
     _explain(name = name, target = target, **kwargs)
 
 def msbuild_update(name, packages, **kwargs):
-    """Refresh generated locks and graph in a disposable workspace."""
+    """Refresh generated locks and graph in a disposable workspace.
+
+    Args:
+        name: Update target name.
+        packages: Refresh package locks before the graph.
+        **kwargs: Common Bazel attributes.
+    """
+    require_static(packages = packages)
     upgrade = "upgrade" if name == "update" else name + "_upgrade"
     for target, mode in [(name, "update"), (upgrade, "upgrade")]:
         _sync(name = target, projects = ["packages" if packages else "graph", mode], command = "update", **kwargs)
