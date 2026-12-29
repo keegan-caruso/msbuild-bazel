@@ -1,8 +1,9 @@
-"""Linux sampled RSS for a single batch build and its visible descendants."""
+"""Sampled RSS for a single batch build and its visible descendants."""
 
 from collections import Counter, defaultdict
 import os
 from pathlib import Path
+import subprocess
 
 
 def role(directory):
@@ -51,6 +52,22 @@ def snapshot(root, proc, page_bytes):
         pid = int(directory.name)
         rss[pid] = pages * page_bytes
         children[parent].append(pid)
+    return sum_tree(root, children, rss, lambda pid: role(proc / str(pid)))
+
+
+def darwin_snapshot(root):
+    # Avoid command lines. ps reports RSS in KiB on macOS.
+    rows = subprocess.check_output(['/bin/ps', '-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'rss='])
+    children = defaultdict(list)
+    rss = {}
+    for line in rows.splitlines():
+        pid, parent, kib = map(int, line.split())
+        children[parent].append(pid)
+        rss[pid] = kib * 1024
+    return sum_tree(root, children, rss, lambda _: 'unclassified')
+
+
+def sum_tree(root, children, rss, process_role):
     pending = [root]
     by_role = Counter()
     count = 0
@@ -59,18 +76,21 @@ def snapshot(root, proc, page_bytes):
         if pid not in rss:
             continue
         count += 1
-        by_role[role(proc / str(pid))] += rss.pop(pid)
+        by_role[process_role(pid)] += rss.pop(pid)
         pending.extend(children[pid])
     return count, by_role
 
 
-def sample_tree(pid, done, proc=Path('/proc')):
-    page_bytes = os.sysconf('SC_PAGE_SIZE')
+def sample_tree(pid, done, read_snapshot=None):
+    if read_snapshot is None:
+        page_bytes = os.sysconf('SC_PAGE_SIZE')
+        def read_snapshot(root):
+            return snapshot(root, Path('/proc'), page_bytes)
     samples = peak = count_at_peak = 0
     at_peak = {}
     maxima = Counter()
     while not done.is_set():
-        count, current = snapshot(pid, proc, page_bytes)
+        count, current = read_snapshot(pid)
         if count:
             samples += 1
             maxima |= current

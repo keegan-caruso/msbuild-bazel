@@ -22,13 +22,14 @@ internal sealed partial class Qualification
             case "edits": suite.Edits(options); break;
             case "publish": suite.Publish(options); break;
             case "locked": suite.Locked(options); break;
+            case "incremental": suite.Incremental(options); break;
             case "partitions": suite.Partitions(options, false); break;
             case "sdk": suite.Partitions(options, true); break;
             case "recovery": suite.Recovery(options); break;
             case "verify-sdk": suite.VerifySdk(options); break;
             case "verify-packages": suite.VerifyPackages(options); break;
             case "self-test" when args.Length == 1: suite.SelfTest(); break;
-            default: throw new ArgumentException("Expected synthetic, lanes, edits, publish, locked, partitions, sdk, recovery, verify-sdk, verify-packages or self-test. See benchmarks/README.md.");
+            default: throw new ArgumentException("Expected synthetic, lanes, edits, publish, locked, incremental, partitions, sdk, recovery, verify-sdk, verify-packages or self-test. See benchmarks/README.md.");
         }
     }
 

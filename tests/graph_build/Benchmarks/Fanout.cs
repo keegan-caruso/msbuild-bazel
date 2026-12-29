@@ -131,19 +131,7 @@ internal sealed partial class Qualification
         var build = Combine(root, "BUILD.bazel");
         File.WriteAllText(build, "");
         ArchiveSdk(root, archive, true, core || lean, lean);
-        File.Copy(inventory, Combine(root, "nuget.lock.json"));
-        File.AppendAllText(Combine(root, "MODULE.bazel"), """
-            nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
-            nuget.lock(name="nuget", lockfile="//:nuget.lock.json")
-            use_repo(nuget,"nuget")
-
-            """);
-        Edit(Combine(root, Project("Leaf1")), "</ItemGroup>", """<PackageReference Include="Iced" Version="1.17.0"/></ItemGroup>""");
-        File.AppendAllText(Combine(root, "Leaf1/Code.cs"), "public class UsePackage {public static System.Type Data => typeof(Iced.Intel.Decoder);}\n");
-        Executable(root, false);
-        Dot(root, "restore", Entry, "--source", feed, "--packages", Combine(root, ".cache/packages"), "--use-lock-file", "-m:1", "-p:NuGetAudit=false");
-        foreach (var folder in Directory.GetDirectories(root).Select(d => Combine(d, "obj")).Where(Directory.Exists))
-            Directory.Delete(folder, true);
+        LockFanout(root, feed, inventory);
         Write(Combine(root, "mappings.json"), Mappings(true, useStatic ? "true" : null));
         File.AppendAllText(build, $"""
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
@@ -166,6 +154,44 @@ internal sealed partial class Qualification
         for (int i = 1; i <= pairs; i++)
             foreach (var name in new[] { "parts", "direct" })
                 targets.WriteLine($"""app_graph(name="{name}{(i == 1 ? "" : i)}", cache_restore=True, profile_build=True, sandbox_inputs={name == "direct"}, partitions={Literal(groups)})""");
+    }
+
+    private const string IcedSha256 = "ebfe44e6fe66a921bbca2136cc750285965e0b8ecd4602f34050f8fbb6ea29a5";
+
+    private void LockFanout(string root, string feed, string? inventory)
+    {
+        string manifest = Combine(root, "nuget.lock.json");
+        if (inventory != null) File.Copy(inventory, manifest);
+        else Require(Digest(Combine(feed, "iced.1.17.0.nupkg")) == IcedSha256, "Expected the pinned Iced 1.17.0 archive");
+        File.AppendAllText(Combine(root, "MODULE.bazel"), """
+            nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+            nuget.lock(name="nuget", lockfile="//:nuget.lock.json")
+            use_repo(nuget,"nuget")
+
+            """);
+        Edit(Combine(root, Project("Leaf1")), "</ItemGroup>", """<PackageReference Include="Iced" Version="1.17.0"/></ItemGroup>""");
+        File.AppendAllText(Combine(root, "Leaf1/Code.cs"), "public class UsePackage {public static System.Type Data => typeof(Iced.Intel.Decoder);}\n");
+        Executable(root, false);
+        Dot(root, "restore", Entry, "--source", feed, "--packages", Combine(root, ".cache/packages"), "--use-lock-file", "-m:1", "-p:NuGetAudit=false");
+        foreach (var folder in Directory.GetDirectories(root).Select(d => Combine(d, "obj")).Where(Directory.Exists))
+            Directory.Delete(folder, true);
+        if (inventory == null)
+            Write(manifest, new
+            {
+                generatedBy = "RulesMSBuild.NuGetUpdate",
+                version = 1,
+                sdkVersion = "11.0.100",
+                projects = new[] { Entry },
+                configuration = "Release",
+                lockFiles = Directory.GetFiles(root, "packages.lock.json", SearchOption.AllDirectories)
+                    .Select(path => GetRelativePath(root, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray(),
+                packages = new[] { new
+                {
+                    id = "Iced", version = "1.17.0", sha256 = IcedSha256,
+                    archiveSha512 = "ZAS/VRiz16fHRHjt1WwsLxlMyt0c/eOufBPDMuRCd5uBe5l0Sq4Z3UxkAKIFBV7uffwWtDovl9D1IAqbxsl1SQ==",
+                    urls = new[] { "https://api.nuget.org/v3-flatcontainer/iced/1.17.0/iced.1.17.0.nupkg" }
+                } }
+            });
     }
 
     private static JsonNode Mappings(bool executable, string? useStatic)
