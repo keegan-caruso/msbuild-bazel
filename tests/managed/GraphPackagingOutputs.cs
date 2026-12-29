@@ -589,8 +589,13 @@ public sealed class GraphPackagingOutputs : ToolFixture
         foreach (string product in products)
         {
             byte[] actual = Export(product, target);
-            if (Path.GetExtension(product) is ".nupkg" or ".snupkg") Assert.Equal(StableArchive(cold[product]), StableArchive(actual));
-            else Assert.Equal(cold[product], actual);
+            Assert.Equal(cold[product], actual);
+            if (target == "Pack")
+            {
+                using var zip = new ZipArchive(new MemoryStream(actual));
+                Assert.NotEmpty(zip.Entries);
+                Assert.All(zip.Entries, entry => Assert.Equal(new DateTime(1980, 1, 1), entry.LastWriteTime.DateTime));
+            }
         }
         if (properties.Length == 0 || target == "Publish")
         {
@@ -598,14 +603,5 @@ public sealed class GraphPackagingOutputs : ToolFixture
             Write(contract, Read(contract).Replace("\"" + declared + "\"", "\"missing-product\""));
             Assert.Contains("Missing SDK " + target + " output", Build(target, false)!.GetValue<string>());
         }
-    }
-    private static string[] StableArchive(byte[] bytes)
-    {
-        using var zip = new ZipArchive(new MemoryStream(bytes));
-        return zip.Entries.Where(e => Path.GetExtension(e.FullName) is ".dll" or ".pdb" or ".nuspec").OrderBy(e => e.FullName, StringComparer.Ordinal).Select(e =>
-        {
-            using var input = e.Open(); using var output = new MemoryStream(); input.CopyTo(output);
-            return e.FullName + ":" + Convert.ToBase64String(output.ToArray());
-        }).ToArray();
     }
 }
