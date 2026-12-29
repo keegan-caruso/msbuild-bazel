@@ -1,8 +1,9 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests/suites:test_support.bzl", "test_adapter")
+load(":graph_probes.bzl", "graph_probes")
 load(":managed.bzl", "direct_probe", "managed_tests")
-load(":repo_checks.bzl", "dotnet_tool_check")
+load(":repo_checks.bzl", "dotnet_tool_check", "release_bundle")
 load(":toolchain_tests.bzl", "toolchain_tests")
 
 test_adapter(name = "GraphBuild")
@@ -21,6 +22,8 @@ test_adapter(
 )
 
 managed_tests(name = "unit_tests")
+
+graph_probes(name = "direct_graphs")
 
 test_suite(
     name = "code_style_tests",
@@ -124,6 +127,22 @@ test_suite(
     ],
 )
 
+release_bundle(
+    name = "release_bundle",
+    srcs = [
+        "//:.bcr/release.BUILD",
+        "//:.bcr/smoke/BUILD.bazel",
+        "//:.bcr/smoke/MODULE.bazel",
+        "//:LICENSE",
+        "//:THIRD_PARTY_NOTICES.md",
+        "//:integration_rule_sources",
+    ],
+    metadata = "//:.bcr/metadata.json",
+    module_file = "//:MODULE.bazel",
+    presubmit = "//:.bcr/presubmit.yml",
+    tags = ["manual"],
+)
+
 [
     alias(
         name = "integration_" + tool,
@@ -143,6 +162,7 @@ test_suite(
     tests = [
         ":graph_design_time",
         ":graph_executable_launcher",
+        ":graph_executable_probe",
         ":graph_output_ownership",
         ":graph_packaging_outputs",
         ":graph_private_assets",
