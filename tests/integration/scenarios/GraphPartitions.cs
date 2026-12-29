@@ -11,16 +11,16 @@ internal sealed partial class Scenario
 
         """;
 
-    private static void MatchTree(string actual, string control)
+    private static void MatchTree(string actual, string control, string root = "bazel-bin")
     {
-        var files = FileHashes("bazel-bin/" + actual).ToArray();
-        Check(files.Length > 0 && files.SequenceEqual(FileHashes("bazel-bin/" + control)), actual + " disagrees with " + control);
+        var files = FileHashes(Path.Combine(root, actual)).ToArray();
+        Check(files.Length > 0 && files.SequenceEqual(FileHashes(Path.Combine(root, control))), actual + " disagrees with " + control);
     }
 
-    private static void VerifyDelivery(int expected)
+    private static void VerifyDelivery(int expected, string root = "bazel-bin")
     {
-        MatchTree("delivery.layout", "control.layout");
-        Check(Run(HostDotnet, "bazel-bin/delivery.layout/App.dll").Trim() == expected.ToString(), "Wrong delivery output");
+        MatchTree("delivery.layout", "control.layout", root);
+        Check(Run(HostDotnet, Path.Combine(root, "delivery.layout/App.dll")).Trim() == expected.ToString(), "Wrong delivery output");
     }
 
     private void IndependentRestore()
@@ -88,22 +88,15 @@ internal sealed partial class Scenario
     private void StaticRestore()
     {
         // Only the 32-project app closure qualifies for static Restore. Left sees 30.
-        Diamond();
-        string[] libraries = [.. Enumerable.Range(0, 28).Select(i => $"Lib{i}/Lib{i}.csproj")];
-        foreach (string project in libraries) Copy(LeafProject, project);
-        Replace(LeafProject, "</ItemGroup>", string.Concat(libraries.Select(p => $"<ProjectReference Include=\"../{p}\" />")) + "</ItemGroup>");
-        Run(HostDotnet, SyncArguments(AppProject));
-        var groups = new { libs = libraries.Prepend(LeafProject), left = new[] { LeftProject }, app = new[] { AppProject, RightProject } };
-        Write(BuildFile, PartitionTargets + $"app_graph(name=\"grouped\",partitions={JsonSerializer.Serialize(groups)},profile_build=True)\n");
-        Bazel("build", "//:grouped", "//:control", "//:delivery", "--output_groups=+diagnostics");
-        var app = Json("bazel-bin/grouped__app.graph/report.json");
-        var left = Json("bazel-bin/grouped__left.graph/report.json");
+        string root = Path.Combine(runfiles, "tests/suites");
+        var app = Json(Path.Combine(root, "grouped__app.graph/report.json"));
+        var left = Json(Path.Combine(root, "grouped__left.graph/report.json"));
         Check((int)app["operations"]!["staticGraphRestore"]!["calls"]! == 1 &&
               (int)app["operations"]!["externalProjectLoad"]!["calls"]! == 30 &&
               (int)app["compilerTasks"]! == 2, app.ToString());
         Check((int)left["operations"]!["restoreEntry"]!["calls"]! == 1 &&
               (int)left["operations"]!["externalProjectLoad"]!["calls"]! == 29, left.ToString());
-        VerifyDelivery(2);
+        VerifyDelivery(2, root);
     }
 
     private void PartitionChecks(string probe)

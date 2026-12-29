@@ -15,6 +15,12 @@ internal sealed partial class Scenario
             case "evaluation_reuse": WorkerProbe(true); break;
             case "evaluation_transfer": WorkerProbe(false); break;
             case "graph_sandbox": LinuxSandbox(); break;
+            case "design_time": DesignTime(); break;
+            case "graph_static_restore": StaticRestore(); break;
+            case "graph_executable_probe":
+                ProbeLauncher(Path.Combine(runfiles, "tests/suites/smoke_test" + (Windows ? ".exe" : "")),
+                    Directory.GetParent(runfiles)!.FullName, Env("RUNFILES_MANIFEST_FILE"));
+                break;
             case "graph_executable_launcher": Launcher(); break;
             case "graph_framework": FrameworkReferences(); break;
             case "graph_paths": LinuxPaths(); break;
@@ -72,7 +78,6 @@ internal sealed partial class Scenario
             case "cached_sync": CachedSync(); break;
             case "catalog_web": CatalogWeb(); break;
             case "compiler_inputs": CompilerInputs(); break;
-            case "design_time": DesignTime(); break;
             case "dynamic_sources": DynamicSources(); break;
             case "external_projects": ExternalProjects(); break;
             case "project_groups": ProjectGroups(); break;

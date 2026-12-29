@@ -4,6 +4,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
 load(":contributor_tests.bzl", "contributor_tests")
+load(":graph_probes.bzl", "graph_probes")
 load(":managed.bzl", "direct_probe", "managed_tests")
 load(":repo_checks.bzl", "dotnet_tool_check", "native_tools_bundle", "release_bundle")
 load(":toolchain_tests.bzl", "toolchain_tests")
@@ -28,6 +29,8 @@ test_adapter(
 )
 
 managed_tests(name = "unit_tests")
+
+graph_probes(name = "direct_graphs")
 
 test_suite(
     name = "code_style_tests",
@@ -230,6 +233,7 @@ test_suite(
     tests = [
         ":graph_design_time",
         ":graph_executable_launcher",
+        ":graph_executable_probe",
         ":graph_output_ownership",
         ":graph_packaging_outputs",
         ":graph_private_assets",
