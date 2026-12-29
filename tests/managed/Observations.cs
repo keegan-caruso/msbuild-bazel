@@ -244,8 +244,6 @@ public sealed class Observations : ToolFixture
                 var expectedSha512 = Convert.ToBase64String(SHA512.HashData(payload));
 
                 Assert.Equal(expectedLower, FileDigests.Sha256Lower(source));
-                Assert.Equal(expectedLower, FileDigests.Sha256Lower(source, out var byteCount));
-                Assert.Equal(size, byteCount);
                 Assert.Equal(expectedUpper, FileDigests.Sha256Upper(source));
                 Assert.Equal((expectedLower, expectedSha512), FileDigests.Sha256And512Lower(source));
 

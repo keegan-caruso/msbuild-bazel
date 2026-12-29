@@ -6,7 +6,7 @@ if [[ $1 == @* ]]; then
     set -- "${params[@]}"
     unset params
 fi
-dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; isolated="$6"; sandbox="$PWD/$7"; mode="$8"; prepared="$9"; profile="${10}"; retain="${11}"
+dotnet="$PWD/$1"; runner="$PWD/$2"; output="$PWD/$3"; contract="$PWD/$4"; target="$5"; isolated="$6"; sandbox="$PWD/$7"; mode="$8"; prepared="$9"; retain="${11}"
 if test "$prepared" != -; then prepared="$PWD/$prepared"; fi
 plan="${12}"
 if test "$plan" != -; then plan="$PWD/$plan"; fi
@@ -50,11 +50,10 @@ export PATH="$DOTNET_ROOT:/usr/bin:/bin"
 if test "$isolated" = 1; then
     export GRAPH_SDK="${dotnet%/*}" GRAPH_RUNNER="$runner" GRAPH_OUTPUT="$build_root"
     export GRAPH_CONTRACT="$contract" GRAPH_SCRATCH="$scratch" GRAPH_TARGET="$target"
-    export GRAPH_MODE="$mode" GRAPH_PREPARED="$prepared" GRAPH_PROFILE="$profile"
+    export GRAPH_MODE="$mode" GRAPH_PREPARED="$prepared"
     bash "$sandbox"
     if test "$mode" = prepare; then rm -rf "$workspace"; rm -f "$build_root/report.json"; fi
 else
-    if test "$profile" = 1; then export RULES_MSBUILD_GRAPH_PROFILE=1; fi
     if test "${RULES_MSBUILD_PARTITION_RESTORE:-}" = create; then
         run_dotnet exec "$runner/GraphBuild.dll" partition-restore "$workspace" "$contract" "$scratch/report.json" "$output"
         exit 0

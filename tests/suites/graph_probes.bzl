@@ -106,7 +106,6 @@ def _static_restore():
     msbuild_graph(
         name = "grouped",
         partitions = {"app": [_project("App"), _project("Right")], "left": [_project("Left")], "libs": [_project(n) for n in leaf]},
-        profile_build = True,
         project_inputs = inputs,
         project_definitions = inputs.keys(),
         project_references = {_project(n): [_project(child) for child in children] for n, children in references.items()},

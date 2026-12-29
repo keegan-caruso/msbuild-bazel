@@ -6,7 +6,7 @@ namespace RulesMSBuild.ArtifactTools;
 internal sealed record BootstrapRequest(string Dotnet, string Project, string Output, bool PrivateHome, bool PathMap, bool Reuse, string? Packages);
 internal sealed record GraphInput(string Source, string Destination);
 internal sealed record GraphRequest(string Dotnet, string Runner, string Output, string Contract, string Target,
-    string? Sandbox, bool Prepare, string? Prepared, bool Profile, bool Retain, string? Plan,
+    string? Sandbox, bool Prepare, string? Prepared, bool Retain, string? Plan,
     GraphInput[] Inputs, string? PartitionRestore, bool SingleNode, bool ScopedRestore);
 
 internal static class GraphDispatch
@@ -211,7 +211,6 @@ internal static class GraphDispatch
             bwrap.Environment["GRAPH_TARGET"] = target;
             bwrap.Environment["GRAPH_MODE"] = request.Prepare ? "prepare" : "action";
             bwrap.Environment["GRAPH_PREPARED"] = preparedPath;
-            bwrap.Environment["GRAPH_PROFILE"] = request.Profile ? "1" : "0";
             bwrap.Environment["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = request.SingleNode ? "1" : null;
             var code = ProcessRunner.Run(bwrap, "Could not start the SDK");
             if (code != 0)
@@ -258,10 +257,6 @@ internal static class GraphDispatch
         if (request.SingleNode)
         {
             env["TMPDIR"] = scratch.Root;
-        }
-        if (request.Profile)
-        {
-            env["RULES_MSBUILD_GRAPH_PROFILE"] = "1";
         }
         if (restore == "apply")
         {

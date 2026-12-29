@@ -148,18 +148,7 @@ internal sealed class ContractFiles(string root, string sdk, InputLinks? links =
         return paths;
     }
 
-    internal static string Digest(string path)
-    {
-        using var timing = GraphProfile.Measure("fileHash");
-        if (GraphProfile.Enabled)
-        {
-            // FileInfo.Length on a symbolic link counts the link text.
-            var digest = FileDigests.Sha256Lower(path, out var bytes);
-            GraphProfile.RecordBytes("fileHash", bytes);
-            return digest;
-        }
-        return FileDigests.Sha256Lower(path);
-    }
+    internal static string Digest(string path) => FileDigests.Sha256Lower(path);
 
     internal static string InputDigest(string path) => InputDigest(Digest(path), UnixMode(path));
 

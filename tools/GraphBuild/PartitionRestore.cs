@@ -163,26 +163,14 @@ internal static class PartitionRestore
             else if (links is not null && ContractFiles.IsReadOnlyMode(file))
             {
                 // ContractFiles rechecks these exact link targets and read-only modes after Build.
-                using var timing = GraphProfile.Measure("packageLink", PayloadLength(file));
                 File.CreateSymbolicLink(target, file);
                 links.Add(relative, file);
             }
             else
             {
-                using var timing = GraphProfile.Measure("packageCopy", PayloadLength(file));
                 File.Copy(file, target);
             }
         }
-    }
-
-    private static long PayloadLength(string path)
-    {
-        if (!GraphProfile.Enabled)
-        {
-            return 0;
-        }
-        var file = new FileInfo(path);
-        return (file.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? file).Length;
     }
 
     private static IEnumerable<(string Local, string Portable)> ProjectAssets(GraphContract contract, ContractFiles files, string assets)

@@ -65,7 +65,7 @@ args+=(--bind "$scratch" "$base/scratch")
 for key in RULES_MSBUILD_GRAPH_SINGLE_NODE; do
     if value=$(printenv "$key"); then args+=(--setenv "$key" "$value"); fi
 done
-if [[ ${GRAPH_PROFILE:-0} == 1 ]]; then args+=(--setenv RULES_MSBUILD_GRAPH_PROFILE 1); fi
+if [[ ${RULES_MSBUILD_GRAPH_BINLOG:-0} == 1 ]]; then args+=(--setenv RULES_MSBUILD_GRAPH_BINLOG 1); fi
 destination="$target"
 if [[ $mode == prepare ]]; then destination="$base/output/prepared"; fi
 exec /usr/bin/bwrap "${args[@]}" -- "$base/sdk/dotnet" exec "$base/runner/GraphBuild.dll" \

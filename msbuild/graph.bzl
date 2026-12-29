@@ -256,7 +256,7 @@ def _partial_output_layouts(ctx, group):
         selected[path] = True
     return len(selected) != len(owned)
 
-def _build_outputs(ctx, selection, profile, partial_output_layouts):
+def _build_outputs(ctx, selection, debug_binlog, partial_output_layouts):
     design_time = ctx.attr.target == "DesignTimeBuild"
     artifacts = None
     diagnostics = []
@@ -266,7 +266,7 @@ def _build_outputs(ctx, selection, profile, partial_output_layouts):
     output = None if ctx.attr.split_outputs and (ctx.attr.skip_workspace or partial_output_layouts) else ctx.actions.declare_directory(prefix + "workspace")
     root = report.dirname
     diagnostics.append(report)
-    if profile and not design_time:
+    if debug_binlog:
         diagnostics.append(ctx.actions.declare_file(prefix + "report.binlog"))
     if ctx.attr.retain_intermediates and not design_time:
         intermediates = ctx.actions.declare_directory(prefix + "intermediates")
@@ -306,8 +306,8 @@ def _register_graph(ctx, prepare):
         source_inputs = (source_set.content if placeholders else group.group.closure_srcs) if prepare or not selection else source_set.build_files
         source_staging = (source_set.placeholders if placeholders else source_set.staging) if prepare or not selection else source_set.build_staging
 
-    profile = ctx.attr.profile_build or (not prepare and ctx.configuration.default_shell_env.get("RULES_MSBUILD_GRAPH_PROFILE") == "1")
-    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection, profile, partial_output_layouts)
+    debug_binlog = not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild"
+    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection, debug_binlog, partial_output_layouts)
     root = layout.root
     outputs = layout.outputs
     artifacts = layout.artifacts
@@ -339,7 +339,6 @@ def _register_graph(ctx, prepare):
             "sandbox": ctx.file._linux_stable_paths.path if linux_stable_paths else None,
             "prepare": prepare,
             "prepared": restore_root if restore_root != "-" else None,
-            "profile": profile,
             "retain": ctx.attr.retain_intermediates,
             "plan": artifacts.plan.path if artifacts else None,
             "inputs": [],
@@ -440,6 +439,8 @@ def _register_graph(ctx, prepare):
 
     # Bazel owns caching and keys all declared action inputs.
     action_env = {}
+    if debug_binlog:
+        action_env["RULES_MSBUILD_GRAPH_BINLOG"] = "1"
 
     # Schedule independent partitions in Bazel instead of nesting another
     # four-node scheduler in every local partition action.
@@ -467,7 +468,6 @@ def _register_graph(ctx, prepare):
         resources = resources,
         linux_stable_paths = linux_stable_paths,
         prepare = prepare,
-        profile = profile,
         remapped = remapped,
         source_staging = source_staging,
         package_staging = package_staging,
@@ -538,7 +538,7 @@ _COMMON_GRAPH_ATTRS = {
     "split_outputs": attr.bool(doc = "Publish Build assemblies separately and compose the full workspace on request."),
     "publish_outputs": attr.string_list_dict(),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
-    "profile_build": attr.bool(default = False, doc = "Opt-in runner operation timings; profiling is disabled by default."),
+    "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
     "automatic_stable_paths": attr.bool(default = True),
     "linux_stable_paths": attr.bool(default = False, doc = "Use bubblewrap on Linux for stable graph paths."),
     "_staged_graph_template": attr.label(default = Label("//msbuild/private:staged_graph.sh.tpl"), allow_single_file = True),
