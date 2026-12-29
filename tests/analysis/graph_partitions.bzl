@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_runner", "msbuild_graph_test")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load(":helpers.bzl", "action", "failure_test", "paths", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "request")
 
 def _sandbox_inputs_flag(env, target, expected_direct):
     build = action(target, "MSBuildGraph")
@@ -484,6 +484,7 @@ def partitions_tests(name, common):
         name = name + "_starlark_contracts_and_split_mtp",
         targets = {"contracts": ":starlark_part__contracts", "app": ":starlark_part__app", "lib": ":starlark_part__lib", "mtp": ":split_mtp"},
         impl = _starlark_contracts,
+        config_settings = FAKE_SDK_PLATFORM,
     )
     msbuild_graph(
         name = "nested_partitions",
@@ -496,7 +497,7 @@ def partitions_tests(name, common):
         msbuild_graph(name = prefix + "consumer", entry_projects = ["App.csproj"], external_projects = [":" + prefix + "producer"], **attributes)
     msbuild_graph_layout(name = "external_layout", project = "App.csproj", graph = ":consumer", tags = ["manual"])
     msbuild_graph_test(name = "external_coverage_test", graph = ":consumer", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
-    analysis_test(name = name + "_external_coverage", target = ":external_coverage_test", impl = _external_coverage, config_settings = {"//command_line_option:collect_code_coverage": True})
+    analysis_test(name = name + "_external_coverage", target = ":external_coverage_test", impl = _external_coverage, config_settings = FAKE_SDK_PLATFORM | {"//command_line_option:collect_code_coverage": True})
     analysis_test(name = name + "_external", targets = {"producer": ":producer", "consumer": ":consumer", "layout": ":external_layout", "fallback": ":impl_consumer"}, impl = _external_projects)
     for case, entries, dependencies, message in [
         ("unknown_entry", ["Unknown.csproj"], [], "Unknown synchronized project"),

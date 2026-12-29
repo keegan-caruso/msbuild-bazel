@@ -9,7 +9,7 @@ load("//msbuild:native_tools.bzl", "msbuild_native_tools")
 load("//msbuild:sync.bzl", "msbuild_explain", "msbuild_profile")
 load("//msbuild/testing:defs.bzl", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
 load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
-load(":helpers.bzl", "action", "paths", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "paths", "request")
 
 ScriptInfo = provider("The original script wrapped by the launcher probe.", fields = ["file"])
 
@@ -59,10 +59,10 @@ def _unix(env, target):
     env.expect.that_str(target[DefaultInfo].files_to_run.executable.path).equals(target[ScriptInfo].file.path)
     env.expect.that_collection([item.mnemonic for item in target[TestingAspectInfo].actions]).not_contains("MSBuildShellLauncher")
 
-def _unused_inputs_uses_shell_executable(env, target):
+def _unused_inputs_uses_exec_script(env, target):
     build = action(target, "MSBuildGraph")
-    env.expect.that_str(build.argv[0]).equals("C:/Program Files/Git/bin/bash.exe")
-    env.expect.that_str(build.argv[1]).contains("deep__app.build.sh")
+    env.expect.that_str(build.argv[0]).contains("deep__app.build.sh")
+    env.expect.that_collection(build.argv).not_contains("C:/Program Files/Git/bin/bash.exe")
     env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/deep__app.build.sh")
 
 def _layout_uses_native_artifact_tools(env, target):
@@ -174,7 +174,7 @@ def native_launcher_tests(name):
     analysis_test(
         name = name + "_mtp_target_runtime_test",
         targets = {"test": ":" + name + "_mtp_target_runtime", "host": ":fake_runtime"},
-        config_settings = {"//command_line_option:platforms": str(Label(":" + name + "_unix"))},
+        config_settings = FAKE_SDK_PLATFORM,
         impl = _test_protocol_uses_target_runtime,
     )
     analysis_test(
@@ -187,10 +187,12 @@ def native_launcher_tests(name):
         name = name + "_unused_inputs_shell_test",
         target = ":deep__app",
         config_settings = {
+            "//command_line_option:platforms": str(Label(":" + name + "_windows")),
+            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix_arm64"))],
             "//command_line_option:extra_toolchains": [str(Label(":" + name + "_toolchain"))],
             str(Label("//msbuild:native_helpers")): False,
         },
-        impl = _unused_inputs_uses_shell_executable,
+        impl = _unused_inputs_uses_exec_script,
     )
     msbuild_native_tools(
         name = name + "_unified_osx",
@@ -299,11 +301,27 @@ def native_launcher_tests(name):
     analysis_test(
         name = name + "_profile_managed_test",
         target = ":" + name + "_profile",
-        config_settings = {
-            str(Label("//msbuild:native_helpers")): False,
-        },
+        config_settings = FAKE_SDK_PLATFORM | {str(Label("//msbuild:native_helpers")): False},
         impl = _diagnostic_managed_no_sdk,
     )
+    msbuild_graph_test(name = name + "_sdk_runner", graph = ":graph", project = "App.csproj", test_protocol = "vstest", test_sdk_runner = True, tags = ["manual"])
+    for suffix, target, purpose in [
+        ("sdk_runner", ":" + name + "_sdk_runner", "test_sdk_runner"),
+        ("managed_adapter", ":" + name + "_mtp_target_runtime", "Managed MTP/VSTest adapter"),
+        ("sync", "//:init", "ProjectSync launcher"),
+        ("diagnostic", ":" + name + "_profile", "Managed msbuild_profile"),
+    ]:
+        analysis_test(
+            name = name + "_" + suffix + "_mismatch_test",
+            target = target,
+            config_settings = {
+                "//command_line_option:platforms": str(Label(":" + name + "_unix")),
+                "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix_arm64"))],
+                str(Label("//msbuild:native_helpers")): False,
+            },
+            expect_failure = True,
+            impl = lambda env, subject, purpose = purpose: env.expect.that_target(subject).failures().contains_predicate(matching.contains(purpose + " requires an SDK matching the target OS and CPU")),
+        )
     deferred_launcher_tests(
         name = name + "_deferred",
         windows = {
@@ -333,6 +351,10 @@ def native_launcher_tests(name):
         "explain_unified_native",
         "explain_cross_managed",
         "profile_managed",
+        "sdk_runner_mismatch",
+        "managed_adapter_mismatch",
+        "sync_mismatch",
+        "diagnostic_mismatch",
         "mtp_posix_unified_native",
         "mtp_posix_cross_managed",
         "windows_unified_executable",

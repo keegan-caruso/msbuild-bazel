@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildProductInfo", "MSBuildRuntimeInfo", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool")
-load(":helpers.bzl", "action", "failure_test", "paths", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "request")
 
 def _publication(env, targets):
     products = "tests/analysis/graph.graph/workspace"
@@ -167,7 +167,7 @@ def layouts_tests(name, common):
     msbuild_layout(name = "smoke_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
     msbuild_runtime(name = "smoke_host", layout = ":smoke_host_layout", entry_point = "dotnet", runtime_identifier = "linux-arm64", version = "11.0.0", data = ["payload.txt"], tags = ["manual"])
     msbuild_graph_test(name = "coverage_test", graph = ":graph", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
-    analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = {"//command_line_option:collect_code_coverage": True})
+    analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = FAKE_SDK_PLATFORM | {"//command_line_option:collect_code_coverage": True})
     msbuild_layout(name = "direct_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
     native.filegroup(name = "runtime_data_leaf", srcs = ["payload.txt"], tags = ["manual"])
     native.filegroup(name = "runtime_data_transitive", srcs = [":runtime_data_leaf", "Source.cs"], tags = ["manual"])

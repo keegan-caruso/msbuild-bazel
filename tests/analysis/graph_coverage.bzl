@@ -7,7 +7,7 @@ load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 # Exercise the precedence helper with real File identities and an overlapping DAG.
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
-load(":helpers.bzl", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "request")
 
 def _coverage_view_impl(ctx):
     base = ctx.attr.graph[MSBuildGraphInfo]
@@ -102,7 +102,7 @@ def coverage_tests(name):
             name = name + "_coverage_rows_" + case,
             target = ":" + target,
             impl = lambda env, target, expected = expected: _sources(env, target, expected),
-            config_settings = {"//command_line_option:collect_code_coverage": enabled},
+            config_settings = FAKE_SDK_PLATFORM | {"//command_line_option:collect_code_coverage": enabled},
         )
     analysis_test(
         name = name + "_coverage_row_metadata",

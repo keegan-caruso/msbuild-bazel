@@ -1,6 +1,6 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
-load("//msbuild/private:native_tools.bzl", "unified_native_tools", _NATIVE_TOOLS = "NATIVE_TOOLS", _build_launcher = "build_launcher")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS_TYPE", "unified_native_tools", _NATIVE_TOOLS = "NATIVE_TOOLS", _build_launcher = "build_launcher")
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
@@ -18,7 +18,7 @@ _RUNNER_FILES = [
     "System.CommandLine.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, launcher = None):
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, launcher = None, sdk_toolchain = None):
     """Build a managed tool against a local restore source.
 
     Args:
@@ -31,6 +31,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         private_home: Set HOME to the action's scratch directory.
         path_map: Preserve portable debug symbols with mapped source paths.
         launcher: Optional native BuildLauncher.
+        sdk_toolchain: Toolchain supplying dotnet, or None for an explicit SDK attribute.
         packages: Optional declared directory of pinned packages for a locked test project.
         reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
@@ -55,6 +56,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
             arguments = ["bootstrap", dotnet.path, project.path, output, "1" if private_home else "0", "1" if path_map else "0", "1" if reuse_sdk_assemblies else "0", packages or "-"]
         ctx.actions.run(
             executable = launcher,
+            toolchain = NATIVE_TOOLS_TYPE,
             inputs = inputs,
             tools = [dotnet],
             outputs = outputs,
@@ -78,6 +80,7 @@ cd "$scratch"
     if reuse_sdk_assemblies:
         properties += " -p:UseAppHost=false -p:RulesMSBuildCopyEngine=false"
     ctx.actions.run_shell(
+        toolchain = sdk_toolchain,
         inputs = inputs,
         tools = [dotnet],
         env = {"rules_msbuild_platform": "windows" if dotnet.extension == "exe" else "posix"},
@@ -147,9 +150,10 @@ def _runtime(ctx):
     args.use_param_file("%s", use_always = True)
     launcher = build_launcher(ctx)
     if launcher:
-        ctx.actions.run(executable = launcher, inputs = files, outputs = [output], arguments = ["runtime", args], mnemonic = "DotnetSdkRuntime")
+        ctx.actions.run(executable = launcher, toolchain = NATIVE_TOOLS_TYPE, inputs = files, outputs = [output], arguments = ["runtime", args], mnemonic = "DotnetSdkRuntime")
     else:
         ctx.actions.run_shell(
+            toolchain = None,
             inputs = files,
             outputs = [output],
             arguments = [args],

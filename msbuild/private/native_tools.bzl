@@ -2,23 +2,23 @@
 
 load(":paths.bzl", "TOOLCHAIN", "runfile")
 
-_TYPE = Label("//msbuild:native_tools_type")
-NATIVE_TOOLS = config_common.toolchain_type(_TYPE, mandatory = False)
+NATIVE_TOOLS_TYPE = Label("//msbuild:native_tools_type")
+NATIVE_TOOLS = config_common.toolchain_type(NATIVE_TOOLS_TYPE, mandatory = False)
 OPTIONAL_SDK_TOOLCHAIN = config_common.toolchain_type(TOOLCHAIN, mandatory = False)
 ARTIFACT_TOOLCHAINS = [NATIVE_TOOLS, OPTIONAL_SDK_TOOLCHAIN]
 
 def build_launcher(ctx):
-    tools = ctx.toolchains[_TYPE]
+    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
     return tools.launcher if tools else None
 
 def unified_native_tools(ctx):
     """Return whether the bound native toolchain uses unified ArtifactTools."""
-    tools = ctx.toolchains[_TYPE]
+    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
     return bool(tools and getattr(tools, "unified", False))
 
 def unified_artifact_tools(ctx):
     """Return the native ArtifactTools binary when unified native tools are bound."""
-    tools = ctx.toolchains[_TYPE]
+    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
     return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
 
 def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", controller = None, **kwargs):
@@ -34,9 +34,10 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         controller: Explicit downloaded SDK provider for bootstrap actions that cannot resolve the SDK toolchain.
         **kwargs: Remaining ctx.actions.run options.
     """
-    tools = ctx.toolchains[_TYPE] if controller == None else None
+    tools = ctx.toolchains[NATIVE_TOOLS_TYPE] if controller == None else None
     if mode not in ["artifact_tools", "launcher", "unified", "managed"]:
         fail("Unknown ArtifactTools action mode: " + repr(mode))
+    toolchain = NATIVE_TOOLS_TYPE
     if tools and mode == "launcher":
         executable = tools.launcher
     elif tools and (mode == "artifact_tools" or mode == "unified" and getattr(tools, "unified", False)):
@@ -45,11 +46,18 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         sdk = controller if controller != None else ctx.toolchains[TOOLCHAIN]
         if sdk == None:
             fail("No ArtifactTools native helper or MSBuild SDK toolchain is registered for this execution platform")
+        toolchain = None if controller != None else TOOLCHAIN
         executable = sdk.dotnet
         arguments = [sdk.runner.path] + arguments
         inputs = inputs + [sdk.runner]
         transitive = transitive + [sdk.runtime, sdk.runner_support]
-    ctx.actions.run(executable = executable, arguments = arguments, inputs = depset(inputs, transitive = transitive), **kwargs)
+    ctx.actions.run(
+        executable = executable,
+        toolchain = toolchain,
+        arguments = arguments,
+        inputs = depset(inputs, transitive = transitive),
+        **kwargs,
+    )
 
 _OS_CONSTRAINTS = {
     "linux": "_launcher_linux_constraint",
@@ -62,6 +70,29 @@ _CPU_CONSTRAINTS = {
     "arm64": "_launcher_arm64",
 }
 
+def _matches_target(ctx, rid):
+    if "-" not in rid:
+        return False
+    os_name, cpu_name = rid.split("-", 1)
+    os_attr = _OS_CONSTRAINTS.get(os_name)
+    cpu_attr = _CPU_CONSTRAINTS.get(cpu_name)
+    return bool(os_attr and cpu_attr and
+                ctx.target_platform_has_constraint(getattr(ctx.attr, os_attr)[platform_common.ConstraintValueInfo]) and
+                ctx.target_platform_has_constraint(getattr(ctx.attr, cpu_attr)[platform_common.ConstraintValueInfo]))
+
+def require_target_sdk(ctx, tc, purpose):
+    """Reject launchers that would ship execution SDK files for a different OS or CPU.
+
+    Args:
+        ctx: Launcher rule context.
+        tc: Optional execution SDK toolchain.
+        purpose: Name of the requested command or option.
+    """
+    if tc == None:
+        fail(purpose + " requires a registered MSBuild SDK toolchain")
+    if not _matches_target(ctx, tc.runtime_identifier):
+        fail("%s requires an SDK matching the target OS and CPU (execution SDK runtime_identifier = %r)" % (purpose, tc.runtime_identifier))
+
 def target_native_tools(ctx):
     """Select native tools only when execution and target OS and CPU agree.
 
@@ -71,18 +102,8 @@ def target_native_tools(ctx):
     Returns:
         Matching native toolchain, or None when unavailable or cross-targeted.
     """
-    tools = ctx.toolchains[_TYPE]
-    if not tools or "-" not in tools.rid:
-        return None
-    os_name, cpu_name = tools.rid.split("-", 1)
-    os_attr = _OS_CONSTRAINTS.get(os_name)
-    cpu_attr = _CPU_CONSTRAINTS.get(cpu_name)
-    if not os_attr or not cpu_attr:
-        return None
-    if (ctx.target_platform_has_constraint(getattr(ctx.attr, os_attr)[platform_common.ConstraintValueInfo]) and
-        ctx.target_platform_has_constraint(getattr(ctx.attr, cpu_attr)[platform_common.ConstraintValueInfo])):
-        return tools
-    return None
+    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
+    return tools if tools and _matches_target(ctx, tools.rid) else None
 
 def windows_tools(ctx):
     """Select a Windows launcher only when execution and target OS and CPU agree.
@@ -121,6 +142,7 @@ def windows_launcher(ctx, tools, request, inputs, transitive, tool, outputs = No
         fail("Unknown Windows launcher tool: " + repr(tool))
     ctx.actions.run(
         executable = tools.launcher,
+        toolchain = NATIVE_TOOLS_TYPE,
         arguments = ["install", source.path, executable.path],
         inputs = [source],
         outputs = [executable],

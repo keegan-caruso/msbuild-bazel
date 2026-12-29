@@ -16,6 +16,7 @@ def _packs(ctx):
         [tool],
         name + "Bootstrap",
         launcher = build_launcher(ctx),
+        sdk_toolchain = _SDK,
     )
     refs = ctx.actions.declare_directory(ctx.label.name + ".ref")
     runtime = ctx.actions.declare_directory(ctx.label.name + ".runtime")

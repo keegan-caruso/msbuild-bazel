@@ -218,7 +218,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         exec_compatible_with = platforms,
     )
     view = "sdk_layout" if runtime_only else "layout"
-    _sdk_view(name = view, product = ":product")
+    _sdk_view(name = view, product = ":product", exec_compatible_with = platforms)
     if runtime_only:
         _source_runtime_layout(
             name = "layout",

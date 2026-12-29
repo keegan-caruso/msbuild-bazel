@@ -3,7 +3,7 @@
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "sync_profile_env")
 load(":group_metadata.bzl", "group_scopes", "group_selection_errors")
-load(":native_tools.bzl", "windows_launcher", "windows_tools")
+load(":native_tools.bzl", "require_target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_launcher", "shell_runfiles")
@@ -207,6 +207,7 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
     Returns:
         Executable providers for Bazel run.
     """
+    require_target_sdk(ctx, tc, "ProjectSync launcher")
     if prepared:
         mode = "publish"
         arguments = []

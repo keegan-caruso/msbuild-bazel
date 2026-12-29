@@ -5,8 +5,8 @@ load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 def _tools(ctx):
     return [platform_common.ToolchainInfo(
         rid = ctx.attr.rid,
-        artifact_tools = ctx.file.artifact_tools,
-        launcher = ctx.file.build_launcher,
+        artifact_tools = ctx.executable.artifact_tools,
+        launcher = ctx.executable.build_launcher,
         unified = ctx.attr.unified,
     )]
 
@@ -14,8 +14,8 @@ _tools_impl = rule(
     implementation = _tools,
     attrs = {
         "rid": attr.string(mandatory = True),
-        "artifact_tools": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
-        "build_launcher": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
+        "artifact_tools": attr.label(allow_single_file = True, executable = True, mandatory = True, cfg = "exec"),
+        "build_launcher": attr.label(allow_single_file = True, executable = True, mandatory = True, cfg = "exec"),
         "unified": attr.bool(default = False),
     },
 )
