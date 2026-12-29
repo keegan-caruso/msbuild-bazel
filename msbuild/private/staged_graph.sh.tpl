@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -eu
+export PATH=/usr/bin:/bin
 if [[ $1 == @* ]]; then
     mapfile -t params < "${1#@}"
     set -- "${params[@]}"

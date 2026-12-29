@@ -2,7 +2,7 @@
 
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "SyncProfileSettingInfo", "shell_env_exports")
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "require_target_sdk", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -88,6 +88,7 @@ def _sync_runner_impl(ctx):
         [payload],
         "MSBuildSyncBootstrap",
         launcher = build_launcher(ctx),
+        sdk_toolchain = _TOOLCHAIN,
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and ctx.attr.allow_reuse_sdk_assemblies,
     )
     return [DefaultInfo(files = depset([payload]))]
@@ -310,8 +311,7 @@ exec "$tool" %s "$workspace" %s "$@"
         )]
 
     tc = ctx.toolchains[_TOOLCHAIN]
-    if tc == None:
-        fail("msbuild_%s requires unified native tools or a registered MSBuild SDK toolchain" % command)
+    require_target_sdk(ctx, tc, "Managed msbuild_" + command)
     if win_tools:
         request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
         ctx.actions.write(request, json.encode({

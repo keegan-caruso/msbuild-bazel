@@ -253,6 +253,21 @@ internal sealed partial class Scenario
         Contains(lockText, "win-x64");
         Check(!lockText.Contains("linux-arm64", StringComparison.Ordinal), "Unexpected linux-arm64 in win-x64 lockfile");
 
+        // The SDK runner executes dotnet, while both runtime projections only stage target files.
+        var projections = Bazel("query",
+            """kind("sdk_runner rule|sdk_runtime rule", siblings(kind("sdk_runtime rule", deps(@downloaded//:runtime, 2))))""",
+            "--output=build", "--lockfile_mode=update");
+        foreach (var (attribute, count) in new[] { ("exec_compatible_with", 1), ("target_compatible_with", 2) })
+        {
+            var constraints = projections.Split('\n').Where(line => line.TrimStart().StartsWith(attribute + " =", StringComparison.Ordinal)).ToArray();
+            Check(constraints.Length == count, $"Unexpected {attribute} declarations in {projections}");
+            foreach (var line in constraints)
+            {
+                Contains(line, "//os:windows");
+                Contains(line, "//cpu:x86_64");
+            }
+        }
+
         // 2. SDK zip requires dotnet.exe layout.
         WriteSdk(new Dictionary<string, byte[]>
         {

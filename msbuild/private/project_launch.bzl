@@ -1,7 +1,7 @@
 """Create launchers for explicit executable and test projects."""
 
 load(":coverage.bzl", "coverage_source_map")
-load(":native_tools.bzl", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
+load(":native_tools.bzl", "require_target_sdk", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_launcher", "shell_runfiles", "write_shell_script")
@@ -223,6 +223,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         def_tool = ctx.attr.test_runner[MSBuildTestToolInfo]
         runner = _runfile(ctx, def_tool.directory) + "/" + def_tool.path
     elif ctx.attr.test_sdk_runner:
+        require_target_sdk(ctx, tc, "test_sdk_runner")
         runner = _runfile(ctx, tc.dotnet).rsplit("/", 1)[0] + "/sdk/" + tc.sdk_version + "/vstest.console.dll"
         runner_files.append(tc.sdk)
     host = _runtime_host(ctx)
@@ -279,6 +280,7 @@ exec "$artifact_tools" test-protocol "$request" "$@"
             transitive_files = depset(transitive = [host_inputs.files, runtime_files] + runner_files),
         )
         return [RunEnvironmentInfo(environment = ctx.attr.env), DefaultInfo(executable = shell_launcher(ctx, launcher), files = runtime_files, runfiles = runfiles)]
+    require_target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
     adapter_host = _adapter_host(ctx, host)
     adapter_inputs = resolve_host_inputs(adapter_host)
     launcher = ctx.actions.declare_file(ctx.label.name)

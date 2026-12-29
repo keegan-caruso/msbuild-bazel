@@ -19,6 +19,7 @@ def _products_tool(ctx):
         [tool],
         "WinFormsProductsBootstrap",
         launcher = build_launcher(ctx),
+        sdk_toolchain = _SDK,
     )
     return [DefaultInfo(files = depset([tool]))]
 
