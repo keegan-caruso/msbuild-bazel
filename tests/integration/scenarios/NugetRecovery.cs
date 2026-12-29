@@ -141,7 +141,7 @@ internal sealed partial class Scenario
         const string web = "Web/packages.lock.json", props = "Directory.Build.props";
         var manifest = UpdatePackages();
         var locks = manifest["lockFiles"]!.AsArray();
-        Check((string?)manifest["generatedBy"] == "RulesMSBuild.NuGetUpdate" && manifest["packages"]!.AsArray().Count >= 2 && locks.Count >= 5, Inventory);
+        Check((int?)manifest["version"] == 2 && (string?)manifest["generatedBy"] == "RulesMSBuild.NuGetUpdate" && manifest["packages"]!.AsArray().Count >= 2 && locks.Count >= 5, Inventory);
         Check(!Directory.EnumerateDirectories(".").Any(p => Directory.Exists(Path.Combine(p, "obj")) || Directory.Exists(Path.Combine(p, "bin"))), "Leaked package intermediates");
         var native = Json(web);
         var archive = manifest["packages"]!.AsArray().First(p => (string?)p!["id"] == PackageId)!;
@@ -163,10 +163,10 @@ internal sealed partial class Scenario
         Bazel("build", "//:contract");
         Check(Hash(Contract) == Hash("bazel-bin/contract.sync-prepared/" + Contract), "Build contract differs from explicit sync");
         Check(!File.Exists("bazel-bin/contract.sync-prepared/graph.generated.bzl"), "Locked contract emitted a Starlark sidecar");
-        foreach (var (file, count) in new[] { (sync, 1), (graph, 0) })
+        foreach (var file in new[] { sync, graph })
         {
             var actions = Actions(file).Select(a => (string?)a["mnemonic"]).ToArray();
-            Check(actions.Count(n => n == "MSBuildNugetValidate") == count && !actions.Contains("MSBuildNugetExtract"), file);
+            Check(!actions.Contains("MSBuildNugetValidate") && !actions.Contains("MSBuildNugetExtract"), file);
         }
         var before = Read(props);
         Replace(props, "</Project>", """<ItemGroup><PackageReference Include="RulesMSBuild.NonexistentQualificationPackage" Version="999.0.0"/></ItemGroup></Project>""");

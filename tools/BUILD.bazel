@@ -16,6 +16,7 @@ exports_files(
         "MSBuildTool.props",
         "MSBuildAdapter.props",
         "MSBuildPolicy.cs",
+        "PackageContents.cs",
         "PackageSdks.cs",
         "LibraryAssets.cs",
         "NuGetLocks.cs",

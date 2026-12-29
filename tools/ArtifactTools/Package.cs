@@ -1,6 +1,4 @@
-using System.IO.Compression;
 using System.Text.Json;
-using System.Xml.Linq;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -94,59 +92,7 @@ internal static class Package
 
             var payload = staged ?? source;
             payload.Position = 0;
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".nupkg.metadata", id + "." + version + ".nupkg", id + "." + version + ".nupkg.sha512" };
-            if (stagedPath is not null)
-            {
-                names.Add(Path.GetFileName(stagedPath));
-            }
-            using (var zip = new ZipArchive(payload, ZipArchiveMode.Read, leaveOpen: true))
-            {
-                var nuspec = zip.Entries.Single(e => !e.FullName.Contains('/') && e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
-                using (var stream = nuspec.Open())
-                {
-                    var metadata = XDocument.Load(stream).Root!.Elements().Single(e => e.Name.LocalName == "metadata");
-                    string Value(string name) => metadata.Elements().Single(e => e.Name.LocalName == name).Value;
-                    if (!Value("id").Equals(id, StringComparison.OrdinalIgnoreCase) || !NuGet.Versioning.VersionComparer.VersionRelease.Equals(NuGet.Versioning.NuGetVersion.Parse(Value("version")), NuGet.Versioning.NuGetVersion.Parse(version)))
-                    {
-                        throw new InvalidDataException("Package identity differs from lock");
-                    }
-                }
-                foreach (var entry in zip.Entries)
-                {
-                    if (entry.FullName.EndsWith('/'))
-                    {
-                        continue;
-                    }
-
-                    var relative = Staging.Safe(System.Text.RegularExpressions.Regex.Replace(entry.FullName, "/{2,}", "/").Replace("%2B", "+", StringComparison.OrdinalIgnoreCase));
-                    if (!names.Add(relative))
-                    {
-                        throw new InvalidDataException("Duplicate package entry");
-                    }
-
-                    if (!extract)
-                    {
-                        continue;
-                    }
-                    using var input = entry.Open();
-                    var path = Path.Combine(request.Output, relative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    using var output = File.Create(path);
-                    input.CopyTo(output);
-                }
-            }
-            // A validation-only pass must also reject file/directory conflicts
-            // that would have failed when creating the package layout.
-            foreach (var path in names)
-            {
-                for (var parent = Path.GetDirectoryName(path); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
-                {
-                    if (names.Contains(parent.Replace('\\', '/')))
-                    {
-                        throw new InvalidDataException("Conflicting package entry: " + path);
-                    }
-                }
-            }
+            PackageContents.Validate(payload, id, version, extract ? request.Output : null);
             if (staged is not null && stagedPath is not null)
             {
                 staged.Dispose();

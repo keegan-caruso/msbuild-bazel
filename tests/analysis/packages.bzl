@@ -31,6 +31,7 @@ def _closures(env, targets):
 def _canonical(env, targets):
     canonical = targets.canonical[MSBuildPackageLockInfo]
     env.expect.that_int(len(canonical.rows)).equals(1)
+    env.expect.that_int(len(canonical.validations.to_list())).equals(1)
     row = canonical.rows[0]
     env.expect.that_str(canonical.archive_by_directory[row["directory"]].path).equals(row["archive"].path)
     env.expect.that_str(row["archive"].basename).equals("canonical.1.0.0.nupkg")
@@ -62,6 +63,8 @@ def packages_tests(name):
     Args:
         name: Test and fixture target prefix.
     """
+    nuget_inventory(name = name + "_untrusted", packages = [":" + name + "_canonical"], validated_http_files = True, tags = ["manual"])
+    failure_test(name + "_reject_local_bypass", ":" + name + "_untrusted", "Expected a verified NuGet http_file archive")
     for package, package_id, version, dependencies, archive in [
         ("core", "Core", "1.0.0", [], "core.1.0.0.nupkg"),
         ("core_v2", "core", "2.0.0", [], "core.2.0.0.nupkg"),

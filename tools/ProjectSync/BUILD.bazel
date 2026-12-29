@@ -18,6 +18,7 @@ filegroup(
     srcs = glob(["*.cs"]) + [
         "ProjectSync.csproj",
         "//:.editorconfig",
+        "//tools:PackageContents.cs",
         "//tools:Runfiles.cs",
         "//tools:msbuild_adapter_sources",
     ],

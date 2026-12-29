@@ -1,7 +1,7 @@
 """Acquire the closed archive inventory emitted by the explicit NuGet update job."""
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive", "http_file")
-load("//msbuild/private:packages.bzl", _nuget_inventory = "nuget_inventory")
+load("//msbuild/private:packages.bzl", "is_inventory_repo", _nuget_inventory = "nuget_inventory")
 
 # Loaded by the generated inventory BUILD file.
 nuget_inventory = _nuget_inventory
@@ -15,13 +15,17 @@ def _inventory(ctx):
     packages = json.decode(ctx.attr.packages)
     for p in packages:
         rows.append("msbuild_nuget_package(name=%s, package_id=%s, version=%s, archive=%s, archive_sha256=%s, content_hash=%s)" % tuple([json.encode(p[key]) for key in ["name", "id", "version", "archive", "sha256", "archiveSha512"]]))
-    rows.append('nuget_inventory(name="packages", packages=%s)' % json.encode([":" + p["name"] for p in packages]))
+
+    # A different extension or canonical name format retains validation.
+    verified = ctx.attr.validated and is_inventory_repo(ctx.name)
+    rows.append('nuget_inventory(name="packages", packages=%s, validated_http_files=%s)' % (json.encode([":" + p["name"] for p in packages]), verified))
     rows.append('filegroup(name="archives", srcs=%s)' % json.encode([p["archive"] for p in packages]))
     ctx.file("BUILD.bazel", "\n".join(rows) + "\n")
     return ctx.repo_metadata(reproducible = True)
 
 _inventory_repo = repository_rule(implementation = _inventory, attrs = {
     "packages": attr.string(mandatory = True),
+    "validated": attr.bool(),
     "_nuget": attr.label(default = Label("//msbuild:nuget.bzl")),
     "_defs": attr.label(default = Label("//msbuild:defs.bzl")),
 })
@@ -43,8 +47,8 @@ def nuget_repositories(ctx, inventory_name, lockfile, names, extract = {}):
         fail("Duplicate NuGet inventory: " + inventory_name)
     names[inventory_name] = True
     data = json.decode(ctx.read(lockfile))
-    if data.get("version") != 1 or data.get("generatedBy") != "RulesMSBuild.NuGetUpdate" or type(data.get("packages")) != "list":
-        fail("Expected a generated version-1 NuGet archive manifest")
+    if data.get("version") not in [1, 2] or data.get("generatedBy") != "RulesMSBuild.NuGetUpdate" or type(data.get("packages")) != "list":
+        fail("Expected a generated version-1 or version-2 NuGet archive manifest")
     packages = []
     identities = {}
     targets = {}
@@ -100,7 +104,7 @@ exports_files(files)
 filegroup(name = "files", srcs = files, visibility = ["//visibility:public"])
 """,
         )
-    _inventory_repo(name = inventory_name, packages = json.encode(packages))
+    _inventory_repo(name = inventory_name, packages = json.encode(packages), validated = data["version"] == 2)
 
 def _nuget(ctx):
     names = {}
