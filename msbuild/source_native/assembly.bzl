@@ -2,11 +2,12 @@
 
 load("//msbuild/private:native_toolchain.bzl", "SEALED_SDK_ACCOUNT_FILES", "bootstrap_native_packages")
 
-def assemble(name, packages, architecture = "arm64", sdk = True):
+def assemble(name, packages, controller, architecture = "arm64", sdk = True):
     """Assemble the SDK archive and standalone Bubblewrap from pinned Debian packages.
 
     Args:
         name: Label for the resulting archive.
+        controller: Explicit downloaded SDK provider for the package assembler.
         architecture: arm64 or x64.
         sdk: Add VMR certificate and account defaults.
         packages: Mapping of downloaded .deb labels to SHA-256 digests.
@@ -20,6 +21,7 @@ def assemble(name, packages, architecture = "arm64", sdk = True):
     bootstrap_native_packages(
         name = "root",
         packages = packages,
+        controller = controller,
         archive = True,
         export_bwrap = True,
         sealed_defaults = True,

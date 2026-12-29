@@ -2,6 +2,7 @@
 
 load("//msbuild/private:defaults.bzl", _DOTNET_ISOLATED_ENV = "DOTNET_ISOLATED_ENV", _SyncProfileSettingInfo = "SyncProfileSettingInfo")
 load("//msbuild/private:graph_artifacts.bzl", _workspace_selection_args = "workspace_selection_args")
+load("//msbuild/private:native_toolchain.bzl", _bootstrap_native_packages = "bootstrap_native_packages")
 load("//msbuild/private:native_tools.bzl", _NATIVE_TOOLS = "NATIVE_TOOLS", _build_launcher = "build_launcher")
 load("//msbuild/private:sdk_bootstrap.bzl", _bootstrap_project = "bootstrap_project", _sdk_runner = "sdk_runner", _sdk_runtime = "sdk_runtime", _sdk_runtime_toolchain = "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_components.bzl", _sdk_components = "sdk_components")
@@ -14,6 +15,7 @@ DOTNET_ISOLATED_ENV = _DOTNET_ISOLATED_ENV
 NATIVE_TOOLS = _NATIVE_TOOLS
 SHELL_TOOLCHAIN = _SHELL_TOOLCHAIN
 SyncProfileSettingInfo = _SyncProfileSettingInfo
+bootstrap_native_packages = _bootstrap_native_packages
 bootstrap_project = _bootstrap_project
 build_launcher = _build_launcher
 sdk_archive = _sdk_archive

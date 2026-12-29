@@ -43,7 +43,7 @@ def _tools(ctx):
         if not url.startswith(_POOL) or not package["sha256"]:
             fail("Expected a pinned Ubuntu package: " + url)
         files[url[len(_POOL):]] = package["sha256"]
-    download_packages(ctx, files, arch)
+    download_packages(ctx, files, arch, ctx.attr.controller)
     return ctx.repo_metadata(reproducible = True)
 
 _native_tools = repository_rule(
@@ -51,6 +51,7 @@ _native_tools = repository_rule(
     attrs = {
         "architecture": attr.string(values = ["arm64", "x64"], mandatory = True),
         "catalog": attr.label(mandatory = True),
+        "controller": attr.string(mandatory = True),
         "_shared": attr.label(default = Label("//:tests/runtime/native-packages-shared-x64.json")),
     },
 )
@@ -99,13 +100,14 @@ _native_repo = repository_rule(
     },
 )
 
-def native_repositories(name, architecture, source, system_bwrap = False):
+def native_repositories(name, architecture, source, controller, system_bwrap = False):
     """Declare one standalone native runtime producer and its compiler.
 
     Args:
         name: Generated product repository.
         architecture: arm64 or x64.
         source: Pinned runtime source with revision, url, sha256 and version.
+        controller: Label of the independent downloaded SDK provider.
         system_bwrap: Verify the system sandbox against the declared package.
     """
     revision = source["revision"]
@@ -117,6 +119,7 @@ def native_repositories(name, architecture, source, system_bwrap = False):
         name = tools,
         architecture = architecture,
         catalog = Label("//:tests/runtime/native-packages%s.json" % {"arm64": "", "x64": "-x64"}[architecture]),
+        controller = controller,
     )
     _native_repo(
         name = name,

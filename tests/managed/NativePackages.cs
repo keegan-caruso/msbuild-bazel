@@ -127,11 +127,15 @@ public sealed class NativePackages : ArtifactFixture
     public void NativePackageArchiveHandlesLinkedRootAndLongLinks()
     {
         RequireAssembler();
+        if (!OperatingSystem.IsLinux()) return;
         Write("deb/DEBIAN/control", "Package: fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: fixture\nDescription: archive control\n");
         Write("deb/usr/share/doc/fixture/copyright", "notice");
         Write("deb/usr/share/ca-certificates/a.crt", "first");
         Write("deb/usr/share/ca-certificates/b.crt", "second\n");
         Write("deb/etc/script", "/* GNU ld script */ GROUP (/lib/unchanged)");
+        Write("deb/usr/bin/bwrap", "pinned sandbox fixture");
+        var executableMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        File.SetUnixFileMode(PathOf("deb/usr/bin/bwrap"), executableMode);
         var target = "usr/share/" + new string('x', 96);
         Write("deb/" + target, "payload");
         Directory.CreateDirectory(PathOf("physical"));
@@ -146,17 +150,23 @@ public sealed class NativePackages : ArtifactFixture
                 output = PathOf("alias", name),
                 archive = PathOf(name + ".tar"),
                 symlinks = new Dictionary<string, string> { ["usr/lib/alias.so"] = "etc/script" },
-                archiveSymlinks = new Dictionary<string, string> { ["long"] = target },
+                archiveSymlinks = new Dictionary<string, string> { ["bin"] = "usr/bin", ["long"] = target },
+                archiveEmptyDirs = new[] { "source" },
+                exportFiles = new Dictionary<string, string> { ["usr/bin/bwrap"] = PathOf(name + ".bwrap") },
                 caCertificatesBundle = "etc/bundle"
             });
             ExpectBytes("/* GNU ld script */ GROUP (/lib/unchanged)", $"physical/{name}/etc/script");
+            ExpectBytes("pinned sandbox fixture", name + ".bwrap");
+            Assert.Equal(executableMode, File.GetUnixFileMode(PathOf(name + ".bwrap")));
         }
         Assert.Equal(File.ReadAllBytes(PathOf("one.tar")), File.ReadAllBytes(PathOf("two.tar")));
         using var tar = new TarReader(File.OpenRead(PathOf("one.tar")));
+        var entries = new Dictionary<string, TarEntryType>();
         string? link = null;
         string? bundle = null;
         while (tar.GetNextEntry() is { } entry)
         {
+            entries.Add(entry.Name, entry.EntryType);
             if (entry.Name == "long")
                 link = entry.LinkName;
             if (entry.Name == "etc/bundle")
@@ -165,6 +175,8 @@ public sealed class NativePackages : ArtifactFixture
                 bundle = reader.ReadToEnd();
             }
         }
+        Assert.Equal(TarEntryType.SymbolicLink, entries["bin"]);
+        Assert.Equal(TarEntryType.Directory, entries["source"]);
         Assert.Equal(target, link);
         Assert.Equal("first\nsecond\n", bundle);
     }

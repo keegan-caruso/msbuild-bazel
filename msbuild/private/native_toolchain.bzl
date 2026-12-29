@@ -111,11 +111,16 @@ def _native_toolchain_packages(ctx):
         payload["caCertificatesBundle"] = ctx.attr.ca_certificates_bundle
     if bwrap:
         payload["exportFiles"] = {"usr/bin/bwrap": bwrap.path}
+    controller = getattr(ctx.attr, "controller", None)
+    needs_archive_features = bwrap or ctx.attr.archive_symlinks or ctx.attr.archive_empty_dirs or ctx.attr.archive_files or ctx.attr.ca_certificates_bundle
     ctx.actions.write(request, json.encode(payload))
     artifact_action(
         ctx,
         arguments = ["native-toolchain-packages", request.path],
         inputs = archives + ctx.files.manifest + [request],
+        # Released v0.1.1 silently ignores archive extras and file exports.
+        mode = "unified" if needs_archive_features else "artifact_tools",
+        controller = controller[platform_common.ToolchainInfo] if controller else None,
         outputs = [root] + ([bundle] if bundle else []) + ([bwrap] if bwrap else []),
         mnemonic = "MSBuildNativeToolchainPackages",
         env = {"LANG": "en_US.UTF-8"},
@@ -149,12 +154,13 @@ msbuild_native_toolchain_packages = rule(
     toolchains = ARTIFACT_TOOLCHAINS,
 )
 
-# The source SDK depends on this action. Resolving the managed fallback
-# here would depend on that same SDK, so require the native helper.
+# The source SDK depends on this action. Use its downloaded controller as
+# an explicit input to avoid selecting the SDK that is still being built.
 bootstrap_native_packages = rule(
     implementation = _native_toolchain_packages,
-    attrs = _PACKAGE_ATTRS,
-    toolchains = [Label("//msbuild:native_tools_type")],
+    attrs = _PACKAGE_ATTRS | {
+        "controller": attr.label(providers = [platform_common.ToolchainInfo], cfg = "exec", mandatory = True),
+    },
 )
 
 def _native_toolchain(ctx):

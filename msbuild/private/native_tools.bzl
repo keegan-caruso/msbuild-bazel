@@ -21,7 +21,7 @@ def unified_artifact_tools(ctx):
     tools = ctx.toolchains[_TYPE]
     return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
 
-def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", controller = None, **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -31,9 +31,10 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         transitive: Additional input depsets.
         mode: Select "artifact_tools", "launcher", or "unified" for commands that
             require unified native tools or the in-tree managed helper. Use "managed" for in-tree changes.
+        controller: Explicit downloaded SDK provider for bootstrap actions that cannot resolve the SDK toolchain.
         **kwargs: Remaining ctx.actions.run options.
     """
-    tools = ctx.toolchains[_TYPE]
+    tools = ctx.toolchains[_TYPE] if controller == None else None
     if mode not in ["artifact_tools", "launcher", "unified", "managed"]:
         fail("Unknown ArtifactTools action mode: " + repr(mode))
     if tools and mode == "launcher":
@@ -41,7 +42,7 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
     elif tools and (mode == "artifact_tools" or mode == "unified" and getattr(tools, "unified", False)):
         executable = tools.artifact_tools
     else:
-        sdk = ctx.toolchains[TOOLCHAIN]
+        sdk = controller if controller != None else ctx.toolchains[TOOLCHAIN]
         if sdk == None:
             fail("No ArtifactTools native helper or MSBuild SDK toolchain is registered for this execution platform")
         executable = sdk.dotnet

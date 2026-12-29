@@ -4,8 +4,8 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "testing_aspect")
 load("//:tests/runtime/native_inputs.bzl", "native_toolchain_inputs")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
-load(":helpers.bzl", "action", "request")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_native_packages", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
+load(":helpers.bzl", "action", "paths", "request")
 
 def _generated_windows_sdk_impl(ctx):
     root = ctx.label.name + "/"
@@ -103,6 +103,20 @@ def _accounts(env, targets):
     env.expect.that_collection([f.path for f in targets.sdk.files.to_list()]).contains_exactly([sdk["archive"]])
     runtime = request(targets.runtime_tools, ".json")
     env.expect.that_bool("archiveFiles" in runtime or "caCertificatesBundle" in runtime or "usr/lib/ssl/cert.pem" in runtime["archiveSymlinks"]).equals(False)
+    assembly = action(targets.sdk_tools, "MSBuildNativeToolchainPackages")
+    env.expect.that_collection(paths(assembly.inputs)).contains_at_least(["tests/analysis/dotnet", "tests/analysis/Runner.dll"])
+
+def _native_bootstrap(env, target):
+    assembly = action(target, "MSBuildNativeToolchainPackages")
+    env.expect.that_str(assembly.argv[0]).contains("tests/analysis/dotnet")
+    env.expect.that_str(assembly.argv[1]).contains("tests/analysis/Runner.dll")
+    env.expect.that_str(assembly.argv[2]).equals("native-toolchain-packages")
+    payload = request(target, ".json")
+    env.expect.that_dict(payload["archiveSymlinks"]).contains_exactly({"bin": "usr/bin"})
+    env.expect.that_collection(payload["archiveEmptyDirs"]).contains_exactly(["source", "tmp"])
+    bwrap = target[OutputGroupInfo].bwrap.to_list()[0]
+    env.expect.that_collection([file.path for file in assembly.outputs.to_list()]).contains_exactly([payload["output"], payload["archive"], bwrap.path])
+    env.expect.that_dict(payload["exportFiles"]).contains_exactly({"usr/bin/bwrap": bwrap.path})
 
 def _selection_impl(ctx):
     tree = ctx.actions.declare_directory(ctx.label.name + ".tree")
@@ -205,6 +219,17 @@ def contract_tests(name):
     for kind in ["sdk", "runtime"]:
         native_toolchain_inputs(name = kind + "_archive", packages = {}, architecture = "x64", sdk = kind == "sdk", tools_name = kind + "_tools", tags = ["manual"])
     analysis_test(name = "sdk_account_files", targets = {"sdk_tools": ":sdk_tools", "runtime_tools": ":runtime_tools", "sdk": ":sdk_archive"}, impl = _accounts)
+    bootstrap_native_packages(
+        name = "bootstrap_packages",
+        packages = {},
+        controller = ":fake_sdk",
+        archive = True,
+        archive_empty_dirs = ["source", "tmp"],
+        archive_symlinks = {"bin": "usr/bin"},
+        export_bwrap = True,
+        tags = ["manual"],
+    )
+    analysis_test(name = "native_package_bootstrap", target = ":bootstrap_packages", impl = _native_bootstrap)
     _selection(name = "combined_layout", projects = 50, directories = True, tags = ["manual"])
     _selection(name = "large_layout", projects = 1000, tags = ["manual"])
     for layout in ["combined_layout", "large_layout"]:

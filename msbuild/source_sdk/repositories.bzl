@@ -100,10 +100,11 @@ def source_repositories(tag, runtime_only):
     if tag.version != version or tag.platforms != ["linux-arm64"]:
         fail("dotnet.%s supports only version %s with platforms = [\"linux-arm64\"]" % (kind, version))
     name = tag.name
+    controller = name + "_controller"
     _inputs_repo(name = name + "_inputs")
-    native_repositories(name = name + "_native")
+    native_repositories(name = name + "_native", controller = "@" + controller + "//:sdk_toolchain")
     sdk_archive(
-        name = name + "_controller",
+        name = controller,
         platform = "linux-arm64",
         version = "10.0.400",
         runtime_version = "10.0.11",

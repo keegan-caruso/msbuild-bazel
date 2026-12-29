@@ -135,6 +135,8 @@ On macOS ARM64, six runtime contract variants and five native component fixtures
 
 All 11 preparation targets above passed on Ubuntu 26.04 ARM64 with Bazel 9.3.3, including synthetic Linux inputs and a simulated Apple Container CLI. They do not build the full VMR or CoreCLR, execute a native x64 build, or establish cross-host cache reuse. For the earlier Clang 18.1.8 and Bubblewrap native controls and repository-cache checks, see the [previous qualification](https://github.com/keegan-caruso/msbuild-bazel/blob/d72b3ecfd7e335b522e6abbb92aa91fe7cc92cd6/docs/support.md#sdk-and-runtime-preparation-checks).
 
+Sealed package assembly uses ArtifactTools built with the producer's pinned downloaded SDK. The assembler verifies the Debian packages and writes the native root archive and executable Bubblewrap from the same package closure. With Bazel 9.3.3, `bazelisk test //tests/analysis:all //tests/suites:managed_NativePackages` passed on macOS ARM64 with the Linux cases skipped. All four `managed_NativePackages` cases executed and passed on Ubuntu 26.04 ARM64.
+
 ### .NET 11 VMR on Ubuntu ARM64
 
 - **Direct VMR SDK (`dotnet.source_sdk`):** Builds SDK 11.0.100 + Core/ASP.NET 11.0.0 from signed VMR `297acf93` directly into `@dotnet//:layout` without an archive step; optional `@dotnet//:archive` matches layout paths, modes, and symlinks. The [consumer scenarios](../tests/source_sdk/README.md) passed Pack, package consumption, Razor rendering, and Publish/run. `@dotnet//:doctor` checks prerequisites and disk usage without building the VMR.
@@ -147,23 +149,35 @@ Both recovered the direct source SDK 11.0.100 action on Ubuntu 26.04 ARM64 (matc
 
 ### Standalone CoreCLR with Bazel
 
-**[Build-time runtime graphs](design.md#standalone-runtime-graphs).** Run `bazelisk build @dotnet//:sync` followed by `bazelisk build @dotnet//:restore` in each example below with `--jobs=2 --lockfile_mode=off`. The portable `//tests/suites:managed_RuntimeRecipes` suite exercises projected inputs, full qualification and inventory verification with synthetic sources. The table records the earlier full-archive Sync control from Ubuntu 26.04 ARM64 with Bazel 9.3.3 and SDK 11.0.100. Its contracts matched the JSON at `fc120180` except for key order in `EntryProperties`. Every file in its input trees matched the prepared runtime sources by SHA-256.
+Both [projected runtime graphs](design.md#standalone-runtime-graphs) passed Sync, Restore and managed Build on Ubuntu 26.04 ARM64 with Bazel 9.3.3 and SDK 11.0.100. The complete evaluated JSON matched each full-archive control, including configurations, inputs and dependency edges. The projected files matched the prepared sources by SHA-256, and every expected managed assembly matched the control by SHA-256.
 
-| Runtime | Project configurations | Build inputs | Restore inputs | Uncached full-archive sync elapsed |
+| Runtime pin | Project configurations | Build / Restore contract paths | Projected files | Managed assemblies |
 | --- | ---: | ---: | ---: | ---: |
-| 10.0.0 | 631 | 10,061 | 856 | 1,284 s |
-| 11.0.0 | 702 | 10,715 | 941 | 1,166 s |
+| [10.0.0](../msbuild/source_runtime/10.0.0/source.json) | 631 | 10,061 / 856 | 10,915 | 172 |
+| [11.0.0](../msbuild/source_runtime/11.0.0/source.json) | 702 | 10,715 / 941 | 11,654 | 181 |
 
-Sync includes private compiler qualification. These single runs used different hosts with four guest CPUs each and warm downloads. They do not measure cross-host reuse.
+Both no-ops recorded zero execution spawns. For each runtime, a fresh output base recovered all seven actions from the same guest's read-only HTTP cache with zero uploads. Repacking the pinned source archive with a single CoreCLR C++ comment reran only projection and hit the cache for the other six actions. Both controls preserved the contract and matched the projected and managed output paths, hashes and modes. The portable `//tests/suites:managed_RuntimeRecipes` suite covers projection and full qualification with synthetic inputs. See [paired timings and reproduction](performance.md#standalone-runtime-managed-graphs).
 
-In standalone-runtime-11, `bazelisk build @dotnet//:graph --jobs=2 --lockfile_mode=off` also passed. All 181 managed assemblies listed in [outputs.json](../msbuild/source_runtime/11.0.0/linux-arm64/outputs.json) were present and nonempty. The .NET 10 check stopped after Restore. The product checks below predate this change.
+Both runtime packages at their original pins built with the pinned package controller at `6d008205` on the same Ubuntu ARM64 guest. Each runtime passed forced `//:smoke` and `@dotnet//:package_test` runs. Smoke loaded every managed framework assembly from the source-built runtime. The package tests matched archive paths, hashes and executable bits to the layout and verified SDK-free, unsigned IL products with 172 or 181 managed assemblies and 16 native binaries each. Packaging and tests reused the recovered output base and Bazel server with zero executions of the managed runtime actions. Native compilation and product tests ran on the guest.
 
-- **10.0.0** ([source-runtime-app](../examples/source-runtime-app/README.md#linux-arm64-with-bazel)): 631 project configs, 121 packages, 172 managed + 16 native binaries verified by `//:smoke` and `@dotnet//:package_test` without an SDK.
-- **11.0.0** ([standalone-runtime-11](../examples/standalone-runtime-11/README.md)): `kind = "coreclr"`, 702 configs, 137 packages, 181 managed + 16 native binaries (with `FEATURE_DYNAMIC_CODE_COMPILED`), verified SDK-absent.
-- **Cross-host recovery of standalone 11.0.0** ([`72e148e0`](https://github.com/keegan-caruso/msbuild-bazel/tree/72e148e031dd28d251837888bacb834cc2c496b9)): A MacBook Pro guest executed all 18 build spawns locally with cache reads disabled. After it stopped, a fresh Mac mini guest recovered 17 spawns over HTTPS, including Restore, three graphs and all three native builds. Only [toolchain extraction](../msbuild/private/native_toolchain.bzl) ran locally because it uses the guest's `dpkg-deb`. All 685 files matched by SHA-256 and mode. The runtime archives also matched by SHA-256. Both guests passed two forced tests and ran the app without an SDK in its runtime root. The consumer's [read-only proxy](../tests/graph_build/cross_host_recovery.py) recorded 22,470 successful GETs and zero writes.
-- **Developer packs ([runtime-packs](../examples/runtime-packs/README.md), [component](../examples/runtime-packs/component/README.md)):** Both downloaded-compiler and component-SDK publishes selected all 176 source-built reference assemblies, apphost template, and 196 self-contained runtime assets; verified framework-dependent and self-contained execution.
+To repeat the product checks, run these commands in each example on Ubuntu 26.04 ARM64 with 4 CPUs, 12 GiB RAM, Bubblewrap and nested namespaces. The toolchain flag selects the same SDK repository for the direct graph and package builds. Use the same output base throughout and set `logs` to a directory for execution logs. The first command populates the managed outputs locally. The qualification recovered those outputs over read-only HTTP before running the other two commands.
 
-To repeat the CoreCLR 11 check, use two fresh Ubuntu 26.04 ARM64 guests (4 CPUs, 12 GiB each). In [standalone-runtime-11](../examples/standalone-runtime-11/README.md), run `bazel build //:app @dotnet//:layout @dotnet//:runtime_package --execution_log_json_file=build.json`, then the example's forced tests and app. Set `CACHE` to the shared cache endpoint and apply `--jobs=1 --disk_cache= --remote_cache="$CACHE" --remote_cache_async=false --remote_download_outputs=all` throughout. Add `--remote_accept_cached=false --remote_upload_local_results=true` on the producer and `--remote_upload_local_results=false` on the consumer. Locate each product with `bazel cquery --output=files`, compare inventories and inspect `runner` and `cacheHit` in both execution logs.
+```bash
+flags=(--jobs=1 --lockfile_mode=off
+  --extra_toolchains=@@rules_msbuild++dotnet+dotnet_bootstrap//:sdk_registered)
+mkdir -p "$logs"
+bazelisk build @dotnet//:graph "${flags[@]}"
+bazelisk build @dotnet//:runtime_package "${flags[@]}" \
+  --execution_log_json_file="$logs/package.execution.json"
+bazelisk test //:smoke @dotnet//:package_test "${flags[@]}" \
+  --local_test_jobs=1 --nocache_test_results --test_output=all \
+  --execution_log_json_file="$logs/tests.execution.json"
+```
+
+Examples are [source-runtime-app for .NET 10](../examples/source-runtime-app/README.md#linux-arm64-with-bazel) and [standalone-runtime-11](../examples/standalone-runtime-11/README.md).
+
+- **Earlier cross-host recovery of .NET 11** ([`72e148e0`](https://github.com/keegan-caruso/msbuild-bazel/tree/72e148e031dd28d251837888bacb834cc2c496b9)). A Mac mini ARM64 guest recovered 17 of 18 actions over HTTPS from a MacBook Pro seed. Toolchain extraction ran locally. All 685 files matched hashes and modes, the runtime archive matched by SHA-256, and both guests passed the two forced tests. The read-only consumer made 22,470 successful GETs and zero writes.
+- **Developer packs.** Both the downloaded compiler and component SDK publishes selected 176 source-built reference assemblies, the apphost template and 196 self-contained runtime assets. Framework-dependent and self-contained execution passed. [Downloaded compiler](../examples/runtime-packs/README.md) · [Component SDK](../examples/runtime-packs/component/README.md)
 
 ### Standalone ASP.NET Core with Bazel
 
