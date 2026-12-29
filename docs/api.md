@@ -220,6 +220,16 @@ For a locked SDK graph, pass the package lock to Sync and enable `cache_restore 
 
 Split groups support ordinary Build with standard SDK reference assemblies, portable PDBs and distinct assembly names throughout the declared closure. Bazel can schedule a declared dependency even when an evaluated condition disables its reference. The runtime layout includes only copies selected by that Build. Use the whole-graph path for Pack, Publish, custom outputs or implementation dependencies such as analyzer project references.
 
+The experimental `output_layouts` option on a split grouped Build chooses which owned projects publish complete output directories. Selection works for applications and libraries, including locked groups. It does not change compilation or the individual implementation DLLs, reference assemblies, portable PDBs and reference metadata shared with other groups. See the [measured no-op limits](performance.md#selected-project-output-layouts).
+
+| `output_layouts` | Published directories |
+| --- | --- |
+| Omitted | Every owned project's complete directory (the default) |
+| `[]` | No complete project directories |
+| `["App/App.csproj", "Library/Library.csproj"]` | Only the named owned projects' complete directories |
+
+Paths are relative to the workspace and must identify owned projects exactly once. Unknown paths, dependency projects owned by another group, duplicates and use outside a split grouped Build fail analysis. Group roots do not imply output layout selection. A consumer that needs an omitted full directory must request that project's layout from its producer. Individual artifact exports remain available. Partial publication has no complete workspace output; select every owned project, or omit `output_layouts`, when a workspace is required.
+
 ### Explicit workspace sync
 
 ```starlark

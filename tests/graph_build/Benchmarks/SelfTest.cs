@@ -128,6 +128,12 @@ internal sealed partial class Qualification
                 grouped.Contains($"projects=[\"{prefix}Leaf1/Leaf1.csproj\"]") &&
                 grouped.Contains($"project=\"{prefix + Entry}\"") &&
                 grouped.Contains($"\"{prefix}Leaf1/packages.lock.json\""), "Incremental grouped sources");
+            Require(!grouped.Contains("output_layouts="), "Default incremental layouts changed");
+            IncrementalGroups(root, [2, 2], true, prefix, entryLayoutOnly: true);
+            string selected = File.ReadAllText(Combine(root, "BUILD.bazel"));
+            Require(selected.Contains($"output_layouts=[\"{prefix + Entry}\"]") &&
+                selected.Split("output_layouts=[]").Length - 1 == targets.Length - 2,
+                "Incremental entry-only layouts");
             string entryBin = prefix + EntryBin;
             Write(Combine(root, "seed.outputs.json"), new Dictionary<string, object>
             {
@@ -148,6 +154,7 @@ internal sealed partial class Qualification
         CheckIncrementalComparison(legacy, 7, "flat");
         if (!OperatingSystem.IsWindows())
         {
+            Reject(() => Incremental(new Options(["--entry-layout-only", untouched])), "with --grouped");
             Reject(() => Incremental(new Options(["--projects", "7", "--grouped", "--compare", legacy, untouched])), "same workspace layout");
             Require(!Directory.Exists(untouched), "Comparison rejected after creating workspace");
         }

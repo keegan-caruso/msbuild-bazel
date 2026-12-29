@@ -277,6 +277,41 @@ Median persistent graph and delivery requests took 3.2–3.3 times as long at 1,
 
 Three diagnostic traces per target set ran after the timed samples. The first followed a target switch and the whole-graph output scan in that trace took 2 ms at 1,000 projects. In the two same-target traces, median `detectModifiedOutputFiles` grew from 11 to 131 ms for the whole graph and from 14 to 148 ms for all scoped targets. Median `preparingExecroot` rose from 6–7 ms to 83–88 ms, and `handleDiffs` rose from 30–41 ms to 53–54 ms. The scoped server still spent about 149 ms in `detectModifiedOutputFiles` for `//:global.json` at 1,000 projects, so that reference request includes work on the already loaded output base. These are inclusive trace spans. The fixture grew in projects, groups and artifacts together, on one host.
 
+### Selected project output layouts
+
+Selecting only Entry's runtime directory did not give a repeatable no-op improvement. The [output selection option](api.md#compile-and-run-groups) remains experimental, and omitting it continues publishing all project layouts.
+
+At `34419dbb`, the corrected package-free 1,000-project `src/` fixture used 34 groups on the same macOS ARM64 MacBook Pro, Bazel 9.3.3, SDK 11.0.100, two jobs and single-node MSBuild. Each pair used identical rules and inputs. The only difference within each pair was `output_layouts`. The original Restore layout and the IG23 flat owned-assets prototype were measured separately. The flat Restore patch remains a local experiment and is not part of the default implementation.
+
+| Restore layout | Request | Full, median / p95 (ms) | Entry only, median / p95 (ms) | Paired median saved (ms) | Faster pairs / 30 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Original | All 35 targets | 336.72 / 349.60 | 338.66 / 348.34 | -1.43 | 12 |
+| Original | Delivery | 333.74 / 337.90 | 335.54 / 342.05 | -2.82 | 13 |
+| Flat prototype | All 35 targets | 270.62 / 281.34 | 268.35 / 274.35 | 2.31 | 19 |
+| Flat prototype | Delivery | 267.23 / 273.05 | 265.50 / 272.06 | 1.82 | 19 |
+
+Separate persistent servers ran serial commands with disk and remote action caches disabled and output verification enabled. Each request had six balanced warmup rounds followed by 30 balanced pairs, alternating order. Wall samples include the Bazelisk client and execution logging, exclude JSON profiling and use nearest-rank p95. Twelve separate balanced all-target profile pairs measured inclusive main-thread spans. All 336 warmup, measured and profiled repeats recorded zero spawns and retained their server PID. Changing the flat managed producers from HTTP caching to caches off reran actions, so those commands were preserved as untimed cache-off seeds and their outputs were reverified before warmups. The original Restore pair used fresh cache-off seeds directly.
+
+| Restore layout | Output verification, full / selected (ms) | `statFiles`, full / selected (ms) | Graph output files, full / selected | Bytes, full / selected (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 225.62 / 227.18 | 224.36 / 225.85 | 14,261 / 12,265 | 126.94 / 126.23 |
+| Flat prototype | 158.38 / 155.35 | 156.97 / 154.05 | 11,168 / 9,172 | 102.35 / 101.65 |
+
+Counts include Sync, contracts, Restore, Build diagnostics and delivery. They exclude tool bootstraps and private staging. Declared trees fell from 1,069 to 70 in each layout. Omitting 999 library directories removed 999 metadata files plus 997 copy indexes and roughly 720 KiB before diagnostic differences. All 3,000 individual implementation, reference and symbol files remained identical, as did all 2,002 delivered paths, hashes and Unix modes. The 3,000 owned Restore assets also matched across modes and layouts. These are the owned subset of the original 6,093 files and all 3,000 flat files.
+
+Both flat arms passed the managed five-phase check against the IG21 whole-graph outputs with fresh HTTP caches. Each seed compiled 1,000 projects, the body edit compiled only Leaf1 and the source addition compiled 33 projects. Both no-ops recorded zero spawns, and read-only recovery hit 140/140 actions with zero uploads. Full / selected one-off wall times were 563.12 / 566.03 s for seed, 9.77 / 8.90 s for recovery, 44.13 / 46.59 s for the body edit and 51.00 / 50.57 s for source addition. The original Restore pair checked seed and delivery parity. Only no-ops were repeatedly timed. These results cover one package-free fixture and host. They do not qualify package-backed projects or other platforms.
+
+Use the [benchmark guide](../benchmarks/README.md#managed-graph-benchmarks) for pinned tool prerequisites, then run these managed fixture checks.
+
+```sh
+report=$(mktemp -d)
+bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj incremental "$report/whole" --projects 1000
+bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj incremental "$report/full" --projects 1000 --grouped --compare "$report/whole"
+bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj incremental "$report/selected" --projects 1000 --grouped --entry-layout-only --compare "$report/whole"
+```
+
+For paired timing, retain both grouped producer bases and follow the persistent-server command method above using each `seed.command.json`. Treat the first cache-off invocation as an untimed seed, verify the delivered hashes and modes, then use six warmup rounds, 30 alternating pairs and separate profiles. Keep the original Restore comparison separate from any flat prototype patch. Retained commands, traces, verifiers and inventories are under `.cache/qualified-artifacts/incremental-80559c47/ig28/` in the qualification workspace.
+
 ## Bazel-only recovery after project-cache retirement
 
 73-project locked Iced fixture on Mac mini (macOS ARM64, `--jobs=4`, 1 run per case, loopback HTTP cache, **baseline `a7c8635` / retirement `389ad528`**). Replacing `no-remote` with `no-remote-exec` let direct partitions recover from HTTP instead of recompiling all 73 projects:
