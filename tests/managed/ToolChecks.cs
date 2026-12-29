@@ -187,4 +187,59 @@ public sealed class ToolChecks : ToolFixture, IClassFixture<ToolChecks.VersionPr
         environment["RULES_MSBUILD_DOTNET_ROOT"] = null;
         Check("Set DOTNET_ROOT or RULES_MSBUILD_DOTNET_ROOT");
     }
+
+    [Fact]
+    public void ManagedAndReleaseScriptsHandleNoisyStdoutCrlfAndWindowsDotnetExe()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses POSIX shell stubs for uname and bazel.");
+        File.Copy(Path.Combine(Repository, "scripts/managed.sh"), PathOf("scripts/managed.sh"));
+        File.Copy(Path.Combine(Repository, "scripts/release-native-tools.sh"), PathOf("scripts/release-native-tools.sh"));
+        void Executable(string relative, string body)
+        {
+            Write(relative, "#!/usr/bin/env bash\nset -euo pipefail\n" + body + "\n");
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(PathOf(relative), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        // 1. managed.sh selects the last non-empty line without CR from Bazelisk stdout.
+        Executable("fake-sdk/dotnet", """printf '%s\n' "$@" > "$CAPTURE" """);
+        Executable("fake-bazel", $$"""printf 'Downloading Bazel...\r\n\r\n%s\r\n' '{{PathOf("fake-sdk")}}' """);
+        var env = new Dictionary<string, string?>
+        {
+            ["RULES_MSBUILD_DOTNET_ROOT"] = null,
+            ["RULES_MSBUILD_BAZEL"] = PathOf("fake-bazel"),
+            ["CAPTURE"] = PathOf("managed-args"),
+        };
+        var managedResult = Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "ToolChecks"], Root, env);
+        Assert.True(managedResult.Code == 0, managedResult.Stdout + managedResult.Stderr);
+        Assert.Equal(["run", "--project", "tests/managed/ManagedTests.csproj", "-c", "Release", "--", "-class", "ToolChecks"],
+            File.ReadAllLines(PathOf("managed-args")));
+
+        // 2. managed.sh selects dotnet.exe under Git Bash / MSYS2 when bare dotnet is absent.
+        Executable("win-sdk/dotnet.exe", """printf 'win-exe:%s\n' "$*" > "$CAPTURE" """);
+        Executable("stub-bin/uname", "echo MINGW64_NT-10.0");
+        var winEnv = new Dictionary<string, string?>
+        {
+            ["RULES_MSBUILD_DOTNET_ROOT"] = PathOf("win-sdk"),
+            ["CAPTURE"] = PathOf("win-args"),
+            ["PATH"] = PathOf("stub-bin") + ":" + Environment.GetEnvironmentVariable("PATH"),
+        };
+        var winResult = Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "Observations"], Root, winEnv);
+        Assert.True(winResult.Code == 0, winResult.Stdout + winResult.Stderr);
+        Assert.Contains("win-exe:run --project tests/managed/ManagedTests.csproj", Read("win-args"));
+
+        // 3. release-native-tools.sh strips CR from cquery output and RID.
+        Write("bundle/RID", "win-x64\r\n");
+        Write("bundle/rules-msbuild-tools-win-x64.tar.gz", "archive");
+        Executable("fake-release-bazel", $$"""
+            if [[ "$1" == cquery ]]; then
+                printf '%s\r\n' '{{PathOf("bundle")}}'
+            fi
+            """);
+        var releaseOut = PathOf("release-out");
+        var releaseResult = Run("bash", [PathOf("scripts/release-native-tools.sh"), releaseOut], Root,
+            new Dictionary<string, string?> { ["RULES_MSBUILD_BAZEL"] = PathOf("fake-release-bazel") });
+        Assert.True(releaseResult.Code == 0, releaseResult.Stdout + releaseResult.Stderr);
+        Assert.True(File.Exists(Path.Combine(releaseOut, "rules-msbuild-tools-win-x64.tar.gz")));
+    }
 }

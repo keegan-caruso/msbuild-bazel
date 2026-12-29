@@ -175,6 +175,9 @@ internal sealed partial class Scenario
         Contains(Fails("build", "//:scoped", "--jobs=1"), "cycle in dependency graph");
 
         Write(BuildFile, declarations);
+        Write("GroupRefs.props", "<!-- Exists('commented.props') $([System.IO.File]::Exists('commented.props')) -->\n" + import);
+        Bazel("build", "//:scoped", "--jobs=1");
+        Write("GroupRefs.props", import);
         Replace("GroupRefs.props", "Include=", $$"""Condition="Exists('{{importedEdge}}')" Include=""");
         Contains(Fails("build", "//:scoped", "--jobs=1"), "without filesystem probes");
 

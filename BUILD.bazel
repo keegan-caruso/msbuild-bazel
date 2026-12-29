@@ -344,6 +344,8 @@ exports_files(
         ".bazelversion",
         "containers/runtime-demo.Dockerfile",
         "containers/toolchain.Dockerfile",
+        "scripts/managed.sh",
+        "scripts/release-native-tools.sh",
         "scripts/run-apple-container.sh",
         "scripts/setup-source-runtime.py",
         "scripts/shared-cache-guest-relay.py",

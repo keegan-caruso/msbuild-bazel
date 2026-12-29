@@ -53,9 +53,11 @@ internal sealed class ProjectGroupPlan
         foreach (var document in documents)
         {
             // A lookup for an undeclared file could otherwise disappear in the
-            // scoped view and conceal an import or project dependency.
-            if (Regex.IsMatch(document.RawXml, @"\bExists\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ||
-                document.RawXml.Contains("$([", StringComparison.Ordinal) ||
+            // scoped view and conceal an import or project dependency. Strip XML
+            // comments so prose does not trip the probe guards.
+            var activeXml = Regex.Replace(document.RawXml, "<!--.*?-->", "", RegexOptions.Singleline);
+            if (Regex.IsMatch(activeXml, @"\bExists\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ||
+                activeXml.Contains("$([", StringComparison.Ordinal) ||
                 document.Imports.Any(import => HasWildcard(project.ExpandString(import.Project))) ||
                 document.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) &&
                     HasWildcard(project.ExpandString(item.Include))))

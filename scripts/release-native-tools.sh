@@ -18,9 +18,11 @@ case "${RULES_MSBUILD_BAZEL_MODE:-server}" in
 esac
 "${bazel[@]}" build //tests/suites:native_tools
 bundle="$("${bazel[@]}" cquery //tests/suites:native_tools --output=files)"
+bundle="${bundle%$'\r'}"
 cp -RL "$bundle"/. "$out/"
 chmod -R u+w "$out"
 rid=$(cat "$out/RID")
+rid="${rid%$'\r'}"
 archive="rules-msbuild-tools-$rid.tar.gz"
 if [[ $# == 2 ]]; then
     gh release upload "$2" "$out/$archive" "$out/$archive.sha256"
