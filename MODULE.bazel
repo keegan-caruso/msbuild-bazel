@@ -58,3 +58,13 @@ use_repo(desktop, "desktop_sdk", "net_framework_48_ref_assemblies", "strawberry_
 
 starlark_tools = use_extension("//tests/suites:starlark_tools.bzl", "starlark_tools", dev_dependency = True)
 use_repo(starlark_tools, "starlark_tools")
+
+toolchain_pins = use_repo_rule("//tests/suites:toolchain_pins.bzl", "toolchain_pins")
+
+toolchain_pins(
+    name = "test_toolchain_pins",
+    dev_dependency = True,
+    global_json = "//:global.json",
+    manifest = "//:scripts/toolchains.json",
+    version_file = "//:.bazelversion",
+)

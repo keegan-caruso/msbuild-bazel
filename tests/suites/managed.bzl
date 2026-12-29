@@ -26,6 +26,7 @@ _CASES = {
     "RestoreInputs": ["ProjectSync", "GraphBuild"],
     "LanguageInputs": ["ProjectSync", "GraphBuild"],
     "DesktopInputs": ["ProjectSync", "GraphBuild"],
+    "ToolChecks": [],
 }
 
 _GRAPH = ["GraphBuild"]
@@ -78,6 +79,7 @@ _DATA = {
     "LauncherStaging": ["//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools/DesktopGraphHost:Program.cs"],
+    "ToolChecks": ["//:scripts/managed.sh", "check_toolchain.sh"],
 }
 
 def _managed_test(case, tools):
