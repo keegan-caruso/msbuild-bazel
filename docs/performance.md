@@ -337,6 +337,23 @@ Before and after timing, all 10,093 non-diagnostic declared Build/Restore files 
 
 Use the [selected-layout fixture commands](#selected-project-output-layouts) and persistent-server pairing method above with identical `--entry-layout-only` fixtures on both revisions. Retained commands, traces, full report JSON, verifiers and inventories are under `.cache/qualified-artifacts/incremental-80559c47/ig32/` in the qualification workspace.
 
+### Deferred grouped products
+
+[Grouped builds](design.md#partitioning-split-outputs-and-invalidation) defer compiler staging arguments and full-layout manifests to execution. Exact path exports, native runfiles, embedded launcher layouts and non-group consumers can still require individual file lookups during analysis.
+
+On macOS ARM64, Bazel 9.3.3 and SDK 11.0.100, we compared `74bdc1f4` with the deferred implementation at `03dc3280`. Each fixture used two persistent servers, two jobs, single-node MSBuild, separate Restore and only the entry project's complete runtime layout. We ran eight warmup pairs and 20 measured pairs, alternating the order. A distinct `--define` value forced reanalysis, followed by the identical command for the unchanged control. Every `build --nobuild` executed zero actions. The paired change is the median difference in client wall time for forced reanalysis.
+
+| Fixture | Publication JSON bytes, before → after | Median Bazel analysis, before → after | Paired wall change | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 projects, 34 groups, depth 3 | 3,287,009 → 352,681 | 163 → 153.5 ms | −8.25 ms | 19/20 |
+| 80 projects in a chain of 80 groups | 304,291 → 36,735 | 138.5 → 125.5 ms | −14.92 ms | 20/20 |
+
+Unchanged analysis stayed at a median of 2 ms throughout. These measurements exclude build execution and output verification. They establish no full-build no-op or memory improvement. Input and output paths matched for all 247 actions in the 1,000-project fixture and all 569 in the chain. Expanding the new plans with the fixture bindings reproduced all 66,202 and 6,320 candidate paths. Staging pairs and layout entries matched, allowing for reordering. Action keys may change.
+
+Use the [selected layout fixture](#selected-project-output-layouts) with the same sources in two workspaces. Run the grouped seed's full target list with `--nobuild --disk_cache= --remote_cache= --define=IG41_REANALYSIS=sample_00`, repeating each sample before changing its number. The chain uses one project per group with a reference to the preceding project. The qualification workspace retains both drivers, command lines, action comparisons and build events under `.cache/qualified-artifacts/incremental-80559c47/ig41/`.
+
+Separate SDK checks on the same Mac passed with `bazelisk test //tests/integration:group_builds //tests/integration:locked_group_builds //tests/integration:group_recovery --jobs=2 --local_test_jobs=1 --test_output=errors`. An independent addition compiled only the new project. A referenced addition compiled the new project and the app. With all conditional references inactive, the selected copy index was empty and delivery matched the whole graph. A fresh output base recovered 23/23 actions from read-only loopback HTTP with no uploads. All 59 files matched by path, digest and mode. These checks cover small grouped graphs on one host.
+
 ### JSON-only contract preparation
 
 On macOS ARM64, `ebc85e7c` compared JSON-only Sync with the original-Restore, selected-publication control at `1c648e8e`, before direct output staging. Both used the same 1,000-project `src/` fixture, 34 separate Restores, Bazel 9.3.3, SDK 11.0.100 and two jobs. The baseline reused its retained producer. Only the candidate was seeded fresh. Caches were off. Six balanced warmup rounds preceded 30 balanced timing pairs per target set, with 12 separate all-target profile pairs.

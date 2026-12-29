@@ -182,6 +182,158 @@ public sealed class GraphPackagingOutputs : ToolFixture
     }
 
     [Theory]
+    [InlineData("all")]
+    [InlineData("mixed")]
+    [InlineData("none")]
+    public void GroupedOutputTablesMatchLegacyCandidates(string selection)
+    {
+        const string implementation = "app/Main.dll", active = "lib/Microsoft.Build.dll", symbols = "lib/Microsoft.Build.pdb",
+            inactive = "inactive/Microsoft.Build.Framework.dll";
+        string[] files = [implementation, "app/Main.pdb", active, symbols, inactive, "inactive/Microsoft.Build.Framework.pdb"];
+        var outputs = new Dictionary<string, string[]> { ["app"] = [implementation, "app/Main.pdb"], ["lib"] = [active, symbols],
+            ["inactive"] = [inactive, "inactive/Microsoft.Build.Framework.pdb"] };
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = outputs.Keys.ToArray(),
+            DependencyCopies = new Dictionary<string, string> { ["app/Microsoft.Build.dll"] = active, ["app/Microsoft.Build.pdb"] = symbols } });
+        string[] selected = selection == "all" ? outputs.Keys.ToArray() : selection == "mixed" ? ["app"] : [];
+        var omitted = outputs.Keys.Except(selected).ToArray();
+        foreach (bool table in new[] { false, true })
+        {
+            string name = table ? "table" : "legacy", staging = name + "/staging", output = name + "/output";
+            foreach (var (path, source) in new[] { (implementation, GraphRunner), (active, Path.Combine(SelectedSdk, "Microsoft.Build.dll")),
+                (inactive, Path.Combine(SelectedSdk, "Microsoft.Build.Framework.dll")), ("app/Microsoft.Build.dll", Path.Combine(SelectedSdk, "Microsoft.Build.dll")) })
+            {
+                string destination = PathOf(staging + "/workspace/" + path);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(source, destination);
+            }
+            Populate(staging, ["app/Main.pdb", symbols, "inactive/Microsoft.Build.Framework.pdb", "app/Main.deps.json", "app/data/config.json", "lib/state.txt"]);
+            // Inactive and transformed copies remain SDK-authored layout files.
+            Write(staging + "/workspace/app/Microsoft.Build.Framework.dll", "conditional");
+            Write(staging + "/workspace/lib/Main.dll", "transformed");
+            Json(staging + "/report.json", new { });
+            var plan = JsonSerializer.SerializeToNode(new { Files = files, Directories = selected, OmittedDirectories = omitted, Grouped = true,
+                References = new[] { implementation }, Versions = new Dictionary<string, Dictionary<string, string>> { [implementation] = new() { ["Library.csproj"] = active } } })!.AsObject();
+            if (table) plan["GroupedOutputs"] = JsonSerializer.SerializeToNode(outputs);
+            else plan["Copies"] = JsonSerializer.SerializeToNode(outputs.ToDictionary(pair => pair.Key,
+                pair => files.Where(file => !pair.Value.Contains(file)).Order(StringComparer.Ordinal).ToArray()));
+            Json(name + "/plan.json", plan);
+            Publish(staging, output, plan: name + "/plan.json");
+            var metadata = JsonNode.Parse(Read(output + "/references/" + implementation + ".json"))!;
+            Assert.Equal(new[] { "Microsoft.Build" }, metadata["Names"]!.Deserialize<string[]>());
+            foreach (string directory in outputs.Keys)
+            {
+                Assert.Equal(selected.Contains(directory), File.Exists(PathOf(output + "/copies/" + directory + ".json")));
+            }
+            if (selected.Contains("app"))
+            {
+                Assert.Equal(new[] { "Microsoft.Build.dll" }, JsonNode.Parse(Read(output + "/copies/app.json"))!.Deserialize<string[]>());
+                Assert.Equal("conditional", Read(output + "/extras/app/Microsoft.Build.Framework.dll"));
+                Assert.False(File.Exists(PathOf(output + "/extras/app/Microsoft.Build.dll")));
+                Assert.False(File.Exists(PathOf(output + "/extras/app/Microsoft.Build.pdb")));
+            }
+            if (table)
+            {
+                Assert.Equal(Files("legacy/output"), Files(output));
+                foreach (string file in Files(output))
+                    Assert.Equal(File.ReadAllBytes(PathOf("legacy/output/" + file)), File.ReadAllBytes(PathOf(output + "/" + file)));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void GroupedSingleOwnedOutputKeepsPlannedIndex(bool omitted, bool table)
+    {
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app" } });
+        Populate("staging", ["app/App.dll", "app/App.pdb", "app/App.deps.json"]);
+        Json("staging/report.json", new { });
+        var plan = JsonSerializer.SerializeToNode(new { Files = new[] { "app/App.dll", "app/App.pdb" }, Directories = omitted ? Array.Empty<string>() : new[] { "app" },
+            OmittedDirectories = omitted ? new[] { "app" } : Array.Empty<string>(), Grouped = true })!.AsObject();
+        // A true singleton has no index. An external edge may have been pruned
+        // from the evaluated contract, but its grouped plan still declares one.
+        if (table) plan["GroupedOutputs"] = new JsonObject { ["app"] = new JsonArray("app/App.dll", "app/App.pdb") };
+        else plan["Copies"] = new JsonObject();
+        Json("plan.json", plan);
+        Publish("staging", "output", plan: "plan.json");
+        Assert.Equal("app/App.dll", Read("output/files/app/App.dll"));
+        Assert.Equal(table && !omitted, File.Exists(PathOf("output/copies/app.json")));
+        if (table && !omitted) Assert.Empty(JsonNode.Parse(Read("output/copies/app.json"))!.AsArray());
+        Assert.Equal(omitted, File.Exists(PathOf("staging/workspace/app/App.deps.json")));
+    }
+
+    [Theory]
+    [InlineData("missing-directory")]
+    [InlineData("extra-directory")]
+    [InlineData("unknown-directory")]
+    [InlineData("duplicate-directory")]
+    [InlineData("overlap")]
+    [InlineData("missing-product")]
+    [InlineData("wrong-directory")]
+    [InlineData("unsafe-product")]
+    [InlineData("duplicate-product")]
+    [InlineData("conflicting-producer")]
+    [InlineData("external-producer")]
+    [InlineData("external-symbols")]
+    [InlineData("exact-product")]
+    [InlineData("bad-pair")]
+    [InlineData("null-pair")]
+    [InlineData("null-product")]
+    [InlineData("empty-implementation")]
+    [InlineData("empty-symbols")]
+    [InlineData("swapped-products")]
+    [InlineData("wrong-symbols")]
+    [InlineData("ungrouped")]
+    [InlineData("legacy-copies")]
+    public void GroupedOutputTablesRejectStaleOrAmbiguousDeclarations(string invalid)
+    {
+        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" } });
+        Populate("staging", ["app/App.dll", "app/App.pdb", "lib/Library.dll", "lib/Library.pdb"]);
+        Json("staging/report.json", new { });
+        var outputs = new JsonObject { ["app"] = new JsonArray("app/App.dll", "app/App.pdb"), ["lib"] = new JsonArray("lib/Library.dll", "lib/Library.pdb") };
+        var plan = new JsonObject { ["Files"] = new JsonArray("app/App.dll", "app/App.pdb", "lib/Library.dll", "lib/Library.pdb"), ["Directories"] = new JsonArray("app"),
+            ["OmittedDirectories"] = new JsonArray("lib"), ["Grouped"] = true, ["GroupedOutputs"] = outputs };
+        switch (invalid)
+        {
+            case "missing-directory": outputs.Remove("lib"); break;
+            case "extra-directory": outputs["extra"] = new JsonArray("extra/Extra.dll", "extra/Extra.pdb"); break;
+            case "unknown-directory": outputs.Remove("app"); outputs["other"] = new JsonArray("other/App.dll", "other/App.pdb"); plan["Directories"] = new JsonArray("other"); break;
+            case "duplicate-directory": plan["Directories"] = new JsonArray("app", "app"); break;
+            case "overlap": plan["Directories"] = new JsonArray("app", "lib"); break;
+            case "missing-product": outputs["app"] = new JsonArray("app/Missing.dll", "app/Missing.pdb"); break;
+            case "wrong-directory": outputs["app"] = new JsonArray("lib/Library.dll", "lib/Library.pdb"); break;
+            case "unsafe-product": outputs["app"]![0] = "app/../App.dll"; plan["Files"]!.AsArray().Add("app/../App.dll"); break;
+            case "duplicate-product": outputs["app"]![1] = "app/App.dll"; break;
+            case "conflicting-producer": outputs["lib"] = new JsonArray("lib/App.dll", "lib/App.pdb"); plan["Files"]!.AsArray().Add("lib/App.dll"); plan["Files"]!.AsArray().Add("lib/App.pdb"); break;
+            case "external-producer":
+            case "external-symbols":
+                var external = new Dictionary<string, object> { ["External.csproj"] = new { Framework = "net11.0",
+                    Implementation = invalid == "external-producer" ? "outside/App.dll" : "outside/First.dll", Reference = "", Symbols = "outside/Shared.pdb" } };
+                if (invalid == "external-symbols") external["Second.csproj"] = new { Framework = "net11.0", Implementation = "outside/Second.dll", Reference = "", Symbols = "outside/Shared.pdb" };
+                Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" } }, 2, external);
+                break;
+            case "exact-product": plan["Files"]!.AsArray().Add("app/Library.dll"); break;
+            case "bad-pair": outputs["app"] = new JsonArray("app/App.dll"); break;
+            case "null-pair": outputs["app"] = null; break;
+            case "null-product": outputs["app"]![1] = null; break;
+            case "empty-implementation": outputs["app"]![0] = ""; break;
+            case "empty-symbols": outputs["app"]![1] = ""; break;
+            case "swapped-products": outputs["app"] = new JsonArray("app/App.pdb", "app/App.dll"); break;
+            case "wrong-symbols": outputs["app"]![1] = "app/Library.pdb"; break;
+            case "ungrouped": plan["Grouped"] = false; break;
+            case "legacy-copies": plan["Copies"] = new JsonObject(); break;
+        }
+        Json("plan.json", plan);
+        string result = Publish("staging", "output", plan: "plan.json", success: false);
+        Assert.Contains(invalid == "overlap" ? "Invalid omitted runtime directory" : "grouped", result, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(Files("output"));
+        Assert.Equal("app/App.dll", Read("staging/workspace/app/App.dll"));
+        Assert.Equal("lib/Library.dll", Read("staging/workspace/lib/Library.dll"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SelectedLayoutsKeepExactProductsOutOfOtherTree(bool omitted)
@@ -297,10 +449,12 @@ public sealed class GraphPackagingOutputs : ToolFixture
         }
     }
 
-    [Fact]
-    public void OmittedLayoutsPreserveExternalReferenceVersions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OmittedLayoutsPreserveExternalReferenceVersions(bool grouped)
     {
-        const string implementation = "app/Main.dll", producer = "lib/Microsoft.Build.dll";
+        const string implementation = "app/Main.dll", symbols = "app/Main.pdb", producer = "lib/Microsoft.Build.dll";
         Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app" },
             DependencyCopies = new Dictionary<string, string> { ["app/Microsoft.Build.dll"] = producer } },
             2, new Dictionary<string, object> { ["Library.csproj"] = new { Framework = "net11.0", Implementation = producer, Symbols = "", Reference = "" } },
@@ -317,9 +471,17 @@ public sealed class GraphPackagingOutputs : ToolFixture
                 File.Copy(source, destination);
             }
             Json(staging + "/report.json", new { });
-            Json(name + "/plan.json", new { Files = new[] { implementation }, Directories = omitted ? Array.Empty<string>() : new[] { "app" },
+            Write(staging + "/workspace/" + symbols, "symbols");
+            var plan = JsonSerializer.SerializeToNode(new { Files = new[] { implementation, symbols }, Directories = omitted ? Array.Empty<string>() : new[] { "app" },
                 OmittedDirectories = omitted ? new[] { "app" } : Array.Empty<string>(), Copies = new Dictionary<string, string[]> { ["app"] = [producer] },
-                References = new[] { implementation }, Versions = new Dictionary<string, Dictionary<string, string>> { [implementation] = new() { ["Library.csproj"] = producer } } });
+                References = new[] { implementation }, Versions = new Dictionary<string, Dictionary<string, string>> { [implementation] = new() { ["Library.csproj"] = producer } } })!.AsObject();
+            if (grouped)
+            {
+                plan.Remove("Copies");
+                plan["Grouped"] = true;
+                plan["GroupedOutputs"] = new JsonObject { ["app"] = new JsonArray(implementation, symbols) };
+            }
+            Json(name + "/plan.json", plan);
             Publish(staging, output, plan: name + "/plan.json");
             string actual = Read(output + "/references/" + implementation + ".json");
             metadata ??= actual;
