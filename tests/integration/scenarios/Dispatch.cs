@@ -56,8 +56,12 @@ internal sealed partial class Scenario
             case "evaluation_transfer": EvaluationTransfer(); break;
             case "external_projects": ExternalProjects(); break;
             case "project_groups": ProjectGroups(); break;
+            case "group_qualification": GroupQualification(); break;
+            case "group_builds": GroupBuilds(); break;
+            case "locked_group_builds": LockedGroupBuilds(); break;
             case "execution_requirements": ExecutionRequirements(); break;
             case "graph_layouts": GraphLayouts(); break;
+            case "group_restore": GroupRestore(); break;
             case "il_sdk": IlSdk(); break;
             case "init": Init(); break;
             case "init_tests": InitTests(); break;

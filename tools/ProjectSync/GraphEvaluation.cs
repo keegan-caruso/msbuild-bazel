@@ -17,15 +17,18 @@ internal static class GraphEvaluation
     {
         private bool standardSdkRestore = true;
         private bool plainReferences = true;
+        private bool groupRestore = true;
 
         internal bool LockedStaticRestore { get; } = lockedStaticRestore;
         internal HashSet<string> PackageIdentities { get; } = packageIdentities;
         internal ConcurrentDictionary<string, List<string>> Deferred { get; } = deferred;
         internal bool StandardSdkRestore => Volatile.Read(ref standardSdkRestore);
         internal bool PlainReferences => Volatile.Read(ref plainReferences);
+        internal bool GroupRestore => Volatile.Read(ref groupRestore);
 
         internal void DisableStandardSdkRestore() => Volatile.Write(ref standardSdkRestore, false);
         internal void DisablePlainReferences() => Volatile.Write(ref plainReferences, false);
+        internal void DisableGroupRestore() => Volatile.Write(ref groupRestore, false);
     }
 
     internal static EvaluatedGraph Evaluate(
@@ -65,7 +68,8 @@ internal static class GraphEvaluation
 
         var evaluated = new EvaluatedGraph(
             new(options, sdkRoot, solution, properties, evaluationProperties, restored),
-            inventory, new(lockedStaticRestore, packageIdentities, state.StandardSdkRestore, state.PlainReferences), graph);
+            inventory, new(lockedStaticRestore, packageIdentities, state.StandardSdkRestore, state.PlainReferences,
+                state.GroupRestore && mappings.Properties.Keys.All(IsGroupRestoreProperty)), graph);
         {
             ResolveDeferredInputs(evaluated, inventory, state.Deferred);
         }
@@ -182,8 +186,19 @@ internal static class GraphEvaluation
             .Where(document => !isSdk(document.FullPath) && !isRestored(document.FullPath))
             .DistinctBy(document => document.FullPath).ToArray();
         options.GroupPlan?.ValidateProject(project, relativePath, documents, relative);
+        if (options.GroupPlan is not null && documents.Any(document => !IsGroupRestoreDocument(document)))
+        {
+            state.DisableGroupRestore();
+        }
         var binding = mappings.ForProject(relativePath, project.GetPropertyValue("TargetFramework"));
-        ValidateTraversalAndInference(project, relativePath, traversal, documents, binding, options.InferReferences);
+        ValidateTraversal(project, relativePath, traversal);
+        var classifyReferences = options.TryInferGroupReferences || options.ClassifyReferences;
+        var reviewedSdkDocuments = (options.InferReferences || classifyReferences) &&
+            binding.ReferenceBoundary == true && documents.All(document => IsInferenceDocument(document, document == project.Xml));
+        if (options.InferReferences && !reviewedSdkDocuments)
+        {
+            throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + relativePath);
+        }
         if (options.CompileMembership && !SupportsCompileMembership(project, relativePath, documents))
         {
             throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets: " + relativePath);
@@ -201,6 +216,10 @@ internal static class GraphEvaluation
         }
         AnalyzerConfigs.Bound(project, instance, root, sdkRoot);
         var key = ConfiguredProjectKey.Create(instance);
+        if (classifyReferences && reviewedSdkDocuments)
+        {
+            inventory.ReviewedReferenceDocuments.TryAdd(key, 0);
+        }
         inventory.Outputs[key] = GraphProjectKind.IsTraversal(instance) ? [] : binding.OutputFiles
             .SelectMany(value => project.ExpandString(value).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Select(value => relative(Path.GetFullPath(value.Replace('\\', '/'), root)))
@@ -359,13 +378,7 @@ internal static class GraphEvaluation
         }
     }
 
-    private static void ValidateTraversalAndInference(
-        Project project,
-        string relativePath,
-        bool traversal,
-        ProjectRootElement[] documents,
-        ProjectBinding binding,
-        bool inferReferences)
+    private static void ValidateTraversal(Project project, string relativePath, bool traversal)
     {
         if (traversal && project.GetPropertyValue("TraversalSkipUnsupportedProjects").Equals("true", StringComparison.OrdinalIgnoreCase))
         {
@@ -376,11 +389,6 @@ internal static class GraphEvaluation
                 new[] { "Build", "Pack", "Publish" }.Any(target => reference.GetMetadataValue(target).Equals("false", StringComparison.OrdinalIgnoreCase)))))
         {
             throw new InvalidDataException("Traversal per-reference target selection requires conditional ProjectReference items and explicit graph properties: " + relativePath);
-        }
-        if (inferReferences && (binding.ReferenceBoundary != true || documents.Any(document =>
-            !IsInferenceDocument(document, document == project.Xml))))
-        {
-            throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + relativePath);
         }
     }
 
@@ -400,6 +408,21 @@ internal static class GraphEvaluation
             document.Items.All(item => (item.ItemType is "ProjectReference" or "PackageReference" or "EmbeddedResource" or "Compile") &&
                 item.Metadata.All(metadata => item.ItemType == "PackageReference" && metadata.Name == "Version"));
     }
+
+    // Portable Restore exports the SDK asset files. A project or import that
+    // hooks Restore or adds additional outputs needs a fresh execution root.
+    private static bool IsGroupRestoreDocument(ProjectRootElement document) =>
+        string.IsNullOrEmpty(document.InitialTargets) && string.IsNullOrEmpty(document.TreatAsLocalProperty) &&
+        document.Children.All(child => child is ProjectPropertyGroupElement or ProjectItemGroupElement or ProjectImportElement) &&
+        document.Imports.All(import => string.IsNullOrEmpty(import.Sdk)) &&
+        document.Properties.All(property => IsGroupRestoreProperty(property.Name)) &&
+        document.Items.All(item => item.ItemType is "Compile" or "ProjectReference" or "EmbeddedResource" or "None" or
+            "Content" or "PackageReference" or "PackageVersion" or "Using");
+
+    private static bool IsGroupRestoreProperty(string name) => name is "TargetFramework" or "OutputType" or "UseAppHost" or
+        "Nullable" or "ImplicitUsings" or "LangVersion" or "EnableDefaultCompileItems" or "NoWarn" or "TreatWarningsAsErrors" or
+        "DefineConstants" or "DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries" or
+        "ManagePackageVersionsCentrally" or "CentralPackageTransitivePinningEnabled" or "CentralPackageVersionOverrideEnabled";
 
     private sealed record InputContext(SyncOptions Options, string SdkRoot, Func<string, string> Relative,
         Func<string, bool> IsSdk, Func<string, bool> IsRestored, Func<string, bool> IsBoundReference, EvaluationInventory Inventory);

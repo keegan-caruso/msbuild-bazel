@@ -49,9 +49,11 @@ internal static class ContractSelection
 
     private static JsonObject Select(JsonObject contract, JsonObject selection)
     {
+        var grouped = selection["Grouped"]?.GetValue<bool>() == true;
+        var selectedExternal = selection["ExternalProjects"] as JsonObject ?? new JsonObject();
         if (contract["Restore"] is not null && contract["Restore"]!.GetValueKind() != JsonValueKind.Null ||
             NonEmptyObject(contract, "EntryProperties") ||
-            (NonEmptyArray(contract, "PackageDigests") && contract["PartitionReferences"] is not JsonObject) ||
+            (!grouped && NonEmptyArray(contract, "PackageDigests") && contract["PartitionReferences"] is not JsonObject) ||
             NonEmptyObject(contract, "InputTrees") ||
             NonEmptyObject(contract, "ToolProperties") ||
             (contract["ExternalProjects"] is not null && contract["ExternalProjects"]!.GetValueKind() != JsonValueKind.Null))
@@ -65,10 +67,23 @@ internal static class ContractSelection
         var selectedProjects = (selection["Projects"] as JsonArray ?? [])
             .Select(item => item!.GetValue<string>())
             .ToArray();
-        var externalProjects = selection["ExternalProjects"] as JsonObject ?? new JsonObject();
-
         var sourceProjects = contract["Projects"] as JsonObject
             ?? throw new InvalidDataException("Missing Projects in graph contract");
+        var externalProjects = selectedExternal;
+        if (grouped)
+        {
+            if (sourceProjects.Select(pair => pair.Key).Except(selectedProjects, StringComparer.Ordinal).Any())
+            {
+                throw new InvalidDataException("Evaluated project outside the declared split group closure");
+            }
+            selectedProjects = selectedProjects.Where(sourceProjects.ContainsKey).ToArray();
+            externalProjects = new JsonObject(selectedExternal.Where(pair => sourceProjects.ContainsKey(pair.Key))
+                .Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone())));
+            if (externalProjects.Count != 0 && NonEmptyArray(contract, "PackageDigests") && contract["PartitionReferences"] is not JsonObject)
+            {
+                throw new InvalidDataException("Split group builds with locked external projects require qualified partition references");
+            }
+        }
         var definitions = contract["DefinitionDigests"] as JsonObject ?? new JsonObject();
         var definitionKeys = definitions.Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
         var inputs = (contract["SharedInputs"] as JsonArray ?? [])

@@ -82,13 +82,18 @@ internal sealed partial class Scenario
         Write(BuildFile, declarations);
         string scopedContract = GroupContract("scoped", "app");
         const string controlContract = "bazel-bin/control.sync-prepared/graph.generated.json";
+        void CheckControlParity(string message)
+        {
+            var scoped = Json(scopedContract).AsObject();
+            Check(scoped.Remove("GroupRestoreEligible") && JsonNode.DeepEquals(scoped, Json(controlContract)), message);
+        }
         CheckGroupActions("//:left_contract", allGroups: false, "left");
         Check(Json(GroupContract("scoped", "left"))["Projects"]!.AsObject().Select(project => project.Key)
             .Order(StringComparer.Ordinal).SequenceEqual(["Leaf/Leaf.csproj", "Left/Left.csproj"]),
             "Selected contract does not match its own closure");
         CheckGroupActions("//:scoped", allGroups: true, "app", "leaf", "right");
         Bazel("build", "//:control", "--jobs=1");
-        Check(JsonNode.DeepEquals(Json(scopedContract), Json(controlContract)), "Scoped contract differs from whole Sync");
+        CheckControlParity("Scoped contract differs from whole Sync");
         Check(Json(scopedContract)["Projects"]!["Right/Right.csproj"] is not null, "Missing imported Release edge");
 
         string import = Read("GroupRefs.props");
@@ -132,7 +137,7 @@ internal sealed partial class Scenario
         Write("Directory.Build.props", "<Project><PropertyGroup><SharedSetting>updated</SharedSetting></PropertyGroup></Project>");
         CheckGroupActions("//:scoped", allGroups: true, "app", "leaf", "left", "right");
         Bazel("build", "//:control", "--jobs=1");
-        Check(JsonNode.DeepEquals(Json(scopedContract), Json(controlContract)), "Shared import edit differs from whole Sync");
+        CheckControlParity("Shared import edit differs from whole Sync");
 
         // The imported edge is allowed to be inactive. In the selected
         // configuration where it is active, a missing group edge fails.
@@ -195,6 +200,7 @@ internal sealed partial class Scenario
             msbuild_sync(name = "membership", group = ":app", contract_only = True,
                 package_build = False, compile_membership = True)
             msbuild_group_contract(name = "member_left", sync = ":membership", group = ":left")
+            msbuild_graph(name = "member_build", contract = ":member_left", cache_restore = True)
             msbuild_graph(name = "invalid_pack", contract = ":member_left", target = "Pack",
                 srcs = glob(["Left/*", "Leaf/*"]))
 
@@ -204,7 +210,20 @@ internal sealed partial class Scenario
 
         string leftContract = GroupContract("membership", "left");
         string digest = Hash(leftContract);
+        string trace = Path.Combine(Temp, "membership-build.json");
+        string[] build = ["build", "//:member_build", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace];
+        Bazel(build);
+        Check(Json("bazel-bin/member_build.graph/report.json")["partitionRestore"]!.GetValue<bool>() == !OperatingSystem.IsWindows(),
+            "Build chose the wrong Restore mode for this host");
+        const string assembly = "bazel-bin/member_build.graph/workspace/Left/bin/Release/net11.0/Left.dll";
+        string originalAssembly = Hash(assembly);
         Replace("Left/Code.cs", "Leaf.Value()", "Leaf.Value() + 1");
+        Bazel(build);
+        var actions = Actions(trace).Select(action => (string?)action["mnemonic"]).ToArray();
+        Check(actions.Count(mnemonic => mnemonic == "MSBuildGraph") == 1 &&
+            !actions.Any(mnemonic => mnemonic is "MSBuildSyncPrepare" or "MSBuildGraphRestore"),
+            "A C# body edit must keep the group contract and Restore cached while rebuilding the assembly");
+        Check(Hash(assembly) != originalAssembly, "Build did not use the edited source bytes");
         CheckGroupActions("//:membership", allGroups: true);
         Check(Hash(leftContract) == digest, "A C# body edit changed the membership contract");
         Write("Left/Extra.cs", "internal sealed class LeftExtra {}");

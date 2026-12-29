@@ -14,6 +14,7 @@ internal sealed class EvaluationInventory
     internal ConcurrentDictionary<string, byte> EvaluationProducers { get; } = new();
     internal ConcurrentDictionary<string, byte> CustomRestoreDocuments { get; } = new();
     internal ConcurrentDictionary<string, byte> CompilerSources { get; } = new();
+    internal ConcurrentDictionary<string, byte> ReviewedReferenceDocuments { get; } = new(StringComparer.Ordinal);
     internal ConcurrentDictionary<string, bool> StandardNetSdkProjects { get; } = new(StringComparer.Ordinal);
     internal ProjectAssetsCache AssetsCache { get; } = new();
 }
@@ -23,7 +24,7 @@ internal sealed record EvaluationSettings(
     Dictionary<string, string> EvaluationProperties, GraphEvaluationWorkspace? Restored);
 
 internal sealed record RestoreEligibility(
-    bool LockedStaticRestore, HashSet<string> PackageIdentities, bool StandardSdkRestore, bool PlainReferences);
+    bool LockedStaticRestore, HashSet<string> PackageIdentities, bool StandardSdkRestore, bool PlainReferences, bool GroupRestore);
 
 internal sealed class EvaluatedGraph(
     EvaluationSettings settings, EvaluationInventory inventory, RestoreEligibility eligibility, ProjectGraph graph)
@@ -55,8 +56,11 @@ internal sealed class EvaluatedGraph(
     internal ProjectAssetsCache AssetsCache => inventory.AssetsCache;
     internal bool StandardSdkRestore => eligibility.StandardSdkRestore;
     internal bool PlainReferences => eligibility.PlainReferences;
+    internal bool GroupRestore => eligibility.GroupRestore;
 
     internal string Key(ProjectGraphNode node) => nodeKeys[node];
+
+    internal bool HasReviewedReferenceDocuments(ProjectGraphNode node) => inventory.ReviewedReferenceDocuments.ContainsKey(Key(node));
 
     internal bool IsStandardNetSdk(ProjectGraphNode node) =>
         inventory.StandardNetSdkProjects.TryGetValue(node.ProjectInstance.FullPath, out var standard) && standard;

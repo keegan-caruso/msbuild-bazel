@@ -29,6 +29,9 @@ ProjectGroupContractsInfo = provider(
         "dotnet": "SDK host used for evaluation.",
         "sdk": "SDK files used for evaluation.",
         "sdk_version": "SDK version used for evaluation.",
+        "package_lock": "Default Sync package inventory target, if any.",
+        "restore_sources_only": "Sync uses authored sources and at most one default lock.",
+        "compile_placeholders": "Sync reviewed the C# files as Compile-only inputs.",
     },
 )
 
@@ -42,6 +45,9 @@ ProjectGroupContractInfo = provider(
         "dotnet": "SDK host used for evaluation.",
         "sdk": "SDK files used for evaluation.",
         "sdk_version": "SDK version used for evaluation.",
+        "package_lock": "Default Sync package inventory target, if any.",
+        "restore_sources_only": "Sync uses authored sources and at most one default lock.",
+        "compile_placeholders": "Sync reviewed the C# files as Compile-only inputs.",
     },
 )
 
@@ -103,9 +109,10 @@ def _project_group_impl(ctx):
     plan = ctx.actions.declare_file(ctx.label.name + ".groups.json")
     ctx.actions.write(plan, json.encode(struct(root = label, groups = groups)))
     closure_srcs = depset(transitive = [srcs, shared] + [dep.closure_srcs for dep in dependencies])
-    scopes[label] = struct(name = ctx.label.name, projects = project_paths, srcs = closure_srcs, plan = plan)
+    scopes[label] = struct(name = ctx.label.name, projects = project_paths, srcs = closure_srcs, plan = plan, owners = owners)
     return [
         DefaultInfo(files = depset([plan])),
+        coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "shared_srcs"], dependency_attributes = ["deps"], extensions = ["cs"]),
         ProjectGroupInfo(
             label = label,
             projects = project_paths,
@@ -148,7 +155,11 @@ def _group_contract_impl(ctx):
             dotnet = sync.dotnet,
             sdk = sync.sdk,
             sdk_version = sync.sdk_version,
+            package_lock = sync.package_lock,
+            restore_sources_only = sync.restore_sources_only,
+            compile_placeholders = sync.compile_placeholders,
         ),
+        coverage_common.instrumented_files_info(ctx, dependency_attributes = ["group"]),
     ]
     if MSBuildCompileMembershipInfo in ctx.attr.sync:
         providers.append(ctx.attr.sync[MSBuildCompileMembershipInfo])

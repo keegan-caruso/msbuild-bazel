@@ -18,7 +18,8 @@ internal static class GraphGenerator
 
     internal static void Run(SyncOptions options) => Evaluate(options, PublishGraph);
 
-    internal static void Evaluate(SyncOptions options, Action<EvaluatedGraph, AnalyzedGraph, GraphContract, SyncOptions> consume)
+    internal static void Evaluate(SyncOptions options, Action<EvaluatedGraph, AnalyzedGraph, GraphContract, SyncOptions> consume,
+        Action<EvaluatedGraph, AnalyzedGraph, GraphContract>? verifyBeforeQualification = null)
     {
         if (options.ResolveReferences && !options.PackageBuild)
         {
@@ -62,6 +63,15 @@ internal static class GraphGenerator
         using var collection = new ProjectCollection();
         var evaluated = GraphEvaluation.Evaluate(collection, resolved, sdkRoot, solution, properties, restored);
         options.GroupPlan?.ValidateGraph(evaluated, resolved);
+        if (verifyBeforeQualification is not null)
+        {
+            var unqualified = resolved with
+            {
+                ResolveReferences = false
+            };
+            var analysis = GraphBoundaryAnalysis.Analyze(evaluated, collection, unqualified);
+            verifyBeforeQualification(evaluated, analysis, BuildContract(evaluated, analysis, unqualified));
+        }
         var qualified = GraphBoundaryAnalysis.Analyze(evaluated, collection, resolved);
         GraphContract contract;
         {
@@ -133,7 +143,8 @@ internal static class GraphGenerator
             EntryProperties: mappings.EntryProperties.Count == 0 ? null : mappings.EntryProperties,
             InputTrees: view?.InputTrees is { Count: > 0 } trees ? trees : null,
             CppCliHelpers: cppCliHelpers,
-            GeneratedBy: "ProjectSync");
+            GeneratedBy: "ProjectSync",
+            GroupRestoreEligible: qualified.GroupRestoreEligible);
     }
 
     private static int ComputeContractVersion(

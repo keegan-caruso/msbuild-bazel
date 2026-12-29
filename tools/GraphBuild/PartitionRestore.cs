@@ -9,23 +9,34 @@ namespace RulesMSBuild.GraphBuild;
 internal static class PartitionRestore
 {
     private const string LibraryMarker = "managed-libraries";
+    private const string GroupFallback = "restore-in-build.json";
+    private const string PackageSource = ".package-source";
     private const string Workspace = "__RULES_MSBUILD_WORKSPACE__";
     private const string Sdk = "__RULES_MSBUILD_SDK__";
 
     internal static void Create(GraphContract contract, string root, string sdk, string output, bool singleNode, bool scopedRestore)
     {
-        Validate(contract);
-        Restore.Run(contract, root, sdk, singleNode);
-        var paths = new RestorePaths(root, sdk);
-        foreach (var (local, portable) in ProjectAssets(contract, new(root, sdk), output))
+        if (contract.GroupRestoreEligible == false)
         {
-            paths.Capture(local, portable);
+            WriteGroupFallback(root, output, null);
+            return;
         }
+        Validate(contract);
+        var archiveDigests = contract.GroupRestoreEligible == true && contract.PackageDigests is { Length: > 0 }
+            ? SourceArchives(root).ToDictionary(path => path, ContractFiles.Digest, StringComparer.Ordinal)
+            : null;
+        Restore.Run(contract, root, sdk, singleNode, packageContentDigests: archiveDigests);
+        var paths = new RestorePaths(root, sdk);
         if (contract.PackageDigests is { Length: > 0 })
         {
             var packages = Path.Combine(root, ".nuget");
             var files = PackageFiles(root, Directory.Exists(packages) ? [packages] : []);
             var selected = LibraryAssets.Select(contract.Projects.Keys, root, files);
+            if (selected is null && contract.GroupRestoreEligible == true)
+            {
+                WriteGroupFallback(root, output, archiveDigests);
+                return;
+            }
             if (scopedRestore && selected is null)
             {
                 throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
@@ -37,6 +48,57 @@ internal static class PartitionRestore
             }
             TransferPackages(files, root, output, paths.Capture);
         }
+        foreach (var (local, portable) in ProjectAssets(contract, new(root, sdk), output))
+        {
+            paths.Capture(local, portable);
+        }
+    }
+
+    private static string[] SourceArchives(string root)
+    {
+        var source = Path.Combine(root, PackageSource);
+        return Directory.Exists(source) ? Directory.GetFiles(source, "*.nupkg") : [];
+    }
+
+    private static void WriteGroupFallback(string root, string output, IReadOnlyDictionary<string, string>? archiveDigests)
+    {
+        var verified = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        Directory.CreateDirectory(output);
+        foreach (var source in SourceArchives(root))
+        {
+            var name = Path.GetFileName(source);
+            var directory = Directory.CreateDirectory(Path.Combine(output, PackageSource)).FullName;
+            File.Copy(source, Path.Combine(directory, name));
+            if (archiveDigests?.TryGetValue(source, out var digest) == true)
+            {
+                verified.Add(name, digest);
+            }
+        }
+        File.WriteAllText(Path.Combine(output, GroupFallback), JsonSerializer.Serialize(verified));
+    }
+
+    internal static Dictionary<string, string>? StageGroupFallback(GraphContract contract, string assets, string root)
+    {
+        var receipt = Path.Combine(assets, GroupFallback);
+        if (contract.GroupRestoreEligible is null || !File.Exists(receipt))
+        {
+            return null;
+        }
+        var recorded = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(receipt)) ??
+            throw new InvalidDataException("Missing group Restore fallback receipt");
+        var verified = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var source in SourceArchives(assets))
+        {
+            var name = Path.GetFileName(source);
+            var directory = Directory.CreateDirectory(Path.Combine(root, PackageSource)).FullName;
+            var destination = Path.Combine(directory, name);
+            File.Copy(source, destination);
+            if (recorded.TryGetValue(name, out var digest))
+            {
+                verified.Add(destination, digest);
+            }
+        }
+        return verified;
     }
 
     internal static GraphContract Apply(GraphContract contract, string root, string sdk, string assets, InputLinks? links)
@@ -72,9 +134,9 @@ internal static class PartitionRestore
 
     private static void Validate(GraphContract contract)
     {
-        var eligible = contract.PackageDigests is { Length: > 0 }
+        var eligible = contract.GroupRestoreEligible != false && (contract.GroupRestoreEligible == true || contract.PackageDigests is { Length: > 0 }
             ? contract.DefinitionDigests is { Count: > 0 }
-            : contract.StaticGraphRestoreEligible;
+            : contract.StaticGraphRestoreEligible);
         if (!eligible || OperatingSystem.IsWindows() || contract.Restore is not null ||
             contract.EntryProperties?.Count > 0 || contract.ToolProperties?.Count > 0)
         {

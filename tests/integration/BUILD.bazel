@@ -259,6 +259,7 @@ integration(
         platforms = UNIX,
     )
     for name in [
+        "group_qualification",
         "nuget_configured",
         "nuget_hierarchy",
         "solutions",
@@ -331,8 +332,12 @@ test_suite(
         ":external_projects",
         ":generated_package",
         ":graph_layouts",
+        ":group_builds",
+        ":group_qualification",
+        ":group_restore",
         ":init",
         ":init_tests",
+        ":locked_group_builds",
         ":native_sdk",
         ":nuget_configured",
         ":nuget_hierarchy",
@@ -362,6 +367,15 @@ integration(
 integration(name = "external_projects")
 
 integration(name = "project_groups")
+
+integration(
+    name = "group_restore",
+    platforms = UNIX,
+)
+
+integration(name = "group_builds")
+
+integration(name = "locked_group_builds")
 
 integration(name = "design_time")
 

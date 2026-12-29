@@ -76,6 +76,9 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
                 dotnet = tc.dotnet,
                 sdk = tc.sdk,
                 sdk_version = tc.sdk_version,
+                package_lock = ctx.attr.package_lock,
+                restore_sources_only = not (ctx.attr.inputs or ctx.attr.build_inputs or ctx.attr.bindings or ctx.attr.package_inputs or ctx.attr.package_locks),
+                compile_placeholders = ctx.attr.compile_membership or ctx.attr.infer_references,
             ),
         ]
     else:
