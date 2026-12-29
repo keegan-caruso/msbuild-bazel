@@ -1,29 +1,8 @@
 using System.Formats.Tar;
-using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
 public sealed class NativePackages : ArtifactFixture
 {
-    [Fact]
-    public void NativeArchiveIntegrity()
-    {
-        var archive = PathOf("native.tar.gz");
-        using (var stream = new GZipStream(File.Create(archive), CompressionMode.Compress))
-        using (var tar = new TarWriter(stream))
-        {
-            foreach (var path in new[] { "usr/bin/tool", "etc/config" })
-            {
-                using var payload = new MemoryStream("tool"u8.ToArray());
-                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, path) { DataStream = payload });
-            }
-        }
-        var request = new { archive, archiveSha256 = Digest(archive), output = PathOf("native") };
-        Reject("native-toolchain", request with { archiveSha256 = new string('0', 64) });
-        Invoke("native-toolchain", request);
-        ExpectBytes("tool", "native/usr/bin/tool");
-    }
-
     private const string Packages = "native-toolchain-packages";
 
     private static void RequireAssembler()

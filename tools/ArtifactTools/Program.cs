@@ -204,16 +204,6 @@ internal static class Program
         });
         root.Add(prepareSdk);
 
-        var nativeToolchain = CliHost.CreateCommand("native-toolchain", "Extract a verified native toolchain archive.");
-        var nativeReq = new Argument<string>("request");
-        nativeToolchain.Add(nativeReq);
-        nativeToolchain.SetAction(parseResult =>
-        {
-            NativeToolchain.Extract(Read(parseResult.GetRequiredValue(nativeReq), ArtifactJson.Default.NativeToolchainRequest));
-            return 0;
-        });
-        root.Add(nativeToolchain);
-
         var nativePackages = CliHost.CreateCommand("native-toolchain-packages", "Assemble native toolchain packages into a sysroot.");
         var nativePackagesReq = new Argument<string>("request");
         nativePackages.Add(nativePackagesReq);

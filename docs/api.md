@@ -381,6 +381,8 @@ msbuild_runtime_layout(
 )
 ```
 
+For a prebuilt sysroot, use `use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_toolchain_archive")` in MODULE.bazel with `urls` and `sha256`. Bind its `@<name>//:files` to `msbuild_native_toolchain(root = ...)` in place of the retired `msbuild_native_toolchain_archive` build rule. The archive must include real `usr` and `etc` directories containing files and no nested Bazel packages. Consumers declare the toolchain’s `files` and use `root_path` in arguments. Only a produced tree has a `root` File.
+
 `msbuild_native_toolchain_packages` assembles SHA-256-locked `.deb` files using host `dpkg-deb` (`manifest` or `exclude_prefixes`, `symlinks`, optional USTAR `archive = True`). Handwritten graphs pass `contract`, `srcs`, and `project_outputs` (`project|framework → [dir, assembly, output_type]`); see [msbuild/graph.bzl](../msbuild/graph.bzl).
 
 ### Configured assembly outputs
