@@ -147,6 +147,7 @@ def _native_toolchain(ctx):
     prefix = repo + "/root"
     if not repo or not entries or any([not f.is_source or not f.path.startswith(prefix + "/") for f in entries]):
         fail("Native toolchain requires a tree artifact or native_toolchain_archive :files")
+
     # Empty archive directories do not survive filegroup expansion.
     for directory in ["usr", "etc"]:
         if not any([f.path.startswith(prefix + "/" + directory + "/") for f in entries]):
