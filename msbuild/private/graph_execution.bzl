@@ -4,7 +4,15 @@ load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", 
 
 load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
-def _shell_args(ctx, request):
+def _staging_arguments(row):
+    source, destination = row
+    return [source.path, destination]
+
+def _staging_json(row):
+    source, destination = row
+    return json.encode({"source": source.path, "destination": destination})
+
+def _shell_args(ctx, request, staging):
     args = ctx.actions.args()
     args.add_all([
         request["dotnet"],
@@ -22,6 +30,8 @@ def _shell_args(ctx, request):
     ])
     for item in request["inputs"]:
         args.add_all([item["source"], item["destination"]])
+    if staging != None:
+        args.add_all(staging, map_each = _staging_arguments, expand_directories = False)
     return args
 
 def run_direct_graph(ctx, plan, exec_spec):
@@ -70,6 +80,8 @@ def run_direct_graph(ctx, plan, exec_spec):
     # references have a different physical path in the execroot.
     for destination, artifact in selection.compiler_inputs.items():
         direct.add_all([artifact.path, destination])
+    if getattr(selection, "group", None):
+        direct.add_all(selection.compiler_staging, map_each = _staging_arguments, expand_directories = False)
     action_env.update(DOTNET_ISOLATED_ENV)
     ctx.actions.run(
         executable = tc.dotnet,
@@ -131,8 +143,9 @@ def run_staged_graph(ctx, plan, exec_spec):
     if unused:
         action["unused_inputs_list"] = unused
 
+    staging = plan.selection.compiler_staging if getattr(plan.selection, "producers", None) else None
 
-    params = _shell_args(ctx, args)
+    params = _shell_args(ctx, args, staging)
     if not tc.is_windows:
         # Large runtime graphs can exceed ARG_MAX even with the shell fallback.
         params.set_param_file_format("multiline")

@@ -58,7 +58,86 @@ internal static class GraphPublication
 
     private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null,
         Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null, bool Grouped = false,
-        string[]? OmittedDirectories = null);
+        string[]? OmittedDirectories = null, Dictionary<string, string[]>? GroupedOutputs = null);
+
+    // Grouped plans carry each owned product once. Keep one ordered producer
+    // table and exclude a destination's own products while enumerating it.
+    private sealed class CopyCandidates(Dictionary<string, string[]> directories, string[]? shared = null)
+    {
+        internal IEnumerable<string> ForDirectory(string directory)
+        {
+            if (!directories.TryGetValue(directory, out var own))
+            {
+                return [];
+            }
+            return shared is null ? own : shared.Where(path => !own.Contains(path, StringComparer.Ordinal));
+        }
+
+        internal IEnumerable<string> Directories => directories.Keys;
+
+        internal static CopyCandidates Create(Plan plan, GraphContract contract, HashSet<string> ownedDirectories)
+        {
+            if (plan.GroupedOutputs is not { } outputs)
+            {
+                return new(plan.Copies ?? []);
+            }
+            if (!plan.Grouped || plan.Copies is not null)
+            {
+                throw new InvalidDataException("Grouped outputs require Grouped without Copies");
+            }
+            var selected = plan.Directories.ToHashSet(StringComparer.Ordinal);
+            var omitted = (plan.OmittedDirectories ?? []).ToHashSet(StringComparer.Ordinal);
+            var expected = selected.Concat(omitted).ToHashSet(StringComparer.Ordinal);
+            if (selected.Count != plan.Directories.Length || selected.Overlaps(omitted) || !expected.SetEquals(outputs.Keys))
+            {
+                throw new InvalidDataException("Grouped output directories must match selected and omitted runtime directories");
+            }
+            var files = plan.Files.ToHashSet(StringComparer.Ordinal);
+            var producers = new Dictionary<string, string>(StringComparer.Ordinal);
+            void AddProducer(string path)
+            {
+                if (string.IsNullOrEmpty(path) || !RelativePathComponents.IsSafeRelative(path) || !producers.TryAdd(Path.GetFileName(path), path))
+                {
+                    throw new InvalidDataException("Invalid or conflicting grouped output producer: " + path);
+                }
+            }
+            foreach (var (directory, pair) in outputs)
+            {
+                if (!RelativePathComponents.IsSafeRelative(directory) || !ownedDirectories.Contains(directory) ||
+                    Parents(directory).Any(expected.Contains) || pair is not { Length: 2 } || string.IsNullOrEmpty(pair[0]) ||
+                    !pair[0].EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+                    Path.ChangeExtension(pair[0], ".pdb") != pair[1])
+                {
+                    throw new InvalidDataException("Invalid grouped output directory or products: " + directory);
+                }
+                foreach (var path in pair)
+                {
+                    if (path is null || !files.Contains(path) || Path.GetDirectoryName(path)?.Replace('\\', '/') != directory)
+                    {
+                        throw new InvalidDataException("Undeclared grouped output product: " + path);
+                    }
+                    AddProducer(path);
+                }
+            }
+            foreach (var binding in contract.ExternalProjects?.Values.AsEnumerable() ?? [])
+            {
+                AddProducer(binding.Implementation);
+                if (binding.Symbols != "")
+                {
+                    AddProducer(binding.Symbols);
+                }
+            }
+            foreach (var file in plan.Files)
+            {
+                if (expected.Contains(Path.GetDirectoryName(file)?.Replace('\\', '/') ?? "") &&
+                    producers.TryGetValue(Path.GetFileName(file), out var producer) && producer != file)
+                {
+                    throw new InvalidDataException("Conflicting grouped runtime copy: " + file);
+                }
+            }
+            return new(outputs, producers.Values.Order(StringComparer.Ordinal).ToArray());
+        }
+    }
 
     internal static void Publish(PublicationRequest request)
     {
@@ -122,6 +201,7 @@ internal static class GraphPublication
         // before discarding or separately retaining the rest of the intermediates.
         directories.ExceptWith(intermediateRoots);
         Plan? plan = null;
+        CopyCandidates? copies = null;
         var omitted = new HashSet<string>(StringComparer.Ordinal);
         if (split)
         {
@@ -152,6 +232,7 @@ internal static class GraphPublication
                 // All other files stay private, including dependency copies.
                 files.UnionWith(plan.Files.Where(file => Parents(file).Any(omitted.Contains)));
             }
+            copies = CopyCandidates.Create(plan, contract, directories);
         }
         foreach (var directory in directories.OrderBy(path => path.Length))
         {
@@ -175,7 +256,7 @@ internal static class GraphPublication
         }
         if (plan is not null)
         {
-            PublishSplit(request, contract, source, products, artifacts!, plan, direct);
+            PublishSplit(request, contract, source, products, artifacts!, plan, copies!, direct);
         }
         if (retainIntermediates)
         {
@@ -204,7 +285,7 @@ internal static class GraphPublication
         }
     }
 
-    private static void PublishSplit(PublicationRequest request, GraphContract contract, ContractFiles source, ContractFiles products, ContractFiles artifacts, Plan plan, HashSet<string>? direct)
+    private static void PublishSplit(PublicationRequest request, GraphContract contract, ContractFiles source, ContractFiles products, ContractFiles artifacts, Plan plan, CopyCandidates copies, HashSet<string>? direct)
     {
         var output = request.Output;
         // Partition only the products already selected by the ownership contract.
@@ -217,7 +298,7 @@ internal static class GraphPublication
                 MoveFile(products, artifacts, file, required: true);
             }
         }
-        PublishReferences(plan, contract, source, artifacts, output);
+        PublishReferences(plan, copies, contract, source, artifacts, output);
         foreach (var directory in plan.Directories)
         {
             var destination = extras.Resolve(directory);
@@ -229,13 +310,13 @@ internal static class GraphPublication
             MoveDirectory(products, extras, directory);
             Directory.CreateDirectory(destination);
         }
-        if (plan.Copies is { Count: > 0 } || contract.ExternalProjects is { Count: > 0 })
+        if (copies.Directories.Any() || contract.ExternalProjects is { Count: > 0 })
         {
-            CompactCopies(contract, plan, source, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output), request.Handoff?.OutputDigests);
+            CompactCopies(contract, plan, copies, source, artifacts, extras, new ContractFiles(Path.Combine(output, "copies"), output), request.Handoff?.OutputDigests);
         }
     }
 
-    private static void PublishReferences(Plan plan, GraphContract contract, ContractFiles source, ContractFiles artifacts, string output)
+    private static void PublishReferences(Plan plan, CopyCandidates copies, GraphContract contract, ContractFiles source, ContractFiles artifacts, string output)
     {
         if (plan.Versions?.Keys.Except(plan.References ?? [], StringComparer.Ordinal).FirstOrDefault() is { } unknown)
         {
@@ -254,14 +335,14 @@ internal static class GraphPublication
                 }
                 var destination = references.Resolve(implementation + ".json");
                 var implDir = Path.GetDirectoryName(implementation)!.Replace('\\', '/');
-                var candidates = plan.Copies?.GetValueOrDefault(implDir) ?? [];
+                var candidates = copies.ForDirectory(implDir);
                 if (plan.Grouped)
                 {
                     // Group declarations are a superset of evaluated conditional dependencies.
                     var known = contract.Projects.Values.SelectMany(project => project.AllDependencyCopies())
                         .Where(copy => Path.GetDirectoryName(copy.Key)?.Replace('\\', '/') == implDir)
                         .Select(copy => copy.Value).ToHashSet(StringComparer.Ordinal);
-                    candidates = candidates.Where(known.Contains).ToArray();
+                    candidates = candidates.Where(known.Contains);
                 }
                 var versions = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var (child, reference) in plan.Versions?.GetValueOrDefault(implementation) ?? [])
@@ -279,7 +360,7 @@ internal static class GraphPublication
                         throw new InvalidDataException("Undeclared assembly version source: " + reference);
                     }
                 }
-                PartitionMetadata.WriteDependencies(artifacts.Resolve(implementation), candidates, destination, versions);
+                PartitionMetadata.WriteDependencies(artifacts.Resolve(implementation), candidates.ToArray(), destination, versions);
             }
         }
         if (plan.Indirect is { Count: > 0 })
@@ -293,6 +374,7 @@ internal static class GraphPublication
     private static void CompactCopies(
         GraphContract contract,
         Plan plan,
+        CopyCandidates copies,
         ContractFiles workspace,
         ContractFiles artifacts,
         ContractFiles extras,
@@ -342,7 +424,7 @@ internal static class GraphPublication
             }
             return digest;
         }
-        foreach (var (directory, candidates) in plan.Copies ?? [])
+        foreach (var directory in copies.Directories)
         {
             var selected = directories.Contains(directory);
             if (!selected && !omitted.Contains(directory))
@@ -350,7 +432,7 @@ internal static class GraphPublication
                 throw new InvalidDataException("Undeclared runtime copy directory, rerun sync: " + directory);
             }
             var matched = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (var source in candidates)
+            foreach (var source in copies.ForDirectory(directory))
             {
                 var name = Path.GetFileName(source);
                 var destination = directory + "/" + name;

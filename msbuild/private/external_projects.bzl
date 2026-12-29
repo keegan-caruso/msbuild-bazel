@@ -189,7 +189,7 @@ partition_contracts = rule(
 def _group_products(info, graphs):
     group = info.group
     expected = {label: True for label in group.groups[group.label].deps}
-    products = {}
+    producers = {}
     for graph in graphs:
         dependency = getattr(graph.boundary, "group", None)
         if not dependency or dependency.sync != info.sync or dependency.configuration != info.configuration or dependency.framework != info.framework:
@@ -197,13 +197,23 @@ def _group_products(info, graphs):
         label = dependency.group.label
         if not expected.pop(label, False) or dependency.group.plan != group.scopes[label].plan:
             fail("Unexpected or duplicate direct external project group: " + label)
-        for path, product in graph.boundary.products.items():
-            if path in products and products[path].runtime.implementation != product.runtime.implementation:
-                fail("Multiple producers for external project: " + path)
-            products[path] = product
+
+        # Compare producer identities, not their transitive product Files. A
+        # diamond can share a producer, but cannot bind one group to two Builds.
+        for owner, producer in graph.boundary.producers.items():
+            if owner in producers and producers[owner] != producer:
+                fail("Multiple producers for external project: " + sorted(group.groups[owner].projects)[0])
+            producers[owner] = producer
     if expected:
         fail("Missing direct external project group builds: " + ", ".join(sorted(expected)))
-    return products
+    return struct(
+        producers = producers,
+        compiler_files = depset(transitive = [graph.boundary.compiler_files for graph in graphs]),
+        compiler_staging = depset(transitive = [graph.boundary.compiler_staging for graph in graphs]),
+        product_rows = depset(transitive = [graph.boundary.product_rows for graph in graphs]),
+        runtime_files = depset(transitive = [graph.boundary.runtime_files for graph in graphs]),
+        runtime_inputs_files = depset(transitive = [graph.boundary.runtime_inputs_files for graph in graphs]),
+    )
 
 def _select_group(ctx, info, graphs, tc):
     if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.entry_projects or ctx.attr.project_roots or ctx.attr.partition_contracts or ctx.attr.retain_intermediates or ctx.attr.contract_json:
@@ -223,8 +233,6 @@ def _select_group(ctx, info, graphs, tc):
     artifacts = {}
     bindings = {}
     references = {}
-    runtime_files = {}
-    compiler_inputs = {}
     names = {}
     locked = bool(getattr(info, "package_lock", None) or ctx.attr.package_lock)
     for path, label in sorted(group.owners.items()):
@@ -244,11 +252,10 @@ def _select_group(ctx, info, graphs, tc):
         names[identity] = True
         artifacts[key] = [reference, symbols]
         if path in owned:
-            references[path] = sorted([child for child in group.owners if child != path])
+            references[path] = len(group.owners) > 1
             outputs[key] = [directory, assembly, metadata.kind]
             continue
-        product = external.get(path)
-        if not product or product.key != key or metadata.kind != "Library" or not product.compile.reference or not product.runtime.symbols:
+        if label not in external.producers or metadata.kind != "Library":
             fail("Expected matching external library reference and symbols for " + key)
         reference_only = locked and len(group.scopes[label].owners) > 1
         bindings[path] = {
@@ -259,35 +266,6 @@ def _select_group(ctx, info, graphs, tc):
             "ResolveDependencies": reference_only,
             "ReferenceOnly": reference_only,
         }
-        staged = ".graph-refs/" + implementation
-        compiler_inputs[staged] = product.compile.reference
-        if len(group.scopes[label].owners) > 1:
-            # Contract selection can use assembly metadata for package-free
-            # projects with transitive compiler references disabled.
-            if not product.compile.dependencies:
-                fail("Missing external group reference metadata: " + key)
-            compiler_inputs[staged + ".references.json"] = product.compile.dependencies
-        runtime_files[implementation] = product.runtime.implementation
-        runtime_files[symbols] = product.runtime.symbols
-
-    copies = {}
-    for key, (directory, _assembly, _kind) in outputs.items():
-        own = key.split("|")[0]
-        candidate_paths = []
-        for child in references[own]:
-            owner = group.owners[child]
-            cfg = group.groups[owner].projects[child]
-            child_key = child + "|" + cfg.framework
-            if child in bindings:
-                candidate_paths.extend([bindings[child]["Implementation"], bindings[child]["Symbols"]])
-            else:
-                out, dll, _ = outputs[child_key]
-                if out == directory:
-                    fail("Split group outputs require separate project directories: " + child)
-                candidate_paths.extend([out + "/" + dll, artifacts[child_key][1]])
-        if candidate_paths:
-            copies[directory] = sorted(candidate_paths)
-
     own_sources = {file.path: True for file in depset(transitive = [group.srcs, group.shared_srcs]).to_list()}
     excluded = {}
     staged_sources = []
@@ -313,11 +291,15 @@ def _select_group(ctx, info, graphs, tc):
         outputs = outputs,
         artifacts = artifacts,
         reference_inputs = True,
-        external = external,
-        compiler_inputs = compiler_inputs,
+        external = bindings,
+        producers = external.producers,
+        product_rows = external.product_rows,
+        compiler_inputs = {},
+        compiler_files = external.compiler_files,
+        compiler_staging = external.compiler_staging,
         runtime_inputs = {},
-        runtime_files = runtime_files,
-        copies = copies,
+        runtime_files = external.runtime_files,
+        runtime_inputs_files = external.runtime_inputs_files,
     )
 
 def select_projects(ctx, graphs, tc):
@@ -359,7 +341,8 @@ def select_projects(ctx, graphs, tc):
         if not graph.boundary or graph.boundary.contract != ctx.file.contract or graph.dotnet != tc.dotnet:
             fail("External projects must use the same synchronized contract and SDK")
         used = False
-        for path, product in graph.boundary.products.items():
+        rows = getattr(graph.boundary, "product_rows", None)
+        for path, product in (rows.to_list() if rows != None else graph.boundary.products.items()):
             if path not in reachable:
                 continue
             if path in entries:
@@ -465,7 +448,10 @@ def project_boundary(ctx, selection, artifacts):
     """
     if not selection:
         return None
-    products = dict(selection.external)
+    grouped = getattr(selection, "group", None)
+    products = {} if grouped else dict(selection.external)
+    compiler_files = []
+    compiler_staging = []
     for key, product in artifacts.projects.items():
         products[key.split("|")[0]] = struct(
             key = key,
@@ -477,4 +463,33 @@ def project_boundary(ctx, selection, artifacts):
                 layout_omitted = selection.outputs[key][0] in artifacts.omitted_directories,
             ),
         )
-    return struct(contract = ctx.file.contract, products = products, group = getattr(selection, "group", None))
+    if not grouped:
+        return struct(contract = ctx.file.contract, products = products, group = None)
+    for product in products.values():
+        if not product.compile.reference or not product.runtime.symbols:
+            fail("Expected matching external library reference and symbols for " + product.key)
+        destination = ".graph-refs/" + selection.outputs[product.key][0] + "/" + product.runtime.implementation.basename
+        if "\n" in destination or "\r" in destination:
+            fail("Line break in graph staging path: " + repr(destination))
+        compiler_files.append(product.compile.reference)
+        compiler_staging.append((product.compile.reference, destination))
+        if len(grouped.group.owners) > 1:
+            if not product.compile.dependencies:
+                # Executables cannot be selected as external libraries and do
+                # not need a dependency metadata product of their own.
+                if selection.outputs[product.key][2] == "Library":
+                    fail("Missing external group reference metadata: " + product.key)
+            else:
+                compiler_files.append(product.compile.dependencies)
+                compiler_staging.append((product.compile.dependencies, destination + ".references.json"))
+    return struct(
+        contract = ctx.file.contract,
+        products = products,
+        group = grouped,
+        producers = selection.producers | {grouped.group.label: products[grouped.group.projects[0]].runtime.implementation},
+        product_rows = depset(products.items(), transitive = [selection.product_rows]),
+        compiler_files = depset(compiler_files, transitive = [selection.compiler_files]),
+        compiler_staging = depset(compiler_staging, transitive = [selection.compiler_staging]),
+        runtime_files = artifacts.runtime_files,
+        runtime_inputs_files = artifacts.runtime_inputs_files,
+    )

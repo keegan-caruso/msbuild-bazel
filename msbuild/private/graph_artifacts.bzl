@@ -31,21 +31,26 @@ def declare_artifacts(ctx, prefix, selection):
     directories = {}
     omitted_directories = {}
     selected = {project: True for project in ctx.attr.output_layouts} if getattr(ctx.attr, "select_output_layouts", False) else None
-    producers = dict(selection.runtime_files) if selection else {}
-    copies = selection.copies if selection else ctx.attr.runtime_copies
+    grouped = getattr(selection, "group", None) != None
+    grouped_copies = grouped and len(selection.group.group.owners) > 1
+    producers = dict(selection.runtime_files) if selection and not grouped else {}
+    copies = {} if grouped else (selection.copies if selection else ctx.attr.runtime_copies)
     outputs = selection.outputs if selection else ctx.attr.project_outputs
     project_artifacts = getattr(selection, "artifacts", ctx.attr.project_artifacts)
     reference_inputs = getattr(selection, "reference_inputs", ctx.attr.reference_inputs)
-    grouped = getattr(selection, "group", None) != None
     projects = {}
+    owned_runtime = []
+    grouped_outputs = {}
     references = {}
     versions = {}
     for key, values in sorted(outputs.items()):
         directory, assembly, kind = values
         directory = _safe(directory)
+        project = key.split("|")[0]
+        if grouped and directory in directories:
+            fail("Split group outputs require separate project directories: " + project)
         if directory in directories or "/" in assembly:
             fail("Expected a unique project directory and an assembly name: " + key)
-        project = key.split("|")[0]
         directories[directory] = project
         implementation = directory + "/" + _safe(assembly)
         reference, symbols = project_artifacts.get(key, ["", ""])
@@ -55,9 +60,13 @@ def declare_artifacts(ctx, prefix, selection):
             if path in files:
                 fail("Duplicate configured product: " + path)
             files[path] = ctx.actions.declare_file(prefix + "files/" + _safe(path))
-        producers[implementation] = files[implementation]
-        if symbols:
-            producers[symbols] = files[symbols]
+        if grouped:
+            owned_runtime.append((project, files[implementation], files.get(symbols)))
+            grouped_outputs[directory] = [implementation, symbols]
+        else:
+            producers[implementation] = files[implementation]
+            if symbols:
+                producers[symbols] = files[symbols]
         if selected == None or project in selected:
             trees[directory] = ctx.actions.declare_directory(prefix + "extras/" + directory)
         else:
@@ -112,17 +121,37 @@ def declare_artifacts(ctx, prefix, selection):
             if index:
                 runtime[directory].append((file, file.basename, index))
 
+    runtime_files = depset(owned_runtime, transitive = [selection.runtime_files]) if grouped else depset()
+    runtime_inputs_files = depset(
+        [file for _owner, implementation, symbols in owned_runtime for file in [implementation, symbols] if file],
+        transitive = [selection.runtime_inputs_files],
+    ) if grouped else depset()
+    runtime_groups = {}
+    if grouped:
+        # The group owns direct products only. Candidate expansion belongs to
+        # the consuming layout, not every upstream Build or output directory.
+        if grouped_copies:
+            for directory in trees:
+                indexes[directory] = ctx.actions.declare_file(prefix + "copies/" + directory + ".json")
+        group = struct(id = owned_runtime[0][1], owners = directories, files = runtime_files, inputs = runtime_inputs_files)
+        runtime_groups = {directory: group for directory in trees}
+
     indirect = selection.runtime_inputs if selection else {}
     unused = ctx.actions.declare_file(prefix + "unused.txt") if indirect else None
     plan = ctx.actions.declare_file(ctx.label.name + ".publication.json")
-    publication = {"Files": files.keys(), "Directories": trees.keys(), "Copies": copies, "References": references.keys(), "Versions": versions, "Indirect": indirect}
+    publication = {"Files": files.keys(), "Directories": trees.keys(), "References": references.keys(), "Versions": versions, "Indirect": indirect}
     if grouped:
         publication["Grouped"] = True
+    if grouped_copies:
+        publication["GroupedOutputs"] = grouped_outputs
+    else:
+        # A true singleton has no copy index. Preserve the legacy empty plan.
+        publication["Copies"] = copies
     if omitted_directories:
         publication["OmittedDirectories"] = omitted_directories.keys()
     ctx.actions.write(plan, json.encode(publication))
     other = [ctx.actions.declare_directory(prefix + "other")]
-    return struct(plan = plan, runfiles_extras = ctx.attr.runfiles_extras, unused = unused, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, omitted_directories = omitted_directories, other = other, outputs = files.values() + trees.values() + other + indexes.values() + references.values())
+    return struct(plan = plan, runtime_files = runtime_files, runtime_inputs_files = runtime_inputs_files, runtime_groups = runtime_groups, runfiles_extras = ctx.attr.runfiles_extras, unused = unused, indexes = indexes, runtime = runtime, projects = projects, files = files, trees = trees, omitted_directories = omitted_directories, other = other, outputs = files.values() + trees.values() + other + indexes.values() + references.values())
 
 def merge_artifacts(parts):
     """Expose split products from all partitions without copying any files.
@@ -138,6 +167,7 @@ def merge_artifacts(parts):
     projects = {}
     runtime = {}
     indexes = {}
+    runtime_groups = {}
     for part in parts:
         require_output_layout(part, "", directory = True)
         for path, file in part.files.items():
@@ -151,8 +181,9 @@ def merge_artifacts(parts):
         projects.update(part.projects)
         runtime.update(part.runtime)
         indexes.update(part.indexes)
+        runtime_groups.update(getattr(part, "runtime_groups", {}))
     _check_directories(trees)
-    return struct(runfiles_extras = parts[0].runfiles_extras, files = files, trees = trees, omitted_directories = {}, other = [tree for part in parts for tree in part.other], projects = projects, runtime = runtime, indexes = indexes)
+    return struct(runtime_groups = runtime_groups, runfiles_extras = parts[0].runfiles_extras, files = files, trees = trees, omitted_directories = {}, other = [tree for part in parts for tree in part.other], projects = projects, runtime = runtime, indexes = indexes)
 
 def require_output_layout(artifacts, path, directory = False):
     """Reject exports that need an omitted project output layout.
@@ -168,8 +199,26 @@ def require_output_layout(artifacts, path, directory = False):
         if path == omitted or path.startswith(omitted + "/") or (directory and (not path or omitted.startswith(path + "/"))):
             fail("Output layout omitted for " + project + " (" + omitted + "); include " + project + " in output_layouts on its producer")
 
+def _runtime_selections(artifacts, selections):
+    inputs = []
+    for directory, destination in selections:
+        require_output_layout(artifacts, directory, directory = True)
+        prefix = "" if destination == "." else destination
+        inputs.extend([(file, prefix + "/" + path if prefix and path else prefix or path, index) for file, path, index in artifacts.runtime[directory]])
+    return inputs
+
+def _runtime_copies(artifacts, selections):
+    groups = {}
+    by_directory = getattr(artifacts, "runtime_groups", {})
+    for directory, destination in selections:
+        group = by_directory.get(directory)
+        if group and directory in artifacts.indexes:
+            prefix = "" if destination == "." else destination + "/"
+            groups.setdefault(group.id, (group, []))[1].append((group.owners[directory], prefix, artifacts.indexes[directory]))
+    return groups.values()
+
 def runtime_inputs(artifacts, directory, destination):
-    """Select only files that belong in this configured runtime directory.
+    """Select runtime files for a terminal keyed export or runfiles consumer.
 
     Args:
       artifacts: Split graph provider data.
@@ -177,11 +226,59 @@ def runtime_inputs(artifacts, directory, destination):
       destination: Layout prefix, or "." for the root.
 
     Returns:
-      Source, destination and optional runtime copy index for each input.
+      Source, destination and optional runtime copy index tuples.
     """
-    require_output_layout(artifacts, directory, directory = True)
-    prefix = "" if destination == "." else destination
-    return [(file, prefix + "/" + path if prefix and path else prefix or path, index) for file, path, index in artifacts.runtime[directory]]
+    selections = [(directory, destination)]
+    inputs = _runtime_selections(artifacts, selections)
+    seen = {path: True for _file, path, _index in inputs if path}
+
+    # Keyed exports and runfiles need individual files at analysis time. Full
+    # layouts instead use runtime_layout_args and keep these depsets deferred.
+    for group, destinations in _runtime_copies(artifacts, selections):
+        for owner, implementation, symbols in group.files.to_list():
+            for own, prefix, index in destinations:
+                if owner == own:
+                    continue
+                for file in [implementation, symbols]:
+                    if not file:
+                        continue
+                    path = prefix + file.basename
+                    if path in seen:
+                        fail("Conflicting runtime copy: " + path)
+                    seen[path] = True
+                    inputs.append((file, path, index))
+    return inputs
+
+def runtime_layout_args(ctx, artifacts, selections, inputs = []):
+    """Create complete layouts without flattening grouped runtime depsets.
+
+    Args:
+      ctx: Consumer rule context.
+      artifacts: Split graph provider data.
+      selections: Logical directory and destination pairs.
+      inputs: Additional source, destination and copy-index tuples.
+
+    Returns:
+      Manifest Args, direct inputs and transitive input depsets.
+    """
+    args, files = layout_args(ctx, inputs + _runtime_selections(artifacts, selections))
+    transitive = []
+    for group, destinations in _runtime_copies(artifacts, selections):
+        files.extend({index: True for _owner, _prefix, index in destinations}.keys())
+        transitive.append(group.inputs)
+        _add_runtime_copy_args(args, group.files, destinations)
+    return args, files, transitive
+
+def _add_runtime_copy_args(args, rows, destinations):
+    def entries(row):
+        owner, implementation, symbols = row
+        result = []
+        for own, prefix, index in destinations:
+            if owner != own:
+                result.extend([json.encode({"source": file.path, "path": prefix + file.basename, "copies": index.path}) for file in [implementation, symbols] if file])
+        return result
+
+    args.add_all(rows, map_each = entries, expand_directories = False, allow_closure = True)
 
 def layout_param_args(ctx):
     """Create a multiline @param-file Args object for ArtifactTools manifests.
@@ -283,13 +380,17 @@ def compose_artifacts(ctx, output, inputs, mnemonic):
       inputs: Source, destination and optional runtime copy index tuples.
       mnemonic: Bazel action mnemonic.
     """
+    args, files = layout_args(ctx, inputs)
+    _compose(ctx, output, args, files, [], mnemonic)
+
+def _compose(ctx, output, args, files, transitive, mnemonic):
     request = ctx.actions.declare_file(ctx.label.name + ".composition.json")
     ctx.actions.write(request, json.encode({"output": output.path}))
-    args, files = layout_args(ctx, inputs)
     artifact_action(
         ctx,
         arguments = ["layout", request.path, args],
         inputs = files + [request],
+        transitive = transitive,
         outputs = [output],
         mnemonic = mnemonic,
     )
@@ -306,6 +407,28 @@ def compose_workspace(ctx, output, artifacts):
     inputs = [(file, path, None) for path, file in artifacts.files.items()]
     inputs.extend([(tree, path, None) for path, tree in artifacts.trees.items()])
     inputs.extend([(tree, "", None) for tree in artifacts.other])
+
+    # Direct products, extras and other trees are already included above.
+    # Add only copy-local candidates, lazily, for each retained directory.
     for directory, entries in artifacts.runtime.items():
         inputs.extend([(file, directory + "/" + name, index) for file, name, index in entries if index])
-    compose_artifacts(ctx, output, inputs, "MSBuildGraphWorkspace")
+    args, files = layout_args(ctx, inputs)
+    transitive = []
+    for group, destinations in _runtime_copies(artifacts, [(directory, directory) for directory in artifacts.runtime]):
+        files.extend({index: True for _owner, _prefix, index in destinations}.keys())
+        transitive.append(group.inputs)
+        _add_runtime_copy_args(args, group.files, destinations)
+    _compose(ctx, output, args, files, transitive, "MSBuildGraphWorkspace")
+
+def compose_runtime(ctx, output, artifacts, selections, mnemonic):
+    """Materialize complete runtime layouts with deferred candidate expansion.
+
+    Args:
+      ctx: Consumer rule context.
+      output: Declared layout tree.
+      artifacts: Split graph provider data.
+      selections: Logical directory and destination pairs.
+      mnemonic: Bazel action mnemonic.
+    """
+    args, files, transitive = runtime_layout_args(ctx, artifacts, selections)
+    _compose(ctx, output, args, files, transitive, mnemonic)

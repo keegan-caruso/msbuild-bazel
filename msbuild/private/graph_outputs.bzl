@@ -1,6 +1,6 @@
 """Downstream consumer rules for MSBuild graph outputs, layouts, binaries, and tests."""
 
-load(":graph_artifacts.bzl", "compose_artifacts", "require_output_layout", "runtime_inputs", "workspace_selection_args")
+load(":graph_artifacts.bzl", "compose_artifacts", "compose_runtime", "require_output_layout", "runtime_inputs", "workspace_selection_args")
 load(":artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
@@ -21,7 +21,7 @@ def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
     require_output_layout(graph.artifacts, directory, directory = True)
     output = ctx.actions.declare_directory(ctx.label.name + suffix)
     if graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files:
-        compose_artifacts(ctx, output, runtime_inputs(graph.artifacts, directory, "."), mnemonic)
+        compose_runtime(ctx, output, graph.artifacts, [(directory, ".")], mnemonic)
         return output
     if graph.directory == None:
         fail("This partition has no workspace. Select a declared product or consume the aggregate graph.")
@@ -43,7 +43,7 @@ def _native_runtime(ctx, graph, directory, assembly, data):
     copies = []
     tree = None
     index = None
-    for file, path, selected in graph.artifacts.runtime[directory]:
+    for file, path, selected in runtime_inputs(graph.artifacts, directory, "."):
         if not path:
             tree = file
             continue
@@ -212,10 +212,7 @@ def _combined_layout(ctx):
 
     if graph.artifacts:
         output = ctx.actions.declare_directory(ctx.label.name + ".layout")
-        selected = []
-        for prefix, _assembly, destination in selections:
-            selected.extend(runtime_inputs(graph.artifacts, prefix[:-1], destination))
-        compose_artifacts(ctx, output, selected, "MSBuildGraphLayout")
+        compose_runtime(ctx, output, graph.artifacts, [(prefix[:-1], destination) for prefix, _assembly, destination in selections], "MSBuildGraphLayout")
         return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
 
     # Expand the declared graph tree once. One action avoids rebuilding a full
@@ -282,7 +279,7 @@ def _output(ctx):
         return [DefaultInfo(files = depset([output]))]
     require_output_layout(artifacts, path, directory = ctx.attr.directory)
     if artifacts and ctx.attr.directory and path in artifacts.runtime:
-        compose_artifacts(ctx, output, runtime_inputs(artifacts, path, "."), "MSBuildGraphOutput")
+        compose_runtime(ctx, output, artifacts, [(path, ".")], "MSBuildGraphOutput")
         return [DefaultInfo(files = depset([output]))]
     workspace = None
     if tree == None and artifacts and artifacts.omitted_directories:

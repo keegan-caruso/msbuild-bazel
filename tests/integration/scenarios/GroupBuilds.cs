@@ -83,6 +83,15 @@ internal sealed partial class Scenario
         Check(!File.Exists("bazel-bin/delivery.layout/Right.dll"), "Inactive group leaked its runtime implementation");
         Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/delivery.layout"), InventoryFiles("bazel-bin/control.layout")), "Inactive edge runtime layout parity");
 
+        // Selection can prune every external binding. Bazel still expects
+        // the copy index declared for the group's possible dependencies.
+        Replace("App/App.csproj", """<ProjectReference Include="../Left/Left.csproj" />""",
+            """<ProjectReference Include="../Left/Left.csproj" Condition="'$(Configuration)' == 'Debug'" />""");
+        Replace("App/Code.cs", "Left.Value()", "7");
+        Bazel("build", "//:delivery", "//:control", "--jobs=1");
+        Check(Json("bazel-bin/app_build.graph/copies/App/bin/Release/net11.0.json").AsArray().Count == 0, "Inactive group must publish an empty copy index");
+        VerifyGroupLayout("all external references inactive", "delivery", "control");
+
         GroupBuildsWithDirectCompilerReferences();
         SelectedGroupBuilds();
         SelectedGroupPathExports();
