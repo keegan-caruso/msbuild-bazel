@@ -15,7 +15,7 @@ bazelisk --output_base="$BASE" build //:workspace --jobs=2
 "$DESKTOP_DOTNET" "$DESKTOP" winforms-live-products bazel-bin/graph.graph/workspace nuget.lock.json "$BASE/external" "$PRODUCTS" --consumer "$CONSUMER" --portable-macos
 cd "$CONSUMER"
 bazelisk --output_base="${BASE}-consumer" run //:sync
-printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
+printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph")' >> BUILD.bazel
 bazelisk --output_base="${BASE}-consumer" build //:graph --jobs=2 --output_groups=+diagnostics
 "$DESKTOP_DOTNET" "$DESKTOP" winforms-source verify-references "$PRODUCTS/manifest.json" bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt
 bazelisk --output_base="${BASE}-consumer" run //:sync -- --check

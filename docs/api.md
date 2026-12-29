@@ -70,7 +70,7 @@ msbuild_app(
 )
 ```
 
-Exposes `//:app`, `//:tests`, `//:publish` (`bazel-bin/publish.layout`), `//:sync`, `//:update`, `//:upgrade`, `//:explain`, `//:profile`, and (with `package_lock = "@nuget//:packages"`) `//:update_packages`. Set `library = True` for a library layout, `mappings = "mappings.json"` for reviewed contracts/`compileGlobs`, and `test_options = {"Tests/Tests.csproj": {...}}` for per-test protocol/shard settings. Use explicit rules for multi-targeting, multiple locks, or custom graph options.
+Exposes `//:app`, `//:tests`, `//:publish` (`bazel-bin/publish.layout`), `//:sync`, `//:update`, `//:upgrade`, `//:explain`, and (with `package_lock = "@nuget//:packages"`) `//:update_packages`. Set `library = True` for a library layout, `mappings = "mappings.json"` for reviewed contracts/`compileGlobs`, and `test_options = {"Tests/Tests.csproj": {...}}` for per-test protocol/shard settings. Use explicit rules for multi-targeting, multiple locks, or custom graph options.
 
 ### Refresh a workspace
 
@@ -86,7 +86,13 @@ Run `bazel run //:explain` before and after a source edit (or `bazel run //:expl
 
 ### Profile a build
 
-Run `bazel run //:profile` (or `bazel run //:profile -- execution.json`) to time the inner build and summarize recorded actions by mnemonic, runner, and cache result. For explicit rules, declare `msbuild_profile(name = "profile", target = "//:app")`.
+Record a timeline and a compact execution log during the build.
+
+```sh
+bazel build //:app --profile=trace.json --execution_log_compact_file=actions.bin
+```
+
+Open `trace.json` in Perfetto or `chrome://tracing`. Look for `MSBuildSyncPrepare`, `MSBuildGraphRestore` and `MSBuildGraph`. Runtime builds also use `RuntimeSourceProjection` and `RuntimeGraphSync`. A trace shows action durations and overlap. For machine-readable cache results or `//:explain`, use `--execution_log_json_file=actions.json` in place of the compact log. Keep traces and execution logs private because they can include paths and command arguments.
 
 ## Sync
 
@@ -357,9 +363,9 @@ For a single-entry Windows x64 graph without temporary directories, bind `Deskto
 | `msbuild_nuget_package`, `msbuild_generated_nuget_package`, `msbuild_nuget_dependencies`, `msbuild_package_lock` | Validate/extract acquired or Pack-produced packages and inventories |
 | `msbuild_test_tool`, `msbuild_native_toolchain*` | Select test runners/collectors and `.deb`-assembled native toolchains |
 
-Default `Build`/`Pack`/`Publish` outputs live under `bazel-bin/NAME.graph/workspace` (`MSBuildGraphInfo.directory`). Output groups: `+diagnostics` (`report.json` and, with `profile_build = True`, `report.binlog`), `+intermediates` (with `retain_intermediates = True`, exportable via `msbuild_graph_output(..., intermediate = True)`), `+runner` (exec-configured runner), and `+workspace` (on split graphs).
+Default `Build`/`Pack`/`Publish` outputs live under `bazel-bin/NAME.graph/workspace` (`MSBuildGraphInfo.directory`). Output groups: `+diagnostics` (`report.json` and, with `debug_binlog = True`, `report.binlog`), `+intermediates` (with `retain_intermediates = True`, exportable via `msbuild_graph_output(..., intermediate = True)`), `+runner` (exec-configured runner), and `+workspace` (on split graphs).
 
-Default graph reports include structural metadata and compiler counts. Set `profile_build = True` to add timings, allocation statistics and compiler project paths. [Profiled diagnostics](support.md#cache-diagnosis-and-maintenance) vary between runs.
+The default JSON report includes graph structure, restore flags and compiler task counts. Use `debug_binlog = True` only to inspect MSBuild events for Build, Pack or Publish. Binary logs vary across builds and can contain sensitive information. After upgrading, regenerate any checked-in `graph.generated.bzl` with Sync and remove old profiling arguments from callers.
 
 ProjectSync and GraphBuild set `Deterministic=true`. Omit `Deterministic` from graph and entry property overrides. Direct and staged graph actions use UTC and `C.UTF-8`. Ordinary staged builds evaluate under a private `.stage/workspace` in the action output directory.
 
@@ -590,7 +596,7 @@ platform(name = "restricted", parents = ["@platforms//host"], constraint_values 
 
 ## Graph caching
 
-Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, and tests); a miss runs a fresh MSBuild graph. Configure a trusted AC/CAS endpoint with `--remote_cache=http://cache:9090 --remote_download_outputs=all` (add `--remote_upload_local_results=false` for read-only consumers). Stable paths default on only on declared `qualified_linux_bwrap` platforms; prepared Restore falls back on portable platforms or with `linux_stable_paths = False`. Windows builds and Sync run with the caller's permissions. Pass `infer_references` on `msbuild_sync` and all `app_graph` parameters after `profile_build` by name.
+Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, and tests); a miss runs a fresh MSBuild graph. Configure a trusted AC/CAS endpoint with `--remote_cache=http://cache:9090 --remote_download_outputs=all` (add `--remote_upload_local_results=false` for read-only consumers). Stable paths default on only on declared `qualified_linux_bwrap` platforms; prepared Restore falls back on portable platforms or with `linux_stable_paths = False`. Windows builds and Sync run with the caller's permissions. Pass `infer_references` on `msbuild_sync` and all `app_graph` parameters after `debug_binlog` by name.
 
 ## Local Debug source paths and watch
 

@@ -169,9 +169,7 @@ To repeat, use each revision's [10.0.0](../examples/source-runtime-app/README.md
 
 ```bash
 flags=(--jobs=2 --lockfile_mode=off --repo_contents_cache=
-  --repository_cache="$repo_cache" --remote_cache= --disk_cache=
-  --@rules_msbuild//msbuild:sync_profile
-  --action_env=RULES_MSBUILD_SYNC_PROFILE=1 --action_env=RULES_MSBUILD_GRAPH_PROFILE=1)
+  --repository_cache="$repo_cache" --remote_cache= --disk_cache=)
 measure_phase() {
   local phase=$1 target=$2
   shift 2
@@ -202,6 +200,8 @@ The [incremental benchmark](../benchmarks/README.md#build-time-graph-controls)
 puts projects under `src/` by default. Use `--flat-workspace` on both commands
 to reproduce the historical layout with one root directory per project.
 
+On macOS ARM64 with Bazel 9.4.0 and SDK 11.0.101, the [incremental driver](../benchmarks/README.md#build-time-graph-controls) passed with `--projects 7`. The whole graph recorded a Sync action span and seven compiler tasks on the seed and both edits. The no-op spawned nothing. Read-only recovery hit all four actions and matched all 51 files. The recovered Sync also appeared in the trace, so use the execution log to identify cache hits. These are correctness checks.
+
 At `c5df7292` on macOS ARM64 with Bazel 9.3.3 and SDK 11.0.100, whole and
 grouped runs passed with `--projects 7` in both layouts and with
 `--projects 73 --feed LOCAL` in the nested layout. Each used `--warm-noops 5`.
@@ -227,7 +227,7 @@ The 73-project body edit reused all Sync and Restore actions and took about 1/17
 
 In the separate group recovery control, adding an independent project compiled only itself. Adding a referenced project compiled that project and its new consumer. See the [group validation record](support.md#bazel-only-graph-validation).
 
-The `incremental` driver writes commands, execution logs, and Sync phase profiles in its output directory. At 1,000 projects the whole-graph cold Sync took 502 s, including 464 s for its private Build. Use the corrected execution counts when reading raw logs, which can replay cached Sync profiles. See the [reproduction commands and report format](../benchmarks/README.md#build-time-graph-controls).
+The current `incremental` driver writes commands, execution logs and compressed Bazel traces. The historical 1,000-project cold Sync took 502 s, including 464 s for its private Build. The current trace reports the enclosing action only. See the [reproduction commands and report format](../benchmarks/README.md#build-time-graph-controls).
 
 ### Batch and persistent-server no-ops on macOS ARM64
 
