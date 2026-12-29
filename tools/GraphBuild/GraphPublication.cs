@@ -345,7 +345,7 @@ internal static class GraphPublication
                     candidates = candidates.Where(known.Contains);
                 }
                 var versions = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var (child, reference) in plan.Versions?.GetValueOrDefault(implementation) ?? [])
+                foreach (var (child, reference) in (plan.Versions?.GetValueOrDefault(implementation) ?? []).OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
                     if (contract.ExternalProjects?.TryGetValue(child, out var binding) == true)
                     {
