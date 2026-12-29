@@ -3,6 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test")
+load("//msbuild:graph.bzl", _graph_binary = "msbuild_graph_binary", _graph_test = "msbuild_graph_test")
 load(":helpers.bzl", "failure_test", "paths", "request")
 
 _APP = "App/bin/Release/net11.0"
@@ -42,7 +43,24 @@ def _manifests(env, targets, protocols, root):
         env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly(files)
         runfiles = paths(target[DefaultInfo].default_runfiles.files)
         env.expect.that_collection([path for path in runfiles if ".graph/" in path]).contains_exactly(files)
-        env.expect.that_collection([action.mnemonic for action in target[TestingAspectInfo].actions]).not_contains("MSBuildGraphRuntime")
+        actions = [action.mnemonic for action in target[TestingAspectInfo].actions]
+        env.expect.that_collection(actions).not_contains("MSBuildGraphRuntime")
+        env.expect.that_collection(actions).not_contains("MSBuildRunfilesMetadata")
+
+def _posix_defaults(env, targets):
+    for target in [targets.binary, targets.test, targets.graph_binary, targets.graph_test]:
+        actions = [action.mnemonic for action in target[TestingAspectInfo].actions]
+        env.expect.that_collection(actions).contains("MSBuildRunfilesMetadata")
+        env.expect.that_collection(actions).not_contains("MSBuildGraphRuntime")
+        root = "tests/analysis/" + target.label.name + ".app/"
+        data = [root + _DATA_PATH, root + "data/license"]
+        env.expect.that_collection(paths(target[DefaultInfo].files)).contains_at_least(data + [root + "App.dll", root + "App.deps.json"])
+        entries = target[DefaultInfo].default_runfiles.symlinks.to_list()
+        env.expect.that_collection([(link.path, link.target_file.short_path) for link in entries if link.path.startswith(root)]).contains_exactly([(path, path) for path in data])
+    for target in [targets.opt_out, targets.writable]:
+        actions = [action.mnemonic for action in target[TestingAspectInfo].actions]
+        env.expect.that_collection(actions).contains("MSBuildGraphRuntime")
+        env.expect.that_collection(actions).not_contains("MSBuildRunfilesMetadata")
 
 def _empty_manifest(env, target):
     launch = request(target, ".launch.json")
@@ -68,6 +86,7 @@ def deferred_launcher_tests(name, windows, posix, cross):
         runner = ":runner_payload",
         split_outputs = True,
         output_layouts = ["App/App.csproj"],
+        runfiles_extras = {_APP: []},
         tags = ["manual"],
     )
     common = {
@@ -102,6 +121,18 @@ def deferred_launcher_tests(name, windows, posix, cross):
     )
     target = name + "_binary"
     msbuild_graph_binary(name = target, **common)
+    defaults = {"binary": ":" + target}
+    for suffix, launcher, attrs in [
+        ("test", msbuild_graph_test, {}),
+        ("graph_binary", _graph_binary, {}),
+        ("graph_test", _graph_test, {}),
+        ("opt_out", _graph_binary, {"native_runfiles": False}),
+        ("writable", msbuild_graph_test, {"test_output_dirs": ["logs"]}),
+    ]:
+        label = name + "_" + suffix
+        launcher(name = label, **(common | attrs))
+        defaults[suffix] = ":" + label
+    analysis_test(name = name + "_posix_defaults", targets = defaults, config_settings = posix, impl = _posix_defaults)
     windows_targets = {"binary": ":" + target, "mtp_0": targets["mtp_0"], "vstest": targets["vstest"]}
     analysis_test(
         name = name + "_windows",
@@ -115,9 +146,11 @@ def deferred_launcher_tests(name, windows, posix, cross):
     analysis_test(name = name + "_empty_candidates", target = ":" + name + "_singleton", config_settings = cross, impl = _empty_manifest)
     for suffix, data, message in [
         ("conflicting_data", {":payload.txt": "App.dll"}, "Unsafe or conflicting runfile: App.dll"),
+        ("metadata_collision", {":payload.txt": "app.DEPS.json"}, "Unsafe or conflicting runfile: app.DEPS.json"),
+        ("nested_collision", {":payload.txt": "app.dll/input"}, "Conflicting runfile: app.dll/input"),
         ("multiple_data_files", {":sdk_files": "data"}, "data_paths requires one file per label"),
     ]:
         target = name + "_" + suffix
         msbuild_graph_binary(name = target, native_runfiles = True, **(common | {"data_paths": data}))
         failure_test(target + "_test", ":" + target, message)
-    native.test_suite(name = name, tests = [name + suffix for suffix in ["_overlapping_posix", "_managed_posix", "_windows", "_empty_candidates", "_conflicting_data_test", "_multiple_data_files_test"]])
+    native.test_suite(name = name, tests = [name + suffix for suffix in ["_overlapping_posix", "_managed_posix", "_posix_defaults", "_windows", "_empty_candidates", "_conflicting_data_test", "_metadata_collision_test", "_nested_collision_test", "_multiple_data_files_test"]])
