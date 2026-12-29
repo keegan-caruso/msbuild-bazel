@@ -26,7 +26,7 @@ bazelisk --output_base="$INIT_BASE" run @rules_msbuild//:init -- --solution Desk
 "$DESKTOP_DOTNET" "$DESKTOP" winforms-direct "$PRODUCER" "$CONSUMER"
 cd "$CONSUMER"
 bazelisk --output_base="$BASE" run --jobs=2 //:sync
-printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
+printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph")' >> BUILD.bazel
 bazelisk --output_base="$BASE" build --jobs=2 //:graph //:manifest.json //:expected-layouts.json //:forms_reference_pack //:forms_runtime_pack
 bazelisk --output_base="$BASE" run --jobs=2 //:sync -- --check
 bazelisk --output_base="$BASE" aquery 'mnemonic("WinFormsSelect|WinFormsLayoutVerify|MSBuildLayout|MSBuildGraph", deps(//:graph))'

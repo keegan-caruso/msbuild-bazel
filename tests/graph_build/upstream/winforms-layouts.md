@@ -18,7 +18,7 @@ package origins remain unchanged.
 "$DESKTOP_DOTNET" "$DESKTOP" winforms-layouts prepare "$PRODUCTS/manifest.json" "$PRODUCTS" "$CONSUMER" --portable-macos
 cd "$CONSUMER"
 "$BAZEL" --output_base="$BASE" run //:sync
-printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph", profile_build=True)' >> BUILD.bazel
+printf '%s\n' 'load(":graph.generated.bzl", "app_graph")' 'app_graph(name="graph")' >> BUILD.bazel
 "$BAZEL" --output_base="$BASE" build //:graph --jobs=2 --output_groups=+diagnostics
 "$DESKTOP_DOTNET" "$DESKTOP" winforms-layouts verify expected-layouts.json bazel-bin/forms_references.layout bazel-bin/forms_runtime.layout
 "$DESKTOP_DOTNET" "$DESKTOP" winforms-source verify-references "$PRODUCTS/manifest.json" bazel-bin/graph.graph/workspace/bin/Release/net11.0-windows/source.references.txt

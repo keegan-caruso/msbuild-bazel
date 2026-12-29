@@ -19,7 +19,7 @@ For an existing SDK-style project, [register the SDK](docs/api.md#initialize-an-
 | Initialize [multiple projects](docs/api.md#multiple-applications) instead | `bazel run @rules_msbuild//:init -- --workspace` |
 | Run a single app and its [tests](docs/api.md#tests) | `bazel run //:app` and `bazel test //:tests` |
 | [Refresh discovered targets and locks](docs/api.md#refresh-a-workspace) | `bazel run //:update` |
-| [Check an edit](docs/api.md#explain-an-incremental-build) or [time a build](docs/api.md#profile-a-build) | `bazel run //:explain` or `bazel run //:profile` |
+| [Check an edit](docs/api.md#explain-an-incremental-build) or [time a build](docs/api.md#profile-a-build) | `bazel run //:explain` or `bazel build //:app --profile=trace.json` |
 
 `init` writes `BUILD.bazel`, `graph.generated.bzl`, and `graph.generated.json` into your workspace. To keep generated graphs out of Git, declare `contract_only = True` in `BUILD.bazel` using [build-time contracts](docs/api.md#build-time-contracts) or [scoped project groups](docs/api.md#scoped-project-groups). For existing workspaces, run the diagnostic command before the build you want to investigate. See [upstream application and library results](docs/performance.md#upstream-onboarding-and-aspnet-core-build) for the required adaptations and remaining blockers.
 
