@@ -335,6 +335,7 @@ test_suite(
         ":group_builds",
         ":group_qualification",
         ":group_restore",
+        ":group_sdk_change",
         ":init",
         ":init_tests",
         ":locked_group_builds",
@@ -374,6 +375,13 @@ integration(
 )
 
 integration(name = "group_builds")
+
+integration(
+    name = "group_sdk_change",
+    data = ["sdk-10.0.302.metadata.json"],
+    env = {"GROUP_SDK_METADATA": "$(rootpath sdk-10.0.302.metadata.json)"},
+    platforms = UNIX,
+)
 
 integration(name = "locked_group_builds")
 

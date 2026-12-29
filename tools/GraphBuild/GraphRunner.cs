@@ -176,7 +176,7 @@ internal static class GraphRunner
                     packageContentDigests: fallbackDigests, verifiedDigests: verifiedDigests);
                 // Qualified partitions restore the complete reachable closure,
                 // then compile only the projects owned by this Bazel action.
-                if (contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
+                if (contract.GroupReferenceOnly || contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
                 {
                     contract = PartitionReferences.Prepare(contract);
                 }
