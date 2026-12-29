@@ -42,7 +42,7 @@ def main():
         methods = ''.join('public static int Method{0}(int value) => value + {0};\n'.format(method) for method in range(256))
         (folder / 'Code.cs').write_text('public static class ' + name + ' { public static int Value() => ' + value + ';\n' + methods + '}\n')
     rows, expected = [], None
-    environment = dict(os.environ, DOTNET_ROOT=str(sdk), RULES_MSBUILD_SYNC_PROFILE='1',
+    environment = dict(os.environ, DOTNET_ROOT=str(sdk),
         DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_NOLOGO='1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE='1')
     for sample in range(args.samples):
         order = ['baseline', 'candidate'] if sample % 2 == 0 else ['candidate', 'baseline']
@@ -60,14 +60,11 @@ def main():
             assert expected is None or hashes == expected, 'Serial/parallel declarations differ'
             expected = hashes
             assert not any(root.glob('P*/bin')) and not any(root.glob('P*/obj')), 'Qualification touched authored outputs'
-            phases = {value['phase']: value['seconds'] for line in log.read_text().splitlines()
-                if line.startswith('PROJECT_SYNC_PROFILE ') for value in [json.loads(line.split(' ', 1)[1])]}
-            row = dict(mode=mode, sample=sample, seconds=seconds, phases=phases, outputs=hashes)
+            row = dict(mode=mode, sample=sample, seconds=seconds, outputs=hashes)
             rows.append(row)
             (output / 'results.json').write_text(json.dumps(rows, indent=2) + '\n')
             print(json.dumps(row), flush=True)
-    print(json.dumps({mode: {phase: statistics.median(row['seconds'] if phase == 'command' else row['phases'][phase]
-        for row in rows if row['mode'] == mode) for phase in ['command', 'private-build']}
+    print(json.dumps({mode: statistics.median(row['seconds'] for row in rows if row['mode'] == mode)
         for mode in ['baseline', 'candidate']}), flush=True)
 
 

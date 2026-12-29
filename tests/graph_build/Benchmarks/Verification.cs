@@ -78,8 +78,8 @@ internal sealed partial class Qualification
         string sdk = Resolved(Required(options, "sdk")), artifact = Resolved(Required(options, "prepared"));
         string[] runners = [Resolved(options.Value("runner") ?? Tool("GraphBuild")), .. options.Values("compare-runner").Select(path => Resolved(path))];
         int samples = options.Positive("samples") ?? 5;
-        bool apply = options.Flag("apply"), profile = options.Flag("profile"), cold = options.Flag("cold");
-        Require(apply ? OperatingSystem.IsLinux() : !(profile || cold || runners.Length > 1), "Comparison, profiling and cold samples require --apply on Linux");
+        bool apply = options.Flag("apply"), cold = options.Flag("cold");
+        Require(apply ? OperatingSystem.IsLinux() : !(cold || runners.Length > 1), "Comparison and cold samples require --apply on Linux");
         string folder = options.Paths(1)[0], report = Combine(folder, "report.json");
         var probe = Probe(folder, "Package", source, sdk, artifact);
         var rows = new JsonArray();
@@ -154,8 +154,7 @@ internal sealed partial class Qualification
                 Run(folder, [], executable: "sync");
                 File.WriteAllText("/proc/sys/vm/drop_caches", "3\n");
             }
-            if (profile) Invoke(prepared, "--apply", "profile");
-            else Invoke(prepared, "--apply");
+            Invoke(prepared, "--apply");
             var row = Read(path);
             row["sample"] = sample;
             row["candidate"] = candidate;
@@ -164,7 +163,7 @@ internal sealed partial class Qualification
             foreach (var key in records.Select(x => x.Key).Where(k => !k.StartsWith(".nuget/", StringComparison.Ordinal)))
                 File.Delete(Inside(workspace, key));
         }
-        Write(report, new { rows, profiled = profile, cold, freshProcessPerSample = true, runnerSha256 = Digest(runners[0]) });
+        Write(report, new { rows, cold, freshProcessPerSample = true, runnerSha256 = Digest(runners[0]) });
         Directory.Delete(GetDirectoryName(prepared)!, true);
         Directory.Delete(workspace, true);
         Console.WriteLine(File.ReadAllText(report));

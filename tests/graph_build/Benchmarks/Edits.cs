@@ -12,7 +12,6 @@ internal sealed partial class Qualification
         bool generated = options.Flag("generated"), conservative = options.Flag("conservative");
         options.Paths(0);
         Require(projects >= 2, "Expected at least two projects");
-        Environment.SetEnvironmentVariable("RULES_MSBUILD_GRAPH_PROFILE", "1");
         string[] engines = ["graph", "raw"];
         string root = Combine(folder, "graph");
         var contract = Chain(root, projects);
@@ -96,7 +95,7 @@ internal sealed partial class Qualification
         var rawState = options.Value("raw-state") ?? "warm";
         var packageState = options.Value("package-state") ?? "retained";
         Require(rawState is "warm" or "clean" && packageState is "retained" or "fresh", "Unknown state");
-        bool restore = options.Flag("raw-restore"), profile = options.Flag("profile");
+        bool restore = options.Flag("raw-restore");
         var paths = options.Paths(4);
         string root = Resolved(paths[0]), results = Directory.CreateDirectory(paths[3]).FullName;
         var contract = Read(paths[1]);
@@ -112,7 +111,6 @@ internal sealed partial class Qualification
         var runnerSha256 = Digest(runner);
         var packages = Combine(root, ".nuget");
         var environment = new Dictionary<string, string> { ["DOTNET_HOST_PATH"] = Dotnet, ["NUGET_PACKAGES"] = packages, ["MSBUILDDISABLENODEREUSE"] = "1" };
-        if (profile) environment["RULES_MSBUILD_GRAPH_PROFILE"] = "1";
         string bundled = $"-p:NETCoreSdkBundledVersionsProps={Sdk}/sdk/{contract["SdkVersion"]}/Microsoft.NETCoreSdk.BundledVersions.props";
         string[] raw = ["msbuild", Combine(root, (string)contract["Entry"]!), "-graphBuild", "-m:4", "-t:Build", "-nologo",
             "-p:UseSharedCompilation=false", bundled, $"-p:PathMap={root}=/_/workspace%2C{Sdk}=/_/sdk", .. properties];
@@ -208,12 +206,12 @@ internal sealed partial class Qualification
             string manifest = Combine(folder, state + ".json"), edits = Combine(folder, "edits.json"), results = Combine(folder, state + "-results");
             Write(manifest, contract);
             Write(edits, new[] { new { name = "body", path = "P0/Code.cs", before = "=> 1;", after = "=> 2;", sampleAfter = "=> 2${sample};" } });
-            Edits(new([root, manifest, edits, results, "--samples", "2", "--raw-state", state, "--raw-restore", "--profile", "--package-state", "fresh"]));
+            Edits(new([root, manifest, edits, results, "--samples", "2", "--raw-state", state, "--raw-restore", "--package-state", "fresh"]));
             var rows = Read(Combine(results, "summary.json")).AsArray();
             Require(!File.Exists(stale) && rows.Count == 2 && (string)rows[0]!["name"]! != (string)rows[1]!["name"]!, "Expected two fresh edits");
             foreach (var row in rows)
                 Require((string)row!["packageState"]! == "fresh" && (string)row["rawState"]! == state && (double)row["rawRestoreSeconds"]! > 0
-                    && (double)row["rawEndToEndSeconds"]! > (double)row["rawBuildSeconds"]! && row["graph"]!["operations"] != null
+                    && (double)row["rawEndToEndSeconds"]! > (double)row["rawBuildSeconds"]! && (int)row["graph"]!["compilerTasks"]! > 0
                     && new[] { "missing", "extra", "changed" }.All(k => row[k]!.AsArray().Count == 0), row.ToString());
         }
     });

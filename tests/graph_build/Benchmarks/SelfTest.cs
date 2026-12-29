@@ -43,7 +43,7 @@ internal sealed partial class Qualification
         Directory.CreateDirectory(Combine(output, "extras"));
         File.WriteAllText(Combine(output, "extras/report.json"), "app");
         File.WriteAllText(Combine(output, "report.binlog"), "internal");
-        Write(Combine(output, "report.json"), new { compilerTasks = 2, operations = new { sdkHash = 7, other = 1 } });
+        Write(Combine(output, "report.json"), new { compilerTasks = 2, buildNodeEvaluations = 0 });
         Require(Bytes(output) == 3, "Only exclude root diagnostics");
         Directory.CreateSymbolicLink(Combine(output, "linked"), Combine(output, "extras"));
         File.CreateSymbolicLink(Combine(output, "link.txt"), "extras/report.json");
@@ -54,12 +54,18 @@ internal sealed partial class Qualification
             {
                 new { cat = "action processing", name = "SourceSdkLayout sdk", dur = 1 },
                 new { cat = "action processing", name = "MSBuildGraph dir/target.graph/result", dur = 123000 },
+                new { cat = "action processing", name = "MSBuildSyncPrepare graph", dur = 1000 },
+                new { cat = "action processing", name = "RuntimeSourceProjection source", dur = 2000 },
+                new { cat = "action processing", name = "RuntimeGraphSync graph", dur = 3000 },
                 new { cat = "other", name = "MSBuildGraph missing.graph/result", dur = 0 }
             } });
         var actions = new List<string>();
         var row = Actions(profile, folder, actions).Single();
         Require(actions is ["SourceSdkLayout sdk"] && (int)row["compilerTasks"]! == 2 && (double)row["actionSeconds"]! == .123
-            && row["operations"]!.AsObject().Count == 1 && (int)row["operations"]!["sdkHash"]! == 7, "Profile metrics");
+            && (int)row["buildNodeEvaluations"]! == 0 && !row.ContainsKey("operations"), "Profile metrics");
+        var spans = SyncSpans(profile);
+        Require(spans.Count == 3 && spans["MSBuildSyncPrepare"] is [.001] && spans["RuntimeSourceProjection"] is [.002]
+            && spans["RuntimeGraphSync"] is [.003], "Sync trace spans");
         var auto = new Qualification
         {
             simulate = start =>

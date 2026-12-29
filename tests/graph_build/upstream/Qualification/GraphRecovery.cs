@@ -167,7 +167,6 @@ internal static partial class Program
         ProcessStartInfo Command(params string[] arguments)
         {
             var info = Bazel(root, ["--output_base=" + current, .. arguments], Version);
-            info.Environment.Remove("RULES_MSBUILD_GRAPH_PROFILE");
             return info;
         }
         double Invoke(string label, params string[] arguments)
@@ -198,7 +197,8 @@ internal static partial class Program
         {
             var path = Combine(results, label);
             var log = path + ".execution.json";
-            var seconds = Invoke(label, ["build", "//:graph", .. flags, "--execution_log_json_file=" + log]);
+            string[] diagnostics = profile ? ["--profile=" + path + ".profile.gz"] : [];
+            var seconds = Invoke(label, ["build", "//:graph", .. flags, "--execution_log_json_file=" + log, .. diagnostics]);
             var actions = RecoveryTools.GraphActions(log, "MSBuildGraphRestore", "MSBuildGraph").ToList();
             var graph = actions.Single(r => r.Text("mnemonic") == "MSBuildGraph");
             var restore = actions.Where(r => r.Text("mnemonic") == "MSBuildGraphRestore").ToList();
@@ -274,7 +274,6 @@ internal static partial class Program
                 if (options.Has("--diagnostics"))
                 {
                     Bootstrap("diagnostic");
-                    edit.Profile();
                     edit.Mark("diagnostic-graph-rebuild");
                     Build("graph-rebuild-diagnostic", profile: true);
                 }

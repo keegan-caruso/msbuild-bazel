@@ -33,7 +33,7 @@ internal sealed partial class Qualification
         File.WriteAllText(Combine(root, "BUILD.bazel"), $"""
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")
-            app_graph(name="grouped", profile_build=True, {options})
+            app_graph(name="grouped", {options})
             msbuild_graph_layout(name="result",graph=":grouped",project="Entry/Entry.csproj")
             {(restricted ? Restricted : "")}
 
@@ -47,32 +47,32 @@ internal sealed partial class Qualification
         return graph;
     }
 
-    private static List<JsonObject> Actions(string profile, string output, List<string> sdkActions)
+    private static IEnumerable<(string Name, double Seconds)> ActionSpans(string profile)
     {
         using var file = File.OpenRead(profile);
         using var stream = new GZipStream(file, CompressionMode.Decompress);
-        List<JsonObject> rows = [];
         foreach (var item in JsonNode.Parse(stream)!["traceEvents"]!.AsArray().OfType<JsonObject>())
+            if ((string?)item["cat"] == "action processing" && item["dur"] is JsonNode duration)
+                yield return ((string)item["name"]!, (double)duration / 1e6);
+    }
+
+    private static List<JsonObject> Actions(string profile, string output, List<string> sdkActions)
+    {
+        List<JsonObject> rows = [];
+        foreach (var (name, seconds) in ActionSpans(profile))
         {
-            if ((string?)item["cat"] != "action processing") continue;
-            string name = (string)item["name"]!;
             var parts = name.Split(' ', 2);
             if (parts[0] is "SourceSdkLayout" or "SourceSdkBuild" or "SourceComponentBuild" or "MSBuildSdkDigest"
                 or "DotnetSdkRuntime" or "MSBuildGraphContract") sdkActions.Add(name);
             if (parts[0] != "MSBuildGraph") continue;
             string target = GetFileName(parts[1].Split(".graph/")[0]);
             var report = Read(Combine(output, target + ".graph/report.json"));
-            var ops = new JsonObject();
-            foreach (var (key, value) in report["operations"]?.AsObject() ?? [])
-                if (key is "restoreEntry" or "staticGraphRestore" or "batchRestore" or "projectEvaluation" or "externalProjectLoad"
-                    or "partitionProjectLoad" or "projectLoad" or "sdkHash") ops[key] = value?.DeepClone();
             JsonObject row = new()
             {
-                ["target"] = target, ["actionSeconds"] = (double)item["dur"]! / 1e6, ["operations"] = ops,
+                ["target"] = target, ["actionSeconds"] = seconds,
                 ["externalCount"] = report["externalProjects"]?.AsArray().Count ?? 0
             };
-            foreach (string key in new[] { "compilerSeconds", "runnerAllocatedBytes", "buildNodeEvaluations", "sandboxInputCount",
-                 "compilerTasks", "restoreSeconds", "evaluationSeconds", "executionSeconds" })
+            foreach (string key in new[] { "buildNodeEvaluations", "sandboxInputCount", "compilerTasks" })
                 row[key] = report[key]?.DeepClone();
             rows.Add(row);
         }

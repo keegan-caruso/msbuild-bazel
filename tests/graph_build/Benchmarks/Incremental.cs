@@ -59,7 +59,7 @@ internal sealed partial class Qualification
 
             SOURCES = ["global.json"] + glob(["{{projectPrefix}}*/*.cs", "{{projectPrefix}}*/*.csproj", "{{projectPrefix}}*/*.bin", "{{projectPrefix}}*/packages.lock.json"], allow_empty=True)
             msbuild_sync(name="contract", projects=["{{projectPrefix + Entry}}"], srcs=SOURCES, mappings="mappings.json", contract_only=True{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
-            msbuild_graph(name="graph", srcs=SOURCES, contract=":contract", managed_sdk=True, profile_build=True{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
+            msbuild_graph(name="graph", srcs=SOURCES, contract=":contract", managed_sdk=True{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
             """);
         return ["//:graph"];
     }
@@ -101,7 +101,7 @@ internal sealed partial class Qualification
                     deps={{Literal(dependencies.Select(d => ":" + d))}}, executable_projects={{Literal(name == "entry" ? new[] { projectPrefix + Entry } : [])}})
                 msbuild_group_contract(name="{{name}}_contract", sync=":contract", group=":{{name}}")
                 msbuild_graph(name="{{name}}_build", contract=":{{name}}_contract", external_projects={{Literal(dependencies.Select(d => ":" + d + "_build"))}},
-                    managed_sdk=True, profile_build=True, split_outputs=True, cache_restore=True, linux_stable_paths=False{{(entryLayoutOnly ? ", output_layouts=" + Literal(name == "entry" ? new[] { projectPrefix + Entry } : []) : "")}})
+                    managed_sdk=True, split_outputs=True, cache_restore=True, linux_stable_paths=False{{(entryLayoutOnly ? ", output_layouts=" + Literal(name == "entry" ? new[] { projectPrefix + Entry } : []) : "")}})
                 """);
         }
         build.WriteLine($"""msbuild_graph_layout(name="delivery", graph=":entry_build", project="{projectPrefix + Entry}")""");
@@ -137,12 +137,13 @@ internal sealed partial class Qualification
                 string[] startup = ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + basePath];
                 string[] build = [
                     "build", .. targets, "--jobs=2", "--local_resources=cpu=2", "--@rules_msbuild//msbuild:single_node",
-                    "--@rules_msbuild//msbuild:sync_profile", grouped ? "--output_groups=+diagnostics" : "--output_groups=+workspace,+diagnostics",
+                    grouped ? "--output_groups=+diagnostics" : "--output_groups=+workspace,+diagnostics",
                     "--disk_cache=", "--remote_cache=" + url,
                     "--remote_cache_async=false", "--remote_download_outputs=all", "--remote_upload_local_results=" + (readOnly ? "false" : "true")];
-                string[] args = ["--batch", .. startup, .. build, "--execution_log_json_file=" + trace, .. extra];
+                string profile = Combine(folder, name + ".profile.gz");
+                string[] args = ["--batch", .. startup, .. build, "--execution_log_json_file=" + trace, "--profile=" + profile, .. extra];
                 Write(Combine(folder, name + ".command.json"), new { cwd = root, executable = Bazel, args });
-                var result = Run(root, [Host, "measure", measurement, Bazel, .. args], log, executable: Python);
+                Run(root, [Host, "measure", measurement, Bazel, .. args], log, executable: Python);
                 var memory = Read(measurement);
                 var cache = Phase(server, readOnly);
                 var actions = RecoveryTools.ExecutionLog(trace, [], ["mnemonic", "cacheHit", "targetLabel", "listedOutputs"]).ToArray();
@@ -159,22 +160,17 @@ internal sealed partial class Qualification
                     Combine(folder, name + ".app.log"), success: null, executable: Dotnet);
                 string value = app.Output.Trim();
                 int compile = graphBuilds.Values.Sum();
-                var syncLines = ExecutedSyncLines(result.Lines, executed).ToArray();
-                var syncProfile = ProfileRows(syncLines, "PROJECT_SYNC_PROFILE ");
-                var syncEvaluation = ProfileRows(syncLines, "PROJECT_SYNC_EVALUATION ");
-                int syncCompilerTasks = syncEvaluation.Sum(row => (int)row["compilations"]!);
+                var syncActionSeconds = SyncSpans(profile);
                 var summary = new
                 {
                     @case = name, projects, workspaceLayout, wallSeconds = memory[0], commandMaxRssBytes = memory[1], processTree = memory[2],
                     actionCounts, spawns = actions.Length, compilerTasks = compile, cache, files = snapshot.AsObject().Count, value,
                     appExitCode = app.Status,
-                    graphBuilds, syncCompilerTasks, totalCompilerTasks = compile + syncCompilerTasks,
-                    syncProfile, syncEvaluation
+                    graphBuilds, syncActionSeconds
                 };
                 Write(Combine(folder, name + ".summary.json"), summary);
                 Print(new { @case = name, summary.wallSeconds, summary.spawns, summary.compilerTasks });
-                Require(syncProfile.Count(row => (string?)row["phase"] == "sync-total") ==
-                    executed.Count(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare"), "Missing executed Sync profile records");
+                if (seed) Require(syncActionSeconds.ContainsKey("MSBuildSyncPrepare"), "Missing Bazel Sync action span");
                 if (comparison != null) MatchEntryLayout(comparison, name, snapshot.AsObject(), entryBin);
                 Require(app.Status == 0 && value == (expected + (name == "body" ? 41 : 0)).ToString(), "Unexpected application output: " + app.Log);
                 if (seed) Require(compile == projects, "Incomplete seed compilation");
@@ -185,7 +181,6 @@ internal sealed partial class Qualification
                 if (readOnly) Require(JsonNode.DeepEquals(control, snapshot), "Recovered outputs differ: " + name);
                 if (grouped)
                 {
-                    Require(syncCompilerTasks == 0, "Grouped Sync compiled projects: " + name);
                     if (name == "body") Require(compile == 1 && graphBuilds.ContainsKey("leaf1_build"), "Expected only the edited leaf to compile");
                     if (name == "membership") Require(compile >= 1 && graphBuilds.ContainsKey("leaf1_build") &&
                         !graphBuilds.Keys.Any(target => target is "shared_build" ||
@@ -280,26 +275,8 @@ internal sealed partial class Qualification
             $"Grouped Entry layout differs in {phase} ({differences.Length} paths): {string.Join(", ", differences.Take(10))}");
     }
 
-    private static IEnumerable<string> ExecutedSyncLines(string[] lines, JsonObject[] executed)
-    {
-        var headings = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var action in executed.Where(a => (string?)a["mnemonic"] == "MSBuildSyncPrepare"))
-        {
-            string path = (string)action["listedOutputs"]!.AsArray()[0]!;
-            string directory = GetDirectoryName(path)!;
-            string heading = directory.Contains(".sync-groups/", StringComparison.Ordinal)
-                ? "Qualifying MSBuild group " + GetFileName(directory)
-                : "Qualifying declared MSBuild graph @@" + (string)action["targetLabel"]!;
-            headings.Add("INFO: From " + heading + ":");
-        }
-        bool active = false;
-        foreach (string line in lines)
-        {
-            if (line.StartsWith("INFO: From ", StringComparison.Ordinal)) active = headings.Contains(line);
-            if (active) yield return line;
-        }
-    }
-
-    private static JsonNode[] ProfileRows(string[] lines, string prefix) =>
-        [.. lines.Where(line => line.StartsWith(prefix, StringComparison.Ordinal)).Select(line => JsonNode.Parse(line[prefix.Length..])!)];
+    private static Dictionary<string, double[]> SyncSpans(string profile) =>
+        ActionSpans(profile).GroupBy(span => span.Name.Split(' ', 2)[0])
+            .Where(group => group.Key is "MSBuildSyncPrepare" or "RuntimeSourceProjection" or "RuntimeGraphSync")
+            .ToDictionary(group => group.Key, group => group.Select(span => span.Seconds).ToArray());
 }
