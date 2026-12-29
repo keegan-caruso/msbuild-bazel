@@ -4,6 +4,7 @@ load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 # Exercise SDK runtime assembly without executing the fake SDK.
 load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 load(":contracts.bzl", "contract_tests")
+load(":deferred_commands.bzl", "deferred_command_tests")
 load(":graph.bzl", "graph_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
 load(":ordinary_partitions.bzl", "ordinary_partition_tests")
@@ -89,6 +90,8 @@ filegroup(
 )
 
 contract_tests(name = "sdk_commands")
+
+deferred_command_tests(name = "deferred_commands")
 
 sh_test(
     name = "runtime_layout_scaling",
