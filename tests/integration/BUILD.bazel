@@ -1,4 +1,5 @@
 load("@bazel_binaries//:defs.bzl", "bazel_binaries")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":integration.bzl", "ARM", "FIXTURE_EXCLUDES", "LINUX", "UNIX", "integration", "runfiles_library")
@@ -32,12 +33,16 @@ test_adapter(
     project = "Integration.csproj",
 )
 
-genrule(
+pkg_tar(
     name = "rules_archive",
     testonly = True,
     srcs = ["//:integration_rule_sources"],
-    outs = ["rules.tar"],
-    cmd = 'tar -chf "$@" $(SRCS)',
+    out = "rules.tar",
+    mtime = 0,
+    portable_mtime = False,
+    preserve_mode = True,
+    stamp = 0,
+    strip_prefix = "/",
 )
 
 filegroup(

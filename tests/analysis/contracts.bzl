@@ -75,6 +75,10 @@ def _components(env, target):
     def check(files, expected):
         env.expect.that_collection([f.path[len(root):] for f in files.to_list()]).contains_exactly(expected)
 
+    muxer = struct(path = "dotnet", dirname = "")
+    runtime = sdk_components(muxer, [muxer, struct(path = normal[0])], "11.0.101").runtime
+    env.expect.that_collection([f.path for f in runtime.to_list()]).contains_exactly(["dotnet", normal[0]])
+
     sets = classify(normal + [compiler] + optional)
     check(sets.runtime, ["dotnet"] + normal[:2])
     check(sets.restore, ["dotnet"] + normal)
@@ -146,7 +150,7 @@ def _windows_sdk_runtime(env, target):
     env.expect.that_bool(any([arg.endswith("space directory/reference file.dll") for arg in runtime.argv])).equals(True)
     command = runtime.argv[runtime.argv.index("-c") + 1]
     env.expect.that_str(command).contains('exec 3< "$1"')
-    env.expect.that_str(command).contains("file=\"${file%$'\\r'}\"")
+    env.expect.that_str(command).contains("file=\"${file%$cr}\"")
 
 def contract_tests(name):
     """Register analysis checks and fixtures consumed by the shell and layout tests.

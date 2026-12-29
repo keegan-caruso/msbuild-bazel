@@ -5,6 +5,10 @@ MSBuildSdkLayoutInfo = provider(
     fields = ["dotnet", "pack_compiler", "aspnet_ref", "runtime", "host_runtime", "runtime_roots"],
 )
 
+def sdk_prefix(dotnet):
+    """Return the exec path prefix of the SDK, including a slash only for subdirectories."""
+    return dotnet.dirname + "/" if dotnet.dirname not in ["", "."] else ""
+
 def sdk_layout_info(dotnet, files):
     """Classify a producer's small declared inventory, or a legacy base label.
 
@@ -15,7 +19,7 @@ def sdk_layout_info(dotnet, files):
     Returns:
         SDK subset provider. An opaque packs tree remains a conservative input.
     """
-    root = dotnet.dirname + "/" if dotnet.dirname not in ["", "."] else ""
+    root = sdk_prefix(dotnet)
     compiler = []
     aspnet = []
     runtime = []
