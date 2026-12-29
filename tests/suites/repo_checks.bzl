@@ -1,6 +1,7 @@
 """Bazel-owned .NET warning/format checks, Native AOT publishing, and release packaging."""
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV")
 
 def dotnet_tool_check(name, project, srcs):
     """Run -warnaserror Release build and dotnet format check inside Bazel.
@@ -30,45 +31,53 @@ def dotnet_tool_check(name, project, srcs):
 def _native_tools_bundle_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name)
     packages = ctx.files.packages
-    feed = packages[0].dirname if packages else ""
+    if ctx.attr.packages and not packages:
+        fail("Native tools require a nonempty package feed when packages is specified")
+    sources = depset(ctx.files.projects + ctx.files.srcs).to_list()
     ctx.actions.run_shell(
-        inputs = depset(
-            ctx.files.projects + ctx.files.srcs + ctx.files.license_files + packages,
-            transitive = [ctx.attr.sdk[DefaultInfo].files],
-        ),
-        tools = [ctx.file.dotnet],
+        inputs = sources + ctx.files.license_files + packages,
+        tools = depset([ctx.executable.dotnet], transitive = [ctx.attr.sdk[DefaultInfo].files]),
+        env = DOTNET_ISOLATED_ENV,
         outputs = [output],
         arguments = [
-            ctx.file.dotnet.path,
+            ctx.executable.dotnet.path,
             output.path,
-            feed,
+            str(len(sources)),
+            str(len(packages)),
             str(len(ctx.files.license_files)),
-        ] + [f.path for f in ctx.files.license_files] + [p.path for p in ctx.files.projects],
+        ] + [f.path for f in sources + packages + ctx.files.license_files] + [p.path for p in ctx.files.projects],
         command = """set -euo pipefail
 dotnet="$PWD/$1"
 output="$PWD/$2"
-feed="$3"
-license_count="$4"
-shift 4
+source_count="$3"
+package_count="$4"
+license_count="$5"
+shift 5
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+export DOTNET_ROOT="$(dirname "$dotnet")"
+export DOTNET_CLI_HOME="$scratch" HOME="$scratch" TMPDIR="$scratch"
+export DOTNET_MULTILEVEL_LOOKUP=0 NUGET_PACKAGES="$scratch/packages"
+mkdir -p "$output/bin" "$output/licenses" "$scratch/work"
+for ((i = 0; i < source_count; ++i)); do
+    mkdir -p "$scratch/work/$(dirname "$1")"
+    cp -L "$1" "$scratch/work/$1"
+    shift
+done
+mkdir "$scratch/feed"
+for ((i = 0; i < package_count; ++i)); do
+    cp -L "$1" "$scratch/feed/"
+    shift
+done
 licenses=()
 for ((i = 0; i < license_count; ++i)); do
     licenses+=("$PWD/$1")
     shift
 done
-scratch="$(mktemp -d)"
-trap 'rm -rf "$scratch"' EXIT
-export DOTNET_ROOT="$(dirname "$dotnet")"
-export DOTNET_CLI_HOME="$scratch" HOME="$scratch" TMPDIR="$scratch"
-export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
-export DOTNET_CLI_USE_MSBUILD_SERVER=false MSBUILDUSESERVER=0 MSBUILDDISABLENODEREUSE=1
-export DOTNET_MULTILEVEL_LOOKUP=0 NUGET_PACKAGES="$scratch/packages"
-mkdir -p "$output/bin" "$output/licenses" "$scratch/work"
-cp -RL tools "$scratch/work/"
-chmod -R u+w "$scratch/work"
 restore_args=()
-if [[ -n "$feed" ]]; then
+if ((package_count)); then
     printf '%s\\n' '<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>' > "$scratch/NuGet.Config"
-    restore_args=(-p:RestoreSources="$PWD/$feed" -p:RestoreConfigFile="$scratch/NuGet.Config")
+    restore_args=(-p:RestoreSources="$scratch/feed" -p:RestoreConfigFile="$scratch/NuGet.Config")
 fi
 rid="$("$dotnet" msbuild "$scratch/work/$1" -nologo -getProperty:NETCoreSdkRuntimeIdentifier)"
 rid="${rid%$'\\r'}"
@@ -116,16 +125,17 @@ COPYFILE_DISABLE=1 tar -czf "$output/$archive" -C "$output" RID licenses -C "$ou
     sha256_file "$archive" > "$archive.sha256"
 )
 """,
-        execution_requirements = {"block-network": "1"} if packages else {"local": "1"},
+        # Native AOT requires the host compiler and linker. The default feed
+        # also resolves packages online, so the bundle is local and uncached.
+        execution_requirements = {"no-remote": "1", "no-cache": "1", "block-network" if packages else "requires-network": "1"},
         mnemonic = "MSBuildNativeToolsPublish",
-        use_default_shell_env = True,
     )
     return [DefaultInfo(files = depset([output]))]
 
 native_tools_bundle = rule(
     implementation = _native_tools_bundle_impl,
     attrs = {
-        "dotnet": attr.label(default = "@test_dotnet//:dotnet", allow_single_file = True, cfg = "exec"),
+        "dotnet": attr.label(default = "@test_dotnet//:dotnet", executable = True, allow_single_file = True, cfg = "exec"),
         "license_files": attr.label_list(allow_files = True, mandatory = True),
         "packages": attr.label(allow_files = [".nupkg"]),
         "projects": attr.label_list(allow_files = [".csproj"], mandatory = True),

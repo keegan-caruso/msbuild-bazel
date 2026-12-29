@@ -65,6 +65,8 @@ def download_packages(ctx, files, architecture, controller, sdk = False):
     ctx.report_progress("Fetching %d Ubuntu packages for the .NET %s build" % (len(files), "SDK" if sdk else "runtime"))
     downloads = []
     for path, digest in files.items():
+        if not digest:
+            fail("Native package requires a SHA-256 pin: " + path)
         target = path.split("/")[-1].split("_")[0] + ".deb"
         if target in packages or not (path.endswith(suffix) or path.endswith("_all.deb")):
             fail("Duplicate or incompatible native package: " + path)

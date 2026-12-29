@@ -85,11 +85,12 @@ def _sync_runner_impl(ctx):
         ctx,
         tc.dotnet,
         ctx.file._project,
-        depset(transitive = [ctx.attr._sources[DefaultInfo].files, tc.managed]),
+        ctx.attr._sources[DefaultInfo].files,
         [payload],
         "MSBuildSyncBootstrap",
         launcher = build_launcher(ctx),
         sdk_toolchain = _TOOLCHAIN,
+        sdk_files = tc.managed,
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and ctx.attr.allow_reuse_sdk_assemblies,
     )
     return [DefaultInfo(files = depset([payload]))]

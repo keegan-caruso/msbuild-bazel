@@ -38,6 +38,7 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
     if mode not in ["artifact_tools", "launcher", "unified", "managed"]:
         fail("Unknown ArtifactTools action mode: " + repr(mode))
     toolchain = NATIVE_TOOLS_TYPE
+    runtime = depset()
     if tools and mode == "launcher":
         executable = tools.launcher
     elif tools and (mode == "artifact_tools" or mode == "unified" and getattr(tools, "unified", False)):
@@ -49,11 +50,11 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         toolchain = None if controller != None else TOOLCHAIN
         executable = sdk.dotnet
         arguments = [sdk.runner.path] + arguments
-        inputs = inputs + [sdk.runner]
-        transitive = transitive + [sdk.runtime, sdk.runner_support]
+        runtime = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support])
     ctx.actions.run(
         executable = executable,
         toolchain = toolchain,
+        tools = runtime,
         arguments = arguments,
         inputs = depset(inputs, transitive = transitive),
         **kwargs,

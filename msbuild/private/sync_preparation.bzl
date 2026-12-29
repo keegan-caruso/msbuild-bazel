@@ -1,7 +1,7 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "sync_profile_env")
+load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources", "sync_profile_env")
 load(":group_metadata.bzl", "group_scopes", "group_selection_errors")
 load(":native_tools.bzl", "require_target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "quote", "runfile")
@@ -112,9 +112,9 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     content = []
     source_inputs = (scope.source_set.content if compile_placeholders else scope.srcs) if scope else depset()
     for file in ([] if scope else srcs):
-        if not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package:
+        if file.is_directory or not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package:
             fail("sync srcs require authored files from the root Bazel package; use inputs for producers")
-        path = (file.owner.package + "/" if file.owner.package else "") + file.owner.name
+        path = file.owner.name
         if path in ["graph.generated.json", "graph.generated.bzl"]:
             fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
 
@@ -144,7 +144,8 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     if contract_only:
         flags.append("--contract-only")
     environment = sync_profile_env(ctx)
-    if single_node(ctx):
+    restricted = single_node(ctx)
+    if restricted:
         environment[SINGLE_NODE_ENV] = "1"
     inputs = content + [payload, manifest]
     if scope:
@@ -158,7 +159,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
         inputs = depset(inputs, transitive = [tc.sdk, validations, source_inputs] + ([bound_files] if bound_files != None else [])),
         tools = [tc.dotnet],
         outputs = outputs,
-        resource_set = graph_resources if ctx.attr.resolve_references else None,
+        resource_set = (single_node_resources if restricted else graph_resources) if ctx.attr.resolve_references else None,
         execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildSyncPrepare",
         progress_message = "Qualifying MSBuild group %s" % scope.name if scope else "Qualifying declared MSBuild graph %s" % ctx.label,

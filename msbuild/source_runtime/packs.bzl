@@ -3,6 +3,7 @@
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout")
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
+load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:graph_artifacts.bzl", "require_output_layout")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load(":bootstrap.bzl", "bootstrap_product")
@@ -24,7 +25,11 @@ def _pack(ctx):
         metadata.insert(0, selection)
     ctx.actions.run(
         executable = sdk.dotnet,
-        inputs = depset([source, driver] + metadata, transitive = [sdk.runtime]),
+        inputs = [source] + metadata,
+        toolchain = _TOOLCHAIN,
+        tools = depset([driver], transitive = [sdk.runtime]),
+        env = DOTNET_ISOLATED_ENV,
+        execution_requirements = {"block-network": "1"},
         outputs = [output],
         arguments = [driver.path + "/Packs.dll", ctx.attr.kind, output.path, source.path] + [f.path for f in metadata],
         mnemonic = "SourceRuntimePack",
