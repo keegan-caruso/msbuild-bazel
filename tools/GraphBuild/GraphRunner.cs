@@ -177,9 +177,9 @@ internal static class GraphRunner
             {
                 contract = Restore.Run(contract, root, sdkRoot, options.SingleNode || engine.ForceSingleNodeRestore,
                     packageContentDigests: fallbackDigests, verifiedDigests: verifiedDigests);
-                // Stable locked partitions restore the complete reachable closure,
+                // Qualified partitions restore the complete reachable closure,
                 // then compile only the projects owned by this Bazel action.
-                if (contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
+                if (contract.GroupReferenceOnly || contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)
                 {
                     contract = PartitionReferences.Prepare(contract);
                 }

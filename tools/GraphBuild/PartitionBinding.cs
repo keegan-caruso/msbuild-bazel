@@ -29,13 +29,14 @@ internal static class PartitionBinding
                 local.Add(child);
             }
         }
+        var directCompilerReferences = project.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase);
         // The synchronized list already includes SDK transitive references.
         // Prevent ResolvePackageAssets from adding their project paths back.
-        if (!project.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase))
+        if (!directCompilerReferences)
         {
             project.SetProperty("DisableTransitiveProjectReferences", "true");
         }
-        if (direct.Any(child => external[child].ReferenceOnly))
+        if ((!contract.GroupReferenceOnly || directCompilerReferences) && direct.Any(child => external[child].ReferenceOnly))
         {
             BindRuntimeDependencies(project, files, contract, direct, cache);
         }

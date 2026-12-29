@@ -263,7 +263,9 @@ def _select_group(ctx, info, graphs, tc):
         }
         staged = ".graph-refs/" + implementation
         compiler_inputs[staged] = product.compile.reference
-        if reference_only:
+        if len(group.scopes[label].owners) > 1:
+            # Contract selection can use assembly metadata for package-free
+            # projects with transitive compiler references disabled.
             if not product.compile.dependencies:
                 fail("Missing external group reference metadata: " + key)
             compiler_inputs[staged + ".references.json"] = product.compile.dependencies
@@ -306,7 +308,7 @@ def _select_group(ctx, info, graphs, tc):
         references = references,
         outputs = outputs,
         artifacts = artifacts,
-        reference_inputs = locked,
+        reference_inputs = True,
         external = external,
         compiler_inputs = compiler_inputs,
         runtime_inputs = {},

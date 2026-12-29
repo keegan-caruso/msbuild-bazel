@@ -78,6 +78,32 @@ internal sealed partial class Scenario
         Bazel("build", "//:delivery", "//:control", "--jobs=1");
         Check(!File.Exists("bazel-bin/delivery.layout/Right.dll"), "Inactive group leaked its runtime implementation");
         Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/delivery.layout"), InventoryFiles("bazel-bin/control.layout")), "Inactive edge runtime layout parity");
+
+        GroupBuildsWithDirectCompilerReferences();
+    }
+
+    private void GroupBuildsWithDirectCompilerReferences()
+    {
+        Diamond();
+        Write("mappings.json", """
+            {"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}
+            """);
+        string declarations = GroupBuildDeclarations
+            .Replace("package_build = False, compile_membership = True", """package_build = False, mappings = "mappings.json" """)
+            .Replace("contract_only = True, package_build = False)", """contract_only = True, package_build = False, mappings = "mappings.json")""");
+        Write(BuildFile, declarations.Replace("split_outputs = True", "split_outputs = True, cache_restore = True, linux_stable_paths = False"));
+        VerifyGroupBuild("direct references with cached Restore", 2, "leaf_build", "left_build", "right_build", "app_build");
+        const string leafReference = "bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll";
+        const string leafRuntime = "bazel-bin/delivery.layout/Leaf.dll";
+        string referenceDigest = Hash(leafReference), runtimeDigest = Hash(leafRuntime);
+        Replace("Leaf/Code.cs", "=> 1", "=> 2");
+        VerifyGroupBuild("direct references after a private edit", 4, "leaf_build");
+        Check(Hash(leafReference) == referenceDigest && Hash(leafRuntime) != runtimeDigest,
+            "A private edit should refresh the runtime without changing the reference");
+
+        Write(BuildFile, declarations);
+        Replace("Leaf/Code.cs", "=> 2", "=> 3");
+        VerifyGroupBuild("direct references with in-action Restore", 6, "leaf_build", "left_build", "right_build", "app_build");
     }
 
     private void LockedGroupBuilds()
