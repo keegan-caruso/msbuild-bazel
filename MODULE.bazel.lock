@@ -486,6 +486,17 @@
       "runtime-v1": {},
       "sdk-policy-v1": {},
       "sdk-v1": {
+        "[\"10.0.405\",[\"https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json\"]]": {
+          "platforms": {
+            "linux-arm64": {
+              "integrity": "sha512-7dEcZxIMAcpWdUf16vAY+/9trX878JslKLgfTlLJmuyTG+OkhlUleLmIk37z+r96CX6dn9yRRzx5UDrjzujXuw==",
+              "urls": [
+                "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz"
+              ]
+            }
+          },
+          "runtime": "10.0.16"
+        },
         "[\"11.0.101\",[\"https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json\"]]": {
           "platforms": {
             "linux-arm64": {

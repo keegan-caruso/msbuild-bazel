@@ -18,13 +18,17 @@ internal sealed partial class Scenario
     private readonly string Scratch = Directory.CreateTempSubdirectory("msbuild-bazel-integration-").FullName;
     private string Consumer => Path.Combine(Scratch, "consumer");
     private string[]? standalone;
-    private string Rules => standalone != null ? runfiles : Path.Combine(Scratch, "msbuild-bazel");
+    private string Rules { get; }
     private string IntegrationDir => Path.Combine(runfiles, standalone == null ? "" : "bazel-bin", "tests", "integration");
     private string Temp => Env("TEST_TMPDIR");
     private string Rid => RuntimeInformation.RuntimeIdentifier;
     private string OutputBase { get; set; }
 
-    private Scenario() => OutputBase = Path.Combine(Scratch, "bazel");
+    private Scenario(bool nested)
+    {
+        OutputBase = Path.Combine(Scratch, "bazel");
+        Rules = nested ? Path.Combine(Scratch, "msbuild-bazel") : runfiles;
+    }
 
     private string Env(string name)
     {
@@ -43,6 +47,7 @@ internal sealed partial class Scenario
             switch (args)
             {
                 case []: RunScenario(); break;
+                case ["direct", var name]: RunScenario(name); break;
                 case ["standalone", var name, _, ..]: RunScenario(name, args[2..]); break;
                 case ["worker", var root, var variant]: GraphWorker(root, variant); break;
                 case ["replay", var workspace, var contract, var report, ..] when args.Length == 4 || args is [_, _, _, _, "--seed"]:
@@ -61,12 +66,13 @@ internal sealed partial class Scenario
 
     private static void RunScenario(string? name = null, string[]? startup = null)
     {
-        var test = new Scenario { standalone = startup };
+        var test = new Scenario(nested: name == null) { standalone = startup };
         try
         {
             if (name != null)
             {
-                test.StandaloneGraph(name);
+                if (startup == null) test.DirectProbe(name);
+                else test.StandaloneGraph(name);
                 return;
             }
             // The framework's TEST_TMPDIR can inherit the rules checkout's .editorconfig.

@@ -51,7 +51,12 @@ test_sdk.sdk(
         "win-x64",
     ],
 )
-use_repo(test_sdk, "test_dotnet")
+test_sdk.sdk(
+    name = "worker_dotnet",
+    global_json = "//tests/integration:fixtures/worker/global.json",
+    platforms = ["linux-arm64"],
+)
+use_repo(test_sdk, "test_dotnet", "worker_dotnet")
 
 managed_nuget = use_extension("//msbuild:nuget.bzl", "nuget", dev_dependency = True)
 managed_nuget.lock(

@@ -116,7 +116,6 @@ internal sealed partial class Scenario
         Source("runtime", runtime, options: web, conflict: "dotnet_web");
         Reject(runtimeDuplicate);
 
-        // These controls override Bash builtins and observe a running shell pipeline.
-        Run("bash", IntegrationDir + "/source_sdk_host.sh", Scratch);
+        Run("bash", IntegrationDir + "/source_sdk_progress.sh", Scratch);
     }
 }

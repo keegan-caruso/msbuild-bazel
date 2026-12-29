@@ -24,7 +24,6 @@ internal sealed partial class Scenario
             case "graph_mappings": MappedTask(); break;
             case "graph_protocols": case "graph_sharding": case "graph_coverage": Protocols(probe); break;
             case "graph_executable_smoke": ExecutableSmoke(); break;
-            case "graph_executable_launcher": Launcher(); break;
             case "graph_consumer": case "graph_synced": case "graph_publish":
             case "graph_stable": case "graph_stable_synced": case "graph_stable_publish":
                 GraphConsumer(probe); break;
@@ -33,11 +32,8 @@ internal sealed partial class Scenario
             case "graph_independent_restore": IndependentRestore(); break;
             case "graph_static_restore": StaticRestore(); break;
             case "graph_forwarded_types": ForwardedTypes(); break;
-            case "graph_sandbox": LinuxSandbox(); break;
-            case "graph_paths": LinuxPaths(); break;
             case "graph_prepared": case "graph_generated_restore": case "graph_read_only_packages":
                 LinuxPrepared(probe == "graph_generated_restore", probe == "graph_read_only_packages"); break;
-            case "graph_framework": FrameworkReferences(); break;
             default: throw new ArgumentException(probe);
         }
     }

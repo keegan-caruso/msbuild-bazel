@@ -1,5 +1,27 @@
 internal sealed partial class Scenario
 {
+    private void DirectProbe(string name)
+    {
+        Directory.CreateDirectory(Consumer);
+        Directory.SetCurrentDirectory(Consumer);
+        if (name is "graph_framework" or "graph_paths")
+        {
+            Copy(Path.Combine(runfiles, "global.json"), "global.json");
+            Environment.SetEnvironmentVariable("DOTNET_ROOT", HostSdk);
+            Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", HostDotnet);
+        }
+        switch (name)
+        {
+            case "evaluation_reuse": WorkerProbe(true); break;
+            case "evaluation_transfer": WorkerProbe(false); break;
+            case "graph_sandbox": LinuxSandbox(); break;
+            case "graph_executable_launcher": Launcher(); break;
+            case "graph_framework": FrameworkReferences(); break;
+            case "graph_paths": LinuxPaths(); break;
+            default: throw new ArgumentException(name);
+        }
+    }
+
     private void Execute(string name)
     {
         if (Env("INTEGRATION_STEPS") is string { Length: > 0 } plan)
@@ -52,8 +74,6 @@ internal sealed partial class Scenario
             case "compiler_inputs": CompilerInputs(); break;
             case "design_time": DesignTime(); break;
             case "dynamic_sources": DynamicSources(); break;
-            case "evaluation_reuse": EvaluationReuse(); break;
-            case "evaluation_transfer": EvaluationTransfer(); break;
             case "external_projects": ExternalProjects(); break;
             case "project_groups": ProjectGroups(); break;
             case "group_qualification": GroupQualification(); break;
