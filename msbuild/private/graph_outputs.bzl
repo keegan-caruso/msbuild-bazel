@@ -284,12 +284,30 @@ def _output(ctx):
     if artifacts and ctx.attr.directory and path in artifacts.runtime:
         compose_artifacts(ctx, output, runtime_inputs(artifacts, path, "."), "MSBuildGraphOutput")
         return [DefaultInfo(files = depset([output]))]
+    workspace = None
+    if tree == None and artifacts and artifacts.omitted_directories:
+        for directory, extras in artifacts.trees.items():
+            if not path.startswith(directory + "/"):
+                continue
+            selected = [entry for entry in runtime_inputs(artifacts, directory, directory) if entry[1] == path or (ctx.attr.directory and entry[1].startswith(path + "/"))]
+            if not selected:
+                # Extras retain their original logical suffix. Read metadata
+                # and plain subtrees directly without duplicating the layout.
+                tree = extras
+                workspace = extras.path[:-len(directory) - 1]
+            else:
+                # Only selected products and copy-local candidates need to be
+                # merged with extras, retaining each conditional copy index.
+                tree = ctx.actions.declare_directory(ctx.label.name + ".output-layout")
+                compose_artifacts(ctx, tree, [(extras, directory, None)] + selected, "MSBuildGraphOutputLayout")
+            break
     if tree == None:
         if restore:
             fail("This Restore target does not expose a single output tree")
-        require_output_layout(artifacts, "", directory = True)
+        if artifacts and artifacts.omitted_directories:
+            fail("No complete workspace output for " + path + "; select a declared product or a path inside a retained output layout, or enable all output layouts on its producer")
         fail("This partition has no workspace. Select a declared product or export the path from the aggregate graph.")
-    workspace = tree.path + ("/prepared" if restore else "")
+    workspace = workspace or tree.path + ("/prepared" if restore else "")
     request = ctx.actions.declare_file(ctx.label.name + ".output.json")
     ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": workspace, "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
     artifact_action(
