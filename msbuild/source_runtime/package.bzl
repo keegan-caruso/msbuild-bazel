@@ -14,7 +14,7 @@ def runtime_package(name, constraints, native_layout = False):
         tools = [":layout"] if native_layout else [],
         outs = ["runtime.tar.gz"],
         # Sandbox input directories may be writable even when the output tree is read-only.
-        cmd = "tar --dereference --mode=a-w --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf $@ -C $(execpath :layout) .",
+        cmd = "LC_ALL=C tar --dereference --mode=a-w --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -I 'gzip -n' -cf \"$@\" -C \"$(execpath :layout)\" .",
         exec_compatible_with = constraints,
         target_compatible_with = constraints,
     )

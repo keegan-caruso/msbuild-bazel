@@ -54,7 +54,7 @@ def _runtime_sources(ctx, inputs):
             ]
             ctx.file(path, "\n".join(lines), executable = False)
         else:
-            ctx.symlink(source, path)
+            ctx.file(path, ctx.read(source), executable = False)
 
 def _project(member, public_key):
     runtime = member["project"].startswith("runtime/")
@@ -93,7 +93,7 @@ def _prepare(ctx):
     public_key = ctx.read("arcade/tools/StrongName.props").split("<MicrosoftAspNetCorePublicKey>")[1].split("<")[0]
     shared = plan["tools"] + ["arcade/tools/GenerateResxSource.targets"] + ["arcade/tools/snk/" + key + ".snk" for key in _KEYS.values()]
     for file in [ctx.attr.props, ctx.attr.targets]:
-        ctx.symlink(file, file.name.split("/")[-1])
+        ctx.file(file.name.split("/")[-1], ctx.read(file), executable = False)
         shared.append(file.name.split("/")[-1])
     projects = {}
     outputs = {}

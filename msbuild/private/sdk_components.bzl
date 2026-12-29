@@ -1,5 +1,7 @@
 """Classify declared SDK artifacts without expanding opaque directory outputs."""
 
+load(":sdk_layout_files.bzl", "sdk_prefix")
+
 def sdk_components(dotnet, files, version):
     """Return SDK component sets and conservative per-action unions.
 
@@ -11,7 +13,7 @@ def sdk_components(dotnet, files, version):
     Returns:
         Component depsets and runtime, managed Build and Restore inputs.
     """
-    root = dotnet.dirname + "/"
+    root = sdk_prefix(dotnet)
     prefix = "sdk/" + version + "/"
     groups = {name: [] for name in ["host", "runtime", "targets", "compiler", "nuget", "packs", "optional", "other"]}
     identity = {}

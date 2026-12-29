@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//:tests/tooling/bazel_tests.bzl", "tooling_tests")
@@ -160,6 +160,14 @@ native_tools_bundle(
         "//tools/ArtifactTools:ArtifactTools.csproj",
         "//tools/Tooling:Tooling.csproj",
     ],
+    tags = ["manual"],
+)
+
+py_binary(
+    name = "package_release_tool",
+    srcs = ["package_release.py"],
+    main = "package_release.py",
+    python_version = "3.15",
     tags = ["manual"],
 )
 
