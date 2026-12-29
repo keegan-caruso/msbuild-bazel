@@ -5,10 +5,6 @@ internal sealed partial class Scenario
     {
         Check(name is "graph_tools" or "graph_native_tools" or "graph_protocols" or "graph_executable_smoke" or "graph_executable_launcher",
             "Expected a standalone acceptance scenario");
-        Copy("examples/quickstart/MODULE.bazel", Consumer + "/" + ModuleFile);
-        Copy("global.json", Consumer + "/global.json");
-        Replace(Consumer + "/" + ModuleFile, "\"../msbuild-bazel\"", JsonSerializer.Serialize(Rules.Replace('\\', '/')));
-        Environment.SetEnvironmentVariable("GRAPH_GRAPHBUILD", Path.GetDirectoryName(StandaloneRunner()));
         if (name == "graph_executable_launcher")
         {
             string[] startup = standalone!;
@@ -16,7 +12,13 @@ internal sealed partial class Scenario
             RootBazel("build", "//tests/integration:launchers");
             string library = RootBazel("cquery", "//tests/integration:runfiles_library", "--output=files");
             Environment.SetEnvironmentVariable("RUNFILES_LIBRARY", Path.Combine(RootBazel("info", "output_base"), library));
+            DirectProbe(name);
+            return;
         }
+        Copy("examples/quickstart/MODULE.bazel", Consumer + "/" + ModuleFile);
+        Copy("global.json", Consumer + "/global.json");
+        Replace(Consumer + "/" + ModuleFile, "\"../msbuild-bazel\"", JsonSerializer.Serialize(Rules.Replace('\\', '/')));
+        Environment.SetEnvironmentVariable("GRAPH_GRAPHBUILD", Path.GetDirectoryName(StandaloneRunner()));
         Directory.SetCurrentDirectory(Consumer);
         GraphProbe(name);
     }

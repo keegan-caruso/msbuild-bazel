@@ -35,6 +35,35 @@ test_adapter(
     project = "Integration.csproj",
 )
 
+alias(
+    name = "probe_tool",
+    testonly = True,
+    actual = ":Integration",
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+exports_files(
+    [
+        "EvaluationReuse.cs.txt",
+        "EvaluationTransfer.cs.txt",
+        "managed.sh",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+filegroup(
+    name = "worker_projects",
+    testonly = True,
+    srcs = [
+        "fixtures/worker/Directory.Build.props",
+        "fixtures/worker/global.json",
+    ] + glob([
+        "fixtures/worker/P*/*.cs",
+        "fixtures/worker/P*/*.csproj",
+    ]),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
 pkg_tar(
     name = "rules_archive",
     testonly = True,
@@ -184,20 +213,6 @@ integration(
         "arcade_sdk",
     ]
 ]
-
-integration(
-    name = "evaluation_transfer",
-    fixture = "worker",
-    helpers = ["EvaluationTransfer.cs.txt"],
-    platforms = ARM,
-)
-
-integration(
-    name = "evaluation_reuse",
-    fixture = "worker",
-    helpers = ["EvaluationReuse.cs.txt"],
-    platforms = ARM,
-)
 
 [
     integration(
@@ -408,14 +423,6 @@ _GRAPH_TOOLS = {
     "tools": ["GraphBuild"],
     "task_host": ["GraphBuild"],
     "native_tools": ["GraphBuild"],
-    "paths": [
-        "GraphBuild",
-        "ProjectSync",
-    ],
-    "framework": [
-        "GraphBuild",
-        "ProjectSync",
-    ],
 } | {
     name: ["ProjectSync"]
     for name in [
@@ -433,8 +440,6 @@ _GRAPH_TOOLS = {
 _GRAPH_ENV = {
     "native_tools": ["CC"],
     "protocols": ["GRAPH_NATIVE_ADAPTER"],
-    "paths": ["GRAPH_PROJECT_COUNT"],
-    "framework": ["GRAPH_FRAMEWORK_PACKAGES"],
 }
 
 [
@@ -465,7 +470,6 @@ _GRAPH_ENV = {
                 "reference_inputs",
                 "static_restore",
                 "deep",
-                "framework",
             ],
             [],
         ),
@@ -483,7 +487,6 @@ _GRAPH_ENV = {
         (
             [
                 "forwarded_types",
-                "paths",
                 "prepared",
                 "generated_restore",
                 "read_only_packages",
@@ -498,7 +501,6 @@ test_suite(
     name = "graph_acceptance",
     tags = ["manual"],
     tests = [
-        ":graph_executable_launcher",
         ":graph_executable_smoke",
         ":graph_native_tools",
         ":graph_protocols",
@@ -512,9 +514,11 @@ test_suite(
 runfiles_library(
     name = "runfiles_library",
     testonly = True,
+    visibility = ["//tests/suites:__pkg__"],
 )
 
 launcher_fixtures(
     name = "launchers",
     testonly = True,
+    visibility = ["//tests/suites:__pkg__"],
 )

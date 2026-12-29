@@ -1,7 +1,7 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests/suites:test_support.bzl", "test_adapter")
-load(":managed.bzl", "managed_tests")
+load(":managed.bzl", "direct_probe", "managed_tests")
 load(":repo_checks.bzl", "dotnet_tool_check")
 load(":toolchain_tests.bzl", "toolchain_tests")
 
@@ -142,6 +142,7 @@ test_suite(
     tags = ["manual"],
     tests = [
         ":graph_design_time",
+        ":graph_executable_launcher",
         ":graph_output_ownership",
         ":graph_packaging_outputs",
         ":graph_private_assets",
@@ -154,3 +155,35 @@ test_suite(
         "//tests/integration:graph_acceptance",
     ],
 )
+
+direct_probe(
+    name = "graph_framework",
+    graph_tools = True,
+    inherit = ["GRAPH_FRAMEWORK_PACKAGES"],
+)
+
+direct_probe(
+    name = "graph_paths",
+    arm_linux = True,
+    graph_tools = True,
+    inherit = ["GRAPH_PROJECT_COUNT"],
+)
+
+[
+    direct_probe(
+        name = "evaluation_" + variant,
+        arm_linux = True,
+        data = [
+            "//tests/integration:Evaluation%s.cs.txt" % variant.capitalize(),
+            "//tests/integration:worker_projects",
+            "//tools/GraphBuild:sources",
+            "@worker_dotnet//:dotnet",
+            "@worker_dotnet//:files",
+        ],
+        env = {"WORKER_DOTNET": "$(rootpath @worker_dotnet//:dotnet)"},
+    )
+    for variant in [
+        "reuse",
+        "transfer",
+    ]
+]
