@@ -17,7 +17,16 @@ _TEMPLATES = ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pi
     "sdk-layout-linux-arm64-11.json",
     "sdk_zstd.py",
 ]]
-_NATIVE = ["global.json", "tests/runtime/native_driver.py", "tests/runtime/native-packages.json", "tests/runtime/native-packages-x64.json", "tests/runtime/native-packages-sdk-x64.json", "tests/runtime/native-packages-shared-x64.json", "//:native_preparation_sources", "tests/runtime/native_environment.py"]
+_NATIVE = [
+    "global.json",
+    "tests/runtime/native_driver.py",
+    "//msbuild/source_native:native-packages.json",
+    "//msbuild/source_native:native-packages-x64.json",
+    "tests/runtime/native-packages-sdk-x64.json",
+    "//msbuild/source_native:native-packages-shared-x64.json",
+    "//tests/runtime:native_preparation_sources",
+    "tests/runtime/native_environment.py",
+]
 _RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "linux_action_recovery.py"]
 
 _RUNTIME_HOST = _NATIVE + [
@@ -43,6 +52,8 @@ _INPUTS = {
     "host_tooling/shared_cache_guest_relay": ["scripts/shared-cache-guest-relay.py"],
     "host_tooling/source_runtime": _RUNTIME_HOST,
 }
+
+_PREPARATION = [".bazelversion", "//:runtime_preparation_fixtures", "//tests/runtime:subset_slices.json", "//tests/graph_build:runtime_fixtures"]
 
 def contributor_tests(name = "contributor_tests"):
     """Run each module with just its declared scripts and fixtures.
@@ -81,13 +92,13 @@ def contributor_tests(name = "contributor_tests"):
         project = _SDK + "Qualification/Qualification.csproj",
         data = _TEMPLATES + _NATIVE + [
             ".bazelversion",
-            "//:source_sdk_scenarios",
+            "//tests/source_sdk:scenarios",
             _SDK + "test_source_action_prepare.py",
             _SDK + "test_sdk_pack_layout.py",
             _SDK + "starlark_fixture.py",
             "//msbuild/private:sdk_layout_files.bzl",
             _SDK + "patches/identitymodel-file-version.patch",
-            _SDK + "native_overlay/packages.json",
+            "//msbuild/source_native:sdk-overlay.json",
             _SDK + "native_overlay/packages-amd64.json",
             "tests/runtime/native_assembly.py",
             "tests/runtime/system_bwrap.py",
@@ -100,14 +111,12 @@ def contributor_tests(name = "contributor_tests"):
     fixture_test(
         name = "runtime_qualification",
         project = _UPSTREAM + "Qualification/Qualification.csproj",
-        data = [".bazelversion", "//:runtime_preparation_fixtures"],
+        data = _PREPARATION,
     )
     fixture_test(
         name = "runtime_preparation",
         project = "tests/runtime/Preparation/Preparation.csproj",
-        data = _NATIVE + [
-            ".bazelversion",
-            "//:runtime_preparation_fixtures",
+        data = _NATIVE + _PREPARATION + [
             _UPSTREAM + "runtime_product_test.py",
             "//msbuild/private:native_toolchain.bzl",
             "tests/runtime/native_assembly.py",

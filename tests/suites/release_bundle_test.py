@@ -24,6 +24,7 @@ def main(bundle: Path) -> None:
             return archive.extractfile(f"{root}/{file}").read().decode()
 
         assert all(member.isfile() for member in archive), "Source archive must contain regular files"
+        assert not any(name.startswith(f"{root}/tests/") for name in archive.getnames())
         assert read(".bazelignore").splitlines() == [".bcr/smoke"]
         assert 'name = "layout"' in read(".bcr/smoke/BUILD.bazel")
         sdk = json.loads(read("global.json"))["sdk"]["version"]

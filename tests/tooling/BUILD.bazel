@@ -1,0 +1,11 @@
+filegroup(
+    name = "starlark_sources",
+    testonly = True,
+    srcs = ["BUILD.bazel"] + glob(["**/*.bzl"]),
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(
+    glob(["test_*.py"]),
+    visibility = ["//tests/suites:__pkg__"],
+)

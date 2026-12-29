@@ -83,7 +83,7 @@ _producer_repo = repository_rule(
         "components": attr.bool(),
         "split_fsharp": attr.bool(),
         "prefix": attr.string(mandatory = True),
-        "_driver": attr.label(default = Label("//:tests/runtime/NativeBuild.cs.txt")),
+        "_driver": attr.label(default = Label("//msbuild/source_native:NativeBuild.cs.txt")),
         "_producer": attr.label(default = Label("//msbuild/source_sdk:producer.bzl")),
     },
 )

@@ -261,7 +261,7 @@ internal sealed partial class Qualification
         }
         Sources(source, Combine(root, "sources.tar"), BuildScript(arch, pin, fullDiagnostics));
         File.Copy(Combine(Rules, "msbuild/source_sdk/source_action.bzl"), Combine(root, "source_action.bzl"));
-        File.Copy(Combine(Rules, "tests/runtime/NativeBuild.cs.txt"), Combine(root, "Driver.cs"));
+        File.Copy(Combine(Rules, "msbuild/source_native/NativeBuild.cs.txt"), Combine(root, "Driver.cs"));
         SmokeProject(root, pin["releaseManifest"]!);
         var inputs = new[] { "sources.tar", "bootstrap.tar", "native.tar", "bwrap" }.ToDictionary(name => name,
             name => new { sha256 = Digest(Combine(root, name)), bytes = new FileInfo(Combine(root, name)).Length });

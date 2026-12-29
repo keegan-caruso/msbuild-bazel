@@ -71,15 +71,15 @@ _GRAPH_CASES = {
     "web": _SYNC,
 }
 
-_RAW_GRAPH = ["//:tests/graph_build/upstream/RuntimeRawGraph.cs.txt", "//:tests/graph_build/upstream/RuntimeRawGraph.csproj.txt"]
+_RAW_GRAPH = ["//tests/graph_build:upstream/RuntimeRawGraph.cs.txt", "//tests/graph_build:upstream/RuntimeRawGraph.csproj.txt"]
 
 _DATA = {
     "GraphInputIntegrity": ["//tools/GraphBuild:sources"],
     "GraphEntryProperties": _RAW_GRAPH,
     "GraphMeasurements": _RAW_GRAPH,
-    "GraphManagedInputs": _RAW_GRAPH + ["//:tests/runtime/Inventory.csproj.txt", "//:tests/runtime/RawTimingLog.cs.txt"],
+    "GraphManagedInputs": _RAW_GRAPH + ["//tests/runtime:Inventory.csproj.txt", "//tests/runtime:RawTimingLog.cs.txt"],
     "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
-    "GraphReviewedDependencies": ["//:tests/graph_build/ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
+    "GraphReviewedDependencies": ["//tests/graph_build:ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
     "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
     "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],

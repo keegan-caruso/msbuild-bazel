@@ -18,12 +18,14 @@ def load_catalog(architecture='arm64', sdk=False):
         if architecture != 'x64':
             raise ValueError('Declared SDK package catalog currently requires x64')
         filename = 'native-packages-sdk-x64.json'
-    value = json.loads((Path(__file__).parent / filename).read_text())
+    native = Path(__file__).parents[2] / 'msbuild/source_native'
+    folder = Path(__file__).parent if sdk else native
+    value = json.loads((folder / filename).read_text())
     if value['platform'] != 'linux-' + architecture or value['distribution'] != 'ubuntu-26.04':
         raise ValueError('Native package catalog platform/distribution differs')
     packages = value['packages']
     if any(isinstance(item, str) for item in packages):
-        shared = json.loads((Path(__file__).parent / 'native-packages-shared-x64.json').read_text())
+        shared = json.loads((native / 'native-packages-shared-x64.json').read_text())
         # Pin the full record, including its URL, license and provenance.
         pins = {}
         for record in shared:

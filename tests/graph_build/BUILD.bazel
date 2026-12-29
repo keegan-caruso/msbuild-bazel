@@ -1,0 +1,81 @@
+load("//tests/suites:test_support.bzl", "qualification_sources")
+
+filegroup(
+    name = "starlark_sources",
+    testonly = True,
+    srcs = ["BUILD.bazel"] + glob(["**/*.bzl"]),
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(
+    glob([
+        "*.cs.txt",
+        "*.py",
+        "upstream/*.json",
+        "upstream/*.py",
+        "upstream/RuntimeRawGraph.*.txt",
+        "upstream/wpf/*.cs",
+    ]),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+exports_files(
+    ["upstream/Qualification/Products.cs"],
+    visibility = ["//tests/runtime:__pkg__"],
+)
+
+filegroup(
+    name = "private_http_cache",
+    testonly = True,
+    srcs = [
+        "fixture_host.py",
+        "linux_action_recovery.py",
+        "private_http_cache.py",
+        "//:scripts/shared-cache-guest-relay.py",
+    ],
+    visibility = ["//tests/integration:__pkg__"],
+)
+
+filegroup(
+    name = "runtime_fixtures",
+    testonly = True,
+    srcs = glob(["upstream/runtime*.json"]),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+_APP = [
+    "//tests/managed:GraphChain.cs",
+    "//tests/runtime:Measurement/RecoveryTools.cs",
+    "//tests/source_sdk:Qualification/QualificationHost.cs",
+]
+
+qualification_sources(
+    name = "application_qualification",
+    directory = "Applications",
+    shared = _APP,
+)
+
+qualification_sources(
+    name = "source_sdk_sdk_benchmark",
+    directory = "Benchmarks",
+    shared = _APP,
+)
+
+qualification_sources(
+    name = "desktop_qualification",
+    directory = "DesktopQualification",
+    shared = [
+        "//tests/desktop/packs:WinFormsProducts.cs.txt",
+        "//tests/runtime:Measurement/RecoveryTools.cs",
+    ],
+)
+
+qualification_sources(
+    name = "runtime_qualification",
+    directory = "upstream/Qualification",
+    shared = [
+        "//tests/runtime:Measurement/RecoveryTools.cs",
+        "//tests/runtime:Preparation/RuntimePins.cs",
+        "//tools/ProjectSync:StarlarkLiteral.cs",
+    ],
+)

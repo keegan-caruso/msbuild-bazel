@@ -1,0 +1,20 @@
+load("//tests/suites:test_support.bzl", "qualification_sources")
+
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(
+    glob([
+        "RuntimeHost/*.py",
+        "RuntimeHost/*.sh",
+        "test_*.py",
+    ]),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+qualification_sources(
+    name = "runtime_host",
+    directory = "RuntimeHost",
+)

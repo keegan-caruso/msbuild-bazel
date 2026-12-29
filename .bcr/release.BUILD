@@ -12,6 +12,3 @@ exports_files([
     "THIRD_PARTY_NOTICES.md",
     "global.json",
 ])
-
-# Only the native build driver and package catalogs are shipped under tests/.
-exports_files(glob(["tests/**"]))

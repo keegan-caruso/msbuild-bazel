@@ -54,7 +54,7 @@ def build_recipe(component, commit, architecture='arm64', jobs=4, ninja=True, pr
 
 
 def write_driver(folder, preparation=False, project=None):
-    here = Path(__file__).parent
+    here = Path(__file__).parents[2] / 'msbuild/source_native'
     sources = ['NativePreparation.cs'] if preparation else []
     for name in ['NativeBuild.cs', *sources]:
         shutil.copyfile(here / (name + '.txt'), folder / name)

@@ -1,0 +1,59 @@
+load("//tests/suites:test_support.bzl", "qualification_sources")
+
+filegroup(
+    name = "starlark_sources",
+    testonly = True,
+    srcs = ["BUILD.bazel"] + glob(["**/*.bzl"]),
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(
+    [
+        "Inventory.csproj.txt",
+        "RawTimingLog.cs.txt",
+        "native-packages-sdk-x64.json",
+        "subset_slices.json",
+    ] + glob(["*.py"]),
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+exports_files(
+    [
+        "Measurement/RecoveryTools.cs",
+        "Preparation/RuntimePins.cs",
+    ],
+    visibility = ["//tests/graph_build:__pkg__"],
+)
+
+filegroup(
+    name = "native_preparation_sources",
+    testonly = True,
+    srcs = [
+        "native_inputs.bzl",
+        "source_repository.bzl",
+        "//msbuild/source_native:NativeBuild.cs.txt",
+        "//msbuild/source_native:NativePreparation.cs.txt",
+        "//msbuild/source_native:native_action.bzl",
+    ],
+    visibility = [
+        "//tests/integration:__pkg__",
+        "//tests/suites:__pkg__",
+    ],
+)
+
+qualification_sources(
+    name = "runtime_preparation",
+    directory = "Preparation",
+    shared = [
+        "Measurement/RecoveryTools.cs",
+        "//msbuild/source_native:NativePreparation.cs.txt",
+        "//msbuild/source_native:NativeBuild.cs.txt",
+        "//tools/ProjectSync:StarlarkLiteral.cs",
+    ],
+)
+
+qualification_sources(
+    name = "runtime_measurement",
+    directory = "Measurement",
+    shared = ["//tests/graph_build:upstream/Qualification/Products.cs"],
+)

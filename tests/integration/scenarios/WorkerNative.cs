@@ -9,8 +9,9 @@ internal sealed partial class Scenario
         var helpers = Directory.CreateDirectory(Scratch + "/helpers").FullName;
         TarFile.ExtractToDirectory(Env("NATIVE_HELPERS"), helpers, false);
         var runtime = helpers + "/tests/runtime/";
-        foreach (var file in new[] { "NativeBuild.cs.txt", "NativePreparation.cs.txt", "native_action.bzl", "native_inputs.bzl" })
-            Copy(runtime + file, "native/" + file.Replace(".txt", ""));
+        foreach (var file in new[] { "NativeBuild.cs.txt", "NativePreparation.cs.txt", "native_action.bzl" })
+            Copy(helpers + "/msbuild/source_native/" + file, "native/" + file.Replace(".txt", ""));
+        Copy(runtime + "native_inputs.bzl", "native/native_inputs.bzl");
         Copy(runtime + "source_repository.bzl", "source_repository.bzl");
         WorkerWrite("global.json", new { sdk = new { version = "11.0.101", rollForward = "disable" } });
         var metadata = new Uri(Env("SDK_METADATA")).AbsoluteUri;

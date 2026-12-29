@@ -52,7 +52,7 @@ _native_tools = repository_rule(
         "architecture": attr.string(values = ["arm64", "x64"], mandatory = True),
         "catalog": attr.label(mandatory = True),
         "controller": attr.string(mandatory = True),
-        "_shared": attr.label(default = Label("//:tests/runtime/native-packages-shared-x64.json")),
+        "_shared": attr.label(default = Label("//msbuild/source_native:native-packages-shared-x64.json")),
     },
 )
 
@@ -95,8 +95,8 @@ _native_repo = repository_rule(
         "version": attr.string(mandatory = True),
         "tools": attr.string(mandatory = True),
         "system_bwrap": attr.bool(),
-        "_driver": attr.label(default = Label("//:tests/runtime/NativeBuild.cs.txt")),
-        "_preparation": attr.label(default = Label("//:tests/runtime/NativePreparation.cs.txt")),
+        "_driver": attr.label(default = Label("//msbuild/source_native:NativeBuild.cs.txt")),
+        "_preparation": attr.label(default = Label("//msbuild/source_native:NativePreparation.cs.txt")),
     },
 )
 
@@ -118,7 +118,7 @@ def native_repositories(name, architecture, source, controller, system_bwrap = F
     _native_tools(
         name = tools,
         architecture = architecture,
-        catalog = Label("//:tests/runtime/native-packages%s.json" % {"arm64": "", "x64": "-x64"}[architecture]),
+        catalog = Label("//msbuild/source_native:native-packages%s.json" % {"arm64": "", "x64": "-x64"}[architecture]),
         controller = controller,
     )
     _native_repo(

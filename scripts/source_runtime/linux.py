@@ -43,7 +43,7 @@ def launcher(path, bazelisk, registry, repository_cache, cache_url, distdir=None
 
 def catalog_digest(architecture):
     if architecture == 'arm64':
-        return digest(ROOT / 'tests/runtime/native-packages.json')
+        return digest(ROOT / 'msbuild/source_native/native-packages.json')
     return hashlib.sha256((json.dumps(load_catalog(architecture), indent=2) + '\n').encode()).hexdigest()
 
 

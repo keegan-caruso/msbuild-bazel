@@ -1,6 +1,6 @@
 # Native prerequisites for the source SDK
 
-The [SDK repository rule](../../../msbuild/source_native/repositories.bzl) combines [ARM64 overlay pins](packages.json) with the Ubuntu 26.04 runtime catalog. Bazel verifies each Debian archive before [assembling the native tool root](../../../msbuild/source_native/assembly.bzl). Build the [source SDK example](../../../examples/source-sdk-app/README.md) to use that root.
+The [SDK repository rule](../../../msbuild/source_native/repositories.bzl) combines [ARM64 overlay pins](../../../msbuild/source_native/sdk-overlay.json) with the Ubuntu 26.04 runtime catalog. Bazel verifies each Debian archive before [assembling the native tool root](../../../msbuild/source_native/assembly.bzl). Build the [source SDK example](../../../examples/source-sdk-app/README.md) to use that root.
 
 The [AMD64 overlay pins](packages-amd64.json) record the corresponding package versions plus `libipt2`. The [x64 SDK recipe](../LINUX_X64.md) uses a separate [full catalog](../../runtime/native-packages-sdk-x64.json).
 

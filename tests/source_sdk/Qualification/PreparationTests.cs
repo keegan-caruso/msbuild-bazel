@@ -7,7 +7,7 @@ internal sealed partial class Qualification
     {
         static Dictionary<string, JsonObject> Catalog(string file, string arch, int size)
         {
-            var manifest = Read(Combine(Here, "native_overlay", file));
+            var manifest = Read(file);
             var packages = manifest["packages"]!.AsArray().OfType<JsonObject>().ToDictionary(x => x["name"]!.ToString());
             Require((int)manifest["version"]! == 1 && packages.Count == size, file);
             foreach (var (name, package) in packages)
@@ -17,8 +17,8 @@ internal sealed partial class Qualification
             return packages;
         }
 
-        var arm = Catalog("packages.json", "arm64", 17);
-        var amd = Catalog("packages-amd64.json", "amd64", 18);
+        var arm = Catalog(Combine(Rules, "msbuild/source_native/sdk-overlay.json"), "arm64", 17);
+        var amd = Catalog(Combine(Here, "native_overlay/packages-amd64.json"), "amd64", 18);
         Require(amd.Keys.ToHashSet().SetEquals([.. arm.Keys, "libipt2"]) && arm.ContainsKey("file") && arm.ContainsKey("libbrotli-dev"),
             "Native overlay package set");
         foreach (var name in new[] { "lldb-18", "liblldb-18-dev" }) Require((string?)arm[name]["version"] == "1:18.1.8-20ubuntu8", name);

@@ -13,7 +13,7 @@
     <Compile Include="*.cs" />
     <Compile Include="../../../tools/ProjectSync/StarlarkLiteral.cs" />
     <Compile Include="../Measurement/RecoveryTools.cs" />
-    <Compile Include="../NativePreparation.cs.txt" />
-    <Compile Include="../NativeBuild.cs.txt" />
+    <Compile Include="../../../msbuild/source_native/NativePreparation.cs.txt" />
+    <Compile Include="../../../msbuild/source_native/NativeBuild.cs.txt" />
   </ItemGroup>
 </Project>

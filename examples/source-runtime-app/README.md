@@ -42,7 +42,7 @@ python3 scripts/setup-source-runtime.py /build/source-runtime --system-bwrap
 python3 scripts/setup-source-runtime.py /build/source-runtime --run --describe-runtime --verify-product
 ```
 
-`--system-bwrap` is an Ubuntu AppArmor handoff: root-owned, non-symlink `/usr/bin/bwrap` and parents must pass permission checks, and its SHA-256 must match the declared launcher. Install the generic **amd64** Bubblewrap **0.11.1-1ubuntu0.3** from the [x64 catalog](../../tests/runtime/native-packages-x64.json) (same-version **amd64v3** has different bytes and is rejected; match URL/hash, not version). Omit `--system-bwrap` if the declared launcher is permitted.
+`--system-bwrap` is an Ubuntu AppArmor handoff: root-owned, non-symlink `/usr/bin/bwrap` and parents must pass permission checks, and its SHA-256 must match the declared launcher. Install the generic **amd64** Bubblewrap **0.11.1-1ubuntu0.3** from the [x64 catalog](../../msbuild/source_native/native-packages-x64.json) (same-version **amd64v3** has different bytes and is rejected; match URL/hash, not version). Omit `--system-bwrap` if the declared launcher is permitted.
 
 Native x64 qualification built the runtime and passed both forced product tests after resuming the same setup; independent remote recovery and source-built x64 SDK remain separate ([evidence and limits](../../docs/support.md#complete-source-runtime-product)).
 
@@ -55,7 +55,7 @@ bazel build //:runtime_package
 bazel test //:app_test //:runtime_test
 ```
 
-`runtime_test` verifies producer hashes, executable bits, SDK-absent execution, and archive extraction (reports in Bazel test outputs). Source downloads use Bazel's verified repository cache. Native source selection, version headers, shared source archives, and the compiler/tool filesystem are declared Bazel outputs from [locked Ubuntu packages](../../tests/runtime/native-packages.json) (not copied from the worker). Compiler selection is explicit for CoreCLR, native libraries, and host. Graph sync remains a setup step.
+`runtime_test` verifies producer hashes, executable bits, SDK-absent execution, and archive extraction (reports in Bazel test outputs). Source downloads use Bazel's verified repository cache. Native source selection, version headers, shared source archives, and the compiler/tool filesystem are declared Bazel outputs from [locked Ubuntu packages](../../msbuild/source_native/native-packages.json) (not copied from the worker). Compiler selection is explicit for CoreCLR, native libraries, and host. Graph sync remains a setup step.
 
 Environment uses Ubuntu 26.04 glibc 2.43 (older glibc like Ubuntu 22.04 is unqualified). ARM64 and x64 use separate pinned native catalogs and bootstrap SDKs.
 

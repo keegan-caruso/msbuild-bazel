@@ -92,7 +92,7 @@ internal static partial class Preparation
         foreach (var name in names)
         {
             Require((string?)Read(Combine(root, name, "driver-contract.json"))["Entry"] == "Task.csproj", "Incorrect driver");
-            Require(File.ReadAllBytes(Combine(root, name, "native_action.bzl")).SequenceEqual(File.ReadAllBytes(Combine(Root, "tests/runtime/native_action.bzl"))), "Changed native action");
+            Require(File.ReadAllBytes(Combine(root, name, "native_action.bzl")).SequenceEqual(File.ReadAllBytes(Combine(Root, "msbuild/source_native/native_action.bzl"))), "Changed native action");
         }
         Require(!File.ReadAllText(Combine(native, "native/BUILD.bazel")).Contains("sandbox") &&
             File.ReadAllText(Combine(root, "native/BUILD.bazel")).Contains("sandbox"), "Native declarations mutated");

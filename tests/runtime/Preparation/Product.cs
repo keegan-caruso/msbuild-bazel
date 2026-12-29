@@ -38,7 +38,7 @@ internal static partial class Preparation
         {
             string folder = Combine(root, name);
             CopyTree(Combine(native, name), folder, file => file == "native_action.bzl", linkArchives: true);
-            File.Copy(Combine(Root, "tests/runtime/native_action.bzl"), Combine(folder, "native_action.bzl"), true);
+            File.Copy(Combine(Root, "msbuild/source_native/native_action.bzl"), Combine(folder, "native_action.bzl"), true);
             var build = Combine(folder, "BUILD.bazel");
             var lines = File.ReadAllLines(build);
             Require(lines.Contains("native_graph_driver(name=\"driver\")"), "Missing native graph driver");
