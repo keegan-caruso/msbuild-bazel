@@ -29,9 +29,9 @@ test "${args[0]}" = build
 test "${args[1]}" = "$native_prefix$work/repository with spaces/tools/Tool/Tool.csproj"
 test "$DOTNET_ROOT" = "$native_prefix$work/SDK with spaces"
 scratch="$DOTNET_CLI_HOME"
-case "$scratch" in "$native_prefix/"*) ;; *) exit 1 ;; esac
+test "$scratch" = "$native_prefix$work/output with spaces/.bootstrap"
 has_arg() { local arg; for arg in "$@"; do test "$arg" != "$expected" || return 0; done; return 1; }
-for expected in "-p:BaseIntermediateOutputPath=$scratch/obj/" "-p:RestoreSources=$scratch/empty" "-p:RestoreConfigFile=$scratch/NuGet.Config"; do
+for expected in "-p:Deterministic=true" "-p:BaseIntermediateOutputPath=$scratch/obj/" "-p:RestoreSources=$scratch/empty" "-p:RestoreConfigFile=$scratch/NuGet.Config"; do
     has_arg "${args[@]}"
 done
 expected=-o
@@ -54,7 +54,7 @@ if test "$platform" = windows; then
     test "$SystemTemp" = "$scratch"
 fi
 if test "$mapped" = mapped; then
-    expected="-p:PathMap=$native_prefix$work/repository with spaces=/_/rules_msbuild%2C$scratch=/_/bootstrap"
+    expected="-p:PathMap=$scratch=/_/bootstrap%2C$native_prefix$work/repository with spaces=/_/rules_msbuild"
     has_arg "${args[@]}"
 else
     test "$HOME" = "$scratch"
@@ -78,6 +78,7 @@ HOST
             unset MSYS2_ARG_CONV_EXCL
             env 'PROGRAMFILES(X86)=/ambient/programfiles-x86' bash -c 'source "$commands"; "fixture_$1" "SDK with spaces/dotnet.exe" "repository with spaces/tools/Tool/Tool.csproj" "output with spaces"' -- "$prefix${mapped}_bootstrap"
             test -f host-executed
+            test ! -e "output with spaces/.bootstrap"
         )
     done
 done

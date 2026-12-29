@@ -19,6 +19,7 @@ def _native_driver(ctx):
         depset([ctx.file.driver_project, ctx.file.driver_source]),
         [driver],
         "SourceSdkDriver",
+        path_map = True,
         launcher = build_launcher(ctx),
         sdk_files = direct.files,
     )
