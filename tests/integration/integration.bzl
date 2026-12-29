@@ -12,6 +12,23 @@ UNIX = select({
     "//conditions:default": ["@platforms//:incompatible"],
 })
 
+FIXTURE_EXCLUDES = ["fixtures/**/bin/**", "fixtures/**/obj/**", "fixtures/**/bazel-*/**"]
+
+# rules_shell 0.10 keeps its sources private. Export the Bash entry point
+# through its public runfiles and stage the adjacent POSIX implementation.
+def _runfiles_library(ctx):
+    links = ctx.attr.library[DefaultInfo].default_runfiles.root_symlinks.to_list()
+    files = {link.target_file.basename: link.target_file for link in links}
+    return [DefaultInfo(
+        files = depset([files["runfiles.bash"]]),
+        runfiles = ctx.runfiles(files = [files["runfiles.bash"], files["runfiles.sh"]]),
+    )]
+
+runfiles_library = rule(
+    implementation = _runfiles_library,
+    attrs = {"library": attr.label(default = Label("@rules_shell//shell/runfiles"))},
+)
+
 def integration(name, fixture = "quickstart", platforms = [], suite = None, reuse = None, data = [], env = {}, inherit = [], helpers = [], steps = []):
     """Declare the fixture, runner inputs and constraints once for all pinned Bazel versions.
 
@@ -34,7 +51,7 @@ def integration(name, fixture = "quickstart", platforms = [], suite = None, reus
         files = ["//:" + fixture.replace("-", "_") + "_sources"]
     else:
         path = "tests/integration/fixtures/" + fixture
-        files = native.glob(["fixtures/" + fixture + "/**"])
+        files = native.glob(["fixtures/" + fixture + "/**"], exclude = FIXTURE_EXCLUDES)
 
     settings = dict(env, RULES_ARCHIVE = "$(rootpath :rules_archive)")
     inputs = [":rules_archive", ":Integration", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + data
@@ -60,7 +77,7 @@ def integration(name, fixture = "quickstart", platforms = [], suite = None, reus
         bazel_versions = bazel_binaries.versions.all,
         data = inputs,
         env = settings,
-        tags = ["exclusive", "manual", "no-sandbox"],
+        tags = ["exclusive", "local", "manual", "no-remote", "no-sandbox"] + (["external"] if name.endswith("_remote") else []),
         target_compatible_with = platforms,
         test_runner = ":" + runner,
         workspace_files = files,

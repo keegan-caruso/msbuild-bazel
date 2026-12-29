@@ -1,16 +1,19 @@
 load("@bazel_binaries//:defs.bzl", "bazel_binaries")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load("//tests/suites:test_support.bzl", "test_adapter")
-load(":integration.bzl", "ARM", "LINUX", "UNIX", "integration")
+load(":integration.bzl", "ARM", "FIXTURE_EXCLUDES", "LINUX", "UNIX", "integration", "runfiles_library")
 load(":steps.bzl", "QUICKSTART")
 
 filegroup(
     name = "starlark_sources",
-    srcs = ["BUILD.bazel"] + glob([
-        "*.bzl",
-        "fixtures/**/MODULE.bazel",
-        "fixtures/**/*.bzl",
-    ]),
+    srcs = ["BUILD.bazel"] + glob(
+        [
+            "*.bzl",
+            "fixtures/**/MODULE.bazel",
+            "fixtures/**/*.bzl",
+        ],
+        exclude = FIXTURE_EXCLUDES,
+    ),
     visibility = ["//:__pkg__"],
 )
 
@@ -538,6 +541,11 @@ test_suite(
     visibility = ["//tests/suites:__pkg__"],
 )
 
+runfiles_library(
+    name = "runfiles_library",
+    testonly = True,
+)
+
 launcher_fixtures(
     name = "launchers",
     testonly = True,
@@ -547,13 +555,13 @@ integration(
     name = "graph_executable_launcher",
     data = [
         ":launchers",
+        ":runfiles_library",
         "//msbuild/private:project_launch.sh.tpl",
         "//tests/suites:launcher_tty",
-        "@rules_shell//shell/runfiles",
     ],
     env = {
         "GRAPH_PROBE": "graph_executable_launcher",
-        "RUNFILES_LIBRARY": "../bazel_tools/tools/bash/runfiles/runfiles.bash",
+        "RUNFILES_LIBRARY": "$(rootpath :runfiles_library)",
     },
     inherit = [
         "RULES_MSBUILD_BASH",
