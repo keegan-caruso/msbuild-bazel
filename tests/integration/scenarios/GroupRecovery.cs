@@ -17,7 +17,7 @@ internal sealed partial class Scenario
             #endif
             }
             """);
-        var declarations = GroupBuildDeclarations.Replace("""SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*"])""",
+        var declarations = SelectGroupLayouts(GroupBuildDeclarations).Replace("""SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*"])""",
             """SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*", "Independent/*", "Extra/*"], allow_empty = True)""");
         Write(BuildFile, declarations);
         string[] diamond = ["leaf_build", "left_build", "right_build", "app_build"];
@@ -74,7 +74,7 @@ internal sealed partial class Scenario
             msbuild_project_group(name = "extra", projects = ["Extra/Extra.csproj"], framework = "net11.0",
                 srcs = glob(["Extra/*"]))
             msbuild_group_contract(name = "extra_contract", sync = ":scoped", group = ":extra")
-            msbuild_graph(name = "extra_build", contract = ":extra_contract", split_outputs = True)
+            msbuild_graph(name = "extra_build", contract = ":extra_contract", split_outputs = True, output_layouts = [])
 
             """);
         Replace(BuildFile, """deps = [":left", ":right"]""", """deps = [":left", ":right", ":extra"]""");
@@ -93,6 +93,9 @@ internal sealed partial class Scenario
         Replace(DirectoryProps, "BASELINE", "EDITED");
         Delivery("edit-shared-import", 9, 6, allGroups, independentLayouts);
         RecoverGroupLayouts(allGroups);
+        foreach (string project in new[] { "Leaf", "Left", "Right", "Extra" })
+            VerifyGroupPublication(project.ToLowerInvariant() + "_build", project, false, project != "Leaf" && project != "Extra");
+        VerifyGroupPublication("app_build", "App", true);
     }
 
     private void RecoverGroupLayouts(string[] groups)

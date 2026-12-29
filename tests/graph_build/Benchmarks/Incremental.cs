@@ -10,6 +10,8 @@ internal sealed partial class Qualification
         var feed = options.Value("feed");
         bool locked = feed != null;
         bool grouped = options.Flag("grouped");
+        bool entryLayoutOnly = options.Flag("entry-layout-only");
+        Require(!entryLayoutOnly || grouped, "Use --entry-layout-only with --grouped");
         string workspaceLayout = options.Flag("flat-workspace") ? "flat" : "nested";
         string projectPrefix = IncrementalPrefix(workspaceLayout);
         string? comparison = options.Value("compare");
@@ -33,7 +35,7 @@ internal sealed partial class Qualification
         if (locked) LockFanout(root, GetFullPath(feed!), null, projectPrefix);
         else Executable(Combine(root, projectPrefix), false);
         Write(Combine(root, "mappings.json"), Mappings(true, null));
-        var (targets, editedBranch) = grouped ? IncrementalGroups(root, sizes, locked, projectPrefix) : (WholeIncrementalGraph(root, locked, projectPrefix), null);
+        var (targets, editedBranch) = grouped ? IncrementalGroups(root, sizes, locked, projectPrefix, entryLayoutOnly) : (WholeIncrementalGraph(root, locked, projectPrefix), null);
         using var server = Interactive(Python, Host, "cache", Combine(folder, "cache"));
         try { MeasureIncremental(root, folder, server, projects, leaves + 2 * branches, targets, comparison, editedBranch, extra, warmNoops, workspaceLayout); }
         finally { Close(server); }
@@ -62,7 +64,7 @@ internal sealed partial class Qualification
         return ["//:graph"];
     }
 
-    private static (string[] Targets, string EditedBranch) IncrementalGroups(string root, int[] sizes, bool locked, string projectPrefix)
+    private static (string[] Targets, string EditedBranch) IncrementalGroups(string root, int[] sizes, bool locked, string projectPrefix, bool entryLayoutOnly = false)
     {
         var groups = Groups(sizes, projectPrefix);
         string leaf = projectPrefix + Project("Leaf1");
@@ -99,7 +101,7 @@ internal sealed partial class Qualification
                     deps={{Literal(dependencies.Select(d => ":" + d))}}, executable_projects={{Literal(name == "entry" ? new[] { projectPrefix + Entry } : [])}})
                 msbuild_group_contract(name="{{name}}_contract", sync=":contract", group=":{{name}}")
                 msbuild_graph(name="{{name}}_build", contract=":{{name}}_contract", external_projects={{Literal(dependencies.Select(d => ":" + d + "_build"))}},
-                    managed_sdk=True, profile_build=True, split_outputs=True, cache_restore=True, linux_stable_paths=False)
+                    managed_sdk=True, profile_build=True, split_outputs=True, cache_restore=True, linux_stable_paths=False{{(entryLayoutOnly ? ", output_layouts=" + Literal(name == "entry" ? new[] { projectPrefix + Entry } : []) : "")}})
                 """);
         }
         build.WriteLine($"""msbuild_graph_layout(name="delivery", graph=":entry_build", project="{projectPrefix + Entry}")""");

@@ -201,14 +201,29 @@ def _restore_outputs_layout(ctx, scope):
     output = ctx.actions.declare_directory(ctx.label.name + ".restore")
     return struct(output = output, root = output.path, outputs = [output], artifacts = None)
 
-def _build_outputs(ctx, selection, profile):
+def _partial_output_layouts(ctx, group):
+    if not ctx.attr.select_output_layouts:
+        return False
+    if not group or not ctx.attr.split_outputs or ctx.attr.target != "Build":
+        fail("output_layouts requires split_outputs on a grouped Build")
+    owned = {path: True for path in group.group.projects}
+    selected = {}
+    for path in ctx.attr.output_layouts:
+        if path in selected:
+            fail("Duplicate project in output_layouts: " + path)
+        if path not in owned:
+            fail("output_layouts requires an owned project path: " + path)
+        selected[path] = True
+    return len(selected) != len(owned)
+
+def _build_outputs(ctx, selection, profile, partial_output_layouts):
     design_time = ctx.attr.target == "DesignTimeBuild"
     artifacts = None
     diagnostics = []
     intermediates = None
     prefix = ctx.label.name + ".graph/"
     report = ctx.actions.declare_file(prefix + "report.json")
-    output = None if ctx.attr.skip_workspace and ctx.attr.split_outputs else ctx.actions.declare_directory(prefix + "workspace")
+    output = None if ctx.attr.split_outputs and (ctx.attr.skip_workspace or partial_output_layouts) else ctx.actions.declare_directory(prefix + "workspace")
     root = report.dirname
     diagnostics.append(report)
     if profile and not design_time:
@@ -225,6 +240,7 @@ def _build_outputs(ctx, selection, profile):
 def _register_graph(ctx, prepare):
     tc = ctx.toolchains["//msbuild:toolchain_type"]
     group = _group_contract(ctx, tc)
+    partial_output_layouts = _partial_output_layouts(ctx, group) if not prepare else False
     if MSBuildCompileMembershipInfo in ctx.attr.contract and (ctx.attr.target != "Build" or prepare and not (group and ctx.attr.cache_restore)):
         fail("compile_membership contracts require an ordinary Build target")
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
@@ -244,7 +260,7 @@ def _register_graph(ctx, prepare):
     authored = group.group.closure_srcs.to_list() if group else ctx.files.srcs
 
     profile = ctx.attr.profile_build or (not prepare and ctx.configuration.default_shell_env.get("RULES_MSBUILD_GRAPH_PROFILE") == "1")
-    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection, profile)
+    layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection, profile, partial_output_layouts)
     root = layout.root
     outputs = layout.outputs
     artifacts = layout.artifacts
@@ -460,6 +476,8 @@ _COMMON_GRAPH_ATTRS = {
 _BUILD_ATTRS = {
     "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "skip_workspace": attr.bool(),
+    "select_output_layouts": attr.bool(),
+    "output_layouts": attr.string_list(doc = "Owned projects whose complete output directories are published."),
 }
 
 _RESTORE_ATTRS = {
@@ -541,7 +559,7 @@ def _manual_attrs(attrs):
 def _restore_attrs(attrs):
     return _manual_attrs({key: value for key, value in attrs.items() if key not in _BUILD_ATTRS})
 
-def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_partitions = None, **kwargs):
+def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_partitions = None, output_layouts = None, **kwargs):
     """Build one graph or a set of named partitions sharing one runner.
 
     Args:
@@ -549,10 +567,13 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
       linux_stable_paths: Override the toolchain's stable path selection.
       partitions: Explicit project groups, "auto" for the synchronized plan, or None.
       automatic_partitions: Optional ownership dictionary supplied by ProjectSync.
+      output_layouts: Owned project paths whose complete output directories are published; None keeps all and [] keeps none. Requires split grouped Build.
       **kwargs: Graph configuration and inputs supplied by ProjectSync.
     """
     kwargs.pop("srcs_scoped", None)
     kwargs.pop("skip_workspace", None)
+    kwargs["select_output_layouts"] = output_layouts != None
+    kwargs["output_layouts"] = output_layouts if output_layouts != None else []
     kwargs["srcs_from_contract"] = "srcs" not in kwargs
     kwargs.update(
         linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False,

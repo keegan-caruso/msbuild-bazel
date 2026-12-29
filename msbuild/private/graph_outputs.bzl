@@ -1,6 +1,6 @@
 """Downstream consumer rules for MSBuild graph outputs, layouts, binaries, and tests."""
 
-load(":graph_artifacts.bzl", "compose_artifacts", "runtime_inputs", "workspace_selection_args")
+load(":graph_artifacts.bzl", "compose_artifacts", "require_output_layout", "runtime_inputs", "workspace_selection_args")
 load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action", "unified_native_tools", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
@@ -18,6 +18,7 @@ def _project_output(graph, project, framework):
     return graph.projects[_project_key(graph, project, framework)]
 
 def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
+    require_output_layout(graph.artifacts, directory, directory = True)
     output = ctx.actions.declare_directory(ctx.label.name + suffix)
     if graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files:
         compose_artifacts(ctx, output, runtime_inputs(graph.artifacts, directory, "."), mnemonic)
@@ -113,6 +114,7 @@ def _runtime(ctx, test = False):
     for path in [directory, assembly]:
         if not safe_relative_path(path):
             fail("Runtime outputs must be safe workspace-relative paths")
+    require_output_layout(graph.artifacts, directory, directory = True)
     for target in ctx.attr.data_paths:
         if len(target[DefaultInfo].files.to_list()) != 1 or target[DefaultInfo].files.to_list()[0].is_directory:
             fail("data_paths requires one file per label")
@@ -289,12 +291,14 @@ def _output(ctx):
         # public name while depending only on the exact declared product.
         ctx.actions.symlink(output = output, target_file = artifacts.files[path])
         return [DefaultInfo(files = depset([output]))]
+    require_output_layout(artifacts, path, directory = ctx.attr.directory)
     if artifacts and ctx.attr.directory and path in artifacts.runtime:
         compose_artifacts(ctx, output, runtime_inputs(artifacts, path, "."), "MSBuildGraphOutput")
         return [DefaultInfo(files = depset([output]))]
     if tree == None:
         if restore:
             fail("This Restore target does not expose a single output tree")
+        require_output_layout(artifacts, "", directory = True)
         fail("This partition has no workspace. Select a declared product or export the path from the aggregate graph.")
     workspace = tree.path + ("/prepared" if restore else "")
     request = ctx.actions.declare_file(ctx.label.name + ".output.json")

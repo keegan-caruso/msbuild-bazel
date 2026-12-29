@@ -3,6 +3,7 @@
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout")
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
+load("//msbuild/private:graph_artifacts.bzl", "require_output_layout")
 load(":bootstrap.bzl", "bootstrap_product")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
@@ -14,6 +15,9 @@ def _pack(ctx):
     source = ctx.attr.graph[MSBuildGraphInfo].directory if ctx.attr.graph else ctx.attr.layout[MSBuildLayoutInfo].directory
     metadata = [ctx.file.manifest] if ctx.attr.graph else []
     if ctx.attr.graph:
+        require_output_layout(ctx.attr.graph[MSBuildGraphInfo].artifacts, "", directory = True)
+        if source == None:
+            fail("Source runtime packs require a complete graph workspace")
         selection = ctx.actions.declare_file(ctx.label.name + ".json")
         ctx.actions.write(selection, json.encode(ctx.attr.graph[MSBuildGraphInfo].projects))
         metadata.insert(0, selection)
