@@ -24,6 +24,9 @@ public static class NativePreparation
         var properties = XDocument.Load(args[1]).Root!.Elements().SelectMany(group => group.Elements())
             .GroupBy(property => property.Name.LocalName).ToDictionary(group => group.Key, group => group.Last().Value);
         var version = properties["ProductVersion"];
+        // The pinned .NET 11 runtime composes its version from these three fields.
+        if (version == "$(MajorVersion).$(MinorVersion).$(PatchVersion)")
+            version = string.Join(".", properties["MajorVersion"], properties["MinorVersion"], properties["PatchVersion"]);
         if (args.Length == 10 && args[9] != version)
             throw new InvalidDataException("Native product version differs from the requested runtime");
         if (!Regex.IsMatch(version, @"^\d+\.\d+\.\d+$") || !Regex.IsMatch(args[5], "^[0-9a-f]{40}$"))
