@@ -1,6 +1,6 @@
 """Graph action execution dispatch: direct sandbox, and shell."""
 
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
+load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 
 load(":paths.bzl", "TOOLCHAIN")
 
@@ -62,7 +62,7 @@ def run_direct_graph(ctx, plan, exec_spec):
     action_inputs = exec_spec.inputs
     outputs = exec_spec.outputs
     unused = exec_spec.unused
-    action_env = exec_spec.env
+    action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
     resources = exec_spec.resources
     shared = plan.shared
     cached = plan.cached
@@ -121,7 +121,7 @@ def run_staged_graph(ctx, plan, exec_spec):
     action_inputs = exec_spec.inputs
     outputs = exec_spec.outputs
     unused = exec_spec.unused
-    action_env = exec_spec.env
+    action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
     resources = exec_spec.resources
     prepare = exec_spec.prepare
     shared = plan.shared

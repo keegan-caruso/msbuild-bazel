@@ -1,7 +1,7 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
 
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
+load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components_for_target")
@@ -37,7 +37,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
     tools = depset([dotnet], transitive = [sdk_files])
 
     # arguments. MSBuild imports Deterministic from the action environment.
-    env = {"Deterministic": "true", "LANG": "C.UTF-8", "TZ": "UTC"}
+    env = dict(DETERMINISTIC_BUILD_ENV)
     if not outputs[0].is_directory:
         # sdk_runner declares individual files, without a PDB.
         env["DebugType"] = "None"

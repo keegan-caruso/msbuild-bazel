@@ -28,7 +28,7 @@ internal static class GraphEvaluator
             var properties = new Dictionary<string, string>(contract.Properties, StringComparer.OrdinalIgnoreCase);
             if (properties.Keys.Any(MSBuildPolicy.IsOwnedBuildProperty))
             {
-                throw new InvalidDataException("SDK host paths, PathMap and UseSharedCompilation are controlled by the graph runner");
+                throw new InvalidDataException("SDK host paths, PathMap, Deterministic and UseSharedCompilation are controlled by the graph runner");
             }
             if (debugSourceRoot is not null && (!Path.IsPathFullyQualified(debugSourceRoot) || debugSourceRoot.IndexOfAny([',', '=', ';', '\r', '\n']) >= 0))
             {
@@ -38,6 +38,7 @@ internal static class GraphEvaluator
             properties["PathMap"] = !hasLinks || contract.PackageDigests is { Length: > 0 } ? files.Root + "=" + sourceDestination + "," + files.Sdk + "=/_/sdk" :
                 files.Sdk + "=/_/sdk," + files.Root + "=" + sourceDestination;
             properties["UseSharedCompilation"] = "false";
+            properties["Deterministic"] = "true";
             properties["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk);
             return properties;
         }
