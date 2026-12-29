@@ -24,9 +24,7 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
         {
             if (ownedRoot)
             {
-                {
-                    WorkspaceView.CopyWorkspaceEntries(source, Root, WorkspaceCopyPolicy.Restore);
-                }
+                WorkspaceView.CopyWorkspaceEntries(source, Root, WorkspaceCopyPolicy.Restore);
             }
             properties = new Dictionary<string, string>(properties, StringComparer.OrdinalIgnoreCase) { ["NETCoreSdkBundledVersionsProps"] = MSBuildPolicy.BundledVersionsProps(sdk) };
             var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
@@ -54,11 +52,9 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             bool HasLockFiles() => Directory.EnumerateFiles(Root, "*.lock.json", SearchOption.AllDirectories).Any(NuGetLocks.IsLockFile);
             Dictionary<string, string> RestoreProperties(string entry) =>
                 OfflineRestore.EntryProperties(Root, entry, properties, mappings.EntryProperties, bundledVersionsProps: null, HasLockFiles);
+            if (OfflineRestore.Run(start, config, feed, roots, RestoreProperties, singleNode) != 0)
             {
-                if (OfflineRestore.Run(start, config, feed, roots, RestoreProperties, singleNode) != 0)
-                {
-                    throw new InvalidDataException("Graph sync offline Restore failed for " + string.Join(", ", roots) + "; check the declared package closure");
-                }
+                throw new InvalidDataException("Graph sync offline Restore failed for " + string.Join(", ", roots) + "; check the declared package closure");
             }
 
             if (mappings.CppCliHelpers.Count != 0)

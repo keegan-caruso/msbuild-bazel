@@ -88,7 +88,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             ReferenceQualification.SdkReferences => ["FindReferenceAssembliesForReferences", "_CopyFilesMarkedCopyLocal"],
             _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
-        var counter = !inferReferences ? null : new MSBuildEvaluationCounter(verbosity: LoggerVerbosity.Quiet);
+        var counter = inferReferences ? new MSBuildEvaluationCounter(verbosity: LoggerVerbosity.Quiet) : null;
         var oldDirectory = Directory.GetCurrentDirectory();
         var oldPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         GraphBuildResult result;
@@ -120,7 +120,7 @@ internal sealed record ResolvedGraphInputs(Dictionary<string, string> CompilerRe
             Directory.SetCurrentDirectory(oldDirectory);
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", oldPackages);
         }
-        if (inferReferences && counter!.CompilerTasks != 0)
+        if (counter is { CompilerTasks: > 0 })
         {
             throw new InvalidDataException("Reference inference unexpectedly invoked a compiler");
         }

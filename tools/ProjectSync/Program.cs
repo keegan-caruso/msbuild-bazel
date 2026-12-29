@@ -4,16 +4,10 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class Program
 {
-    public static async Task<int> Main(string[] args)
+    public static Task<int> Main(string[] args)
     {
-        try
-        {
-            Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
-            return await Execute(args, preparation: null);
-        }
-        finally
-        {
-        }
+        Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
+        return Execute(args, preparation: null);
     }
 
     private static async Task<int> Execute(string[] args, PreparedWorkspace? preparation)
@@ -200,11 +194,7 @@ internal static class Program
                 : null;
             var staging = !packageBuild ? WorkspaceStagingMode.Evaluation :
                 preparation is null ? WorkspaceStagingMode.PackageCopy : WorkspaceStagingMode.PreparedPackage;
-            using var view = WorkspaceView.Create(
-                rootPath,
-                inputs,
-                runfiles,
-                staging);
+            using var view = WorkspaceView.Create(rootPath, inputs, runfiles, staging);
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");

@@ -10,10 +10,7 @@ namespace RulesMSBuild.ProjectSync;
 
 internal static class GraphEvaluation
 {
-    private sealed class EvaluationState(
-        bool lockedStaticRestore,
-        HashSet<string> packageIdentities,
-        ConcurrentDictionary<string, List<string>> deferred)
+    private sealed class EvaluationState(bool lockedStaticRestore, HashSet<string> packageIdentities)
     {
         private bool standardSdkRestore = true;
         private bool plainReferences = true;
@@ -21,7 +18,7 @@ internal static class GraphEvaluation
 
         internal bool LockedStaticRestore { get; } = lockedStaticRestore;
         internal HashSet<string> PackageIdentities { get; } = packageIdentities;
-        internal ConcurrentDictionary<string, List<string>> Deferred { get; } = deferred;
+        internal ConcurrentDictionary<string, List<string>> Deferred { get; } = new();
         internal bool StandardSdkRestore => Volatile.Read(ref standardSdkRestore);
         internal bool PlainReferences => Volatile.Read(ref plainReferences);
         internal bool GroupRestore => Volatile.Read(ref groupRestore);
@@ -57,7 +54,7 @@ internal static class GraphEvaluation
         var packageIdentities = view?.GraphPackageIdentities(packageBuild) ?? [];
         var evaluationProperties = CreateEvaluationProperties(options, sdkRoot, properties);
         var context = CreateInputContext(options, sdkRoot, restored, inventory);
-        var state = new EvaluationState(lockedStaticRestore, packageIdentities, new ConcurrentDictionary<string, List<string>>());
+        var state = new EvaluationState(lockedStaticRestore, packageIdentities);
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
         var graph = new ProjectGraph(
             entries.Select(path => new ProjectGraphEntryPoint(
@@ -70,9 +67,7 @@ internal static class GraphEvaluation
             new(options, sdkRoot, solution, properties, evaluationProperties, restored),
             inventory, new(lockedStaticRestore, packageIdentities, state.StandardSdkRestore, state.PlainReferences,
                 state.GroupRestore && mappings.Properties.Keys.All(IsGroupRestoreProperty)), graph);
-        {
-            ResolveDeferredInputs(evaluated, inventory, state.Deferred);
-        }
+        ResolveDeferredInputs(evaluated, inventory, state.Deferred);
         return evaluated;
     }
 
@@ -204,11 +199,7 @@ internal static class GraphEvaluation
         {
             throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets: " + relativePath);
         }
-        HashSet<string> declared;
-        List<string> generated;
-        {
-            (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
-        }
+        var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
 
         var instance = project.CreateProjectInstance();
         if (cpp && mappings.CppCliHelpers.TryGetValue(relativePath, out var helper))
