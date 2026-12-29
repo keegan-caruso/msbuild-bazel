@@ -13,6 +13,7 @@ ProjectGroupInfo = provider(
         "srcs": "Owned authored files.",
         "shared_srcs": "Authored files shared with other groups.",
         "closure_srcs": "Authored files from this group and its dependencies.",
+        "source_node": "Direct file declarations for validating explicit graph sources.",
         "source_set": "Shared source membership, content and deferred staging sets.",
         "records": "Shared depset of immutable local group and scope records.",
         "direct_deps": "Direct group label and declaration plan pairs.",
