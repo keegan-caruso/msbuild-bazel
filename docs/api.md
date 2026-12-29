@@ -92,7 +92,7 @@ Run `bazel run //:profile` (or `bazel run //:profile -- execution.json`) to time
 
 ### Build-time contracts
 
-In a development checkout, set `contract_only = True` to build a single JSON contract under `bazel-bin`. Bazel runs ProjectSync as a cacheable action and passes its output directly to GraphBuild. No launcher or source-tree publication is involved. Use this mode for a whole graph with known source and assembly paths, as in the [quick start](../examples/quickstart/BUILD.bazel).
+In a development checkout, set `contract_only = True` to build a single JSON contract under `bazel-bin`. Bazel runs ProjectSync as a cacheable action and passes its output directly to GraphBuild. ProjectSync emits only JSON for this mode, including scoped group contracts. No launcher or source-tree publication is involved. Use this mode for a whole graph with known source and assembly paths, as in the [quick start](../examples/quickstart/BUILD.bazel).
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary")
@@ -228,7 +228,7 @@ The experimental `output_layouts` option on a split grouped Build chooses which 
 | `[]` | No complete project directories |
 | `["App/App.csproj", "Library/Library.csproj"]` | Only the named owned projects' complete directories |
 
-Paths are relative to the workspace and must identify owned projects exactly once. Unknown paths, dependency projects owned by another group, duplicates and use outside a split grouped Build fail analysis. Group roots do not imply output layout selection. A consumer that needs an omitted full directory must request that project's layout from its producer. Individual artifact exports remain available. Partial publication has no complete workspace output; select every owned project, or omit `output_layouts`, when a workspace is required.
+Set `output_layouts = []` on assembly-only producer groups. Otherwise, list the owned project paths needed for application layouts or complete directory exports. Paths are relative to the workspace and must identify owned projects exactly once. Unknown paths, dependency projects owned by another group, duplicates and use outside a split grouped Build fail analysis. Group roots do not imply output layout selection. A consumer that needs an omitted full directory must request that project's layout from its producer. Individual artifact exports remain available. Partial publication has no complete workspace output. Select every owned project, or omit `output_layouts`, when a workspace is required. See the [selected-layout staging measurement](performance.md#private-staging-for-selected-output-files).
 
 ### Explicit workspace sync
 

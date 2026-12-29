@@ -20,7 +20,8 @@ internal sealed record SyncOptions(
     bool InferReferences = false,
     ProjectGroupPlan? GroupPlan = null,
     bool CompileMembership = false,
-    bool ClassifyReferences = false)
+    bool ClassifyReferences = false,
+    bool ContractOnly = false)
 {
     internal GraphMappings ResolvedMappings => Mappings ?? new GraphMappings(null);
     internal bool CompilePlaceholders => InferReferences || CompileMembership;

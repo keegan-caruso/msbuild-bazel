@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed record StarlarkEmission(string Text, GraphContract Contract, PartitionGraph? PartitionGraph, PartitionPlan? Plan);
+internal sealed record StarlarkEmission(string? Text, GraphContract Contract, PartitionGraph? PartitionGraph, PartitionPlan? Plan);
 
 internal static class GraphStarlarkEmitter
 {
@@ -19,6 +19,16 @@ internal static class GraphStarlarkEmitter
         GraphContract contract,
         SyncOptions options)
     {
+        var runtimeOutputs = CollectRuntimeOutputs(evaluated);
+        var artifacts = CollectArtifacts(evaluated);
+        // Contract enrichment and planner validation are shared by both output
+        // modes. Only Starlark-specific discovery and rendering can be skipped.
+        var selection = BuildSelection(evaluated, qualified, contract, runtimeOutputs, artifacts, options);
+        if (options.ContractOnly)
+        {
+            return new StarlarkEmission(null, selection.Contract, selection.PartitionGraph, selection.Plan);
+        }
+
         var outputRoot = options.OutputRoot;
         var view = options.View;
         var graph = evaluated.Graph;
@@ -30,8 +40,6 @@ internal static class GraphStarlarkEmitter
             sources.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray(),
             evaluated.CompilerSources.Keys, qualified.DynamicPatterns, options.DeclaredSources);
 
-        var runtimeOutputs = CollectRuntimeOutputs(evaluated);
-        var artifacts = CollectArtifacts(evaluated);
         var runtimeCopies = CollectRuntimeCopies(runtimeOutputs, artifacts, qualified.DependencyCopies);
         var runfiles = CollectRunfiles(evaluated, qualified, runtimeOutputs);
         var publishOutputs = CollectPublishOutputs(evaluated);
@@ -40,8 +48,9 @@ internal static class GraphStarlarkEmitter
             !node.ProjectInstance.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase));
         var restoreRule = BuildRestoreRule(qualified.Restore, view, managedSdk);
 
-        var (selectionArguments, finalContract, partitionGraph, plan, partitionable, automaticBuild) = BuildSelection(
-            evaluated, qualified, contract, sources, runtimeOutputs, artifacts, options);
+        var (selectionArguments, automaticBuild) = RenderSelectionArguments(
+            evaluated, qualified, selection.Contract, sources, selection.Partitionable, selection.Partition, selection.Plan, options);
+        var (_, finalContract, partitionGraph, plan, partitionable) = selection;
         var guards = BuildMacroGuards(qualified.CachedPackages, partitionable, automaticBuild && plan?.Groups is not null);
 
         var text = Header +
@@ -229,7 +238,7 @@ internal static class GraphStarlarkEmitter
             "        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(restore.Inputs) ?? []) + ",\n" +
             (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
 
-    private sealed record Selection(string Arguments, GraphContract Contract, PartitionGraph? PartitionGraph, PartitionPlan? Plan, bool Partitionable, bool AutomaticBuild);
+    private sealed record Selection(PartitionSelection? Partition, GraphContract Contract, PartitionGraph? PartitionGraph, PartitionPlan? Plan, bool Partitionable);
 
     private sealed record PartitionSelection(
         GraphContract Contract,
@@ -237,13 +246,13 @@ internal static class GraphStarlarkEmitter
         SortedDictionary<string, string[]> ProjectInputs,
         SortedDictionary<string, string[]> ProjectReferences,
         bool ResolveDependencies,
-        bool ReferenceInputs);
+        bool ReferenceInputs,
+        Dictionary<string, string[]>? ProjectPackages);
 
     private static Selection BuildSelection(
         EvaluatedGraph evaluated,
         AnalyzedGraph qualified,
         GraphContract contract,
-        string[] sources,
         Dictionary<string, string[]> runtimeOutputs,
         SortedDictionary<string, string[]> artifacts,
         SyncOptions options)
@@ -263,9 +272,7 @@ internal static class GraphStarlarkEmitter
         var finalContract = partitionSelection?.Contract ?? contract;
         var partitionGraph = partitionSelection?.PartitionGraph;
         var plan = PartitionPlanner.Plan(partitionGraph, options.ResolvedMappings.Partitioning ?? new());
-        var (selectionArguments, automaticBuild) = RenderSelectionArguments(
-            evaluated, qualified, finalContract, sources, partitionable, partitionSelection, plan, options);
-        return new(selectionArguments, finalContract, partitionGraph, plan, partitionable, automaticBuild);
+        return new(partitionSelection, finalContract, partitionGraph, plan, partitionable);
     }
 
     private static PartitionSelection SelectPartitionPlan(
@@ -351,7 +358,11 @@ internal static class GraphStarlarkEmitter
             runtimeOutputs.Values.Select(value => value[1]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == runtimeOutputs.Count &&
             artifacts.Values.All(value => value[0].Length != 0) &&
             graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
-        return new PartitionSelection(updatedContract, partitionGraph, projectInputs, projectReferences, resolveDependencies, referenceInputs);
+        // Package path validation must also run when no Starlark is requested.
+        var projectPackages = qualified.CachedPackages
+            ? projectInputs.Keys.ToDictionary(path => path, path => NuGetLocks.PackagePaths(Path.Combine(evaluated.Root, path), evaluated.AssetsCache))
+            : null;
+        return new PartitionSelection(updatedContract, partitionGraph, projectInputs, projectReferences, resolveDependencies, referenceInputs, projectPackages);
     }
 
     private static (string Arguments, bool AutomaticBuild) RenderSelectionArguments(
@@ -389,8 +400,7 @@ internal static class GraphStarlarkEmitter
             if (qualified.CachedPackages)
             {
                 selectionArguments += "        sandbox_inputs = sandbox_inputs,\n";
-                var projectPackages = projectInputs.Keys.ToDictionary(path => path, path => NuGetLocks.PackagePaths(Path.Combine(evaluated.Root, path), evaluated.AssetsCache));
-                selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(projectPackages) + " if " + selected + " else {},\n";
+                selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(partitionSelection.ProjectPackages) + " if " + selected + " else {},\n";
                 selectionArguments += referenceInputs ? "        reference_inputs = cache_restore,\n" : "";
             }
             else

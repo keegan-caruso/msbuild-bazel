@@ -83,14 +83,14 @@ public sealed class PreparedInputs : InputFixture
         Assert.Equal(expected, Snapshot(Outputs));
     }
 
-    private (int Code, string Stdout, string Stderr) Prepare(string[] sources, string output, string mappings = "-", string stage = "-", string? bindings = null)
+    private (int Code, string Stdout, string Stderr) Prepare(string[] sources, string output, string mappings = "-", string stage = "-", string? bindings = null, params string[] flags)
     {
         string directory = Path.GetDirectoryName(output)!;
         string paths = Path.Combine(directory, "paths.params");
         string inputs = Path.Combine(directory, "inputs.json");
         File.WriteAllText(paths, string.Concat(sources.Select(path => path + "\n")));
         File.WriteAllText(inputs, bindings ?? """{"inputs":[],"packages":[],"packageLock":null}""");
-        return Run(Dotnet, [Runner, "prepare", paths, output, stage, inputs, mappings, SelectedSdk, App, "--configuration", "Release"], Root);
+        return Run(Dotnet, [Runner, "prepare", paths, output, stage, inputs, mappings, SelectedSdk, App, "--configuration", "Release", .. flags], Root);
     }
 
     [Fact]
@@ -121,6 +121,49 @@ public sealed class PreparedInputs : InputFixture
             Assert.Equal(original, Snapshot(sources));
             File.Delete(PathOf("Undeclared.cs"));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContractOnlyPreparationMatchesFullGeneration(bool preparedRestore)
+    {
+        Write("Library/Library.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
+        Write("Library/Code.cs", "public class Library {}");
+        Write(App, Read(App).Replace("</Project>", """<ItemGroup><Compile Remove="Library/**/*.cs" /><ProjectReference Include="Library/Library.csproj" /></ItemGroup></Project>"""));
+        using var scratch = new TemporaryFolder();
+        string mappings = scratch.At("mappings.json");
+        File.WriteAllText(mappings, preparedRestore ? """{"projectDefaults":{"preparedRestore":true}}""" : "{}");
+        string[] sources = [App, "Program.cs", "Library/Library.csproj", "Library/Code.cs"];
+        string full = scratch.At("full");
+        string contractOnly = scratch.At("contract-only");
+        var result = Prepare(sources, full, mappings);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        result = Prepare(sources, contractOnly, mappings, flags: ["--contract-only"]);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(full, Contract)), File.ReadAllBytes(Path.Combine(contractOnly, Contract)));
+        Assert.Equal([Contract], Directory.GetFileSystemEntries(contractOnly).Select(Path.GetFileName).ToArray());
+        Assert.True(File.Exists(Path.Combine(full, Declaration)));
+
+        // JSON-only preparation leaves an unrelated authored sidecar alone.
+        string sidecar = Path.Combine(contractOnly, Declaration);
+        File.WriteAllText(sidecar, "# authored\n");
+        Assert.Equal(0, Prepare(sources, contractOnly, mappings, flags: ["--contract-only"]).Code);
+        Assert.Equal("# authored\n", File.ReadAllText(sidecar));
+        File.WriteAllText(Path.Combine(contractOnly, Contract), "{}");
+        result = Prepare(sources, contractOnly, mappings, flags: ["--contract-only"]);
+        Assert.Contains("Refusing to overwrite an authored", result.Stderr);
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(contractOnly, Contract)));
+        File.Delete(Path.Combine(contractOnly, Contract));
+        File.CreateSymbolicLink(Path.Combine(contractOnly, Contract), Path.Combine(full, Contract));
+        result = Prepare(sources, contractOnly, mappings, flags: ["--contract-only"]);
+        Assert.Contains("Refusing to replace a linked", result.Stderr);
+
+        // Planner validation is required even when its Starlark is not rendered.
+        File.WriteAllText(mappings, """{"partitioning":{"maxPartitions":0}}""");
+        result = Prepare(sources, scratch.At("invalid"), mappings, flags: ["--contract-only"]);
+        Assert.Contains("Invalid partitioning limits", result.Stderr);
+        Assert.False(File.Exists(scratch.At("invalid/" + Contract)));
     }
 
     [Fact]
