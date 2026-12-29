@@ -95,7 +95,9 @@ internal static partial class Preparation
         void Fixture(int value, int add = 0, bool missing = false)
         {
             List<string> script = ["set -euo pipefail", "test ! -e /work/runtime", "test ! -e /opt/rules_msbuild-toolchain",
-                "mkdir result", "cc -shared -fPIC fixture.c -o result/" + library];
+                """test "$TZ" = UTC; test "$SOURCE_DATE_EPOCH" = 315532800; test "$ZERO_AR_DATE" = 1""",
+                """test "$EXTRA_LDFLAGS" = -Wl,--build-id=sha1""",
+                "mkdir result", "cc -shared -fPIC fixture.c \"$EXTRA_LDFLAGS\" -o result/" + library];
             foreach (string name in products.Where(name => name != library))
                 script.Add("cp " + (name.EndsWith(".so") ? "result/" + library : "/bin/true") + " result/" + name);
             script.Add("tar --sort=name --mtime=@0 --owner=0 --group=0 -cf result.tar -C result .");

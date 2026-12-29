@@ -133,8 +133,12 @@ public sealed class NativeBuild
                     foreach (var arg in new[] { "--ro-bind", input, "/tmp/sdk-inputs/" + Path.GetFileName(input) })
                         start.ArgumentList.Add(arg);
             }
+            // Pin the ZIP epoch inside the namespace. Both runtime pins forward
+            // EXTRA_LDFLAGS through eng/native/build-commons.sh to CMake.
             foreach (var arg in new[] { "--chdir", "/source", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
-                "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--", "/bin/bash", Script })
+                "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--setenv", "TZ", "UTC",
+                "--setenv", "SOURCE_DATE_EPOCH", "315532800", "--setenv", "ZERO_AR_DATE", "1",
+                "--setenv", "EXTRA_LDFLAGS", "-Wl,--build-id=sha1", "--", "/bin/bash", Script })
                 start.ArgumentList.Add(arg);
             using var child = Process.Start(start)!;
             child.OutputDataReceived += (_, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
