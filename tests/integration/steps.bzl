@@ -17,16 +17,30 @@ _SYNC = command("run", "//:sync")
 _CHECK = command("run", "//:sync", "--", "--check")
 _TEST = command("test", "//:tests", "--test_output=errors")
 
+def _quickstart_app(contains = [], sync = 1):
+    return command("run", "//:app", "--disk_cache=", "--remote_cache=", contains = contains, spawns = {"MSBuildSyncPrepare": sync, "MSBuildGraph": 1})
+
 QUICKSTART = [
-    command("run", "//:app", contains = ["Hello from MSBuild and Bazel"]),
+    _quickstart_app(["Hello from MSBuild and Bazel"]),
     _TEST,
+    write("App/Program.cs", 'System.Console.WriteLine("updated app body");'),
+    _quickstart_app(["updated app body"], sync = 0),
     write("Library/Auto.cs", 'public class Auto { public const string Value = "auto source"; }'),
     write("App/Program.cs", "System.Console.WriteLine(Auto.Value);"),
-    command("run", "//:app", contains = ["auto source"]),
+    _quickstart_app(["auto source"]),
     struct(absent = "graph.generated.json"),
     struct(absent = "graph.generated.bzl"),
     struct(delete = "Library/Auto.cs"),
     write("App/Program.cs", "return 0;"),
+    _quickstart_app(),
+    write("Library/Library.csproj", """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+  <Target Name="ReadSource" BeforeTargets="Build"><ReadLinesFromFile File="Message.cs" /></Target>
+</Project>"""),
+    command("build", "//:contract", failure = True, contains = ["Compile membership requires plain C# SDK projects"]),
+    write("Library/Library.csproj", """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+</Project>"""),
     _app(),
     write("sources.json", '{"projects":{"Library/Library.csproj":{"compileGlobs":["Library/*.cs"]}}}'),
     _SYNC,

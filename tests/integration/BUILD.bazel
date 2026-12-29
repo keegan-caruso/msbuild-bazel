@@ -371,6 +371,7 @@ test_suite(
         ":nuget_update",
         ":package_locks",
         ":package_sdks",
+        ":project_groups",
         ":quickstart",
         ":solutions",
         ":source_globs",
@@ -390,6 +391,8 @@ integration(
 )
 
 integration(name = "external_projects")
+
+integration(name = "project_groups")
 
 integration(name = "design_time")
 

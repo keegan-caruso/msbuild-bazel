@@ -17,6 +17,7 @@ SOURCES = ["global.json"] + glob(
 msbuild_sync(
     name = "contract",
     srcs = SOURCES,
+    compile_membership = True,
     contract_only = True,
     package_build = False,
     projects = [

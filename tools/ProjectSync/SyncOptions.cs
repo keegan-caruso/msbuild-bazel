@@ -17,7 +17,10 @@ internal sealed record SyncOptions(
     bool SingleNode = false,
     bool PartitionReport = false,
     IReadOnlySet<string>? DeclaredSources = null,
-    bool InferReferences = false)
+    bool InferReferences = false,
+    ProjectGroupPlan? GroupPlan = null,
+    bool CompileMembership = false)
 {
     internal GraphMappings ResolvedMappings => Mappings ?? new GraphMappings(null);
+    internal bool CompilePlaceholders => InferReferences || CompileMembership;
 }
