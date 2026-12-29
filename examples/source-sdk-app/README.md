@@ -4,7 +4,7 @@ This example builds SDK 11.0.101, Core and ASP.NET Core 11.0.1 from the signed .
 
 ## Prerequisites
 
-Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`), `dpkg-deb` and the [Linux .NET prerequisites](../../docs/support.md#downloaded-sdk-platforms). The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID and GID 1000 or 0. The measured guest had 4 CPUs and 8 GiB RAM. We recommend 60 GiB of free space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
+Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`) and the Linux .NET runtime dependencies. The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID and GID 1000 or 0. The measured guest had 4 CPUs and 8 GiB RAM. We recommend 60 GiB of free space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
 
 From the repository root, enter the example. The optional [SDK doctor](../../docs/api.md#check-the-local-build-environment) uses `unshare` from util-linux to probe namespace and proc mount support and reports free space on the Bazel output filesystem. It starts Bazel without building the SDK. A successful probe cannot guarantee that the declared Bubblewrap binary will run under local security policies.
 
@@ -34,7 +34,7 @@ bash ../../msbuild/source_sdk/progress.sh run //:app
 
 Use `build`, `run` or `test`. Put startup options such as `--output_base=/work/base` before the command. The launcher uses the same Bazel overrides as preflight. It checks once a second, so short steps can disappear before the next check. Cache hits have no live output. For build failures, look for the last repository event and first compiler or restore errors in Bazel’s action output. The driver removes scratch logs on exit.
 
-To try [separate runtime, compiler and SDK actions](../../docs/api.md#cache-sdk-components-separately), add `components = True,` inside `dotnet.source_sdk(...)` in [MODULE.bazel](MODULE.bazel) before starting. Use the same commands above. To see repository timings, run `bazel build @dotnet//:layout --output_groups=+profile`.
+To try [separate runtime, compiler and SDK actions](../../docs/api.md#cache-sdk-components-separately), add `components = True,` inside `dotnet.source_sdk(...)` in [MODULE.bazel](MODULE.bazel) before starting. Use the same commands above. To get the sorted lists of completed repositories, run `bazel build @dotnet//:layout --output_groups=+profile`.
 
 Keep the workspace and Bazel output base between edits. App edits leave the SDK inputs unchanged. The compiler and runtime consume the installer tree directly. Run `bazel build @dotnet//:archive` only to export a distribution tarball. This target restores the installer modes and relative links from a manifest recorded before Bazel normalizes outputs. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-ubuntu-arm64).
 

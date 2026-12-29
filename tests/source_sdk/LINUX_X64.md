@@ -28,7 +28,7 @@ bash scripts/managed.sh tests/source_sdk/Qualification/Qualification.csproj boot
 
 Runs the unchanged VMR bootstrap project via `dotnet restore` matching upstream `BootstrapArtifacts` (which upstream skips when the raw archive exists), verifies the raw pin before replacement, and writes generated digest/members to `VMR/artifacts/log/bootstrap-inputs.json`. Preserve that report and `prep-bootstrap.log` (restored feed packages are connected inputs). Does not patch the VMR or build the SDK (producer keeps the [IdentityModel version patch](patches/identitymodel-file-version.patch)). Then run `./prep-source-build.sh --no-bootstrap --bootstrap-rid linux-x64` (acquisition only, not build evidence).
 
-Assemble the Ubuntu 26.04 x64 SDK native closure (requires Python, `dpkg-deb`, host GCC/G++ for Bazel launchers, pinned SDK/Bazel tools, download access, case-sensitive filesystem, nested namespaces, and permitted Bubblewrap; no Docker needed; `--system-bwrap` verifies packaged launcher bytes without changing host policy):
+Assemble the Ubuntu 26.04 x64 SDK native closure (requires Python, host GCC/G++ for Bazel launchers, pinned SDK/Bazel tools, download access, case-sensitive filesystem, nested namespaces, and permitted Bubblewrap; no Docker needed; `--system-bwrap` verifies packaged launcher bytes without changing host policy):
 
 ```sh
 RULES_MSBUILD_DOTNET_ROOT="$(bazelisk run //tests/suites:dotnet -- --print-sdk-root)"
