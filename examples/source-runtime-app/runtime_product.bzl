@@ -18,6 +18,10 @@ def source_runtime_application(name, projects, native_files, provenance, referen
     """
     if runtime_identifier not in ["linux-arm64", "linux-x64"]:
         fail("Unsupported source runtime platform: " + runtime_identifier)
+
+    # Keep the sample's public labels while allowing additional applications.
+    prefix = "runtime" if name == "app" else name + "_runtime"
+    package = prefix + "_package"
     runtime = name + "_source_runtime"
     host = name + "_host"
     build = name + "_build"
@@ -43,20 +47,20 @@ def source_runtime_application(name, projects, native_files, provenance, referen
     msbuild_graph_binary(name = name, graph = ":" + build, assembly = "bin/Release/net10.0/App.dll", runtime_host = ":" + host)
     native.filegroup(name = files, srcs = [":" + name])
     msbuild_graph_test(name = name + "_test", graph = ":" + build, assembly = "bin/Release/net10.0/App.dll", runtime_host = ":" + host, args = ["--verify-product"])
-    pkg_tar(name = "runtime_package", visibility = ["//visibility:public"], srcs = [":" + runtime], strip_prefix = runtime + ".layout", extension = "tar.gz", preserve_mode = True, stamp = 0, allow_duplicates_with_different_content = False)
+    pkg_tar(name = package, visibility = ["//visibility:public"], srcs = [":" + runtime], strip_prefix = runtime + ".layout", extension = "tar.gz", preserve_mode = True, stamp = 0, allow_duplicates_with_different_content = False)
     py_test(
-        name = "runtime_test",
+        name = prefix + "_test",
         srcs = ["runtime_product_test.py", "system_bwrap.py"],
         main = "runtime_product_test.py",
         args = [
             "--runtime=$(rootpath :" + runtime + ")",
             "--graph=$(rootpath :graph)",
             "--app=$(rootpath :" + files + ")",
-            "--package=$(rootpath :runtime_package)",
+            "--package=$(rootpath :" + package + ")",
             "--sandbox=$(rootpath //native:sandbox)",
             "--inventory=$(rootpath runtime-product.json)",
         ] + (["--system-bwrap"] if system_bwrap else []) + ["--native=" + path + "=$(rootpath " + label + ")" for label, path in sorted(native_files.items())],
-        data = [":" + runtime, ":graph", ":" + files, ":runtime_package", "//native:sandbox", "runtime-product.json"] + native_files.keys(),
+        data = [":" + runtime, ":graph", ":" + files, ":" + package, "//native:sandbox", "runtime-product.json"] + native_files.keys(),
         size = "large",
         # This check creates its own filesystem/network namespace to exclude the
         # SDK. The qualified host must permit nested Bubblewrap namespaces.

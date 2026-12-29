@@ -5,6 +5,7 @@ load("//msbuild:groups.bzl", _msbuild_group_contract = "msbuild_group_contract",
 load("//msbuild:sync.bzl", _msbuild_explain = "msbuild_explain", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_profile = "msbuild_profile", _msbuild_sync = "msbuild_sync", _msbuild_update = "msbuild_update")
 load("//msbuild/private:inputs.bzl", _msbuild_file_binding = "msbuild_file_binding", _msbuild_tool = "msbuild_tool")
 load("//msbuild/private:layouts.bzl", _msbuild_layout = "msbuild_layout", _msbuild_native_tool = "msbuild_native_tool", _msbuild_runtime = "msbuild_runtime")
+load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:native_toolchain.bzl", _msbuild_native_toolchain = "msbuild_native_toolchain", _msbuild_native_toolchain_archive = "msbuild_native_toolchain_archive", _msbuild_native_toolchain_packages = "msbuild_native_toolchain_packages")
 load("//msbuild/private:packages.bzl", _msbuild_generated_nuget_package = "msbuild_generated_nuget_package", _msbuild_nuget_dependencies = "msbuild_nuget_dependencies", _msbuild_nuget_package = "msbuild_nuget_package", _msbuild_package_lock = "msbuild_package_lock")
 load("//msbuild/private:product.bzl", _MSBuildProductInfo = "MSBuildProductInfo")
@@ -55,12 +56,15 @@ msbuild_graph_layouts = _msbuild_graph_layouts
 msbuild_graph_output = _msbuild_graph_output
 
 def _project_test(name, project, options):
+    require_static(test_options = options.get(project))
     kwargs = dict(options.get(project, {}))
+    require_static(test_protocol = kwargs.get("test_protocol"), test_runner = kwargs.get("test_runner"))
     if kwargs.get("test_protocol") == "vstest" and not kwargs.get("test_runner"):
         kwargs.setdefault("test_sdk_runner", True)
     msbuild_graph_test(name = name, graph = ":graph", project = project, **kwargs)
 
 def _declare_workspace_common(name, projects, graph, test_projects, mappings, package_lock, test_options, publish, caller):
+    require_static(graph = graph, package_lock = package_lock, test_options = test_options)
     if native.package_name():
         fail("%s must be called from the workspace root" % caller)
     for path in test_options:
@@ -92,10 +96,12 @@ def msbuild_app(name, project, graph = None, tests = [], library = False, mappin
         package_lock: Default archive inventory, also enables update_packages.
         mappings: Optional reviewed ProjectSync mappings, including compileGlobs.
     """
+    require_static(project = project, tests = tests, library = library)
+    if type(tests) != "list":
+        fail("msbuild_app tests must be a list of project paths")
     if project in tests or len({path: True for path in tests}) != len(tests):
         fail("msbuild_app needs distinct application and test projects")
-    test_projects = tests.values() if type(tests) == "dict" else tests
-    if not _declare_workspace_common(name, [project] + tests, graph, test_projects, mappings, package_lock, test_options, True, "msbuild_app"):
+    if not _declare_workspace_common(name, [project] + tests, graph, tests, mappings, package_lock, test_options, True, "msbuild_app"):
         return
     if library:
         msbuild_graph_layout(name = name, graph = ":graph", project = project)
@@ -125,11 +131,14 @@ def msbuild_workspace(name, graph, apps = {}, libraries = {}, tests = {}, mappin
         test_options: Test project path to msbuild_graph_test keyword arguments.
         package_lock: Default NuGet inventory.
     """
+    require_static(apps = apps, libraries = libraries, tests = tests)
+    if any([type(targets) != "dict" for targets in [apps, libraries, tests]]):
+        fail("msbuild_workspace apps, libraries and tests must map names to project paths")
     projects = apps.values() + libraries.values() + tests.values()
     if not projects or len({path: True for path in projects}) != len(projects):
         fail("Expected distinct workspace entry projects")
-    test_projects = tests.values() if type(tests) == "dict" else tests
-    _declare_workspace_common(name, projects, graph, test_projects, mappings, package_lock, test_options, bool(apps), "msbuild_workspace")
+    if not _declare_workspace_common(name, projects, graph, tests.values(), mappings, package_lock, test_options, bool(apps), "msbuild_workspace"):
+        return
     native.alias(name = name, actual = ":graph")
     for target, project in apps.items():
         msbuild_graph_binary(name = target, graph = ":graph", project = project)

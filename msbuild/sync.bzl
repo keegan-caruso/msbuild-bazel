@@ -2,6 +2,7 @@
 
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "SyncProfileSettingInfo", "shell_env_exports")
+load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "require_target_sdk", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
@@ -235,8 +236,23 @@ def msbuild_sync(name, projects = None, mappings = None, inputs = {}, package_lo
         package_locks: Additional package inventories available to evaluation.
         **kwargs: Common Bazel attributes such as visibility and tags.
     """
-    if any([label in inputs for label in build_inputs]):
-        fail("A producer cannot be both inputs and build_inputs")
+    require_static(
+        projects = projects,
+        group = group,
+        srcs = srcs,
+        contract_only = contract_only,
+        compile_membership = compile_membership,
+        infer_references = infer_references,
+        package_build = package_build,
+        package_lock = package_lock,
+        resolve_references = resolve_references,
+    )
+    if package_build == None or compile_membership:
+        require_static(package_locks = package_locks)
+    if compile_membership:
+        require_static(inputs = inputs, build_inputs = build_inputs, mappings = mappings, bindings = bindings)
+    if compile_membership or infer_references:
+        require_static(package_inputs = package_inputs)
     if qualification_cache != None or seed_build_cache != None:
         fail("Project qualification and Build seeding caches were retired; use Bazel action caching")
     if group and (not contract_only or projects != None or srcs != None):
@@ -282,6 +298,7 @@ def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configurati
         mappings: The same graph-wide and per-entry properties supplied to sync.
         **kwargs: Common Bazel attributes.
     """
+    require_static(projects = projects)
     if not projects:
         fail("msbuild_nuget_update requires entry projects")
     _sync(name = name, projects = projects, output = output, configuration = configuration, framework = framework, mappings = mappings, nuget_update = True, **kwargs)
@@ -289,6 +306,8 @@ def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configurati
 def _diagnostic_impl(ctx):
     command = ctx.attr.command
     target = ctx.attr.target
+    if not target.startswith("//"):
+        fail("Use a workspace target such as //:app")
     win_tools = windows_tools(ctx)
     tools = target_native_tools(ctx)
     if tools and unified_native_tools(ctx):
@@ -363,18 +382,21 @@ _diagnostic = rule(
 
 def msbuild_explain(name, target, **kwargs):
     """Compare workspace inputs recorded by Bazel for a local build target."""
-    if not target.startswith("//"):
-        fail("Use a workspace target such as //:app")
     _diagnostic(name = name, command = "explain", target = target, **kwargs)
 
 def msbuild_profile(name, target, **kwargs):
     """Summarize recorded actions and timings for a local build target."""
-    if not target.startswith("//"):
-        fail("Use a workspace target such as //:app")
     _diagnostic(name = name, command = "profile", target = target, **kwargs)
 
 def msbuild_update(name, packages, **kwargs):
-    """Refresh generated locks and graph in a disposable workspace."""
+    """Refresh generated locks and graph in a disposable workspace.
+
+    Args:
+        name: Update target name.
+        packages: Refresh package locks before the graph.
+        **kwargs: Common Bazel attributes.
+    """
+    require_static(packages = packages)
     upgrade = "upgrade" if name == "update" else name + "_upgrade"
     for target, mode in [(name, "update"), (upgrade, "upgrade")]:
         _sync(name = target, projects = ["packages" if packages else "graph", mode], command = "update", **kwargs)

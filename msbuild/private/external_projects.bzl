@@ -35,14 +35,15 @@ def declare_project_references(name, references):
     Returns:
       Labels indexed by project path.
     """
-    prefix = name + "__projects/"
-    labels = {path: ":" + prefix + path for path in references}
+
+    # Paths can contain label syntax or cross a Bazel package boundary.
+    labels = {path: ":" + name + "__projects/" + str(i) for i, path in enumerate(sorted(references))}
     for project, children in references.items():
         for child in children:
             if child not in labels:
                 fail("Unknown synchronized project: " + child)
         _project_references(
-            name = prefix + project,
+            name = labels[project][1:],
             project = project,
             deps = [labels[child] for child in children],
             tags = ["manual"],
