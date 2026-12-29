@@ -88,6 +88,7 @@ def _sync_runner_impl(ctx):
         ctx.attr._sources[DefaultInfo].files,
         [payload],
         "MSBuildSyncBootstrap",
+        path_map = True,
         launcher = build_launcher(ctx),
         sdk_toolchain = _TOOLCHAIN,
         sdk_files = tc.managed,
