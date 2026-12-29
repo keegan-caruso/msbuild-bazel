@@ -99,6 +99,19 @@ internal static class GraphRunner
         {
             contract = DesignTimeBuild.Configure(contract);
         }
+        if (target == "Pack")
+        {
+            // Let NuGet stamp both the package and its symbols at ZIP's epoch
+            // before any signing steps. Never rewrite an existing archive.
+            contract = contract with
+            {
+                Properties = new(contract.Properties, StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Deterministic"] = "true",
+                    ["DeterministicTimestamp"] = "1980-01-01T00:00:00Z"
+                }
+            };
+        }
         using var inputs = new GraphInputs(
             contract, new GraphEvaluationOptions(
             root,
