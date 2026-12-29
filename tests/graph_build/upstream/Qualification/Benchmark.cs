@@ -73,10 +73,12 @@ internal static partial class Program
             Require((code != 0) == fail, $"Unexpected process status {code}, see {log}");
             return timer.Elapsed.TotalSeconds;
         }
-        (double Seconds, JsonObject Report) Graph(string label, bool? expected = true)
+        (double Seconds, JsonObject Report) Graph(string label, bool? expected = true, bool trace = false)
         {
             var path = Combine(results, label + ".bep");
-            var seconds = Execute(GraphCommand(path), label);
+            var command = GraphCommand(path);
+            if (trace) command.ArgumentList.Add("--profile=" + Combine(results, label + ".profile.gz"));
+            var seconds = Execute(command, label);
             var metrics = File.ReadLines(path).Select(line => JsonNode.Parse(line)!["buildMetrics"]).First(m => m != null);
             ValidateActions(label, metrics!["actionSummary"]!, expected, restore);
             var report = Read(Combine(artifact, "report.json"));
@@ -243,7 +245,7 @@ internal static partial class Program
                 var rawLog = Combine(results, label + "-raw.binlog");
                 var graphLog = Combine(results, label + "-graph.binlog");
                 File.Copy(Combine(dir, label + ".binlog"), rawLog);
-                var (graphSeconds, runner) = Graph(label + "-graph");
+                var (graphSeconds, runner) = Graph(label + "-graph", trace: true);
                 Require((int)runner["buildNodeEvaluations"]! == 0, "Unexpected build evaluations");
                 File.Copy(Combine(artifact, "report.binlog"), graphLog);
                 var outputs = Compare();
