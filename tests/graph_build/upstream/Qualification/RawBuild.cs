@@ -105,7 +105,6 @@ internal static partial class Program
         info.Environment["DOTNET_ROOT"] = Sdk;
         info.Environment["DOTNET_HOST_PATH"] = Dotnet;
         info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-        info.Environment.Remove("RULES_MSBUILD_GRAPH_PROFILE");
         if (raw != null)
         {
             info.Environment["NUGET_PACKAGES"] = Combine(raw, ".nuget");

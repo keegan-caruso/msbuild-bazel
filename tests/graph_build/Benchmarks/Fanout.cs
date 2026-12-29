@@ -164,10 +164,10 @@ internal sealed partial class Qualification
         }
         using var targets = File.CreateText(Combine(root, "targets.bazel"));
         targets.WriteLine("""load(":graph.generated.bzl", "app_graph")""");
-        targets.WriteLine("""app_graph(name="whole", cache_restore=True, profile_build=True, split_outputs=True)""");
+        targets.WriteLine("""app_graph(name="whole", cache_restore=True, split_outputs=True)""");
         for (int i = 1; i <= pairs; i++)
             foreach (var name in new[] { "parts", "direct" })
-                targets.WriteLine($"""app_graph(name="{name}{(i == 1 ? "" : i)}", cache_restore=True, profile_build=True, sandbox_inputs={name == "direct"}, partitions={Literal(groups)})""");
+                targets.WriteLine($"""app_graph(name="{name}{(i == 1 ? "" : i)}", cache_restore=True, sandbox_inputs={name == "direct"}, partitions={Literal(groups)})""");
     }
 
     private const string IcedSha256 = "ebfe44e6fe66a921bbca2136cc750285965e0b8ecd4602f34050f8fbb6ea29a5";

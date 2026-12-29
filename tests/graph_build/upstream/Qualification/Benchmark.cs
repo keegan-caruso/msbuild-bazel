@@ -118,7 +118,7 @@ internal static partial class Program
             {
                 const string start = "    msbuild_graph(\n";
                 var parts = text.Split(start);
-                text = ReplaceOne(parts[0], "        profile_build = profile_build,", "        profile_build = False,") + start + parts[1];
+                text = ReplaceOne(parts[0], "        debug_binlog = debug_binlog,", "        debug_binlog = False,") + start + parts[1];
             }
             generated.Edit(Instrument(text, GetFileName(nonce)));
         }
@@ -146,7 +146,7 @@ internal static partial class Program
             }
             var (graphSeconds, report) = Graph(warm ? "continued-graph-baseline" : "graph-seed");
             VerifyReport(contract, report);
-            Require(report.ContainsKey("operations") && report["operations"] == null, "Profiled baseline");
+            Require(!report.ContainsKey("operations"), "Unexpected graph profiling data");
             var outputs = Compare();
             if (warm)
             {
@@ -220,9 +220,9 @@ internal static partial class Program
         void Diagnostics()
         {
             generated.Restore();
-            Require(generated.Text.Contains("profile_build = False"), "Regenerate with profiling-capable ProjectSync");
+            Require(generated.Text.Contains("debug_binlog = False"), "Regenerate with binlog-capable ProjectSync");
             var line = build.Text.Split('\n').First(l => l.StartsWith("app_graph(name=\"graph\",", StringComparison.Ordinal));
-            build.Edit(ReplaceOne(build.Text, line, ReplaceOne(line, "linux_stable_paths=True", "linux_stable_paths=True,profile_build=True")));
+            build.Edit(ReplaceOne(build.Text, line, ReplaceOne(line, "linux_stable_paths=True", "linux_stable_paths=True,debug_binlog=True")));
             var reader = Directory.CreateDirectory(Combine(results, "binlog-reader")).FullName;
             File.Copy(Combine(Repo, "tests/runtime/Inventory.csproj.txt"), Combine(reader, "Reader.csproj"));
             File.Copy(Combine(Repo, "tests/runtime/RawTimingLog.cs.txt"), Combine(reader, "Program.cs"));
@@ -244,7 +244,7 @@ internal static partial class Program
                 var graphLog = Combine(results, label + "-graph.binlog");
                 File.Copy(Combine(dir, label + ".binlog"), rawLog);
                 var (graphSeconds, runner) = Graph(label + "-graph");
-                Require(runner["operations"] != null && (int)runner["buildNodeEvaluations"]! == 0, "Invalid profiled graph");
+                Require((int)runner["buildNodeEvaluations"]! == 0, "Unexpected build evaluations");
                 File.Copy(Combine(artifact, "report.binlog"), graphLog);
                 var outputs = Compare();
                 edits.Verify(baseline!, outputs, kind);
@@ -258,7 +258,7 @@ internal static partial class Program
                     @case = label, graphSeconds, rawSeconds, compilerWorkEquivalent = rawCompilerCalls.Count == graphCompilerCalls.Count,
                     comparedDllPdbResourceFiles = outputs.Count, implementationDigest = outputs[mutation.Text("implDll")]!["sha256"],
                     referenceDigest = outputs[mutation.Text("refDll")]!["sha256"], runner, rawCompilerCalls, graphCompilerCalls,
-                    interpretation = "profiled correctness control; excluded from scored medians",
+                    interpretation = "binary log correctness control; excluded from scored medians",
                 });
             }
             build.Restore();

@@ -71,22 +71,14 @@ internal static partial class Program
     {
         readonly string path;
         readonly SavedFile generated;
-        readonly string instrumented;
         public GraphEdit(string root, string marker)
         {
             path = Combine(root, marker);
             Fresh(path);
             generated = new SavedFile(Combine(root, Generated));
-            instrumented = Instrument(generated.Text, marker);
-            generated.Edit(instrumented);
+            generated.Edit(Instrument(generated.Text, marker));
         }
         public void Mark(string text) => File.WriteAllText(path, text);
-        public void Profile()
-        {
-            const string start = "    msbuild_graph(\n";
-            var parts = instrumented.Split(start);
-            generated.Edit(parts[0] + start + ReplaceOne(parts[1], "        profile_build = profile_build,", "        profile_build = True,"));
-        }
         public void Dispose()
         {
             generated.Restore();

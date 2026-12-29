@@ -96,7 +96,6 @@ internal static partial class Measurement
             command.Environment["DOTNET_ROOT"] = sdk;
             command.Environment["DOTNET_HOST_PATH"] = Combine(sdk, "dotnet");
             command.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-            command.Environment.Remove("RULES_MSBUILD_GRAPH_PROFILE");
             if (proof != null) command.Environment["TEST_UNDECLARED_OUTPUTS_DIR"] = proof;
             if (log == "app.log") command.Environment["RUNTIME_PROVIDER"] = "source";
             Run(command, Combine(results, log));

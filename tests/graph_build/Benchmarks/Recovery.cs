@@ -50,7 +50,7 @@ internal sealed partial class Qualification
         string extra = lane == "default" ? "" : $", cache_restore={!stable}, linux_stable_paths={stable}, {staging}partitions={Literal(groups)}";
         try
         {
-            File.AppendAllText(build, $"\napp_graph(name=\"recovery\", profile_build=True{extra})\n");
+            File.AppendAllText(build, $"\napp_graph(name=\"recovery\"{extra})\n");
             foreach (string name in new[] { "seed", "recovery", "noop", "body", "api" })
             {
                 bool seed = name == "seed", recovery = name == "recovery", edit = name is "body" or "api", readOnly = recovery || name == "noop";
@@ -102,7 +102,7 @@ internal sealed partial class Qualification
                 {
                     seconds, lane, @case = name, stable, executed = reports.Count, actionHits, files = files.Count, cacheBytes = cache["cacheBytes"],
                     spawns, logicalInputBytes, artifactBytes = files.Keys.Sum(file => new FileInfo(Combine(workspace, file)).Length),
-                    restoreExecuted, restoreHits, compilerTasks, runnerAllocatedBytes = reports.Sum(r => (long)r["runnerAllocatedBytes"]!)
+                    restoreExecuted, restoreHits, compilerTasks
                 })!;
                 if (recovery)
                     foreach (string key in new[] { "acReads", "casReads" }) row[key] = cache[key]!.DeepClone();

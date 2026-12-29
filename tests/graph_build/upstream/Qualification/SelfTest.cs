@@ -131,13 +131,12 @@ internal static partial class Program
         var artifact = Combine(temp, "test.graph");
         var workspace = Combine(artifact, "workspace");
         var generated = Combine(temp, Generated);
-        const string original = "    msbuild_graph(\n        srcs = [],\n        profile_build = profile_build,\n    )";
+        const string original = "    msbuild_graph(\n        srcs = [],\n    )";
         File.WriteAllText(generated, original);
         using (var edit = new GraphEdit(temp, "marker"))
         {
             edit.Mark("seed");
-            edit.Profile();
-            Require(File.ReadAllText(generated).Contains("profile_build = True") && File.ReadAllText(generated).Contains("\"marker\""), "Graph instrumentation");
+            Require(File.ReadAllText(generated).Contains("\"marker\""), "Graph instrumentation");
         }
         Require(File.ReadAllText(generated) == original && !Path.Exists(Combine(temp, "marker")), "Restore graph");
         var contract = JsonNode.Parse("""

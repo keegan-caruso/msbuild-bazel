@@ -33,13 +33,10 @@ if (args.Length > 6 && args[6] is "--apply" or "--rekey")
         File.WriteAllText(Path.Combine(args[4], "manifest.json"), document.ToJsonString());
         return;
     }
-    var profileType = assembly.GetType("RulesMSBuild.GraphBuild.GraphProfile", true)!;
-    profileType.GetProperty("Enabled", flags)!.SetValue(null, args.Length > 7 && args[7] == "profile");
     var timer = Stopwatch.StartNew();
     _ = restoreType.GetMethod("Apply", flags)!.Invoke(null, [contract, args[1], args[3], args[4], true, null, sdkDigest.StartsWith("bazel-sdk:", StringComparison.Ordinal)]);
     timer.Stop();
     File.WriteAllText(args[5], JsonSerializer.Serialize(new { seconds = timer.Elapsed.TotalSeconds,
-        profile = profileType.GetProperty("Report", flags)!.GetValue(null),
         files = records.Length, bytes = records.Sum(record => new FileInfo(Path.Combine(args[4], record.Name)).Length),
         scope = "full production Apply with read-only prepared packages; disposable manifest key rebound; excludes setup and MSBuild evaluation" },
         new JsonSerializerOptions { WriteIndented = true }) + "\n");
