@@ -4,7 +4,15 @@ load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", 
 load(":native_tools.bzl", "build_launcher", "unified_native_tools")
 load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
-def _shell_args(ctx, request):
+def _staging_arguments(row):
+    source, destination = row
+    return [source.path, destination]
+
+def _staging_json(row):
+    source, destination = row
+    return json.encode({"source": source.path, "destination": destination})
+
+def _shell_args(ctx, request, staging):
     # Only the pinned v0.1.1 BuildLauncher and the Bash fallback use this wire format.
     args = ctx.actions.args()
     args.add_all([
@@ -23,6 +31,8 @@ def _shell_args(ctx, request):
     ])
     for item in request["inputs"]:
         args.add_all([item["source"], item["destination"]])
+    if staging != None:
+        args.add_all(staging, map_each = _staging_arguments, expand_directories = False)
     return args
 
 def run_direct_graph(ctx, plan, exec_spec):
@@ -71,6 +81,8 @@ def run_direct_graph(ctx, plan, exec_spec):
     # references have a different physical path in the execroot.
     for destination, artifact in selection.compiler_inputs.items():
         direct.add_all([artifact.path, destination])
+    if getattr(selection, "group", None):
+        direct.add_all(selection.compiler_staging, map_each = _staging_arguments, expand_directories = False)
     action_env.update(DOTNET_ISOLATED_ENV)
     if exec_spec.profile:
         action_env["RULES_MSBUILD_GRAPH_PROFILE"] = "1"
@@ -132,6 +144,7 @@ def run_staged_graph(ctx, plan, exec_spec):
     if unused:
         action["unused_inputs_list"] = unused
 
+    staging = plan.selection.compiler_staging if getattr(plan.selection, "producers", None) else None
     if native_launcher and unified_native_tools(ctx):
         request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
         args.update({
@@ -139,12 +152,25 @@ def run_staged_graph(ctx, plan, exec_spec):
             "singleNode": action_env.pop(SINGLE_NODE_ENV, None) == "1",
             "scopedRestore": action_env.pop("RULES_MSBUILD_SCOPED_RESTORE", None) == "1",
         })
-        ctx.actions.write(request, json.encode(args))
+        if staging == None:
+            ctx.actions.write(request, json.encode(args))
+        else:
+            # Args keeps the compiler depset shared through analysis. JSON
+            # permits newlines between fragments; the input objects retain
+            # the unified launcher's existing wire format.
+            content = ctx.actions.args()
+            content.set_param_file_format("multiline")
+            header = json.encode({key: value for key, value in args.items() if key != "inputs"})[:-1] + ',"inputs":['
+            header += ",".join([json.encode(item) for item in args["inputs"]])
+            content.add(header + ("," if args["inputs"] else ""))
+            content.add_joined(staging, map_each = _staging_json, join_with = ",", omit_if_empty = False, expand_directories = False)
+            content.add("]}")
+            ctx.actions.write(request, content)
         action["inputs"] = depset([request], transitive = [action_inputs])
         ctx.actions.run(executable = native_launcher, arguments = ["graph", request.path], **action)
         return
 
-    params = _shell_args(ctx, args)
+    params = _shell_args(ctx, args, staging)
     if native_launcher or linux_stable_paths:
         # Keep large source lists below Linux ARG_MAX.
         params.set_param_file_format("multiline")

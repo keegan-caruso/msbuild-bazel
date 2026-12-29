@@ -366,7 +366,8 @@ def _register_graph(ctx, prepare):
     # Certified C#-only non-AOT graphs and plain shared-restore graphs omit
     # optional SDK payloads (templates, F#, NativeAOT/ILCompiler).
     sdk_inputs = (tc.restore if prepare else tc.managed) if (shared or ctx.attr.managed_sdk) else tc.sdk
-    action_inputs = depset(sources + [contract, runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []), transitive = [sdk_inputs, restore_inputs] + ([lock.validations] if lock else []))
+    compiler_files = getattr(selection, "compiler_files", depset())
+    action_inputs = depset(sources + [contract, runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []), transitive = [sdk_inputs, restore_inputs, compiler_files] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 

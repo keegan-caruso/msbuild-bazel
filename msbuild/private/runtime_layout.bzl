@@ -2,7 +2,7 @@
 
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
-load(":graph_artifacts.bzl", "layout_args", "runtime_inputs", "workspace_selection_args")
+load(":graph_artifacts.bzl", "runtime_layout_args", "workspace_selection_args")
 load(":layouts.bzl", "add_layout_input")
 load(":paths.bzl", "require_safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo")
@@ -33,11 +33,9 @@ def _runtime_layout(ctx):
         selections.append((directory + "/", assembly, shared))
 
     if graph.artifacts:
-        selected = []
-        for prefix, _assembly, destination in selections:
-            selected.extend(runtime_inputs(graph.artifacts, prefix[:-1], destination))
-        args, products = layout_args(ctx, selected)
+        args, products, transitive = runtime_layout_args(ctx, graph.artifacts, [(prefix[:-1], destination) for prefix, _assembly, destination in selections])
     else:
+        transitive = []
         products = [graph.directory]
         args = workspace_selection_args(ctx, graph.directory, selections)
     native = {}
@@ -106,6 +104,7 @@ def _runtime_layout(ctx):
         ctx,
         arguments = ["runtime-layout", request.path, args],
         inputs = products + [graph.contract, request] + ctx.files.native + ctx.files.data,
+        transitive = transitive,
         outputs = [output],
         # Released helpers predate the ASP.NET Core framework dependency.
         mode = "unified" if ctx.attr.framework_name == "Microsoft.AspNetCore.App" else "artifact_tools",
