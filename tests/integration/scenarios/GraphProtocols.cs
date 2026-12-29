@@ -2,16 +2,15 @@ using System.Xml.Linq;
 
 internal sealed partial class Scenario
 {
-    private void Protocols(string probe)
+    private void Protocols(bool sharding)
     {
-        bool coverage = probe == "graph_coverage";
         foreach (string protocol in new[] { "mtp", "vstest" })
         {
             string folder = Directory.CreateDirectory(Scratch + "/" + protocol).FullName;
             foreach (string path in new[] { ModuleFile, "global.json" }) Copy(path, Path.Combine(folder, path));
             In(folder, () =>
             {
-                try
+                void RunMode(bool coverage)
                 {
                     ProtocolFixture(protocol == "mtp", coverage);
                     PackageSync();
@@ -20,8 +19,13 @@ internal sealed partial class Scenario
                         app_graph(name="graph")
 
                         """ + ProtocolTargets(protocol == "mtp", coverage));
-                    if (probe == "graph_protocols") ProtocolTests(protocol);
-                    else ShardTests(protocol, coverage);
+                    if (sharding) ShardTests(protocol, coverage);
+                    else ProtocolTests(protocol);
+                }
+                try
+                {
+                    RunMode(coverage: false);
+                    if (sharding) RunMode(coverage: true);
                 }
                 finally { Reset(); }
             });

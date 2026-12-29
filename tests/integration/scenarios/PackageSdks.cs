@@ -4,7 +4,6 @@ internal sealed partial class Scenario
 {
     private void PackageSdks()
     {
-        bool prepared = Env("PACKAGE_SDK_PREPARED") == "1";
         const string archive = "microsoft.dotnet.arcade.sdk.1.0.0.nupkg";
         using (var package = ZipFile.Open(archive, ZipArchiveMode.Create))
             foreach (var (path, text) in new[] {
@@ -33,7 +32,7 @@ internal sealed partial class Scenario
             msbuild_sync(name="sync",package_build=True,package_lock=":packages",mappings="mapping.json",projects=["App/App.csproj"])
 
             """;
-        void Sync()
+        void Sync(bool prepared)
         {
             Write(BuildFile, authored);
             Bazel("run", "//:sync");
@@ -46,17 +45,20 @@ internal sealed partial class Scenario
             Check(Read("NuGet.Config") == config && Read(GraphWorkspace + "/App/bin/Release/net11.0/NuGet.Config") == config,
                 "Package SDK bootstrap changed authored NuGet.Config");
         }
+        void RejectMissingSdk()
+        {
+            Write(BuildFile, authored.Replace("packages=[\":sdk\"]", "packages=[]"));
+            Contains(Fails("run", "//:sync"), "Microsoft.DotNet.Arcade.Sdk");
+        }
         // Always exercise ordinary Restore before enabling the optional preparation action.
-        bool requested = prepared;
-        prepared = false;
-        Sync();
+        Sync(prepared: false);
         Contains(Bazel("run", "//:app").Replace("\r\n", "\n"), "\ndeclared SDK\n");
         ConfigUnchanged();
-        if (requested)
+        RejectMissingSdk();
+        if (Rid == "linux-arm64")
         {
-            prepared = true;
             Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true,"preparedRestore":true}}""");
-            Sync();
+            Sync(prepared: true);
             Check(Json(Contract)["Restore"] != null, "Missing prepared Restore contract");
             Contains(Bazel("run", "//:app").Replace("\r\n", "\n"), "\ndeclared SDK\n");
             Check((bool?)Json(GraphReport)["preparedRestore"] == true, "Restore was not prepared");
@@ -67,8 +69,7 @@ internal sealed partial class Scenario
             Check(metrics["actionData"]!.AsArray().Where(a => (string?)a!["mnemonic"] == "MSBuildGraphRestore")
                 .Sum(a => (int?)a!["actionsExecuted"] ?? 0) == 0, "Body edit repeated package-SDK Restore");
             ConfigUnchanged();
+            RejectMissingSdk();
         }
-        Write(BuildFile, authored.Replace("packages=[\":sdk\"]", "packages=[]"));
-        Contains(Fails("run", "//:sync"), "Microsoft.DotNet.Arcade.Sdk");
     }
 }
