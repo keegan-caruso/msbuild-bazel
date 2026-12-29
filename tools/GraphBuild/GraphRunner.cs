@@ -84,10 +84,10 @@ internal static class GraphRunner
         if (request.Mode == "prepare")
         {
             PreparedRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Prepared output is required"), options.SingleNode, verifiedDigests, options.TrustedSdk);
-            File.WriteAllText(report, JsonSerializer.Serialize(new
+            File.WriteAllText(report, profile ? JsonSerializer.Serialize(new
             {
                 preparationSeconds = totalTimer.Elapsed.TotalSeconds
-            }));
+            }) : "{}");
             return 0;
         }
         RestoredInputs? prepared;
@@ -280,43 +280,51 @@ internal static class GraphRunner
         long allocatedBefore,
         System.Diagnostics.Stopwatch totalTimer)
     {
-        var intermediates = GraphPublication.Intermediates(inputs, target).ToArray();
+        var intermediates = GraphPublication.Intermediates(inputs, target)
+            .OrderBy(item => item.Directory, StringComparer.Ordinal)
+            .ThenBy(item => item.Reference, StringComparer.Ordinal)
+            .ThenBy(item => item.PublishDirectory, StringComparer.Ordinal)
+            .ToArray();
         var published = new PublishedGraphState(rawContract, intermediates, execution.VerifiedRelativeDigests);
         var buildEvaluation = execution.Evaluation;
-        var profile = options.Profile;
-        long? processPeakRssBytes = null;
-        if (profile && (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()))
+        var data = new Dictionary<string, object?>
         {
-            using var process = System.Diagnostics.Process.GetCurrentProcess();
-            processPeakRssBytes = process.PeakWorkingSet64;
+            ["intermediates"] = intermediates,
+            ["externalProjects"] = contract.ExternalProjects?.Keys.Order(StringComparer.Ordinal),
+            ["evaluatedProjects"] = inputs.Graph.ProjectNodes.Count,
+            ["ownedOnly"] = inputs.OwnedOnly,
+            ["sandboxInputCount"] = sandboxInputCount,
+            ["directReferenceCount"] = sandboxReferences?.Links.References.Count,
+            ["operations"] = GraphProfile.Report,
+            ["preparedRestore"] = prepared is not null,
+            ["partitionRestore"] = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
+            ["cachedPackageRestore"] = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
+            ["readOnlyPreparedPackages"] = prepared?.ReadOnlyPackages == true,
+            ["temporaryDirectoriesRemoved"] = execution.TemporaryDirectoriesRemoved,
+            ["buildNodeEvaluations"] = buildEvaluation?.Evaluations,
+            ["compilerTasks"] = buildEvaluation?.CompilerTasks,
+        };
+        if (options.Profile)
+        {
+            data["restoreSeconds"] = restoreSeconds;
+            data["executionSeconds"] = execution.ExecutionSeconds;
+            data["verificationSeconds"] = execution.VerificationSeconds;
+            data["evaluationSeconds"] = inputs.EvaluationSeconds;
+            data["compilerSeconds"] = buildEvaluation?.CompilerSeconds;
+            data["runnerAllocatedBytes"] = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+            long? processPeakRssBytes = null;
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+            {
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                processPeakRssBytes = process.PeakWorkingSet64;
+            }
+            data["processPeakRssBytes"] = processPeakRssBytes;
+            // MSBuild reports absolute paths in the action's private workspace.
+            data["compilerProjects"] = buildEvaluation?.CompilerProjects;
+            data["inputHashSeconds"] = inputs.InputHashSeconds;
+            data["totalSeconds"] = totalTimer.Elapsed.TotalSeconds;
         }
-        File.WriteAllText(report, JsonSerializer.Serialize(new
-        {
-            intermediates,
-            externalProjects = contract.ExternalProjects?.Keys,
-            evaluatedProjects = inputs.Graph.ProjectNodes.Count,
-            ownedOnly = inputs.OwnedOnly,
-            sandboxInputCount,
-            directReferenceCount = sandboxReferences?.Links.References.Count,
-            operations = GraphProfile.Report,
-            restoreSeconds,
-            preparedRestore = prepared is not null,
-            partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
-            cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
-            readOnlyPreparedPackages = prepared?.ReadOnlyPackages == true,
-            executionSeconds = execution.ExecutionSeconds,
-            verificationSeconds = execution.VerificationSeconds,
-            temporaryDirectoriesRemoved = execution.TemporaryDirectoriesRemoved,
-            evaluationSeconds = inputs.EvaluationSeconds,
-            buildNodeEvaluations = buildEvaluation?.Evaluations,
-            compilerTasks = buildEvaluation?.CompilerTasks,
-            compilerSeconds = profile ? buildEvaluation?.CompilerSeconds : null,
-            runnerAllocatedBytes = profile ? GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore : (long?)null,
-            processPeakRssBytes,
-            compilerProjects = buildEvaluation?.CompilerProjects,
-            inputHashSeconds = inputs.InputHashSeconds,
-            totalSeconds = totalTimer.Elapsed.TotalSeconds
-        }));
+        File.WriteAllText(report, JsonSerializer.Serialize(data));
         return published;
     }
 }
