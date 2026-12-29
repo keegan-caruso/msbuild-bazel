@@ -14,6 +14,26 @@ log_build() {
     fi
 }
 
+build_vmr() {
+    # NuGet must set ZIP timestamps before restore records package hashes.
+    # Pass the properties to the VMR and to child MSBuild processes launched
+    # by individual repos. Never repack signed inputs or component handoffs.
+    export Deterministic=true DeterministicTimestamp=1980-01-01T00:00:00Z
+    log_build /usr/bin/time -v -o build.time ./build.sh -sb --clean-while-building \
+        --configuration Release --arch arm64 --official-build-id 20261119.4 \
+        --source-repository https://github.com/dotnet/dotnet \
+        --source-version d203efbcc95e6e682202de9bfe890a1bfd20a3f9 /p:BuildInParallel=false \
+        /p:Deterministic="$Deterministic" /p:DeterministicTimestamp="$DeterministicTimestamp"
+    cat build.time repositories.log >&2
+}
+
+write_report() {
+    # Leave clocks and live progress in scratch. Completion order can vary.
+    LC_ALL=C sed -nE 's/^.*\[[0-9:.]+\] Building ([[:alnum:]_.-]+)\.\.\.done.*/\1/p' repositories.log |
+        LC_ALL=C sort -u > repositories.txt
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 -cf result.tar repositories.txt
+}
+
 disable_vmr_publish() {
     sha256sum -c <<'HASHES'
 df2d47c986323efd7bc4b416c96822c1622ce830d8243b1cc33cc9f7f79ec7c2  build.sh
@@ -67,11 +87,11 @@ sed -i '/<Target Name="ExtractSdkArchive"/,/<\/Target>/d' eng/extract-sdk-archiv
 sed -i '/<Target Name="DetermineSourceBuiltSdkVersion"/,/<\/Target>/c\  <Target Name="DetermineSourceBuiltSdkVersion"><PropertyGroup><SourceBuiltSdkVersion>11.0.101</SourceBuiltSdkVersion></PropertyGroup></Target>' Directory.Build.targets
 # Preserve the source-build leak checks on the same SDK files.
 sed -i 's|<SdkArchive Include=.*|<SdkArchive Include="$(DotNetSdkExtractDir)**/*" />|' eng/PublishSourceBuild.props
-log_build /usr/bin/time -v -o build.time ./build.sh -sb --clean-while-building --configuration Release --arch arm64 --official-build-id 20261119.4 --source-repository https://github.com/dotnet/dotnet --source-version d203efbcc95e6e682202de9bfe890a1bfd20a3f9 /p:BuildInParallel=false
+build_vmr
 test -z "$(find artifacts/assets -name 'dotnet-sdk-*.tar.gz' -print -quit)"
 if declare -F finish_component >/dev/null; then
     finish_component
-    tar -cf result.tar build.time repositories.log
+    write_report
     exit 0
 fi
 sdk=artifacts/obj/extracted-dotnet-sdk
@@ -83,14 +103,10 @@ for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
     test "$(head -n 1 "$stamp")" = d203efbcc95e6e682202de9bfe890a1bfd20a3f9
     test "$(sed -n '2p' "$stamp")" = 11.0.1
 done
-"$sdk/dotnet" --info > sdk-info.txt
+"$sdk/dotnet" --info >&2
 mv "$sdk" result
 # Bazel normalizes output modes and may stage files as symlinks. Record the
 # original metadata for the optional distribution archive.
 (cd result && LC_ALL=C find . -mindepth 1 -printf '%P\t%m\t%l\n' | LC_ALL=C sort) > sdk.modes
 mv sdk.modes result/
-mkdir evidence
-tail -c 65536 preparation.log > evidence/preparation.log
-tail -c 65536 build.log > evidence/build.log
-cp build.time sdk-info.txt repositories.log evidence/
-tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf result.tar -C evidence preparation.log build.log build.time sdk-info.txt repositories.log
+write_report
