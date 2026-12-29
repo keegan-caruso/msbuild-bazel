@@ -29,6 +29,15 @@ exports_files(
     visibility = ["//visibility:public"],
 )
 
+exports_files(
+    [
+        ".bcr/release.BUILD",
+        ".bcr/smoke/BUILD.bazel",
+        ".bcr/smoke/MODULE.bazel",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
 # Declared sources for independent integration consumers; no checkout access.
 filegroup(
     name = "catalog_web_sources",
@@ -137,6 +146,7 @@ filegroup(
         "//tests/support:starlark_sources",
         "//tools:BUILD.bazel",
         "//tools/ArtifactTools:BUILD.bazel",
+        "//tools/DesktopGraphHost:BUILD.bazel",
         "//tools/GraphBuild:BUILD.bazel",
         "//tools/ProjectSync:BUILD.bazel",
     ],

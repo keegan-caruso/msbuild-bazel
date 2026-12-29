@@ -1,10 +1,8 @@
 .tools
 .cache
 artifacts
-examples/hello
 examples/quickstart
 examples/catalog-web
-tests/fixtures/explicit_acceptance
 tests/fixtures/avalonia
 tests/fixtures/blazor-wasm
 tests/fixtures/windows-desktop
