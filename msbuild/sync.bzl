@@ -6,7 +6,7 @@ load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "require_tar
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs", _shell_runfiles = "shell_runfiles", _write_shell_script = "write_shell_script")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_default_info = "shell_default_info", _shell_launcher_attrs = "shell_launcher_attrs", _write_shell_script = "write_shell_script")
 load("//msbuild/private:sync_preparation.bzl", "prepare_sync", "sync_launcher")
 
 def _source_globs_impl(ctx):
@@ -310,10 +310,7 @@ exec "$dotnet" "$runner" explain "$workspace" %s "$@"
         shell_env_exports(DOTNET_ISOLATED_ENV),
         _quote(target),
     ))
-    return [DefaultInfo(
-        executable = _shell_launcher(ctx, launcher),
-        runfiles = _shell_runfiles(ctx, files = [launcher, host_inputs.input, tc.runner], transitive_files = depset(transitive = [host_inputs.files, tc.runner_support])),
-    )]
+    return [_shell_default_info(ctx, launcher, [host_inputs.input, tc.runner], transitive_files = depset(transitive = [host_inputs.files, tc.runner_support]))]
 
 _explain = rule(
     implementation = _explain_impl,

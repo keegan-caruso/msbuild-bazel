@@ -38,8 +38,8 @@ internal static class TestExecution
     internal static int Run(ProcessStartInfo start, TestOptions options, Runfiles runfiles, string stagingRoot)
     {
         var protocol = TestProtocol.For(options);
-        var output = Environment.GetEnvironmentVariable("TEST_UNDECLARED_OUTPUTS_DIR") ?? Path.Combine(stagingRoot, "test-results");
-        output = Path.GetFullPath(output);
+        var output = Environment.GetEnvironmentVariable("TEST_UNDECLARED_OUTPUTS_DIR") is { Length: > 0 } declared
+            ? Path.GetFullPath(declared) : Path.Combine(stagingRoot, "test-results");
         Directory.CreateDirectory(output);
         var report = Path.Combine(output, "results.trx");
         var xml = Environment.GetEnvironmentVariable("XML_OUTPUT_FILE");

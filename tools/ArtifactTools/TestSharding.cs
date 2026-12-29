@@ -33,7 +33,7 @@ internal static class TestSharding
         var (total, index) = shard;
         if (total == 1 && index == 0)
         {
-            if (Environment.GetEnvironmentVariable("TEST_SHARD_STATUS_FILE") is { } singleShardStatus)
+            if (Environment.GetEnvironmentVariable("TEST_SHARD_STATUS_FILE") is { Length: > 0 } singleShardStatus)
             {
                 File.WriteAllText(singleShardStatus, "");
             }
@@ -63,7 +63,7 @@ internal static class TestSharding
         {
             throw new InvalidDataException("Invalid discovered test name");
         }
-        if (Environment.GetEnvironmentVariable("TEST_SHARD_STATUS_FILE") is { } status)
+        if (Environment.GetEnvironmentVariable("TEST_SHARD_STATUS_FILE") is { Length: > 0 } status)
         {
             File.WriteAllText(status, "");
         }

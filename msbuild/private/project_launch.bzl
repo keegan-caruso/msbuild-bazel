@@ -4,7 +4,7 @@ load(":coverage.bzl", "coverage_source_map")
 load(":artifact_tools.bzl", "require_target_sdk")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
-load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_launcher", "shell_runfiles", "write_shell_script")
+load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
 
 def _runtime_entry(context, file, destination, index):
     entry = {"source": _runfile(context, file), "path": destination, "directory": file.is_directory}
@@ -170,15 +170,15 @@ input="$RULES_MSBUILD_RESOLVED_RUNFILE" """ % _quote(_runfile(ctx, runtime))
             "@@EXPECTED@@": str(ctx.attr.expected_exit_code if test else 0),
         },
     )
-    if app_files:
-        runfiles = shell_runfiles(ctx, files = [launcher, host_inputs.input] + app_files.values(), transitive_files = host_inputs.files)
-    else:
-        runfiles = shell_runfiles(ctx, files = [launcher, runtime, host_inputs.input] + [row.file for row in runtime_data], transitive_files = host_inputs.files)
-    return ([RunEnvironmentInfo(environment = ctx.attr.env)] if test else []) + [DefaultInfo(
-        executable = shell_launcher(ctx, launcher),
-        files = depset(app_files.values() if app_files else [runtime]),
-        runfiles = runfiles,
-    )]
+    files = app_files.values() if app_files else [runtime] + [row.file for row in runtime_data]
+    info = shell_default_info(
+        ctx,
+        launcher,
+        files = [host_inputs.input] + files,
+        transitive_files = host_inputs.files,
+        outputs = depset(app_files.values() if app_files else [runtime]),
+    )
+    return ([RunEnvironmentInfo(environment = ctx.attr.env)] if test else []) + [info]
 
 def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage_sources = None, split_inputs = None):
     """Return the managed MTP/VSTest adapter and test environment.
@@ -268,9 +268,11 @@ exec "$dotnet" "$runner" test-protocol "$request" "$@"
     )
     write_shell_script(ctx, launcher, script)
     host_list = [host_inputs.input] + ([adapter_inputs.input] if adapter_inputs.input != host_inputs.input else [])
-    runfiles = shell_runfiles(
+    info = shell_default_info(
         ctx,
-        files = [launcher, tc.runner, launch_request] + host_list + data_files,
+        launcher,
+        outputs = runtime_files,
+        files = [tc.runner, launch_request] + host_list + data_files,
         transitive_files = depset(transitive = [host_inputs.files, adapter_inputs.files, tc.runner_support, runtime_files] + runner_files),
     )
-    return [RunEnvironmentInfo(environment = ctx.attr.env), DefaultInfo(executable = shell_launcher(ctx, launcher), files = runtime_files, runfiles = runfiles)]
+    return [RunEnvironmentInfo(environment = ctx.attr.env), info]

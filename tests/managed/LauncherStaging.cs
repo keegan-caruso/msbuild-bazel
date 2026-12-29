@@ -120,26 +120,38 @@ public sealed class LauncherStaging : ToolFixture
         Write("bin/app.exe", "pe");
         Write("bin/app.launch.json", "{}");
         Directory.CreateDirectory(PathOf("bin/app.exe.runfiles"));
-        var previousRequest = Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST");
-        var previousManifest = Environment.GetEnvironmentVariable("RUNFILES_MANIFEST_FILE");
-        var previousDir = Environment.GetEnvironmentVariable("RUNFILES_DIR");
+        var previous = new[] { "RULES_MSBUILD_LAUNCH_REQUEST", "RUNFILES_MANIFEST_FILE", "RUNFILES_DIR", "RUNFILES_MANIFEST_ONLY", "TEST_SRCDIR" }
+            .ToDictionary(key => key, Environment.GetEnvironmentVariable);
         try
         {
-            Environment.SetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST", null);
-            Environment.SetEnvironmentVariable("RUNFILES_MANIFEST_FILE", null);
-            Environment.SetEnvironmentVariable("RUNFILES_DIR", null);
+            foreach (var key in previous.Keys)
+                Environment.SetEnvironmentVariable(key, null);
             Assert.True(RulesMSBuild.Runfiles.TryResolveLaunchRequest(out var requestPath, out _, out var context, PathOf("bin/app.exe")));
             Assert.Equal(PathOf("bin/app.launch.json"), requestPath);
             Assert.Equal(Path.GetFullPath(PathOf("bin/app.exe.runfiles")), context);
+
+            Write("bin/app.exe.runfiles_manifest", $"repo/item {PathOf("stale")}\n");
+            var root = Directory.CreateDirectory(PathOf("tree")).FullName;
+            Environment.SetEnvironmentVariable("TEST_SRCDIR", root);
+            var files = RulesMSBuild.Runfiles.ForLauncher(out context, PathOf("bin/app.exe"));
+            Assert.Equal(root, context);
+            Assert.Equal(PathOf("tree", "repo", "item"), files.Resolve("repo/item"));
+
+            Environment.SetEnvironmentVariable("RUNFILES_DIR", root);
+            Environment.SetEnvironmentVariable("RUNFILES_MANIFEST_ONLY", "1");
+            Assert.Throws<InvalidDataException>(() => RulesMSBuild.Runfiles.ForLauncher(out _, PathOf("bin/plain.exe")));
+            Write("tree/MANIFEST", $"repo/item {PathOf("manifest-item")}\n");
+            files = RulesMSBuild.Runfiles.ForLauncher(out context, PathOf("bin/app.exe"));
+            Assert.Equal(PathOf("tree", "MANIFEST"), context);
+            Assert.Equal(PathOf("manifest-item"), files.Resolve("repo/item"));
 
             Write("bin/plain.exe", "pe");
             Assert.False(RulesMSBuild.Runfiles.TryResolveLaunchRequest(out _, out _, out _, PathOf("bin/plain.exe")));
         }
         finally
         {
-            Environment.SetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST", previousRequest);
-            Environment.SetEnvironmentVariable("RUNFILES_MANIFEST_FILE", previousManifest);
-            Environment.SetEnvironmentVariable("RUNFILES_DIR", previousDir);
+            foreach (var (key, value) in previous)
+                Environment.SetEnvironmentVariable(key, value);
         }
     }
 }

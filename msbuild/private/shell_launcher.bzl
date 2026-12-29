@@ -105,14 +105,19 @@ def shell_launcher(ctx, script):
         inputs = [shell.launcher],
         outputs = [executable],
         arguments = [shell.launcher.path, info, executable.path],
-        use_default_shell_env = True,
         toolchain = LAUNCHER_MAKER_TOOLCHAIN,
         mnemonic = "MSBuildShellLauncher",
     )
     return executable
 
-def shell_runfiles(ctx, files = [], transitive_files = None):
-    return ctx.runfiles(files = files, transitive_files = transitive_files).merge(ctx.attr._shell_runfiles_dep[DefaultInfo].default_runfiles)
+def shell_default_info(ctx, script, files, transitive_files = None, outputs = None):
+    executable = shell_launcher(ctx, script)
+    runfiles = ctx.runfiles(files = [script, executable] + files, transitive_files = transitive_files)
+    return DefaultInfo(
+        executable = executable,
+        files = outputs,
+        runfiles = runfiles.merge(ctx.attr._shell_runfiles_dep[DefaultInfo].default_runfiles),
+    )
 
 def write_shell_script(ctx, output, script):
     """Initialize the pinned runfiles library before the generated script body."""
@@ -134,10 +139,17 @@ case "$rules_msbuild_platform" in
         if [[ -n "${RUNFILES_MANIFEST_FILE:-}" ]]; then export RUNFILES_MANIFEST_FILE="$(cygpath -au "$RUNFILES_MANIFEST_FILE")"; fi
         ;;
 esac
-if [[ -n "${RUNFILES_DIR:-}" && "$RUNFILES_DIR" != /* ]]; then export RUNFILES_DIR="$PWD/$RUNFILES_DIR"; fi
-if [[ -n "${RUNFILES_MANIFEST_FILE:-}" && "$RUNFILES_MANIFEST_FILE" != /* ]]; then export RUNFILES_MANIFEST_FILE="$PWD/$RUNFILES_MANIFEST_FILE"; fi
 # --- begin runfiles.bash initialization v3 (with escaped-manifest support) ---
 _f=bazel_tools/tools/bash/runfiles/runfiles.bash
+_rules_msbuild_source_directory() {
+    [[ "${RUNFILES_MANIFEST_ONLY:-0}" != 1 && -f "$1/$_f" ]] || return 1
+    case "$rules_msbuild_platform" in
+        windows) export RUNFILES_DIR="$(cygpath -au "$1")" ;;
+        *) export RUNFILES_DIR="$1"; [[ "$RUNFILES_DIR" = /* ]] || export RUNFILES_DIR="$PWD/$RUNFILES_DIR" ;;
+    esac
+    unset RUNFILES_MANIFEST_FILE
+    source "$RUNFILES_DIR/$_f"
+}
 _rules_msbuild_source_manifest() {
     [[ -f "$1" ]] || return 1
     local row value
@@ -153,19 +165,23 @@ _rules_msbuild_source_manifest() {
         windows) export RUNFILES_MANIFEST_FILE="$(cygpath -au "$1")" ;;
         *) export RUNFILES_MANIFEST_FILE="$1"; [[ "$RUNFILES_MANIFEST_FILE" = /* ]] || export RUNFILES_MANIFEST_FILE="$PWD/$RUNFILES_MANIFEST_FILE" ;;
     esac
+    unset RUNFILES_DIR
     export RUNFILES_MANIFEST_ONLY=1
     source "$value"
 }
-source "${RUNFILES_DIR:-/dev/null}/$_f" 2>/dev/null ||
-    _rules_msbuild_source_manifest "${RUNFILES_MANIFEST_FILE:-/dev/null}" 2>/dev/null ||
-    source "$0.runfiles/$_f" 2>/dev/null ||
+_rules_msbuild_source_manifest "${RUNFILES_MANIFEST_FILE:-/dev/null}" 2>/dev/null ||
+    _rules_msbuild_source_directory "${RUNFILES_DIR:-/dev/null}" 2>/dev/null ||
+    _rules_msbuild_source_manifest "${RUNFILES_DIR:-/dev/null}/MANIFEST" 2>/dev/null ||
+    _rules_msbuild_source_directory "$0.runfiles" 2>/dev/null ||
+    _rules_msbuild_source_manifest "$0.runfiles/MANIFEST" 2>/dev/null ||
     _rules_msbuild_source_manifest "$0.runfiles_manifest" 2>/dev/null ||
     _rules_msbuild_source_manifest "$0.exe.runfiles_manifest" 2>/dev/null ||
     { echo 'msbuild launcher: cannot find the declared runfiles library' >&2; exit 1; }
-unset -f _rules_msbuild_source_manifest; unset _f
+unset -f _rules_msbuild_source_directory _rules_msbuild_source_manifest; unset _f
 # --- end runfiles.bash initialization v3 ---
 set -e
-runfiles_export_envvars
+# The selected location is already exported. runfiles_export_envvars would
+# discover a sibling manifest and silently switch directory lookups to it.
 native_path() {
     case "$rules_msbuild_platform" in
         windows) cygpath -am "$1" ;;

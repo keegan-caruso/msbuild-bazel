@@ -5,22 +5,40 @@ namespace RulesMSBuild;
 internal sealed class Runfiles
 {
     private readonly string? root;
-    private readonly Dictionary<string, string> entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string?> entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> repositories = new(StringComparer.Ordinal);
 
     internal static Runfiles ForLauncher(out string context, string? processPath = null)
     {
         // Do not propagate the outer launch request to child processes.
         Environment.SetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST", null);
         var executable = processPath ?? Environment.ProcessPath!;
-        string?[] paths = [
-            Environment.GetEnvironmentVariable("RUNFILES_MANIFEST_FILE"),
-            executable + ".runfiles_manifest",
-            executable + ".runfiles/MANIFEST",
-            Environment.GetEnvironmentVariable("RUNFILES_DIR"),
-            executable + ".runfiles",
-            Environment.GetEnvironmentVariable("TEST_SRCDIR")
-        ];
-        context = Path.GetFullPath(paths.FirstOrDefault(Path.Exists) ?? throw new InvalidDataException("Missing Bazel runfiles"));
+        var manifestOnly = Environment.GetEnvironmentVariable("RUNFILES_MANIFEST_ONLY") == "1";
+        string? DirectoryContext(string? dir)
+        {
+            if (!Directory.Exists(dir))
+            {
+                return null;
+            }
+            var manifest = Path.Combine(dir, "MANIFEST");
+            if (File.Exists(manifest) && (manifestOnly || OperatingSystem.IsWindows()))
+            {
+                return manifest;
+            }
+            return manifestOnly ? null : dir;
+        }
+
+        var explicitManifest = Environment.GetEnvironmentVariable("RUNFILES_MANIFEST_FILE");
+        var adjacent = executable + ".runfiles_manifest";
+        var inside = executable + ".runfiles/MANIFEST";
+        var path = (File.Exists(explicitManifest) ? explicitManifest : null)
+            ?? DirectoryContext(Environment.GetEnvironmentVariable("RUNFILES_DIR"))
+            ?? DirectoryContext(Environment.GetEnvironmentVariable("TEST_SRCDIR"))
+            ?? (File.Exists(adjacent) ? adjacent : null)
+            ?? (File.Exists(inside) ? inside : null)
+            ?? DirectoryContext(executable + ".runfiles")
+            ?? throw new InvalidDataException("Missing Bazel runfiles");
+        context = Path.GetFullPath(path);
         return new Runfiles(context);
     }
 
@@ -55,8 +73,35 @@ internal sealed class Runfiles
         if (Directory.Exists(path))
         {
             root = path;
-            return;
         }
+        else
+        {
+            ReadManifest(path);
+        }
+
+        // Launch requests use the main repository's apparent names, like rlocation key ''.
+        var mapping = root is null ? ResolveManifest("_repo_mapping") : Path.Combine(root, "_repo_mapping");
+        if (File.Exists(mapping))
+        {
+            foreach (var line in File.ReadLines(mapping))
+            {
+                if (!line.StartsWith(',') || line.StartsWith(",,", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                var fields = line.Split(',');
+                if (fields.Length != 3 || fields[2].Contains('/'))
+                {
+                    throw new InvalidDataException("Invalid runfiles repository mapping: " + line);
+                }
+                Safe(fields[2]);
+                repositories.Add(fields[1], fields[2]);
+            }
+        }
+    }
+
+    private void ReadManifest(string path)
+    {
         if (!File.Exists(path))
         {
             throw new FileNotFoundException("Missing runfiles directory or manifest", path);
@@ -70,20 +115,27 @@ internal sealed class Runfiles
             var escaped = line[0] == ' ';
             var record = escaped ? line[1..] : line;
             var separator = record.IndexOf(' ');
-            var logical = separator < 0 ? record : record[..separator];
-            var physical = separator < 0 ? record : record[(separator + 1)..];
+            if (separator < 0)
+            {
+                throw new InvalidDataException("Missing runfiles manifest separator: " + record);
+            }
+            var logical = record[..separator];
+            string? physical = record[(separator + 1)..];
             if (escaped)
             {
                 logical = Decode(logical);
                 physical = Decode(physical);
             }
             Safe(logical);
-            if (physical.Length == 0 || physical.Contains('\0'))
+            if (physical.Contains('\0'))
             {
-                throw new InvalidDataException("Empty or invalid runfiles manifest target: " + logical);
+                throw new InvalidDataException("Invalid runfiles manifest target: " + logical);
             }
-            physical = Path.GetFullPath(physical);
-            if (entries.TryGetValue(logical, out var previous) && !PhysicalEquals(previous, physical))
+            // Empty runfiles have no physical target. Keep their exact key to shadow directory entries.
+            var absolute = Path.IsPathFullyQualified(physical);
+            physical = physical.Length == 0 ? null : absolute ? Path.GetFullPath(physical) : physical;
+            var comparer = absolute ? RelativePathComponents.NativeComparer : StringComparer.Ordinal;
+            if (entries.TryGetValue(logical, out var previous) && !comparer.Equals(previous, physical))
             {
                 throw new InvalidDataException("Conflicting duplicate runfiles manifest entry: " + logical);
             }
@@ -94,23 +146,62 @@ internal sealed class Runfiles
     internal string Resolve(string logicalPath)
     {
         Safe(logicalPath);
-        string? physical = root is null ? null : Path.GetFullPath(logicalPath, root);
-        if (root is null && !entries.TryGetValue(logicalPath, out physical))
+        var slash = logicalPath.IndexOf('/');
+        if (slash > 0 && repositories.TryGetValue(logicalPath[..slash], out var canonical))
         {
-            for (var separator = logicalPath.LastIndexOf('/'); separator >= 0; separator = logicalPath.LastIndexOf('/', separator - 1))
+            logicalPath = canonical + logicalPath[slash..];
+        }
+        return root is null
+            ? ResolveManifest(logicalPath) ?? throw new FileNotFoundException("Missing declared runfile: " + logicalPath)
+            : Path.GetFullPath(logicalPath, root);
+    }
+
+    private string? ResolveManifest(string logicalPath, int depth = 0)
+    {
+        // Match rules_shell's limit on unresolved symlink chains.
+        if (depth > 32)
+        {
+            throw new InvalidDataException("Too many runfiles symlinks: " + logicalPath);
+        }
+        for (var end = logicalPath.Length; end > 0; end = logicalPath.LastIndexOf('/', end - 1))
+        {
+            var key = logicalPath[..end];
+            if (!entries.TryGetValue(key, out var target))
             {
-                if (entries.TryGetValue(logicalPath[..separator], out var ancestor))
+                continue;
+            }
+            if (target is null)
+            {
+                return null;
+            }
+            if (Path.IsPathFullyQualified(target))
+            {
+                return end == logicalPath.Length ? target : Path.GetFullPath(logicalPath[(end + 1)..], target);
+            }
+            // Relative targets are symlinks in the logical runfiles tree, never paths under cwd.
+            var parent = RelativePathComponents.LogicalParent(key);
+            var parts = parent is null ? new List<string>() : parent.Split('/').ToList();
+            var relative = target.Replace(Path.DirectorySeparatorChar, '/') + logicalPath[end..];
+            foreach (var part in relative.Split('/'))
+            {
+                if (part == "..")
                 {
-                    physical = Path.GetFullPath(logicalPath[(separator + 1)..], ancestor);
-                    break;
+                    if (parts.Count == 0)
+                    {
+                        throw new InvalidDataException("Runfiles symlink escapes the tree: " + key);
+                    }
+                    parts.RemoveAt(parts.Count - 1);
+                }
+                else if (part is not ("" or "."))
+                {
+                    parts.Add(part);
                 }
             }
+            var next = string.Join('/', parts);
+            Safe(next);
+            return ResolveManifest(next, depth + 1);
         }
-        if (physical is null)
-        {
-            throw new FileNotFoundException("Missing declared runfile: " + logicalPath, physical);
-        }
-        return physical;
+        return null;
     }
 
     private static void Safe(string path)
@@ -120,9 +211,6 @@ internal sealed class Runfiles
             throw new InvalidDataException("Expected a safe logical runfiles path: " + path);
         }
     }
-
-    private static bool PhysicalEquals(string left, string right) => string.Equals(left, right,
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static string Decode(string value)
     {

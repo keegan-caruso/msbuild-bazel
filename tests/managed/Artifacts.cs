@@ -232,6 +232,15 @@ public sealed class Artifacts : ArtifactFixture
             ["TEST_SHARD_STATUS_FILE"] = statusFile
         });
         Assert.True(File.Exists(statusFile));
+        Invoke("test-protocol", request, env: new()
+        {
+            ["RULES_MSBUILD_RUNFILES"] = manifest,
+            ["TEST_TMPDIR"] = temp,
+            ["TEST_TOTAL_SHARDS"] = "1",
+            ["TEST_SHARD_INDEX"] = "0",
+            ["TEST_SHARD_STATUS_FILE"] = "",
+            ["TEST_UNDECLARED_OUTPUTS_DIR"] = ""
+        });
     }
 
     [Fact]
