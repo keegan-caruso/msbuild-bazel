@@ -36,9 +36,39 @@ Use a fresh `DIR` and disposable workspaces. Keep the generated profiles and JSO
 | `partitions DIR [--shape 17\|73\|273\|1057\|irregular] [--plan whole\|auto\|manual\|paired] [--jobs N] [--kib N] [--restricted] [--compare PREVIOUS]` | Measure builds and edits, including layout hashes. Use `--profile FILE` with the automatic plan |
 | `sdk DIR --source-workspace SEED` | [Measure a source SDK consumer](../tests/source_sdk/LINUX_ARM64_11.md#larger-end-to-end-test) or substitute `--archive FILE` for a pinned SDK. Options include `--managed-only` for archives, `--native-runfiles`, `--sandbox-inputs`, `--share-restore`, `--ordinary-restore`, `--compact-jvm` and repeated `--bazel-option=FLAG` |
 | `locked DIR --archive SDK --feed LOCAL --inventory LOCK [--infer-references]` | Generate the Iced 1.17.0 fixture. Run `bazelisk run //:sync` inside it, then append `targets.bazel` to `BUILD.bazel` |
+| `incremental DIR [--projects N] [--feed LOCAL] [--bazel-option=FLAG]` | Measure and check build-time Sync and whole-graph Build for seed, no-op, read-only recovery, body edit and source membership edit |
 | `recovery WORKSPACE DIR [--defaults\|--stable]` | Compare [HTTP recovery](../docs/performance.md#bazel-only-recovery-after-project-cache-retirement) and edits on the width-eight locked fixture. Use inferred references for defaults and qualified Ubuntu ARM64 for stable paths |
 | `verify-sdk DIR --sdk SDK [--copy]` | Measure the production tree digest and mutation controls |
 | `verify-packages DIR --workspace ROOT --contract FILE --sdk SDK --prepared TREE [--samples N]` | Verify production payload digests and restore keys. Linux `--apply` supports repeated `--compare-runner DLL`, `--profile` and `--cold`. Only use `--cold` as root in a disposable guest because it drops system page caches |
+
+### Build-time graph controls
+
+On macOS or Linux, use the pinned SDK for the driver and set `RULES_MSBUILD_BAZELISK`
+to the Bazelisk executable. The fixture registers the pinned downloaded SDK as a
+Bazel toolchain. For the 73-project fixture, populate a local feed with the pinned
+Iced package. The fixture validates the archive digest, generates native project
+locks and uses the pinned inventory for the measured builds. The synthetic graph
+defaults to exactly 1,000 projects and uses no NuGet packages.
+
+```sh
+project=tests/graph_build/Benchmarks/Benchmarks.csproj
+evidence="$PWD/.cache/incremental-controls"
+mkdir -p "$evidence/feed"
+curl -fL https://api.nuget.org/v3-flatcontainer/iced/1.17.0/iced.1.17.0.nupkg \
+    -o "$evidence/feed/iced.1.17.0.nupkg"
+bash scripts/managed.sh "$project" incremental "$evidence/locked73" \
+    --projects 73 --feed "$evidence/feed"
+bash scripts/managed.sh "$project" incremental "$evidence/synthetic1000"
+```
+
+Each run uses two Bazel jobs, single-node MSBuild, a fresh loopback HTTP cache
+and two output bases. The driver retains commands, execution logs, Sync phase
+records, Build reports, RSS samples and file manifests in `DIR`. Seed, no-op and
+read-only recovery must match by output path, SHA-256 and Unix mode. The body
+edit changes the application output. The source membership edit adds a C# file
+after restoring the original body. Wall time includes batch Bazel startup and
+analysis. The sampled peak sums RSS across the Bazel command and visible
+descendants, including shared pages and excluding unrelated processes.
 
 ## Archived external benchmark runner
 

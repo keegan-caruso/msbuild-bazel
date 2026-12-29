@@ -10,7 +10,7 @@ import sys
 from threading import Event, Thread
 import time
 
-from process_memory import sample_tree
+from process_memory import darwin_snapshot, sample_tree
 
 
 def measure(command, root):
@@ -18,7 +18,8 @@ def measure(command, root):
     start = time.monotonic()
     with subprocess.Popen(command, cwd=root) as child, ThreadPoolExecutor(1) as pool:
         done = Event()
-        sampler = pool.submit(sample_tree, child.pid, done) if sys.platform == 'linux' else None
+        sampler = pool.submit(sample_tree, child.pid, done, darwin_snapshot if sys.platform == 'darwin' else None) \
+            if sys.platform in ('darwin', 'linux') else None
         try:
             _, status, usage = os.wait4(child.pid, 0)
         finally:

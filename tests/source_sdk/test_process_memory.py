@@ -19,11 +19,9 @@ class SdkBenchmarkTests(unittest.TestCase):
     def test_measure_propagates_failures(self):
         with self.assertRaises(subprocess.CalledProcessError):
             bench.measure([sys.executable, '-c', 'raise SystemExit(37)'], Path.cwd())
-        seconds, rss, memory = bench.measure([sys.executable, '-c', 'pass'], Path.cwd())
+        seconds, rss, _ = bench.measure([sys.executable, '-c', 'pass'], Path.cwd())
         self.assertGreater(seconds, 0)
         self.assertGreater(rss, 0)
-        if sys.platform == 'darwin':
-            self.assertIsNone(memory)
 
     def test_compiler_memory_includes_apphosts_and_managed_servers(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -75,7 +73,7 @@ class SdkBenchmarkTests(unittest.TestCase):
         self.assertEqual(memory['bytesByRoleAtPeak'], {'graph': 50, 'restore': 40})
         self.assertEqual(memory['peakBytesByRole'], {'graph': 70, 'restore': 40, 'compiler': 10})
 
-    @unittest.skipUnless(sys.platform == 'linux', 'live Linux procfs')
+    @unittest.skipUnless(sys.platform in ('darwin', 'linux'), 'native process tree sampling')
     def test_live_child_memory(self):
         child = 'import time; data = bytearray(8388608); time.sleep(0.6)'
         parent = f'import subprocess, sys; subprocess.run([sys.executable, "-c", {child!r}], check=True)'
