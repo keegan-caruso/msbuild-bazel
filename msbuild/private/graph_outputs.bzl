@@ -1,6 +1,6 @@
 """Downstream consumer rules for MSBuild graph outputs, layouts, binaries, and tests."""
 
-load(":graph_artifacts.bzl", "compose_artifacts", "compose_runtime", "require_output_layout", "runtime_inputs", "workspace_selection_args")
+load(":graph_artifacts.bzl", "compose_artifacts", "compose_runtime", "require_output_layout", "runtime_inputs", "runtime_manifest_inputs", "runtime_path_inputs", "workspace_selection_args")
 load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action", "unified_native_tools", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
@@ -80,7 +80,7 @@ def _native_runtime(ctx, graph, directory, assembly, data):
     files[assembly] = entry
     for f in metadata:
         files[f.basename] = f
-    for row in data.to_list():
+    for row in data:
         if not safe_relative_path(row.destination) or row.destination in files:
             fail("Unsafe or conflicting runfile: " + row.destination)
         files[row.destination] = row.file
@@ -115,10 +115,12 @@ def _runtime(ctx, test = False):
         if not safe_relative_path(path):
             fail("Runtime outputs must be safe workspace-relative paths")
     require_output_layout(graph.artifacts, directory, directory = True)
-    for target in ctx.attr.data_paths:
-        if len(target[DefaultInfo].files.to_list()) != 1 or target[DefaultInfo].files.to_list()[0].is_directory:
+    data = []
+    for target, path in ctx.attr.data_paths.items():
+        files = target[DefaultInfo].files.to_list()
+        if len(files) != 1 or files[0].is_directory:
             fail("data_paths requires one file per label")
-    data = depset([struct(file = target[DefaultInfo].files.to_list()[0], destination = path) for target, path in ctx.attr.data_paths.items()])
+        data.append(struct(file = files[0], destination = path))
     automatic = (ctx.attr.automatic_runfiles and graph.artifacts and directory in graph.artifacts.runfiles_extras and
                  assembly.endswith(".dll") and supports_runfiles(ctx, test))
     if ctx.attr.native_runfiles or automatic:
@@ -135,7 +137,7 @@ def _runtime(ctx, test = False):
             None,
             data,
             graph.coverage_sources,
-            split_inputs = runtime_inputs(graph.artifacts, directory, "."),
+            split_inputs = runtime_manifest_inputs(graph.artifacts, directory),
         )
     if (not test or ctx.attr.test_protocol == "executable") and can_split and windows_tools(ctx) and unified_native_tools(ctx):
         return _create_executable_launcher(
@@ -144,7 +146,7 @@ def _runtime(ctx, test = False):
             None,
             data,
             test,
-            split_inputs = runtime_inputs(graph.artifacts, directory, "."),
+            split_inputs = runtime_manifest_inputs(graph.artifacts, directory),
         )
     output = _copy_project_output(ctx, graph, directory, assembly, ".runtime", "MSBuildGraphRuntime")
     if not test or ctx.attr.test_protocol == "executable":
@@ -297,7 +299,7 @@ def _output(ctx):
         for directory, extras in artifacts.trees.items():
             if not path.startswith(directory + "/"):
                 continue
-            selected = [entry for entry in runtime_inputs(artifacts, directory, directory) if entry[1] == path or (ctx.attr.directory and entry[1].startswith(path + "/"))]
+            selected = runtime_path_inputs(artifacts, directory, path, subtree = ctx.attr.directory)
             if not selected:
                 # Extras retain their original logical suffix. Read metadata
                 # and plain subtrees directly without duplicating the layout.

@@ -3,6 +3,7 @@
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "unified_artifact_tools")
+load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
 load(":source_action.bzl", "native_driver", "source_sdk")
 
@@ -78,7 +79,7 @@ def _sdk_layout(ctx):
     # and runtime-only projection, even when requested as top-level targets.
     product = ctx.attr.product
     groups = product[OutputGroupInfo]
-    return [DefaultInfo(files = product.files), OutputGroupInfo(
+    return [product[MSBuildSdkLayoutInfo], DefaultInfo(files = product.files), OutputGroupInfo(
         dotnet = groups.dotnet,
         modes = groups.modes,
         components = getattr(groups, "components", depset()),
@@ -132,13 +133,16 @@ def _runtime_layout(ctx):
 
     # Avoid fetching the compiler and packs when only the runtime is requested.
     names = ["dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"]
-    parts = [f for f in ctx.attr.sdk.files.to_list() if f.basename in names]
-    if len(parts) != len(names):
+    layout = ctx.attr.sdk[MSBuildSdkLayoutInfo]
+    if any([name not in layout.runtime_roots for name in names]):
         fail("Missing VMR runtime components")
+    args = ctx.actions.args()
+    args.add_all([root, ctx.attr.revision], expand_directories = False)
+    args.add_all(layout.runtime, expand_directories = False)
     ctx.actions.run_shell(
-        inputs = parts,
+        inputs = layout.runtime,
         outputs = [root],
-        arguments = [root.path, ctx.attr.revision] + [part.path for part in parts],
+        arguments = [args],
         command = """set -euo pipefail
 mkdir -p "$1"
 cp -pRL "${@:3}" "$1/"
@@ -160,7 +164,7 @@ done
 _source_runtime_layout = rule(
     implementation = _runtime_layout,
     attrs = {
-        "sdk": attr.label(mandatory = True),
+        "sdk": attr.label(providers = [MSBuildSdkLayoutInfo], mandatory = True),
         "revision": attr.string(mandatory = True),
     },
 )

@@ -32,7 +32,7 @@ def declare_artifacts(ctx, prefix, selection):
     omitted_directories = {}
     selected = {project: True for project in ctx.attr.output_layouts} if getattr(ctx.attr, "select_output_layouts", False) else None
     grouped = getattr(selection, "group", None) != None
-    grouped_copies = grouped and len(selection.group.group.owners) > 1
+    grouped_copies = grouped and selection.group.group.multiple_projects
     producers = dict(selection.runtime_files) if selection and not grouped else {}
     copies = {} if grouped else (selection.copies if selection else ctx.attr.runtime_copies)
     outputs = selection.outputs if selection else ctx.attr.project_outputs
@@ -248,6 +248,48 @@ def runtime_inputs(artifacts, directory, destination):
                     seen[path] = True
                     inputs.append((file, path, index))
     return inputs
+
+def runtime_path_inputs(artifacts, directory, path, subtree = False):
+    """Select precise path inputs without scanning unrelated nested copies.
+
+    Args:
+      artifacts: Split graph provider data.
+      directory: Logical output directory containing the path.
+      path: Logical file or subtree requested below the directory.
+      subtree: Include every descendant of the requested path.
+
+    Returns:
+      Only source/destination/index tuples matching the requested path.
+    """
+
+    # Grouped copy-local candidates are basenames at the runtime root. A
+    # nested file or subtree can only intersect direct declared products.
+    relative = path[len(directory) + 1:]
+    inputs = _runtime_selections(artifacts, [(directory, directory)]) if "/" in relative else runtime_inputs(artifacts, directory, directory)
+    return [entry for entry in inputs if entry[1] == path or (subtree and entry[1].startswith(path + "/"))]
+
+def runtime_manifest_inputs(artifacts, directory, destination = "."):
+    """Keep split launcher entries and their precise inputs deferred.
+
+    Args:
+      artifacts: Split graph provider data.
+      directory: Logical output directory.
+      destination: Layout prefix, or "." for the root.
+
+    Returns:
+      Direct entries, deferred copy groups and all referenced input Files.
+    """
+    selections = [(directory, destination)]
+    entries = _runtime_selections(artifacts, selections)
+    files = [file for file, _path, _index in entries]
+    files.extend([index for _file, _path, index in entries if index])
+    copies = []
+    transitive = []
+    for group, destinations in _runtime_copies(artifacts, selections):
+        files.extend({index: True for _owner, _prefix, index in destinations}.keys())
+        transitive.append(group.inputs)
+        copies.append((group.files, destinations))
+    return struct(entries = entries, copies = copies, files = depset(files, transitive = transitive))
 
 def runtime_layout_args(ctx, artifacts, selections, inputs = []):
     """Create complete layouts without flattening grouped runtime depsets.

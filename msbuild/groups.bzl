@@ -1,5 +1,6 @@
 """Declare the projects and source inputs that make up an MSBuild group."""
 
+load("//msbuild/private:group_metadata.bzl", _declare_group = "declare_group")
 load("//msbuild/private:paths.bzl", "safe_relative_path")
 load("//msbuild/private:providers.bzl", "MSBuildCompileMembershipInfo")
 
@@ -11,10 +12,11 @@ ProjectGroupInfo = provider(
         "srcs": "Owned authored files.",
         "shared_srcs": "Authored files shared with other groups.",
         "closure_srcs": "Authored files from this group and its dependencies.",
-        "groups": "Reachable metadata keyed by the group label, including the current group.",
-        "owners": "Project paths mapped to their owning group labels.",
+        "source_set": "Shared source membership, content and deferred staging sets.",
+        "records": "Shared depset of immutable local group and scope records.",
+        "direct_deps": "Direct group label and declaration plan pairs.",
+        "multiple_projects": "Whether this scope contains more than one project.",
         "plan": "Scoped declaration used to validate the evaluated MSBuild graph.",
-        "scopes": "Per-group plan, entry paths and source closure keyed by canonical label.",
     },
 )
 
@@ -24,10 +26,12 @@ ProjectGroupContractsInfo = provider(
         "label": "Canonical Sync target label.",
         "group": "Root ProjectGroupInfo.",
         "contracts": "Contract files keyed by canonical group label.",
+        "plans": "Scoped declaration plans keyed once by the Sync target.",
         "configuration": "Shared MSBuild configuration.",
         "framework": "Optional shared target framework override.",
         "dotnet": "SDK host used for evaluation.",
         "sdk": "SDK files used for evaluation.",
+        "sdk_identity": "Shared identity of the declared SDK artifact set.",
         "sdk_version": "SDK version used for evaluation.",
         "package_lock": "Default Sync package inventory target, if any.",
         "restore_sources_only": "Sync uses authored sources and at most one default lock.",
@@ -44,6 +48,7 @@ ProjectGroupContractInfo = provider(
         "framework": "Optional shared target framework override.",
         "dotnet": "SDK host used for evaluation.",
         "sdk": "SDK files used for evaluation.",
+        "sdk_identity": "Shared identity of the declared SDK artifact set.",
         "sdk_version": "SDK version used for evaluation.",
         "package_lock": "Default Sync package inventory target, if any.",
         "restore_sources_only": "Sync uses authored sources and at most one default lock.",
@@ -52,11 +57,15 @@ ProjectGroupContractInfo = provider(
 )
 
 def _authored_paths(ctx, files):
-    paths = []
+    paths = {}
     for file in files:
         if not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package or file.path != file.owner.name:
             fail("Project group sources must be authored files from the root Bazel package: " + file.path)
-        paths.append(file.path)
+        if not safe_relative_path(file.path):
+            fail("Graph source requires a safe workspace-relative destination: " + file.path)
+        if file.path in ["graph.generated.json", "graph.generated.bzl"]:
+            fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
+        paths[file.path] = True
     return sorted(paths)
 
 def _project_group_impl(ctx):
@@ -64,16 +73,10 @@ def _project_group_impl(ctx):
         fail("msbuild_project_group belongs in the main workspace root BUILD file")
     label = str(ctx.label)
     dependencies = [dep[ProjectGroupInfo] for dep in ctx.attr.deps]
-    groups = {}
-    scopes = {}
-    for dep in dependencies:
-        groups.update(dep.groups)
-        scopes.update(dep.scopes)
-
-    srcs = depset(ctx.files.srcs)
-    shared = depset(ctx.files.shared_srcs)
-    src_paths = _authored_paths(ctx, srcs.to_list())
-    shared_paths = _authored_paths(ctx, shared.to_list())
+    srcs = ctx.files.srcs
+    shared = ctx.files.shared_srcs
+    src_paths = _authored_paths(ctx, ctx.files.srcs)
+    shared_paths = _authored_paths(ctx, ctx.files.shared_srcs)
     project_paths = sorted(ctx.attr.projects)
     if project_paths != [path for path in src_paths if path.endswith(".csproj")]:
         fail("Project group must name each .csproj exactly once in projects and include it in srcs: " + label)
@@ -95,35 +98,11 @@ def _project_group_impl(ctx):
             assembly = assembly + ".dll",
             kind = "Exe" if path in ctx.attr.executable_projects else "Library",
         )
-    groups[label] = struct(
-        projects = projects,
-        sources = sorted(depset(src_paths + shared_paths).to_list()),
-        deps = sorted([dep.label for dep in dependencies]),
-    )
-    owners = {}
-    for group_label in sorted(groups):
-        for path in groups[group_label].projects:
-            if path in owners:
-                fail("Project %s belongs to both %s and %s" % (path, owners[path], group_label))
-            owners[path] = group_label
-    plan = ctx.actions.declare_file(ctx.label.name + ".groups.json")
-    ctx.actions.write(plan, json.encode(struct(root = label, groups = groups)))
-    closure_srcs = depset(transitive = [srcs, shared] + [dep.closure_srcs for dep in dependencies])
-    scopes[label] = struct(name = ctx.label.name, projects = project_paths, srcs = closure_srcs, plan = plan, owners = owners)
+    group = ProjectGroupInfo(**_declare_group(ctx, projects, srcs, shared, src_paths, shared_paths, dependencies))
     return [
-        DefaultInfo(files = depset([plan])),
+        DefaultInfo(files = depset([group.plan])),
         coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "shared_srcs"], dependency_attributes = ["deps"], extensions = ["cs"]),
-        ProjectGroupInfo(
-            label = label,
-            projects = project_paths,
-            srcs = srcs,
-            shared_srcs = shared,
-            closure_srcs = closure_srcs,
-            groups = groups,
-            owners = owners,
-            plan = plan,
-            scopes = scopes,
-        ),
+        group,
     ]
 
 msbuild_project_group = rule(
@@ -142,8 +121,7 @@ msbuild_project_group = rule(
 def _group_contract_impl(ctx):
     group = ctx.attr.group[ProjectGroupInfo]
     sync = ctx.attr.sync[ProjectGroupContractsInfo]
-    scope = sync.group.scopes.get(group.label)
-    if scope == None or scope.plan != group.plan:
+    if sync.plans.get(group.label) != group.plan:
         fail("Group %s is outside the declared groups for Sync %s" % (group.label, sync.label))
     providers = [
         DefaultInfo(files = depset([sync.contracts[group.label]])),
@@ -154,6 +132,7 @@ def _group_contract_impl(ctx):
             framework = sync.framework,
             dotnet = sync.dotnet,
             sdk = sync.sdk,
+            sdk_identity = sync.sdk_identity,
             sdk_version = sync.sdk_version,
             package_lock = sync.package_lock,
             restore_sources_only = sync.restore_sources_only,

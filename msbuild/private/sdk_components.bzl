@@ -14,6 +14,7 @@ def sdk_components(dotnet, files, version):
     root = dotnet.dirname + "/"
     prefix = "sdk/" + version + "/"
     groups = {name: [] for name in ["host", "runtime", "targets", "compiler", "nuget", "packs", "optional", "other"]}
+    identity = {}
     for file in files:
         if not file.path.startswith(root):
             fail("SDK artifacts must be rooted beside dotnet: " + file.path)
@@ -40,8 +41,10 @@ def sdk_components(dotnet, files, version):
             # DotnetTools also supplies symlink targets for Roslyn on macOS.
             kind = "other"
         groups[kind].append(file)
+        identity[file] = True
     components = {key: depset(value) for key, value in groups.items()}
     return struct(
+        identity = identity,
         parts = struct(**components),
         runtime = depset(transitive = [components["host"], components["runtime"]]),
         managed = depset(transitive = [v for k, v in components.items() if k != "optional"]),

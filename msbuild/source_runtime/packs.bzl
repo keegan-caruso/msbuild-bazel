@@ -4,6 +4,7 @@ load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:graph_artifacts.bzl", "require_output_layout")
+load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load(":bootstrap.bzl", "bootstrap_product")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
@@ -61,20 +62,11 @@ _build_apphost = rule(
 def _sdk_impl(ctx):
     # Keep the compiler and its own execution runtime intact. Only the three
     # source-built packs may supply the app's .NETCore.App framework assets.
-    base = ctx.file.muxer.dirname
-    components = ["host", "shared", "sdk"]
-    if not ctx.file.aspnet:
-        components.append("packs/Microsoft.AspNetCore.App.Ref")
-    inputs = [ctx.file.muxer]
-    for file in ctx.files.base:
-        path = file.path.removeprefix(base + "/")
-
-        # The VMR exposes host, shared, sdk and packs as whole trees.
-        # Downloaded SDKs expose individual files under the same paths.
-        if file.is_directory and path == "packs" and not ctx.file.aspnet:
-            inputs.append(file)
-        elif any([path == component or path.startswith(component + "/") for component in components]):
-            inputs.append(file)
+    base = ctx.file.muxer.dirname or "."
+    layout = ctx.attr.base[MSBuildSdkLayoutInfo] if MSBuildSdkLayoutInfo in ctx.attr.base else sdk_layout_info(ctx.file.muxer, ctx.files.base)
+    if layout.dotnet != ctx.file.muxer:
+        fail("SDK subsets must use the same dotnet executable")
+    inputs = [layout.pack_compiler] + ([] if ctx.file.aspnet else [layout.aspnet_ref])
     root = ctx.label.name + "/"
     dotnet = ctx.actions.declare_file(root + "dotnet")
     dirs = [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs"]]
@@ -82,7 +74,7 @@ def _sdk_impl(ctx):
     if ctx.file.aspnet:
         packs.append(ctx.file.aspnet)
     ctx.actions.run_shell(
-        inputs = inputs + packs,
+        inputs = depset([ctx.file.muxer] + packs, transitive = inputs),
         outputs = [dotnet] + dirs,
         arguments = [base, dotnet.dirname] + [p.path for p in packs],
         command = """set -euo pipefail
@@ -105,7 +97,7 @@ fi
 """,
         mnemonic = "SourcePackSdkLayout",
     )
-    return [DefaultInfo(files = depset([dotnet] + dirs)), OutputGroupInfo(dotnet = depset([dotnet]))]
+    return [DefaultInfo(files = depset([dotnet] + dirs)), OutputGroupInfo(dotnet = depset([dotnet])), sdk_layout_info(dotnet, [dotnet] + dirs)]
 
 _sdk_layout = rule(
     implementation = _sdk_impl,
