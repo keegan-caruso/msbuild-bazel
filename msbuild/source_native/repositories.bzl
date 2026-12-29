@@ -47,16 +47,17 @@ def _native(ctx):
         version = item["version"].split(":")[-1]
         files["%s/%s_%s_%s.deb" % (_OVERLAY[name], name, version, item["architecture"])] = item["sha256"]
 
-    download_packages(ctx, files, "arm64", sdk = True)
+    download_packages(ctx, files, "arm64", ctx.attr.controller, sdk = True)
     return ctx.repo_metadata(reproducible = True)
 
-def download_packages(ctx, files, architecture, sdk = False):
+def download_packages(ctx, files, architecture, controller, sdk = False):
     """Fetch a verified Ubuntu package set and expose archive and bwrap.
 
     Args:
         ctx: Repository context.
         files: Ubuntu pool paths mapped to SHA-256 digests.
         architecture: arm64 or x64.
+        controller: Label of the independent downloaded SDK provider.
         sdk: Include the extra account and TLS setup for VMR builds.
     """
     packages = {}
@@ -77,12 +78,13 @@ def download_packages(ctx, files, architecture, sdk = False):
     for download in downloads:
         download.wait()
     ctx.file("BUILD.bazel", """load(%s, "assemble")
-assemble(name = "archive", packages = %s, architecture = %s, sdk = %s)
-""" % (json.encode(str(Label("//msbuild/source_native:assembly.bzl"))), json.encode(packages), json.encode(architecture), sdk))
+assemble(name = "archive", packages = %s, architecture = %s, controller = %s, sdk = %s)
+""" % (json.encode(str(Label("//msbuild/source_native:assembly.bzl"))), json.encode(packages), json.encode(architecture), json.encode(controller), sdk))
 
 native_repositories = repository_rule(
     implementation = _native,
     attrs = {
+        "controller": attr.string(mandatory = True),
         "_runtime": attr.label(default = Label("//:tests/runtime/native-packages.json")),
         "_overlay": attr.label(default = Label("//:tests/source_sdk/native_overlay/packages.json")),
     },

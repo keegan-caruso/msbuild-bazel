@@ -150,6 +150,48 @@ With `components = True, split_fsharp = True` on Mac mini Ubuntu ARM64 (18 GiB l
 
 Earlier cross-host archive-based recovery (MacBook Pro producer → Mac mini read-only consumer over 50 GiB HTTPS cache, rules `770e5087`): producer **2,659.1 s** (`SourceSdkBuild` 1,736.9 s), consumer fetch **77.3 s** + run **11.2 s** (or **80.7 s** cold fetch+run; 11 remote hits, 1 local `dpkg-deb`, matching 411 MB archive SHA-256).
 
+## Standalone runtime managed graphs
+
+One sequential sample per runtime and revision on the same Ubuntu 26.04 ARM64 guest (4 CPUs, 12 GiB) used Bazelisk 1.29.0, Bazel 9.3.3, SDK 11.0.100 and two Bazel jobs. The full-archive baseline (`80559c47`) and projected candidate (`77637b46`) used the same runtime source pins. The table gives command wall seconds.
+
+| Phase | .NET 10.0.0, full / projected | .NET 11.0.0, full / projected |
+| --- | ---: | ---: |
+| Cold Sync | 1,177.13 / 1,232.40 | 1,216.96 / 1,238.55 |
+| Prepared Restore | 46.46 / 47.18 | 47.58 / 44.44 |
+| Managed Build | 1,083.94 / 1,111.92 | 1,206.76 / 1,120.40 |
+| Build no-op | 0.60 / 0.65 | 1.08 / 0.67 |
+
+Cold Sync took 4.7% longer for .NET 10 and 1.8% longer for .NET 11, missing the 50% reduction target. The new projection action took 64.1 and 68.1 s. The qualification action took 1,162.0 / 1,155.7 s for .NET 10 and 1,200.6 / 1,159.1 s for .NET 11 (full / projected). Private MSBuild Build accounted for about 1,100 s of projected Sync and invoked the compiler 693 and 812 times respectively, the same counts as the full-archive control.
+
+Both revisions reused prefetched downloads. The baseline disabled action caches and restarted Bazel between Restore and Build. The candidate used a disk cache, primed repository setup with `aquery`, and selected the same SDK archive through the product's `dotnet_bootstrap` repository so direct and package analysis shared one Sync configuration. The candidate's .NET 11 Sync reused the cached ProjectSync bootstrap.
+
+To repeat, use each revision's [10.0.0](../examples/source-runtime-app/README.md#linux-arm64-with-bazel) and [11.0.0](../examples/standalone-runtime-11/README.md) example on the pinned guest. Set `base` to a fresh output base per example and revision, `repo_cache` to a populated repository download cache, and `logs` to a directory for the run's logs and profiles.
+
+```bash
+flags=(--jobs=2 --lockfile_mode=off --repo_contents_cache=
+  --repository_cache="$repo_cache" --remote_cache= --disk_cache=
+  --@rules_msbuild//msbuild:sync_profile
+  --action_env=RULES_MSBUILD_SYNC_PROFILE=1 --action_env=RULES_MSBUILD_GRAPH_PROFILE=1)
+measure_phase() {
+  local phase=$1 target=$2
+  shift 2
+  time bazelisk --output_base="$base" build "@dotnet//:$target" \
+    "${flags[@]}" "$@" --profile="$logs/$phase.profile.gz" \
+    --execution_log_json_file="$logs/$phase.execution.json"
+}
+
+mkdir -p "$logs"
+measure_phase sync sync
+measure_phase restore restore
+bazelisk --output_base="$base" shutdown
+measure_phase graph graph --output_groups=+diagnostics
+measure_phase noop graph --output_groups=+diagnostics
+```
+
+For the projected run, keep Bazel running after Restore and set `--disk_cache` to a shared fresh cache. Add `--extra_toolchains=@@rules_msbuild++dotnet+dotnet_bootstrap//:sdk_registered` to the build and the preflight `aquery` of Sync and package dependencies. Request `+restore_src,+restore_eng,+build_src,+build_eng,+root_files,+projection_inventory` as additional Sync output groups. Compare parsed contracts and hash inventories after the build.
+
+Same-guest read-only recovery took 101.64 and 102.78 s with seven cache hits per runtime. The CoreCLR-only edit took 146.94 and 150.08 s with one projection spawn and six hits. These are separate controls on the projected managed graph. See [qualification and product scope](support.md#standalone-coreclr-with-bazel).
+
 ## Graph benchmark controls
 
 On macOS ARM64 with SDK 11.0.100, the [managed driver](../benchmarks/README.md#managed-graph-benchmarks) passed `synthetic --projects 3 --samples 1` with authored and generated conservative contracts. In `lanes`, two edits each with warm and clean MSBuild matched graph outputs by path and SHA-256. Restore was timed separately. The `publish --width 3 --kib 3 --split` fixture matched the previous generator at `aa338c15` across 104 files, comparing parsed JSON and Starlark and all other bytes directly. These controls check the harness and leave full SDK production and HTTP recovery timings at their recorded revisions.

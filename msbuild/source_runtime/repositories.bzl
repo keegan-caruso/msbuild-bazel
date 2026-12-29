@@ -105,7 +105,7 @@ def standalone_repositories(ctx, tag, names):
         names[name] = True
     inventory = Label(metadata + "nuget.lock.json")
     nuget_repositories(ctx, packages, inventory, names)
-    native_repositories(native_name, arch, source, system_bwrap = tag.system_bwrap)
+    native_repositories(native_name, arch, source, "@" + bootstrap + "//:sdk_toolchain", system_bwrap = tag.system_bwrap)
     sdk_archive(
         name = bootstrap,
         platform = platform,
