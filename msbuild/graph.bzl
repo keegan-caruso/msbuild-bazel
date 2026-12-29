@@ -37,7 +37,7 @@ msbuild_graph_output = _msbuild_graph_output
 msbuild_graph_test = _msbuild_graph_test
 
 def _runner(ctx):
-    tc = ctx.toolchains["//msbuild:toolchain_type"]
+    tc = ctx.toolchains[_TOOLCHAIN]
     output = ctx.actions.declare_directory(ctx.label.name + ".runner")
     bootstrap_project(
         ctx,
@@ -57,10 +57,10 @@ def _runner(ctx):
 msbuild_graph_runner = rule(
     implementation = _runner,
     attrs = {
-        "_sources": attr.label(default = "//tools/GraphBuild:sources"),
-        "_project": attr.label(default = "//tools/GraphBuild:GraphBuild.csproj", allow_single_file = True),
+        "_sources": attr.label(default = Label("//tools/GraphBuild:sources")),
+        "_project": attr.label(default = Label("//tools/GraphBuild:GraphBuild.csproj"), allow_single_file = True),
     },
-    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )
 
 def _restore_outputs(ctx):
@@ -255,7 +255,7 @@ def _build_outputs(ctx, selection, profile, partial_output_layouts):
     return struct(output = output, root = root, outputs = outputs, artifacts = artifacts, diagnostics = diagnostics, intermediates = intermediates)
 
 def _register_graph(ctx, prepare):
-    tc = ctx.toolchains["//msbuild:toolchain_type"]
+    tc = ctx.toolchains[_TOOLCHAIN]
     group = _group_contract(ctx, tc)
     partial_output_layouts = _partial_output_layouts(ctx, group) if not prepare else False
     if MSBuildCompileMembershipInfo in ctx.attr.contract and (ctx.attr.target != "Build" or prepare and not (group and ctx.attr.cache_restore)):
@@ -499,7 +499,7 @@ _COMMON_GRAPH_ATTRS = {
     "automatic_stable_paths": attr.bool(default = True),
     "linux_stable_paths": attr.bool(default = False, doc = "Use bubblewrap on Linux for stable graph paths."),
     "_staged_graph_template": attr.label(default = Label("//msbuild/private:staged_graph.sh.tpl"), allow_single_file = True),
-    "_linux_stable_paths": attr.label(default = "//msbuild:graph-sandbox.sh", allow_single_file = True),
+    "_linux_stable_paths": attr.label(default = Label("//msbuild:graph-sandbox.sh"), allow_single_file = True),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }
 
@@ -520,13 +520,13 @@ _RESTORE_ATTRS = {
 _msbuild_graph = rule(
     implementation = _build_action,
     attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
-    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
     implementation = _restore_action,
     attrs = _COMMON_GRAPH_ATTRS | _RESTORE_ATTRS,
-    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):

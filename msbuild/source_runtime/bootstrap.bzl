@@ -19,7 +19,7 @@ producer_transition = transition(
 
 def _product_impl(ctx):
     actual = ctx.attr.actual[0]
-    result = [DefaultInfo(files = actual.files)]
+    result = [DefaultInfo(files = actual[DefaultInfo].files)]
     for info in [MSBuildLayoutInfo, MSBuildGraphInfo, MSBuildProductInfo]:
         if info in actual:
             result.append(actual[info])
@@ -31,6 +31,6 @@ bootstrap_product = rule(
     attrs = {
         "bootstrap": attr.string(mandatory = True),
         "actual": attr.label(cfg = producer_transition, mandatory = True),
-        "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
+        "_allowlist_function_transition": attr.label(default = Label("@bazel_tools//tools/allowlists/function_transition_allowlist")),
     },
 )
