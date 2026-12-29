@@ -46,9 +46,9 @@ def _unified_cache_restore_package_free(env, targets):
 def _independent_partition(env, targets):
     restore = paths(action(targets.restore, "MSBuildGraphRestore").inputs)
     build = paths(action(targets.app, "MSBuildGraph").inputs)
-    env.expect.that_collection(restore).contains("tests/analysis/App.csproj")
+    env.expect.that_collection(restore).contains_at_least(["tests/analysis/App.csproj", "tests/analysis/sdk.txt"])
     env.expect.that_collection(restore).not_contains("tests/analysis/Source.cs")
-    env.expect.that_collection(build).contains("tests/analysis/Source.cs")
+    env.expect.that_collection(build).contains_at_least(["tests/analysis/Source.cs", "tests/analysis/sdk.txt"])
     dll = "tests/analysis/independent__app.graph/files/app/App.dll"
     env.expect.that_collection(paths(targets.project[DefaultInfo].files)).contains_exactly([dll])
     env.expect.that_collection(paths(action(targets.file, "Symlink").inputs)).contains_exactly([dll])
