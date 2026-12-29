@@ -85,6 +85,7 @@ internal sealed partial class Scenario
 
         GroupBuildsWithDirectCompilerReferences();
         SelectedGroupBuilds();
+        SelectedGroupPathExports();
     }
 
     private static string SelectGroupLayouts(string declarations) => declarations
@@ -175,6 +176,49 @@ internal sealed partial class Scenario
         Bazel("build", "//:delivery", "//:second_delivery", "//:library", "--jobs=1");
         Check(Hash(metadata) == digest && FileModeBits(metadata) == mode, "Missing selected tree member was not repaired");
         Verify("selected repair", 4);
+    }
+
+    private void SelectedGroupPathExports()
+    {
+        Reset();
+        Diamond();
+        Write("Extra/Extra.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
+        Write("Extra/Code.cs", "public static class Extra { public static int Value() => 7; }");
+        string declarations = SelectGroupLayouts(GroupBuildDeclarations)
+            .Replace("\"msbuild_group_contract\", \"msbuild_project_group\")", "\"msbuild_group_contract\", \"msbuild_project_group\", \"msbuild_graph_output\")")
+            .Replace("projects = [\"App/App.csproj\"], framework", "projects = [\"App/App.csproj\", \"Extra/Extra.csproj\"], framework")
+            .Replace("glob([\"App/*\"])", "glob([\"App/*\", \"Extra/*\"])")
+            .Replace(", compile_membership = True", "");
+        Write(BuildFile, declarations + """
+            msbuild_graph_output(name = "metadata", graph = ":app_build", path = "App/bin/Release/net11.0/App.deps.json")
+            msbuild_graph_output(name = "copy_file", graph = ":app_build", path = "App/bin/Release/net11.0/Right.dll")
+            msbuild_graph_output(name = "exact_file", graph = ":app_build", path = "App/bin/Release/net11.0/App.dll")
+            msbuild_graph_output(name = "missing_file", graph = ":app_build", path = "App/bin/Release/net11.0/absent.txt")
+            msbuild_graph_output(name = "omitted_file", graph = ":app_build", path = "Extra/bin/Release/net11.0/Extra.deps.json")
+            msbuild_graph_output(name = "workspace_file", graph = ":app_build", path = "other/file.txt")
+            """);
+        Bazel("build", "//:metadata", "//:copy_file", "//:exact_file", "//:delivery", "//:control", "--jobs=1");
+        VerifyGroupLayout("mixed selected path exports", "delivery", "control");
+        VerifyGroupPublication("app_build", "App", true);
+        VerifyGroupPublication("app_build", "Extra", false, false);
+        foreach ((string export, string file) in new[] { ("metadata", "App.deps.json"), ("copy_file", "Right.dll"), ("exact_file", "App.dll") })
+        {
+            string expected = "bazel-bin/delivery.layout/" + file;
+            string actual = $"bazel-bin/{export}/{file}";
+            Check(Hash(actual) == Hash(expected) && FileModeBits(actual) == FileModeBits(expected), export + " bytes or mode differ");
+        }
+        Contains(Fails("build", "//:missing_file", "--jobs=1"), "Missing graph output: App/bin/Release/net11.0/absent.txt");
+        Contains(Fails("build", "//:omitted_file", "--jobs=1"), "Output layout omitted for Extra/Extra.csproj");
+        Contains(Fails("build", "//:workspace_file", "--jobs=1"), "No complete workspace output for other/file.txt");
+
+        Replace("App/App.csproj", """<ProjectReference Include="../Right/Right.csproj" />""",
+            """<ProjectReference Include="../Right/Right.csproj" Condition="'$(Configuration)' == 'Debug'" />""");
+        Replace("App/Code.cs", "Left.Value() + Right.Value()", "Left.Value()");
+        Bazel("build", "//:metadata", "//:delivery", "//:control", "--jobs=1");
+        VerifyGroupLayout("inactive selected copy", "delivery", "control");
+        Check(!File.Exists("bazel-bin/delivery.layout/Right.dll"), "Inactive selected copy leaked into delivery");
+        Contains(Fails("build", "//:copy_file", "--jobs=1"), "Missing graph output: App/bin/Release/net11.0/Right.dll");
+        Console.WriteLine("Mixed selected path exports matched metadata, exact files and conditional runtime copies");
     }
 
     private void GroupBuildsWithDirectCompilerReferences()
