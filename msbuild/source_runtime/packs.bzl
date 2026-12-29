@@ -140,7 +140,7 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
         kind = "ref",
         driver = ":pack_driver",
         graph = ":graph",
-        manifest = "src/installer/pkg/sfx/Microsoft.NETCore.App/PackageOverrides.txt",
+        manifest = native.package_relative_label("src/installer/pkg/sfx/Microsoft.NETCore.App/PackageOverrides.txt"),
         **common,
     )
     _build_pack(
@@ -152,7 +152,7 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
     )
     _build_apphost(
         name = "Microsoft.NETCore.App.Host.linux-arm64",
-        host = "@" + prefix + "_native//:host_apphost",
+        host = native.package_relative_label("@" + prefix + "_native//:host_apphost"),
         **common,
     )
     for target, pack in {
@@ -167,7 +167,7 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
             name = "Microsoft.AspNetCore.App.Ref",
             kind = "aspnet",
             driver = ":pack_driver",
-            graph = web + "graph",
+            graph = native.package_relative_label(web + "graph"),
             manifest = Label(":11.0.1/aspnet/projects.json"),
             **common,
         )

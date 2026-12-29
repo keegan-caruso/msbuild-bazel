@@ -75,7 +75,7 @@ def _sdk_layout(ctx):
     # and runtime-only projection, even when requested as top-level targets.
     product = ctx.attr.product
     groups = product[OutputGroupInfo]
-    return [product[MSBuildSdkLayoutInfo], DefaultInfo(files = product.files), OutputGroupInfo(
+    return [product[MSBuildSdkLayoutInfo], DefaultInfo(files = product[DefaultInfo].files), OutputGroupInfo(
         dotnet = groups.dotnet,
         modes = groups.modes,
         components = getattr(groups, "components", depset()),
@@ -96,7 +96,7 @@ def _archive(ctx):
     modes = mode_files[0]
     archive = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")
     ctx.actions.run_shell(
-        inputs = depset([modes], transitive = [ctx.attr.layout.files]),
+        inputs = depset([modes], transitive = [ctx.attr.layout[DefaultInfo].files]),
         outputs = [archive],
         arguments = [root, modes.path, archive.path],
         command = """set -euo pipefail

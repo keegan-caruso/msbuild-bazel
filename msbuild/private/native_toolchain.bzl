@@ -77,7 +77,7 @@ def _native_toolchain_packages(ctx):
     packages = []
     archives = []
     for target, digest in ctx.attr.packages.items():
-        files = target.files.to_list()
+        files = target[DefaultInfo].files.to_list()
         if len(files) != 1 or not files[0].basename.endswith(".deb"):
             fail("Each native toolchain package must provide one .deb file")
         archive = files[0]

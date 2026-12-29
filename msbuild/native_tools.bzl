@@ -47,7 +47,7 @@ def msbuild_native_tools(name, runtime_identifier, artifact_tools, build_launche
         name = name,
         toolchain = ":" + name + "_impl",
         toolchain_type = Label("//msbuild:native_tools_type"),
-        exec_compatible_with = [Label(value) for value in SDK_PLATFORMS[runtime_identifier]],
+        exec_compatible_with = SDK_PLATFORMS[runtime_identifier],
     )
 
 def _native_tools_archive(ctx):
@@ -159,8 +159,8 @@ def released_toolchains(name):
     for rid in _RELEASES:
         native.toolchain(
             name = "released_" + rid,
-            toolchain_type = ":native_tools_type",
-            exec_compatible_with = [Label(value) for value in SDK_PLATFORMS[rid]],
+            toolchain_type = Label(":native_tools_type"),
+            exec_compatible_with = SDK_PLATFORMS[rid],
             target_settings = [":use_" + name],
-            toolchain = "@msbuild_tools_" + rid.replace("-", "_") + "//:tools_impl",
+            toolchain = Label("@msbuild_tools_" + rid.replace("-", "_") + "//:tools_impl"),
         )

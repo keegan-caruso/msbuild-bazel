@@ -7,7 +7,7 @@ load(":bootstrap.bzl", "producer_transition")
 _package_test = graph_test_rule(
     extra_attrs = {
         "bootstrap": attr.string(mandatory = True),
-        "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
+        "_allowlist_function_transition": attr.label(default = Label("@bazel_tools//tools/allowlists/function_transition_allowlist")),
     },
     cfg = producer_transition,
 )
@@ -46,7 +46,7 @@ export LC_ALL=C
     )
     msbuild_graph(
         name = name + "_build",
-        contract = ":check-contract.json",
+        contract = native.package_relative_label(":check-contract.json"),
         srcs = [],
         input_paths = {Label(":check/" + file): file for file in ["Check.csproj", "Program.cs"]},
         project_outputs = {"Check.csproj|net11.0": ["bin/Release/net11.0", "Check.dll", "Exe"]},
