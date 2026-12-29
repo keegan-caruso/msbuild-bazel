@@ -223,6 +223,8 @@ def layouts_tests(name, common):
     for case, attrs, message in [
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
         ("diagnostics", {"test_diagnostics": True}, "test_diagnostics currently requires VSTest"),
+        ("allow_empty", {"allow_empty_tests": True}, "Executable tests do not support"),
+        ("filter", {"test_filter_argument": "--filter"}, "Executable tests do not support"),
         ("runner", {"test_runner": ":executable_test_tool"}, "test_runner and test_adapters are only supported by VSTest"),
         ("adapters", {"test_adapters": [":executable_test_tool"]}, "test_runner and test_adapters are only supported by VSTest"),
     ]:
@@ -279,6 +281,21 @@ def layouts_tests(name, common):
         **common,
     )
     analysis_test(name = name + "_split_outputs", target = ":split", impl = _split_outputs)
+    for suffix, extras in [
+        ("repeat", ["Extra.dll", "Extra.dll"]),
+        ("implicit", ["App.deps.json"]),
+    ]:
+        target = "duplicate_metadata_" + suffix
+        msbuild_graph(
+            name = target,
+            split_outputs = True,
+            project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"]},
+            project_artifacts = {"App.csproj|net10.0": ["", ""]},
+            runfiles_extras = {"app": extras},
+            **common,
+        )
+        msbuild_graph_binary(name = target + "_app", graph = ":" + target, project = "App.csproj", native_runfiles = True, tags = ["manual"])
+        failure_test(name + "_" + target, ":" + target + "_app", "Invalid or duplicate runfile metadata")
     msbuild_graph(
         name = "selected",
         split_outputs = True,
@@ -356,6 +373,9 @@ def layouts_tests(name, common):
         ("exit_protocol", {"expected_exit_code": 100, "test_protocol": "mtp"}, "expected_exit_code requires"),
         ("settings", {"test_settings": "settings.xml", "test_settings_output": "generated.xml"}, "Declare either test_settings or test_settings_output"),
         ("test_directory", {"test_working_directory": "../outside"}, "test_working_directory must be a safe"),
+        ("unsafe_test_outputs", {"test_protocol": "mtp", "test_output_dirs": ["../outside"]}, "test_output_dirs requires safe relative paths"),
+        ("duplicate_test_outputs", {"test_protocol": "mtp", "test_output_dirs": ["logs", "logs"]}, "test_output_dirs requires distinct directories"),
+        ("nested_test_outputs", {"test_protocol": "mtp", "test_output_dirs": ["logs/result", "logs"]}, "test_output_dirs cannot contain nested directories"),
         ("runner", {"test_protocol": "vstest"}, "VSTest requires an explicit test_runner"),
         ("two_runners", {"test_protocol": "vstest", "test_runner": ":executable_test_tool", "test_sdk_runner": True}, "VSTest requires an explicit test_runner"),
         ("mtp_runner", {"test_protocol": "mtp", "test_sdk_runner": True}, "only supported by VSTest"),
