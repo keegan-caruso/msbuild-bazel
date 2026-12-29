@@ -1,7 +1,7 @@
 """Verified SDK acquisition and downloaded/source-built runtime integration."""
 
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
-load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version")
+load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version", "standalone_source")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_constraint_names", "sdk_doctor", "sdk_toolchains")
 load("//msbuild/source_runtime:repositories.bzl", "standalone_repositories")
 load("//msbuild/source_sdk:repositories.bzl", "source_repositories")
@@ -229,11 +229,9 @@ def _runtimes(ctx):
         for sources, runtime_only in [(mod.tags.source_sdk, False), (mod.tags.source_runtime, True)]:
             for source in sources:
                 _reserve(names, source.name)
-                if runtime_only and (source.kind in ["coreclr", "aspnetcore-standalone"] or (not source.kind and source.version == "10.0.0")):
+                if standalone_source(source, runtime_only):
                     standalone_repositories(ctx, source, names)
                 else:
-                    if runtime_only and source.system_bwrap:
-                        fail("system_bwrap applies only to standalone runtimes")
                     source_repositories(source, runtime_only, names)
         for runtime in mod.tags.runtime:
             if runtime.name in names:
