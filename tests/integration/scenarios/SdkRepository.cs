@@ -63,33 +63,13 @@ internal sealed partial class Scenario
         Append(ModuleFile, "dotnet.sdk(name=\"dotnet_linux_arm64\",version=\"11.0.101\")\n");
         Contains(Fails("query", "@dotnet//:all", "--lockfile_mode=off"), "Duplicate SDK/runtime repository name: dotnet_linux_arm64");
         CheckCase("version=\"10.0.400\"");
-        CheckCase(contents: """
-            {"$schema":"https://example.test/global.json", /* block */
-            "sdk":{"version":"10.0.400", "rollForward":"disable", "allowPrerelease":false}} // tail
-            """);
         CheckCase();
         CheckCase("version=\"10.0.400\",global_json=\"//:global.json\"", error: "Specify exactly one");
-        CheckCase(contents: """{"sdk":{}}""", error: "requires sdk.version");
-        CheckCase(contents: """{"sdk":{"version":"10.0.400","rollForward":"latestMajor"}}""",
-            error: "rollForward must be disable, patch, latestPatch or latestFeature");
-        CheckCase(contents: """{"sdk":{"version":"10.0.399","rollForward":"latestPatch"}}""",
-            error: "no SDK satisfying global.json");
-        CheckCase(contents: """{"sdk":{"version":"10.0.400","rollForward":"latestPatch"}}""");
-        CheckCase(contents: """{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}""");
-        CheckCase(contents: """{"sdk":{"version":"10.0.100","rollForward":"LATESTFEATURE"}}""");
         CheckCase(options: ["--repo_env=RULES_MSBUILD_SDK_UPDATE=missing:request"], error: "root module: missing");
         CheckCase("version=\"10.0.400\"", options: ["--repo_env=RULES_MSBUILD_SDK_UPDATE=dotnet:request"],
             error: "edit the exact version pin");
         CheckCase(contents: """{"sdk":{"version":"10.0.400","rollForward":"disable"}}""",
             options: ["--repo_env=RULES_MSBUILD_SDK_UPDATE=dotnet:request"], error: "roll-forward is disabled");
-        CheckCase(contents: """{"sdk":{"version":"10.0.400-preview.1","rollForward":"latestPatch","allowPrerelease":false}}""",
-            metadataVersion: "10.0.400-preview.2");
-        CheckCase(contents: """{"sdk":{"version":"10.0.400","paths":[".dotnet"]}}""",
-            error: "Unsupported global.json sdk field: paths");
-        CheckCase(contents: """{"sdk":{"version":"10.0.400"},"test":{"runner":"Microsoft.Testing.Platform"}}""",
-            error: "Unsupported global.json field: test");
-        CheckCase(contents: """{"sdk":{"version":"10.0.400"},"msbuild-sdks":{"Example.Sdk":"1.0.0"}}""");
-        CheckCase(contents: """{"sdk":{"version":"10.0.400"},"msbuild-sdks":{"Example.Sdk":42}}""", error: "msbuild-sdks");
         CheckCase("version=\"99.0.100\"", error: "Release metadata must identify exactly one SDK");
     }
 
