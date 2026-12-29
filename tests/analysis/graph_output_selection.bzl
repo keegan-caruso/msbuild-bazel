@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_test", "msbuild_runtime_layout")
-load(":helpers.bzl", "action", "failure_test", "paths")
+load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 _APP = "App/App.csproj"
 _LIBRARY = "Library/Library.csproj"
@@ -23,6 +23,23 @@ def _selected_layout(env, targets):
     for kind, directory in [("app", _APP_DIR), ("library", _LIBRARY_DIR)]:
         layout = action(getattr(targets, kind), "MSBuildGraphLayout")
         env.expect.that_bool(any([path.endswith("/extras/" + directory) for path in paths(layout.inputs)])).equals(True)
+
+def _selected_paths(env, targets):
+    root = "tests/analysis/publication_application.graph/"
+    for kind in ["metadata", "nested_file", "nested_directory"]:
+        target = getattr(targets, kind)
+        inputs = paths(action(target, "MSBuildGraphOutput").inputs)
+        env.expect.that_collection([path for path in inputs if path.startswith(root)]).contains_exactly([root + "extras/" + _APP_DIR])
+        env.expect.that_bool(request(target, ".output.json")["workspace"].endswith(root + "extras")).equals(True)
+    for kind in ["copy"]:
+        target = getattr(targets, kind)
+        inputs = paths(action(target, "MSBuildGraphOutputLayout").inputs)
+        env.expect.that_collection([path for path in inputs if path.startswith(root)]).contains_exactly([
+            root + "extras/" + _APP_DIR,
+            root + "files/" + _LIBRARY_DIR + "/Library.dll",
+            root + "copies/" + _APP_DIR + ".json",
+        ])
+        env.expect.that_bool(request(target, ".output.json")["workspace"].endswith(".output-layout")).equals(True)
 
 def graph_output_selection_tests(name, graphs):
     """Register consumers for the grouped publication fixtures.
@@ -50,6 +67,18 @@ def graph_output_selection_tests(name, graphs):
         msbuild_graph_layout(name = label, graph = graphs[kind], project = project, tags = ["manual"])
         layouts[kind] = ":" + label
     analysis_test(name = name + "_selected_layouts", targets = layouts, impl = _selected_layout)
+
+    exports = {}
+    for case, suffix, directory in [
+        ("metadata", "/App.deps.json", False),
+        ("nested_file", "/data/nested/message.txt", False),
+        ("copy", "/Library.dll", False),
+        ("nested_directory", "/data", True),
+    ]:
+        label = name + "_selected_" + case
+        msbuild_graph_output(name = label, graph = graphs["app"], path = _APP_DIR + suffix, directory = directory, tags = ["manual"])
+        exports[case] = ":" + label
+    analysis_test(name = name + "_selected_paths", targets = exports, impl = _selected_paths)
 
     for case, path, directory in [
         ("directory", _LIBRARY_DIR, True),
@@ -96,4 +125,4 @@ def graph_output_selection_tests(name, graphs):
 
     label = name + "_omitted_workspace_fallback"
     msbuild_graph_output(name = label, graph = graphs["app"], path = "other/file.txt", tags = ["manual"])
-    failure_test(label + "_test", ":" + label, "Output layout omitted for " + _LIBRARY)
+    failure_test(label + "_test", ":" + label, "No complete workspace output for other/file.txt")
