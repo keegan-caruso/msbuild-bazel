@@ -2,6 +2,7 @@
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node")
+load(":group_metadata.bzl", "group_scopes")
 
 load(":paths.bzl", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo")
@@ -50,19 +51,28 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     if ctx.attr.infer_references and tc.is_windows:
         fail("infer_references requires direct POSIX Sync preparation")
     stage = None
-    if bound_files:
+    if bound_files != None:
         stage = ctx.actions.declare_file(ctx.label.name + ".sync-stage.json")
         producer_trees = {file: True for target in ctx.attr.inputs | ctx.attr.build_inputs for file in target[DefaultInfo].files.to_list() if file.is_directory}
-        ctx.actions.write(stage, json.encode([
-            {"path": path, "file": file.path, "tree": file in producer_trees}
-            for path, file in {runfile(ctx, file): file for file in bound_files}.items()
-        ]))
+        workspace = ctx.workspace_name
+
+        def stage_file(file):
+            path = file.short_path[3:] if file.short_path.startswith("../") else workspace + "/" + file.short_path
+            return json.encode({"path": path, "file": file.path, "tree": file in producer_trees})
+
+        content = ctx.actions.args()
+        content.set_param_file_format("multiline")
+        content.add("[")
+        content.add_joined(bound_files, map_each = stage_file, join_with = ",", expand_directories = False, allow_closure = True, omit_if_empty = False)
+        content.add("]")
+        ctx.actions.write(stage, content)
 
     if ctx.attr.group:
         group = ctx.attr.group[ProjectGroupInfo]
+        scopes = group_scopes(group)
         contracts = {
             label: _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope)
-            for label, scope in group.scopes.items()
+            for label, scope in scopes.items()
         }
         providers = [
             DefaultInfo(files = depset([contracts[group.label]])),
@@ -71,10 +81,12 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
                 label = ctx.label,
                 group = group,
                 contracts = contracts,
+                plans = {label: scope.plan for label, scope in scopes.items()},
                 configuration = ctx.attr.configuration,
                 framework = ctx.attr.framework,
                 dotnet = tc.dotnet,
                 sdk = tc.sdk,
+                sdk_identity = tc.sdk_identity,
                 sdk_version = tc.sdk_version,
                 package_lock = ctx.attr.package_lock,
                 restore_sources_only = not (ctx.attr.inputs or ctx.attr.build_inputs or ctx.attr.bindings or ctx.attr.package_inputs or ctx.attr.package_locks),
@@ -91,12 +103,13 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations):
     return providers
 
 def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope = None):
-    srcs = sorted(scope.srcs.to_list(), key = lambda file: file.path) if scope else ctx.files.srcs
-    if not srcs:
+    srcs = scope.srcs if scope else ctx.files.srcs
+    if not scope and not srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
     compile_placeholders = ctx.attr.infer_references or ctx.attr.compile_membership
     content = []
-    for file in srcs:
+    source_inputs = (scope.source_set.content if compile_placeholders else scope.srcs) if scope else depset()
+    for file in ([] if scope else srcs):
         if not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package:
             fail("sync srcs require authored files from the root Bazel package; use inputs for producers")
         path = (file.owner.package + "/" if file.owner.package else "") + file.owner.name
@@ -131,7 +144,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     environment = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
     if single_node(ctx):
         environment[SINGLE_NODE_ENV] = "1"
-    inputs = content + bound_files + [payload, manifest]
+    inputs = content + [payload, manifest]
     if scope:
         inputs.append(scope.plan)
         flags.extend(["--group-plan", scope.plan.path])
@@ -140,7 +153,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     if ctx.file.mappings:
         inputs.append(ctx.file.mappings)
     action = dict(
-        inputs = depset(inputs, transitive = [tc.sdk, validations]),
+        inputs = depset(inputs, transitive = [tc.sdk, validations, source_inputs] + ([bound_files] if bound_files != None else [])),
         tools = [tc.dotnet],
         outputs = outputs,
         resource_set = graph_resources if ctx.attr.resolve_references else None,
@@ -152,7 +165,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     # Let Bazel expand the declared file list, including on standalone
     # execution where enumerating the execroot would leak other inputs.
     paths = ctx.actions.args()
-    paths.add_all(srcs)
+    paths.add_all(srcs, expand_directories = False)
     paths.set_param_file_format("multiline")
     paths.use_param_file("%s", use_always = True)
     ctx.actions.run(
@@ -167,13 +180,13 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
             manifest.path,
             ctx.file.mappings.path if ctx.file.mappings else "-",
             tc.dotnet.dirname + "/sdk/" + tc.sdk_version,
-        ] + (scope.projects if scope else ctx.attr.projects) + flags,
+        ] + (list(scope.projects) if scope else ctx.attr.projects) + flags,
         **action
     )
 
     return prepared
 
-def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = [], validations = None):
+def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = None, validations = None):
     """Launch a ProjectSync command with its declared runfiles.
 
     Args:
@@ -204,8 +217,8 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = []
         arguments = ctx.attr.projects + _sync_flags(ctx)
 
     mappings = None if prepared else ctx.file.mappings
-    files = files + [tc.dotnet, payload] + [f for f in [prepared, manifest, mappings] if f]
-    transitive = depset(transitive = [tc.sdk, validations]) if validations != None else tc.sdk
+    transitive = depset(transitive = [tc.sdk] + ([files] if files != None else []) + ([validations] if validations != None else []))
+    files = [tc.dotnet, payload] + [f for f in [prepared, manifest, mappings] if f]
     runner = runfile(ctx, payload) + "/ProjectSync.dll"
 
     setup = []

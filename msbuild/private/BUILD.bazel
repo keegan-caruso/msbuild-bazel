@@ -10,6 +10,7 @@ exports_files(
             "graph_execution.bzl",
             "sdk_bootstrap.bzl",
             "sdk_components.bzl",
+            "sdk_layout_files.bzl",
             "sdk_update.bzl",
             "sync_preparation.bzl",
         ],
@@ -21,6 +22,7 @@ exports_files(
     [
         "project_launch.sh.tpl",
         "sdk_bootstrap.bzl",
+        "sdk_layout_files.bzl",
         "sdk_update.bzl",
     ],
     visibility = ["//visibility:public"],

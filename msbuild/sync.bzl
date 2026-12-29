@@ -128,11 +128,9 @@ def _sync_impl(ctx):
     archives = getattr(inventory, "archive_by_directory", None)
     validations = inventory.validations if archives else depset()
     if archives:
-        package_files = inventory.archives.to_list()
-        by_path = archives
+        package_files = inventory.archives
     else:
-        package_files = depset(transitive = [target[MSBuildPackageLockInfo].files for target in locks.values()]).to_list()
-        by_path = {file.path: file for file in package_files}
+        package_files = depset(transitive = [target[MSBuildPackageLockInfo].files for target in locks.values()])
     identities = {}
     package_locks = []
     default_lock_label = (ctx.attr.package_lock_name or str(ctx.attr.package_lock.label)) if ctx.attr.package_lock else None
@@ -147,7 +145,7 @@ def _sync_impl(ctx):
             identities[identity] = row
             members.append(identity)
         package_locks.append({"label": label, "packages": members})
-    packages = [{"id": row["id"], "version": row["version"], "runfile": _runfile(ctx, by_path[row["directory"]]), "archive": bool(archives)} for row in identities.values()]
+    packages = [{"id": row["id"], "version": row["version"], "runfile": _runfile(ctx, row["archive"] if archives else row["file"]), "archive": bool(archives)} for row in identities.values()]
     evaluation_bindings = []
     binding_files = []
     for target in ctx.attr.bindings:
@@ -158,7 +156,7 @@ def _sync_impl(ctx):
         binding_files.append(closure)
     manifest = ctx.actions.declare_file(ctx.label.name + ".sync-inputs.json")
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
-    files = input_files + package_files + binding_files
+    files = depset(input_files + binding_files, transitive = [package_files]) if input_files or binding_files or identities else None
     if ctx.attr.srcs or ctx.attr.group:
         return prepare_sync(ctx, tc, payload, manifest, files, validations)
     return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)

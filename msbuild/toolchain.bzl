@@ -12,6 +12,9 @@ def _toolchain(ctx):
         runtime_identifier = ctx.attr.runtime_identifier,
         is_windows = ctx.attr.runtime_identifier.startswith("win-") if ctx.attr.runtime_identifier else ctx.executable.dotnet.extension == "exe",
         sdk = ctx.attr.sdk[DefaultInfo].files,
+        # Compare the declared artifact set once classified, independently of
+        # depset traversal order. Actual SDK bytes remain ordinary action inputs.
+        sdk_identity = sdk.identity,
         runtime = sdk.runtime,
         components = sdk.parts,
         managed = sdk.managed,

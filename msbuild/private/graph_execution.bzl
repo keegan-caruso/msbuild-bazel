@@ -6,11 +6,11 @@ load(":shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 def _staging_arguments(row):
     source, destination = row
-    return [source.path, destination]
+    return [source.path if source else "", destination]
 
 def _staging_json(row):
     source, destination = row
-    return json.encode({"source": source.path, "destination": destination})
+    return json.encode({"source": source.path if source else "", "destination": destination})
 
 def _shell_args(ctx, request, staging):
     args = ctx.actions.args()
@@ -143,7 +143,10 @@ def run_staged_graph(ctx, plan, exec_spec):
     if unused:
         action["unused_inputs_list"] = unused
 
-    staging = plan.selection.compiler_staging if getattr(plan.selection, "producers", None) else None
+    deferred = [rows for rows in [exec_spec.source_staging, exec_spec.package_staging] if rows != None]
+    if getattr(plan.selection, "group", None) and plan.selection.external:
+        deferred.append(plan.selection.compiler_staging)
+    staging = depset(transitive = deferred) if deferred else None
 
     params = _shell_args(ctx, args, staging)
     if not tc.is_windows:

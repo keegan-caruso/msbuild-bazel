@@ -5,6 +5,20 @@ load(":providers.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 
 _LockedArchiveInfo = provider("Validation request for one locked archive without package dependencies.", fields = ["request", "archive"])
 
+def package_archive_staging(file):
+    """Pair an archive File with its validated private Restore destination.
+
+    Args:
+        file: Declared NuGet archive.
+
+    Returns:
+        Immutable source File and private feed destination pair.
+    """
+    destination = ".package-source/" + file.basename
+    if "\n" in destination or "\r" in destination:
+        fail("Line break in graph staging path: " + repr(destination))
+    return (file, destination)
+
 def _package(ctx, generated = False):
     output = ctx.actions.declare_directory(ctx.label.name + ".package")
     request = ctx.actions.declare_file(ctx.label.name + ".package.json")
@@ -20,14 +34,19 @@ def _package(ctx, generated = False):
         env = {"LANG": "en_US.UTF-8"},
         execution_requirements = {"block-network": "1"},
     )
-    rows = {ctx.attr.package_id.lower(): {"id": ctx.attr.package_id, "version": ctx.attr.version, "directory": output.path}}
-    for dep in ctx.attr.deps:
-        for row in dep[MSBuildPackageInfo].rows:
-            if row["id"].lower() in rows and rows[row["id"].lower()] != row:
-                fail("Conflicting locked package: " + row["id"])
-            rows[row["id"].lower()] = row
-    files = depset([output], transitive = [dep[MSBuildPackageInfo].files for dep in ctx.attr.deps])
-    providers = [DefaultInfo(files = files), MSBuildPackageInfo(id = ctx.attr.package_id, version = ctx.attr.version, directory = output, rows = rows.values(), files = files, archives = depset([ctx.file.archive], transitive = [dep[MSBuildPackageInfo].archives for dep in ctx.attr.deps]), validations = depset([validation], transitive = [dep[MSBuildPackageInfo].validations for dep in ctx.attr.deps]))]
+    dependencies = [dep[MSBuildPackageInfo] for dep in ctx.attr.deps]
+    rows = depset([struct(id = ctx.attr.package_id, version = ctx.attr.version, directory = output, archive = ctx.file.archive)], transitive = [dep.rows for dep in dependencies], order = "preorder")
+    files = depset([output], transitive = [dep.files for dep in dependencies])
+    providers = [DefaultInfo(files = files), MSBuildPackageInfo(
+        id = ctx.attr.package_id,
+        version = ctx.attr.version,
+        directory = output,
+        rows = rows,
+        files = files,
+        archives = depset([ctx.file.archive], transitive = [dep.archives for dep in dependencies]),
+        archive_staging = depset([package_archive_staging(ctx.file.archive)], transitive = [dep.archive_staging for dep in dependencies]),
+        validations = depset([validation], transitive = [dep.validations for dep in dependencies]),
+    )]
 
     if not generated and not ctx.attr.deps:
         providers.append(_LockedArchiveInfo(request = spec, archive = ctx.file.archive))
@@ -56,9 +75,21 @@ msbuild_generated_nuget_package = rule(implementation = _generated_package, attr
 
 def _package_union(infos, allow_multiple_versions = False):
     rows = {}
-    for info in infos:
-        for row in info.rows:
-            key = row["id"].lower() + ("/" + row["version"].lower() if allow_multiple_versions else "")
+
+    # Ordinary locks validate the shared closure once, including overlapping
+    # roots. Multi-version locks must also reject conflicting IDs within each
+    # selected root while permitting distinct versions across independent roots.
+    closures = [info.rows for info in infos] if allow_multiple_versions else [depset(transitive = [info.rows for info in infos], order = "preorder")]
+    for selected in closures:
+        closure = {}
+        for item in selected.to_list():
+            identity = item.id.lower()
+            if allow_multiple_versions:
+                if identity in closure and closure[identity] != item:
+                    fail("Conflicting locked package: " + item.id)
+                closure[identity] = item
+            key = identity + ("/" + item.version.lower() if allow_multiple_versions else "")
+            row = {"id": item.id, "version": item.version, "directory": item.directory.path, "file": item.directory, "archive": item.archive}
             if key in rows and rows[key] != row:
                 fail("Conflicting package set: " + key)
             rows[key] = row
@@ -66,8 +97,18 @@ def _package_union(infos, allow_multiple_versions = False):
 
 def _package_dependencies(ctx):
     package = ctx.attr.package[MSBuildPackageInfo]
-    rows, files = _package_union([package] + [dep[MSBuildPackageInfo] for dep in ctx.attr.deps])
-    return [DefaultInfo(files = files), MSBuildPackageInfo(id = package.id, version = package.version, directory = package.directory, rows = rows, files = files, archives = depset(transitive = [package.archives] + [dep[MSBuildPackageInfo].archives for dep in ctx.attr.deps]), validations = depset(transitive = [package.validations] + [dep[MSBuildPackageInfo].validations for dep in ctx.attr.deps]))]
+    dependencies = [package] + [dep[MSBuildPackageInfo] for dep in ctx.attr.deps]
+    files = depset(transitive = [dep.files for dep in dependencies])
+    return [DefaultInfo(files = files), MSBuildPackageInfo(
+        id = package.id,
+        version = package.version,
+        directory = package.directory,
+        rows = depset(transitive = [dep.rows for dep in dependencies], order = "preorder"),
+        files = files,
+        archives = depset(transitive = [dep.archives for dep in dependencies]),
+        archive_staging = depset(transitive = [dep.archive_staging for dep in dependencies]),
+        validations = depset(transitive = [dep.validations for dep in dependencies]),
+    )]
 
 msbuild_nuget_dependencies = rule(implementation = _package_dependencies, attrs = {
     "package": attr.label(providers = [MSBuildPackageInfo], mandatory = True),
@@ -75,8 +116,9 @@ msbuild_nuget_dependencies = rule(implementation = _package_dependencies, attrs 
 })
 
 def _package_lock(ctx):
-    rows, files = _package_union([dep[MSBuildPackageInfo] for dep in ctx.attr.packages], allow_multiple_versions = ctx.attr.allow_multiple_versions)
-    return [DefaultInfo(files = files), MSBuildPackageLockInfo(rows = rows, files = files, archives = depset(transitive = [dep[MSBuildPackageInfo].archives for dep in ctx.attr.packages]), validations = depset(transitive = [dep[MSBuildPackageInfo].validations for dep in ctx.attr.packages]))]
+    dependencies = [dep[MSBuildPackageInfo] for dep in ctx.attr.packages]
+    rows, files = _package_union(dependencies, allow_multiple_versions = ctx.attr.allow_multiple_versions)
+    return [DefaultInfo(files = files), MSBuildPackageLockInfo(rows = rows, files = files, archives = depset(transitive = [dep.archives for dep in dependencies]), archive_staging = depset(transitive = [dep.archive_staging for dep in dependencies]), validations = depset(transitive = [dep.validations for dep in dependencies]))]
 
 msbuild_package_lock = rule(implementation = _package_lock, attrs = {
     "packages": attr.label_list(providers = [MSBuildPackageInfo]),
@@ -115,6 +157,7 @@ def _nuget_inventory(ctx):
             rows = rows,
             files = files,
             archives = archives,
+            archive_staging = depset(transitive = [info.archive_staging for info in infos]),
             validations = depset(validations),
             archive_by_directory = by_directory if canonical else None,
         ),

@@ -2,6 +2,7 @@
 
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain", "sdk_runner", "sdk_runtime", "sdk_runtime_toolchain")
+load("//msbuild/private:sdk_layout_files.bzl", "sdk_files")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
 def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_identifier, visibility = None, share_native_runtime = False, reuse_sdk_assemblies = False, source_revision = "", integrity = "", frameworks = ["Microsoft.NETCore.App"], application_runtime = None):
@@ -31,7 +32,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
     if not sdk_version or not runtime_version:
         fail("SDK and runtime versions must be explicit")
     common = {"visibility": visibility} if visibility != None else {}
-    native.filegroup(name = name + "_files", srcs = files, **common)
+    sdk_files(name = name + "_files", dotnet = dotnet, srcs = files, **common)
     sdk_runner(
         name = name + "_runner_payload",
         dotnet = dotnet,
