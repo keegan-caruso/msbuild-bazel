@@ -367,6 +367,7 @@ test_suite(
         ":group_qualification",
         ":group_recovery",
         ":group_restore",
+        ":group_sdk_change",
         ":init",
         ":init_tests",
         ":locked_group_builds",
@@ -410,6 +411,13 @@ integration(name = "group_builds")
 integration(
     name = "group_recovery",
     data = ["//:private_http_cache"],
+    platforms = UNIX,
+)
+
+integration(
+    name = "group_sdk_change",
+    data = ["sdk-10.0.302.metadata.json"],
+    env = {"GROUP_SDK_METADATA": "$(rootpath sdk-10.0.302.metadata.json)"},
     platforms = UNIX,
 )
 

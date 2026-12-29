@@ -79,6 +79,17 @@ internal static class ContractSelection
             selectedProjects = selectedProjects.Where(sourceProjects.ContainsKey).ToArray();
             externalProjects = new JsonObject(selectedExternal.Where(pair => sourceProjects.ContainsKey(pair.Key))
                 .Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone())));
+            if (contract["GroupReferenceOnly"]?.GetValue<bool>() == true &&
+                contract["PartitionReferences"] is JsonObject edges)
+            {
+                foreach (var (path, node) in externalProjects)
+                {
+                    var binding = (JsonObject)node!;
+                    var hasDependencies = NonEmptyArray(edges, path);
+                    binding["ResolveDependencies"] = hasDependencies;
+                    binding["ReferenceOnly"] = hasDependencies;
+                }
+            }
             if (externalProjects.Count != 0 && NonEmptyArray(contract, "PackageDigests") && contract["PartitionReferences"] is not JsonObject)
             {
                 throw new InvalidDataException("Split group builds with locked external projects require qualified partition references");

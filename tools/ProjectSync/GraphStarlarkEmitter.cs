@@ -313,11 +313,15 @@ internal static class GraphStarlarkEmitter
         // ProjectGraph has already expanded SDK transitive references.
         // Preserve that exact closure only where all edges use the default protocol.
         Dictionary<string, string[]>? partitionReferences = null;
-        if (qualified.PartitionPackages || evaluated.PlainReferences && staticGraphRestoreEligible &&
+        var resolveDependencies = graph.ProjectNodes.Any(node =>
+            node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
+        var groupReferenceOnly = options.GroupPlan is not null && !evaluated.PackageBuild && resolveDependencies &&
+            (staticGraphRestoreEligible || qualified.GroupRestoreEligible == true);
+        if (qualified.PartitionPackages || evaluated.PlainReferences && (staticGraphRestoreEligible || groupReferenceOnly) &&
             graph.ProjectNodes.Select(node => node.ProjectInstance.GetPropertyValue("TargetFramework")).Distinct().Count() == 1 &&
             graph.ProjectNodes.All(node => node.ProjectInstance.GetPropertyValue("DocumentationFile").Length == 0) &&
-            !evaluated.Properties.Any(pair => pair.Key.Equals("DisableTransitiveProjectReferences", StringComparison.OrdinalIgnoreCase) &&
-                !pair.Value.Equals("true", StringComparison.OrdinalIgnoreCase)))
+            (groupReferenceOnly || !evaluated.Properties.Any(pair => pair.Key.Equals("DisableTransitiveProjectReferences", StringComparison.OrdinalIgnoreCase) &&
+                !pair.Value.Equals("true", StringComparison.OrdinalIgnoreCase))))
         {
             partitionReferences = projectReferences.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         }
@@ -325,10 +329,9 @@ internal static class GraphStarlarkEmitter
         {
             StaticGraphRestoreEligible = staticGraphRestoreEligible,
             BatchRestoreEligible = batchRestoreEligible,
-            PartitionReferences = partitionReferences
+            PartitionReferences = partitionReferences,
+            GroupReferenceOnly = groupReferenceOnly && partitionReferences is not null
         };
-        var resolveDependencies = graph.ProjectNodes.Any(node =>
-            node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
         PartitionGraph? partitionGraph = null;
         if ((qualified.CachedPackages || view?.DefaultPackageLock is null) && view?.GraphBindingLabels.Count is not > 0 && view?.HasIncompleteGraphBindings != true)
         {
