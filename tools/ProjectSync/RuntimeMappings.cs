@@ -25,7 +25,7 @@ internal static class RuntimeMappings
         mapping.Remove("linux");
         var release = Read(recipe);
         var version = release["version"]!.GetValue<string>();
-        var framework = "net" + version[..^2];
+        var framework = "net" + Version.Parse(version).ToString(2);
         var defaults = mapping["projectDefaults"]!;
         defaults["properties"]!["TargetOS"] = "linux";
         // eng/illink.targets uses this to preserve the compiler's mapped PDB

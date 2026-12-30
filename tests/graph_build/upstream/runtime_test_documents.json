@@ -1,6 +1,6 @@
 {
   "eng/testing/tests.targets": {
-    "sha256": "7f5737e205d2b4e53f7444d8ee8701c0b89f032ea1df81ac4a4ca4f7bb44a2ec",
+    "sha256": "f1e9c52dd3584ed01482158579934622d7e69d9277e891d42d31b7fd9eab57ab",
     "targets": [
       "ArchiveTests",
       "ZipTestArchive",

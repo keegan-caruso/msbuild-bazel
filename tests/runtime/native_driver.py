@@ -12,7 +12,7 @@ def write_contract(folder, sources=()):
                                    OutputDirectories=['bin/Release/net11.0', 'obj/Release/net11.0'])}), indent=2) + '\n')
 
 
-COMMIT = '60629d14374c56f1cb51819049ad1fa529307f8d'
+COMMIT = 'e90aefe1c96f1632dd6892fb72fc179ef60d64a6'
 CORECLR = dict(coreclr='libcoreclr.so', jit='libclrjit.so', host='corerun', gc='libclrgc.so', gcexp='libclrgcexp.so',
     dac='libmscordaccore.so', dbi='libmscordbi.so', trace='libcoreclrtraceptprovider.so', dump='createdump')
 LIBRARIES = dict(system_native='libSystem.Native.so', compression='libSystem.IO.Compression.Native.so',

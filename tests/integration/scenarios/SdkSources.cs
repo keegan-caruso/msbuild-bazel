@@ -84,13 +84,13 @@ internal sealed partial class Scenario
         Contains(BazelStdout("query", "labels(sdk, @dotnet//:layout)"), "//:sdk_layout");
         Source("runtime", runtime, conflict: "dotnet");
         Reject(duplicate);
-        Inventory("10.0.0", "", "microsoft.netcore.app.ref__10.0.15");
+        Inventory("10.0.16", "", "microsoft.netcore.app.ref__10.0.16");
         foreach (var repo in new[] { "dotnet_native", "dotnet_bootstrap" })
         {
-            Source("runtime", "10.0.0", conflict: repo);
+            Source("runtime", "10.0.16", conflict: repo);
             Reject(runtimeDuplicate);
         }
-        Source("runtime", "10.0.0", conflict: "dotnet_native_tools");
+        Source("runtime", "10.0.16", conflict: "dotnet_native_tools");
         Append(ModuleFile, "use_repo(dotnet, \"dotnet_native_tools\")\n");
         Contains(BazelStdout("query", "@dotnet_native_tools//:all"), "//:product");
         Inventory(runtime, core, "microsoft.dotnet.xlifftasks__11.0.0-beta.26565.102");

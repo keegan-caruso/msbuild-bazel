@@ -142,13 +142,13 @@ internal static partial class Preparation
             Require(Strings(contract["Entries"]).SequenceEqual(entries) &&
                 JsonNode.DeepEquals(contract["EntryProperties"] ?? new JsonObject(), overrides), "Unexpected sync entries");
             Require(compiled == null || compiled == compilations, "Unexpected reviewed compilation scope");
-            var paths = Inputs(contract, variants);
+            var manifest = Read(Combine(source, "nuget.lock.json"));
+            var paths = Inputs(contract, variants, product ? manifest : null);
             string workspace = Combine(output, "workspace");
             CopyWorkspace(source, workspace, paths, product, module + Nuget);
 
             string execution = RunProcess(Bazel("info", "execution_root")).Trim();
             var archives = RunProcess(Bazel("cquery", "@nuget//:archives", "--output=files")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            var manifest = Read(Combine(source, "nuget.lock.json"));
             var packages = manifest["packages"]!.AsArray();
             var expected = packages.ToDictionary(p => $"{p!["id"]}.{p["version"]}.nupkg".ToLowerInvariant(), p => p!["sha256"]!.ToString());
             Require(expected.Keys.ToHashSet().SetEquals(archives.Select(path => GetFileName(path))), "Unexpected NuGet archive selection");
@@ -187,9 +187,15 @@ internal static partial class Preparation
 
     static bool Compiles(JsonNode node) => node["OutputDirectories"]!.AsArray().Count != 0 || node["OutputFiles"] is JsonArray { Count: > 0 };
 
-    static HashSet<string> Inputs(JsonNode contract, JsonNode[] variants) =>
-        [.. Strings(contract["SharedInputs"]), .. contract["DefinitionDigests"]!.AsObject().Select(pair => pair.Key),
+    static HashSet<string> Inputs(JsonNode contract, JsonNode[] variants, JsonNode? productManifest = null)
+    {
+        HashSet<string> paths = [.. Strings(contract["SharedInputs"]), .. contract["DefinitionDigests"]!.AsObject().Select(pair => pair.Key),
             .. Strings(contract["Restore"]!["Inputs"]), .. variants.SelectMany(v => Strings(v["Inputs"]))];
+        // Sync starts at the selected producers. Lock export also needs the traversal project.
+        if (productManifest != null)
+            paths.UnionWith(Strings(productManifest["lockFiles"]));
+        return paths;
+    }
 
     static void CopyWorkspace(string source, string workspace, HashSet<string> paths, bool product, string module)
     {

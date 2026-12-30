@@ -67,7 +67,7 @@ internal static partial class Preparation
 
         string folder = Combine(root, "runtime", Shared);
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Combine(folder, ".version"), Commit + "\n10.0.0\n");
+        File.WriteAllText(Combine(folder, ".version"), $"{Commit}\n{RuntimeVersion}\n");
         File.WriteAllText(Combine(folder, "Microsoft.NETCore.App.runtimeconfig.json"), "{\"runtimeOptions\": {\"tfm\": \"net10.0\"}}\n");
         var products = new JsonObject();
         var paths = new Dictionary<string, string> { [":app_managed"] = "." };
@@ -79,7 +79,7 @@ internal static partial class Preparation
             products.Add(name, new JsonObject { ["label"] = label, ["path"] = path, ["producer"] = producer });
         }
         Native("host", "muxer", "dotnet", "dotnet");
-        Native("host", "fxr", "libhostfxr.so", "host/fxr/10.0.0/libhostfxr.so");
+        Native("host", "fxr", "libhostfxr.so", HostFxr);
         Native("host", "policy", "libhostpolicy.so");
         Native("native", "coreclr", "libcoreclr.so");
         Native("native", "jit", "libclrjit.so");
@@ -87,7 +87,7 @@ internal static partial class Preparation
         Native("crypto", "openssl", "libSystem.Security.Cryptography.Native.OpenSsl.so");
         Native("compression", "compression", "libSystem.IO.Compression.Native.so");
         const string target = ".NETCoreApp,Version=v10.0/linux-arm64";
-        const string identity = "Microsoft.NETCore.App.Runtime.linux-arm64/10.0.0";
+        const string identity = "Microsoft.NETCore.App.Runtime.linux-arm64/" + RuntimeVersion;
         var runtime = managed.Select(p => p.Key).Order(StringComparer.Ordinal).ToDictionary(name => name, _ => new object());
         var nativeFiles = products.Where(p => p.Value!["path"]!.ToString().StartsWith(Shared + "/")).ToDictionary(p => p.Key, _ => new object());
         Write(Combine(folder, "Microsoft.NETCore.App.deps.json"), new
@@ -108,7 +108,7 @@ internal static partial class Preparation
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layouts", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_layout", "msbuild_package_lock", "msbuild_runtime")
             msbuild_graph_layouts(name="app_managed",graph=":graph",projects={{Serialize(projects)}})
             msbuild_layout(name="app_source_runtime", paths={{Serialize(paths)}})
-            msbuild_runtime(name="app_host", layout=":app_source_runtime", entry_point="dotnet", runtime_identifier="linux-arm64", version="10.0.0", env={"RUNTIME_PROVIDER":"source"})
+            msbuild_runtime(name="app_host", layout=":app_source_runtime", entry_point="dotnet", runtime_identifier="linux-arm64", version="{{RuntimeVersion}}", env={"RUNTIME_PROVIDER":"source"})
             msbuild_package_lock(name="app_reference_packs", packages={{Serialize(labels)}})
             msbuild_graph(name="app_build", runner=":graph_runner", package_lock=":app_reference_packs", contract="app/contract.json", source_root="app", srcs=["app/App.csproj","app/Program.cs"])
             msbuild_graph_binary(name="app", graph=":app_build", assembly="bin/Release/net10.0/App.dll", runtime_host=":app_host")
@@ -117,7 +117,7 @@ internal static partial class Preparation
             """);
         Write(Combine(root, "application.json"), new
         {
-            commit = Commit, framework = "10.0.0", managed, @private = alternate, native = products,
+            commit = Commit, framework = RuntimeVersion, managed, @private = alternate, native = products,
             scope = "selected source framework for ordinary app; not a redistributable runtime",
         });
     }

@@ -31,7 +31,7 @@ def source_runtime_application(name, projects, native_files, provenance, referen
         projects = projects,
         native = native_files,
         data = {"LICENSE.TXT": "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT": "THIRD-PARTY-NOTICES.TXT"},
-        version = "10.0.0",
+        version = "10.0.16",
         target_framework = "net10.0",
         target_framework_moniker = ".NETCoreApp,Version=v10.0",
         runtime_identifier = runtime_identifier,
@@ -39,7 +39,7 @@ def source_runtime_application(name, projects, native_files, provenance, referen
         build_info = "source-runtime.json",
         provenance = json.encode(provenance),
     )
-    msbuild_runtime(name = host, layout = ":" + runtime, entry_point = "dotnet", runtime_identifier = runtime_identifier, version = "10.0.0", env = {"RUNTIME_PROVIDER": "source"})
+    msbuild_runtime(name = host, layout = ":" + runtime, entry_point = "dotnet", runtime_identifier = runtime_identifier, version = "10.0.16", env = {"RUNTIME_PROVIDER": "source"})
     if reference_packs:
         msbuild_package_lock(name = name + "_reference_packs", packages = reference_packs)
     msbuild_graph(name = build, runner = ":graph_runner", contract = "app/contract.json", source_root = "app", srcs = ["app/App.csproj", "app/Program.cs"], **({"package_lock": ":" + name + "_reference_packs"} if reference_packs else {}))

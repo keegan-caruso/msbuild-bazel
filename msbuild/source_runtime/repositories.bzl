@@ -13,7 +13,7 @@ def _prepare(ctx):
     overlay = ["NuGet.config"]
 
     # Match the reviewed source adjustment for CA1830 in the bootstrap SDK.
-    if source["version"] == "10.0.0":
+    if source["version"] == "10.0.16":
         path = "src/tools/illink/src/linker/Linker/Driver.cs"
         overlay.append(path)
         text = ctx.read(path)
@@ -29,9 +29,7 @@ def _prepare(ctx):
         overlay.append(path)
         ctx.file(path, "\n".join([locks["lines"][i] for i in indices]), executable = False)
 
-    check = json.decode(ctx.read(ctx.attr._check_contract))
-    check["SdkVersion"] = "11.0.100" if source["version"] == "10.0.0" else "11.0.101"
-    ctx.file("check-contract.json", json.encode(check), executable = False)
+    ctx.file("check-contract.json", ctx.read(ctx.attr._check_contract), executable = False)
 
     ctx.file("BUILD.bazel", """load(%s, "standalone_runtime")
 package(default_visibility = ["//visibility:public"])
@@ -107,14 +105,14 @@ def standalone_repositories(ctx, tag, names):
     inventory = Label(metadata + "nuget.lock.json")
     nuget_repositories(ctx, packages, inventory, names)
     native_repository(native_name, arch, source)
-    sdk_version = "11.0.100" if tag.version == "10.0.0" else "11.0.101"
+    sdk_version = "11.0.101"
     sdk_archive(
         name = bootstrap,
         platform = platform,
         version = sdk_version,
-        runtime_version = "11.0.0" if tag.version == "10.0.0" else "11.0.1",
+        runtime_version = "11.0.1",
         urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/%s/dotnet-sdk-%s-linux-arm64.tar.gz" % (sdk_version, sdk_version)],
-        integrity = "sha512-z6JIuxN3YG6GhgL7W01m+ha3VGFWWTk30ZgvfyFC5t7XbXHEom79q5n4fEarQMPGcqsbV+9/olRJ7+WxQKVa9A==" if tag.version == "10.0.0" else "sha512-y40jUs1yns/b933w9PzTUwSRO/SmrURsB6g7iBkKUeyVpkM3LeylHl1a4kp+U580fa77f4s6INr3yE19aEfefg==",
+        integrity = "sha512-y40jUs1yns/b933w9PzTUwSRO/SmrURsB6g7iBkKUeyVpkM3LeylHl1a4kp+U580fa77f4s6INr3yE19aEfefg==",
     )
     _product(
         bootstrap = "@" + bootstrap + "//:sdk_registered",
@@ -127,7 +125,7 @@ def standalone_repositories(ctx, tag, names):
         config = Label(metadata + "NuGet.config"),
         locks = Label(metadata + "projects.lock.json"),
         outputs = Label(metadata + "outputs.json"),
-        packs = ["microsoft.netcore.app.ref__10.0.15", "microsoft.aspnetcore.app.ref__10.0.15"] if tag.version == "10.0.0" else [],
+        packs = ["microsoft.netcore.app.ref__10.0.16", "microsoft.aspnetcore.app.ref__10.0.16"] if tag.version == "10.0.16" else [],
     )
     if web:
         aspnet_repository(

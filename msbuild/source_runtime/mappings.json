@@ -8,7 +8,7 @@
     },
     "documents": {
       "src/libraries/Directory.Build.targets": {
-        "sha256": "b3c8cbc0c786ef178605172525dc240d3a1d45c9eaea6c83abf0248b3e86c2d9",
+        "sha256": "864a0390800132e5a3827c10a7ff8496ff08a40e90553f350546fe1647b69dfa",
         "targets": [
           "ResolveMatchingContract",
           "RemoveTargetingPackIncrementalClean"
@@ -17,7 +17,7 @@
         "inputs": []
       },
       "Directory.Build.targets": {
-        "sha256": "e6f4a5d182b430088919c681036a121de957023ab10b1833c991cdee7efbbd68",
+        "sha256": "5ef24c44abbce22701ea1114b96677920ce3bd939517f61269ccf15f5c32495e",
         "targets": [
           "ValidateTargetOSLowercase",
           "ValidateReferenceAssemblyProjectTargetFramework",
@@ -71,9 +71,11 @@
         "inputs": []
       },
       "eng/toolAot.targets": {
-        "sha256": "5f7ff2c405579a14ab25c0004cbe41132d09e9b1952df834ab660c31c14b04f6",
+        "sha256": "d30595c2e6a423260aeaff692068601c7a9be5960a9d8960378d17b3218486f9",
         "targets": [
-          "LocateNativeCompiler"
+          "LocateNativeCompiler",
+          "GenerateHostInfoPlist",
+          "AdHocSignHost"
         ],
         "tasks": [],
         "inputs": []
@@ -158,7 +160,7 @@
         "inputs": []
       },
       "eng/packaging.targets": {
-        "sha256": "cab1a4a998eaeb5f6f74d892501f33c7c5b771a54a60964c15264900e65395f9",
+        "sha256": "b8c221fe9fc9e923f4d7ae958b5029623feae9e1246415a2ab1fddd23bdb816c",
         "targets": [
           "AddRuntimeSpecificFilesToPackage",
           "IncludeAnalyzersInPackage",
