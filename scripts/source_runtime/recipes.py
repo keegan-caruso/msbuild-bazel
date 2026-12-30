@@ -4,8 +4,6 @@ import json
 from .common import ROOT
 
 RECIPE = ROOT / 'examples/source-runtime-app/source.json'
-UBUNTU_ARCHIVE_PREFIX = 'https://archive.ubuntu.com/ubuntu/'
-UBUNTU_SNAPSHOT_PREFIX = 'https://snapshot.ubuntu.com/ubuntu/20261115T000000Z/'
 
 
 def read_recipe(architecture='arm64'):
@@ -18,19 +16,3 @@ def read_recipe(architecture='arm64'):
     if value['sdk']['version'] != json.loads((ROOT / 'global.json').read_text())['sdk']['version']:
         raise ValueError('Source-runtime bootstrap SDK differs from the repository pin')
     return value
-
-
-def deb_http_file_stanzas(items, repo_prefix, architecture):
-    stanzas = []
-    packages = {}
-    for item in items:
-        name = repo_prefix + item['name'].replace('-', '_').replace('+', 'p')
-        # Ubuntu removes superseded builds from the live pool. The snapshot
-        # matches the ARM64 catalog and Bazel checks the same digest for both.
-        urls = [item['url']]
-        if architecture == 'arm64' and item['url'].startswith(UBUNTU_ARCHIVE_PREFIX):
-            urls.append(UBUNTU_SNAPSHOT_PREFIX + item['url'][len(UBUNTU_ARCHIVE_PREFIX):])
-        stanzas.append('http_file(name=%s,urls=%s,sha256=%s,downloaded_file_path=%s)' % (
-            json.dumps(name), json.dumps(urls), json.dumps(item['sha256']), json.dumps(item['name'] + '.deb')))
-        packages['@' + name + '//file'] = item['sha256']
-    return stanzas, packages

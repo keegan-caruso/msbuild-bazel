@@ -90,6 +90,9 @@ internal sealed partial class Scenario
             Source("runtime", "10.0.0", conflict: repo);
             Reject(runtimeDuplicate);
         }
+        Source("runtime", "10.0.0", conflict: "dotnet_native_tools");
+        Append(ModuleFile, "use_repo(dotnet, \"dotnet_native_tools\")\n");
+        Contains(BazelStdout("query", "@dotnet_native_tools//:all"), "//:product");
         Inventory(runtime, core, "microsoft.dotnet.xlifftasks__11.0.0-beta.26565.102");
         Inventory(runtime, web, "microsoft.dotnet.arcade.sdk__11.0.0-beta.26565.102");
         Source("runtime", runtime, options: web, conflict: "dotnet_web");

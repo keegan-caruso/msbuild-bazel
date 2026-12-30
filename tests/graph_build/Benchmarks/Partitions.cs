@@ -65,7 +65,7 @@ internal sealed partial class Qualification
         List<JsonObject> rows = [];
         foreach (var (mnemonic, name, seconds) in ActionSpans(profile))
         {
-            if (mnemonic is "SourceSdkLayout" or "SourceSdkBuild" or "SourceComponentBuild" or "MSBuildSdkDigest"
+            if (mnemonic is "SourceSdkLayout" or "SourceSdkBuild" or "SourceSdkArchive" or "MSBuildSdkDigest"
                 or "DotnetSdkRuntime" or "MSBuildGraphContract") sdkActions.Add(name);
             if (mnemonic != "MSBuildGraph") continue;
             string target = GetFileName(name.Split(' ', 2)[1].Split(".graph/")[0]);
@@ -167,7 +167,7 @@ internal sealed partial class Qualification
                 if (name == "seed")
                 {
                     Require(Number("SourceSdkLayout") > 0 && (archive == null || Number("SourceSdkLayout") == 1), "SDK layout count");
-                    if (seed != null) Require(Number(graph["sdk"]!["components"] == null ? "SourceSdkBuild" : "SourceComponentBuild") > 0, "Missing SDK production");
+                    if (seed != null) Require(Number("SourceSdkBuild") > 0, "Missing SDK production");
                 }
                 else Require(sdkActions.Count == 0 && (name == "noop" || tasks > 0), "Unexpected SDK rebuild or missing compilation");
                 if (sandbox) Require(Number("MSBuildGraphContract") == (name == "seed" ? 1 : 0) && rows.All(r => (int?)r["sandboxInputCount"] > 0)

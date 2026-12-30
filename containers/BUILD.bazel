@@ -7,8 +7,6 @@ load("@worker_packages//:packages.bzl", "PACKAGES")
 exports_files([
     "debian-trixie.lock.json",
     "debian-trixie.yaml",
-    "runtime-demo.Dockerfile",
-    "toolchain.Dockerfile",
 ])
 
 # Use explicit architecture labels so macOS can assemble a Linux rootfs.

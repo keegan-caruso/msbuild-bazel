@@ -62,6 +62,7 @@ internal static partial class Preparation
             throw new ArgumentException("unrecognized arguments: " + unexpected);
         Require(args.Count == 2 && architecture is "arm64" or "x64" && slice is "loaded-common" or "runtime-suites" or "runtime-product",
             "Expected downloaded SOURCE_ARCHIVE OUTPUT [--slice NAME] [--architecture ARCH]");
+        Require(!product || !string.IsNullOrWhiteSpace(dist), "The full product requires --distdir for offline framework selection");
         Require(OperatingSystem.IsLinux() && RuntimeInformation.OSArchitecture == (architecture == "x64" ? Architecture.X64 : Architecture.Arm64),
             "Expected native Linux " + architecture);
         var (entries, overrides, compiled) = Roots(slice);
@@ -127,7 +128,6 @@ internal static partial class Preparation
             File.WriteAllText(build, update + sync);
             if (product)
             {
-                Require(dist != null, "The full product requires --distdir for offline native framework selection");
                 string buildMapping = Combine(source, "sync-mappings.json");
                 File.Copy(mappingPath, buildMapping, true);
                 (entries, overrides) = Inventory(source, GetFullPath(dist!), SdkRoot, Combine(output, "runtime-product.json"), buildMapping, output, architecture);

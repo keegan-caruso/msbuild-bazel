@@ -7,8 +7,7 @@ internal sealed partial class Qualification
         var suite = new Qualification();
         switch (args.FirstOrDefault())
         {
-            case "assemble": suite.Assemble(new(args[1..])); break;
-            case "prepare": suite.Prepare(new(args[1..])); break;
+            case "prepare": Prepare(new(args[1..])); break;
             case "inventory": Definitions(new(args[1..])); break;
             case "bootstrap": suite.Bootstrap(new(args[1..])); break;
             case "compare": Compare(new(args[1..])); break;
@@ -17,7 +16,7 @@ internal sealed partial class Qualification
             case "vb": suite.Language(new(args[1..]), vb: true); break;
             case "fsharp": suite.Language(new(args[1..]), vb: false); break;
             case "self-test" when args.Length == 1: SelfTest(); break;
-            default: throw new ArgumentException("Expected assemble, prepare, inventory, bootstrap, compare, scenarios, recover, vb, fsharp or self-test. See tests/source_sdk/README.md.");
+            default: throw new ArgumentException("Expected prepare, inventory, bootstrap, compare, scenarios, recover, vb, fsharp or self-test. See tests/source_sdk/README.md.");
         }
     }
 }

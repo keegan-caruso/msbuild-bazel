@@ -1,13 +1,11 @@
 internal sealed partial class Scenario
 {
-    private const string WebPathMap = "<PathMap>/__rules_msbuild_graph/output/workspace=/_/workspace,/__rules_msbuild_graph/sdk=/_/sdk</PathMap>";
     private const string WebCache = "SDK_WEB_CACHE_URL";
 
     private void SdkWeb()
     {
         Replace("App/App.csproj", "Microsoft.NET.Sdk\"", "Microsoft.NET.Sdk.Web\"");
         Copy(IntegrationDir + "/WebProgram.cs.txt", "App/Program.cs");
-        Write("Directory.Build.props", $"<Project><PropertyGroup>{WebPathMap}</PropertyGroup></Project>\n");
         QuickstartSync();
         const string targets = """
 
@@ -52,7 +50,7 @@ internal sealed partial class Scenario
         mappings["projectDefaults"]!["preparedRestore"] = true;
         Save("mappings.json", mappings);
         Replace("Directory.Build.props", "</PropertyGroup>",
-            $"{WebPathMap}<QualificationNonce>{Guid.NewGuid():N}</QualificationNonce></PropertyGroup>");
+            $"<QualificationNonce>{Guid.NewGuid():N}</QualificationNonce></PropertyGroup>");
         var template = Read(IntegrationDir + "/catalog-web.bazel.in");
         int split = template.IndexOf("load(\":graph.generated.bzl\"", StringComparison.Ordinal);
         Write(BuildFile, template[..split]);
@@ -90,7 +88,7 @@ internal sealed partial class Scenario
             Smoke("app", "api", "warehouse-v2");
             Check(Hash(reference) != original, "API edit left reference assembly unchanged");
             Smoke("published_app", "edited-publish", "warehouse-v2");
-        }, ["Domain", "Data", "Services", "Web", "Tests", "NuGet.Config", "Directory.Packages.props", "mappings.json", "nuget.lock.json"],
+        }, ["Domain", "Data", "Services", "Web", "Tests", "NuGet.Config", "Directory.Build.props", "Directory.Packages.props", "mappings.json", "nuget.lock.json"],
             ["HTTP: warehouse-v2"]);
     }
 
@@ -147,9 +145,9 @@ internal sealed partial class Scenario
         seed();
         var baseline = SnapshotWeb(published, project, tfm, "publish");
 
-        var restore = catalog ? "-p:RestoreSources=/__rules_msbuild_graph/output/workspace/.package-source" : "-p:NuGetAudit=false";
         WebProducts Raw(string row, bool graph)
         {
+            var restore = catalog ? $"-p:RestoreSources={Scratch}/{row}/.package-source" : "-p:NuGetAudit=false";
             string dir = SdkRawBuild(sdk, authored, row, $"{project}/{project}.csproj", graph, "Publish", restore);
             return SnapshotWeb(dir, project, tfm, row);
         }
@@ -179,6 +177,6 @@ internal sealed partial class Scenario
                 RemoteHits(log, ("MSBuildGraph", 1));
                 if (catalog) RemoteHits(log, ("MSBuildGraphRestore", 1));
             }
-        }, [..inputs, "Directory.Build.props", "graph.generated.json", "graph.generated.bzl"]);
+        }, [..inputs, "graph.generated.json", "graph.generated.bzl"]);
     }
 }

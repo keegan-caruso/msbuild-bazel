@@ -1,4 +1,5 @@
 global using static RuntimePins;
+using System.Runtime.InteropServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -37,7 +38,7 @@ internal static partial class Preparation
             switch (args)
             {
                 case ["application", var root, var native, .. var flags] when flags is [] or ["--include-private-frameworks"]:
-                    Require(OperatingSystem.IsLinux() && System.Runtime.InteropServices.RuntimeInformation.OSArchitecture is System.Runtime.InteropServices.Architecture.Arm64 or System.Runtime.InteropServices.Architecture.X64, "Expected Linux arm64 or x64");
+                    Require(OperatingSystem.IsLinux() && RuntimeInformation.OSArchitecture == Architecture.Arm64, "Expected Linux ARM64");
                     Application(GetFullPath(root), GetFullPath(native), flags.Length == 1, SdkRoot);
                     Console.WriteLine(GetFullPath(root));
                     break;

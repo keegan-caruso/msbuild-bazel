@@ -518,7 +518,7 @@ dotnet.source_runtime(name = "app_runtime", version = "10.0.0", kind = "coreclr"
 use_repo(dotnet, "app_runtime")
 ```
 
-Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.1` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.1) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native`, `_native_tools`, and `_packages`. Use the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image) and omit `system_bwrap`. Each native action checks the worker manifest against its declared SHA-256 input before extracting the source.
+Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.1` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.1) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native` and `_packages`. Use the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image). Each native action checks the worker manifest against its declared SHA-256 input before extracting the source.
 
 Bazel runs ProjectSync with the bootstrap SDK to [generate the runtime contract](design.md#standalone-runtime-graphs). The first uncached build includes offline Restore and a private compilation to resolve compiler references. Changing a consumer app does not change the inputs to runtime synchronization.
 

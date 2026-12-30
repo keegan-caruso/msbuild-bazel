@@ -10,7 +10,6 @@ _TESTS = {
     "test_desktop_harness": [_FIXTURE_HOST, ".bazelrc", ".bazelversion"],
     "test_fixture_cleanup": [_FIXTURE_HOST],
     "test_graph_editor": ["examples/graph-editor/export.py"],
-    "test_system_bwrap": ["tests/runtime/system_bwrap.py", _UPSTREAM + "runtime_product_test.py"],
 }
 
 def tooling_tests(name = "portable_tooling"):

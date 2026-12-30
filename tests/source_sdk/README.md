@@ -1,6 +1,6 @@
 # Source SDK qualification
 
-Use the [Debian ARM64 SDK 11 example](../../examples/source-sdk-app/README.md) for production and recovery. The [ARM64 SDK 11](LINUX_ARM64_11.md) and [x64 SDK 10](LINUX_X64.md) archive recipes use the earlier Ubuntu environment. The managed driver builds with the repository SDK 11 via Bazelisk. For offline runs set `RULES_MSBUILD_DOTNET_ROOT` to the pinned SDK 11 installation before starting. This driver SDK is independent of the SDK under test.
+Use the [Debian ARM64 SDK 11 example](../../examples/source-sdk-app/README.md) for production and recovery. The [ARM64 archive fixture](LINUX_ARM64_11.md#run-the-bazel-producer) exercises SDK extraction, compression and consumer toolchains on the same worker. [SDK 10 x64](LINUX_X64.md) retains acquisition and historical results. The managed driver builds with the repository SDK 11 via Bazelisk. For offline runs set `RULES_MSBUILD_DOTNET_ROOT` to the pinned SDK 11 installation before starting. This driver SDK is independent of the SDK under test.
 
 From the repository root, run the portable controls or qualify a prepared SDK workspace. Pass a new directory for reports. Use `--require-source-reuse` only after seeding the producer.
 
@@ -22,6 +22,4 @@ Run the language checks against the full SDK or add `--split-fsharp` to each com
 
 Use `inventory VMR REPORT [--architecture=x64]` to verify pinned SDK 10 definition hashes and record unevaluated repository references and conditions. Use `bootstrap DIRECTORY --acquire` or `--verify` for the [x64 acquisition](LINUX_X64.md), then `bootstrap VMR` to run the stock Restore target. Compare two gzip SDK archives with `compare FIRST SECOND REPORT` to check payload bytes, modes and links independently of archive metadata.
 
-The `prepare SOURCE_ARCHIVE PREPARED_VMR FRESH_ACTION` command writes the source, bootstrap and native inputs, the offline Bazel workspace, and an acquisition report. Follow the platform recipe for required pins and flags. The managed driver calls the Python native environment helper for the compiler and distribution checks. It uses normalized GNU tar headers, so archive bytes and Bazel action keys can differ from the older Python preparation. Seed and recover using the same prepared workspace.
-
-To generate the native toolchain workspace without building it, use `assemble FRESH_OUTPUT --architecture=arm64 --prepare-only` or `assemble FRESH_OUTPUT --architecture=x64 --sdk --prepare-only`. Full assembly requires Ubuntu 26.04, a host C compiler, Python, Bazelisk and a case-sensitive filesystem. Follow [the x64 recipe](LINUX_X64.md) for a sealed compile, link and execution probe on the matching architecture. The SDK option selects the supplemental x64 package catalog.
+The `prepare FRESH_ACTION` command writes a Bazel workspace for SDK 11.0.101 and a record of its pins. The fixture uses the public source SDK producer and its optional archive. Bazel acquires and verifies the source, bootstrap SDK and packages. See [producer and recovery steps](LINUX_ARM64_11.md#run-the-bazel-producer) before running the scenarios.

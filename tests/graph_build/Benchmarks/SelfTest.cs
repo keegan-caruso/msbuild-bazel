@@ -85,7 +85,7 @@ internal sealed partial class Qualification
         }
         finally { Close(server); }
         TestIncrementalLayouts(Combine(folder, "incremental"));
-        foreach (string mode in new[] { "current", "legacy", "components" }) TestProducer(Combine(folder, mode), mode);
+        TestProducer(Combine(folder, "current"));
         Console.WriteLine("PASS graph benchmark controls");
     });
 
@@ -173,23 +173,17 @@ internal sealed partial class Qualification
         }
     }
 
-    private void TestProducer(string folder, string mode)
+    private void TestProducer(string folder)
     {
         string seed = Directory.CreateDirectory(Combine(folder, "seed")).FullName;
         string root = Directory.CreateDirectory(Combine(folder, "consumer")).FullName;
         var receipt = new JsonObject { ["platform"] = "linux-arm64", ["sourceRevision"] = Revision };
-        string[] sources = ["sources.tar"];
-        if (mode == "components")
-        {
-            receipt["components"] = new JsonObject { ["sdk"] = new JsonArray() };
-            sources = ["component_action.bzl", "component_sdk.sh", "component_sdk.tar"];
-        }
-        foreach (string file in sources.Concat(ProducerFiles)) File.WriteAllText(Combine(seed, file), "");
+        foreach (string file in ProducerFiles) File.WriteAllText(Combine(seed, file), "");
         Write(Combine(seed, "acquisition.json"), receipt);
         File.WriteAllText(Combine(seed, "MODULE.bazel"), $"local_path_override(module_name=\"rules_msbuild\",path={Literal(Rules)})\nregister_toolchains(\"//:produced_managed_registered\")\n");
         File.WriteAllText(Combine(seed, "MODULE.bazel.lock"), "seed");
-        File.WriteAllText(Combine(seed, "BUILD.bazel"), "load(\":sdk_declarations.bzl\", \"sdk_targets\")\nsdk_targets(sdk_version=\"11.0.101\",runtime_version=\"11.0.1\",architecture=\"arm64\",managed_only=True)\n");
-        if (mode == "current") File.Copy(Combine(Rules, "tests/source_sdk/sdk_declarations.bzl"), Combine(seed, "sdk_declarations.bzl"));
+        File.WriteAllText(Combine(seed, "BUILD.bazel"), "load(\":sdk_declarations.bzl\", \"sdk_targets\")\nsdk_targets(sdk_version=\"11.0.101\",runtime_version=\"11.0.1\",layout={},managed_only=True)\n");
+        File.Copy(Combine(Rules, "tests/source_sdk/sdk_declarations.bzl"), Combine(seed, "sdk_declarations.bzl"));
         Directory.CreateDirectory(Combine(seed, "bazel-bin"));
         File.WriteAllText(Combine(root, "BUILD.bazel"), "app_graph(name=\"grouped\")\n");
         Require(JsonNode.DeepEquals(SourceSdk(root, seed), receipt), "Producer receipt");
@@ -199,8 +193,8 @@ internal sealed partial class Qualification
             && File.ReadAllText(Combine(root, "MODULE.bazel")).Contains("produced_managed_registered"), "Producer declarations");
         File.WriteAllText(Combine(root, "MODULE.bazel.lock"), "consumer");
         Require(!Directory.Exists(Combine(root, "bazel-bin")) && File.ReadAllText(Combine(seed, "MODULE.bazel.lock")) == "seed", "Inherited producer state");
-        Require(sources.All(file => Resolved(Combine(root, file)) == Combine(seed, file)), "Copied producer input");
+        Require(ProducerFiles.All(file => Resolved(Combine(root, file)) == Combine(seed, file)), "Copied producer input");
         var macro = Combine(root, "sdk_declarations.bzl");
-        Require(mode == "current" ? Digest(macro) == Digest(Combine(seed, "sdk_declarations.bzl")) : !File.Exists(macro), "Optional producer macros");
+        Require(Digest(macro) == Digest(Combine(seed, "sdk_declarations.bzl")), "Producer macros");
     }
 }

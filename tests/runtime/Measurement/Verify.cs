@@ -1,25 +1,6 @@
 internal static partial class Measurement
 {
-    static string[] Isolated(string host, string runner, string directory, string evidence, JsonNode test, string settings)
-    {
-        List<string> args = ["bwrap", "--die-with-parent", "--unshare-all", "--new-session", "--cap-drop", "ALL",
-            "--clearenv", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"];
-        // Keep the qualified root permission model and console inventory.
-        if (File.ReadLines("/proc/self/status").Single(l => l.StartsWith("Uid:")).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[2] == "0")
-            args.AddRange(["--cap-add", "CAP_DAC_OVERRIDE", "--cap-add", "CAP_DAC_READ_SEARCH"]);
-        if (Path.Exists("/dev/console")) args.AddRange(["--dev-bind", "/dev/console", "/dev/console"]);
-        foreach (var path in new[] { "/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache", "/etc/os-release", "/etc/passwd", "/etc/group" })
-            if (Path.Exists(path)) args.AddRange(["--ro-bind", path, path]);
-        if (Path.Exists("/usr/share/dotnet")) args.AddRange(["--tmpfs", "/usr/share/dotnet"]);
-        return [.. args, "--ro-bind", host, "/host", "--ro-bind", directory, "/suite", "--ro-bind", runner, "/runner",
-            "--bind", evidence, "/results", "--chdir", "/suite", "--setenv", "PATH", "/usr/bin:/bin",
-            "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--setenv", "DOTNET_CLI_HOME", "/tmp",
-            "--setenv", "TEST_UNDECLARED_OUTPUTS_DIR", "/results/sdk-absent-proof", "--", "/bin/sh", "-c",
-            "test ! -e /qualification/sdk && test ! -e /__rules_msbuild_graph/sdk && exec \"$@\"", "sdk-absent-control",
-            .. VSTest("/host", "/runner", "/suite", test, GetFileName(settings) == ".runsettings" ? "/suite/.runsettings" : "/results/raw.runsettings", "/results/sdk-absent-trx")];
-    }
-
-    static void Verify(string root, string previous, string results, bool isolated)
+    static void Verify(string root, string previous, string results)
     {
         var contract = Read(Combine(root, "graph.generated.json"));
         Products.Validate(contract, previous);
@@ -59,15 +40,7 @@ internal static partial class Measurement
             var entries = Entries(proofs);
             var direct = Proofs(Combine(evidence, "proof"));
             Check(entries["testhost"] != null && JsonNode.DeepEquals(Entries(direct), entries), label);
-            JsonObject[] absent = [];
-            if (isolated)
-            {
-                Run(Command(directory, Isolated(host, runner, directory, evidence, selection, settings)), Combine(evidence, "sdk-absent.log"), 1800);
-                Check(Signature(Cases(Combine(evidence, "sdk-absent-trx/results.trx"))) == Signature(control), label);
-                absent = Proofs(Combine(evidence, "sdk-absent-proof"));
-                Check(JsonNode.DeepEquals(Entries(absent), entries), label);
-            }
-            var observed = Observe(proofs.Concat(direct).Concat(absent), expected, true);
+            var observed = Observe(proofs.Concat(direct), expected, true);
             if (wrong == null)
             {
                 command.Environment["TEST_UNDECLARED_OUTPUTS_DIR"] = Combine(evidence, "wrong-proof");
@@ -81,7 +54,7 @@ internal static partial class Measurement
                 assembly = selection["assembly"], framework = (string?)selection["framework"] ?? "net10.0", cases = cases.Length,
                 outcomes = cases.CountBy(c => c.Outcome == "passed" ? "Passed" : "NotExecuted").ToDictionary(),
                 exactNamesAndOutcomesMatch = Signature(cases, false) == Signature(control, false), reviewedNamesAndOutcomesMatch = true,
-                processEntries = entries, rawTestSeconds = seconds, sdkAbsent = isolated
+                processEntries = entries, rawTestSeconds = seconds
             }).AsObject();
             Console.WriteLine(row);
             row["observedSourceHashes"] = Node(observed);

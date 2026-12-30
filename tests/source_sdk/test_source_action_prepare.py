@@ -15,10 +15,10 @@ def record(workspace):
             targets[target] = dict(rule=name, **attributes)
         return capture
 
-    names = ['py_binary', 'source_sdk', 'sdk_layout', 'sdk_zstd', 'sdk_runtime', 'stripped_runtime',
+    names = ['py_binary', 'sdk_layout', 'sdk_zstd', 'sdk_runtime', 'stripped_runtime',
              'msbuild_sdk', 'msbuild_graph_runner', 'msbuild_graph', 'msbuild_graph_test']
     scope = {name: rule(name) for name in names}
-    scope['native'] = SimpleNamespace(filegroup=rule('filegroup'))
+    scope['native'] = SimpleNamespace(alias=rule('alias'), filegroup=rule('filegroup'))
     scope['load'] = lambda *args: None
     ast.parse((workspace / 'MODULE.bazel').read_text(), filename='MODULE.bazel')
     for name in ['sdk_declarations.bzl', 'BUILD.bazel']:

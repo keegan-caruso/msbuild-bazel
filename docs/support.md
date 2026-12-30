@@ -149,7 +149,7 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 - **Sharding and Coverlet coverage** — On macOS ARM64, `bazelisk test //tests/integration:graph_coverage` passed three-shard MTP (`coverlet.MTP` 10.1.1) and VSTest (`coverlet.collector` 6.0.4) runs with LCOV merging and test-cache reuse. Linux, Windows, F# and directory-source coverage/sharding remain unqualified.
 
 <a id="source-runtime-product-on-arm64"></a>
-- **Source-runtime setup on ARM64:** `scripts/setup-source-runtime.py --worker-memory-gib 12` completed all 46 actions for runtime 10.0.0, verified 172 managed assemblies and 16 native files, ran SDK-absent, and rejected a missing CoreCLR (exit 135).
+- The [older Ubuntu ARM64 fixture](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193b/docs/support.md#source-runtime-product-on-arm64) hid the SDK in a separate filesystem namespace. The Debian runtime fixture checks loaded files and empty `--list-sdks` output in a clean process environment. It does not prove filesystem isolation.
 
 ## Source toolchains and NativeAOT
 
@@ -157,23 +157,18 @@ The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker
 
 ### SDK and runtime preparation checks
 
-**Debian package extraction.** The [assembler](../tools/ArtifactTools/NativeToolchainPackages.cs) streams the data member through a declared static 7-Zip 26.06 decoder. On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_NativePackages` exercised gzip, xz and zstd with an empty decoder search path. Only fixture creation used `dpkg-deb`. Building the runtime [sysroot](../msbuild/source_native/assembly.bzl) from 194 locked packages matched the previous extractor at `421c7927` for file hashes, modes, links, empty directories, Bubblewrap and the 981 MiB archive. Archive actions remain local and uncached because tree recovery can lose empty directories. This comparison excludes x64 execution and remote recovery.
+**Debian package extraction.** The [assembler](../tools/ArtifactTools/NativeToolchainPackages.cs) streams the data member through a declared static 7-Zip 26.06 decoder. On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_NativePackages` exercised gzip, xz and zstd with an empty decoder search path. Only fixture creation used `dpkg-deb`. This public packaging rule is independent of the Debian worker image. Archive actions remain local and uncached because tree recovery can lose empty directories.
 
 Run the portable controls with the repository's Bazel and SDK pins.
 
 ```bash
 bazelisk test //tests/suites:source_sdk_tests //tests/suites:runtime_tests \
-  //tests/suites:host_tooling_source_runtime //tests/suites:host_tooling_runtime_http_recovery \
-  //tests/suites:tooling_test_system_bwrap
+  //tests/suites:host_tooling_source_runtime //tests/suites:host_tooling_runtime_http_recovery
 ```
 
-The [SDK driver](../tests/source_sdk/README.md), [runtime preparation and measurement tools](../tests/runtime/README.md) and [graph qualification commands](../tests/graph_build/upstream/README.md) use SDK 11.0.101. Bazel builds their self-tests with the declared SDK. For standalone runs, `scripts/managed.sh` uses `RULES_MSBUILD_DOTNET_ROOT` or asks Bazelisk for the pinned SDK. Python still handles host setup, native archive generation, the SDK-absent product check and selected fixture helpers. The optional zstd experiment needs Python 3.14 or 3.15 with libzstd 1.5.7.
+The [SDK driver](../tests/source_sdk/README.md), [runtime preparation and measurement tools](../tests/runtime/README.md) and [graph qualification commands](../tests/graph_build/upstream/README.md) use SDK 11.0.101. Bazel builds their self-tests with the declared SDK. For standalone runs, `scripts/managed.sh` uses `RULES_MSBUILD_DOTNET_ROOT` or asks Bazelisk for the pinned SDK. Python handles host setup and selected fixtures. The optional zstd experiment needs Python 3.14 or 3.15 with libzstd 1.5.7.
 
-On macOS ARM64, six runtime contract variants and five native component fixtures matched the previous bytes. The managed assembly command reproduced the ARM64 and x64 runtime and x64 SDK declarations. A downloaded SDK 11 workspace passed Pack, package consumption and edit, Razor rendering, and Publish/run. Package payloads matched despite ZIP timestamp differences. Regenerated SDK input archives can have new digests because the managed writer normalizes tar headers. Seed fresh workspaces before comparing cache hits.
-
-All 11 preparation targets above passed on Ubuntu 26.04 ARM64 with Bazel 9.3.3, including synthetic Linux inputs and a simulated Apple Container CLI. They do not build the full VMR or CoreCLR, execute a native x64 build, or establish cross-host cache reuse. For the earlier Clang 18.1.8 and Bubblewrap native controls and repository-cache checks, see the [previous qualification](https://github.com/keegan-caruso/msbuild-bazel/blob/d72b3ecfd7e335b522e6abbb92aa91fe7cc92cd6/docs/support.md#sdk-and-runtime-preparation-checks).
-
-The legacy Ubuntu qualification workspace uses ArtifactTools built with the producer's pinned downloaded SDK. The assembler verifies the Debian packages and writes the native root archive and executable Bubblewrap from the same package closure. With Bazel 9.3.3, `bazelisk test //tests/analysis:all //tests/suites:managed_NativePackages` passed on macOS ARM64 with the Linux cases skipped. All four `managed_NativePackages` cases executed and passed on Ubuntu 26.04 ARM64.
+For the prior Ubuntu package catalogs and archive-based native inputs, use the [historical preparation instructions](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193b/docs/support.md#sdk-and-runtime-preparation-checks).
 
 ### .NET 11 VMR on Linux ARM64
 

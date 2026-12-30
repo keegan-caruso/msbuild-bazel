@@ -76,26 +76,32 @@ internal static partial class Preparation
             && hashes.SequenceEqual([a, b]), "Unexpected reference packs");
 
         var native = Combine(root, "inputs");
-        string[] names = ["native", "libraries", "host"];
-        foreach (var name in names)
+        var folder = Directory.CreateDirectory(Combine(native, "native")).FullName;
+        var origin = Directory.CreateDirectory(Combine(native, "source")).FullName;
+        foreach (var name in new[] { "_version.c", "_version.h", "runtime_version.h" })
+            File.WriteAllText(Combine(origin, name), "fixture");
+        var products = NativeArchive(new
         {
-            var folder = Combine(native, name);
-            Directory.CreateDirectory(folder);
-            var inputs = new Dictionary<string, object> { ["toolchain.tar"] = new { sha256 = new string('d', 64) } };
-            Write(Combine(folder, "acquisition.json"), new { commit = Commit, jobs = 4, generator = "Ninja", products = new { }, inputs });
-            File.WriteAllText(Combine(folder, "BUILD.bazel"), "native_graph_driver(name=\"driver\")\n");
-        }
-        Write(Combine(native, "libraries/products.json"), new { products = new { } });
+            folder, component = "coreclr", jobs = 4, ninja = true, product = true, origin, versions = origin,
+        })["products"];
+        Write(Combine(folder, "acquisition.json"), new { commit = Commit, jobs = 4, generator = "Ninja", products });
+        foreach (var name in new[] { "libraries", "host" })
+            Native(["component", folder, Combine(native, name), name, "--ninja"]);
+        Require(SyntheticProducts(folder).Length == 9 && SyntheticProducts(Combine(native, "libraries")).Length == 5,
+            "Synthetic build omitted native products");
         Write(Combine(root, "graph.generated.json"), new { SdkVersion });
-        Write(Combine(root, "runtime-product.json"), new { producers = new { } });
+        Write(Combine(root, "runtime-product.json"), new { platform = "linux-arm64", producers = new { } });
+        Reject(() => DeclareProduct(root, native, new JsonObject { ["platform"] = "linux-x64" }, sdk), "Linux ARM64");
         Application(root, native, false, sdk);
-        foreach (var name in names)
+        foreach (var name in new[] { "native", "libraries", "host" })
         {
-            Require((string?)Read(Combine(root, name, "driver-contract.json"))["Entry"] == "Task.csproj", "Incorrect driver");
+            var contract = Read(Combine(root, name, "driver-contract.json"));
+            Require(JsonNode.DeepEquals(contract, Read(Combine(native, name, "driver-contract.json"))) &&
+                Strings(contract["Projects"]!["Task.csproj"]!["OutputDirectories"]).SequenceEqual(["bin/Release/net11.0", "obj/Release/net11.0"]),
+                "Changed native driver contract");
             Require(File.ReadAllBytes(Combine(root, name, "native_action.bzl")).SequenceEqual(File.ReadAllBytes(Combine(Root, "msbuild/source_native/native_action.bzl"))), "Changed native action");
         }
-        Require(!File.ReadAllText(Combine(native, "native/BUILD.bazel")).Contains("sandbox") &&
-            File.ReadAllText(Combine(root, "native/BUILD.bazel")).Contains("sandbox"), "Native declarations mutated");
+        Require(File.ReadAllText(Combine(root, "BUILD.bazel")).Contains(WorkerPin), "Missing worker manifest digest");
         var graph = Read(Combine(root, "app/contract.json"));
         Require((string?)graph["SdkVersion"] == SdkVersion && Strings(graph["PackageDigests"]).SequenceEqual([a, b]), "Wrong graph package selection");
         string build = File.ReadAllText(Combine(root, "BUILD.bazel"));
@@ -103,8 +109,8 @@ internal static partial class Preparation
         Require(File.ReadAllText(Combine(root, "runtime_product.bzl")).Contains("msbuild_package_lock("), "Missing package lock");
 
         TestSubset(root, native, sdk);
-        Write(Combine(native, "inputs.json"), new { architecture = "arm64" });
-        Reject(() => DeclareProduct(root, native, new JsonObject { ["platform"] = "linux-x64" }, sdk), "architectures differ");
+        Write(Combine(native, "inputs.json"), new { architecture = "x64" });
+        Reject(() => DeclareProduct(root, native, new JsonObject { ["platform"] = "linux-arm64" }, sdk), "architectures differ");
         Save("11.0.999");
         Reject(() => ReferencePacks(root, SdkVersion, sdk), "SDK version differs");
         packages.RemoveAt(1);
@@ -136,6 +142,8 @@ internal static partial class Preparation
         try { Downloaded(["source.tar.gz", output, "--qualification-cache"]); }
         catch (ArgumentException error) when (error.Message == "unrecognized arguments: --qualification-cache") { rejected = true; }
         Require(rejected && !Directory.Exists(output), "Expected retired qualification cache option to fail before setup");
+
+        Reject(() => Downloaded(["source.tar.gz", output, "--slice=runtime-product"]), "--distdir");
 
         string mapping = Combine(root, "mappings.json"), destination = Combine(root, "product.json");
         Write(mapping, new { projectDefaults = new { outputFiles = Array.Empty<string>() }, projects = new { }, entryProperties = new { old = true } });

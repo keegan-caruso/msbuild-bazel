@@ -78,16 +78,6 @@ if __name__ == '__main__':
         cache(Path(root))
     elif mode == 'measure':
         Path(root).write_text(json.dumps(measure(args, Path.cwd())))
-    elif mode == 'borrowed':
-        import errno
-        assert os.statvfs(root).f_flag & os.ST_RDONLY
-        try:
-            Path(root).write_bytes(b'edited')
-        except OSError as error:
-            assert error.errno == errno.EROFS
-            print('ready', flush=True)
-            input()
-            assert Path(root).read_bytes() == b'changed'
     elif mode == 'immutable':
         print(immutable(Path(root)))
     elif mode == 'payloads':

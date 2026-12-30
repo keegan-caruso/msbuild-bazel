@@ -1,6 +1,6 @@
 # Publish with source-built .NET 11 packs
 
-Use the [Ubuntu ARM64 prerequisites](../source-runtime-app/README.md#linux-arm64-with-bazel). From the repository root run
+Use the [Debian 13 ARM64 prerequisites](../source-runtime-app/README.md#linux-arm64-with-bazel). From the repository root run
 
 ```sh
 cd examples/runtime-packs

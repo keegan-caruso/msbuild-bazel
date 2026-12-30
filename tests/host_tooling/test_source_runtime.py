@@ -19,7 +19,7 @@ from source_runtime.common import selected_bazel_version, validate_bazel_version
 from source_runtime.recipes import read_recipe
 from source_runtime.state import stage_source, digest, locked_state, save
 from source_runtime.validation import bazel_cache_read_only
-from source_runtime import apple, native, common, acquisition
+from source_runtime import apple, native, common, containers
 
 
 class SourceRuntimeSetupTests(unittest.TestCase):
@@ -44,44 +44,34 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'batch or server'):
                 common.bazel_command(['query'], env)
 
-    def test_container_tools_follow_frozen_platform_pins_outside_build_context(self):
-        manifest = json.loads((ROOT / 'scripts/toolchains.json').read_text())
-        for architecture in ['arm64', 'amd64']:
-            for with_dotnet in [True, False]:
-                with self.subTest(architecture=architecture, with_dotnet=with_dotnet), tempfile.TemporaryDirectory() as temporary:
-                    root = Path(temporary); context = root / 'image'; artifacts = root / 'verified'; artifacts.mkdir()
-                    for name in ['bazelisk', 'dotnet.tar.gz']:
-                        (artifacts / name).write_bytes(('verified ' + name).encode())
-                    def acquire(base, pins):
-                        self.assertFalse(base.is_relative_to(context))
-                        platform = 'linux-arm64' if architecture == 'arm64' else None
-                        for name, pin in pins.items():
-                            key = 'bazelisk' if name == 'bazelisk' else 'dotnet'
-                            self.assertEqual(pin, manifest[key]['platforms'][platform] if platform else manifest[key])
-                        return {name: artifacts / name for name in pins}
-                    with patch.object(acquisition, 'acquire_archives', side_effect=acquire) as acquire_mock:
-                        acquisition.stage_container_tools(context, manifest, architecture, with_dotnet=with_dotnet)
-                    self.assertFalse(acquire_mock.call_args.args[0].exists())
-                    self.assertEqual((context / 'bazelisk').read_bytes(), b'verified bazelisk')
-                    self.assertEqual((context / 'bazelisk').stat().st_mode & 0o777, 0o755)
-                    self.assertEqual((context / 'dotnet.tar.gz').exists(), with_dotnet)
-                    self.assertEqual(set(p.name for p in context.iterdir()), {'bazelisk', 'dotnet.tar.gz'} if with_dotnet else {'bazelisk'})
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(ValueError, 'Unsupported container architecture'):
-                acquisition.stage_container_tools(Path(temporary), manifest, 'x64')
-
-    def test_native_snapshot_keeps_the_catalog_digest(self):
+    def test_apple_worker_uses_locked_oci_image(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            package = next(item for item in native.load_catalog('arm64')['packages'] if item['name'] == 'uuid-dev')
-            save(root / 'inputs.json', dict(source=dict(urls=['file:///source'], sha256='a' * 64,
-                                                        commit='b' * 40), packages=[package]))
-            native.declare_inputs(root, root)
-            declaration = next(line for line in (root / 'MODULE.bazel').read_text().splitlines()
-                               if line.startswith('http_file(name="runtime_tool_uuid_dev"'))
-            snapshot = package['url'].replace('archive.ubuntu.com/ubuntu/', 'snapshot.ubuntu.com/ubuntu/20261115T000000Z/')
-            self.assertIn('urls=' + json.dumps([package['url'], snapshot]), declaration)
-            self.assertIn('sha256=' + json.dumps(package['sha256']), declaration)
+            frozen = root / 'rules'
+            frozen.mkdir()
+            tag = 'runtime:fixture'
+            image = dict(configuration=dict(name=tag, descriptor=dict(digest='sha256:' + 'a' * 64)))
+            with patch.object(common, 'selected_bazelisk', return_value=Path('/chosen/bazelisk')), \
+                 patch.object(containers, 'run') as run, \
+                 patch.object(subprocess, 'check_output', return_value=json.dumps([image])) as inspect:
+                reference = containers.build_image(root, tag, 'image.log')
+            self.assertEqual(run.call_args.args[0], ['bash', frozen / 'scripts/build-apple-container-image.sh'])
+            self.assertEqual(run.call_args.kwargs['env']['RULES_MSBUILD_BAZELISK'], '/chosen/bazelisk')
+            self.assertEqual(run.call_args.kwargs['env']['RULES_MSBUILD_CONTAINER_TAG'], tag)
+            inspect.assert_called_once_with(['container', 'image', 'inspect', tag], text=True)
+            self.assertEqual(reference, 'runtime@sha256:' + 'a' * 64)
+
+    def test_native_declarations_pin_the_source_and_worker(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = read_recipe()['source']
+            save(root / 'inputs.json', dict(source=dict(urls=[source['url']], sha256=source['sha256'],
+                                                        commit=source['revision'])))
+            identity = native.declare_inputs(root, root)
+            declaration = (root / 'MODULE.bazel').read_text()
+            self.assertIn('sha256=' + json.dumps(source['sha256']), declaration)
+            self.assertNotIn('http_file', declaration)
+            self.assertEqual(identity['manifestSha256'], (ROOT / 'msbuild/debian-trixie.sha256').read_text().strip())
 
     def test_bazel_read_only_wrapper_and_saved_identity(self):
         self.assertFalse(bazel_cache_read_only({}))

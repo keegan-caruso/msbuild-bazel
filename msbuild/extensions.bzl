@@ -145,7 +145,7 @@ def _developer_sdk(ctx, sdk, names):
     if sdk.source:
         source_repositories(struct(name = compiler, version = version, platforms = ["linux-arm64"], components = True), False, names)
     if standalone:
-        standalone_repositories(ctx, struct(name = runtime, version = "11.0.1", platforms = ["linux-arm64"], kind = "coreclr", system_bwrap = False), names)
+        standalone_repositories(ctx, struct(name = runtime, version = "11.0.1", platforms = ["linux-arm64"], kind = "coreclr"), names)
         _pack_selection(name = sdk.name, runtime = runtime, compiler = compiler if sdk.source else runtime + "_bootstrap", source = sdk.source)
 
 def _pack_selection_impl(ctx):
@@ -288,7 +288,6 @@ _source_sdk = tag_class(attrs = dict(_source_attrs, components = attr.bool(), sp
 _source_runtime = tag_class(attrs = dict(
     _source_attrs,
     kind = attr.string(values = ["", "coreclr", "aspnetcore", "aspnetcore-standalone"]),
-    system_bwrap = attr.bool(),
 ))
 
 dotnet = module_extension(

@@ -1,10 +1,7 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 internal static partial class Program
 {
-    const string Toolchain = "MSBuildNativeToolchainPackages";
-    const string ToolRoot = "bazel-bin/native/tools.root";
     static readonly Dictionary<string, int> ProductActions = new()
     {
         ["RuntimeNative"] = 3, ["MSBuildGraph"] = 3, ["MSBuildGraphRestore"] = 1, ["RuntimeNativeVersions"] = 1,
@@ -68,43 +65,11 @@ internal static partial class Program
         return JsonSerializer.SerializeToNode(new { archiveSha256, fileCount, files })!;
     }
 
-    static string TreeDigest(JsonObject manifest)
+    static JsonNode VerifyRecovery(List<JsonObject> actions)
     {
-        // Preserve the sorted, space-separated JSON representation in prior reports.
-        static string Entry(KeyValuePair<string, JsonNode?> pair)
-        {
-            var attrs = pair.Value!.AsObject().OrderBy(p => p.Key, StringComparer.Ordinal)
-                .Select(p => JsonSerializer.Serialize(p.Key) + ": " + p.Value!.ToJsonString());
-            return JsonSerializer.Serialize(pair.Key) + ": {" + string.Join(", ", attrs) + "}";
-        }
-        var text = "{" + string.Join(", ", manifest.OrderBy(p => p.Key, StringComparer.Ordinal).Select(Entry)) + "}";
-        return Convert.ToHexStringLower(SHA256.HashData(Utf8.GetBytes(text)));
-    }
-
-    static JsonNode VerifyRecovery(List<JsonObject> actions, List<JsonObject> cold, string producer, string consumer)
-    {
-        static bool Unpack(JsonObject row) => (string?)row["mnemonic"] == Toolchain && (string?)row["targetLabel"] == "//native:tools";
-        static JsonArray Outputs(JsonObject row) => new(row["actualOutputs"]!.AsArray()
-            .OrderBy(o => o!.Text("path"), StringComparer.Ordinal).Select(o => o!.DeepClone()).ToArray());
-        var local = actions.Where(row => !RemoteHit(row)).ToArray();
-        Require(local.Length == 1 && Unpack(local[0]) && local[0].Text("runner") == "processwrapper-sandbox",
-            "Unexpected local recovery spawn");
-        var original = cold.Where(Unpack).ToArray();
-        Require(original.Length == 1 && local[0]["actualOutputs"] is JsonArray { Count: > 0 } &&
-            JsonNode.DeepEquals(Outputs(local[0]), Outputs(original[0])), "Local package preparation output digests differ");
-        var expected = Tree(Combine(producer, ToolRoot));
-        var actual = Tree(Combine(consumer, ToolRoot));
-        Require(expected.Count != 0 && JsonNode.DeepEquals(expected, actual), "Local package preparation bytes, modes or links differ");
+        Require(actions.All(RemoteHit), "Unexpected local recovery spawn");
         VerifyProductActions(actions);
-        return JsonSerializer.SerializeToNode(new
-        {
-            remoteHits = actions.Count - 1,
-            localPreparation = new
-            {
-                mnemonic = Toolchain, targetLabel = "//native:tools", reason = "Local archive assembly preserves empty symlink targets",
-                treeEntries = actual.Count, treeSha256 = TreeDigest(actual), matchesColdBytesModesLinks = true,
-            },
-        })!;
+        return JsonSerializer.SerializeToNode(new { remoteHits = actions.Count })!;
     }
 
     static void VerifyProductActions(List<JsonObject> actions)
@@ -124,7 +89,7 @@ internal static partial class Program
         var rules = Absolute(options["--rules"]);
         var bazel = Absolute(options["--bazel"]);
         var timeout = int.Parse(options.Get("--phase-timeout") ?? "9000");
-        Require(OperatingSystem.IsLinux() && RuntimeInformation.OSArchitecture == Architecture.X64, "Requires native Linux x64");
+        Require(OperatingSystem.IsLinux() && RuntimeInformation.OSArchitecture == Architecture.Arm64, "Requires Debian 13 ARM64");
         Require(Directory.Exists(source) && File.Exists(bazel) && timeout > 0, "Expected existing workspace and launcher, positive timeout");
         Fresh(folder);
         Separate(source, folder);
@@ -153,7 +118,7 @@ internal static partial class Program
         var phases = new JsonObject();
         var report = new JsonObject
         {
-            ["scope"] = "same-host native Linux x64", ["rulesRevision"] = revision, ["bazel"] = Version, ["source"] = source,
+            ["scope"] = "same-host Debian 13 ARM64", ["rulesRevision"] = revision, ["bazel"] = Version, ["source"] = source,
             ["phases"] = phases, ["inputFileCount"] = manifest.Count(p => p.Value!["sha256"] != null),
             ["http"] = new JsonObject(), ["getPayloadBytes"] = new JsonObject(), ["recoverMisses"] = new JsonArray(),
         };
@@ -194,7 +159,7 @@ internal static partial class Program
             Require(report["recoverMisses"]!.AsArray().Count == 0, "Recovery cache miss");
             Require(seed || (int)response["uploads"]! == 0, "Consumer attempted to modify cache");
             Require((int)response["exitCode"]! == 0, "Bazel failed: " + name);
-            var rows = RecoveryTools.ExecutionLog(log, [], ["mnemonic", "cacheHit", "runner", "targetLabel", "actualOutputs", "commandArgs"]).ToList();
+            var rows = RecoveryTools.ExecutionLog(log, [], ["mnemonic", "cacheHit", "runner", "targetLabel", "commandArgs"]).ToList();
             phase["spawns"] = JsonSerializer.SerializeToNode(rows.Select(row => new
             {
                 mnemonic = row["mnemonic"], cacheHit = row["cacheHit"], runner = row["runner"], targetLabel = row["targetLabel"],
@@ -215,8 +180,8 @@ internal static partial class Program
                 JsonNode.DeepEquals(Tree(producer, inputs: true), manifest), "Producer is running or modified its inputs");
             var inventory = Tree(cache);
             var recovered = Invoke("recover", "build", ["//:app", "//:runtime_package"],
-                "--remote_upload_local_results=false", "--remote_download_outputs=all");
-            report["recoveryActions"] = VerifyRecovery(recovered, seeded, producer, consumer);
+                "--experimental_remote_require_cached", "--remote_upload_local_results=false", "--remote_download_outputs=all");
+            report["recoveryActions"] = VerifyRecovery(recovered);
             Require(JsonNode.DeepEquals(RuntimeLayout(consumer), expected) && JsonNode.DeepEquals(Tree(consumer, inputs: true), manifest),
                 "Recovered output or input parity differs");
             var tested = Invoke("forced-tests", "test", ["//:app_test", "//:runtime_test"],
@@ -226,7 +191,7 @@ internal static partial class Program
             Require(shells.Select(row => row.Text("targetLabel")).ToHashSet().SetEquals(["//:app_test", "//:runtime_test"]),
                 "Both product tests must actually execute");
             var local = tested.Where(row => row.Text("mnemonic") != "TestRunner" && !row.Flag("cacheHit")).ToList();
-            if (local.Count > 0) report["forcedPreparation"] = VerifyRecovery([.. recovered.Where(RemoteHit), .. local], seeded, producer, consumer);
+            Require(local.Count == 0, "Unexpected local preparation during forced tests");
             Require(JsonNode.DeepEquals(Tree(cache), inventory), "Read-only consumer modified the cache");
             report["passed"] = true;
         }

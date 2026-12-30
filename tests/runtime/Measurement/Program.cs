@@ -74,7 +74,7 @@ internal static partial class Measurement
     }
     static void Trim(string results, string? bind = null, int gib = 12)
     {
-        Run(Command(results, "fstrim", "/"), Combine(results, "fstrim.log"));
+        if (File.Exists("/usr/sbin/fstrim")) Run(Command(results, "/usr/sbin/fstrim", "/"), Combine(results, "fstrim.log"));
         if (bind != null) Check(new DriveInfo(GetFullPath(bind)).AvailableFreeSpace >= ((long)gib << 30), "Insufficient physical host disk headroom");
     }
     static double Seconds(long start) => Stopwatch.GetElapsedTime(start).TotalSeconds;
@@ -124,8 +124,8 @@ internal static partial class Measurement
                     var g = JsonNode.Parse(File.ReadAllText(graph))!.AsArray().Single(x => (string?)x!["case"] == selected);
                     Console.WriteLine(Compare(r, g!.AsObject()));
                     break;
-                case ["verify", var workspace, var previous, var evidence, .. var flags]:
-                    Verify(GetFullPath(workspace), GetFullPath(previous), GetFullPath(evidence), new Options(flags, "--sdk-absent", "").Has("sdk-absent"));
+                case ["verify", var workspace, var previous, var evidence]:
+                    Verify(GetFullPath(workspace), GetFullPath(previous), GetFullPath(evidence));
                     break;
                 case ["raw" or "recovered", ..]:
                     Check(OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64, "Requires Linux ARM64");

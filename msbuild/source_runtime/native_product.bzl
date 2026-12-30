@@ -137,7 +137,7 @@ _build_script = rule(
     },
 )
 
-def runtime_products(name, architecture, revision, version, tools, system_bwrap):
+def runtime_products(name, architecture, revision, version):
     """Declare the native action graph and public single-file product labels.
 
     Args:
@@ -145,16 +145,11 @@ def runtime_products(name, architecture, revision, version, tools, system_bwrap)
         architecture: arm64 or x64.
         revision: Runtime source commit.
         version: Expected product version.
-        tools: Compiler repository prefix.
-        system_bwrap: Unsupported for the Debian worker.
     """
-    if system_bwrap:
-        fail("Omit system_bwrap for standalone runtimes on the Debian 13 worker")
     cpu = {"arm64": "aarch64", "x64": "x86_64"}[architecture]
     platform = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + cpu)]
     public = ["//visibility:public"]
     native.filegroup(name = name, srcs = ["runtime.tar.gz"], visibility = public)
-    native.filegroup(name = "sandbox", srcs = [tools + "bwrap"], visibility = public)
     native_graph_driver(name = "driver", sources = ["NativePreparation.cs"])
     _sources(
         name = "sources",

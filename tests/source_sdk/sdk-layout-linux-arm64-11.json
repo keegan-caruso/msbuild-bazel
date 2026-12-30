@@ -195,11 +195,11 @@
   ],
   "packNames": [
     "Microsoft.AspNetCore.App.Ref",
-    "Microsoft.AspNetCore.App.Runtime.ubuntu.26.04-arm64",
-    "Microsoft.NETCore.App.Host.ubuntu.26.04-arm64",
+    "Microsoft.AspNetCore.App.Runtime.debian.13-arm64",
+    "Microsoft.NETCore.App.Host.debian.13-arm64",
     "Microsoft.NETCore.App.Ref",
-    "Microsoft.NETCore.App.Runtime.NativeAOT.ubuntu.26.04-arm64",
-    "Microsoft.NETCore.App.Runtime.ubuntu.26.04-arm64",
-    "runtime.ubuntu.26.04-arm64.Microsoft.DotNet.ILCompiler"
+    "Microsoft.NETCore.App.Runtime.NativeAOT.debian.13-arm64",
+    "Microsoft.NETCore.App.Runtime.debian.13-arm64",
+    "runtime.debian.13-arm64.Microsoft.DotNet.ILCompiler"
   ]
 }

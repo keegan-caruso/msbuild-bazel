@@ -16,8 +16,7 @@ internal sealed record NativeToolchainPackagesRequest(
     Dictionary<string, string>? ArchiveSymlinks = null,
     string[]? ArchiveEmptyDirs = null,
     Dictionary<string, string>? ArchiveFiles = null,
-    string? CaCertificatesBundle = null,
-    Dictionary<string, string>? ExportFiles = null);
+    string? CaCertificatesBundle = null);
 
 internal static class NativeToolchainPackages
 {
@@ -133,18 +132,6 @@ internal static class NativeToolchainPackages
         if (!Directory.Exists(Path.Combine(output, "usr")) || !Directory.Exists(Path.Combine(output, "etc")))
         {
             throw new InvalidDataException("Native toolchain packages must produce usr and etc directories");
-        }
-        foreach (var (relativeSource, destination) in request.ExportFiles ?? [])
-        {
-            var safeSource = Staging.Safe(relativeSource);
-            var sourcePath = Path.Combine(output, safeSource);
-            if (!File.Exists(sourcePath))
-            {
-                throw new InvalidDataException("Missing exported native toolchain file: " + safeSource);
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
-            File.Copy(sourcePath, destination, overwrite: true);
-            File.SetUnixFileMode(destination, File.GetUnixFileMode(sourcePath));
         }
         var extras = new NativeToolchainArchiveExtras(
             request.ArchiveSymlinks,

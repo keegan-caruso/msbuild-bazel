@@ -6,15 +6,13 @@ using static RuntimePins;
 
 internal static partial class Program
 {
-    const string Stable = "/__rules_msbuild_graph/output/workspace";
-    const string StableSdk = "/__rules_msbuild_graph/sdk";
     const string Config = "<configuration><packageSources><clear/><add key=\"declared\" value=\".package-source\"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>";
     static string Sdk => Absolute(Env("RULES_MSBUILD_DOTNET_ROOT") ?? throw new ArgumentException("Missing SDK root"));
     static string Dotnet => Combine(Sdk, "dotnet");
     static string[] Entries(JsonNode contract) => contract["Entries"] is JsonArray { Count: > 0 } ?
         contract.Strings("Entries").ToArray() : [contract.Text("Entry")];
     static string BundledVersions(JsonNode contract) =>
-        "-p:NETCoreSdkBundledVersionsProps=" + StableSdk + "/sdk/" + contract.Text("SdkVersion") + "/Microsoft.NETCoreSdk.BundledVersions.props";
+        "-p:NETCoreSdkBundledVersionsProps=" + Sdk + "/sdk/" + contract.Text("SdkVersion") + "/Microsoft.NETCoreSdk.BundledVersions.props";
 
     static void CopyTree(string source, string destination, params string[] ignore)
     {
@@ -141,11 +139,11 @@ internal static partial class Program
         internal ProcessStartInfo Command(params string[] args) =>
             Start(raw, "bash", [Combine(Upstream, "runtime_raw.sh"), Sdk, raw, scratch, .. args]);
         internal ProcessStartInfo Graph(params string[] args) =>
-            Command([Stable + "/.qualification/Raw.dll", Stable, Stable + "/" + GraphContract, .. args]);
+            Command([raw + "/.qualification/Raw.dll", raw, raw + "/" + GraphContract, .. args]);
         internal ProcessStartInfo Restore(string entry, bool benchmark)
         {
-            List<string> args = ["restore", Stable + "/" + entry, "--configfile", Stable + "/" + GetFileName(ConfigPath),
-                "--source", Stable + "/.package-source", "--packages", Stable + "/.nuget", "-p:NuGetAudit=false"];
+            List<string> args = ["restore", raw + "/" + entry, "--configfile", raw + "/" + GetFileName(ConfigPath),
+                "--source", raw + "/.package-source", "--packages", raw + "/.nuget", "-p:NuGetAudit=false"];
             if (benchmark) args.AddRange(["-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectSources=", "-p:RestoreAdditionalProjectFallbackFolders="]);
             args.Add(BundledVersions(contract));
             if (File.Exists(Combine(raw, "nuget.lock.json"))) args.Add("-p:RestoreLockedMode=true");
@@ -153,8 +151,8 @@ internal static partial class Program
             return Command(args.ToArray());
         }
         internal ProcessStartInfo Build(params string[] extra) => Entries(contract).Length > 1 ? Graph(["build", .. extra]) :
-            Command(["msbuild", Stable + "/" + contract.Text("Entry"), "-graphBuild", "-m:4", "-t:Build", "-nologo",
-                "-p:UseSharedCompilation=false", BundledVersions(contract), "-p:PathMap=" + Stable + "=/_/workspace%2C" + StableSdk + "=/_/sdk",
+            Command(["msbuild", raw + "/" + contract.Text("Entry"), "-graphBuild", "-m:4", "-t:Build", "-nologo",
+                "-p:UseSharedCompilation=false", BundledVersions(contract), "-p:PathMap=" + raw + "=/_/workspace%2C" + Sdk + "=/_/sdk",
                 .. contract["Properties"]!.AsObject().Select(p => $"-p:{p.Key}={p.Value}"), .. extra]);
     }
 

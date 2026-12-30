@@ -12,7 +12,6 @@ exports_files(
         "*.json",
         "*.py",
         "patches/*.patch",
-        "native_overlay/*.json",
     ]),
     visibility = ["//tests/suites:__pkg__"],
 )

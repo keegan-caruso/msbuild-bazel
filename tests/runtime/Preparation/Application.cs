@@ -63,9 +63,7 @@ internal static partial class Preparation
                 "The graph lacks reviewed private framework producers");
 
         DeclareNative(root, native, "native", "native_support", "host", "crypto", "compression");
-        string app = Combine(root, "app");
-        CopyTree(Example, app, name => name is "BUILD.bazel" or "contract.json");
-        WriteGraph(Combine(app, "contract.json"), "App.csproj", "Program.cs");
+        var labels = WriteAppGraph(root, sdk);
 
         string folder = Combine(root, "runtime", Shared);
         Directory.CreateDirectory(folder);
@@ -107,11 +105,12 @@ internal static partial class Preparation
 
         File.AppendAllText(Combine(root, "BUILD.bazel"), $$"""
 
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layouts", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layouts", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_layout", "msbuild_package_lock", "msbuild_runtime")
             msbuild_graph_layouts(name="app_managed",graph=":graph",projects={{Serialize(projects)}})
             msbuild_layout(name="app_source_runtime", paths={{Serialize(paths)}})
             msbuild_runtime(name="app_host", layout=":app_source_runtime", entry_point="dotnet", runtime_identifier="linux-arm64", version="10.0.0", env={"RUNTIME_PROVIDER":"source"})
-            msbuild_graph(name="app_build", runner=":graph_runner", contract="app/contract.json", source_root="app", srcs=["app/App.csproj","app/Program.cs"])
+            msbuild_package_lock(name="app_reference_packs", packages={{Serialize(labels)}})
+            msbuild_graph(name="app_build", runner=":graph_runner", package_lock=":app_reference_packs", contract="app/contract.json", source_root="app", srcs=["app/App.csproj","app/Program.cs"])
             msbuild_graph_binary(name="app", graph=":app_build", assembly="bin/Release/net10.0/App.dll", runtime_host=":app_host")
             msbuild_graph_test(name="app_test", graph=":app_build", assembly="bin/Release/net10.0/App.dll", runtime_host=":app_host")
 
@@ -126,10 +125,11 @@ internal static partial class Preparation
     static void TestSubset(string root, string native, string sdk)
     {
         foreach (var name in new[] { "native_support", "crypto", "compression" })
-            CopyTree(Combine(native, "native"), Combine(native, name));
+            Native(["component", Combine(native, "native"), Combine(native, name), name == "native_support" ? "support" : name, "--ninja"]);
         var workspace = Combine(root, "subset");
         Directory.CreateDirectory(workspace);
         Write(Combine(workspace, "graph.generated.json"), new { SdkVersion });
+        File.Copy(Combine(root, "nuget.lock.json"), Combine(workspace, "nuget.lock.json"));
         var outputs = new Dictionary<string, string[]>();
         foreach (var (name, framework) in new[]
         {
@@ -144,6 +144,10 @@ internal static partial class Preparation
         }
         File.WriteAllText(Combine(workspace, "graph.generated.bzl"), $"        project_outputs = {Serialize(outputs)},\n");
         Application(workspace, native, true, sdk);
+        var build = File.ReadAllText(Combine(workspace, "BUILD.bazel"));
+        var (labels, hashes) = ReferencePacks(workspace, SdkVersion, sdk);
+        Require(labels.All(build.Contains) && build.Contains("package_lock=\":app_reference_packs\"") &&
+            Strings(Read(Combine(workspace, "app/contract.json"))["PackageDigests"]).SequenceEqual(hashes), "Incorrect subset app reference packs");
         var manifest = Read(Combine(workspace, "application.json"));
         Require(manifest["managed"]!.AsObject().Count == 8 &&
             (string?)manifest["managed"]!["System.Console.dll"]!["framework"] == "net10.0-unix" &&

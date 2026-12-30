@@ -32,19 +32,12 @@ SEALED_TOOLCHAIN_EXCLUDE_PREFIXES = [
     "usr/share/doc",
 ]
 
-SEALED_SDK_ACCOUNT_FILES = {
-    "etc/passwd": "root:x:0:0:root:/tmp:/bin/bash\nbuilder:x:1000:1000:Build user:/tmp:/bin/bash\n",
-    "etc/group": "root:x:0:\nbuilder:x:1000:\n",
-    "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files dns\n",
-}
-
 def _package_name(package):
     return package["name"]
 
 def _native_toolchain_packages(ctx):
     root = ctx.actions.declare_directory(ctx.label.name + ".root")
     bundle = ctx.actions.declare_file(ctx.label.name + ".tar") if ctx.attr.archive else None
-    bwrap = ctx.actions.declare_file(ctx.label.name + ".bwrap") if ctx.attr.export_bwrap else None
     request = ctx.actions.declare_file(ctx.label.name + ".json")
     packages = []
     archives = []
@@ -81,9 +74,6 @@ def _native_toolchain_packages(ctx):
         payload["archiveFiles"] = ctx.attr.archive_files
     if ctx.attr.ca_certificates_bundle:
         payload["caCertificatesBundle"] = ctx.attr.ca_certificates_bundle
-    if bwrap:
-        payload["exportFiles"] = {"usr/bin/bwrap": bwrap.path}
-    controller = getattr(ctx.attr, "controller", None)
     env = {"LANG": "C.UTF-8"}
     if ctx.files._deb_decoder:
         env["RULES_MSBUILD_DEB_DECODER"] = ctx.files._deb_decoder[0].path
@@ -95,18 +85,14 @@ def _native_toolchain_packages(ctx):
         # Released v0.1.1 still invokes host dpkg-deb and ignores archive extras.
         mode = "managed",
         extra_tools = ctx.files._deb_decoder,
-        controller = controller[platform_common.ToolchainInfo] if controller else None,
-        outputs = [root] + ([bundle] if bundle else []) + ([bwrap] if bwrap else []),
+        outputs = [root] + ([bundle] if bundle else []),
         mnemonic = "MSBuildNativeToolchainPackages",
         env = env,
         # Tree recovery can drop empty directories referenced by package symlinks.
         # Keep bundle assembly local and uncached until those survive recovery.
         execution_requirements = {"block-network": "1"} | ({"no-cache": "1", "no-remote-exec": "1"} if bundle else {}),
     )
-    groups = {"archive": depset([bundle] if bundle else [])}
-    if bwrap:
-        groups["bwrap"] = depset([bwrap])
-    return [DefaultInfo(files = depset([root])), OutputGroupInfo(**groups)]
+    return [DefaultInfo(files = depset([root])), OutputGroupInfo(archive = depset([bundle] if bundle else []))]
 
 _PACKAGE_ATTRS = {
     "_deb_decoder": attr.label(default = Label("//msbuild/private:deb_decoder"), cfg = "exec"),
@@ -114,28 +100,18 @@ _PACKAGE_ATTRS = {
     "manifest": attr.label(allow_single_file = True, doc = "Optional sorted file selection. Omit to retain all package files under usr and etc."),
     "symlinks": attr.string_dict(doc = "Explicit post-install aliases, with both paths relative to the toolchain root."),
     "exclude_prefixes": attr.string_list(doc = "Directories omitted from complete-package assembly; incompatible with manifest."),
-    "sealed_defaults": attr.bool(doc = "Apply the standard sealed Ubuntu 26.04 toolchain symlinks and documentation exclusions."),
+    "sealed_defaults": attr.bool(doc = "Apply the default compiler symlinks and documentation exclusions."),
     "archive": attr.bool(doc = "Also expose a deterministic, link-preserving tar in the archive output group."),
     "archive_symlinks": attr.string_dict(doc = "Extra symlinks emitted only into the tar archive stream (never into the extracted root)."),
     "archive_empty_dirs": attr.string_list(doc = "Empty mount directories emitted only into the tar archive stream."),
     "archive_files": attr.string_dict(doc = "Synthesized UTF-8 text files emitted only into the tar archive stream."),
     "ca_certificates_bundle": attr.string(doc = "Optional tar archive path for the sorted concatenation of usr/share/ca-certificates/**/*.crt."),
-    "export_bwrap": attr.bool(doc = "Also export standalone usr/bin/bwrap in the bwrap output group."),
 }
 
 msbuild_native_toolchain_packages = rule(
     implementation = _native_toolchain_packages,
     attrs = _PACKAGE_ATTRS,
     toolchains = ARTIFACT_TOOLCHAINS,
-)
-
-# The source SDK depends on this action. Use its downloaded controller as
-# an explicit input to avoid selecting the SDK that is still being built.
-bootstrap_native_packages = rule(
-    implementation = _native_toolchain_packages,
-    attrs = _PACKAGE_ATTRS | {
-        "controller": attr.label(providers = [platform_common.ToolchainInfo], cfg = "exec", mandatory = True),
-    },
 )
 
 def _native_toolchain(ctx):

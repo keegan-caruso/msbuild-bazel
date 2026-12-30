@@ -1,6 +1,10 @@
 """Container commands and ownership discovery."""
 import json
+import os
+from pathlib import Path
+import shutil
 import subprocess
+import tarfile
 
 
 def run(command, **kwargs):
@@ -18,23 +22,40 @@ def inspect_container(name):
     return json.loads(result.stdout)[0]
 
 
-def build_image(output, tag, log_name):
-    """Build the ARM64 image from the frozen Dockerfile and tool manifest."""
-    import tarfile
-    from .acquisition import stage_container_tools
+def freeze_rules(base):
+    """Publish a complete host entry point even when a previous extraction was interrupted."""
+    frozen = base / 'rules'
+    if frozen.exists():
+        return frozen
+    partial = base / 'rules.partial'
+    if partial.exists():
+        shutil.rmtree(partial)
+    partial.mkdir()
+    with tarfile.open(base / 'rules.tar') as archive:
+        for member in archive:
+            path = Path(member.name)
+            if not member.isfile() or path.is_absolute() or '..' in path.parts:
+                raise ValueError('Frozen rules contain an invalid member')
+            destination = partial / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(archive.extractfile(member).read())
+            destination.chmod(member.mode & 0o777)
+    partial.rename(frozen)
+    return frozen
 
-    context = output / 'image'
-    context.mkdir(exist_ok=True)
-    with tarfile.open(output / 'rules.tar') as archive:
-        (context / 'Dockerfile').write_bytes(archive.extractfile('containers/runtime-demo.Dockerfile').read())
-        manifest = json.load(archive.extractfile('scripts/toolchains.json'))
-    stage_container_tools(context, manifest)
+
+def build_image(output, tag, log_name):
+    """Build the locked Debian OCI worker and save its immutable reference."""
+    from .common import selected_bazelisk
+    from .validation import validate_image_ref
+
+    frozen = freeze_rules(output)
+    env = dict(os.environ, RULES_MSBUILD_CONTAINER_TAG=tag, RULES_MSBUILD_BAZELISK=str(selected_bazelisk()))
     with (output / log_name).open('w') as log:
-        run(['container', 'build', '--platform', 'linux/arm64', '--cpus', '4', '--memory', '4G', '--tag', tag, context],
-            stdout=log, stderr=subprocess.STDOUT)
+        run(['bash', frozen / 'scripts/build-apple-container-image.sh'], env=env, stdout=log, stderr=subprocess.STDOUT)
     record = json.loads(subprocess.check_output(['container', 'image', 'inspect', tag], text=True))[0]
     (output / 'image.json').write_text(json.dumps(record, indent=2) + '\n')
     config = record['configuration']
     image = config['name'].rsplit(':', 1)[0] + '@' + config['descriptor']['digest']
-    run(['container', 'image', 'tag', tag, image])
+    validate_image_ref(image)
     return image

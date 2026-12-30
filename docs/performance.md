@@ -108,7 +108,7 @@ ran upstream first. These are single observations in noninteractive Session 0.
 
 ## Source-built SDK and runtime packs
 
-All runs below used Ubuntu 26.04 ARM64 guests (4 CPUs, 11–12 GiB RAM), Bazel 9.3.3, SDK 11.0.100, and VMR `297acf93`. These are single observations on different host/cache states, not paired speedups.
+The following historical runs used Ubuntu 26.04 ARM64 guests (4 CPUs, 11–12 GiB RAM), Bazel 9.3.3, SDK 11.0.100 and VMR `297acf93`. Each used a different host or cache state. The [Debian worker](support.md#debian-13-arm64-worker-image) supplies native tools in the image, so current builds omit the per-workspace package extraction shown here.
 
 ### Direct source SDK build
 

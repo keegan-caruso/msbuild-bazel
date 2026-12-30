@@ -23,8 +23,8 @@ internal sealed partial class Qualification
         {
             var row = JsonNode.Parse(ref reader)!;
             string name = row["mnemonic"]?.ToString() ?? "";
-            string[]? digests = name != "SourceSdkBuild" ? null : (row["actualOutputs"]?.AsArray() ?? [])
-                .Where(x => x!["path"]!.ToString().EndsWith("/sdk.generated/sdk.tar.gz", StringComparison.Ordinal))
+            string[]? digests = name != "SourceSdkArchive" ? null : (row["actualOutputs"]?.AsArray() ?? [])
+                .Where(x => x!["path"]!.ToString().EndsWith("/archive.generated/sdk.tar.gz", StringComparison.Ordinal))
                 .Select(x => x!["digest"]!["hash"]!.ToString()).ToArray();
             var action = new ActionRow(name, row["cacheHit"]?.GetValue<bool>() ?? false, row["targetLabel"]?.ToString(),
                 row["commandArgs"]?.Deserialize<string[]>(), digests, null);

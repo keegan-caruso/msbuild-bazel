@@ -88,8 +88,7 @@ internal static partial class Measurement
         Fresh(results);
         var sdk = Environment.GetEnvironmentVariable("RULES_MSBUILD_DOTNET_ROOT")!;
         var scratch = Fresh(Combine(results, "scratch"));
-        const string stable = "/__rules_msbuild_graph/output/workspace";
-        string[] driver = ["bash", Combine(Upstream, "runtime_raw.sh"), sdk, raw, scratch, stable + "/.qualification/Raw.dll", stable, stable + "/graph.generated.json"];
+        string[] driver = ["bash", Combine(Upstream, "runtime_raw.sh"), sdk, raw, scratch, Combine(raw, ".qualification/Raw.dll"), raw, Combine(raw, "graph.generated.json")];
         void Execute(string log, string cwd, string[] argv, string? proof = null)
         {
             var command = Command(cwd, argv);

@@ -7,8 +7,10 @@ public sealed class ContainerCollection;
 [Collection<ContainerCollection>]
 public sealed class AppleContainer : ToolFixture
 {
-    [Fact]
-    public void ImportPinsTheBazelArchiveDigest()
+    [Theory]
+    [InlineData(null, "rules_msbuild-debian13-dev")]
+    [InlineData("local/runtime:arm64", "local/runtime")]
+    public void ImportPinsTheBazelArchiveDigest(string? tag, string repository)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container uses POSIX scripts");
         const string script = "scripts/build-apple-container-image.sh";
@@ -29,7 +31,15 @@ public sealed class AppleContainer : ToolFixture
             case "$1 $2" in
                 "image load") test "$3" = --input && test "$4" = "worker image.tar" && test -f "$4" ;;
                 "image inspect") printf '[{"configuration":{"name":"%s","descriptor":{"digest":"%s"}}}]' "$3" "$DIGEST" ;;
-                "image tag") echo "$4" > tagged ;;
+                "image tag")
+                    if [[ "$4" == *@* ]]; then
+                        test "$3" = "${RULES_MSBUILD_CONTAINER_TAG:-rules_msbuild-debian13-dev:arm64}"
+                        echo "$4" > tagged
+                    else
+                        test "$3" = rules_msbuild-debian13-dev:arm64
+                        test "$4" = "$RULES_MSBUILD_CONTAINER_TAG"
+                        touch retagged
+                    fi ;;
                 *) exit 1 ;;
             esac
             """);
@@ -41,16 +51,17 @@ public sealed class AppleContainer : ToolFixture
         {
             ["PATH"] = PathOf("tools") + ":" + Environment.GetEnvironmentVariable("PATH"),
             ["RULES_MSBUILD_BAZELISK"] = PathOf("tools/bazelisk"), ["DIGEST"] = digest,
-            ["RULES_MSBUILD_CONTAINER_ARCH"] = null, ["RULES_MSBUILD_CONTAINER_TAG"] = null
+            ["RULES_MSBUILD_CONTAINER_ARCH"] = null, ["RULES_MSBUILD_CONTAINER_TAG"] = tag
         };
         var result = Run("bash", [PathOf("repo", script)], Root, env);
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
         const string reference = "repo/.cache/apple-container/arm64/image.ref";
-        Assert.Equal("rules_msbuild-debian13-dev@" + digest, Read(reference).Trim());
+        Assert.Equal(repository + "@" + digest, Read(reference).Trim());
+        Assert.Equal(tag != null, File.Exists(PathOf("repo/retagged")));
         Assert.Equal(Read(reference), Read("repo/tagged"));
         env["DIGEST"] = "sha256:bad";
         Assert.NotEqual(0, Run("bash", [PathOf("repo", script)], Root, env).Code);
-        Assert.Equal("rules_msbuild-debian13-dev@" + digest, Read(reference).Trim());
+        Assert.Equal(repository + "@" + digest, Read(reference).Trim());
     }
 
     [Fact]

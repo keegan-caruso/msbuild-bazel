@@ -30,7 +30,7 @@ internal sealed partial class Scenario
             TraversalPrepared();
             Check((int)Json(GraphReport)["evaluatedProjects"]! >= 3, "Missing evaluations after " + edit);
             Reused(edit, "MSBuildGraphRestore");
-            TraversalMsbuild(sdk, TraversalRaw, "Build", extra: $"-bl:/__rules_msbuild_graph/scratch/{edit}.binlog;ProjectImports=None");
+            TraversalMsbuild(sdk, TraversalRaw, "Build", extra: $"-bl:{TraversalRaw}-scratch/{edit}.binlog;ProjectImports=None");
             Save($"{Temp}/{edit}-raw-compiled.json", TraversalCompilation(sdk, $"{TraversalRaw}-scratch/{edit}.binlog"));
             Check(TraversalProducts(TraversalRaw).SequenceEqual(TraversalProducts(GraphWorkspace)), "Edited products differ for " + edit);
         }

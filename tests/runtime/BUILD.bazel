@@ -11,7 +11,6 @@ exports_files(
     [
         "Inventory.csproj.txt",
         "RawTimingLog.cs.txt",
-        "native-packages-sdk-x64.json",
         "subset_slices.json",
     ] + glob(["*.py"]),
     visibility = ["//tests/suites:__pkg__"],

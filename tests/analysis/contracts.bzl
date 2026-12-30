@@ -2,9 +2,8 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "testing_aspect")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_native_packages", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
-load("//tests/runtime:native_inputs.bzl", "native_toolchain_inputs")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_native_toolchain_packages")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
 load(":helpers.bzl", "action", "paths", "request")
 load(":sdk_layout_subsets.bzl", "SDK_SUBSET_PLATFORM")
 
@@ -106,7 +105,7 @@ def _components(env, target):
         check(sets.restore, ["dotnet", path])
         check(sets.managed, ["dotnet", path])
 
-def _package_action(env, target):
+def _native_packages(env, target):
     assembly = action(target, "MSBuildNativeToolchainPackages")
     env.expect.that_str(assembly.argv[0]).contains("tests/analysis/dotnet")
     env.expect.that_str(assembly.argv[1]).contains("tests/analysis/Runner.dll")
@@ -116,29 +115,16 @@ def _package_action(env, target):
     decoder = assembly.env.get("RULES_MSBUILD_DEB_DECODER")
     declared = [file.path for file in assembly.inputs.to_list() if file.basename == "7zzs"]
     env.expect.that_collection(declared).contains_exactly([decoder] if decoder else [])
-    return assembly
-
-def _accounts(env, targets):
-    sdk = request(targets.sdk_tools, ".json")
-    env.expect.that_str(sdk["archiveFiles"]["etc/passwd"]).equals("root:x:0:0:root:/tmp:/bin/bash\nbuilder:x:1000:1000:Build user:/tmp:/bin/bash\n")
-    env.expect.that_str(sdk["archiveFiles"]["etc/group"]).equals("root:x:0:\nbuilder:x:1000:\n")
-    env.expect.that_str(sdk["archiveFiles"]["etc/nsswitch.conf"]).equals("passwd: files\ngroup: files\nhosts: files dns\n")
-    env.expect.that_str(sdk["caCertificatesBundle"]).equals("etc/ssl/certs/ca-certificates.crt")
-    env.expect.that_str(sdk["archiveSymlinks"]["usr/lib/ssl/cert.pem"]).equals("../../../etc/ssl/certs/ca-certificates.crt")
-    env.expect.that_collection([f.path for f in targets.sdk.files.to_list()]).contains_exactly([sdk["archive"]])
-    runtime = request(targets.runtime_tools, ".json")
-    env.expect.that_bool("archiveFiles" in runtime or "caCertificatesBundle" in runtime or "usr/lib/ssl/cert.pem" in runtime["archiveSymlinks"]).equals(False)
-    assembly = _package_action(env, targets.sdk_tools)
     env.expect.that_collection(paths(assembly.inputs)).contains_at_least(["tests/analysis/dotnet", "tests/analysis/Runner.dll"])
 
-def _native_bootstrap(env, target):
-    assembly = _package_action(env, target)
     payload = request(target, ".json")
     env.expect.that_dict(payload["archiveSymlinks"]).contains_exactly({"bin": "usr/bin"})
-    env.expect.that_collection(payload["archiveEmptyDirs"]).contains_exactly(["source", "tmp"])
-    bwrap = target[OutputGroupInfo].bwrap.to_list()[0]
-    env.expect.that_collection([file.path for file in assembly.outputs.to_list()]).contains_exactly([payload["output"], payload["archive"], bwrap.path])
-    env.expect.that_dict(payload["exportFiles"]).contains_exactly({"usr/bin/bwrap": bwrap.path})
+    env.expect.that_collection(payload["archiveEmptyDirs"]).contains_exactly(["tmp"])
+    env.expect.that_dict(payload["archiveFiles"]).contains_exactly({"etc/config": "fixture"})
+    env.expect.that_str(payload["caCertificatesBundle"]).equals("etc/ssl/certs/ca-certificates.crt")
+    env.expect.that_collection([file.path for file in target[DefaultInfo].files.to_list()]).contains_exactly([payload["output"]])
+    env.expect.that_collection([file.path for file in target[OutputGroupInfo].archive.to_list()]).contains_exactly([payload["archive"]])
+    env.expect.that_collection([file.path for file in assembly.outputs.to_list()]).contains_exactly([payload["output"], payload["archive"]])
 
 def _selection_impl(ctx):
     tree = ctx.actions.declare_directory(ctx.label.name + ".tree")
@@ -239,20 +225,17 @@ def contract_tests(name):
         impl = _windows_sdk_runtime,
     )
     analysis_test(name = "sdk_component_sets", target = ":sdk_files", impl = _components)
-    for kind in ["sdk", "runtime"]:
-        native_toolchain_inputs(name = kind + "_archive", packages = {}, architecture = "x64", sdk = kind == "sdk", tools_name = kind + "_tools", tags = ["manual"])
-    analysis_test(name = "sdk_account_files", targets = {"sdk_tools": ":sdk_tools", "runtime_tools": ":runtime_tools", "sdk": ":sdk_archive"}, impl = _accounts)
-    bootstrap_native_packages(
-        name = "bootstrap_packages",
+    msbuild_native_toolchain_packages(
+        name = "package_tree",
         packages = {},
-        controller = ":fake_sdk",
         archive = True,
-        archive_empty_dirs = ["source", "tmp"],
+        archive_empty_dirs = ["tmp"],
         archive_symlinks = {"bin": "usr/bin"},
-        export_bwrap = True,
+        archive_files = {"etc/config": "fixture"},
+        ca_certificates_bundle = "etc/ssl/certs/ca-certificates.crt",
         tags = ["manual"],
     )
-    analysis_test(name = "native_package_bootstrap", target = ":bootstrap_packages", impl = _native_bootstrap)
+    analysis_test(name = "native_package_outputs", target = ":package_tree", impl = _native_packages)
     _selection(name = "combined_layout", projects = 50, directories = True, tags = ["manual"])
     _selection(name = "large_layout", projects = 1000, tags = ["manual"])
     for layout in ["combined_layout", "large_layout"]:
