@@ -1,6 +1,6 @@
 # Run an app with a source-built .NET 11 runtime
 
-Use the [source SDK prerequisites](../source-sdk-app/README.md#prerequisites) on Ubuntu 26.04 ARM64. From a development checkout run
+Use the [source SDK prerequisites](../source-sdk-app/README.md#prerequisites) on Debian 13 ARM64. From a development checkout run
 
 ```sh
 cd examples/source-runtime-11

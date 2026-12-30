@@ -488,7 +488,7 @@ Run `bazel run @dotnet//:doctor` (or `-- --storage` for a read-only `external`/`
 
 ### Choose the SDK and application runtime
 
-With exact SDK `11.0.101`, `dotnet.sdk` can select the following compiler and runtime combinations while keeping `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")`. Standalone runtime actions require Debian 13 ARM64. Component SDK actions still require Ubuntu 26.04 ARM64, so a combined source build needs separate execution environments.
+With exact SDK `11.0.101`, `dotnet.sdk` can select the following compiler and runtime combinations while keeping `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")`. Standalone runtime and source SDK actions share the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image).
 
 | Options on `dotnet.sdk` | Compiler | App runtime & packs |
 | --- | --- | --- |
@@ -505,7 +505,7 @@ Reserves `_standalone` and `_compiler` repo suffixes; `@dotnet//:runtime` expose
 dotnet.source_sdk(name = "dotnet", version = "11.0.101", platforms = ["linux-arm64"])
 ```
 
-Ubuntu 26.04 ARM64 and `11.0.101` only; reserves `_controller`, `_inputs`, and `_native` suffixes. Exposes `@dotnet//:layout`, `@dotnet//:dotnet`, and optional `@dotnet//:archive` (see [source-sdk-app](../examples/source-sdk-app/README.md)).
+Requires Debian 13 ARM64, SDK `11.0.101` and an isolated, disk-backed temporary directory at a consistent absolute path for each [VMR action](design.md#source-built-sdk-and-runtime-boundaries). Reserves `_controller` and `_inputs` suffixes. Exposes `@dotnet//:layout`, `@dotnet//:dotnet`, and optional `@dotnet//:archive` (see [source-sdk-app](../examples/source-sdk-app/README.md)).
 
 #### Cache SDK components separately
 

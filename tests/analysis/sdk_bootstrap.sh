@@ -98,3 +98,36 @@ for newline in lf crlf; do
         for file in "${files[@]}"; do cmp "$file" "host.runtime/${file#SDK with spaces/}"; done
     )
 done
+
+# Exercise the SDK's declared bootstrap RID and the portable apphost together.
+base="$folder/pack compiler"
+props="$base/sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props"
+portable=11.0.1/runtimes/linux-arm64/native/apphost
+mkdir -p "${props%/*}" "$base"/{host,shared,packs/Microsoft.AspNetCore.App.Ref}
+mkdir -p "$folder"/{ref,runtime} "$folder/host/${portable%/*}"
+touch "$base/dotnet"
+echo apphost > "$folder/host/$portable"
+chmod +x "$folder/host/$portable"
+for rid in linux-arm64 debian.13-arm64 ubuntu.26.04-arm64 debian.13-x64 ../bad-arm64 missing duplicate; do
+    output="$folder/packs-${rid##*/}"
+    mkdir -p "$output"
+    printf '  <NETCoreSdkRuntimeIdentifier>%s</NETCoreSdkRuntimeIdentifier>\r\n' "$rid" > "$props"
+    case "$rid" in
+        missing) : > "$props" ;;
+        duplicate) printf '  <NETCoreSdkRuntimeIdentifier>%s</NETCoreSdkRuntimeIdentifier>\n' linux-arm64 debian.13-arm64 > "$props" ;;
+    esac
+    args=("$base" "$output" "$folder/ref" "$folder/runtime" "$folder/host")
+    case "$rid" in
+        linux-arm64|debian.13-arm64|ubuntu.26.04-arm64)
+            fixture_packs "${args[@]}"
+            pack="$output/packs/Microsoft.NETCore.App.Host"
+            cmp "$folder/host/$portable" "$pack.linux-arm64/$portable"
+            cmp "$folder/host/$portable" "$pack.$rid/11.0.1/runtimes/$rid/native/apphost"
+            test -x "$pack.$rid/11.0.1/runtimes/$rid/native/apphost"
+            ;;
+        *)
+            if fixture_packs "${args[@]}" 2>"$output/error"; then exit 1; fi
+            grep -Fq NETCoreSdkRuntimeIdentifier "$output/error"
+            ;;
+    esac
+done

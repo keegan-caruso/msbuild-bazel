@@ -5,8 +5,9 @@ sha256sum -c <<'HASHES'
 a6a2c1a048b268be71d8f0610ed03ca57674d62924013840815b2229eccacfac  repo-projects/Directory.Build.targets
 HASHES
 mkdir -p completed
-for tree in /tmp/sdk-inputs/*; do
-    cp -R --no-preserve=mode "$tree"/. .
+# The sandbox can present both tree roots and individual files as symlinks.
+for tree in "$RULES_MSBUILD_SDK_INPUTS"/*; do
+    cp -RL --no-preserve=mode "$tree"/. .
     for manifest in "$tree"/artifacts/obj/manifests/Release/*; do
         test -d "$manifest"
         mkdir "completed/${manifest##*/}"
@@ -14,10 +15,10 @@ for tree in /tmp/sdk-inputs/*; do
 done
 test -d completed/runtime
 # Re-run repository metadata targets, but never invoke a cached repo's build.
-sed -i '/<Target Name="RepoBuild"/,/DependsOnTargets=/s|Condition="|Condition="!Exists(\x27/source/completed/$(RepositoryName)\x27) and |' repo-projects/Directory.Build.targets
+sed -i '/<Target Name="RepoBuild"/,/DependsOnTargets=/s|Condition="|Condition="!Exists(\x27$(RepoRoot)completed/$(RepositoryName)\x27) and |' repo-projects/Directory.Build.targets
 
 component=all
-if test -d /tmp/sdk-inputs/compiler; then
+if test -d "$RULES_MSBUILD_SDK_INPUTS/compiler"; then
     test -d completed/fsharp
     test -d completed/roslyn
     test -d completed/msbuild
@@ -57,7 +58,7 @@ HASHES
         mkdir -p "$out/artifacts/obj"
         mv artifacts/{packages,assets} "$out/artifacts/"
         mv artifacts/obj/manifests "$out/artifacts/obj/"
-        (cd /tmp/sdk-inputs/runtime && find artifacts -type f -print0) |
+        (cd "$RULES_MSBUILD_SDK_INPUTS/runtime" && find -L artifacts -type f -print0) |
             (cd "$out" && xargs -0 -r rm --)
         find "$out" -depth -type d -empty -delete
     }

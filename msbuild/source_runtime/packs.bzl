@@ -105,11 +105,18 @@ cp -RL "$4" "$root/packs/Microsoft.NETCore.App.Runtime.linux-arm64"
 host_pack="$root/packs/Microsoft.NETCore.App.Host.linux-arm64"
 apphost="$host_pack/%s"
 %s
-# The source SDK asks for its own RID while bootstrapping GraphBuild.
-# Supply the standalone apphost there as well as for portable publishes.
-if grep -Fq '<NETCoreSdkRuntimeIdentifier>ubuntu.26.04-arm64</NETCoreSdkRuntimeIdentifier>' "$base/sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props"; then
-    install -D -m 755 "$apphost" \\
-        "$root/packs/Microsoft.NETCore.App.Host.ubuntu.26.04-arm64/11.0.1/runtimes/ubuntu.26.04-arm64/native/apphost"
+# A source SDK requests its distro RID when bootstrapping GraphBuild.
+# Keep the portable pack for publishes and validate the RID before using it as a path.
+props="$base/sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props"
+rid=$(sed -nE 's|^[[:space:]]*<NETCoreSdkRuntimeIdentifier>([^<]*)</NETCoreSdkRuntimeIdentifier>[[:space:]]*$|\\1|p' "$props")
+if [[ "$rid" != linux-arm64 ]]; then
+    if [[ ! "$rid" =~ ^[a-z][a-z0-9]*([.][0-9]+)+-arm64$ ]]; then
+        echo "Expected a single Linux ARM64 NETCoreSdkRuntimeIdentifier in $props" >&2
+        exit 1
+    fi
+    native="$root/packs/Microsoft.NETCore.App.Host.$rid/11.0.1/runtimes/$rid/native"
+    mkdir -p "$native"
+    install -m 755 "$apphost" "$native/apphost"
 fi
 """ % (_APPHOST, stage_host),
         mnemonic = "SourcePackSdkLayout",

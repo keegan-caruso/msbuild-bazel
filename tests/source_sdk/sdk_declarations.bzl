@@ -6,7 +6,8 @@ load("@rules_msbuild//msbuild:sdk.bzl", "msbuild_sdk")
 # Copied into the qualification workspace, matching its existing runtime binding.
 # buildifier: disable=bzl-visibility
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
-load(":source_action.bzl", "sdk_layout", "sdk_zstd", "source_sdk")
+load("@rules_msbuild//tests/source_sdk:archived_action.bzl", "source_sdk")
+load(":source_action.bzl", "sdk_layout", "sdk_zstd")
 
 # The qualification and benchmark commands share these fixed target names.
 # buildifier: disable=unnamed-macro

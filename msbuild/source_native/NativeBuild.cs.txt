@@ -8,8 +8,8 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 
-// Standalone runtime actions use the pinned worker. The VMR SDK and older
-// qualification workspaces still supply a launcher and an archived filesystem.
+// Standalone runtime and SDK actions use the pinned worker. Older qualification
+// workspaces still supply a launcher and an archived filesystem.
 public sealed class NativeBuild
 {
     public string? Sandbox { get; set; }
@@ -25,7 +25,9 @@ public sealed class NativeBuild
     public string Script { get; set; } = null!;
     public string Output { get; set; } = null!;
     public string[] Products { get; set; } = [];
-    public static void Main(string[] args)
+    public static void Main(string[] args) => Parse(args).Execute();
+
+    internal static NativeBuild Parse(string[] args)
     {
         var systemBwrap = args.Length != 0 && args[^1] == "--system-bwrap";
         if (systemBwrap) args = args[..^1];
@@ -52,16 +54,22 @@ public sealed class NativeBuild
         dependencies.Reverse();
         if (args.Length < 6) throw new ArgumentException("Expected execution mode, toolchain, sources, script, archive and product outputs");
         bool worker = args[0] == "--worker";
-        if (worker && (systemBwrap || sdkProduct || stage != null || inputs.Count != 0 || bootstrap != null || scriptFile != null || dependencies.Count != 0))
+        if (worker && (systemBwrap || scriptFile != null || dependencies.Count != 0))
             throw new ArgumentException("Unexpected archived toolchain options for a worker build");
-        new NativeBuild
+        if ((sdkProduct || stage != null) && bootstrap == null)
+            throw new ArgumentException("SDK builds require --bootstrap");
+        if (inputs.Count != 0 && stage == null)
+            throw new ArgumentException("SDK inputs require --sdk-stage");
+        if (worker && bootstrap != null && args[3] != "build-native.sh")
+            throw new ArgumentException("Worker SDK builds require build-native.sh from the source archive");
+        return new NativeBuild
         {
             SdkStage = stage, SdkInputs = inputs.ToArray(), SdkProduct = sdkProduct,
             SystemBwrap = systemBwrap, Bootstrap = bootstrap, ScriptFile = scriptFile, Dependencies = dependencies.ToArray(),
             Sandbox = worker ? null : Path.GetFullPath(args[0]), Toolchain = Path.GetFullPath(args[1]),
-            Sources = Path.GetFullPath(args[2]), Script = worker ? Path.GetFullPath(args[3]) : args[3],
+            Sources = Path.GetFullPath(args[2]), Script = worker && bootstrap == null ? Path.GetFullPath(args[3]) : args[3],
             Output = Path.GetFullPath(args[4]), Products = args.Skip(5).Select(Path.GetFullPath).ToArray()
-        }.Execute();
+        };
     }
 
     private static void VerifyWorker(string pin, string manifest)
@@ -72,13 +80,25 @@ public sealed class NativeBuild
             throw new InvalidDataException("Toolchain manifest does not match the declared Debian lock: " + manifest);
     }
 
-    private ProcessStartInfo WorkerProcess(string source)
+    private ProcessStartInfo WorkerProcess(string scratch, string source)
     {
-        // Keep temporary files on the action's scratch disk, even when /tmp is a tmpfs.
-        var temp = Directory.CreateDirectory(Path.Combine(source, ".tmp")).FullName;
+        // Keep the VMR caches outside the signed source tree.
+        var temp = Directory.CreateDirectory(Path.Combine(Bootstrap == null ? source : scratch, ".tmp")).FullName;
         var start = new ProcessStartInfo("/bin/bash") { WorkingDirectory = source };
-        start.ArgumentList.Add(Script);
+        start.ArgumentList.Add(Bootstrap == null ? Script : Path.Combine(source, Script));
         start.Environment.Clear();
+        if (Bootstrap != null)
+            start.Environment["RULES_MSBUILD_SDK_PROGRESS"] = Path.Combine(Path.GetDirectoryName(Output)!, "repositories.log");
+        if (SdkStage != null)
+        {
+            // Expose only the declared component trees. Each stage materializes
+            // writable copies in its own source tree before invoking the VMR.
+            var inputs = Directory.CreateDirectory(Path.Combine(scratch, "sdk-inputs")).FullName;
+            foreach (var input in SdkInputs)
+                Directory.CreateSymbolicLink(Path.Combine(inputs, Path.GetFileName(input)), input);
+            start.Environment["RULES_MSBUILD_SDK_STAGE"] = SdkStage;
+            start.Environment["RULES_MSBUILD_SDK_INPUTS"] = inputs;
+        }
         start.Environment["PATH"] = "/usr/bin:/bin";
         start.Environment["HOME"] = temp;
         start.Environment["TMPDIR"] = temp;
@@ -134,7 +154,6 @@ public sealed class NativeBuild
     {
         var root = Directory.CreateDirectory(Path.Combine(scratch, "root")).FullName;
         TarFile.ExtractToDirectory(Toolchain, root, false);
-        if (Bootstrap != null) TarFile.ExtractToDirectory(Bootstrap, source, false);
         if (ScriptFile != null)
         {
             if (Script != "/source/build-native.sh") throw new ArgumentException("Script override requires /source/build-native.sh");
@@ -174,17 +193,35 @@ public sealed class NativeBuild
 
     public bool Execute() => Execute("/etc/rules-msbuild-toolchain.json");
 
+    private static void RunFileTool(string tool, params string[] args)
+    {
+        var start = new ProcessStartInfo(tool);
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        using var process = Process.Start(start)!;
+        process.WaitForExit();
+        if (process.ExitCode != 0) throw new IOException(tool + " failed for " + args[^1]);
+    }
+
     internal bool Execute(string workerManifest)
     {
         var scratch = Path.Combine(Path.GetDirectoryName(Output)!, "native-scratch");
         if (Sandbox == null) VerifyWorker(Toolchain, workerManifest);
-        var source = Path.Combine(scratch, "source");
-        if (Directory.Exists(scratch)) Directory.Delete(scratch, true);
-        Directory.CreateDirectory(source);
+        bool workerSdk = Sandbox == null && Bootstrap != null;
+        if (workerSdk)
+        {
+            // F# Source Link and LLD version definitions embed absolute paths.
+            // linux-sandbox supplies a private disk-backed temp mount per action.
+            // Claim it exclusively, never clean up an existing directory.
+            scratch = Path.Combine(Path.GetTempPath(), "rules-msbuild-vmr");
+            RunFileTool("/bin/mkdir", "-m", "700", scratch);
+        }
+        else if (Directory.Exists(scratch)) Directory.Delete(scratch, true);
         try
         {
+            var source = Directory.CreateDirectory(Path.Combine(scratch, "source")).FullName;
             TarFile.ExtractToDirectory(Sources, source, false);
-            var start = Sandbox == null ? WorkerProcess(source) : ArchivedProcess(Sandbox, scratch, source);
+            if (Bootstrap != null) TarFile.ExtractToDirectory(Bootstrap, source, false);
+            var start = Sandbox == null ? WorkerProcess(scratch, source) : ArchivedProcess(Sandbox, scratch, source);
             start.RedirectStandardOutput = start.RedirectStandardError = true;
             using var child = Process.Start(start)!;
             child.OutputDataReceived += (_, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
@@ -198,7 +235,9 @@ public sealed class NativeBuild
                 if (SdkProduct && Directory.Exists(item))
                 {
                     if (Directory.Exists(destination)) Directory.Delete(destination);
-                    Directory.Move(item, destination);
+                    // The private temp mount and the execroot can be separate filesystems.
+                    if (workerSdk) RunFileTool("/bin/mv", item, destination);
+                    else Directory.Move(item, destination);
                 }
                 else
                 {
@@ -209,6 +248,7 @@ public sealed class NativeBuild
         }
         finally
         {
+            if (workerSdk) File.Delete(Path.Combine(Path.GetDirectoryName(Output)!, "repositories.log"));
             if (Directory.Exists(scratch)) Directory.Delete(scratch, true);
         }
     }

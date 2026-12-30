@@ -33,7 +33,8 @@ internal static partial class Preparation
             AddText(writer, "input", "worker fixture");
         File.WriteAllText(driver.Script, """
             set -euo pipefail
-            test "$TMPDIR" = "$PWD/.tmp" && test -w "$TMPDIR" || exit 1
+            test "$TMPDIR" -ef "$PWD/.tmp"
+            test -w "$TMPDIR"
             test "$HOME" = "$TMPDIR"
             test "$TZ" = UTC
             test "$SOURCE_DATE_EPOCH" = 315532800
@@ -46,8 +47,70 @@ internal static partial class Preparation
         driver.Execute(manifest);
         Require(File.ReadAllText(driver.Products.Single()) == "worker fixture" && File.Exists(driver.Output)
             && !Directory.Exists(Combine(output, "native-scratch")), "Missing worker product or unclean scratch");
+        var temp = Environment.GetEnvironmentVariable("TMPDIR");
+        Environment.SetEnvironmentVariable("TMPDIR", output);
+        try { TestSdkWorker(output, pin, manifest); }
+        finally { Environment.SetEnvironmentVariable("TMPDIR", temp); }
         File.AppendAllText(manifest, "\n");
         Reject(() => driver.Execute(manifest), "Toolchain manifest does not match");
+    }
+
+    static void TestSdkWorker(string root, string pin, string manifest)
+    {
+        var sources = Combine(root, "vmr.tar");
+        var bootstrap = Combine(root, "bootstrap.tar");
+        using (var writer = new TarWriter(File.Create(bootstrap), TarEntryFormat.Ustar))
+            AddText(writer, ".dotnet/fixture", "bootstrap");
+        using (var writer = new TarWriter(File.Create(sources), TarEntryFormat.Ustar))
+            AddText(writer, "build-native.sh", """
+                set -euo pipefail
+                test "$TMPDIR" -ef "$PWD/../.tmp"
+                test "${PWD##*/rules-msbuild-vmr/}" = source
+                echo "progress" > "$RULES_MSBUILD_SDK_PROGRESS"
+                test -w "$TMPDIR"
+                mkdir -p result/sdk
+                cp .dotnet/fixture result/sdk/product
+                if test -n "${RULES_MSBUILD_SDK_STAGE:-}"; then
+                    source "$RULES_MSBUILD_SDK_STAGE"
+                else
+                    test -z "${RULES_MSBUILD_SDK_INPUTS:-}"
+                fi
+                tar -cf result.tar -C result sdk
+                """);
+        var stage = Combine(root, "stage.sh");
+        File.WriteAllText(stage, """
+            cat "$RULES_MSBUILD_SDK_INPUTS/runtime/member" "$RULES_MSBUILD_SDK_INPUTS/compiler/member" >> result/sdk/product
+            """);
+        foreach (var name in new[] { "runtime", "compiler" })
+        {
+            Directory.CreateDirectory(Combine(root, name));
+            File.WriteAllText(Combine(root, name, "member"), name);
+        }
+        foreach (bool staged in new[] { false, true })
+        {
+            var output = Directory.CreateDirectory(Combine(root, staged ? "assembled" : "full")).FullName;
+            string[] stages = staged
+                ? ["--sdk-stage", stage, "--sdk-input", Combine(root, "runtime"), "--sdk-input", Combine(root, "compiler")]
+                : [];
+            var driver = NativeBuild.Parse(["--worker", pin, sources, "build-native.sh", Combine(output, "report.tar"),
+                Combine(output, "sdk"), "--bootstrap", bootstrap, .. stages, "--sdk-product"]);
+            var scratch = Directory.CreateDirectory(Combine(root, "rules-msbuild-vmr"));
+            var marker = Combine(scratch.FullName, "other-build");
+            File.WriteAllText(marker, "busy");
+            try
+            {
+                driver.Execute(manifest);
+                throw new InvalidOperationException("SDK driver accepted shared scratch");
+            }
+            catch (IOException error) when (error.Message.Contains("/bin/mkdir failed")) { }
+            Require(File.ReadAllText(marker) == "busy", "SDK driver altered another build");
+            scratch.Delete(true);
+            driver.Execute(manifest);
+            Require(!Directory.Exists(scratch.FullName) && !File.Exists(Combine(output, "repositories.log")), "SDK scratch was not cleaned");
+            Require(File.ReadAllText(Combine(output, "sdk/product")) == (staged ? "bootstrapruntimecompiler" : "bootstrap")
+                && File.Exists(driver.Output) && !Directory.Exists(Combine(output, "native-scratch")), "SDK worker handoff or cleanup failed");
+        }
+        Require(File.ReadAllText(Combine(root, "runtime/member")) == "runtime", "SDK cleanup changed a component input");
     }
 
     static void TestNative(string root)

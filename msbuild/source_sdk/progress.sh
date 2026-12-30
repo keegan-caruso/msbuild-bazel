@@ -16,6 +16,8 @@ case "${arg:-}" in
     *) echo "Usage: bash progress.sh [startup options] build|run|test TARGET [options]" >&2; exit 2 ;;
 esac
 root=$("$launcher" ${startup[@]+"${startup[@]}"} info execution_root)
+# The worker mirrors milestones into Bazel's per-action execroot until the action exits.
+sandbox=${root%/execroot/*}/sandbox
 stamp=$(mktemp)
 
 follow() {
@@ -23,9 +25,9 @@ follow() {
     local log phase line index
     local -a seen=() counts=()
     while true; do
-        for log in "$root"/bazel-out/*/bin/external/*/product.{generated,stages/*}/native-scratch/source/repositories.log; do
+        for log in {"$root","$sandbox"/*/*/execroot/"${root##*/}"}/bazel-out/*/bin/external/*/product.{generated,stages/*}/repositories.log; do
             [[ $log -nt $stamp ]] || continue
-            phase=${log%/native-scratch/*}
+            phase=${log%/repositories.log}
             phase=${phase#*/bin/external/}
             index=0
             while [[ -n ${seen[index]:-} && ${seen[index]} != "$log" ]]; do

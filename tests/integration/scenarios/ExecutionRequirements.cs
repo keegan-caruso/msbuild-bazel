@@ -27,6 +27,8 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_layout")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
             load("@rules_msbuild//msbuild/source_native:native_action.bzl", "native_runtime")
+            load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
+            load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "native_driver", "source_sdk")
 
             filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
             filegroup(name = "runner_payload", srcs = ["Runner.dll"])
@@ -56,6 +58,24 @@ internal sealed partial class Scenario
                 source_archive = "sdk/sdk.txt",
                 script = "Source.cs",
             )
+            sdk_runtime(
+                name = "controller",
+                dotnet = "sdk/dotnet",
+                files = ":sdk_files",
+                runtime_identifier = "linux-arm64",
+                version = "11.0.1",
+                sdk_version = "11.0.101",
+            )
+            native_driver(name = "driver", driver_sdk = ":controller", driver_project = "App.csproj", driver_source = "Source.cs")
+            source_sdk(name = "full", driver = ":driver", sources = "sdk/sdk.txt", bootstrap = "Runner.dll")
+            source_sdk(
+                name = "split",
+                driver = ":driver",
+                sources = "sdk/sdk.txt",
+                bootstrap = "Runner.dll",
+                split_fsharp = True,
+                stages = ["@rules_msbuild//msbuild/source_sdk:runtime.sh", "@rules_msbuild//msbuild/source_sdk:compiler.sh"],
+            )
             msbuild_graph_restore(
                 name = "restore",
                 runner = ":runner_payload",
@@ -71,7 +91,7 @@ internal sealed partial class Scenario
             )
             """);
 
-        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)|RuntimeNative\", set(//:graph //:restore //:tool_layout //:bootstrap //:native))",
+        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)|RuntimeNative|SourceSdk(Build|Component.*|Assemble)\", set(//:graph //:restore //:tool_layout //:bootstrap //:native //:full //:split))",
             "--output=jsonproto", "--lockfile_mode=off");
         var graph = JsonNode.Parse(raw)!;
         var labels = graph["targets"]!.AsArray().ToDictionary(
@@ -79,6 +99,8 @@ internal sealed partial class Scenario
             row => row!["label"]!.GetValue<string>());
         var expectedInfo = new Dictionary<string, Dictionary<string, string>>
         {
+            ["//:full"] = new() { ["block-network"] = "1" },
+            ["//:split"] = new() { ["block-network"] = "1" },
             ["//:native"] = new() { ["block-network"] = "1" },
             ["//:tool_layout"] = [],
             ["//:bootstrap"] = new() { ["block-network"] = "1" },
@@ -86,6 +108,7 @@ internal sealed partial class Scenario
             ["//:graph"] = new() { ["block-network"] = "1" },
         };
         var seen = new HashSet<string>();
+        var sdkActions = new HashSet<string>();
         foreach (var action in graph["actions"]!.AsArray())
         {
             var label = labels[action!["targetId"]!.GetValue<int>()];
@@ -102,9 +125,20 @@ internal sealed partial class Scenario
                     && args[4] == "sdk/sdk.txt" && args[5] == "Source.cs" && args[6].EndsWith("/native.generated/runtime.tar", StringComparison.Ordinal),
                     "Unexpected worker inputs: " + string.Join(" ", args));
             }
+            if (label is "//:full" or "//:split")
+            {
+                var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
+                Check(args[2] == "--worker" && args[3].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)
+                    && args[4] == "sdk/sdk.txt" && args[5] == "build-native.sh" && args[^1] == "--sdk-product",
+                    "Unexpected SDK worker inputs: " + string.Join(" ", args));
+                sdkActions.Add(action["mnemonic"]!.GetValue<string>());
+            }
             seen.Add(label);
         }
         Check(seen.SetEquals(expectedInfo.Keys), $"Missing actions: {string.Join(", ", expectedInfo.Keys.Except(seen))}");
+
+        Check(sdkActions.SetEquals(["SourceSdkBuild", "SourceSdkComponentRuntime", "SourceSdkComponentCompiler",
+            "SourceSdkComponentFsharp", "SourceSdkAssemble"]), "Unexpected VMR actions: " + string.Join(", ", sdkActions));
 
         // Retired options fail during macro expansion, before analysis_test can run.
         var retired = Path.Combine(Scratch, "retired");

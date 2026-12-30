@@ -9,8 +9,8 @@ The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS A
 | Execution host | Downloaded SDK builds & tests | Native AOT helpers | Cache & remote execution | Source SDK & runtime | Key limits |
 | --- | --- | --- | --- | --- | --- |
 | **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Linux ARM64 guests | Linux checks run in an ARM64 guest |
-| **Ubuntu 26.04 ARM64** | Qualified (`//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | VMR SDK builds require Bubblewrap and nested namespaces. Standalone product results here predate the Debian migration |
-| **Debian 13 ARM64** | Standalone runtime app only | Unqualified | Same-guest read-only HTTP recovery | [Standalone CoreCLR 11.0.1](#standalone-coreclr-with-bazel) | Clang 18.1.8, no VMR SDK or cross-host qualification |
+| **Ubuntu 26.04 ARM64** | Qualified (`//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | These source builds predate the Debian migration |
+| **Debian 13 ARM64** | Standalone runtime app | Unqualified | Same-guest read-only HTTP recovery | [Standalone CoreCLR 11.0.1](#standalone-coreclr-with-bazel) and [full and split VMR SDK 11.0.101](#net-11-vmr-on-linux-arm64) | Clang 18.1.8. Cross-host recovery and RBE remain unqualified |
 | **Ubuntu 26.04 x64** | Qualified (downloaded SDK quickstart; native x64 controls on 9.3.2) | Qualified (`native-v0.1.1`) | RBE & cross-VM recovery (NativeLink) | Historical SDK 10 / runtime 10.0.0 controls (Bazel 9.3.2); not a launch blocker | Whole upstream graphs, component SDK, and .NET 11 source builds unqualified |
 | **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms, WinForms/WPF/combined source-pack apps) | Qualified (`native-v0.1.1`; requires VC++ redistributable) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source graphs & packs (91-project WPF runtime graph) | Bash fallback apostrophe bug; no filesystem isolation; Session 0 WinForms Primitives & WPF PresentationCore suite failures; `VisualBrush` crash with MSVC 14.52.37032; cross-host recovery/sharding/coverage unqualified |
 | **Windows ARM64** (Win 11 Pro) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, quickstart) | Unqualified (fallback) | Unqualified | Unqualified | Same Bash fallback apostrophe bug; desktop & native helpers unqualified |
@@ -50,7 +50,7 @@ bash scripts/build-apple-container-image.sh
 bash scripts/run-apple-container.sh bash -c 'cd examples/source-sdk-app && bazelisk run @dotnet//:doctor'
 ```
 
-The doctor accepted the embedded lock and rejected the same file with a newline appended in a disposable guest. This check covers the manifest. The VMR SDK still uses the Ubuntu environment described below.
+The doctor accepted the embedded lock and rejected the same file with a newline appended in a disposable guest. This check covers the manifest.
 
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
@@ -153,7 +153,7 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 
 ## Source toolchains and NativeAOT
 
-The standalone native runtime targets the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image). The VMR SDK still requires **Ubuntu 26.04 ARM64** (4 CPUs, 11–12 GiB RAM, UID/GID 0 or 1000), Bubblewrap and nested namespaces. Unsigned developer outputs only; signing and upstream test-suite parity are unqualified.
+The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) with Clang 18.1.8. Allow four CPUs, 12 GiB of RAM and 60 GiB of free space for a fresh SDK build. These builds produce unsigned developer outputs. Signing and upstream test-suite parity remain unqualified.
 
 ### SDK and runtime preparation checks
 
@@ -173,19 +173,36 @@ On macOS ARM64, six runtime contract variants and five native component fixtures
 
 All 11 preparation targets above passed on Ubuntu 26.04 ARM64 with Bazel 9.3.3, including synthetic Linux inputs and a simulated Apple Container CLI. They do not build the full VMR or CoreCLR, execute a native x64 build, or establish cross-host cache reuse. For the earlier Clang 18.1.8 and Bubblewrap native controls and repository-cache checks, see the [previous qualification](https://github.com/keegan-caruso/msbuild-bazel/blob/d72b3ecfd7e335b522e6abbb92aa91fe7cc92cd6/docs/support.md#sdk-and-runtime-preparation-checks).
 
-Sealed package assembly uses ArtifactTools built with the producer's pinned downloaded SDK. The assembler verifies the Debian packages and writes the native root archive and executable Bubblewrap from the same package closure. With Bazel 9.3.3, `bazelisk test //tests/analysis:all //tests/suites:managed_NativePackages` passed on macOS ARM64 with the Linux cases skipped. All four `managed_NativePackages` cases executed and passed on Ubuntu 26.04 ARM64.
+The legacy Ubuntu qualification workspace uses ArtifactTools built with the producer's pinned downloaded SDK. The assembler verifies the Debian packages and writes the native root archive and executable Bubblewrap from the same package closure. With Bazel 9.3.3, `bazelisk test //tests/analysis:all //tests/suites:managed_NativePackages` passed on macOS ARM64 with the Linux cases skipped. All four `managed_NativePackages` cases executed and passed on Ubuntu 26.04 ARM64.
 
-### .NET 11 VMR on Ubuntu ARM64
+### .NET 11 VMR on Linux ARM64
 
 The [11.0.101 source pin](../msbuild/source_sdk/pin-linux-arm64-11.json) uses signed VMR `d203efbc` and bootstrap SDK 11.0.100. The [standalone producer](../msbuild/source_runtime/11.0.1/source.json) uses runtime `ee358105` and ASP.NET Core `eaa350d1`. See [release inputs and preparation](../tests/source_sdk/LINUX_ARM64_11.md).
 
-On macOS ARM64, the [repository and analysis checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) plus `//tests/integration:source_sdk`, `//tests/integration:execution_requirements` and `//tests/integration:sdk_repository` passed with `--lockfile_mode=error` (293 targets, four platform-specific cases skipped).
+The [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) built the full and split SDKs in `linux-sandbox` with Bazel 9.4.0 and Clang 18.1.8. The installer reports SDK 11.0.101, both shared frameworks at 11.0.1 and RID `debian.13-arm64`. From [source-sdk-app](../examples/source-sdk-app/README.md), use a fresh absolute `base` and execution log for each run.
 
-On Ubuntu 26.04 ARM64 with Bazel 9.4.0, run `bazelisk build @dotnet//:prepare --jobs=2` in [source-sdk-app](../examples/source-sdk-app/README.md) to verify the signature and prepare the SDK sources and bootstrap. Both archives were produced. The bootstrap inventory matched all 384 upstream packages, including 15 ARM64 replacements.
+```bash
+bazelisk --batch --ignore_all_rc_files --output_base="$base" build @dotnet//:layout \
+    --output_groups=+profile,+modes --jobs=1 --lockfile_mode=off --disk_cache= \
+    --spawn_strategy=linux-sandbox --remote_download_outputs=all \
+    --remote_cache="$url" --remote_cache_async=false --remote_timeout=600s \
+    --noremote_accept_cached --execution_log_json_file="$log"
+```
+
+Use a private loopback cache for the producer. Switch it to read-only and replace `--noremote_accept_cached` with `--noremote_upload_local_results --experimental_remote_require_cached` for recovery. For the independent build, use a fresh output base with `--remote_cache=` and omit the upload and download options. To repeat with the split producer, set [`components = True, split_fsharp = True`](api.md#cache-sdk-components-separately) in the module.
+
+The full and split layouts matched across all 5,832 installer entries (4,900 files, 600 directories, 332 links) and the separate mode manifest. The comparison checked paths, file SHA-256s, modes and link targets. Repeating each build without an action cache reproduced the installer and mode manifest. The full build also matched its repository report. The split build matched all 500 component files and all four reports.
+
+| Producer | Read-only HTTP hits | Successful GETs | Writes |
+| --- | ---: | ---: | ---: |
+| Full SDK | 4/4 | 4,930 | 0 |
+| Split SDK with separate F# | 7/7 | 5,439 | 0 |
+
+Each recovery used a fresh output base in the producer’s guest. Both recovered all 5,233 declared file outputs including `sdk.modes`. Both SDKs passed the [consumer scenarios](../tests/source_sdk/README.md) for Pack, package consumption and edit, Razor rendering and Publish/run. Consumer actions could run locally on cache misses.
 
 In [standalone-runtime-11](../examples/standalone-runtime-11/README.md), `bazelisk build @dotnet//:sync --output_groups=projection_inventory --jobs=2` verified the projected input inventory for 702 project configurations. The 344 regenerated project locks reproduced the Linux restore bytes and the ASP.NET Core manifest matched all 132 projects. Full Sync was interrupted after the 6 GiB guest recorded an out-of-memory kill during compiler qualification. Use the 12 GiB setup below for the full run.
 
-The following end-to-end results apply to the previous release. Full native builds, component parity, consumer execution and cache recovery remain unverified for the servicing release.
+**Earlier Ubuntu results for SDK 11.0.100**
 
 - **Direct VMR SDK (`dotnet.source_sdk`):** Built SDK 11.0.100 + Core/ASP.NET 11.0.0 from signed VMR `297acf93` directly into `@dotnet//:layout` without an archive step; optional `@dotnet//:archive` matches layout paths, modes, and symlinks. The [consumer scenarios](../tests/source_sdk/README.md) passed Pack, package consumption, Razor rendering, and Publish/run. `@dotnet//:doctor` checks prerequisites and disk usage without building the VMR.
 - **<a id="component-sdk-qualification"></a>Component SDK (`components = True`, optional `split_fsharp = True`):** Passes the same app, edit, sync, archive, and consumer scenario checks as the full VMR build; all 7,560 paths/modes/symlinks and all binary payloads match (only 20 `.deps.json` and 10 `.nupkg` files differ in ZIP timestamps and package SHA-512 metadata).
@@ -193,7 +210,7 @@ The following end-to-end results apply to the previous release. Full native buil
 
 ### F# and Visual Basic consumers
 
-Both recovered the direct source SDK 11.0.100 action on Ubuntu 26.04 ARM64 (matching all 6,623 SDK outputs) and passed edit and disk-cache recovery controls. Use the [managed `vb` and `fsharp` commands](../tests/source_sdk/README.md) to repeat those checks. Automatic compiler-reference qualification and `compileGlobs` remain C# only; the compact C# toolchain omits F#.
+On Debian 13 ARM64, the [managed `vb` and `fsharp` checks](../tests/source_sdk/README.md) recovered both the full and split SDK 11.0.101 builds from read-only HTTP, executed edited apps and recovered each graph in a fresh output base from disk cache. The SDK pins FSharp.Core 11.0.102. Reversing the F# signature and implementation files produced the expected FS0238 error. Automatic compiler-reference qualification and `compileGlobs` remain C# only. The compact C# toolchain omits F#.
 
 ### Standalone CoreCLR with Bazel
 
@@ -403,7 +420,7 @@ For source SDK reports, `bazelisk test //tests/suites:source_sdk_host` produced 
 
 ## Limits
 
-- Linux graph and standalone native runtime actions use Bazel’s execution strategy. The VMR SDK still requires Bubblewrap and nested namespaces.
+- Linux graph, standalone native runtime and VMR SDK actions use Bazel’s execution strategy. Source builds require the pinned worker image. A local cache test does not qualify remote execution.
 - Unknown SDKs/workloads, signing, ReadyToRun parity, and whole-repo upstream runtime/native parity are unqualified.
 - Custom task/analyzer/generator reads, package side effects, and output ownership require explicit contracts; Build compiler selections do not qualify Pack/Publish.
 - Build only trusted projects. Sandboxing and graph isolation provide different guarantees. Tree exports reject project-authored symlinks; Bazel may symlink exact split file exports.

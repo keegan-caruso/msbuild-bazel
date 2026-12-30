@@ -44,7 +44,7 @@ def stages($cache):
     | ([$seed[], $recovery[]] | map(.mnemonic | select(startswith("SourceSdkComponent"))) | unique) as $found
     | if ($required - $found | length) != 0 then error("missing component stages") else . end
     | [$found[] as $name
-       | ($seed | component($name; "local"; false)) as $local
+       | ($seed | component($name; "linux-sandbox"; false)) as $local
        | ($recovery | component($name; $cache + " cache hit"; true)) as $hit
        | if $local != $hit then error($name + " cache mismatch")
          else {name: $name, outputs: ($hit.files | length), bytes: ($hit.files | map(.bytes) | add)} end];
@@ -55,7 +55,7 @@ def stages($cache):
 | if ($cache != "disk" and $cache != "remote") then error("unsupported cache") else . end
 | ($seed | sdk) as $built
 | ($recovery | sdk) as $hit
-| if $built.runner != "local" or $built.cacheHit != false then error("expected a local seed build")
+| if $built.runner != "linux-sandbox" or $built.cacheHit != false then error("expected a linux-sandbox seed build")
   elif $hit.runner != ($cache + " cache hit") or $hit.cacheHit != true then error("expected a " + $cache + " SDK hit")
   elif $built.mnemonic != $hit.mnemonic or ($built.digest.hash | length) != 64 or $built.digest.hash != $hit.digest.hash then error("SDK actions differ")
   elif ($built | layout) != ($hit | layout) then error("SDK layouts differ")

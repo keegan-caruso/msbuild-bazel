@@ -4,7 +4,7 @@ See [qualification prerequisites](README.md) for the managed driver SDK and offl
 
 Targets SDK **11.0.101** with `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` **11.0.1** (VMR commit `d203efbcc95e6e682202de9bfe890a1bfd20a3f9`, build ID `20261119.4`). Use the build-produced source archive from the [upstream release](https://github.com/dotnet/dotnet/releases/tag/v11.0.101) (release signature covers its ownership metadata).
 
-The release inputs and patch guards are verified. Native source production, component parity and cache recovery for this servicing pin still require qualification on Ubuntu ARM64; earlier .NET 11.0.100 results do not qualify this update.
+For current SDK builds use the [Debian 13 ARM64 example](../../examples/source-sdk-app/README.md) and [compare full and component builds](#compare-the-full-and-component-sdk-builds). The manual Ubuntu bootstrap and archive recipes below cover the earlier qualification workspace.
 
 ## Prepare the bootstrap on Linux ARM64
 
@@ -152,7 +152,7 @@ Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` 
 
 ## Compare the full and component SDK builds
 
-Use the [source SDK example](../../examples/source-sdk-app/README.md#what-bazel-builds) on Ubuntu 26.04 ARM64. In the example directory, run the following commands first with the default `dotnet.source_sdk` declaration and then with [`components = True`](../../docs/api.md#cache-sdk-components-separately). Set `mode=full` for the first run and `mode=components` for the second. Use an absolute, writable `work` directory outside the checkout.
+Use the [source SDK example](../../examples/source-sdk-app/README.md#what-bazel-builds) on Debian 13 ARM64. In the example directory, run the following commands first with the default `dotnet.source_sdk` declaration and then with [`components = True, split_fsharp = True`](../../docs/api.md#cache-sdk-components-separately). Set `mode=full` for the first run and `mode=components` for the second. Use an absolute, writable `work` directory outside the checkout.
 
 ```bash
 base="$work/$mode-base"
