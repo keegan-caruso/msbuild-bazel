@@ -6,6 +6,16 @@ internal static partial class Preparation
     // Exercise the actual worker declarations against disposable copies.
     static void TestNativeEnvironment()
     {
+        var manifest = Combine(Root, "containers/debian-trixie.lock.json");
+        Require(Digest(manifest) == WorkerPin, "Debian image and action pin differ");
+        var packages = Read(manifest)["packages"]!.AsArray().ToDictionary(p => p!["name"]!.ToString());
+        foreach (var name in new[] { "clang-22", "lld-22", "llvm-22", "libclang-rt-22-dev", "lldb-22", "liblldb-22-dev", "python3-lldb-22" })
+        {
+            var package = packages[name]!;
+            Require((string?)package["arch"] == "arm64" && package["version"]!.ToString().StartsWith("1:22.1.8~", StringComparison.Ordinal),
+                "Expected LLVM 22.1.8 for ARM64 in " + name);
+        }
+
         var temporary = Directory.CreateTempSubdirectory("runtime-environment-");
         try
         {
@@ -65,9 +75,9 @@ internal static partial class Preparation
             {
                 var path = Combine(declarations, component + ".sh");
                 var body = File.ReadAllText(path);
-                Require(build.Contains($"script=\"{component}.sh\"") && body.Contains("-clang18 -arm64 -release") &&
-                    body.Contains("test \"$ID/$VERSION_ID\" = debian/13") && body.Contains("export CC=clang-18 CXX=clang++-18") &&
-                    body.Contains("export PATH=/usr/lib/llvm-18/bin:$PATH") && body.Contains("clang version 18.1.8") &&
+                Require(build.Contains($"script=\"{component}.sh\"") && body.Contains("-clang22 -arm64 -release") &&
+                    body.Contains("test \"$ID/$VERSION_ID\" = debian/13") && body.Contains("export CC=clang-22 CXX=clang++-22") &&
+                    body.Contains("export PATH=/usr/lib/llvm-22/bin:$PATH") && body.Contains("clang version 22.1.8") &&
                     body.Contains("-ffile-prefix-map=$SOURCE_DIR=/source") && body.Contains("-fdebug-prefix-map=$SOURCE_DIR=/source"),
                     "Unexpected worker compiler: " + path);
                 Run("/bin/bash", ["-n", path]);

@@ -18,8 +18,8 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     source() { ID=debian VERSION_ID=13; }
     gpg() { :; }
     gpgv() { :; }
-    clang-18() { :; }
-    lld-18() { :; }
+    clang-22() { :; }
+    lld-22() { :; }
     fixture_manifest="$PWD/containers/debian-trixie.lock.json"
     sha256sum() {
         [[ $1 == /etc/rules-msbuild-toolchain.json ]] || return 1

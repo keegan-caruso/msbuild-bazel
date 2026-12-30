@@ -169,7 +169,7 @@ internal static partial class Preparation
             Require(seen.Count == files.Count && files.All(pair => pair.Value == seen[pair.Key]),
                 "Component changed authored inputs");
             var script = File.ReadAllText(Combine(output, "build-native.sh"));
-            foreach (var token in new[] { "-ninja", "-clang18 -arm64", "export CC=clang-18 CXX=clang++-18", "debian/13", "clang version 18.1.8" })
+            foreach (var token in new[] { "-ninja", "-clang22 -arm64", "export CC=clang-22 CXX=clang++-22", "debian/13", "clang version 22.1.8" })
                 Require(script.Contains(token), "Missing native command: " + token);
         }
     }

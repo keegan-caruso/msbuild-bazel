@@ -29,19 +29,19 @@ def build_recipe(component, commit, architecture='arm64', jobs=4, ninja=True, pr
         dict(coreclr=CORECLR, libraries=LIBRARIES, host=HOST)[component])
     if component == 'coreclr' and not product:
         products = {key: products[key] for key in ['coreclr', 'jit', 'host']}
-    flags = f'-clang18 -{architecture} -release'
+    flags = f'-clang22 -{architecture} -release'
     parallel = f'-numproc {jobs}' + (' -ninja' if ninja else '')
     prefix = """set -euo pipefail
-export PATH=/usr/lib/llvm-18/bin:$PATH
-export CC=clang-18 CXX=clang++-18
+export PATH=/usr/lib/llvm-22/bin:$PATH
+export CC=clang-22 CXX=clang++-22
 SOURCE_DIR=$(pwd -P)
 export EXTRA_CFLAGS="-gno-record-command-line -ffile-prefix-map=$SOURCE_DIR=/source -fdebug-prefix-map=$SOURCE_DIR=/source"
 export EXTRA_CXXFLAGS="$EXTRA_CFLAGS" ASMFLAGS="$EXTRA_CFLAGS"
 . /etc/os-release
 test "$ID/$VERSION_ID" = debian/13
 test "$(uname -m)" = aarch64
-clang-18 -dumpmachine | grep -E '^aarch64-.*linux-gnu$'
-clang-18 --version | grep -F 'clang version 18.1.8'
+clang-22 -dumpmachine | grep -E '^aarch64-.*linux-gnu$'
+clang-22 --version | grep -F 'clang version 22.1.8'
 """
     if component == 'coreclr':
         prefix += 'export ASMFLAGS="-gdwarf-4 $EXTRA_CFLAGS"\n'

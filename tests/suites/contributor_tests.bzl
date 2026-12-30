@@ -104,6 +104,7 @@ def contributor_tests(name = "contributor_tests"):
         name = "runtime_preparation",
         project = "tests/runtime/Preparation/Preparation.csproj",
         data = _NATIVE + _PREPARATION + [
+            "//containers:debian-trixie.lock.json",
             _UPSTREAM + "runtime_product_test.py",
             "scripts/toolchains.json",
         ] + ["scripts/source_runtime/" + f + ".py" for f in ["__init__", "common", "native", "recipes", "state"]],

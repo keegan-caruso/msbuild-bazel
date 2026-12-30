@@ -41,7 +41,7 @@ def configure(output, lock, libc):
             "llvm-objcopy", "llvm-objdump", "llvm-ranlib", "llvm-readelf", "llvm-strip",
             "llvm-config", "llvm-profdata",
         ):
-            add_link(archive, "usr/bin/" + name, name + "-18")
+            add_link(archive, "usr/bin/" + name, name + "-22")
 
         add_file(archive, "etc/passwd", b"root:x:0:0:root:/root:/bin/bash\nbuilder:x:1000:1000:Build user:/home/builder:/bin/bash\n")
         add_file(archive, "etc/group", b"root:x:0:\nbuilder:x:1000:\n")

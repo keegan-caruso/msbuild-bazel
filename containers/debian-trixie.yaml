@@ -3,13 +3,15 @@ version: 1
 sources:
   - channel: trixie main
     url: https://snapshot.debian.org/archive/debian/20260901T000000Z
+  - channel: llvm-toolchain-trixie-22 main
+    url: https://apt.llvm.org/trixie
 archs:
   - arm64
 packages:
   - base-files
   - bash
   - ca-certificates
-  - clang-18
+  - clang-22
   - cmake
   - coreutils
   - cpio
@@ -31,18 +33,18 @@ packages:
   - libbrotli-dev
   - libc-bin
   - libc6-dev
-  - libclang-rt-18-dev
+  - libclang-rt-22-dev
   - libcrypt-dev
   - libicu-dev
   - libkrb5-dev
-  - liblldb-18-dev
+  - liblldb-22-dev
   - liblttng-ust-dev
   - libnuma-dev
   - libssl-dev
   - libunwind-dev (>= 1.8)
-  - lld-18
-  - lldb-18
-  - llvm-18
+  - lld-22
+  - lldb-22
+  - llvm-22
   - locales
   - make
   - mawk
@@ -54,7 +56,7 @@ packages:
   - procps
   - python-is-python3
   - python3
-  - python3-lldb-18
+  - python3-lldb-22
   - sed
   - tar
   - time

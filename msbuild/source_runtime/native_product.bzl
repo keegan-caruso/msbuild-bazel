@@ -87,8 +87,8 @@ def _script(ctx):
     machine = {"arm64": "aarch64", "x64": "x86_64"}[arch]
     component = ctx.attr.component
     lines = ["""set -euo pipefail
-export PATH=/usr/lib/llvm-18/bin:$PATH
-export CC=clang-18 CXX=clang++-18
+export PATH=/usr/lib/llvm-22/bin:$PATH
+export CC=clang-22 CXX=clang++-22
 SOURCE_DIR=$(pwd -P)
 # Debian Clang records the full command line in DW_AT_producer by default.
 # The command includes the unmapped source path, even in the prefix maps.
@@ -97,10 +97,10 @@ export EXTRA_CXXFLAGS="$EXTRA_CFLAGS" ASMFLAGS="$EXTRA_CFLAGS"
 . /etc/os-release
 test "$ID/$VERSION_ID" = debian/13
 test "$(uname -m)" = %s
-clang-18 -dumpmachine | grep -E '^%s-.*linux-gnu$'
-clang-18 --version | grep -F 'clang version 18.1.8'
+clang-22 -dumpmachine | grep -E '^%s-.*linux-gnu$'
+clang-22 --version | grep -F 'clang version 22.1.8'
 mkdir result""" % (machine, machine)]
-    flags = "-clang18 -%s -release -numproc 4 -ninja" % arch
+    flags = "-clang22 -%s -release -numproc 4 -ninja" % arch
     if component == "coreclr":
         # DWARF 5 hashes temporary preprocessed assembly, including local
         # paths in line directives. Keep line tables without those checksums.
