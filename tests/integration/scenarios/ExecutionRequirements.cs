@@ -26,6 +26,7 @@ internal sealed partial class Scenario
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_layout")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
+            load("@rules_msbuild//msbuild/source_native:native_action.bzl", "native_runtime")
 
             filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
             filegroup(name = "runner_payload", srcs = ["Runner.dll"])
@@ -49,6 +50,12 @@ internal sealed partial class Scenario
 
             msbuild_graph_runner(name = "bootstrap")
             msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"})
+            native_runtime(
+                name = "native",
+                driver = ":tool_layout",
+                source_archive = "sdk/sdk.txt",
+                script = "Source.cs",
+            )
             msbuild_graph_restore(
                 name = "restore",
                 runner = ":runner_payload",
@@ -64,7 +71,7 @@ internal sealed partial class Scenario
             )
             """);
 
-        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)\", set(//:graph //:restore //:tool_layout //:bootstrap))",
+        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)|RuntimeNative\", set(//:graph //:restore //:tool_layout //:bootstrap //:native))",
             "--output=jsonproto", "--lockfile_mode=off");
         var graph = JsonNode.Parse(raw)!;
         var labels = graph["targets"]!.AsArray().ToDictionary(
@@ -72,6 +79,7 @@ internal sealed partial class Scenario
             row => row!["label"]!.GetValue<string>());
         var expectedInfo = new Dictionary<string, Dictionary<string, string>>
         {
+            ["//:native"] = new() { ["block-network"] = "1" },
             ["//:tool_layout"] = [],
             ["//:bootstrap"] = new() { ["block-network"] = "1" },
             ["//:restore"] = new() { ["block-network"] = "1" },
@@ -87,6 +95,13 @@ internal sealed partial class Scenario
                 row => row!["value"]!.GetValue<string>());
             Check(actual.Count == want.Count && want.All(kv => actual.TryGetValue(kv.Key, out var v) && v == kv.Value),
                 $"Unexpected executionInfo for {label}: {JsonSerializer.Serialize(actual)}");
+            if (label == "//:native")
+            {
+                var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
+                Check(args[2] == "--worker" && args[3].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)
+                    && args[4] == "sdk/sdk.txt" && args[5] == "Source.cs" && args[6].EndsWith("/native.generated/runtime.tar", StringComparison.Ordinal),
+                    "Unexpected worker inputs: " + string.Join(" ", args));
+            }
             seen.Add(label);
         }
         Check(seen.SetEquals(expectedInfo.Keys), $"Missing actions: {string.Join(", ", expectedInfo.Keys.Except(seen))}");

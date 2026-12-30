@@ -8,8 +8,9 @@ The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS A
 
 | Execution host | Downloaded SDK builds & tests | Native AOT helpers | Cache & remote execution | Source SDK & runtime | Key limits |
 | --- | --- | --- | --- | --- | --- |
-| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Ubuntu ARM64 guest | Linux checks run in an ARM64 guest |
-| **Ubuntu 26.04 ARM64** | Qualified (`//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | VMR SDK and native runtime builds require Bubblewrap & nested namespaces; standalone runtime recovery runs package extraction locally |
+| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Linux ARM64 guests | Linux checks run in an ARM64 guest |
+| **Ubuntu 26.04 ARM64** | Qualified (`//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | VMR SDK builds require Bubblewrap and nested namespaces. Standalone product results here predate the Debian migration |
+| **Debian 13 ARM64** | Standalone runtime app only | Unqualified | Same-guest read-only HTTP recovery | [Standalone CoreCLR 11.0.1](#standalone-coreclr-with-bazel) | Clang 18.1.8, no VMR SDK or cross-host qualification |
 | **Ubuntu 26.04 x64** | Qualified (downloaded SDK quickstart; native x64 controls on 9.3.2) | Qualified (`native-v0.1.1`) | RBE & cross-VM recovery (NativeLink) | Historical SDK 10 / runtime 10.0.0 controls (Bazel 9.3.2); not a launch blocker | Whole upstream graphs, component SDK, and .NET 11 source builds unqualified |
 | **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms, WinForms/WPF/combined source-pack apps) | Qualified (`native-v0.1.1`; requires VC++ redistributable) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source graphs & packs (91-project WPF runtime graph) | Bash fallback apostrophe bug; no filesystem isolation; Session 0 WinForms Primitives & WPF PresentationCore suite failures; `VisualBrush` crash with MSVC 14.52.37032; cross-host recovery/sharding/coverage unqualified |
 | **Windows ARM64** (Win 11 Pro) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, quickstart) | Unqualified (fallback) | Unqualified | Unqualified | Same Bash fallback apostrophe bug; desktop & native helpers unqualified |
@@ -49,7 +50,7 @@ bash scripts/build-apple-container-image.sh
 bash scripts/run-apple-container.sh bash -c 'cd examples/source-sdk-app && bazelisk run @dotnet//:doctor'
 ```
 
-The doctor accepted the embedded lock and rejected the same file with a newline appended in a disposable guest. This check covers the manifest. Native runtime and full SDK builds still use the Ubuntu environment described below.
+The doctor accepted the embedded lock and rejected the same file with a newline appended in a disposable guest. This check covers the manifest. The VMR SDK still uses the Ubuntu environment described below.
 
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
@@ -152,7 +153,7 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 
 ## Source toolchains and NativeAOT
 
-Current .NET 11 source builds target **Ubuntu 26.04 ARM64** (4 CPUs, 11–12 GiB RAM, UID/GID 0 or 1000). Only the VMR SDK and native runtime stages require Bubblewrap and nested namespaces. Unsigned developer outputs only; signing and upstream test-suite parity are unqualified.
+The standalone native runtime targets the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image). The VMR SDK still requires **Ubuntu 26.04 ARM64** (4 CPUs, 11–12 GiB RAM, UID/GID 0 or 1000), Bubblewrap and nested namespaces. Unsigned developer outputs only; signing and upstream test-suite parity are unqualified.
 
 ### SDK and runtime preparation checks
 
@@ -196,7 +197,36 @@ Both recovered the direct source SDK 11.0.100 action on Ubuntu 26.04 ARM64 (matc
 
 ### Standalone CoreCLR with Bazel
 
-Both [projected runtime graphs](design.md#standalone-runtime-graphs) passed Sync, Restore and managed Build on Ubuntu 26.04 ARM64 with Bazel 9.3.3 and SDK 11.0.100. The complete evaluated JSON matched each full-archive control, including configurations, inputs and dependency edges. The projected files matched the prepared sources by SHA-256, and every expected managed assembly matched the control by SHA-256.
+On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:runtime_preparation //tests/integration:execution_requirements --jobs=1` ran a synthetic native driver, checked scratch cleanup, rejected a changed worker manifest and verified that `RuntimeNative` requests only `block-network`. This control excludes Debian compilation, two-output-base parity and HTTP recovery.
+
+On the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) with 4 CPUs, 11 GiB of RAM, Clang 18.1.8 and Bazel 9.4.0, two fresh builds of [standalone CoreCLR 11.0.1](../examples/standalone-runtime-11/README.md) matched all 16 native files by SHA-256 and mode. Each ran seven actions in `linux-sandbox`, including CoreCLR, libraries and the host. Clang command recording is disabled to keep local paths out of debug information. CoreCLR assembly uses DWARF 4 line tables to avoid checksums of temporary preprocessed sources.
+
+A fresh output base recovered all seven native actions and all 11 additional app, layout and package actions. The loopback HTTP service recorded 25,502 successful GETs and zero writes during recovery. The recovered native files matched both builds, and the runtime archive matched the producer by SHA-256.
+
+Both forced tests ran locally in `linux-sandbox`. Smoke loaded 181 managed assemblies. The package test matched all 181 managed and 16 native binaries to the layout. The separate test invocation used read-only inputs and allowed cache misses for test-specific work. Disabling the input cache entirely triggered a rebuild, which was stopped before the tests ran.
+
+Run the following in `examples/standalone-runtime-11` with a fresh absolute `base` for each of the three steps. Keep the same base within each step. Set `url` to a private HTTP cache.
+
+1. For the independent build, use `cache=(--remote_cache=)` and run only the native build.
+2. For the producer, run both builds with the flags below.
+3. For recovery, switch the service to read-only, replace `--noremote_accept_cached` with `--noremote_upload_local_results --experimental_remote_require_cached` and repeat both builds. Run the tests in this output base without requiring cache hits for test inputs.
+
+```bash
+bazel=(bazelisk --batch --ignore_all_rc_files --output_base="$base")
+flags=(--jobs=1 --lockfile_mode=off --disk_cache= --spawn_strategy=linux-sandbox
+  --extra_toolchains=@@rules_msbuild++dotnet+dotnet_bootstrap//:sdk_registered)
+cache=(--remote_cache="$url" --remote_cache_async=false --remote_timeout=300s
+  --remote_download_outputs=all --noremote_accept_cached)
+"${bazel[@]}" build @dotnet//:native_products "${flags[@]}" "${cache[@]}" \
+  --execution_log_json_file="$base/native.json"
+"${bazel[@]}" build //:app @dotnet//:layout @dotnet//:runtime_package \
+  "${flags[@]}" "${cache[@]}" --execution_log_json_file="$base/product.json"
+"${bazel[@]}" test //:smoke @dotnet//:package_test "${flags[@]}" \
+  --remote_cache="$url" --noremote_upload_local_results --remote_download_outputs=all \
+  --local_test_jobs=1 --nocache_test_results --test_output=all
+```
+
+**Earlier Ubuntu ARM64 controls.** Both [projected runtime graphs](design.md#standalone-runtime-graphs) passed Sync, Restore and managed Build on Ubuntu 26.04 ARM64 with Bazel 9.3.3 and SDK 11.0.100. The complete evaluated JSON matched each full-archive control, including configurations, inputs and dependency edges. The projected files matched the prepared sources by SHA-256, and every expected managed assembly matched the control by SHA-256.
 
 | Runtime pin | Project configurations | Build / Restore contract paths | Projected files | Managed assemblies |
 | --- | ---: | ---: | ---: | ---: |
@@ -206,22 +236,6 @@ Both [projected runtime graphs](design.md#standalone-runtime-graphs) passed Sync
 Both no-ops recorded zero execution spawns. For each runtime, a fresh output base recovered all seven actions from the same guest's read-only HTTP cache with zero uploads. Repacking the pinned source archive with a single CoreCLR C++ comment reran only projection and hit the cache for the other six actions. Both controls preserved the contract and matched the projected and managed output paths, hashes and modes. The portable `//tests/suites:managed_RuntimeRecipes` suite covers projection and full qualification with synthetic inputs. See [paired timings and reproduction](performance.md#standalone-runtime-managed-graphs).
 
 Both runtime packages at their original pins built with the pinned package controller at `6d008205` on the same Ubuntu ARM64 guest. Each runtime passed forced `//:smoke` and `@dotnet//:package_test` runs. Smoke loaded every managed framework assembly from the source-built runtime. The package tests matched archive paths, hashes and executable bits to the layout and verified SDK-free, unsigned IL products with 172 or 181 managed assemblies and 16 native binaries each. Packaging and tests reused the recovered output base and Bazel server with zero executions of the managed runtime actions. Native compilation and product tests ran on the guest.
-
-To repeat the product checks, run these commands in each example on Ubuntu 26.04 ARM64 with 4 CPUs, 12 GiB RAM, Bubblewrap and nested namespaces. The toolchain flag selects the same SDK repository for the direct graph and package builds. Use the same output base throughout and set `logs` to a directory for execution logs. The first command populates the managed outputs locally. The qualification recovered those outputs over read-only HTTP before running the other two commands.
-
-```bash
-flags=(--jobs=1 --lockfile_mode=off
-  --extra_toolchains=@@rules_msbuild++dotnet+dotnet_bootstrap//:sdk_registered)
-mkdir -p "$logs"
-bazelisk build @dotnet//:graph "${flags[@]}"
-bazelisk build @dotnet//:runtime_package "${flags[@]}" \
-  --execution_log_json_file="$logs/package.execution.json"
-bazelisk test //:smoke @dotnet//:package_test "${flags[@]}" \
-  --local_test_jobs=1 --nocache_test_results --test_output=all \
-  --execution_log_json_file="$logs/tests.execution.json"
-```
-
-Examples are [source-runtime-app for .NET 10](../examples/source-runtime-app/README.md#linux-arm64-with-bazel) and [standalone-runtime-11](../examples/standalone-runtime-11/README.md).
 
 - **Earlier cross-host recovery of .NET 11** ([`72e148e0`](https://github.com/keegan-caruso/msbuild-bazel/tree/72e148e031dd28d251837888bacb834cc2c496b9)). A Mac mini ARM64 guest recovered 17 of 18 actions over HTTPS from a MacBook Pro seed. Toolchain extraction ran locally. All 685 files matched hashes and modes, the runtime archive matched by SHA-256, and both guests passed the two forced tests. The read-only consumer made 22,470 successful GETs and zero writes.
 - **Developer packs.** Both the downloaded compiler and component SDK publishes selected 176 source-built reference assemblies, the apphost template and 196 self-contained runtime assets. Framework-dependent and self-contained execution passed. [Downloaded compiler](../examples/runtime-packs/README.md) · [Component SDK](../examples/runtime-packs/component/README.md)
@@ -359,7 +373,25 @@ On macOS ARM64 with Bazelisk 1.31.0, Bazel 9.4.0 and downloaded SDK 11.0.101, th
 
 All 21 quickstart and 13 prepared files matched by hash and executable bits across the three builds, including diagnostics and the Restore manifest. The loopback HTTP consumer recovered six and three actions respectively, with 286 successful GETs and no writes. The comparison covers the declared graph and Restore outputs. It excludes Bazel response files and cross-host recovery.
 
-On Ubuntu 26.04.1 ARM64, the same direct and staged fixture reproduced all 22 declared files across two fresh guests. Two fresh guests also built `@dotnet//:driver` in [source-sdk-app](../examples/source-sdk-app/README.md) with the 10.0.400 controller. The two `Driver.dll` hashes matched. In [standalone-runtime-11](../examples/standalone-runtime-11/README.md), expose `dotnet_native` in `use_repo` and run the following in two clean guests with the same pinned inputs.
+**Standalone managed graphs.** Runtime 11.0.1 uses `DeterministicSourcePaths=true` so ILLink preserves the compiler’s mapped PDB path when rewriting symbols. With SDK 11.0.101 and Bazel 9.4.0 on Ubuntu 26.04.1 ARM64, all 576 DLLs that previously exposed the sandbox directory now use `/_/workspace/`. The audit found no physical workspace or output-base paths in the declared outputs, including the Restore manifest, 25,949 PDB document records and 338 embedded sources. The scanned symbols contained no Source Link payloads.
+
+Run this in [standalone-aspnet-11](../examples/standalone-aspnet-11/README.md) with a fresh output base for each build. To check [standalone-runtime-11](../examples/standalone-runtime-11/README.md) separately, omit the web graph and both reference packs.
+
+```bash
+bazelisk --batch --ignore_all_rc_files --output_base="$base" build \
+    @dotnet//:sync @dotnet//:restore @dotnet//:graph \
+    @@rules_msbuild++dotnet+dotnet_web//:graph \
+    @dotnet//:Microsoft.NETCore.App.Ref @dotnet//:Microsoft.AspNetCore.App.Ref \
+    --extra_toolchains=@@rules_msbuild++dotnet+dotnet_bootstrap//:sdk_registered \
+    --output_groups=+diagnostics --jobs=2 --spawn_strategy=linux-sandbox \
+    --disk_cache= --lockfile_mode=off --execution_log_json_file="$log"
+```
+
+For HTTP recovery, add `--remote_cache="$url" --remote_cache_async=false` and use `--remote_accept_cached=false` on the producer. On each consumer, require hits with `--remote_upload_local_results=false --experimental_remote_require_cached`. For the independent build, disable remote caching with `--remote_cache=`. The two clean builds ran all 12 spawns locally in `linux-sandbox`. All 13,757 files in the comparison matched by SHA-256 and mode, including the 682 that differed before the fix.
+
+The read-only consumers recovered 12/12 actions and 13,757 matching files for the combined graph, and 7/7 actions and 13,168 matching files for the runtime subset. The loopback cache served 49,985 successful GETs with no writes during recovery. This covers managed outputs on one host and excludes native compilation.
+
+On Ubuntu 26.04.1 ARM64, the same direct and staged fixture reproduced all 22 declared files across two fresh guests. Two fresh guests also built `@dotnet//:driver` in [source-sdk-app](../examples/source-sdk-app/README.md) with the 10.0.400 controller. The two `Driver.dll` hashes matched. For the earlier Ubuntu native control at [`e798193b`](https://github.com/keegan-caruso/msbuild-bazel/tree/e798193b), expose `dotnet_native` in `use_repo` in `examples/standalone-runtime-11` and run the following in two clean guests with the same pinned inputs.
 
 ```sh
 bazelisk --batch build @dotnet_native//:runtime_host @dotnet_native//:runtime_libraries --jobs=1 --disk_cache= --remote_cache=
@@ -371,7 +403,7 @@ For source SDK reports, `bazelisk test //tests/suites:source_sdk_host` produced 
 
 ## Limits
 
-- Linux graph actions use Bazel’s execution strategy. The VMR SDK and native runtime actions still require Bubblewrap and nested namespaces.
+- Linux graph and standalone native runtime actions use Bazel’s execution strategy. The VMR SDK still requires Bubblewrap and nested namespaces.
 - Unknown SDKs/workloads, signing, ReadyToRun parity, and whole-repo upstream runtime/native parity are unqualified.
 - Custom task/analyzer/generator reads, package side effects, and output ownership require explicit contracts; Build compiler selections do not qualify Pack/Publish.
 - Build only trusted projects. Sandboxing and graph isolation provide different guarantees. Tree exports reject project-authored symlinks; Bazel may symlink exact split file exports.

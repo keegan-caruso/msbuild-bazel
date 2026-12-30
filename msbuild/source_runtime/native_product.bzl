@@ -1,4 +1,4 @@
-"""Standalone CoreCLR, libraries and host actions for Ubuntu Linux."""
+"""Standalone CoreCLR, libraries and host actions for Debian 13."""
 
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
@@ -89,14 +89,23 @@ def _script(ctx):
     lines = ["""set -euo pipefail
 export PATH=/usr/lib/llvm-18/bin:$PATH
 export CC=clang-18 CXX=clang++-18
+SOURCE_DIR=$(pwd -P)
+# Debian Clang records the full command line in DW_AT_producer by default.
+# The command includes the unmapped source path, even in the prefix maps.
+export EXTRA_CFLAGS="-gno-record-command-line -ffile-prefix-map=$SOURCE_DIR=/source -fdebug-prefix-map=$SOURCE_DIR=/source"
+export EXTRA_CXXFLAGS="$EXTRA_CFLAGS" ASMFLAGS="$EXTRA_CFLAGS"
 . /etc/os-release
-test "$ID/$VERSION_ID" = ubuntu/26.04
+test "$ID/$VERSION_ID" = debian/13
 test "$(uname -m)" = %s
 clang-18 -dumpmachine | grep -E '^%s-.*linux-gnu$'
 clang-18 --version | grep -F 'clang version 18.1.8'
 mkdir result""" % (machine, machine)]
     flags = "-clang18 -%s -release -numproc 4 -ninja" % arch
     if component == "coreclr":
+        # DWARF 5 hashes temporary preprocessed assembly, including local
+        # paths in line directives. Keep line tables without those checksums.
+        lines.append('export ASMFLAGS="-gdwarf-4 $EXTRA_CFLAGS"')
+
         # Starting in .NET 11, runtime.proj explicitly enables the JIT in
         # the VM. Building the jit component alone only produces libclrjit.
         if ctx.attr.version == "11.0.1":
@@ -137,8 +146,10 @@ def runtime_products(name, architecture, revision, version, tools, system_bwrap)
         revision: Runtime source commit.
         version: Expected product version.
         tools: Compiler repository prefix.
-        system_bwrap: Verify and use the system sandbox.
+        system_bwrap: Unsupported for the Debian worker.
     """
+    if system_bwrap:
+        fail("Omit system_bwrap for standalone runtimes on the Debian 13 worker")
     cpu = {"arm64": "aarch64", "x64": "x86_64"}[architecture]
     platform = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + cpu)]
     public = ["//visibility:public"]
@@ -159,12 +170,9 @@ def runtime_products(name, architecture, revision, version, tools, system_bwrap)
         native_runtime(
             name = "runtime_" + component,
             driver = ":driver",
-            sandbox = ":sandbox",
-            toolchain_archive = tools + "archive",
             source_archive = ":sources",
             script = ":" + component + "_script",
             products = products,
-            system_bwrap = system_bwrap,
             exec_compatible_with = platform,
             target_compatible_with = platform,
         )

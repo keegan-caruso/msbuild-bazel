@@ -4,7 +4,7 @@ Bazel downloads SDK 11.0.101 to compile a net10.0 app and builds the host, CoreC
 
 ## Linux ARM64 with Bazel
 
-Use Ubuntu 26.04 ARM64 with Bazelisk, network access, .NET OS dependencies, Bash, GNU tar, coreutils, findutils, and GCC/G++. The managed graphs run in the Bazel sandbox. The native build downloads its own Clang 18 toolchain and Bubblewrap launcher. Allow nested user, mount, PID and network namespaces and proc mounts for that launcher. Budget 4 CPUs, 12 GiB RAM and at least 32 GiB free disk.
+Use Bazelisk and the [Debian 13 ARM64 developer image](../../CONTRIBUTING.md#linux-on-apple-silicon). Give the guest 4 CPUs, 12 GiB RAM, at least 32 GiB free disk and network access for downloads. On Apple silicon, set `RULES_MSBUILD_CONTAINER_MEMORY=12G` when starting the runner. Bazel runs the native actions in the Linux sandbox using the image’s Clang 18.1.8 toolchain.
 
 From the rules checkout, run the following commands. Bazel generates the managed graph from the pinned sources, mappings and locks. No Python setup or host .NET installation is needed.
 
