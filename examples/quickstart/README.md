@@ -32,6 +32,6 @@ The app and test targets select their assemblies by path. If you change the targ
 
 ## Source-built SDK
 
-On Ubuntu 26.04 ARM64 use the [standalone source SDK example](../source-sdk-app/README.md) in a checkout containing this feature. It registers the source producer and runs the same app, library and tests. For an existing workspace, replace the downloaded SDK declaration with [dotnet.source_sdk](../../docs/api.md#sdks). The app targets and project files stay the same.
+On Debian 13 ARM64 use the [standalone source SDK example](../source-sdk-app/README.md) in a checkout containing this feature. It registers the source producer and runs the same app, library and tests. For an existing workspace, replace the downloaded SDK declaration with [dotnet.source_sdk](../../docs/api.md#sdks). The app targets and project files stay the same.
 
 For a separately built execution runtime see [source runtime app](../source-runtime-app/README.md). For a custom SDK producer, use the [toolchain handoff](../../docs/api.md#sdks).

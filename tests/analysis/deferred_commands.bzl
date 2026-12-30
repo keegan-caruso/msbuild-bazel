@@ -123,7 +123,9 @@ def _vmr_args(env, targets):
     outputs = targets.sdk[DefaultInfo].files.to_list() + groups.modes.to_list()
     env.expect.that_bool(build.argv[1].endswith(driver.directory.short_path + "/Driver.dll")).equals(True)
     expected = [driver.runtime.runfiles_host.dotnet.path, build.argv[1]]
-    expected += [driver.runtime.runfiles_host.dotnet.path] * 2 + [targets.archive[DefaultInfo].files.to_list()[0].path, "/source/build-native.sh", reports[0].path]
+    pins = [f.path for f in build.inputs.to_list() if f.basename == "debian-trixie.sha256"]
+    env.expect.that_int(len(pins)).equals(1)
+    expected += ["--worker", pins[0], targets.archive[DefaultInfo].files.to_list()[0].path, "build-native.sh", reports[0].path]
     expected += [file.path for file in outputs]
     expected += ["--bootstrap", targets.archive[DefaultInfo].files.to_list()[0].path, "--sdk-stage"]
 
@@ -132,7 +134,7 @@ def _vmr_args(env, targets):
     tail = build.argv[len(expected) + 1:]
     env.expect.that_str(json.encode(build.argv[:len(expected)])).equals(json.encode(expected))
     env.expect.that_bool(build.argv[len(expected)].endswith("/compiler.sh")).equals(True)
-    env.expect.that_str(json.encode(tail)).equals(json.encode([value for file in groups.components.to_list() for value in ["--sdk-input", file.path]] + ["--sdk-product", "--system-bwrap"]))
+    env.expect.that_str(json.encode(tail)).equals(json.encode([value for file in groups.components.to_list() for value in ["--sdk-input", file.path]] + ["--sdk-product"]))
 
 def deferred_command_tests(name):
     """Register fixed-position, empty-segment and tree-root controls.
@@ -176,5 +178,5 @@ def deferred_command_tests(name):
     analysis_test(name = name + "_zstd_tools", targets = {"archive": ":command_zstd", "layout": ":command_zstd_layout"}, impl = _zstd_tools)
 
     _driver_rule(name = "command_driver", tags = ["manual"])
-    source_sdk(name = "command_vmr", driver = ":command_driver", sandbox = ":dotnet", native_tools = ":dotnet", sources = ":command_archive", bootstrap = ":command_archive", direct_layout = True, stages = [Label("//msbuild/source_sdk:runtime.sh"), Label("//msbuild/source_sdk:compiler.sh")], system_bwrap = True, tags = ["manual"])
+    source_sdk(name = "command_vmr", driver = ":command_driver", sources = ":command_archive", bootstrap = ":command_archive", split_fsharp = True, stages = [Label("//msbuild/source_sdk:runtime.sh"), Label("//msbuild/source_sdk:compiler.sh")], tags = ["manual"])
     analysis_test(name = name + "_vmr", targets = {"sdk": ":command_vmr", "driver": ":command_driver", "archive": ":command_archive"}, impl = _vmr_args)

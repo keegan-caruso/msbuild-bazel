@@ -3,8 +3,8 @@ set -euo pipefail
 scratch=$1
 set --
 assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" >&2; exit 1; }; }
-# Exercise the real Bazel command and both driver scratch layouts with a
-# local fixture. The action waits for the observer before it may finish.
+# Exercise both driver scratch layouts under the default spawn strategy.
+# The action waits for the observer before it may finish.
 (
     sdk="$scratch/msbuild-bazel/msbuild/source_sdk"
     mkdir "$scratch/observer"
@@ -17,7 +17,7 @@ genrule(
     srcs = ["build-native.sh", "fixture.sh"],
     outs = ["ready"],
     cmd = "bash fixture.sh $(@D) && touch $@",
-    tags = ["local", "no-cache"],
+    tags = ["no-cache"],
 )
 BUILD
     cat > fixture.sh <<'FIXTURE'
@@ -27,6 +27,7 @@ for stage in product.stages/runtime product.generated; do
     (
         dir="$1/external/producer/$stage/native-scratch/source"
         mkdir -p "$dir"
+        export RULES_MSBUILD_SDK_PROGRESS="$PWD/$1/external/producer/$stage/repositories.log"
         cd "$dir"
         emit() {
             echo "  [19:11:00.21] Building runtime"

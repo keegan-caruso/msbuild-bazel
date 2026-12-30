@@ -1,6 +1,6 @@
 # Source SDK qualification
 
-Use the [Ubuntu ARM64 SDK 11](LINUX_ARM64_11.md) or [Ubuntu x64 SDK 10](LINUX_X64.md) recipe for production and recovery. The managed driver builds with the repository SDK 11 via Bazelisk. For offline runs set `RULES_MSBUILD_DOTNET_ROOT` to the pinned SDK 11 installation before starting. This driver SDK is independent of the SDK under test.
+Use the [Debian ARM64 SDK 11 example](../../examples/source-sdk-app/README.md) for production and recovery. The [ARM64 SDK 11](LINUX_ARM64_11.md) and [x64 SDK 10](LINUX_X64.md) archive recipes use the earlier Ubuntu environment. The managed driver builds with the repository SDK 11 via Bazelisk. For offline runs set `RULES_MSBUILD_DOTNET_ROOT` to the pinned SDK 11 installation before starting. This driver SDK is independent of the SDK under test.
 
 From the repository root, run the portable controls or qualify a prepared SDK workspace. Pass a new directory for reports. Use `--require-source-reuse` only after seeding the producer.
 
@@ -13,7 +13,7 @@ driver=(bash scripts/managed.sh tests/source_sdk/Qualification/Qualification.csp
 
 The scenarios use the [fixture projects](scenarios/) with the SDK version and framework from the workspace. They pack and consume a NuGet package, rebuild after an edit, render Razor, inspect the archive, and verify the published app runs on the selected host and Core library. Recovery checks cache hits, the SDK archive digest and fresh test runs after both body and API edits. Pass `--profile` to collect staging spans and runfiles inventories.
 
-The full direct VMR SDK on Linux ARM64 also supports two language checks. Omit `--cache-url` to allow a fresh build. With a cache specified, both require a cached direct producer.
+Run the language checks against the full SDK or add `--split-fsharp` to each command for the four-stage component SDK. With `--cache-url`, each check requires hits for every SDK production stage. Omit the cache URL to allow a fresh build.
 
 ```bash
 "${driver[@]}" fsharp "$work/fs" --cache-url="$cache"

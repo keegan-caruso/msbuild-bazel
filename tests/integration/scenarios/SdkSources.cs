@@ -69,11 +69,13 @@ internal sealed partial class Scenario
         Reject(standalone);
         Declare("sdk", $"version = \"{sdk}\", runtime = \"standalone\", platforms = [\"linux-x64\"]");
         Reject(standalone);
-        foreach (var conflict in new[] { "dotnet", "dotnet_controller", "dotnet_inputs", "dotnet_native" })
+        foreach (var conflict in new[] { "dotnet", "dotnet_controller", "dotnet_inputs" })
         {
             Source("sdk", sdk, conflict: conflict);
             Reject(duplicate + ": " + conflict);
         }
+        Source("sdk", sdk, conflict: "dotnet_native");
+        Targets("product");
         Source("runtime", runtime);
         var products = BazelStdout("query", all);
         Contains(products, "//:runtime");

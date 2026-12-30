@@ -7,6 +7,11 @@ load("//msbuild/source_runtime:packs.bzl", "apphost_pack", "runtime_pack_sdk")
 load("//msbuild/testing:defs.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
 load(":helpers.bzl", "action", "paths")
 
+SDK_SUBSET_PLATFORM = {
+    "//command_line_option:platforms": str(Label(":sdk_subset_linux")),
+    "//command_line_option:extra_execution_platforms": [str(Label(":sdk_subset_linux"))],
+}
+
 def _fixture(ctx):
     root = ctx.label.name + "/"
     dotnet = ctx.actions.declare_file(root + "dotnet")
@@ -82,7 +87,7 @@ def _apphost_inputs(env, targets):
     env.expect.that_collection(build.argv).contains(host.path)
     script = [arg for arg in build.argv if "host_pack=" in arg][0]
     env.expect.that_str(script).contains('install -D -m 755 "$5" "$apphost"')
-    env.expect.that_str(script).contains("11.0.1/runtimes/ubuntu.26.04-arm64/native/apphost")
+    env.expect.that_str(script).contains("Microsoft.NETCore.App.Host.$rid/11.0.1/runtimes/$rid/native")
 
 def _legacy(env, target):
     inputs = paths(action(target, "SourcePackSdkLayout").inputs)
@@ -103,10 +108,7 @@ def sdk_subset_tests(name):
         name: Test name prefix.
     """
     native.platform(name = "sdk_subset_linux", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
-    settings = {
-        "//command_line_option:platforms": str(Label(":sdk_subset_linux")),
-        "//command_line_option:extra_execution_platforms": [str(Label(":sdk_subset_linux"))],
-    }
+    settings = SDK_SUBSET_PLATFORM
     _packs_rule(name = "sdk_subset_packs", tags = ["manual"])
     for group in ["ref", "runtime", "apphost", "aspnet"]:
         native.filegroup(name = "sdk_subset_" + group, srcs = [":sdk_subset_packs"], output_group = group, tags = ["manual"])

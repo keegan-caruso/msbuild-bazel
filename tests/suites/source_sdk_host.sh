@@ -93,5 +93,23 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
         chmod 644 repositories.txt
         write_report
         cmp first.tar result.tar
+
+        # Arcade should register the same archive hash for either staging tree.
+        printf '%s\n' '--numeric-owner --owner=2001 --group=2001' 'tar -cf - . | pigz &gt; archive' > archives.targets
+        pin_runtime_archive_times archives.targets
+        assert_contains archives.targets '| pigz -n &gt;'
+        read -r -a flags < archives.targets
+        mkdir first second
+        touch -t 200101010000 first/{a,b} first
+        touch -t 202612010000 second/{b,a} second
+        for dir in first second; do
+            if command -v pigz >/dev/null; then
+                tar "${flags[@]}" -cf - -C "$dir" . | pigz -n > "$dir.tar.gz"
+            else
+                tar "${flags[@]}" -czf "$dir.tar.gz" -C "$dir" .
+            fi
+        done
+        cmp first.tar.gz second.tar.gz
+        [[ $(tar -tzf first.tar.gz) == $'./\n./a\n./b' ]]
     fi
 )

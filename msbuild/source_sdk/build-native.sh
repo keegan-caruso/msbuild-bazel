@@ -4,7 +4,8 @@ set -euo pipefail
 # observer while preserving the complete log for failure diagnostics.
 log_build() {
     if ! "$@" 2>&1 | tee build.log |
-        { grep --line-buffered -E '\[[0-9:.]+\] Building [[:alnum:]-]+' || test $? -eq 1; } > repositories.log; then
+        { grep --line-buffered -E '\[[0-9:.]+\] Building [[:alnum:]-]+' || test $? -eq 1; } |
+        tee repositories.log > "${RULES_MSBUILD_SDK_PROGRESS:-/dev/null}"; then
         tail -120 build.log
         echo "SDK source build failed. Last repository event and first errors from build.log:" >&2
         tail -1 repositories.log >&2
@@ -34,6 +35,13 @@ write_report() {
     tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 -cf result.tar repositories.txt
 }
 
+# Arcade creates the runtime tarballs before the VMR records their SHA-512
+# hashes. Normalize tar entries and the pigz header at that point.
+pin_runtime_archive_times() {
+    sed -i -e 's/--numeric-owner/--sort=name --mtime=@315532800 --numeric-owner/' \
+        -e 's/| pigz /| pigz -n /' "$1"
+}
+
 disable_vmr_publish() {
     sha256sum -c <<'HASHES'
 df2d47c986323efd7bc4b416c96822c1622ce830d8243b1cc33cc9f7f79ec7c2  build.sh
@@ -55,31 +63,41 @@ if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 export PATH=/usr/lib/llvm-18/bin:$PATH
 export CC=clang-18 CXX=clang++-18
 . /etc/os-release
-test "$ID/$VERSION_ID" = ubuntu/26.04
+test "$ID/$VERSION_ID" = debian/13
 test "$(uname -m)" = aarch64
 clang-18 -dumpmachine | grep -E "^aarch64-.*linux-gnu$"
 clang-18 --version | grep -F "clang version 18.1.8"
 
+# Both the runtime's build-commons.sh and direct CMake builds inherit these
+# flags. Debian Clang otherwise records the prefix maps themselves. DWARF 5
+# also hashes temporary preprocessed assembly containing the sandbox path.
+export CFLAGS="-gno-record-command-line -ffile-prefix-map=$PWD=/_/vmr -fdebug-prefix-map=$PWD=/_/vmr"
+export CXXFLAGS="$CFLAGS" ASMFLAGS="-gdwarf-4 $CFLAGS"
+
 export DOTNET_PROCESSOR_COUNT=2 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false NuGetAudit=false
 export TAR_OPTIONS=--no-same-owner
 ./prep-source-build.sh --no-sdk --no-bootstrap --no-artifacts --no-prebuilts > preparation.log 2>&1 || { tail -100 preparation.log; echo "SDK preparation failed. See preparation.log excerpt above." >&2; exit 1; }
-if test -f /tmp/sdk-stage.sh; then
-    source /tmp/sdk-stage.sh
+if [[ -n ${RULES_MSBUILD_SDK_STAGE:-} ]]; then
+    # shellcheck source=/dev/null
+    source "$RULES_MSBUILD_SDK_STAGE"
 fi
 # The signed VMR's final SDK packaging step has a complete installer layout.
 # Hand it directly to the VMR's finish targets before per-repo cleanup runs.
 # Pin each edit independently so a source update requires reviewing the handoff.
 sha256sum -c <<'HASHES'
+1c119b964abeb3998f8eae29942f3c3dc2c0aa197546b4a04300548ff421c0a5  src/arcade/src/Microsoft.DotNet.Build.Tasks.Archives/build/archives.targets
 52e51d02477d463ae12f77f936b5e1d261dc73922f303ced5113b94e6e4d88b4  src/sdk/src/Layout/redist/targets/GenerateArchives.targets
 8ebdc97ffae642890fefdf58bfca420b2e8f165f1abe06e488c8978c7792eb76  eng/extract-sdk-archive.proj
 a9df0b1835be8a2a36175fc02f74d56626d6abdaeda617dee170160e6a33435c  eng/PublishSourceBuild.props
 9e9c2e4b245248af706306b2151f56ac957bc6bc32c6651d0c7168a248409f09  Directory.Build.targets
 HASHES
+pin_runtime_archive_times src/arcade/src/Microsoft.DotNet.Build.Tasks.Archives/build/archives.targets
 cat > src/sdk/src/Layout/redist/targets/GenerateArchives.targets <<'TARGETS'
 <Project>
   <Target Name="GenerateArchives" DependsOnTargets="GenerateInstallerLayout" AfterTargets="AfterBuild">
-    <MakeDir Directories="/source/artifacts/obj" />
-    <Exec Command="cp -aT &quot;$(RedistInstallerLayoutPath)&quot; /source/artifacts/obj/extracted-dotnet-sdk" />
+    <Error Condition="'$(SourceBuiltArtifactsBasePath)' == ''" Text="Missing VMR source root." />
+    <MakeDir Directories="$(SourceBuiltArtifactsBasePath)/artifacts/obj" />
+    <Exec Command="cp -aT &quot;$(RedistInstallerLayoutPath)&quot; &quot;$(SourceBuiltArtifactsBasePath)/artifacts/obj/extracted-dotnet-sdk&quot;" />
   </Target>
 </Project>
 TARGETS

@@ -77,7 +77,11 @@ Prepared Restore keys include the graph contract, runner, SDK identity, declared
 
 ## Source-built SDK and runtime boundaries
 
-Standalone CoreCLR native actions use the [Debian 13 worker](support.md#debian-13-arm64-worker-image). The worker lock digest is a declared action input. The driver verifies the installed manifest, runs the build script with a clean environment and puts temporary files on the action’s scratch disk. Compiler prefix maps replace that action’s source root with `/source`. Standalone managed graphs and native actions use Bazel’s execution strategy. The VMR SDK still uses Ubuntu 26.04 Bubblewrap sandboxes and a locked `.deb` toolchain. Pinned bootstrap SDKs remain separate from consumer toolchains. `MSBuildProductInfo` enforces version, platform, and provenance consistency across composed packs and `runtime_host` handoffs.
+Standalone CoreCLR native actions and VMR SDK builds use the [Debian 13 worker](support.md#debian-13-arm64-worker-image). The worker lock digest is a declared action input. The driver verifies the installed manifest, runs the build script with a clean environment and puts temporary files on the action’s scratch disk. Compiler prefix maps replace each action’s source directory with `/source` for CoreCLR or `/_/vmr` for the SDK. Bazel isolates each build.
+
+F# and NativeAOT can embed absolute source and output paths even with compiler prefix maps. The SDK driver creates `/tmp/rules-msbuild-vmr` exclusively on the private, disk-backed `/tmp` mount that Bazel provides to each Linux sandbox. It fails if the directory already exists. Component actions copy only their declared predecessor trees into writable scratch. The driver moves finished trees to the declared outputs, copies the mode manifest and reports, then removes its scratch directory. Arcade fixes archive entry order and timestamps before registering package checksums.
+
+Pinned bootstrap SDKs remain separate from consumer toolchains. `MSBuildProductInfo` enforces version, platform, and provenance consistency across composed packs and `runtime_host` handoffs.
 
 `ProjectSync` and `GraphBuild` currently enforce an explicit managed-SDK allowlist (`.NET`, `Web`, `Razor`, `Worker`, `BlazorWebAssembly`, `Traversal`, `NoTargets`, `IL`, `Arcade`). Non-managed native project systems (such as `.vcxproj`) are outside the managed graph contract.
 

@@ -1,7 +1,6 @@
 """Pinned Linux ARM64 VMR inputs for dotnet.source_sdk."""
 
 load("//msbuild/private:sdk_repositories.bzl", "sdk_archive", "sdk_doctor")
-load("//msbuild/source_native:repositories.bzl", "native_repositories")
 
 _FEEDS = {
     "dotnet11": "2303eb2b-8177-4b47-977a-e7278e3abf72",
@@ -99,13 +98,11 @@ def source_repositories(tag, runtime_only, names):
     name = tag.name
     controller = name + "_controller"
     inputs = name + "_inputs"
-    tools = name + "_native"
-    for repo in [controller, inputs, tools]:
+    for repo in [controller, inputs]:
         if repo in names:
             fail("Duplicate SDK/runtime repository name: " + repo)
         names[repo] = True
     _inputs_repo(name = inputs)
-    native_repositories(name = tools, controller = "@" + controller + "//:sdk_toolchain")
     sdk_archive(
         name = controller,
         platform = "linux-arm64",

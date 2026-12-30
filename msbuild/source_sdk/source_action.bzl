@@ -36,11 +36,11 @@ native_driver = rule(
 )
 
 def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stage = None, previous = []):
-    inputs = [ctx.file.sources, ctx.file.bootstrap]
-    tools = [driver, ctx.file.sandbox, ctx.file.native_tools]
+    inputs = [ctx.file.sources, ctx.file.bootstrap, ctx.file._worker_pin]
+    tools = [driver]
     args = ctx.actions.args()
     args.add_all([driver], format_each = "%s/Driver.dll", expand_directories = False)
-    args.add_all([ctx.file.sandbox, ctx.file.native_tools, ctx.file.sources, "/source/build-native.sh", report], expand_directories = False)
+    args.add_all(["--worker", ctx.file._worker_pin, ctx.file.sources, "build-native.sh", report], expand_directories = False)
     args.add_all(outputs, expand_directories = False)
     args.add_all([ctx.file.bootstrap], before_each = "--bootstrap", expand_directories = False)
     if stage:
@@ -48,10 +48,7 @@ def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stag
         tools.append(stage)
         args.add("--sdk-stage", stage)
         args.add_all(previous, before_each = "--sdk-input", expand_directories = False)
-    if ctx.attr.direct_layout:
-        args.add("--sdk-product")
-    if ctx.attr.system_bwrap:
-        args.add("--system-bwrap")
+    args.add("--sdk-product")
     direct = getattr(bootstrap, "runfiles_host", None)
     ctx.actions.run(
         executable = direct.dotnet if direct else bootstrap.directory.path + "/dotnet",
@@ -61,7 +58,7 @@ def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stag
         outputs = outputs + [report],
         mnemonic = mnemonic,
         progress_message = message,
-        execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1", "block-network": "1"},
+        execution_requirements = {"block-network": "1"},
         env = {"LANG": "C.UTF-8"},
     )
 
@@ -69,19 +66,15 @@ def _source_sdk(ctx):
     driver_info = ctx.attr.driver[NativeDriverInfo]
     bootstrap = driver_info.runtime
     driver = driver_info.directory
-    if ctx.attr.direct_layout:
-        root = ctx.label.name + "/"
-        products = [ctx.actions.declare_file(root + file) for file in ["dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt"]]
-        products += [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs", "sdk-manifests", "templates", "library-packs", "metadata"]]
-        modes = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.modes")
-        outputs = products + [modes]
-    else:
-        products = [ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")]
-        outputs = products
+    root = ctx.label.name + "/"
+    products = [ctx.actions.declare_file(root + file) for file in ["dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt"]]
+    products += [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs", "sdk-manifests", "templates", "library-packs", "metadata"]]
+    modes = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.modes")
+    outputs = products + [modes]
     previous = []
     reports = []
-    if ctx.files.stages and (not ctx.attr.direct_layout or len(ctx.files.stages) != 2):
-        fail("The staged SDK requires runtime and compiler scripts and a direct layout")
+    if ctx.files.stages and len(ctx.files.stages) != 2:
+        fail("The staged SDK requires runtime and compiler scripts")
     stages = [(f.basename.removesuffix(".sh"), f) for f in ctx.files.stages]
     assemble = ctx.files.stages[-1] if stages else None
     if ctx.attr.split_fsharp:
@@ -119,60 +112,27 @@ def _source_sdk(ctx):
         evidence,
         outputs,
         "SourceSdkAssemble" if previous else "SourceSdkBuild",
-        "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source locally (one long action)",
+        "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source on the Debian worker",
         assemble,
         previous,
     )
     groups = {"evidence": depset([evidence]), "driver": depset([driver])}
     if previous:
         groups.update(components = depset(previous), profile = depset(reports + [evidence]))
-    if ctx.attr.direct_layout:
-        groups.update(dotnet = depset([products[0]]), modes = depset([outputs[-1]]))
-    return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups)] + ([sdk_layout_info(products[0], products)] if ctx.attr.direct_layout else [])
+    groups.update(dotnet = depset([products[0]]), modes = depset([modes]))
+    return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups), sdk_layout_info(products[0], products)]
 
-_source_sdk_rule = rule(
+source_sdk = rule(
     implementation = _source_sdk,
     attrs = {
-        "direct_layout": attr.bool(),
         "split_fsharp": attr.bool(),
         "stages": attr.label_list(allow_files = [".sh"]),
-        "system_bwrap": attr.bool(doc = "Verify and use root-owned packaged /usr/bin/bwrap; no fallback."),
         "driver": attr.label(providers = [NativeDriverInfo], mandatory = True, cfg = "exec"),
-        "sandbox": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
-        "native_tools": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
         "sources": attr.label(allow_single_file = True, mandatory = True),
         "bootstrap": attr.label(allow_single_file = True, mandatory = True),
+        "_worker_pin": attr.label(default = Label("@rules_msbuild//msbuild:debian-trixie.sha256"), allow_single_file = True),
     },
 )
-
-def source_sdk(name, driver = None, driver_sdk = None, driver_project = None, driver_source = None, exec_compatible_with = None, **kwargs):
-    """Build a source-built .NET SDK using a compiled native_driver target.
-
-    Args:
-        name: Source SDK target name.
-        driver: Optional pre-declared native_driver label.
-        driver_sdk: Controller SDK runtime host when declaring an implicit driver.
-        driver_project: Driver .csproj file when declaring an implicit driver.
-        driver_source: Driver .cs file when declaring an implicit driver.
-        exec_compatible_with: Execution platform constraints shared by the driver and SDK action.
-        **kwargs: Remaining attributes forwarded to the underlying source SDK rule.
-    """
-    if driver == None:
-        if not (driver_sdk and driver_project and driver_source):
-            fail("source_sdk requires either driver or driver_sdk, driver_project, and driver_source")
-        native_driver(
-            name = name + "_driver",
-            driver_sdk = driver_sdk,
-            driver_project = driver_project,
-            driver_source = driver_source,
-            exec_compatible_with = exec_compatible_with,
-            tags = ["manual"],
-            visibility = ["//visibility:private"],
-        )
-        driver = ":" + name + "_driver"
-    elif driver_sdk != None or driver_project != None or driver_source != None:
-        fail("Pass either driver or driver_sdk/driver_project/driver_source, not both")
-    _source_sdk_rule(name = name, driver = driver, exec_compatible_with = exec_compatible_with, **kwargs)
 
 def _sdk_zstd(ctx):
     archive = ctx.actions.declare_file(ctx.label.name + ".tar.zst")

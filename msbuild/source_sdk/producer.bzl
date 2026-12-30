@@ -47,8 +47,7 @@ grep -F '[GNUPG:] VALIDSIG A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E ' "$HOME/sig
 """ % (source_arg, dispatch),
         mnemonic = "SourceSdkPrepare",
         progress_message = "Verifying signed .NET source and preparing offline SDK bootstrap inputs",
-        # Signature verification uses the Ubuntu worker's gpg and gpgv.
-        execution_requirements = {"block-network": "1", "no-remote-exec": "1"},
+        execution_requirements = {"block-network": "1"},
     )
     return [DefaultInfo(files = depset([sources, bootstrap])), OutputGroupInfo(sources = depset([sources]), bootstrap = depset([bootstrap]))]
 
@@ -184,7 +183,6 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
     """
     inputs = "@" + name + "_inputs//:"
     controller = "@" + name + "_controller//:"
-    tools = "@" + name + "_native//:"
     platforms = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
     _prepare_sdk(
         name = "prepare",
@@ -210,13 +208,10 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
     )
     source_sdk(
         name = "product",
-        direct_layout = True,
         split_fsharp = split_fsharp,
         stages = [Label(":runtime.sh"), Label(":compiler.sh")] if components else [],
         sources = ":sources",
         bootstrap = ":bootstrap",
-        native_tools = tools + "archive",
-        sandbox = tools + "bwrap",
         driver = ":driver",
         exec_compatible_with = platforms,
     )
