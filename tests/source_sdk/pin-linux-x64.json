@@ -7,10 +7,10 @@
     "bytes": 238718991
   },
   "controllerSdk": {
-    "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.400/dotnet-sdk-10.0.400-linux-x64.tar.gz",
-    "sha256": "7ad9d2db01512e41fd580a0630321bb70cd062d7fe4c5badfb4ce81ec1eddbb8",
-    "bytes": 240133692,
-    "runtimeVersion": "10.0.11"
+    "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-x64.tar.gz",
+    "sha256": "503f51433c556f1e9c7dacfd2f30d0c77fa4a4d0d9fb0d80859255a15f7fd56f",
+    "bytes": 243163691,
+    "runtimeVersion": "10.0.16"
   },
   "previouslySourceBuiltArtifacts": {
     "url": "https://builds.dotnet.microsoft.com/dotnet/source-build/Private.SourceBuilt.Artifacts.10.0.100-rc.2.25502.107.centos.10-x64.tar.gz",

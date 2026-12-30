@@ -106,10 +106,10 @@ def source_repositories(tag, runtime_only, names):
     sdk_archive(
         name = controller,
         platform = "linux-arm64",
-        version = "10.0.400",
-        runtime_version = "10.0.11",
-        urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.400/dotnet-sdk-10.0.400-linux-arm64.tar.gz"],
-        integrity = "sha512-obRdpY5Vkf/5CaYSasa/we+cErxywGJfeBXoOoK+GpAjF+6Wkmy7+BMkpFxqvy7YECohbQUHh5zBZhWa940bdw==",
+        version = "10.0.405",
+        runtime_version = "10.0.16",
+        urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz"],
+        integrity = "sha512-7dEcZxIMAcpWdUf16vAY+/9trX878JslKLgfTlLJmuyTG+OkhlUleLmIk37z+r96CX6dn9yRRzx5UDrjzujXuw==",
     )
     split = getattr(tag, "split_fsharp", False)
     _producer_repo(name = name, prefix = name, runtime_only = runtime_only, components = not runtime_only and tag.components, split_fsharp = split)
