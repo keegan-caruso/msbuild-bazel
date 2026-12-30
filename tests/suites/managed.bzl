@@ -82,7 +82,7 @@ _DATA = {
     "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
     "GraphReviewedDependencies": ["//tests/graph_build:ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
     "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
-    "LauncherStaging": ["//msbuild:graph-sandbox.sh", "//msbuild/private:defaults.bzl"],
+    "LauncherStaging": ["//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools/DesktopGraphHost:Program.cs"],
     "RuntimeRecipes": [

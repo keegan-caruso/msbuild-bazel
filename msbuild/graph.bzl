@@ -14,7 +14,6 @@ load(
     "graph_resources",
     "single_node",
     "single_node_resources",
-    "stable_paths",
 )
 load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts", "merge_artifacts")
@@ -155,14 +154,14 @@ def _group_contract(ctx, tc):
         fail("Group Build and Restore require the package lock selected by Sync")
     return contract
 
-def _resolve_restore_plan(ctx, tc, runner, linux_stable_paths, prepare, group):
-    # Stable Linux and Windows retain private staging with per-action Restore.
+def _resolve_restore_plan(ctx, tc, runner, prepare, group):
+    # Windows retains private staging with per-action Restore.
     # Use the execution platform here, never the target platform at macro time.
     group_restore = ctx.attr.cache_restore and group != None
     if ctx.attr.debug_source_root and prepare and not group_restore:
         fail("debug_source_root requires an ordinary fresh Build")
     group_cached = group_restore and group.restore_sources_only and ctx.attr.target == "Build" and not (
-        linux_stable_paths or tc.is_windows or ctx.attr.debug_source_root or ctx.attr.bindings or ctx.attr.packages or
+        tc.is_windows or ctx.attr.debug_source_root or ctx.attr.bindings or ctx.attr.packages or
         ctx.attr.input_paths or ctx.attr.retain_intermediates
     )
     if group_cached:
@@ -175,21 +174,21 @@ def _resolve_restore_plan(ctx, tc, runner, linux_stable_paths, prepare, group):
         fail("Cached group Restore requires its own Restore action")
     if ctx.attr.cache_restore and not group and not ctx.attr.partition_contracts and (ctx.attr.entry_projects or ctx.attr.external_projects):
         fail("cache_restore requires whole-graph Build or a partition plan")
-    per_partition = ctx.attr.automatic_restore and (linux_stable_paths or tc.is_windows)
+    per_partition = ctx.attr.automatic_restore and tc.is_windows
     per_partition = per_partition or (group_restore and not group_cached)
     cached = ctx.attr.cache_restore and not per_partition
-    if cached and not group_cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or linux_stable_paths or
+    if cached and not group_cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
                                         ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
                                         ctx.attr.share_restore or ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
     shared = ctx.attr.share_restore and not per_partition
-    if shared and (tc.is_windows or linux_stable_paths or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock):
+    if shared and (tc.is_windows or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock):
         fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
-    if prepare and (per_partition or (not linux_stable_paths and ctx.attr.optional_restore)):
+    if prepare and (per_partition or (tc.is_windows and ctx.attr.optional_restore)):
         return struct(skip_prepare = True)
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
         fail("Project selection does not support prepared Restore")
-    selection = None if prepare and group else select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], tc, linux_stable_paths)
+    selection = None if prepare and group else select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], tc)
     contract = selection.contract if selection else ctx.file.contract
     scope = _restore_outputs(ctx) if prepare and not group_cached and (cached and ctx.attr.project_packages or shared and not selection) else None
     restore = (None if prepare else ctx.attr.partition_assets) if shared or cached else ctx.attr.restore
@@ -214,7 +213,7 @@ def _resolve_restore_plan(ctx, tc, runner, linux_stable_paths, prepare, group):
         prepared = None
     if cached and not prepare and not prepared:
         fail("cache_restore requires a Restore action")
-    if ctx.attr.debug_source_root and (prepare or prepared or linux_stable_paths or ctx.attr.target != "Build"):
+    if ctx.attr.debug_source_root and (prepare or prepared or ctx.attr.target != "Build"):
         fail("debug_source_root requires an ordinary fresh Build")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
@@ -284,8 +283,7 @@ def _register_graph(ctx, prepare):
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
     if len(runner) != 1:
         fail("runner must provide one graph runner payload")
-    linux_stable_paths = stable_paths(ctx) if ctx.attr.automatic_stable_paths else ctx.attr.linux_stable_paths
-    plan = _resolve_restore_plan(ctx, tc, runner[0], linux_stable_paths, prepare, group)
+    plan = _resolve_restore_plan(ctx, tc, runner[0], prepare, group)
     if plan.skip_prepare:
         return struct(plan = plan, runner = runner, tc = tc)
     shared = plan.shared
@@ -311,14 +309,13 @@ def _register_graph(ctx, prepare):
     artifacts = layout.artifacts
 
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
-    portable_partition = selection and not linux_stable_paths
     automatic = (ctx.attr.automatic_sandbox_inputs and
                  ctx.attr._sandbox_inputs_setting[SandboxInputsSettingInfo].enabled and
-                 portable_partition and (shared or cached) and
+                 selection and (shared or cached) and
                  tc.runtime_identifier in ["osx-arm64", "linux-arm64", "linux-x64"] and not ctx.attr.source_root and
                  not ctx.attr.debug_source_root and (group != None or all([file.is_source and not file.is_directory and file.path == file.short_path for file in authored])))
     matching_sdk = False
-    if portable_partition and _RunnerSdkInfo in ctx.attr.runner:
+    if selection and _RunnerSdkInfo in ctx.attr.runner:
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         matching_sdk = sdk.dotnet == tc.dotnet and same_sdk(sdk, tc)
     direct_build = not prepare and (ctx.attr.sandbox_inputs or (automatic and matching_sdk and (shared or getattr(plan.prepared, "scope", None) != None)))
@@ -334,7 +331,6 @@ def _register_graph(ctx, prepare):
             "output": root,
             "contract": contract.path,
             "target": ctx.attr.target,
-            "sandbox": ctx.file._linux_stable_paths.path if linux_stable_paths else None,
             "prepare": prepare,
             "prepared": restore_root if restore_root != "-" else None,
             "retain": ctx.attr.retain_intermediates,
@@ -430,7 +426,7 @@ def _register_graph(ctx, prepare):
 
     # Keep the SDK payload in inputs. Registering every SDK file as a tool
     # increases analysis time for each graph action.
-    action_tools = depset([tc.dotnet, runner[0]] + ([ctx.file._linux_stable_paths] if linux_stable_paths else []))
+    action_tools = depset([tc.dotnet, runner[0]])
     action_inputs = depset(sources + [contract], transitive = [sdk_inputs, restore_inputs, compiler_files, source_inputs, packages] + ([lock.validations] if lock else []))
     if artifacts:
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
@@ -442,7 +438,7 @@ def _register_graph(ctx, prepare):
 
     # Schedule independent partitions in Bazel instead of nesting another
     # four-node scheduler in every local partition action.
-    restricted = single_node(ctx) or bool(ctx.attr.partition_contracts and portable_partition)
+    restricted = single_node(ctx) or bool(ctx.attr.partition_contracts and selection)
     resources = single_node_resources if restricted else graph_resources
     if restricted:
         action_env[SINGLE_NODE_ENV] = "1"
@@ -464,7 +460,6 @@ def _register_graph(ctx, prepare):
         unused = unused,
         env = action_env,
         resources = resources,
-        linux_stable_paths = linux_stable_paths,
         prepare = prepare,
         remapped = remapped,
         source_staging = source_staging,
@@ -537,10 +532,7 @@ _COMMON_GRAPH_ATTRS = {
     "publish_outputs": attr.string_list_dict(),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
     "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
-    "automatic_stable_paths": attr.bool(default = True),
-    "linux_stable_paths": attr.bool(default = False, doc = "Use bubblewrap on Linux for stable graph paths."),
     "_staged_graph_template": attr.label(default = Label("//msbuild/private:staged_graph.sh.tpl"), allow_single_file = True),
-    "_linux_stable_paths": attr.label(default = Label("//msbuild:graph-sandbox.sh"), allow_single_file = True),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }
 
@@ -628,12 +620,11 @@ def _manual_attrs(attrs):
 def _restore_attrs(attrs):
     return _manual_attrs({key: value for key, value in attrs.items() if key not in _BUILD_ATTRS})
 
-def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_partitions = None, output_layouts = None, **kwargs):
+def msbuild_graph(name, partitions = None, automatic_partitions = None, output_layouts = None, **kwargs):
     """Build one graph or a set of named partitions sharing one runner.
 
     Args:
       name: Graph target exposed to consumers.
-      linux_stable_paths: Override the toolchain's stable path selection.
       partitions: Explicit project groups, "auto" for the synchronized plan, or None.
       automatic_partitions: Optional ownership dictionary supplied by ProjectSync.
       output_layouts: Owned project paths whose complete output directories are published; None keeps all and [] keeps none. Requires split grouped Build.
@@ -666,10 +657,6 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
     kwargs["select_output_layouts"] = output_layouts != None
     kwargs["output_layouts"] = output_layouts if output_layouts != None else []
     kwargs["srcs_from_contract"] = "srcs" not in kwargs
-    kwargs.update(
-        linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False,
-        automatic_stable_paths = linux_stable_paths == None,
-    )
     if partitions == "auto":
         if kwargs.get("entry_projects") or kwargs.get("external_projects"):
             fail("partitions cannot be combined with entry_projects or external_projects")
@@ -783,12 +770,11 @@ def msbuild_graph(name, linux_stable_paths = None, partitions = None, automatic_
         **{key: kwargs[key] for key in ["tags", "visibility", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs},
     )
 
-def msbuild_graph_restore(name, linux_stable_paths = None, **kwargs):
-    """Prepare Restore; generated optional Restore falls back on portable platforms.
+def msbuild_graph_restore(name, **kwargs):
+    """Prepare Restore; generated optional Restore falls back on Windows.
 
     Args:
       name: Restore target name.
-      linux_stable_paths: Override the toolchain's stable path selection.
       **kwargs: Graph configuration and inputs supplied by ProjectSync.
     """
 
@@ -796,4 +782,4 @@ def msbuild_graph_restore(name, linux_stable_paths = None, **kwargs):
     for key in ["project_references", "shared_srcs", "project_compile_globs", "contract_json"] + list(_BUILD_ATTRS):
         kwargs.pop(key, None)
     kwargs["srcs_from_contract"] = "srcs" not in kwargs
-    _msbuild_graph_restore(name = name, linux_stable_paths = linux_stable_paths if linux_stable_paths != None else False, automatic_stable_paths = linux_stable_paths == None, **kwargs)
+    _msbuild_graph_restore(name = name, **kwargs)

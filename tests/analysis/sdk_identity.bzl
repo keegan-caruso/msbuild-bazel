@@ -105,9 +105,9 @@ def sdk_identity_tests(name):
         common = {"runner": ":runner_payload", "split_outputs": True, "tags": ["manual"]}
         msbuild_graph(name = prefix + "_group", contract = ":" + prefix + "_contract", **common)
         msbuild_graph(name = prefix + "_group_external", contract = ":product_left_contract", external_projects = [":" + prefix + "_external"], **common)
-        msbuild_graph(name = prefix + "_prepared", contract = "contract.json", srcs = ["App.csproj", "Source.cs"], restore = ":" + prefix + "_restore", linux_stable_paths = True, **dict(common, split_outputs = False))
-        msbuild_graph(name = prefix + "_direct", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", sandbox_inputs = True, linux_stable_paths = False, split_outputs = True, tags = ["manual"])
-        msbuild_graph(name = prefix + "_cached", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", cache_restore = True, linux_stable_paths = False, split_outputs = True, tags = ["manual"])
+        msbuild_graph(name = prefix + "_prepared", contract = "contract.json", srcs = ["App.csproj", "Source.cs"], restore = ":" + prefix + "_restore", **dict(common, split_outputs = False))
+        msbuild_graph(name = prefix + "_direct", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", sandbox_inputs = True, split_outputs = True, tags = ["manual"])
+        msbuild_graph(name = prefix + "_cached", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", cache_restore = True, split_outputs = True, tags = ["manual"])
         msbuild_graph(
             name = prefix + "_ordinary_external",
             contract = "contract.json",

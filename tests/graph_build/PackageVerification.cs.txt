@@ -7,6 +7,7 @@ var assembly = Assembly.LoadFrom(args[0]);
 const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 var fileType = assembly.GetType("RulesMSBuild.GraphBuild.ContractFiles", true)!;
 var contractType = assembly.GetType("RulesMSBuild.GraphContract", true)!;
+var linksType = assembly.GetType("RulesMSBuild.GraphBuild.InputLinks", true)!;
 var restoreType = assembly.GetType("RulesMSBuild.GraphBuild.PreparedRestore", true)!;
 var contract = JsonSerializer.Deserialize(File.ReadAllText(args[2]), contractType)!;
 var files = Activator.CreateInstance(fileType, [args[1], args[3], null])!;
@@ -26,15 +27,15 @@ if (args.Length > 6 && args[6] is "--apply" or "--rekey")
     contract = bind.Invoke(null, [contract, args[1], args[3]])!;
     if (args[6] == "--rekey")
     {
-        // Only this disposable probe manifest is rebound to the probe's path,
-        // environment and runner. This does not qualify remote-cache recovery.
+        // Rebind only the disposable manifest for a runner comparison.
+        // This does not qualify remote-cache recovery.
         var document = System.Text.Json.Nodes.JsonNode.Parse(manifest.RootElement.GetRawText())!;
         document["Key"] = (string)key.Invoke(null, [contract, files, sdkDigest, null, null])!;
         File.WriteAllText(Path.Combine(args[4], "manifest.json"), document.ToJsonString());
         return;
     }
     var timer = Stopwatch.StartNew();
-    _ = restoreType.GetMethod("Apply", flags)!.Invoke(null, [contract, args[1], args[3], args[4], true, null, sdkDigest.StartsWith("bazel-sdk:", StringComparison.Ordinal)]);
+    _ = restoreType.GetMethod("Apply", flags)!.Invoke(null, [contract, args[1], args[3], args[4], Activator.CreateInstance(linksType), null, sdkDigest.StartsWith("bazel-sdk:", StringComparison.Ordinal)]);
     timer.Stop();
     File.WriteAllText(args[5], JsonSerializer.Serialize(new { seconds = timer.Elapsed.TotalSeconds,
         files = records.Length, bytes = records.Sum(record => new FileInfo(Path.Combine(args[4], record.Name)).Length),
@@ -87,37 +88,38 @@ void RequireFailure(Action operation, string message)
 var childRoot = Path.Combine(control, "workspace");
 Directory.CreateDirectory(childRoot);
 File.WriteAllText(Path.Combine(childRoot, "project.csproj"), "<Project />");
-var childContract = JsonSerializer.Deserialize(JsonSerializer.Serialize(new { Version = 1, Entry = "project.csproj", SdkVersion = "11.0.101", Properties = new Dictionary<string, string>(), SharedInputs = Array.Empty<string>(),
+var childContract = JsonSerializer.Deserialize(JsonSerializer.Serialize(new { Version = 1, Entry = "project.csproj", SdkVersion = (string)contractType.GetProperty("SdkVersion")!.GetValue(contract)!, Properties = new Dictionary<string, string>(), SharedInputs = Array.Empty<string>(),
     Projects = new Dictionary<string, object> { ["project.csproj"] = new { Inputs = new[] { "project.csproj" }, OutputDirectories = Array.Empty<string>() } },
     Restore = new { Inputs = new[] { "project.csproj" }, Outputs = new[] { "assets.json" } } }), contractType)!;
 var childFiles = Activator.CreateInstance(fileType, [childRoot, args[3], null])!;
 var childKey = (string)key.Invoke(null, [childContract, childFiles, sdkDigest, null, null])!;
 var apply = restoreType.GetMethod("Apply", flags)!;
-void RejectCorruptCopy(string copy)
-{
-    var prepared = Path.Combine(copy, "prepared");
-    File.WriteAllText(Path.Combine(prepared, "manifest.json"), JsonSerializer.Serialize(new { Version = 1, Key = childKey, SdkDigest = sdkDigest,
-        Files = new Dictionary<string, object> { ["assets.json"] = new { Digest = (string)digest.Invoke(null, [Path.Combine(prepared, "assets.json")])!, Mode = 0x180 },
-            [relative] = new { Digest = expected, Mode = 0x180 } } }));
-    RequireFailure(() => apply.Invoke(null, [childContract, childRoot, args[3], prepared, false, null, sdkDigest.StartsWith("bazel-sdk:", StringComparison.Ordinal)]), "Invalid prepared Restore file");
-    if (File.Exists(Path.Combine(childRoot, "assets.json"))) throw new InvalidDataException("Child wrote outputs before verifying all payloads");
-}
+var links = Activator.CreateInstance(linksType)!;
+void Apply() => apply.Invoke(null, [childContract, childRoot, args[3], preparedRoot, links, null, sdkDigest.StartsWith("bazel-sdk:", StringComparison.Ordinal)]);
+var asset = Path.Combine(preparedRoot, "assets.json");
+File.WriteAllText(asset, "{}");
+File.WriteAllText(Path.Combine(preparedRoot, "manifest.json"), JsonSerializer.Serialize(new { Version = 2, Key = childKey, SdkDigest = sdkDigest,
+    Files = new Dictionary<string, object> { ["assets.json"] = new { Digest = (string)digest.Invoke(null, [asset])!, Mode = 0x180 },
+        [relative] = new { Digest = expected, Mode = 0x100 } } }));
 File.WriteAllText(payload, "modified");
-File.WriteAllText(Path.Combine(preparedRoot, "assets.json"), "{}");
-RejectCorruptCopy(artifact);
+RequireFailure(Apply, "Invalid prepared Restore file");
+if (File.Exists(Path.Combine(childRoot, "assets.json"))) throw new InvalidDataException("Child wrote outputs before verifying all payloads");
 var modeRejected = false;
 var replacementRejected = false;
-if (OperatingSystem.IsLinux())
+if (!OperatingSystem.IsWindows())
 {
     File.WriteAllText(payload, "original");
-    File.SetUnixFileMode(payload, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
-    var sameFile = assembly.GetType("RulesMSBuild.GraphBuild.ReadOnlyPackageTree", true)!.GetMethod("RequireSameFile", flags)!;
-    RequireFailure(() => sameFile.Invoke(null, [payload, payload, 0x180]), "does not match verified content and mode");
-    modeRejected = true;
     File.SetUnixFileMode(payload, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-    var replacement = Path.Combine(control, "replacement");
-    File.Copy(payload, replacement);
-    RequireFailure(() => sameFile.Invoke(null, [payload, replacement, 0x180]), "does not match verified content and mode");
+    RequireFailure(Apply, "Invalid prepared package mode");
+    modeRejected = true;
+    File.SetUnixFileMode(payload, UnixFileMode.UserRead);
+    Apply();
+    var local = Path.Combine(childRoot, relative);
+    if (new FileInfo(local).LinkTarget != payload) throw new InvalidDataException("Expected prepared package link");
+    File.Delete(local);
+    File.Copy(payload, local);
+    var linked = Activator.CreateInstance(fileType, [childRoot, args[3], links])!;
+    RequireFailure(() => resolve.Invoke(linked, [new[] { relative }, true]), "Sandbox input link changed");
     replacementRejected = true;
 }
 long Bytes(JsonProperty[] group) => group.Sum(record => new FileInfo(Path.Combine(args[4], record.Name)).Length);

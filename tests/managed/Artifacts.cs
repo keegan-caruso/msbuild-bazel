@@ -242,38 +242,46 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
-    public void StagePackagesPreservesDeclaredModesWithoutChmoddingSource()
+    public void GraphDispatchKeepsPreparedRestoreSeparateFromPartitionAssets()
     {
-        var source = PathOf("prepared");
-        var staging = PathOf("staged");
-        Write("prepared/.nuget/pkg/tool", "payload");
-        var mode = 0b111_101_101; // 0755
-        Write("prepared/manifest.json", JsonSerializer.Serialize(new
-        {
-            Version = 1,
-            Key = "k",
-            SdkDigest = "s",
-            Files = new Dictionary<string, object>
-            {
-                [".nuget/pkg/tool"] = new { Digest = "d", Mode = mode }
-            }
-        }));
-        if (!OperatingSystem.IsLinux())
-        {
-            var unsupported = Run(Dotnet, [ArtifactRunner, "stage-packages", source, staging]);
-            Assert.NotEqual(0, unsupported.Code);
+        if (OperatingSystem.IsWindows())
             return;
-        }
-        File.SetUnixFileMode(PathOf("prepared/.nuget/pkg/tool"), (UnixFileMode)mode);
-        var noop = Run(Dotnet, [ArtifactRunner, "stage-packages", source, staging]);
-        Assert.True(noop.Code == 0, noop.Stdout + noop.Stderr);
-        Assert.False(Directory.Exists(staging));
 
-        File.SetUnixFileMode(PathOf("prepared/.nuget/pkg/tool"), (UnixFileMode)0b100_100_100);
-        var staged = Run(Dotnet, [ArtifactRunner, "stage-packages", source, staging]);
-        Assert.True(staged.Code == 0, staged.Stdout + staged.Stderr);
-        Assert.Equal((UnixFileMode)mode, File.GetUnixFileMode(PathOf("staged/.nuget/pkg/tool")));
-        Assert.Equal((UnixFileMode)0b100_100_100, File.GetUnixFileMode(PathOf("prepared/.nuget/pkg/tool")));
+        Write("sdk/dotnet", """
+            #!/bin/sh
+            set -eu
+            test -z "${RULES_MSBUILD_PARTITION_ASSETS:-}"
+            case "$3" in
+                prepare)
+                    mkdir -p "$7"
+                    cp "$4/source.txt" "$7/manifest.json"
+                    ;;
+                action)
+                    test "$7" = Build
+                    test "$8" = --publish
+                    cp "$RULES_MSBUILD_GRAPH_PREPARED_RESTORE/manifest.json" "$9/receipt"
+                    ;;
+                *) exit 1 ;;
+            esac
+            """);
+        File.SetUnixFileMode(PathOf("sdk/dotnet"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        Write("source.txt", "declared");
+        foreach (bool prepare in new[] { true, false })
+        {
+            Invoke("graph", new
+            {
+                dotnet = PathOf("sdk/dotnet"),
+                runner = "runner",
+                output = PathOf(prepare ? "restore tree" : "build"),
+                contract = "contract.json",
+                target = "Build",
+                prepare,
+                prepared = prepare ? null : PathOf("restore tree"),
+                inputs = new[] { new { source = PathOf("source.txt"), destination = "source.txt" } }
+            });
+        }
+        Assert.Equal("declared", Read("build/receipt"));
+        Assert.False(Directory.Exists(PathOf("restore tree/workspace")));
     }
 
     [Theory]

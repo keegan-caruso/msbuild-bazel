@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 internal sealed partial class Scenario
 {
-    private const string AppProject = "App/App.csproj", LibraryCode = "Library/Code.cs", Stable = "linux_stable_paths=True";
+    private const string AppProject = "App/App.csproj", LibraryCode = "Library/Code.cs", AppGraph = "app_graph(name=\"graph\"";
     private const string SdkPathMap = "-p:PathMap=/__rules_msbuild_graph/output/workspace=/_/workspace%2C/__rules_msbuild_graph/sdk=/_/sdk";
     private string Authored => Scratch + "/authored";
 
@@ -65,7 +65,7 @@ internal sealed partial class Scenario
 
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-            app_graph(name="graph", linux_stable_paths=True)
+            app_graph(name="graph")
             msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
             msbuild_graph_test(name="{test}", graph=":graph", project="App/App.csproj")
 

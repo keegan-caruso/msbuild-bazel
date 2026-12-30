@@ -360,14 +360,13 @@ def _select_group(ctx, info, graphs, tc):
         runtime_inputs_files = external.runtime_inputs_files,
     )
 
-def select_projects(ctx, graphs, tc, linux_stable_paths = False):
+def select_projects(ctx, graphs, tc):
     """Bind reachable producer products and project the synchronized contract.
 
     Args:
       ctx: Graph action context.
       graphs: External MSBuildGraphInfo providers.
       tc: Execution toolchain.
-      linux_stable_paths: Whether Bubblewrap stable paths are active on this exec platform.
 
     Returns:
       The selected Build inputs, outputs and external product bindings.
@@ -381,9 +380,8 @@ def select_projects(ctx, graphs, tc, linux_stable_paths = False):
         return None
     if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.restore or ctx.attr.retain_intermediates:
         fail("Project selection requires split_outputs on Build with fresh Restore and no intermediate export")
-    stable_partition = linux_stable_paths and ctx.attr.partition_contracts
-    mapped_sources = ctx.attr.share_restore and not (tc.is_windows or linux_stable_paths)
-    if ctx.attr.bindings or (ctx.attr.input_paths and not mapped_sources) or ctx.attr.packages or (ctx.attr.package_lock and not (ctx.attr.cache_restore or stable_partition)):
+    mapped_sources = ctx.attr.share_restore and not tc.is_windows
+    if ctx.attr.bindings or (ctx.attr.input_paths and not mapped_sources) or ctx.attr.packages or (ctx.attr.package_lock and not ctx.attr.cache_restore):
         fail("Project selection requires plain synchronized SDK projects")
 
     batch = ctx.attr.partition_contracts[PartitionContractsInfo] if ctx.attr.partition_contracts else None

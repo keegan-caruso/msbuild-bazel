@@ -1,4 +1,4 @@
-"""Graph action execution dispatch: direct sandbox, BuildLauncher, shell, and Bubblewrap."""
+"""Graph action execution dispatch: direct sandbox, BuildLauncher, and shell."""
 
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 load(":native_tools.bzl", "NATIVE_TOOLS_TYPE", "build_launcher", "unified_native_tools")
@@ -31,8 +31,8 @@ def _shell_args(ctx, request, staging):
         request["output"],
         request["contract"],
         request["target"],
-        "1" if request["sandbox"] else "0",
-        request["sandbox"] or "-",
+        "0",  # Reserved by the v0.1.1 launcher.
+        "-",
         "prepare" if request["prepare"] else "action",
         request["prepared"] or "-",
         "0",  # Reserved by the v0.1.1 launcher.
@@ -110,7 +110,7 @@ def run_direct_graph(ctx, plan, exec_spec):
     )
 
 def run_staged_graph(ctx, plan, exec_spec):
-    """Run a staged graph or Restore action via BuildLauncher, shell, or Bubblewrap.
+    """Run a staged graph or Restore action via BuildLauncher or shell.
 
     Args:
       ctx: Graph rule context.
@@ -124,7 +124,6 @@ def run_staged_graph(ctx, plan, exec_spec):
     unused = exec_spec.unused
     action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
     resources = exec_spec.resources
-    linux_stable_paths = exec_spec.linux_stable_paths
     prepare = exec_spec.prepare
     shared = plan.shared
     cached = plan.cached
@@ -139,11 +138,15 @@ def run_staged_graph(ctx, plan, exec_spec):
         )
         if xmldoc_mode == "skip":
             action_env["NUGET_XMLDOC_MODE"] = "skip"
+    prepared_restore = not (shared or cached) and (prepare or args["prepared"] != None)
+    if prepared_restore:
+        # Bazel keys the SDK payload for both producer and consumer.
+        action_env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"] = "1"
     if shared or cached:
         action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
     action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
     action = dict(
-        resource_set = resources if linux_stable_paths or ctx.attr.partition_contracts or shared or cached else None,
+        resource_set = resources if prepare or args["prepared"] or ctx.attr.partition_contracts or shared or cached else None,
         inputs = action_inputs,
         tools = exec_spec.tools,
         outputs = outputs,
@@ -183,11 +186,13 @@ def run_staged_graph(ctx, plan, exec_spec):
         return
 
     params = _shell_args(ctx, args, staging)
-    if native_launcher or linux_stable_paths:
-        # Keep large source lists below Linux ARG_MAX.
+    if native_launcher or not tc.is_windows:
+        # Large runtime graphs can exceed ARG_MAX even with the shell fallback.
         params.set_param_file_format("multiline")
-        params.use_param_file("@%s", use_always = True)
-    if native_launcher and not linux_stable_paths:
+        params.use_param_file("@%s", use_always = bool(native_launcher))
+
+    # v0.1.1 only implements partition Restore and ordinary builds.
+    if native_launcher and not prepared_restore:
         # v0.1.1 owns a random staging directory. Let GraphBuild claim the
         # stable name for the duration of an in-process publication only.
         if not prepare and args["target"] != "DesignTimeBuild":

@@ -50,7 +50,7 @@ internal sealed partial class Scenario
         Properties("GeneratePackageOnBuild", "false");
         SdkEntry(AppProject, LibraryProject);
         Bazel("run", "//:sync");
-        Replace(BuildFile, Stable, Stable + ", target=\"Pack\"");
+        Replace(BuildFile, AppGraph, AppGraph + ", target=\"Pack\"");
         Bazel("build", "//:graph", Sandbox);
         Check((int)Json(GraphReport)["evaluatedProjects"]! == 1, "Pack library root");
         Replace(props, "<PatchVersion>3", "<PatchVersion>4");
@@ -119,7 +119,7 @@ internal sealed partial class Scenario
         Bazel(["run", "//:package_sync", ..options]);
         Append(BuildFile, """
             load(":graph.generated.bzl", package_graph="app_graph")
-            package_graph(name="package_consumer", linux_stable_paths=True)
+            package_graph(name="package_consumer")
             msbuild_graph_binary(name="package_app", graph=":package_consumer", project="Consumer/Consumer.csproj")
             msbuild_graph_test(name="package_test", graph=":package_consumer", project="Consumer/Consumer.csproj")
 

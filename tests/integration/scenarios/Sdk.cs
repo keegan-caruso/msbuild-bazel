@@ -61,10 +61,10 @@ internal sealed partial class Scenario
 
         """);
 
-    private static void QuickstartTargets(bool stable = false) => Append(BuildFile, $$"""
+    private static void QuickstartTargets() => Append(BuildFile, """
 
         load(":graph.generated.bzl", "app_graph")
-        app_graph(name = "graph"{{(stable ? ", linux_stable_paths = True" : "")}})
+        app_graph(name = "graph")
         msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
         msbuild_graph_test(name="tests", graph=":graph", project="Tests/Tests.csproj")
 
@@ -139,7 +139,7 @@ internal sealed partial class Scenario
             QuickstartSync();
             OutputBase = $"{Scratch}/{version}-seed/bazel";
             Bazel("run", "//:sync");
-            QuickstartTargets(stable: true);
+            QuickstartTargets();
             void App(string row)
             {
                 var output = Bazel(["run", "//:app", ..options]);

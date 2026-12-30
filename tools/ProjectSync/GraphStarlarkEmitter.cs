@@ -11,7 +11,7 @@ internal static class GraphStarlarkEmitter
     internal const string ContractName = "graph.generated.json";
     internal const string BuildName = "graph.generated.bzl";
     internal const string AppGraphSignature =
-        "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, entry_projects = [], external_projects = [], partitions = \"default\", share_restore = False, cache_restore = None, sandbox_inputs = None, runner = None):\n";
+        "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, entry_projects = [], external_projects = [], partitions = \"default\", share_restore = False, cache_restore = None, sandbox_inputs = None, runner = None):\n";
 
     internal static StarlarkEmission Emit(
         EvaluatedGraph evaluated,
@@ -66,7 +66,6 @@ internal static class GraphStarlarkEmitter
             "    msbuild_graph(\n" +
             "        name = name,\n" +
             (managedSdk ? "        managed_sdk = True,\n" : "") +
-            "        linux_stable_paths = linux_stable_paths,\n" +
             "        debug_source_root = debug_source_root,\n" +
             "        retain_intermediates = retain_intermediates,\n" +
             "        split_outputs = split_outputs,\n" +
@@ -74,7 +73,7 @@ internal static class GraphStarlarkEmitter
             "        debug_binlog = debug_binlog,\n" +
             "        target = target,\n" +
             "        runner = \":\" + name + \"_runner\",\n" +
-            (qualified.Restore is null ? "" : "        restore = \":\" + name + \"_restore\",\n") +
+            (qualified.Restore is null ? "" : "        restore = \":\" + name + \"_restore\" if not debug_source_root else None,\n") +
             (runfiles.Count == 0 ? "" : "        runfiles_extras = " + StarlarkLiteral.Serialize(runfiles) + ",\n") +
             "        contract = \"" + ContractName + "\",\n" +
             "        srcs = " + sourceGlobs.Expression + ",\n" +
@@ -232,7 +231,7 @@ internal static class GraphStarlarkEmitter
         restore is null ? "" :
             "    msbuild_graph_restore(\n        name = name + \"_restore\",\n        runner = \":\" + name + \"_runner\",\n" +
             (managedSdk ? "        managed_sdk = True,\n" : "") +
-            "        contract = \"" + ContractName + "\",\n        linux_stable_paths = linux_stable_paths,\n        optional_restore = True,\n        debug_binlog = debug_binlog,\n" +
+            "        contract = \"" + ContractName + "\",\n        optional_restore = True,\n        debug_binlog = debug_binlog,\n" +
             "        srcs = " + StarlarkLiteral.Serialize(restore.Inputs.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray()) + ",\n" +
             "        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n" +
             "        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(restore.Inputs) ?? []) + ",\n" +
@@ -399,9 +398,7 @@ internal static class GraphStarlarkEmitter
             var projectReferences = partitionSelection.ProjectReferences;
             var resolveDependencies = partitionSelection.ResolveDependencies;
             var referenceInputs = partitionSelection.ReferenceInputs;
-            // Stable Linux partitions run Restore inside each graph action.
-            // They still need the synchronized project closure and lock inputs.
-            var selected = qualified.CachedPackages ? "(cache_restore or linux_stable_paths == True) and partitions != None" : "entry_projects or partitions != None";
+            var selected = qualified.CachedPackages ? "cache_restore and partitions != None" : "entry_projects or partitions != None";
             if (qualified.CachedPackages)
             {
                 selectionArguments += "        sandbox_inputs = sandbox_inputs,\n";
@@ -478,7 +475,7 @@ internal static class GraphStarlarkEmitter
         }
         if (automaticDefaults)
         {
-            guards.Append("    automatic = partitions == \"default\" and cache_restore == None and target == \"Build\" and not retain_intermediates and not debug_source_root and runner == None and linux_stable_paths != True\n");
+            guards.Append("    automatic = partitions == \"default\" and cache_restore == None and target == \"Build\" and not retain_intermediates and not debug_source_root and runner == None\n");
             guards.Append("    if partitions == \"default\":\n");
             guards.Append("        partitions = \"auto\" if automatic else None\n");
             guards.Append("    if cache_restore == None:\n");

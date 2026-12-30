@@ -3,7 +3,6 @@
 set -euo pipefail
 commands="$PWD/$1"
 source "$commands"
-check_sandbox_environment "$PWD"
 for file in graph_execution sdk_bootstrap sync_preparation; do
     grep -F 'DOTNET_ISOLATED_ENV' "msbuild/private/$file.bzl" >/dev/null
     grep -F 'shell_env_exports' "msbuild/private/$file.bzl" >/dev/null

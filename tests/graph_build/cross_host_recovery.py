@@ -135,8 +135,6 @@ def main():
         parser.error('--revision requires a full commit ID')
     if os.uname().sysname != 'Linux' or os.uname().machine != 'aarch64':
         parser.error('Requires Ubuntu ARM64 guest')
-    if not Path('/usr/bin/bwrap').is_file():
-        parser.error('Requires packaged Bubblewrap at /usr/bin/bwrap for stable paths')
     rules, output = args.rules.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     workspace = output / 'workspace'
@@ -146,10 +144,6 @@ def main():
     for relative in ('Library/Message.cs', 'App/Program.cs', 'Tests/Program.cs'):
         source = workspace / relative
         source.write_text(source.read_text() + '\n// Qualification nonce: ' + args.nonce + '\n')
-    build = workspace / 'BUILD.bazel'
-    text = build.read_text()
-    assert text.count('name = "graph",') == 1
-    build.write_text(text.replace('name = "graph",', 'name = "graph", linux_stable_paths = True,'))
     proxy = ThreadingHTTPServer(('127.0.0.1', 18723), Proxy)
     proxy.upstream = os.environ['RULES_MSBUILD_SHARED_CACHE_URL'].rstrip('/')
     proxy.readonly = args.phase != 'seed'

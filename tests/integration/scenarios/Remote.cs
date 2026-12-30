@@ -31,7 +31,7 @@ internal sealed partial class Scenario
 
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "{{rule}}")
-            app_graph(name="graph", linux_stable_paths=True, retain_intermediates={{complete}})
+            app_graph(name="graph", retain_intermediates={{complete}})
             {{rule}}(name="recovery", graph=":graph", {{argument}})
             """);
         if (complete)

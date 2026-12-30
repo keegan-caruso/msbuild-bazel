@@ -104,7 +104,7 @@ internal static partial class Program
             {
                 platform = "linux-arm64", cpus = 4, memoryGiB, msbuildNodes = 4, graphProjects = compiled,
                 sdkVersion = contract.Text("SdkVersion"), bazelVersion = Version, slice, entries,
-                rawNamespace = "same stable paths and isolation as graph", harnessSha256, packageExpansionSeconds = setup.Expansion,
+                rawNamespace = "fixed workspace and SDK mounts for raw MSBuild only", harnessSha256, packageExpansionSeconds = setup.Expansion,
                 continuation = setup.Continuation, qualifiedWarmBaseline = setup.Qualified, editCase = options.Get("--edit-case") ?? "pipelines",
                 referenceBindingsSha256 = references, bodyOnly, trimBetweenRows = options.Has("--trim-between-rows"), memorySamples, rows,
             });
@@ -224,7 +224,7 @@ internal static partial class Program
             generated.Restore();
             Require(generated.Text.Contains("debug_binlog = False"), "Regenerate with binlog-capable ProjectSync");
             var line = build.Text.Split('\n').First(l => l.StartsWith("app_graph(name=\"graph\",", StringComparison.Ordinal));
-            build.Edit(ReplaceOne(build.Text, line, ReplaceOne(line, "linux_stable_paths=True", "linux_stable_paths=True,debug_binlog=True")));
+            build.Edit(ReplaceOne(build.Text, line, ReplaceOne(line, "retain_intermediates=True", "retain_intermediates=True,debug_binlog=True")));
             var reader = Directory.CreateDirectory(Combine(results, "binlog-reader")).FullName;
             File.Copy(Combine(Repo, "tests/runtime/Inventory.csproj.txt"), Combine(reader, "Reader.csproj"));
             File.Copy(Combine(Repo, "tests/runtime/RawTimingLog.cs.txt"), Combine(reader, "Program.cs"));

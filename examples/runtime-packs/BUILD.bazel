@@ -34,7 +34,6 @@ msbuild_graph_runner(
             "Program.cs",
         ],
         contract = mode + ".json",
-        linux_stable_paths = True,
         publish_outputs = {"App.csproj|net11.0": [
             "bin/Release/net11.0/linux-arm64/publish",
             "App.dll",

@@ -62,21 +62,22 @@ The toolchain and its bootstrap runner share a single classification of the same
 | Mode | Trigger | How it runs | Trade-offs |
 | --- | --- | --- | --- |
 | **Ordinary staged** | Default portable path (`ArtifactTools` or shell fallback) | Stages inputs into a disposable directory on the output volume, runs `GraphBuild action`, publishes in-process | Portable across macOS, Linux, Windows, remote cache, and RBE; copies/links inputs per action |
-| **Direct Bazel sandbox** | Eligible partitions on macOS ARM64 (`SandboxBuild`, opt-in/out via `sandbox_inputs`) | Runs `GraphBuild sandbox-action` directly with `no-remote-exec`, reading sources and boundary refs via verified sandbox links | Avoids staging copies; remote-cacheable but local-exec only; depends on local symlink sandbox |
-| **Linux stable paths** | Declared `qualified_linux_bwrap` platforms (`graph-sandbox.sh`) | Runs inside Bubblewrap at fixed `/__rules_msbuild_graph`, publishes after leaving the inner sandbox | Eliminates workspace/SDK path variance for cross-host Linux cache reuse; requires Bubblewrap + nested namespaces |
+| **Direct Bazel sandbox** | Eligible partitions on macOS ARM64 and Linux (`SandboxBuild`, opt-in/out via `sandbox_inputs`) | Runs `GraphBuild sandbox-action` directly with `no-remote-exec`, reading sources and boundary refs via verified sandbox links | Avoids staging copies; remote-cacheable but local-exec only; depends on local symlink sandbox |
 
 ### Restore paths
 
 | Mode | Scope | Mechanism |
 | --- | --- | --- |
-| **In-action fresh Restore** | Default whole-graph and stable-path partitions | Runs offline Restore inside the graph action (per-root, multi-root batch, or static-graph NuGet walk) |
-| **Linux `PreparedRestore`** | `msbuild_graph_restore` with `linux_stable_paths` | Captures Restore outputs + `manifest.json` with SHA-256/modes; Build verifies hashes and bind-mounts `.nuget` read-only |
+| **In-action fresh Restore** | Graphs without a separate Restore action | Runs offline Restore inside the graph action (per-root, multi-root batch, or static-graph NuGet walk) |
+| **Prepared whole graph** | `msbuild_graph_restore` with an explicit Restore contract | Replaces workspace and SDK roots with placeholders in Restore text files. Build verifies the manifest, expands local paths and checks package links, modes and hashes on POSIX. |
 | **Package-free `share_restore`** | Plain POSIX partitions without packages | `PartitionRestore` rewrites workspace/SDK paths to portable placeholders in `project.assets.json` and `.nuget.g.{props,targets}` |
 | **Locked-package `cache_restore`** | Plain POSIX C# graphs with locked packages | `PartitionRestore` emits a `managed-libraries` marker and scoped per-project `obj` + `.nuget/<id>/<ver>` trees, symlinking read-only library payloads into Build |
 
+Prepared Restore keys include the graph contract, runner, SDK identity, declared inputs and package archives. Bazel keys the action environment and toolchain inputs. Build links package payloads into its own directory on POSIX and verifies them again after execution. These checks detect changes. Filesystem isolation depends on the Bazel execution strategy.
+
 ## Source-built SDK and runtime boundaries
 
-`dotnet.source_sdk` (single VMR action or component stages: Runtime → Compiler / optional F# → Assemble) and `dotnet.source_runtime` (standalone CoreCLR 10/11, ASP.NET Core 11, developer packs) build inside declared Ubuntu 26.04 Bubblewrap sandboxes using locked `.deb` native toolchains and pinned bootstrap SDKs kept isolated from consumer toolchains. `MSBuildProductInfo` enforces version, platform, and provenance consistency across composed packs and `runtime_host` handoffs.
+The VMR SDK and native runtime actions use Ubuntu 26.04 Bubblewrap sandboxes and locked `.deb` toolchains. Standalone CoreCLR and ASP.NET Core managed graphs run as ordinary Bazel actions. Pinned bootstrap SDKs remain separate from consumer toolchains. `MSBuildProductInfo` enforces version, platform, and provenance consistency across composed packs and `runtime_host` handoffs.
 
 `ProjectSync` and `GraphBuild` currently enforce an explicit managed-SDK allowlist (`.NET`, `Web`, `Razor`, `Worker`, `BlazorWebAssembly`, `Traversal`, `NoTargets`, `IL`, `Arcade`). Non-managed native project systems (such as `.vcxproj`) are outside the managed graph contract.
 

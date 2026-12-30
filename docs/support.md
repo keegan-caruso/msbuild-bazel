@@ -8,8 +8,8 @@ The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS A
 
 | Execution host | Downloaded SDK builds & tests | Native AOT helpers | Cache & remote execution | Source SDK & runtime | Key limits |
 | --- | --- | --- | --- | --- | --- |
-| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Ubuntu ARM64 guest | No native Linux stable paths |
-| **Ubuntu 26.04 ARM64** | Qualified (ordinary + Bubblewrap stable paths, `//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | Stable paths and source builds require Bubblewrap & nested namespaces; standalone runtime recovery runs package extraction locally |
+| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Ubuntu ARM64 guest | Linux checks run in an ARM64 guest |
+| **Ubuntu 26.04 ARM64** | Qualified (`//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | VMR SDK and native runtime builds require Bubblewrap & nested namespaces; standalone runtime recovery runs package extraction locally |
 | **Ubuntu 26.04 x64** | Qualified (downloaded SDK quickstart; native x64 controls on 9.3.2) | Qualified (`native-v0.1.1`) | RBE & cross-VM recovery (NativeLink) | Historical SDK 10 / runtime 10.0.0 controls (Bazel 9.3.2); not a launch blocker | Whole upstream graphs, component SDK, and .NET 11 source builds unqualified |
 | **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms, WinForms/WPF/combined source-pack apps) | Qualified (`native-v0.1.1`; requires VC++ redistributable) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source graphs & packs (91-project WPF runtime graph) | Bash fallback apostrophe bug; no filesystem isolation; Session 0 WinForms Primitives & WPF PresentationCore suite failures; `VisualBrush` crash with MSVC 14.52.37032; cross-host recovery/sharding/coverage unqualified |
 | **Windows ARM64** (Win 11 Pro) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, quickstart) | Unqualified (fallback) | Unqualified | Unqualified | Same Bash fallback apostrophe bug; desktop & native helpers unqualified |
@@ -59,7 +59,7 @@ bazelisk test //tests/suites:repo_checks //tests/analysis:all \
 
 On macOS ARM64 and Ubuntu 26.04.1 ARM64, `bazelisk test //tests/suites:direct_graphs //tests/integration:graph_independent_restore --jobs=2 --local_test_jobs=1` checked design-time references, launcher behavior, 32-project static Restore and disjoint project folders. A partition with a generated C# mapping matched the whole graph output. The nested `execution_requirements` test still reads `aquery` because Bazel 9.4.0 does not expose action execution requirements to Starlark analysis tests.
 
-On Ubuntu 26.04.1 ARM64, `bazelisk test //tests/suites:{graph_sandbox,graph_paths,evaluation_transfer,evaluation_reuse,managed_NativePackages} --jobs=2 --local_test_jobs=1` passed all five targets under Bazel 9.4.0. These are direct probes in a disposable guest. They do not qualify full source builds or Linux x64.
+At [the earlier graph implementation](https://github.com/keegan-caruso/msbuild-bazel/tree/e798193b) on Ubuntu 26.04.1 ARM64, `bazelisk test //tests/suites:{graph_sandbox,graph_paths,evaluation_transfer,evaluation_reuse,managed_NativePackages} --jobs=2 --local_test_jobs=1` passed all five targets under Bazel 9.4.0. These are direct probes in a disposable guest. They do not qualify full source builds or Linux x64.
 
 In the same Ubuntu guest image, `bazelisk test //tests/integration:{graph_stable,dynamic_sources,compiler_inputs,package_copies,il_sdk,package_sdks} --jobs=2 --local_test_jobs=1` passed all six consolidated scenarios. They cover stable Build and Publish, recursive sources, resolved inputs and prepared Restore. This local run did not use a remote cache.
 
@@ -133,7 +133,6 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 - **Analysis on macOS ARM64** — `bazelisk test //tests/analysis:all` passed with Bazel 9.3.3. Independent partitions keep glob-only sources out of Restore and export declared products without a workspace tree. Cross-target diagnostics select the managed runner when the native helper CPU differs. These checks inspect actions and runfiles without executing the target binaries.
 - **macOS ARM64:** With SDK 11.0.100, `bazelisk test //tests/integration:graph_executable_smoke //tests/suites:graph_executable_launcher //tests/integration:graph_protocols` passed the selected runtime, launcher, MTP and VSTest controls. Five standalone xUnit tests in `GraphSync` and `GraphMeasurements` passed, including the two inner framework builds and outer coordinator. The [worker and replay commands](../CONTRIBUTING.md#standalone-tools) matched all 55 outputs of a three-project body edit. The replay driver rejected both parent traversal and an output through a symlink.
 - **macOS ARM64 graph scenarios** — The six [partition and Restore tests](../CONTRIBUTING.md#integration-tests) passed with Bazel 9.3.3. With a primed reference package cache, `bazelisk test //tests/suites:graph_framework` reproduced the same net462 library twice and rejected an unowned reference.
-- **Ubuntu 26.04.1 ARM64** — The nine [Linux graph scenarios](../CONTRIBUTING.md#integration-tests) passed across two runs in Apple Container (3 CPUs, 5 GiB). They covered PID isolation, read-only mounts, stable paths, Publish and prepared Restore. The forwarded-type check requested the intermediate output group and verified generated source and assembly changes across an edit and revert.
 - **HTTP recovery on Ubuntu ARM64** — In a fresh Apple Container guest (4 CPUs, 7 GiB), `python3 tests/graph_build/linux_action_recovery.py` at `75df0298` stopped the producer and ran a fresh Bazel server against a read-only loopback HTTP cache. Both `MSBuildSyncPrepare` and `MSBuildGraph` hit the cache. All 46 declared graph output entries matched, the app ran and the test executed again (7 AC reads, 183 CAS reads, 0 writes).
 - **Sharding and Coverlet coverage** — On macOS ARM64, `bazelisk test //tests/integration:graph_coverage` passed three-shard MTP (`coverlet.MTP` 10.1.1) and VSTest (`coverlet.collector` 6.0.4) runs with LCOV merging and test-cache reuse. Linux, Windows, F# and directory-source coverage/sharding remain unqualified.
 
@@ -142,7 +141,7 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 
 ## Source toolchains and NativeAOT
 
-All current .NET 11 source builds target **Ubuntu 26.04 ARM64** (4 CPUs, 11–12 GiB RAM, Bubblewrap + nested namespaces, UID/GID 0 or 1000). Unsigned developer outputs only; signing and upstream test-suite parity are unqualified.
+Current .NET 11 source builds target **Ubuntu 26.04 ARM64** (4 CPUs, 11–12 GiB RAM, UID/GID 0 or 1000). Only the VMR SDK and native runtime stages require Bubblewrap and nested namespaces. Unsigned developer outputs only; signing and upstream test-suite parity are unqualified.
 
 ### SDK and runtime preparation checks
 
@@ -222,7 +221,7 @@ Examples are [source-runtime-app for .NET 10](../examples/source-runtime-app/REA
 
 ## Remote execution and shared cache
 
-**Linux path mapping.** On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, a `run_shell` action marked `supports-path-mapping` recorded `$PWD`, its output argument and the absolute output path. Repeating `bazelisk --batch --output_base=DIR build --strategy=ProbePaths=linux-sandbox --experimental_output_paths=strip //:where` with two fresh output bases gave the same `bazel-out/cfg/bin/where.txt` argument. Both absolute paths still contained the chosen output base. Keep [the fixed mounts](../msbuild/graph-sandbox.sh) for stable MSBuild and NuGet paths. This local probe did not test canonical remote execution roots.
+**Linux path mapping.** On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, a `run_shell` action marked `supports-path-mapping` recorded `$PWD`, its output argument and the absolute output path. Repeating `bazelisk --batch --output_base=DIR build --strategy=ProbePaths=linux-sandbox --experimental_output_paths=strip //:where` with two fresh output bases gave the same `bazel-out/cfg/bin/where.txt` argument. Both absolute paths still contained the chosen output base. Graph actions use compiler path mapping and [portable Restore outputs](design.md#restore-paths) to handle these differences. This local probe did not test canonical remote execution roots.
 
 - **Remote build execution (`tests/graph_build/remote_execution.py`):** Quickstart cold, body-edit, and API-edit builds matched all 18 local products by SHA-256 and mode over REAPI:
   - **Ubuntu 26.04 ARM64 & x64:** Separate client/worker guests (or isolated VM users on x64) with NativeLink 1.9.0; cross-host read-only cache recovery hit all 5 build actions and matched all 18 products.
@@ -345,6 +344,10 @@ On macOS ARM64 with Bazelisk 1.31.0, Bazel 9.4.0 and downloaded SDK 11.0.101, th
 | Bootstrap | Two fresh builds each with the released launcher and shell fallback matched all four DLLs across runs and launchers. The native driver used its production source in a .NET 11 fixture. This check excludes PDBs. |
 | Output ordering | Six permutation tests failed on the old writers. `bazelisk test //tests/suites:{managed_RuntimeLayouts,managed_RuntimeRecipes,graph_packaging_outputs} --nocache_test_results` passed after sorting runtime and split graph metadata and developer pack manifests. The pack fixtures used synthetic assemblies. |
 
+**Graph Restore on Ubuntu ARM64.** In an Ubuntu 26.04.1 ARM64 guest with Bazel 9.4.0 and SDK 11.0.101, build [quickstart](../examples/quickstart/README.md) with `bazelisk --batch --output_base=DIR build //:graph //:app //:tests --output_groups=+diagnostics --spawn_strategy=linux-sandbox`. For a separate one-project fixture with [prepared Restore](api.md#prepare-restore-for-a-whole-graph), use `//:restore //:graph`. Use three fresh output bases. Disable cache reads for the producer, disable both action caches for the independent build and require remote hits for the read-only consumer.
+
+All 21 quickstart and 13 prepared files matched by hash and executable bits across the three builds, including diagnostics and the Restore manifest. The loopback HTTP consumer recovered six and three actions respectively, with 286 successful GETs and no writes. The comparison covers the declared graph and Restore outputs. It excludes Bazel response files and cross-host recovery.
+
 On Ubuntu 26.04.1 ARM64, the same direct and staged fixture reproduced all 22 declared files across two fresh guests. Two fresh guests also built `@dotnet//:driver` in [source-sdk-app](../examples/source-sdk-app/README.md) with the 10.0.400 controller. The two `Driver.dll` hashes matched. In [standalone-runtime-11](../examples/standalone-runtime-11/README.md), expose `dotnet_native` in `use_repo` and run the following in two clean guests with the same pinned inputs.
 
 ```sh
@@ -357,7 +360,7 @@ For source SDK reports, `bazelisk test //tests/suites:source_sdk_host` produced 
 
 ## Limits
 
-- Linux stable paths and source builds require Bubblewrap and nested namespaces.
+- Linux graph actions use Bazel’s execution strategy. The VMR SDK and native runtime actions still require Bubblewrap and nested namespaces.
 - Unknown SDKs/workloads, signing, ReadyToRun parity, and whole-repo upstream runtime/native parity are unqualified.
 - Custom task/analyzer/generator reads, package side effects, and output ownership require explicit contracts; Build compiler selections do not qualify Pack/Publish.
 - Build only trusted projects. Sandboxing and graph isolation provide different guarantees. Tree exports reject project-authored symlinks; Bazel may symlink exact split file exports.

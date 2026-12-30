@@ -470,17 +470,14 @@ _GRAPH_ENV = {
             [
                 "coverage",
                 "independent_restore",
-            ],
-            UNIX,
-        ),
-        (
-            [
-                "stable",
-                "forwarded_types",
                 "prepared",
                 "generated_restore",
                 "read_only_packages",
             ],
+            UNIX,
+        ),
+        (
+            ["forwarded_types"],
             ARM,
         ),
     ]

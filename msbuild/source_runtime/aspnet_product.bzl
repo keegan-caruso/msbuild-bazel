@@ -20,7 +20,6 @@ def aspnet_framework(name, core, inputs, outputs, provenance):
         srcs = inputs,
         input_paths = {core + "Microsoft.NETCore.App.Ref": "packs/Microsoft.NETCore.App.Ref"},
         project_outputs = outputs,
-        linux_stable_paths = True,
         exec_compatible_with = constraints,
         target_compatible_with = constraints,
     )

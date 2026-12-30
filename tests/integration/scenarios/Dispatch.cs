@@ -14,7 +14,6 @@ internal sealed partial class Scenario
         {
             case "evaluation_reuse": WorkerProbe(true); break;
             case "evaluation_transfer": WorkerProbe(false); break;
-            case "graph_sandbox": LinuxSandbox(); break;
             case "design_time": DesignTime(); break;
             case "graph_static_restore": StaticRestore(); break;
             case "graph_executable_probe":

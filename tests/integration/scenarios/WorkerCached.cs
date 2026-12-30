@@ -77,7 +77,7 @@ internal sealed partial class Scenario
         Bazel("run", "//:baseline");
         Check(current == WorkerOutputs(), "Baseline differs");
         var syncBuild = Read(BuildFile);
-        WorkerApp("");
+        WorkerApp();
         WorkerRun(3, flags: ["--disk_cache=", "--remote_cache="]);
         Write(BuildFile, syncBuild);
         var body = Read(WCode);

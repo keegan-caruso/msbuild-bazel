@@ -9,7 +9,6 @@ msbuild_graph(
         "Program.cs",
     ],
     contract = "contract.json",
-    linux_stable_paths = True,
     package_lock = "@dotnet//:targeting_packs",
     project_outputs = {"App.csproj|net10.0": [
         "bin/Release/net10.0",

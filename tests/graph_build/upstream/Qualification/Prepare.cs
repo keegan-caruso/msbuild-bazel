@@ -127,7 +127,7 @@ internal static partial class Program
             build.Add(PackageDeclaration(workspace, file, label, row.Id, row.Version));
         }
         build.Add($"msbuild_package_lock(name=\"packages\",packages={Serialize(labels)},allow_multiple_versions=True)");
-        build.Add("app_graph(name=\"graph\",linux_stable_paths=True,retain_intermediates=True)");
+        build.Add("app_graph(name=\"graph\",retain_intermediates=True)");
         File.WriteAllLines(Combine(workspace, "BUILD.bazel"), build);
         Write(Combine(output, "preparation.json"), new
         {

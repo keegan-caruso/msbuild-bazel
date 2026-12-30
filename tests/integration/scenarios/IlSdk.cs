@@ -40,7 +40,7 @@ internal sealed partial class Scenario
             Build("stack", 2);
             Replace(code, "\n}", "\n  .method public static int32 Extra() cil managed { .maxstack 1 ldc.i4.3 ret }\n}");
             Build("api", 2);
-            Replace("BUILD.bazel", "linux_stable_paths=True", "linux_stable_paths=True, target=\"Publish\"");
+            Replace(BuildFile, AppGraph, AppGraph + ", target=\"Publish\"");
             Build("publish", 2);
             options = SdkClean("il_consumer");
             Build("uncached", 2);

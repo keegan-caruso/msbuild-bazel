@@ -18,7 +18,6 @@ filegroup(
     srcs = glob(["*.cs"]) + [
         "GraphBuild.csproj",
         "//:.editorconfig",
-        "//tools:PreparedPackageStaging.cs",
         "//tools:msbuild_adapter_sources",
     ],
     visibility = [

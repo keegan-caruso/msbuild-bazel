@@ -115,7 +115,7 @@ public sealed class LauncherStaging : ToolFixture
     }
 
     [Fact]
-    public void IsolatedDotnetMatchesStarlarkAndLinuxSandbox()
+    public void IsolatedDotnetMatchesStarlark()
     {
         var expected = IsolatedDotnet.Canonical.ToDictionary(pair => pair.Name, pair => pair.Value, StringComparer.Ordinal);
         Assert.NotEmpty(expected);
@@ -126,11 +126,6 @@ public sealed class LauncherStaging : ToolFixture
         var starlark = Regex.Matches(block.Groups["body"].Value, @"""(?<k>[^""]+)""\s*:\s*""(?<v>[^""]+)""")
             .ToDictionary(match => match.Groups["k"].Value, match => match.Groups["v"].Value, StringComparer.Ordinal);
         Assert.Equal(expected, starlark);
-
-        var sandboxText = File.ReadAllText(Path.Combine(Repository, "msbuild/graph-sandbox.sh"));
-        var sandbox = Regex.Matches(sandboxText, @"'(?<k>(?:DOTNET|MSBUILD)[A-Z0-9_]*)=(?<v>[^']+)'")
-            .ToDictionary(match => match.Groups["k"].Value, match => match.Groups["v"].Value, StringComparer.Ordinal);
-        Assert.Equal(expected, sandbox);
     }
 
     [Fact]

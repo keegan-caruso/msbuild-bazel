@@ -214,7 +214,7 @@ internal static partial class Preparation
         File.WriteAllText(Combine(workspace, "BUILD.bazel"), """
             alias(name="packages",actual="@nuget//:packages")
             load(":graph.generated.bzl","app_graph")
-            app_graph(name="graph",linux_stable_paths=True,retain_intermediates=True)
+            app_graph(name="graph",retain_intermediates=True)
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_output")
             msbuild_graph_output(name="pipelines_assembly",graph=":graph",path="artifacts/bin/System.IO.Pipelines/Release/net10.0/System.IO.Pipelines.dll",visibility=["//visibility:public"])
 

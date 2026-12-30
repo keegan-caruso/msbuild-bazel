@@ -71,7 +71,7 @@ def coverage_tests(name):
     Args:
       name: Shared analysis test prefix.
     """
-    common = {"runner": ":runner_payload", "linux_stable_paths": False, "tags": ["manual"]}
+    common = {"runner": ":runner_payload", "tags": ["manual"]}
     msbuild_graph(name = "coverage_group", contract = ":source_root_contract", external_projects = [":source_leaf"], split_outputs = True, output_layouts = ["App/App.csproj"], **common)
     msbuild_graph(name = "coverage_group_whole", contract = ":source_root_contract", project_outputs = {"App/App.csproj|net11.0": ["App/bin/Release/net11.0", "App.dll", "Exe"]}, **common)
     _coverage_view(name = "coverage_diamond_leaf", graph = ":graph", source = "Source.cs", tags = ["manual"])

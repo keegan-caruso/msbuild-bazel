@@ -8,7 +8,6 @@
   <ItemGroup>
     <Compile Include="../FileDigests.cs" />
     <Compile Include="../PathResolution.cs" />
-    <Compile Include="../PreparedPackageStaging.cs" />
     <Compile Include="../RelativePathComponents.cs" />
     <Compile Include="../PackageContents.cs" />
     <Compile Include="../Runfiles.cs" />

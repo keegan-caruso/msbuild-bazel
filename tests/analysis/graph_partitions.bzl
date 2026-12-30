@@ -77,17 +77,6 @@ def _locked_inputs(env, targets):
         env.expect.that_collection(inputs).not_contains("tests/analysis/fixture.nupkg")
         env.expect.that_collection([path.removeprefix(prefix) for path in inputs if path.startswith(prefix)]).contains_exactly(expected + ["managed-libraries"])
 
-def _auto_stable_locked_inputs(env, target):
-    build = action(target, "MSBuildGraph")
-    env.expect.that_collection(paths(build.inputs)).contains_at_least(["tests/analysis/fixture.nupkg", "msbuild/graph-sandbox.sh"])
-    env.expect.that_bool("RULES_MSBUILD_PARTITION_RESTORE" in build.env).equals(False)
-
-def _stable_locked_inputs(env, targets):
-    env.expect.that_collection(targets.restore[TestingAspectInfo].actions).contains_exactly([])
-    build = action(targets.app, "MSBuildGraph")
-    env.expect.that_collection(paths(build.inputs)).contains_at_least(["tests/analysis/fixture.nupkg", "msbuild/graph-sandbox.sh"])
-    env.expect.that_bool("RULES_MSBUILD_PARTITION_RESTORE" in build.env).equals(False)
-
 def _external_projects(env, targets):
     base = "tests/analysis/"
     root = base + "producer.graph/files/"
@@ -245,7 +234,6 @@ def partitions_tests(name, common):
         partitions = groups,
         share_restore = True,
         automatic_sandbox_inputs = True,
-        linux_stable_paths = False,
         **dict(boundary, source_root = "", runner = ":osx_runner", split_outputs = False),
     )
     analysis_test(
@@ -290,7 +278,6 @@ def partitions_tests(name, common):
         source_root = "",
         runner = ":adapter_runner",
         split_outputs = False,
-        linux_stable_paths = False,
         share_restore = True,
         sandbox_inputs = True,
         partitions = {"app": [app], "lib": [lib]},
@@ -315,7 +302,6 @@ def partitions_tests(name, common):
         name = "cpu_graph",
         partitions = groups,
         sandbox_inputs = True,
-        linux_stable_paths = False,
         **dict(boundary, source_root = "", runner = ":adapter_runner", split_outputs = False),
     )
     analysis_test(
@@ -334,7 +320,6 @@ def partitions_tests(name, common):
         name = "unified_restore_graph",
         partitions = groups,
         cache_restore = True,
-        linux_stable_paths = False,
         **dict(boundary, source_root = "", split_outputs = False),
     )
     analysis_test(
@@ -346,7 +331,6 @@ def partitions_tests(name, common):
         name = "independent",
         partitions = groups,
         share_restore = True,
-        linux_stable_paths = False,
         shared_srcs = [],
         project_compile_globs = {"App.csproj": ["Source*.cs"]},
         **dict(boundary, source_root = "", project_references = {"App.csproj": [], "Library.csproj": []}, project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}, runtime_copies = {}),
@@ -368,7 +352,6 @@ def partitions_tests(name, common):
         name = "connected_shared_globs",
         partitions = groups,
         share_restore = True,
-        linux_stable_paths = False,
         shared_srcs = ["launcher-template.txt"],
         project_compile_globs = {"App.csproj": ["Source*.cs", "launcher-template.txt"]},
         **dict(boundary, source_root = "", project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}),
@@ -384,7 +367,6 @@ def partitions_tests(name, common):
         cache_restore = True,
         share_restore = True,
         package_lock = ":package_lock",
-        linux_stable_paths = False,
         **dict(boundary, source_root = "", split_outputs = False),
     )
     failure_test(
@@ -415,25 +397,11 @@ def partitions_tests(name, common):
         target = "overlap_" + case
         msbuild_graph(
             name = target,
-            linux_stable_paths = False,
             **dict(locked, project_packages = {project: [] for project in projects}),
         )
         failure_test(name + "_" + target, ":" + target + "_restore", "Overlapping Restore outputs")
 
-    msbuild_graph(name = "locked", linux_stable_paths = False, **locked)
-    msbuild_graph(name = "stable_locked", linux_stable_paths = True, automatic_restore = True, **locked)
-    msbuild_graph(name = "auto_stable_locked", **dict(locked, cache_restore = False))
-    native.platform(
-        name = "qualified_linux_exec",
-        constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64", "//msbuild:qualified_linux_bwrap"],
-    )
-    analysis_test(
-        name = name + "_auto_stable_locked_inputs",
-        target = ":auto_stable_locked__app",
-        config_settings = {"//command_line_option:extra_execution_platforms": [str(Label(":qualified_linux_exec"))]},
-        impl = _auto_stable_locked_inputs,
-    )
-    analysis_test(name = name + "_stable_locked_inputs", targets = {"app": ":stable_locked__app", "restore": ":stable_locked_restore"}, impl = _stable_locked_inputs)
+    msbuild_graph(name = "locked", **locked)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
     analysis_test(
         name = name + "_nuget_xmldoc_mode_flag",

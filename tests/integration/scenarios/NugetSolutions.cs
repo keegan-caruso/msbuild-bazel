@@ -95,7 +95,7 @@ internal sealed partial class Scenario
             Check(graph["DefinitionDigests"]![file] != null && !Read(Contract).Contains("/tmp/"), file);
             Check(projects.Count == 4 && !projects.ContainsKey("Excluded/Excluded.csproj"), file);
             Check((string?)projects[LibraryProject]!["Configurations"]![0]!["Properties"]!["Configuration"] == "Debug", file);
-            DeclarePackageTest(extra: phase == "" ? "" : ", linux_stable_paths=True");
+            DeclarePackageTest();
             if (phase != "")
             {
                 Bazel(["test", "//:test", "--strategy=MSBuildGraph=linux-sandbox", ..CacheOptions(Env("SDK_CACHE_URL"), ext, consumer),

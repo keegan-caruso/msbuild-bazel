@@ -42,8 +42,7 @@ def main(bundle: Path) -> None:
         for member in archive:
             assert member.isfile() and member.name.startswith(root + "/")
             assert member.uid == member.gid == member.mtime == 0
-            expected = 0o755 if member.name == f"{root}/msbuild/graph-sandbox.sh" else 0o644
-            assert member.mode == expected, member.name
+            assert member.mode == 0o644, member.name
         assert not any(name.startswith(f"{root}/tests/") for name in archive.getnames())
         assert read(".bazelignore").splitlines() == [".bcr/smoke"]
         assert 'name = "layout"' in read(".bcr/smoke/BUILD.bazel")

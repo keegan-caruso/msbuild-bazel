@@ -61,7 +61,7 @@ internal sealed partial class Scenario
                     resolve_references=False, package_lock=":lock_" + name) for name, group in [("app", "application"), ("tests", "independent")]]
                 [msbuild_group_contract(name=name + "_contract", sync=":" + name + "_sync", group=":" + group)
                     for name, group in [("app", "application"), ("tests", "independent")]]
-                [msbuild_graph(name=name + "_graph", contract=":" + name + "_contract", cache_restore=True, linux_stable_paths=False)
+                [msbuild_graph(name=name + "_graph", contract=":" + name + "_contract", cache_restore=True)
                     for name in ["app", "tests"]]
                 msbuild_graph_binary(name="app", graph=":app_graph", assembly="App/bin/Release/net11.0/App.dll")
                 """);

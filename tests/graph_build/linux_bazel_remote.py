@@ -38,7 +38,7 @@ def main():
         run(DOTNET, ROOT / 'tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll', root, SDK / 'sdk/11.0.101', 'P2/P2.csproj', )
         (root / 'BUILD.bazel').write_text('load(":graph.generated.bzl","app_graph")\n'
             'load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")\n'
-            'app_graph(name="graph",linux_stable_paths=True)\n'
+            'app_graph(name="graph")\n'
             'msbuild_graph_binary(name="app",graph=":graph",project="P2/P2.csproj")\n')
         digests = []
         steps = [('9.4.0', 'seed', 1), ('9.4.0', 'recover', 1), ('9.4.0', 'edit', 2)]
