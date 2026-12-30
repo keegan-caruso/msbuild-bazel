@@ -6,6 +6,29 @@ Targets SDK **11.0.101** with `Microsoft.NETCore.App` and `Microsoft.AspNetCore.
 
 Use the [Debian 13 ARM64 example](../../examples/source-sdk-app/README.md) for normal builds and [compare full and component builds](#compare-the-full-and-component-sdk-builds). For manual bootstrap reproduction, use the [earlier checkout](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193bf4c18fdbcac70492c1c6138f156bb8bf/tests/source_sdk/LINUX_ARM64_11.md#prepare-the-bootstrap-on-linux-arm64).
 
+## Check SOS with LLDB 22
+
+In a fresh [Debian worker](../../docs/support.md#debian-13-arm64-worker-image), set `archive` to the absolute path of the [pinned source archive](../../msbuild/source_sdk/pin-linux-arm64-11.json). Run this separate check from the repository root to build the diagnostics libraries and verify plugin registration.
+
+```bash
+set -euo pipefail
+pin=msbuild/source_sdk/pin-linux-arm64-11.json
+printf '%s  %s\n' "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sourceArchive"]["sha256"])' < "$pin")" "$archive" | sha256sum -c -
+work=$(mktemp -d)
+tar -C "$work" -xzf "$archive" --strip-components=2 dotnet-11.0.101/src/diagnostics
+cd "$work/diagnostics"
+export CC=clang-22 CXX=clang++-22 LLVM_HOME=/usr/lib/llvm-22
+export LLDB_LIB="$LLVM_HOME/lib/liblldb.so"
+mkdir -p artifacts/obj
+bash eng/native/version/copy_version_files.sh
+cmake -S . -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCLR_CMAKE_TARGET_ARCH=arm64 -DREQUIRE_LLDBPLUGIN=ON
+cmake --build "$work/build" --target sosplugin sos --parallel 4
+plugin="$work/build/src/SOS/lldbplugin/libsosplugin.so"
+ldd "$plugin" | grep liblldb-22
+lldb-22 --batch -o "plugin load $plugin" -o "help sos"
+```
+
 ## Run the Bazel producer
 
 This fixture builds the full SDK and exercises extraction of its distribution archive. Run it from the repository root in the [Debian 13 ARM64 worker](../../docs/support.md#debian-13-arm64-worker-image). Use a fresh directory with room for the VMR build, archive and extracted SDK.

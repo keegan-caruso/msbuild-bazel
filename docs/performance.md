@@ -108,6 +108,8 @@ ran upstream first. These are single observations in noninteractive Session 0.
 
 ## Source-built SDK and runtime packs
 
+For Debian 13 ARM64 with LLVM 22.1.8, see the [SDK](support.md#net-11-vmr-on-linux-arm64) and [native runtime](support.md#standalone-coreclr-with-bazel) reproducibility and read-only cache checks. These checks do not measure the speed impact of changing compilers.
+
 The following historical runs used Ubuntu 26.04 ARM64 guests (4 CPUs, 11–12 GiB RAM), Bazel 9.3.3, SDK 11.0.100 and VMR `297acf93`. Each used a different host or cache state. The [Debian worker](support.md#debian-13-arm64-worker-image) supplies native tools in the image, so current builds omit the per-workspace package extraction shown here.
 
 ### Direct source SDK build

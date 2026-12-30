@@ -75,7 +75,7 @@ bash scripts/run-apple-container.sh bash -lc '
 
 A custom image must supply Bash, GNU tar, bsdtar, Python 3, Bazelisk and the SDK’s OS prerequisites. The downloaded SDK doctor checks the host platform without requiring an image manifest. The source SDK doctor checks Debian 13 ARM64 and verifies that `/etc/rules-msbuild-toolchain.json` matches the package lock.
 
-After changing the snapshot or packages, run `bazelisk run @debian_trixie//:lock`, review the resolved versions and URLs, and update `msbuild/debian-trixie.sha256` with the SHA-256 of `containers/debian-trixie.lock.json`. Rebuild the image before running the source SDK doctor.
+The worker combines a Debian snapshot with the LLVM 22 channel for trixie. The LLVM index can change. After changing the snapshot or packages, run `bazelisk run @debian_trixie//:lock`, review the resolved versions and URLs, and update `msbuild/debian-trixie.sha256` with the SHA-256 of `containers/debian-trixie.lock.json`. Rebuild the image before running the source SDK doctor.
 
 The disposable guest clears Apple Container’s default masked and read-only path lists so Bazel can mount `/proc` and `/sys` inside `linux-sandbox`. Use this runner with trusted builds. The runner copies a read-only source mount and saves reports in `artifacts/apple-container/run.*` (excluding checkout/build/download caches). Native runtime checks need driver-specific prerequisites.
 
