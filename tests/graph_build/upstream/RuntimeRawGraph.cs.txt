@@ -220,12 +220,18 @@ if (args[2] == "reference-inventory")
     // assuming TargetRefPath or a matching contract applies to every consumer.
     var result = manager.Build(parameters, new GraphBuildRequestData(graph, ["Build"], null, BuildRequestDataFlags.ProvideProjectStateAfterBuild));
     if (result.OverallResult != BuildResultCode.Success) throw new InvalidDataException("Raw reference inventory Build failed");
-    string Key(ProjectGraphNode node) => Path.GetRelativePath(root, node.ProjectInstance.FullPath) + "|" + string.Join(";", node.ProjectInstance.GlobalProperties.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value));
     var names = new[] { "TargetFramework", "TargetPath", "TargetRefPath", "OutputPath", "PublishDir", "IsCrossTargetingBuild", "AnnotateTargetPathWithContract" };
     // Keep the reference inventory portable without requiring fixed mount points.
+    const string workspace = "/__rules_msbuild_graph/output/workspace", sdkPath = "/__rules_msbuild_graph/sdk";
     string Portable(string path) =>
-        path.StartsWith(root + "/", StringComparison.Ordinal) ? "/__rules_msbuild_graph/output/workspace" + path[root.Length..] :
-        path.StartsWith(sdkRoot + "/", StringComparison.Ordinal) ? "/__rules_msbuild_graph/sdk" + path[sdkRoot.Length..] : path;
+        path.StartsWith(root + "/", StringComparison.Ordinal) ? workspace + path[root.Length..] :
+        path.StartsWith(sdkRoot + "/", StringComparison.Ordinal) ? sdkPath + path[sdkRoot.Length..] : path;
+    var globals = graph.ProjectNodes.ToDictionary(node => node, node => node.ProjectInstance.GlobalProperties.ToDictionary(
+        p => p.Key, p => p.Key.Equals("PathMap", StringComparison.OrdinalIgnoreCase)
+            ? p.Value.Replace(root + "=", workspace + "=").Replace(sdkRoot + "=", sdkPath + "=")
+            : Portable(p.Value)));
+    string Key(ProjectGraphNode node) => Path.GetRelativePath(root, node.ProjectInstance.FullPath) + "|" +
+        string.Join(";", globals[node].OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value));
     var inventory = result.ResultsByNode.Select(pair =>
     {
         var node = pair.Key;
@@ -233,7 +239,7 @@ if (args[2] == "reference-inventory")
         return new
         {
             key = Key(node), project = Path.GetRelativePath(root, node.ProjectInstance.FullPath),
-            properties = node.ProjectInstance.GlobalProperties,
+            properties = globals[node],
             values = names.ToDictionary(name => name, name => Portable(node.ProjectInstance.GetPropertyValue(name))),
             dependencies = node.ProjectReferences.Select(Key),
             authoredReferences = node.ProjectInstance.GetItems("ProjectReference").Select(item => new
