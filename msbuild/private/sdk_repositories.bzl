@@ -61,7 +61,18 @@ sdk_archive = repository_rule(
 )
 
 def sdk_doctor(ctx, version, runtime, platforms, selection):
-    """Write a host-only executable without resolving the build toolchains."""
+    """Write a host-only executable without resolving the build toolchains.
+
+    Args:
+      ctx: SDK repository context.
+      version: Selected SDK version.
+      runtime: Selected runtime version.
+      platforms: Supported host identifiers.
+      selection: SDK configuration displayed to the user.
+
+    Returns:
+      The load statement for the generated doctor target.
+    """
     settings = "\n".join([
         "doctor=true",
         "sdk=" + quote(version),

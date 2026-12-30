@@ -1,3 +1,28 @@
 package(default_visibility = ["//visibility:public"])
 
 exports_files(["debian-trixie.sha256"])
+
+platform(
+    name = "linux_arm64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+filegroup(
+    name = "starlark_sources",
+    srcs = [
+        "BUILD.bazel",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+filegroup(
+    name = "integration_sources",
+    srcs = [
+        "debian-trixie.sha256",
+        ":starlark_sources",
+    ],
+    visibility = ["//:__pkg__"],
+)

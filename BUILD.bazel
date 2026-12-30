@@ -85,6 +85,7 @@ filegroup(
         "MODULE.bazel",
         "README.md",
         "global.json",
+        "//containers:integration_sources",
         "//msbuild:integration_sources",
         "//tools:BUILD.bazel",
         "//tools/ArtifactTools:BUILD.bazel",
@@ -135,6 +136,7 @@ filegroup(
     srcs = [
         "BUILD.bazel",
         "MODULE.bazel",
+        "//containers:starlark_sources",
         "//msbuild:integration_sources",
         "//msbuild/testing:starlark_sources",
         "//tests/analysis:starlark_sources",
