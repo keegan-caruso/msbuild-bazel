@@ -17,10 +17,44 @@ internal static partial class Preparation
         });
     }
 
+    static void TestWorker(string root)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var output = Directory.CreateDirectory(Combine(root, "worker output")).FullName;
+        string manifest = Combine(root, "manifest.json"), pin = Combine(root, "worker.sha256");
+        File.WriteAllText(manifest, "{}");
+        File.WriteAllText(pin, Digest(manifest) + "\n");
+        var driver = new NativeBuild
+        {
+            Toolchain = pin, Sources = Combine(root, "source.tar"), Script = Combine(root, "worker.sh"),
+            Output = Combine(output, "runtime.tar"), Products = [Combine(output, "fixture")]
+        };
+        using (var writer = new TarWriter(File.Create(driver.Sources), TarEntryFormat.Ustar))
+            AddText(writer, "input", "worker fixture");
+        File.WriteAllText(driver.Script, """
+            set -euo pipefail
+            test "$TMPDIR" = "$PWD/.tmp" && test -w "$TMPDIR" || exit 1
+            test "$HOME" = "$TMPDIR"
+            test "$TZ" = UTC
+            test "$SOURCE_DATE_EPOCH" = 315532800
+            test "$ZERO_AR_DATE" = 1
+            test "$EXTRA_LDFLAGS" = -Wl,--build-id=sha1
+            mkdir result
+            cp input result/fixture
+            tar -cf result.tar -C result fixture
+            """);
+        driver.Execute(manifest);
+        Require(File.ReadAllText(driver.Products.Single()) == "worker fixture" && File.Exists(driver.Output)
+            && !Directory.Exists(Combine(output, "native-scratch")), "Missing worker product or unclean scratch");
+        File.AppendAllText(manifest, "\n");
+        Reject(() => driver.Execute(manifest), "Toolchain manifest does not match");
+    }
+
     static void TestNative(string root)
     {
         string version = Combine(root, "eng/native/version");
         Directory.CreateDirectory(version);
+        TestWorker(root);
         string props = Combine(root, "eng/Versions.props");
         File.WriteAllText(props, "<Project><PropertyGroup><ProductVersion>10.0.0</ProductVersion><MajorVersion>10</MajorVersion><MinorVersion>0</MinorVersion><PatchVersion>0</PatchVersion></PropertyGroup></Project>");
         File.WriteAllText(Combine(version, "_version.h"), "// authored header\n#define VER_PRODUCTVERSION 00,00,00,00000\n#define VER_PRODUCTVERSION_STR \"0.0.0\"\n");

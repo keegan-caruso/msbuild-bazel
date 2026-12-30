@@ -1,4 +1,4 @@
-"""CMake bootstrap with a declared Linux filesystem."""
+"""CMake bootstrap on the pinned Linux worker."""
 
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout")
 
@@ -14,20 +14,34 @@ def _native_runtime(ctx):
     if not ctx.attr.products or len(names) != len({name: True for name in names}) or any(["/" in name or name in ["", ".", ".."] for name in names]):
         fail("Native product names must be unique file names")
     outputs = [ctx.actions.declare_file(ctx.label.name + ".generated/" + name) for name in names]
-    arguments = [runtime.path + "/" + assembly + ".dll", ctx.file.sandbox.path, ctx.file.toolchain_archive.path, ctx.file.source_archive.path, "/source/build-native.sh"] + [file.path for file in outputs]
-    if ctx.file.script:
-        arguments += ["--script-file", ctx.file.script.path]
-    if ctx.attr.system_bwrap:
-        arguments.append("--system-bwrap")
+    inputs = [runtime, ctx.file.source_archive] + ctx.files.script
+    arguments = [runtime.path + "/" + assembly + ".dll"]
+    requirements = {"block-network": "1"}
+    if ctx.file.toolchain_archive or ctx.file.sandbox:
+        # Compatibility for the archived inputs in tests/runtime and scripts/source_runtime.
+        if not ctx.file.toolchain_archive or not ctx.file.sandbox:
+            fail("Archived tools require both the launcher and toolchain archive")
+        inputs += [ctx.file.sandbox, ctx.file.toolchain_archive]
+        arguments += [ctx.file.sandbox.path, ctx.file.toolchain_archive.path, ctx.file.source_archive.path, "/source/build-native.sh"]
+        arguments += [file.path for file in outputs]
+        if ctx.file.script:
+            arguments += ["--script-file", ctx.file.script.path]
+        if ctx.attr.system_bwrap:
+            arguments.append("--system-bwrap")
+        requirements.update({"no-sandbox": "1", "no-remote-exec": "1"})
+    else:
+        if not ctx.file.script or ctx.attr.system_bwrap:
+            fail("Native runtime builds require a script and the Debian 13 worker")
+        inputs.append(ctx.file._worker_pin)
+        arguments += ["--worker", ctx.file._worker_pin.path, ctx.file.source_archive.path, ctx.file.script.path]
+        arguments += [file.path for file in outputs]
     ctx.actions.run(
         executable = tc.dotnet,
         arguments = arguments,
-        inputs = depset([runtime, ctx.file.sandbox, ctx.file.toolchain_archive, ctx.file.source_archive] + ctx.files.script, transitive = [tc.runtime]),
+        inputs = depset(inputs, transitive = [tc.runtime]),
         outputs = outputs,
         mnemonic = "RuntimeNative",
-        # The driver creates its own filesystem/network namespace. A second
-        # Bazel namespace may prevent creation of the required user namespace.
-        execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1", "block-network": "1"},
+        execution_requirements = requirements,
         env = {"LANG": "C.UTF-8"},
     )
     groups = {group: depset([outputs[i + 1]]) for i, group in enumerate(ctx.attr.products)}
@@ -40,8 +54,9 @@ native_runtime = rule(
         "products": attr.string_dict(default = {"coreclr": "libcoreclr.so", "jit": "libclrjit.so", "host": "corerun"}),
         "driver_assembly": attr.string(default = "Task"),
         "driver": attr.label(providers = [MSBuildLayoutInfo], cfg = "exec", mandatory = True),
-        "sandbox": attr.label(allow_single_file = True, mandatory = True),
-        "toolchain_archive": attr.label(allow_single_file = True, mandatory = True),
+        "_worker_pin": attr.label(default = Label("@rules_msbuild//msbuild:debian-trixie.sha256"), allow_single_file = True),
+        "sandbox": attr.label(allow_single_file = True),
+        "toolchain_archive": attr.label(allow_single_file = True),
         "source_archive": attr.label(allow_single_file = True, mandatory = True),
         "script": attr.label(allow_single_file = True),
     },

@@ -8,11 +8,11 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 
-// Qualification adapter: all native programs, headers and sources are declared
-// archives. The nested namespace exposes only those inputs and writable scratch.
+// Standalone runtime actions use the pinned worker. The VMR SDK and older
+// qualification workspaces still supply a launcher and an archived filesystem.
 public sealed class NativeBuild
 {
-    public string Sandbox { get; set; } = null!;
+    public string? Sandbox { get; set; }
     public bool SdkProduct { get; set; }
     public bool SystemBwrap { get; set; }
     public string Toolchain { get; set; } = null!;
@@ -50,9 +50,46 @@ public sealed class NativeBuild
             args = args[..^2];
         }
         dependencies.Reverse();
-        if (args.Length < 6) throw new ArgumentException("Expected sandbox, toolchain, sources, script, archive and product outputs");
-        new NativeBuild { SdkStage = stage, SdkInputs = inputs.ToArray(), SdkProduct = sdkProduct, SystemBwrap = systemBwrap, Bootstrap = bootstrap, ScriptFile = scriptFile, Dependencies = dependencies.ToArray(), Sandbox = Path.GetFullPath(args[0]), Toolchain = Path.GetFullPath(args[1]), Sources = Path.GetFullPath(args[2]), Script = args[3], Output = Path.GetFullPath(args[4]), Products = args.Skip(5).Select(Path.GetFullPath).ToArray() }.Execute();
+        if (args.Length < 6) throw new ArgumentException("Expected execution mode, toolchain, sources, script, archive and product outputs");
+        bool worker = args[0] == "--worker";
+        if (worker && (systemBwrap || sdkProduct || stage != null || inputs.Count != 0 || bootstrap != null || scriptFile != null || dependencies.Count != 0))
+            throw new ArgumentException("Unexpected archived toolchain options for a worker build");
+        new NativeBuild
+        {
+            SdkStage = stage, SdkInputs = inputs.ToArray(), SdkProduct = sdkProduct,
+            SystemBwrap = systemBwrap, Bootstrap = bootstrap, ScriptFile = scriptFile, Dependencies = dependencies.ToArray(),
+            Sandbox = worker ? null : Path.GetFullPath(args[0]), Toolchain = Path.GetFullPath(args[1]),
+            Sources = Path.GetFullPath(args[2]), Script = worker ? Path.GetFullPath(args[3]) : args[3],
+            Output = Path.GetFullPath(args[4]), Products = args.Skip(5).Select(Path.GetFullPath).ToArray()
+        }.Execute();
     }
+
+    private static void VerifyWorker(string pin, string manifest)
+    {
+        using var stream = File.OpenRead(manifest);
+        string digest = Convert.ToHexStringLower(SHA256.HashData(stream));
+        if (digest != File.ReadAllText(pin).Trim())
+            throw new InvalidDataException("Toolchain manifest does not match the declared Debian lock: " + manifest);
+    }
+
+    private ProcessStartInfo WorkerProcess(string source)
+    {
+        // Keep temporary files on the action's scratch disk, even when /tmp is a tmpfs.
+        var temp = Directory.CreateDirectory(Path.Combine(source, ".tmp")).FullName;
+        var start = new ProcessStartInfo("/bin/bash") { WorkingDirectory = source };
+        start.ArgumentList.Add(Script);
+        start.Environment.Clear();
+        start.Environment["PATH"] = "/usr/bin:/bin";
+        start.Environment["HOME"] = temp;
+        start.Environment["TMPDIR"] = temp;
+        start.Environment["LANG"] = "C.UTF-8";
+        start.Environment["TZ"] = "UTC";
+        start.Environment["SOURCE_DATE_EPOCH"] = "315532800";
+        start.Environment["ZERO_AR_DATE"] = "1";
+        start.Environment["EXTRA_LDFLAGS"] = "-Wl,--build-id=sha1";
+        return start;
+    }
+
     // Linux statx has a fixed 256-byte ABI; only the requested UID is consumed.
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     private struct FileStatus
@@ -93,53 +130,62 @@ public sealed class NativeBuild
             throw new InvalidOperationException("System Bubblewrap SHA-256 differs from declared input (declared " + expectedHash + ", /usr/bin/bwrap " + actualHash + "). Install the pinned Bubblewrap package or omit --system-bwrap on a host permitting the declared launcher.");
         return launcher;
     }
-    public bool Execute()
+    private ProcessStartInfo ArchivedProcess(string launcher, string scratch, string source)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(scratch, "root")).FullName;
+        TarFile.ExtractToDirectory(Toolchain, root, false);
+        if (Bootstrap != null) TarFile.ExtractToDirectory(Bootstrap, source, false);
+        if (ScriptFile != null)
+        {
+            if (Script != "/source/build-native.sh") throw new ArgumentException("Script override requires /source/build-native.sh");
+            File.Copy(ScriptFile, Path.Combine(source, "build-native.sh"), true);
+        }
+        var dependencyRoot = Path.Combine(scratch, "dependencies");
+        if (Dependencies.Length != 0)
+        {
+            Directory.CreateDirectory(dependencyRoot);
+            foreach (var dependency in Dependencies) TarFile.ExtractToDirectory(dependency, dependencyRoot, false);
+        }
+        var start = new ProcessStartInfo(SelectSandbox(launcher, SystemBwrap));
+        foreach (var arg in new[] { "--die-with-parent", "--unshare-all", "--new-session", "--cap-drop", "ALL",
+            "--ro-bind", root, "/", "--bind", source, "/source", "--proc", "/proc", "--dev", "/dev",
+            "--tmpfs", "/tmp" })
+            start.ArgumentList.Add(arg);
+        if (Dependencies.Length != 0)
+            foreach (var arg in new[] { "--ro-bind", dependencyRoot, "/tmp/component-inputs" })
+                start.ArgumentList.Add(arg);
+        if (SdkStage != null)
+        {
+            foreach (var arg in new[] { "--ro-bind", SdkStage, "/tmp/sdk-stage.sh" })
+                start.ArgumentList.Add(arg);
+            foreach (var input in SdkInputs)
+                foreach (var arg in new[] { "--ro-bind", input, "/tmp/sdk-inputs/" + Path.GetFileName(input) })
+                    start.ArgumentList.Add(arg);
+        }
+        // Pin the ZIP epoch inside the namespace. Both runtime pins forward
+        // EXTRA_LDFLAGS through eng/native/build-commons.sh to CMake.
+        foreach (var arg in new[] { "--chdir", "/source", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
+            "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--setenv", "TZ", "UTC",
+            "--setenv", "SOURCE_DATE_EPOCH", "315532800", "--setenv", "ZERO_AR_DATE", "1",
+            "--setenv", "EXTRA_LDFLAGS", "-Wl,--build-id=sha1", "--", "/bin/bash", Script })
+            start.ArgumentList.Add(arg);
+        return start;
+    }
+
+    public bool Execute() => Execute("/etc/rules-msbuild-toolchain.json");
+
+    internal bool Execute(string workerManifest)
     {
         var scratch = Path.Combine(Path.GetDirectoryName(Output)!, "native-scratch");
-        var root = Path.Combine(scratch, "root");
+        if (Sandbox == null) VerifyWorker(Toolchain, workerManifest);
         var source = Path.Combine(scratch, "source");
         if (Directory.Exists(scratch)) Directory.Delete(scratch, true);
-        Directory.CreateDirectory(root);
         Directory.CreateDirectory(source);
         try
         {
-            TarFile.ExtractToDirectory(Toolchain, root, false);
             TarFile.ExtractToDirectory(Sources, source, false);
-            if (Bootstrap != null) TarFile.ExtractToDirectory(Bootstrap, source, false);
-            if (ScriptFile != null)
-            {
-                if (Script != "/source/build-native.sh") throw new ArgumentException("Script override requires /source/build-native.sh");
-                File.Copy(ScriptFile, Path.Combine(source, "build-native.sh"), true);
-            }
-            var dependencyRoot = Path.Combine(scratch, "dependencies");
-            if (Dependencies.Length != 0)
-            {
-                Directory.CreateDirectory(dependencyRoot);
-                foreach (var dependency in Dependencies) TarFile.ExtractToDirectory(dependency, dependencyRoot, false);
-            }
-            var start = new ProcessStartInfo(SelectSandbox(Sandbox, SystemBwrap)) { RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var arg in new[] { "--die-with-parent", "--unshare-all", "--new-session", "--cap-drop", "ALL",
-                "--ro-bind", root, "/", "--bind", source, "/source", "--proc", "/proc", "--dev", "/dev",
-                "--tmpfs", "/tmp" })
-                start.ArgumentList.Add(arg);
-            if (Dependencies.Length != 0)
-                foreach (var arg in new[] { "--ro-bind", dependencyRoot, "/tmp/component-inputs" })
-                    start.ArgumentList.Add(arg);
-            if (SdkStage != null)
-            {
-                foreach (var arg in new[] { "--ro-bind", SdkStage, "/tmp/sdk-stage.sh" })
-                    start.ArgumentList.Add(arg);
-                foreach (var input in SdkInputs)
-                    foreach (var arg in new[] { "--ro-bind", input, "/tmp/sdk-inputs/" + Path.GetFileName(input) })
-                        start.ArgumentList.Add(arg);
-            }
-            // Pin the ZIP epoch inside the namespace. Both runtime pins forward
-            // EXTRA_LDFLAGS through eng/native/build-commons.sh to CMake.
-            foreach (var arg in new[] { "--chdir", "/source", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
-                "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--setenv", "TZ", "UTC",
-                "--setenv", "SOURCE_DATE_EPOCH", "315532800", "--setenv", "ZERO_AR_DATE", "1",
-                "--setenv", "EXTRA_LDFLAGS", "-Wl,--build-id=sha1", "--", "/bin/bash", Script })
-                start.ArgumentList.Add(arg);
+            var start = Sandbox == null ? WorkerProcess(source) : ArchivedProcess(Sandbox, scratch, source);
+            start.RedirectStandardOutput = start.RedirectStandardError = true;
             using var child = Process.Start(start)!;
             child.OutputDataReceived += (_, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
             child.ErrorDataReceived += (_, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
