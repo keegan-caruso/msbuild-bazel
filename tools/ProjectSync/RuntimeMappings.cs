@@ -28,6 +28,9 @@ internal static class RuntimeMappings
         var framework = "net" + version[..^2];
         var defaults = mapping["projectDefaults"]!;
         defaults["properties"]!["TargetOS"] = "linux";
+        // eng/illink.targets uses this to preserve the compiler's mapped PDB
+        // path when ILLink rewrites the runtime assemblies and their symbols.
+        defaults["properties"]!["DeterministicSourcePaths"] = "true";
         defaults["preparedRestore"] = true;
         defaults["referenceBoundary"] = true;
         defaults["inputItems"]!["RdXmlFile"] = new JsonArray();

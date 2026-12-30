@@ -67,6 +67,7 @@ public sealed class RuntimeRecipes : ToolFixture
         Assert.Equal(multiTarget, entries.Count(entry => entry.Value!["TargetFramework"] != null));
         Assert.True((bool)mapping["projectDefaults"]!["preparedRestore"]!);
         Assert.Equal("linux", (string?)mapping["projectDefaults"]!["properties"]!["TargetOS"]);
+        Assert.Equal("true", (string?)mapping["projectDefaults"]!["properties"]!["DeterministicSourcePaths"]);
         Assert.Null(mapping["linux"]);
         var producers = JsonNode.Parse(File.ReadAllText(outputs))!.AsObject();
         foreach (var (key, _) in producers)
