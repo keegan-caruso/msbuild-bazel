@@ -9,18 +9,6 @@ internal static class Program
         Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
         var root = CliHost.CreateRoot("Execute fresh MSBuild static graphs and publish declared outputs.");
 
-        var stagePackages = CliHost.CreateCommand("stage-packages", "Stage read-only prepared restore packages.");
-        var preparedArg = new Argument<string>("prepared");
-        var packagesArg = new Argument<string>("packages");
-        stagePackages.Add(preparedArg);
-        stagePackages.Add(packagesArg);
-        stagePackages.SetAction(parseResult =>
-        {
-            PreparedPackageStaging.StagePackages(parseResult.GetRequiredValue(preparedArg), parseResult.GetRequiredValue(packagesArg));
-            return 0;
-        });
-        root.Add(stagePackages);
-
         var publish = CliHost.CreateCommand("publish", "Publish verified outputs from a staged graph directory.");
         var pubContract = new Argument<string>("contract");
         var pubStaging = new Argument<string>("staging");

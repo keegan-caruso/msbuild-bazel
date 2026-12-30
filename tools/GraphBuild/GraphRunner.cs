@@ -9,10 +9,6 @@ internal static class GraphRunner
     internal static int Run(GraphRunRequest request, GraphRunOptions options, out PublishedGraphState? published, SandboxInputs? sandboxReferences = null)
     {
         published = null;
-        if (options.ReadOnlyPackages && (options.Prepared is null || request.Mode != "action"))
-        {
-            throw new InvalidDataException("Read-only packages require a prepared graph action");
-        }
         var rawContract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(request.Contract))
             ?? throw new InvalidDataException("Missing graph contract");
         var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
@@ -187,7 +183,10 @@ internal static class GraphRunner
             }
             else
             {
-                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, options.Prepared, options.ReadOnlyPackages, verifiedDigests, options.TrustedSdk);
+                // Bazel may populate sandbox tree inputs with one symlink per leaf.
+                // Resolve the declared manifest once, then validate its physical tree.
+                var manifest = ShortDirectory.PhysicalPath(Path.Combine(options.Prepared, "manifest.json"));
+                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, Path.GetDirectoryName(manifest)!, links ??= new(), verifiedDigests, options.TrustedSdk);
                 contract = prepared.Contract.ForTarget(request.Target);
             }
         }
@@ -284,7 +283,7 @@ internal static class GraphRunner
             preparedRestore = prepared is not null,
             partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
             cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
-            readOnlyPreparedPackages = prepared?.ReadOnlyPackages == true,
+            readOnlyPreparedPackages = prepared is not null && !OperatingSystem.IsWindows(),
             temporaryDirectoriesRemoved = execution.TemporaryDirectoriesRemoved,
             buildNodeEvaluations = buildEvaluation?.Evaluations,
             compilerTasks = buildEvaluation?.CompilerTasks,

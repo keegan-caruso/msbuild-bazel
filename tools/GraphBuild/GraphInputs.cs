@@ -273,8 +273,6 @@ internal sealed class GraphInputs : IDisposable
 
     internal void VerifyUnchangedInputs()
     {
-        // Writable inputs still need a fresh byte/path pass. Packages verified
-        // before execution may only skip it while their mount remains read-only.
         CompileGlobInputs.VerifyUnchanged(contract, Files);
         GraphTrees.Verify(contract, Files);
         GraphDirectories.Prepare(contract, Files, create: false);
