@@ -61,8 +61,7 @@ internal sealed partial class Qualification
         return JsonSerializer.SerializeToNode(new { archiveSha256 = sha, rid, managedOnly = managed })!;
     }
 
-    private static readonly string[] ProducerFiles = ["native.tar", "bootstrap.tar", "bwrap", "Driver.csproj", "Driver.cs",
-        "source_action.bzl", "runtime_strip.bzl", "App.csproj", "App.cs", "app-contract.json"];
+    private static readonly string[] ProducerFiles = ["runtime_strip.bzl", "App.csproj", "App.cs", "app-contract.json"];
 
     private static JsonNode SourceSdk(string root, string seed)
     {
@@ -71,19 +70,7 @@ internal sealed partial class Qualification
             "Expected a prepared .NET 11 ARM64 producer");
         var module = File.ReadAllText(Combine(seed, "MODULE.bazel"));
         Require(module.Contains("path=" + Literal(Rules) + ")"), "Prepare the producer from the same rules checkout");
-        List<string> sources = [.. ProducerFiles];
-        if (acquisition["components"] is { } components)
-        {
-            sources.Add("component_action.bzl");
-            var repositories = components is JsonObject map ? map.Select(x => x.Key) : components.Deserialize<string[]>()!;
-            foreach (string repo in repositories)
-            {
-                Require(repo.Length > 0 && GetFileName(repo) == repo && !repo.Contains('\\'), "Unsafe SDK component name");
-                sources.AddRange([$"component_{repo}.sh", $"component_{repo}.tar"]);
-            }
-        }
-        else sources.Add("sources.tar");
-        foreach (var file in sources)
+        foreach (var file in ProducerFiles)
             File.CreateSymbolicLink(Combine(root, file), Resolved(Combine(seed, file)));
         foreach (var file in new[] { "MODULE.bazel.lock", "sdk_zstd.py", "sdk_declarations.bzl" })
             if (File.Exists(Combine(seed, file))) File.Copy(Combine(seed, file), Combine(root, file));

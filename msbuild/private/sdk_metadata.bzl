@@ -18,8 +18,6 @@ def standalone_source(tag, runtime_only):
         if tag.kind == "aspnetcore-standalone" and tag.version != "11.0.1":
             fail("Standalone ASP.NET Core requires 11.0.1")
         return True
-    if runtime_only and tag.system_bwrap:
-        fail("system_bwrap applies only to standalone runtimes")
     version = "11.0.1" if runtime_only else "11.0.101"
     kind = "source_runtime" if runtime_only else "source_sdk"
     if tag.version != version or tag.platforms != ["linux-arm64"]:

@@ -11,11 +11,6 @@ public static class NativePreparation
 {
     public static void Main(string[] args)
     {
-        if (args.Length == 3 && args[0] == "export")
-        {
-            File.Copy(args[1], args[2]);
-            return;
-        }
         if (args.Length is not (9 or 10) || args[0] != "versions")
         {
             NativeBuild.Main(args);

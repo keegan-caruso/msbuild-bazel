@@ -125,7 +125,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='new owned setup/state directory; retain it for resume and run')
     parser.add_argument('--resume', action='store_true', help='explicit resume; matching owned inputs resume automatically')
-    parser.add_argument('--image', help='reuse an immutable Ubuntu 26.04 ARM64 image; default builds the native demo image')
+    parser.add_argument('--image', help='reuse an immutable Debian 13 ARM64 image; default builds the native demo image')
     parser.add_argument('--cache-url', help='use an existing unauthenticated HTTP(S) cache instead of creating one')
     parser.add_argument('--prepared-inputs', type=Path, help='optional source-only checkpoint emitted by the managed preparation tool (demo pack)')
     parser.add_argument('--prepared-sha256', help='required digest for --prepared-inputs')
@@ -295,8 +295,7 @@ def install(output, state, role, config, address):
     config_path = output / (role + '-config.json')
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     call('container', 'cp', config_path, name + ':/demo/config.json')
-    packages = subprocess.check_output(['container', 'exec', name, 'dpkg-query', '-W', '-f=${Package}\t${Version}\n'], text=True)
-    (output / (name + '-packages.txt')).write_text(packages)
+    call('container', 'cp', name + ':/etc/rules-msbuild-toolchain.json', output / (name + '-toolchain.json'))
 
     with (output / (role + '.log')).open('a') as log:
         call('container', 'exec', name, 'bash', '/demo/rules/scripts/managed.sh', PREPARE, 'demo', role, stdout=log, stderr=subprocess.STDOUT)

@@ -1,4 +1,4 @@
-"""Verify exact source producers and SDK-absent ordinary app execution."""
+"""Verify exact source producers and runtime-only app execution."""
 import argparse
 import hashlib
 import json
@@ -9,25 +9,11 @@ import subprocess
 import tarfile
 import tempfile
 
-from system_bwrap import select_sandbox
-
-
-def sdk_absent_system_arguments(platform):
-    if platform not in ('linux-arm64', 'linux-x64'):
-        raise ValueError('Unsupported runtime platform')
-    directories = ['/usr', '/lib', '/etc']
-    if platform == 'linux-x64':
-        # The x64 ELF interpreter is /lib64/ld-linux-x86-64.so.2. Ubuntu's
-        # merged-usr alias must remain visible in this SDK-absent namespace.
-        directories.append('/lib64')
-    return [argument for directory in directories for argument in ['--ro-bind', directory, directory]]
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ['runtime','graph','app','package','sandbox','inventory']:
+    for name in ['runtime','graph','app','package','inventory']:
         parser.add_argument('--'+name,type=Path,required=True)
-    parser.add_argument('--system-bwrap', action='store_true')
     parser.add_argument('--native',action='append',default=[])
     args=parser.parse_args()
     inventory=json.loads(args.inventory.read_text())
@@ -74,8 +60,7 @@ def main():
                 loaded.add(path.name)
             elif path.suffix == '.dll':
                 assert path.name == 'App.dll' and row['sha256'].lower() == digest(app / 'App.dll'), path
-                if app_prefix is not None:
-                    assert path == app_prefix / 'App.dll', path
+                assert path == app_prefix / 'App.dll', path
             else:
                 assert path.name not in manifest['native'], path
         assert required <= loaded, sorted(required - loaded)
@@ -85,17 +70,19 @@ def main():
     result = subprocess.run([str(host/'dotnet'),str(app/'App.dll'), *flags],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     report.with_suffix('.launcher.log').write_text(result.stdout)
-    loaded = observe(result, host, None)
-    command = [str(select_sandbox(args.sandbox.resolve(strict=True), args.system_bwrap)), '--die-with-parent', '--unshare-all', '--new-session', '--cap-drop', 'ALL',
-               *sdk_absent_system_arguments(platform),
-               '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--dir', '/opt',
-               '--ro-bind', str(host), '/runtime', '--ro-bind', str(app), '/app', '--clearenv',
-               '--setenv', 'DOTNET_ROOT', '/missing-sdk', '--setenv', 'DOTNET_MULTILEVEL_LOOKUP', '1',
-               '--', '/runtime/dotnet', '/app/App.dll', *flags]
-    isolated = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
-    report.with_suffix('.sdk-absent.log').write_text(isolated.stdout)
-    isolated_loaded = observe(isolated, Path('/runtime'), Path('/app'))
-    package_verified = False
+    loaded = observe(result, host, app)
+
+    def run_runtime(directory, log):
+        env = dict(DOTNET_ROOT=str(directory), DOTNET_MULTILEVEL_LOOKUP='0', DOTNET_CLI_HOME=str(report.parent))
+        host_path = str(directory/'dotnet')
+        sdks = subprocess.check_output([host_path, '--list-sdks'], env=env, text=True, timeout=60)
+        assert not sdks.strip(), 'Unexpected SDK in source runtime'
+        result = subprocess.run([host_path, str(app/'App.dll'), *flags], env=env,
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        report.with_suffix(log).write_text(result.stdout)
+        return observe(result, directory, app)
+
+    standalone = run_runtime(host, '.runtime-only.log')
     package = args.package
     with tempfile.TemporaryDirectory(prefix='runtime-product-package-') as temporary:
         extracted = Path(temporary)
@@ -110,12 +97,7 @@ def main():
                 assert hashlib.sha256(archive.extractfile(actual_members[name]).read()).hexdigest() == digest(file), name
                 assert actual_members[name].mode & 0o111 == file.stat().st_mode & 0o111, name
             archive.extractall(extracted, filter='data')
-        packaged = list(command)
-        packaged[packaged.index(str(host))] = str(extracted)
-        result = subprocess.run(packaged, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
-        report.with_suffix('.package-sdk-absent.log').write_text(result.stdout)
-        observe(result, Path('/runtime'), Path('/app'))
-        package_verified = True
+        assert run_runtime(extracted.resolve(), '.package.log') == standalone
     with tempfile.TemporaryDirectory(prefix='runtime-app-missing-coreclr-') as temporary:
         broken = Path(temporary) / 'host'
         shutil.copytree(host, broken)
@@ -128,11 +110,11 @@ def main():
         report.with_suffix('.missing-coreclr.log').write_text(rejected.stdout)
         assert rejected.returncode != 0 and 'Could not resolve CoreCLR path' in rejected.stdout, rejected.stdout
     report.write_text(json.dumps(dict(platform=platform, binaryHashes=actual, managed=len(manifest['managed']),
-        native=len(manifest['native']), loadedSourceComponents=loaded, sdkAbsentLoadedSourceComponents=isolated_loaded,
-        missingCoreclrExit=rejected.returncode, sdkAbsentExecution=True,
-        packageVerified=package_verified,
+        native=len(manifest['native']), loadedSourceComponents=loaded, runtimeOnlyLoadedSourceComponents=standalone,
+        missingCoreclrExit=rejected.returncode, runtimeOnlyExecution=True,
+        packageVerified=True,
         scope='complete unsigned IL developer product; selected APIs, not full upstream suites'), indent=2) + '\n')
-    print('PASS: ordinary app producer identity, loaded source hashes, SDK-absent execution and missing-CoreCLR failure', flush=True)
+    print('PASS: ordinary app producer identity, loaded source hashes, runtime-only execution and missing-CoreCLR failure', flush=True)
 
 
 if __name__ == '__main__':

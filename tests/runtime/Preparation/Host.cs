@@ -49,7 +49,7 @@ internal static partial class Preparation
             string output = Combine(target, name);
             if (Directory.Exists(path))
                 CopyTree(path, output, ignore, linkArchives);
-            else if (linkArchives && name is "source.tar" or "toolchain.tar")
+            else if (linkArchives && name == "source.tar")
             {
                 try { File.CreateHardLink(output, path); }
                 catch (IOException) { File.Copy(path, output); }

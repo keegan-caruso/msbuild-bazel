@@ -70,7 +70,7 @@ internal static partial class Program
         var configuredNodes = Nodes(contract).Count();
         if (inventoryOnly)
         {
-            Execute(host.Graph("binplace", Stable + "/.qualification/binplace.json"), "binplace");
+            Execute(host.Graph("binplace", Combine(raw, ".qualification/binplace.json")), "binplace");
             var destination = Combine(results, "binplace.json");
             File.Copy(Combine(raw, ".qualification/binplace.json"), destination);
             var inventory = Read(destination);

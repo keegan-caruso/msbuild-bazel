@@ -240,7 +240,7 @@ internal static partial class Program
                 Graph(label + "-graph-baseline", null);
                 Change(kind, sample++);
                 var dir = Directory.CreateDirectory(Combine(raw, ".qualification")).FullName;
-                var log = Stable + "/.qualification/" + label + ".binlog";
+                var log = Combine(dir, label + ".binlog");
                 var rawSeconds = Execute(host.Build(entries.Length > 1 ? log : "-bl:" + log + ";ProjectImports=None"), label + "-raw");
                 var rawLog = Combine(results, label + "-raw.binlog");
                 var graphLog = Combine(results, label + "-graph.binlog");

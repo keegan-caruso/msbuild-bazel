@@ -6,11 +6,10 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
-import tarfile
 import uuid
 
 from .common import rules_identity, selected_bazel_version, snapshot_rules, validate_bazel_version
-from .containers import build_image, inspect_container, run
+from .containers import build_image, freeze_rules, inspect_container, run
 from .recipes import read_recipe
 from .state import digest, locked_state, save, stage_source
 from .validation import bazel_cache_read_only, relay_endpoint, require_disk_space, validate_cache_url, validate_image_ref
@@ -104,33 +103,11 @@ def operate(args, application):
         return subprocess.run(command).returncode
 
 
-def freeze_rules(base):
-    """Publish a complete host entry point even when a previous extraction was interrupted."""
-    frozen = base / 'rules'
-    if frozen.exists():
-        return frozen
-    partial = base / 'rules.partial'
-    if partial.exists():
-        shutil.rmtree(partial)
-    partial.mkdir()
-    with tarfile.open(base / 'rules.tar') as archive:
-        for member in archive:
-            path = Path(member.name)
-            if not member.isfile() or path.is_absolute() or '..' in path.parts:
-                raise ValueError('Frozen rules contain an invalid member')
-            destination = partial / path
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(archive.extractfile(member).read())
-            destination.chmod(member.mode & 0o777)
-    partial.rename(frozen)
-    return frozen
-
-
 def setup(args):
     if platform.machine() != 'arm64' or not shutil.which('container'):
         raise ValueError('Apple silicon and Apple Container are required')
-    if args.native_toolchain or args.sandbox or args.registry or args.repository_cache or args.host_space_path:
-        raise ValueError('Native tool/cache paths are Linux options; Apple setup creates its own declared environment')
+    if args.registry or args.repository_cache or args.host_space_path:
+        raise ValueError('Native cache paths are Linux options; Apple setup creates its own declared environment')
     if args.image:
         validate_image_ref(args.image)
     if args.cache_url:

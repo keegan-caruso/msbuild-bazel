@@ -18,8 +18,6 @@ internal sealed partial class Qualification
             TestLogs(root);
             TestArchives(root);
             TestPreparation(root);
-            TestCatalogs();
-            TestAssembly(root);
             TestLayouts(root);
             TestRecovery(root);
             TestScenarios(root);
@@ -94,7 +92,7 @@ internal sealed partial class Qualification
         var seed = Combine(root, "seed");
         var producer = Combine(root, "producer");
         var output = Combine(producer, "execroot/main/bazel-out");
-        const string archive = "oracle/sdk.generated/sdk.tar.gz";
+        const string archive = "oracle/archive.generated/sdk.tar.gz";
         Directory.CreateDirectory(seed);
         Directory.CreateDirectory(GetDirectoryName(Combine(output, archive))!);
         Directory.CreateSymbolicLink(Combine(seed, "bazel-out"), output);
@@ -102,12 +100,12 @@ internal sealed partial class Qualification
         File.WriteAllText(Combine(seed, "App.cs"), "original");
         File.WriteAllText(Combine(seed, "BUILD.bazel"), "declarations");
         File.WriteAllText(Combine(seed, "MODULE.bazel.lock"), "{}");
-        foreach (var mode in new[] { "full", "legacy", "locked", "smoke", "wrong", "cached", "missing" })
+        foreach (var mode in new[] { "full", "locked", "smoke", "wrong", "cached", "missing", "no-build", "no-archive", "archive-miss" })
         {
             var folder = Combine(root, mode);
             var workspace = Combine(folder, "workspace");
-            bool smoke = mode is not ("full" or "legacy");
-            var sdk = mode == "legacy" ? "10.0.100" : "11.0.101";
+            bool smoke = mode != "full";
+            const string sdk = "11.0.101";
             Write(Combine(seed, "app-contract.json"), new { SdkVersion = sdk });
             int calls = 0;
             Result Simulate(ProcessStartInfo start)
@@ -126,8 +124,10 @@ internal sealed partial class Qualification
                 Require(Argument(start, "--remote_download_outputs") == (smoke ? "toplevel" : "all"), "Downloads");
                 if (smoke) Require(Argument(start, "--remote_max_connections") == "1", "Connections");
                 var hash = mode == "wrong" ? "wrong" : Digest(Combine(output, archive));
-                File.WriteAllText(log, JsonSerializer.Serialize(new { mnemonic = "SourceSdkBuild", cacheHit = true,
-                    actualOutputs = new[] { new { path = archive, digest = new { hash } } } }));
+                File.WriteAllText(log, mode == "no-build" ? "" : JsonSerializer.Serialize(new { mnemonic = "SourceSdkBuild", cacheHit = true }));
+                if (mode != "no-archive")
+                    File.AppendAllText(log, JsonSerializer.Serialize(new { mnemonic = "SourceSdkArchive", cacheHit = mode != "archive-miss",
+                        actualOutputs = new[] { new { path = archive, digest = new { hash } } } }));
                 if (mode != "missing") File.AppendAllText(log, JsonSerializer.Serialize(new { mnemonic = "MSBuildGraph", cacheHit = !edit }));
                 if (smoke || edit) File.AppendAllText(log, JsonSerializer.Serialize(new { mnemonic = "TestRunner", cacheHit = mode == "cached",
                     commandArgs = new[] { "/test-setup.sh" }, metrics = new { executionWallTime = "0.076s" },
@@ -154,6 +154,7 @@ internal sealed partial class Qualification
             if (mode == "wrong") Reject(RunTest, "digest differs");
             else if (mode == "cached") Reject(RunTest, "fresh test");
             else if (mode == "missing") Reject(RunTest, "cached smoke graph");
+            else if (mode is "no-build" or "no-archive" or "archive-miss") Reject(RunTest, "cached SDK producer and archive");
             else
             {
                 RunTest();
@@ -172,7 +173,7 @@ internal sealed partial class Qualification
 
     private static void TestScenarios(string root)
     {
-        foreach (var mode in new[] { "legacy", "example", "current", "wrong-host", "SourceSdkBuild", "SourceSdkComponentCompiler", "SourceRuntimePack", "SourceSdkAssemble" })
+        foreach (var mode in new[] { "legacy", "example", "current", "wrong-host", "SourceSdkBuild", "SourceSdkArchive", "SourceSdkComponentCompiler", "SourceRuntimePack", "SourceSdkAssemble" })
         {
             var folder = Combine(root, "scenario-" + mode);
             var workspace = Combine(folder, "project");
@@ -190,7 +191,7 @@ internal sealed partial class Qualification
             var before = new[] { selector, other, "USE_BAZEL_VERSION" }.ToDictionary(x => x, Environment.GetEnvironmentVariable);
             int calls = 0;
             bool shutdown = false;
-            var fail = mode switch { "SourceSdkBuild" => 1, "SourceSdkAssemble" => 4, "SourceSdkComponentCompiler" or "SourceRuntimePack" => 2, _ => 0 };
+            var fail = mode switch { "SourceSdkBuild" or "SourceSdkArchive" => 1, "SourceSdkAssemble" => 4, "SourceSdkComponentCompiler" or "SourceRuntimePack" => 2, _ => 0 };
             Result Simulate(ProcessStartInfo start)
             {
                 if (start.FileName == host)

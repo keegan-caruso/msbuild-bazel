@@ -31,15 +31,12 @@ internal static partial class Preparation
             Require(!Directory.Exists(folder), "Component already exists");
             Directory.CreateDirectory(folder);
             var products = NativeArchive(new { folder, component, jobs, ninja, product = true, origin })["products"]!;
-            string prefix = "shared/Microsoft.NETCore.App/" + (component == "libraries" ? "10.0.0" : "10.0.11") + "/";
-            var destinations = products.AsObject().ToDictionary(pair => pair.Value!.ToString(), pair => prefix + pair.Value);
+            var destinations = products.AsObject().ToDictionary(pair => pair.Value!.ToString(), pair => Shared + "/" + pair.Value);
             if (component == "host")
             {
                 destinations["dotnet"] = "dotnet";
                 destinations["libhostfxr.so"] = "host/fxr/10.0.0/libhostfxr.so";
             }
-            foreach (string file in new[] { "toolchain.tar", "bwrap" })
-                File.CreateHardLink(Combine(folder, file), Combine(origin, file));
             Write(Combine(folder, "products.json"), new { products, destinations });
             Write(Combine(folder, "acquisition.json"), new
             {
@@ -49,11 +46,7 @@ internal static partial class Preparation
         }
 
         bool product = args.Remove("--product");
-        string? tools = Option(args, "--toolchain-archive"), toolsHash = Option(args, "--toolchain-sha256");
-        string? sandbox = Option(args, "--sandbox"), sandboxHash = Option(args, "--sandbox-sha256");
         Require(args.Count == 2, "Expected native SOURCE WORKSPACE");
-        Require(new[] { tools, toolsHash, sandbox, sandboxHash }.Count(value => value != null) is 0 or 4,
-            "Provide all declared native tool inputs and hashes together");
         Require(OperatingSystem.IsLinux() && RuntimeInformation.OSArchitecture == Architecture.Arm64, "Expected Linux ARM64");
         string source = GetFullPath(args[0]), target = Combine(GetFullPath(args[1]), "native");
         Require(!Directory.Exists(target), "Native folder already exists");
@@ -72,25 +65,12 @@ internal static partial class Preparation
                 source = selected;
             }
             Versions(source, temporary.FullName, Commit);
-            if (tools != null)
-            {
-                Require(Digest(tools) == toolsHash && Digest(sandbox!) == sandboxHash, "Native tool inputs changed");
-                foreach (var (original, name) in new[] { (tools, "toolchain.tar"), (sandbox!, "bwrap") })
-                {
-                    try { File.CreateHardLink(Combine(target, name), original); }
-                    catch (IOException) { File.Copy(original, Combine(target, name)); }
-                }
-                Run("test", ["-x", Combine(target, "bwrap")]);
-            }
-            else
-                File.Copy("/usr/bin/bwrap", Combine(target, "bwrap"));
-
             var data = NativeArchive(new
             {
                 folder = target, component = "coreclr", jobs, ninja, product, origin = source,
-                versions = temporary.FullName, host_tools = tools == null, checkout,
+                versions = temporary.FullName, checkout,
             });
-            string[] files = ["toolchain.tar", "source.tar", "bwrap"];
+            string[] files = ["build-native.sh", "source.tar"];
             var report = JsonSerializer.SerializeToNode(new
             {
                 commit = Commit, sourceArchiveSha256 = checkout ? null : SourceSha256, jobs, generator,
@@ -98,8 +78,6 @@ internal static partial class Preparation
                 inputs = files.ToDictionary(name => name, name => new { sha256 = Digest(Combine(target, name)), bytes = new FileInfo(Combine(target, name)).Length }),
             })!;
             Console.WriteLine(report.ToJsonString());
-            string[] packages = tools != null ? [] : Run("dpkg-query", ["-W", "-f=" + "$" + "{Package}\t$" + "{Version}\n"]).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            report["packages"] = JsonSerializer.SerializeToNode(packages);
             Write(Combine(target, "acquisition.json"), report);
         }
         finally { temporary.Delete(true); }

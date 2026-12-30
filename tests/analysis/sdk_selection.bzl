@@ -38,7 +38,6 @@ _declaration = rule(
         "version": attr.string(),
         "platforms": attr.string_list(default = ["linux-arm64"]),
         "kind": attr.string(),
-        "system_bwrap": attr.bool(),
         "components": attr.bool(),
         "split_fsharp": attr.bool(),
     },
@@ -75,7 +74,6 @@ def sdk_selection_tests(name):
         ("runtime_platform", "11.0.1", {"platforms": ["linux-x64"]}, runtime),
         ("runtime_auto", "10.0.0", {"platforms": ["osx-arm64"]}, runtime),
         ("runtime_core", "11.0.1", {"kind": "coreclr", "platforms": ["linux-x64"]}, runtime),
-        ("runtime_bwrap", "11.0.1", {"kind": "aspnetcore", "system_bwrap": True}, "system_bwrap applies only to standalone runtimes"),
         ("runtime_web", "10.0.0", {"kind": "aspnetcore-standalone"}, "Standalone ASP.NET Core requires 11.0.1"),
     ]:
         label = name + "_" + case

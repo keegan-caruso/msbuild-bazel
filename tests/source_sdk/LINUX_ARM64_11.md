@@ -4,61 +4,17 @@ See [qualification prerequisites](README.md) for the managed driver SDK and offl
 
 Targets SDK **11.0.101** with `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` **11.0.1** (VMR commit `d203efbcc95e6e682202de9bfe890a1bfd20a3f9`, build ID `20261119.4`). Use the build-produced source archive from the [upstream release](https://github.com/dotnet/dotnet/releases/tag/v11.0.101) (release signature covers its ownership metadata).
 
-For current SDK builds use the [Debian 13 ARM64 example](../../examples/source-sdk-app/README.md) and [compare full and component builds](#compare-the-full-and-component-sdk-builds). The manual Ubuntu bootstrap and archive recipes below cover the earlier qualification workspace.
-
-## Prepare the bootstrap on Linux ARM64
-
-In an empty directory with Bash, `curl`, GnuPG, GNU `tar`, `sha256sum`, and network access (keep original downloads; bootstrap replaces its working copy of the raw package archive):
-
-```bash
-set -euo pipefail
-release=https://github.com/dotnet/dotnet/releases/download/v11.0.101
-feed=https://builds.dotnet.microsoft.com/dotnet
-bootstrap=11.0.100
-previous=11.0.100-rtm.26529.118
-raw=Private.SourceBuilt.Artifacts.$previous.centos.10-x64.tar.gz
-curl -fLsS "$feed/source-build/dotnet-source-11.0.101-servicing.26569.104.tar.gz" -o source.tar.gz
-curl -fLsS "$release/dotnet-11.0.101.tar.gz.sig" -o source.sig
-curl -fLsS https://dot.net/release-key-2023 | gpg --dearmor > release-key.gpg
-gpgv --keyring "$PWD/release-key.gpg" source.sig source.tar.gz
-curl -fLsS "$feed/Sdk/$bootstrap/dotnet-sdk-$bootstrap-linux-arm64.tar.gz" -o sdk-bootstrap.tar.gz
-curl -fLsS "$feed/source-build/$raw" -o "$raw"
-sha256sum -c <<HASHES
-9c4b9e31a3246e914aa7a854771981abea6eeb7dd0f635c42fe42694e4a70149  source.tar.gz
-699951697c76af6ba714fbbe9b45372d1f189d00f303a67ba2e90d53acf630b2  sdk-bootstrap.tar.gz
-61aa98655e3c023899b08099c453072470b2f9692824296e898886fe06294da0  $raw
-HASHES
-mkdir vmr
-tar -xzf source.tar.gz --strip-components=1 -C vmr
-mkdir -p vmr/.dotnet vmr/prereqs/packages/archive vmr/artifacts/{prep-bootstrap,log}
-tar -xzf sdk-bootstrap.tar.gz -C vmr/.dotnet
-cp "$raw" vmr/prereqs/packages/archive/
-tar -xzf "$raw" -C vmr/artifacts/prep-bootstrap PackageVersions.props
-(
-  cd vmr
-  cp eng/bootstrap/buildBootstrapPreviouslySB.csproj src/sdk/NuGet.config artifacts/prep-bootstrap/
-  export DOTNET_ROOT="$PWD/.dotnet" DOTNET_CLI_HOME="$PWD/artifacts/cli-home"
-  "$DOTNET_ROOT/dotnet" restore artifacts/prep-bootstrap/buildBootstrapPreviouslySB.csproj \
-    /bl:artifacts/log/prep-bootstrap.binlog \
-    -p:ArchiveDir="$PWD/prereqs/packages/archive/" -p:PortableTargetRid=linux-arm64
-)
-sha256sum vmr/prereqs/packages/archive/Private.SourceBuilt.Artifacts.Bootstrap.tar.gz
-```
-
-Signature verifies with key `A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E`. Bootstrap consumes the CentOS x64 package collection and replaces target-specific packages via Linux ARM64 restore. Record the generated archive digest with the binlog. The 11.0.100 bootstrap SDK runs bootstrap and source build; product tests use the resulting 11.0.101 SDK.
+Use the [Debian 13 ARM64 example](../../examples/source-sdk-app/README.md) for normal builds and [compare full and component builds](#compare-the-full-and-component-sdk-builds). For manual bootstrap reproduction, use the [earlier checkout](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193bf4c18fdbcac70492c1c6138f156bb8bf/tests/source_sdk/LINUX_ARM64_11.md#prepare-the-bootstrap-on-linux-arm64).
 
 ## Run the Bazel producer
 
-In the Linux ARM64 guest, set `rules` to the absolute checkout path and `native` to the qualified Ubuntu 26.04 / LLVM 18.1.8 native archive (see the [historical overlay procedure](native_overlay/README.md)). Preparation verifies source digest, bootstrap host arch/version, portable package inventory, and native archive digest. Use a fresh workspace with room for extracted VMR and intermediates:
+This fixture builds the full SDK and exercises extraction of its distribution archive. Run it from the repository root in the [Debian 13 ARM64 worker](../../docs/support.md#debian-13-arm64-worker-image). Use a fresh directory with room for the VMR build, archive and extracted SDK.
 
 ```bash
+rules="$PWD"
 export USE_BAZEL_VERSION="$(cat "$rules/.bazelversion")"
 work=$(mktemp -d)
-bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj prepare \
-  "$PWD/source.tar.gz" "$PWD/vmr" "$work/workspace" \
-  --pin="$rules/msbuild/source_sdk/pin-linux-arm64-11.json" \
-  --native-tools="$native" \
-  --native-tools-sha256=1854d067717cba3afe85c01e166e2a2c7d95c4dafea89e172b69da8b536c874a
+bash scripts/managed.sh tests/source_sdk/Qualification/Qualification.csproj prepare "$work/workspace"
 (
   cd "$work/workspace"
   bazelisk --batch --output_base="$work/base" \
@@ -67,7 +23,9 @@ bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.cs
 )
 ```
 
-`//:smoke` consumes the SDK as a Bazel toolchain, builds a `net11.0` executable, and verifies its runtime version. The smoke test uses `//:stripped_console_runtime`, built with the qualified Linux C++ toolchain’s ELF strip tool. The strip action reads the declared Core host and framework files directly from the compiler’s execution layout. Request `//:console_runtime` separately for native debugging with the original symbols. The controller SDK compiles the Bazel driver; the VMR uses its pinned 11.0.100 bootstrap SDK to build the product toolchain.
+`//:smoke` consumes the SDK as a Bazel toolchain, builds a `net11.0` executable, and verifies its runtime version. The smoke test uses `//:stripped_console_runtime`, built with the Linux C++ toolchain’s ELF strip tool. The strip action reads the declared Core host and framework files directly from the compiler’s execution layout. Request `//:console_runtime` separately for native debugging with the original symbols.
+
+The fixture aliases `//:sdk` to `@producer//:archive`. Bazel verifies the signed VMR and prepares its pinned 11.0.100 bootstrap SDK. The Debian worker supplies the compiler. The generated `acquisition.json` records expected input identities before any downloads. The [direct SDK qualification](../../docs/support.md#net-11-vmr-on-linux-arm64) covers the installer tree and omits this archive round trip.
 
 ## Run an app with the runtime alone
 
@@ -108,7 +66,7 @@ bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.cs
 
 `--locked` copies the producer’s `MODULE.bazel.lock` and requires Bazel to accept it. Omit this flag for older seeds created with lockfiles disabled.
 
-`--smoke-only` checks the SDK digest in Bazel's execution log against the seed archive and verifies printed runtime version; use full recovery above to download and hash SDK bytes locally. Full recovery checks a fresh output base, exact SDK archive digest, and smoke execution after body/API edits; the `scenarios` command packs/consumes a NuGet package, renders Razor, publishes an app, and checks its runtime.
+`--smoke-only` checks the SDK digest in Bazel's execution log against the seed archive and verifies the printed runtime version. Use full recovery above to download and hash SDK bytes locally. Full recovery checks a fresh output base, exact SDK archive digest, and smoke execution after body and API edits. The `scenarios` command packs/consumes a NuGet package, renders Razor, publishes an app, and checks its runtime.
 
 ### C# compiler inputs and the full SDK
 
@@ -125,7 +83,7 @@ Pass `--managed-only` to the managed `prepare` command to skip writing those fou
 
 ### Larger end-to-end test
 
-After preparation, use the same rules checkout and its pinned controller tools. The [application benchmark](../../docs/performance.md#sdk-as-a-build-input) adds 73 projects to a disposable workspace, links the declared producer inputs and registers the generated toolchains. Keep the prepared directory available throughout. The application build depends on `//:sdk` through `//:layout`. A fresh action cache can therefore trigger the entire offline source build. ProjectSync runs separately with the pinned local SDK.
+After preparation, use the same rules checkout and its pinned controller tools. The [application benchmark](../../docs/performance.md#sdk-as-a-build-input) adds 73 projects to a disposable workspace, links the prepared fixture files and registers the generated toolchains. Keep the prepared directory available throughout. The application build depends on `//:sdk` through `//:layout`. A fresh action cache can therefore trigger the full SDK build. ProjectSync runs separately with the pinned local SDK.
 
 ```bash
 cd "$rules"
@@ -152,7 +110,7 @@ Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` 
 
 ## Compare the full and component SDK builds
 
-Use the [source SDK example](../../examples/source-sdk-app/README.md#what-bazel-builds) on Debian 13 ARM64. In the example directory, run the following commands first with the default `dotnet.source_sdk` declaration and then with [`components = True, split_fsharp = True`](../../docs/api.md#cache-sdk-components-separately). Set `mode=full` for the first run and `mode=components` for the second. Use an absolute, writable `work` directory outside the checkout.
+Use the [source SDK example](../../examples/source-sdk-app/README.md#what-bazel-builds) on Debian 13 ARM64. In the example directory, run the following commands first with the default `dotnet.source_sdk` declaration and then with [`components = True, split_fsharp = True`](../../docs/api.md#cache-sdk-components-separately). Set `mode=full` for the first run and `mode=components` for the second. Set `rules` to the absolute checkout path and use an absolute, writable `work` directory outside the checkout.
 
 ```bash
 base="$work/$mode-base"

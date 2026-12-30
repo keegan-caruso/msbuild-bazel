@@ -23,7 +23,7 @@ internal sealed partial class Scenario
             load(":native_action.bzl", "native_graph_driver")
             load(":native_inputs.bzl", "native_inputs")
             native_graph_driver(name="driver",sources=["NativePreparation.cs"])
-            native_inputs(name="sources",commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",packages={})
+            native_inputs(name="sources",commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
             """ + "\n");
         Write(BuildFile, "exports_files([\"source_repository.bzl\"])\n");
         Append("MODULE.bazel", """

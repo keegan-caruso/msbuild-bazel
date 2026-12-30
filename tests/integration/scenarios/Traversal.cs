@@ -56,12 +56,8 @@ internal sealed partial class Scenario
 
     void TraversalMsbuild(string sdk, string work, string target, bool graph = true, bool restore = false, string extra = "")
     {
-        Directory.CreateDirectory(work + "-scratch");
-        Run("bash", [IntegrationDir + "/raw_namespace.sh", sdk, work, work + "-scratch", "msbuild", TRoot,
-            .. restore ? new[] { "-restore" } : [], "-t:" + target, "-m:4", .. graph ? new[] { "-graphBuild" } : [],
-            "-p:Configuration=Release", "-p:UseSharedCompilation=false",
-            "-p:PathMap=/__rules_msbuild_graph/output/workspace=/_/workspace%2C/__rules_msbuild_graph/sdk=/_/sdk",
-            .. extra == "" ? Array.Empty<string>() : [extra]]);
+        RawMsbuild(sdk, work, [TRoot, .. restore ? new[] { "-restore" } : [], "-t:" + target, "-m:4",
+            .. graph ? new[] { "-graphBuild" } : [], .. extra == "" ? Array.Empty<string>() : [extra]]);
     }
 
     string[] TraversalBaseline(string sdk, string archive, string fixture, string results, string property = "")

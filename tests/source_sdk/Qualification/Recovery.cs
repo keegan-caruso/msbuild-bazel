@@ -2,7 +2,7 @@ internal sealed partial class Qualification
 {
     private static string SdkArchive(string workspace) =>
         Directory.EnumerateFiles(Combine(workspace, "bazel-out"), "sdk.tar.gz", SearchOption.AllDirectories)
-            .Single(path => GetFileName(GetDirectoryName(path)) == "sdk.generated");
+            .Single(path => GetFileName(GetDirectoryName(path)) == "archive.generated");
 
     private void Recover(Options options)
     {
@@ -68,10 +68,12 @@ internal sealed partial class Qualification
             Dictionary<string, Input> files = [];
             var rows = Actions(log, files);
             var producers = rows.Where(x => x.mnemonic == "SourceSdkBuild").ToArray();
-            Require(producers.All(x => x.cacheHit) && (edit || producers.Length == 1), "Expected a cached SDK producer");
+            var archives = rows.Where(x => x.mnemonic == "SourceSdkArchive").ToArray();
+            Require(producers.All(x => x.cacheHit) && archives.All(x => x.cacheHit) &&
+                (edit || (producers.Length == 1 && archives.Length == 1)), "Expected a cached SDK producer and archive");
             if (smokeOnly)
             {
-                Require(producers[0].sdkDigests is [var digest] && digest == sdkArchiveSha256, "Recovered SDK digest differs");
+                Require(archives[0].sdkDigests is [var digest] && digest == sdkArchiveSha256, "Recovered SDK digest differs");
                 Require(rows.All(x => x.mnemonic == "TestRunner" || x.cacheHit) && rows.Any(x => x.mnemonic == "MSBuildGraph"),
                     "Expected cached smoke graph");
                 Require(result.Lines.Contains("SDK_FROM_SOURCE=" + runtimeVersion), "Unexpected smoke runtime version");

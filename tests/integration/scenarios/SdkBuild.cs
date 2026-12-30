@@ -3,7 +3,6 @@ using System.Diagnostics;
 internal sealed partial class Scenario
 {
     private const string AppProject = "App/App.csproj", LibraryCode = "Library/Code.cs", AppGraph = "app_graph(name=\"graph\"";
-    private const string SdkPathMap = "-p:PathMap=/__rules_msbuild_graph/output/workspace=/_/workspace%2C/__rules_msbuild_graph/sdk=/_/sdk";
     private string Authored => Scratch + "/authored";
 
     private void StagePackages(string source, params string[] labels)
@@ -23,16 +22,27 @@ internal sealed partial class Scenario
         }
     }
 
+    // Compare plain and graph MSBuild in their own workspaces with the same debug roots as GraphBuild.
+    private static string RawMsbuild(string sdk, string workspace, params string[] args)
+    {
+        var home = Directory.CreateDirectory(workspace + "-scratch").FullName;
+        return Run("env", ["-i", "--chdir=" + workspace, "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "TZ=UTC",
+            "DOTNET_ROOT=" + sdk, "DOTNET_HOST_PATH=" + sdk + "/dotnet", "NUGET_PACKAGES=" + workspace + "/.nuget",
+            "HOME=" + home, "DOTNET_CLI_HOME=" + home, "TMPDIR=" + home, "DOTNET_CLI_TELEMETRY_OPTOUT=1",
+            "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1", "DOTNET_NOLOGO=1", "MSBUILDDISABLENODEREUSE=1",
+            sdk + "/dotnet", "msbuild", "-p:Configuration=Release", "-p:UseSharedCompilation=false",
+            $"-p:PathMap={workspace}=/_/workspace%2C{sdk}=/_/sdk", ..args]);
+    }
+
     private string SdkRawBuild(string sdk, string source, string row, string project, bool graph,
-        string target = "Build", string property = SdkPathMap, bool parallel = true)
+        string target = "Build", string property = "", bool parallel = true)
     {
         var dir = Scratch + "/" + row;
         Copy(source, dir);
-        Directory.CreateDirectory(dir + "-scratch");
         string[] mode = graph ? ["-graphBuild"] : [];
         string[] jobs = parallel ? ["-m:4"] : [];
-        var output = Run("bash", [IntegrationDir + "/raw_namespace.sh", sdk, dir, dir + "-scratch", "msbuild",
-            project, "-restore", "-t:" + target, ..jobs, ..mode, "-p:Configuration=Release", "-p:UseSharedCompilation=false", property]);
+        var output = RawMsbuild(sdk, dir, [project, "-restore", "-t:" + target, ..jobs, ..mode,
+            .. property == "" ? Array.Empty<string>() : [property]]);
         Write($"{Temp}/{row}.log", output);
         return dir;
     }

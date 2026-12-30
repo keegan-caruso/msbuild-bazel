@@ -149,13 +149,12 @@ internal static partial class Preparation
             ["eng/native/version/runtime_version.h"] = "MajorVersion 0\nRuntimeProductVersion 0.0.0-dev\n",
             ["artifacts/obj/_version.h"] = "generated product 10.0.0",
             ["artifacts/obj/runtime_version.h"] = "generated runtime 10.0.0",
-            ["build-native.sh"] = "old", ["src/native/keep.txt"] = "authored",
+            ["src/native/keep.txt"] = "authored",
         };
         using (var writer = new TarWriter(File.Create(Combine(source, "source.tar")), TarEntryFormat.Ustar))
             foreach (var pair in files)
                 AddText(writer, pair.Key, pair.Value);
-        foreach (string name in new[] { "toolchain.tar", "bwrap", "Task.csproj" })
-            File.WriteAllText(Combine(source, name), "<Project/>");
+        File.WriteAllText(Combine(source, "Task.csproj"), "<Project/>");
         foreach (string component in new[] { "host", "support", "crypto", "compression", "libraries" })
         {
             string output = Combine(root, component);
@@ -167,11 +166,20 @@ internal static partial class Preparation
                 using var text = new StreamReader(entry.DataStream!);
                 seen.Add(entry.Name, text.ReadToEnd());
             }
-            Require(seen.Count == files.Count && files.All(pair => pair.Key == "build-native.sh" || pair.Value == seen[pair.Key]),
+            Require(seen.Count == files.Count && files.All(pair => pair.Value == seen[pair.Key]),
                 "Component changed authored inputs");
-            foreach (var token in new[] { "-ninja", "-clang18 -arm64", "export CC=clang-18 CXX=clang++-18", "ubuntu/26.04", "clang version 18.1.8" })
-                Require(seen["build-native.sh"].Contains(token), "Missing native command: " + token);
+            var script = File.ReadAllText(Combine(output, "build-native.sh"));
+            foreach (var token in new[] { "-ninja", "-clang18 -arm64", "export CC=clang-18 CXX=clang++-18", "debian/13", "clang version 18.1.8" })
+                Require(script.Contains(token), "Missing native command: " + token);
         }
+    }
+
+    static string[] SyntheticProducts(string native)
+    {
+        string manifest = Combine(native, "products.json");
+        if (!File.Exists(manifest))
+            manifest = Combine(native, "acquisition.json");
+        return Read(manifest)["products"]!.AsObject().Select(p => p.Value!.ToString()).ToArray();
     }
 
     static void NativeSynthetic(string workspace, string report)
@@ -182,16 +190,14 @@ internal static partial class Preparation
         Require(!Directory.Exists(report), "Expected a fresh report directory");
         Directory.CreateDirectory(report);
         var native = Combine(workspace, "native");
-        string manifest = Combine(native, "products.json");
-        string[] products = File.Exists(manifest) ? Read(manifest)["products"]!.AsObject().Select(p => p.Value!.ToString()).ToArray()
-            : ["libcoreclr.so", "libclrjit.so", "corerun"];
+        var products = SyntheticProducts(native);
         Require(products.All(name => Regex.IsMatch(name, @"\A[a-zA-Z0-9_][a-zA-Z0-9_.-]*\z")), "Invalid native product name");
         string library = products.First(name => name.EndsWith(".so"));
-        string source = Combine(native, "source.tar"), toolchain = Combine(native, "toolchain.tar");
+        string source = Combine(native, "source.tar"), build = Combine(native, "build-native.sh");
         var records = new List<object>();
         void Fixture(int value, int add = 0, bool missing = false)
         {
-            List<string> script = ["set -euo pipefail", "test ! -e /work/runtime", "test ! -e /opt/rules_msbuild-toolchain",
+            List<string> script = ["set -euo pipefail",
                 """test "$TZ" = UTC; test "$SOURCE_DATE_EPOCH" = 315532800; test "$ZERO_AR_DATE" = 1""",
                 """test "$EXTRA_LDFLAGS" = -Wl,--build-id=sha1""",
                 "mkdir result", "cc -shared -fPIC fixture.c \"$EXTRA_LDFLAGS\" -o result/" + library];
@@ -199,7 +205,7 @@ internal static partial class Preparation
                 script.Add("cp " + (name.EndsWith(".so") ? "result/" + library : "/bin/true") + " result/" + name);
             script.Add("tar --sort=name --mtime=@0 --owner=0 --group=0 -cf result.tar -C result .");
             using var tar = new TarWriter(File.Create(source), TarEntryFormat.Ustar);
-            AddText(tar, "build-native.sh", string.Join('\n', script) + "\n");
+            File.WriteAllLines(build, script);
             AddText(tar, "fixture.c", "#include \"value.h\"\n#ifndef QUALIFICATION_TOOL_ADD\n#define QUALIFICATION_TOOL_ADD 0\n#endif\nint fixture_value(void) { return VALUE + QUALIFICATION_TOOL_ADD + " + add + "; }\n");
             if (!missing)
                 AddText(tar, "value.h", "#define VALUE " + value + "\n");
@@ -241,6 +247,7 @@ internal static partial class Preparation
             Require(!value.HasValue || ran.SequenceEqual(execute ? ["//native:runtime"] : Array.Empty<string>()), "Unexpected action count: " + name);
         }
 
+        var savedBuild = File.ReadAllBytes(build);
         File.Move(source, source + ".saved");
         try
         {
@@ -255,35 +262,21 @@ internal static partial class Preparation
             Check("header-change", 8, true);
             Fixture(7);
             Check("restore-from-cache", 7, false);
-            File.Move(toolchain, toolchain + ".saved");
-            try
-            {
-                int count = 0;
-                using (var reader = new TarReader(File.OpenRead(toolchain + ".saved")))
-                using (var writer = new TarWriter(File.Create(toolchain)))
-                {
-                    while (reader.GetNextEntry() is { } entry)
-                    {
-                        if (entry.Name != "usr/bin/cc")
-                            writer.WriteEntry(entry);
-                        else
-                        {
-                            count++;
-                            AddText(writer, entry.Name, "#!/bin/sh\nexec /usr/bin/clang -DQUALIFICATION_TOOL_ADD=1 \"$@\"\n", (UnixFileMode)0x1ed);
-                        }
-                    }
-                }
-                Require(count == 1, "Expected exactly one compiler");
-                Check("tool-change", 8, true);
-            }
-            finally { File.Move(toolchain + ".saved", toolchain, true); }
-            Check("tool-restored", 7, false);
+            var original = File.ReadAllText(build);
+            File.WriteAllText(build, original.Replace("cc -shared", "cc -DQUALIFICATION_TOOL_ADD=1 -shared"));
+            try { Check("flags-change", 8, true); }
+            finally { File.WriteAllText(build, original); }
+            Check("flags-restored", 7, false);
             Fixture(7, missing: true);
             Check("missing-header", null, true);
             Fixture(9);
             Check("retry-after-failure", 9, true);
         }
-        finally { File.Move(source + ".saved", source, true); }
+        finally
+        {
+            File.Move(source + ".saved", source, true);
+            File.WriteAllBytes(build, savedBuild);
+        }
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

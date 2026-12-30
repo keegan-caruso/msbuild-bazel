@@ -21,7 +21,7 @@ def unified_artifact_tools(ctx):
     tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
     return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
 
-def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", controller = None, extra_tools = [], **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", extra_tools = [], **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -31,11 +31,10 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         transitive: Additional input depsets.
         mode: Select "artifact_tools", "launcher", or "unified" for commands that
             require unified native tools or the in-tree managed helper. Use "managed" for in-tree changes.
-        controller: Explicit downloaded SDK provider for bootstrap actions that cannot resolve the SDK toolchain.
         extra_tools: Additional execution-platform tools invoked by ArtifactTools.
         **kwargs: Remaining ctx.actions.run options.
     """
-    tools = ctx.toolchains[NATIVE_TOOLS_TYPE] if controller == None else None
+    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
     if mode not in ["artifact_tools", "launcher", "unified", "managed"]:
         fail("Unknown ArtifactTools action mode: " + repr(mode))
     toolchain = NATIVE_TOOLS_TYPE
@@ -45,10 +44,10 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
     elif tools and (mode == "artifact_tools" or mode == "unified" and getattr(tools, "unified", False)):
         executable = tools.artifact_tools
     else:
-        sdk = controller if controller != None else ctx.toolchains[TOOLCHAIN]
+        sdk = ctx.toolchains[TOOLCHAIN]
         if sdk == None:
             fail("No ArtifactTools native helper or MSBuild SDK toolchain is registered for this execution platform")
-        toolchain = None if controller != None else TOOLCHAIN
+        toolchain = TOOLCHAIN
         executable = sdk.dotnet
         arguments = [sdk.runner.path] + arguments
         runtime = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support])

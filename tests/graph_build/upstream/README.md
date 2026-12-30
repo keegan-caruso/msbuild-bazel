@@ -2,7 +2,7 @@
 
 The managed `source-trials` command qualifies five Pipelines body edits in an independently qualified Linux ARM64 source-runtime product. It needs a fresh input-only closure (`product-recovery close`) and uses the shared managed recovery controls for reviewed edits and log inspection. Baseline is reported separately from the five cycles. Not an API/native rebuild benchmark, raw MSBuild comparison, or performance evidence until run.
 
-Production rules and harness are separate inputs: freeze production revision `$QUALIFIED_REVISION` (complete product qualification must pass first), use the reviewed harness commit containing this file, and record its commit and SHA256. Never substitute an unreviewed checkout as the oracle. Prerequisites: qualified product workspace, SDK 11.0.100 graph, exact qualification mappings + verified SHA256, strict `runtime_test` JSON oracle, healthy shared AC/CAS with seeded Bazel actions, Ubuntu 26 ARM64 worker, and fresh workspace + empty output base on guest-local storage with sufficient disk/memory. Use read-only credentials. The harness disables Bazel uploads and verifies fresh graph execution for the edits.
+Production rules and harness are separate inputs: freeze production revision `$QUALIFIED_REVISION` (complete product qualification must pass first), use the reviewed harness commit containing this file, and record its commit and SHA256. Never substitute an unreviewed checkout as the oracle. Prerequisites: qualified product workspace, SDK 11.0.101 graph, exact qualification mappings + verified SHA256, strict `runtime_test` JSON oracle, healthy shared AC/CAS with seeded Bazel actions, Debian 13 ARM64 worker, and fresh workspace + empty output base on guest-local storage with sufficient disk/memory. Use read-only credentials. The harness disables Bazel uploads and verifies fresh graph execution for the edits.
 
 Place frozen production rules at `$TRIAL_ROOT/rules` and harness checkout at `$HARNESS`. Set `RULES_MSBUILD_DOTNET_ROOT`, `RULES_MSBUILD_BAZELISK`, `BAZELISK_HOME` (guest tools/cache), and `RULES_MSBUILD_BAZEL_CACHE_URL` (do not rely on `setup.json` or ambient defaults):
 
@@ -27,7 +27,7 @@ Verify `rev-parse HEAD` matches the frozen revision (`--revision` only records i
 
 ## Graph qualification
 
-Run these commands from the repository root on the qualified Linux ARM64 worker. Use fresh directories outside the workspace. The raw controls need the pinned SDK and the stable-path host from `runtime_raw.sh`.
+Run these commands from the repository root on the qualified Linux ARM64 worker. Use fresh directories outside the workspace. The raw controls use the pinned SDK, the actual workspace paths and the clean environment from `runtime_raw.sh`.
 
 ```sh
 project=tests/graph_build/upstream/Qualification/Qualification.csproj
@@ -44,7 +44,7 @@ For `complete-remote`, use `--phase producer --cache-url URL` on the producer, s
 
 Use the [pre-retirement checkout](https://github.com/keegan-caruso/msbuild-bazel/tree/a7c86358984de8c60915fca651fb8a525895a0f3) for project-store fault injection (`runtime_cache_faults.py`), producer/consumer snapshot recovery (`runtime_remote.py`), raw replay omissions, and qualification Restore exemptions (`benchmarks/runtime_qualification.py` and `benchmarks/qualification.py --cached-edits`). Run the scripts with `--help` at that revision and use its [performance instructions](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
 
-For current checks use `complete-remote` for Bazel Restore and graph hits, `http-recovery` for same-host native Linux x64 HTTP action recovery, and `benchmark` for raw-versus-graph output parity. The HTTP control uses Python for the bounded cache fixture and POSIX process-group termination on a miss. Forced rebuilds execute a fresh graph. The diagnostic compiler inventories distinguish incremental raw builds from full graph execution.
+For current checks use `complete-remote` for Bazel Restore and graph hits, `http-recovery` for same-guest Debian 13 ARM64 HTTP action recovery, and `benchmark` for raw-versus-graph output parity. The HTTP control uses Python for the bounded cache fixture and POSIX process-group termination on a miss. Forced rebuilds execute a fresh graph. The diagnostic compiler inventories distinguish incremental raw builds from full graph execution.
 
 ## Standalone runtime experiments
 

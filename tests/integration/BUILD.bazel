@@ -151,17 +151,13 @@ integration(
     name = "catalog_web",
     data = ["catalog-web.bazel.in"],
     fixture = "catalog-web",
-    helpers = ["raw_namespace.sh"],
     inherit = ["SDK_WEB_CACHE_URL"],
     platforms = LINUX,
 )
 
 integration(
     name = "sdk_web",
-    helpers = [
-        "raw_namespace.sh",
-        "WebProgram.cs.txt",
-    ],
+    helpers = ["WebProgram.cs.txt"],
     inherit = ["SDK_WEB_CACHE_URL"],
     platforms = LINUX,
 )
@@ -217,10 +213,7 @@ integration(
 integration(
     name = "traversal",
     fixture = "traversal",
-    helpers = [
-        "CompilationLog.cs.txt",
-        "raw_namespace.sh",
-    ],
+    helpers = ["CompilationLog.cs.txt"],
     inherit = ["TRAVERSAL_SLICE"],
     platforms = ARM,
 )
@@ -229,7 +222,6 @@ integration(
     integration(
         name = name,
         fixture = name,
-        helpers = ["raw_namespace.sh"],
         platforms = ARM,
     )
     for name in [

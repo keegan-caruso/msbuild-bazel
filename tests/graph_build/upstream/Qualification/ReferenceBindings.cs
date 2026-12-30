@@ -1,5 +1,9 @@
 internal static partial class Program
 {
+    // Logical paths in the serialized raw reference inventory.
+    const string Stable = "/__rules_msbuild_graph/output/workspace";
+    const string StableSdk = "/__rules_msbuild_graph/sdk";
+
     static string WorkspacePath(string path)
     {
         const string prefix = Stable + "/";

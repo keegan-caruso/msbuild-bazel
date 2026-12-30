@@ -44,9 +44,10 @@ internal static partial class Preparation
         var config = Read(Combine(Base, "config.json"));
         var release = File.ReadLines("/etc/os-release").Where(line => line.Contains('=')).Select(line => line.Split('=', 2))
             .ToDictionary(pair => pair[0], pair => pair[1].Trim('"'));
-        Require(release["ID"] == "ubuntu" && release["VERSION_ID"] == "26.04", "Use the qualified Ubuntu 26.04 boundary");
+        Require(release["ID"] == "debian" && release["VERSION_ID"] == "13" && Digest("/etc/rules-msbuild-toolchain.json") == WorkerPin,
+            "Use the pinned Debian 13 worker");
         if (mode == "producer" && config["preparedSha256"] == null)
-            Run("bash", ["-ec", "for tool in clang-18 cmake ninja pkg-config bwrap; do command -v \"$tool\"; done"]);
+            Run("bash", ["-ec", "for tool in clang-18 cmake ninja pkg-config; do command -v \"$tool\"; done"]);
 
         string version = config["bazelVersion"]!.ToString(), cache = config["cacheUrl"]!.ToString();
         Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", version);
@@ -78,7 +79,7 @@ internal static partial class Preparation
             }
             action(Evidence(name) + ".log");
             Complete(name);
-            Run("fstrim", ["/"]);
+            TrimGuest();
             Console.WriteLine("PASS: " + name);
         }
         Step("tools", log =>
@@ -89,7 +90,6 @@ internal static partial class Preparation
         });
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         ProbeCache(cache, mode == "consumer", client);
-        Run("bwrap", ["--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "/bin/true"]);
 
         if (mode == "consumer")
         {
@@ -117,7 +117,7 @@ internal static partial class Preparation
                 finally { RunProcess(Bazel("shutdown")); }
             }, bootstrap);
             RemoveDirectory(bootstrap);
-            Run("fstrim", ["/"]);
+            TrimGuest();
             return;
         }
 
@@ -185,10 +185,10 @@ internal static partial class Preparation
                 File.Copy(path, Base + "/evidence/preparation-" + GetFileName(path), true);
         RemoveDirectory(preparation);
         RemoveDirectory(seedBase);
-        Run("fstrim", ["/"]);
+        TrimGuest();
         foreach (string directory in new[] { Combine(Root, ".cache"), Base + "/repository-cache", "/root/.cache/bazel" })
             RemoveDirectory(directory);
-        Run("fstrim", ["/"]);
+        TrimGuest();
     }
 
     static void Download(string path, string url, string expected)

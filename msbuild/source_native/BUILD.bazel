@@ -1,7 +1,6 @@
 _FILES = glob([
     "*.bzl",
     "*.cs.txt",
-    "*.json",
 ])
 
 exports_files(_FILES)

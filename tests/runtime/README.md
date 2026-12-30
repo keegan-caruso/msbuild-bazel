@@ -1,6 +1,6 @@
 # Runtime preparation and measurement
 
-For an app built against the source runtime, use `python3 scripts/setup-source-runtime.py OUTPUT`. Keep the owned output directory to resume or run the app. The Apple Container controller and its saved run command work without a host SDK. On Linux the setup stages use the pinned SDK.
+For an app built against the source runtime, use `python3 scripts/setup-source-runtime.py OUTPUT`. Keep the owned output directory to resume or run the app. The Apple Container controller and its saved run command work without a host SDK. On Linux the setup stages use the pinned SDK in the [Debian 13 ARM64 worker](../../docs/support.md#debian-13-arm64-worker-image).
 
 For individual stages on the matching Linux worker, run the drivers from the repository root. The launcher preserves the caller's working directory. Give each preparation and report a fresh destination.
 
@@ -15,9 +15,10 @@ mkdir -p "$OUTPUT"
 
 | Command | Inputs and purpose |
 | --- | --- |
-| `downloaded SOURCE OUTPUT --slice=runtime-product --architecture=arm64` | Prepare the pinned runtime graph from its verified source archive. The x64 product requires native Linux x64. |
-| `application WORKSPACE NATIVE` | Compose a separate copy of the managed workspace with its prepared native inputs. |
-| `native SOURCE OUTPUT --ninja --jobs=4` | Prepare the native runtime fixture. Use `native-synthetic WORKSPACE REPORT` for edit and recovery controls in a prepared fixture. |
+| `downloaded SOURCE OUTPUT --slice=runtime-product --architecture=arm64 --distdir=DIRECTORY` | Prepare the pinned runtime graph from its verified source archive. The package update populates the directory for offline framework selection. |
+| `application WORKSPACE NATIVE` | Add the app and native declarations to a fresh copy of the managed workspace. |
+| `native SOURCE OUTPUT --ninja --jobs=4` | Prepare CoreCLR under `OUTPUT/native`. Add `--product` for the complete runtime. Use `native-synthetic WORKSPACE REPORT` for edit and recovery controls in a prepared Bazel fixture. |
+| `native component OUTPUT/native OUTPUT/NAME NAME --ninja --jobs=4` | Prepare `libraries` and `host` separately for the complete runtime. Pass `OUTPUT` as `NATIVE` to `application`. |
 | `demo pack --workspace WORKSPACE --archive FILE` | Export a source-only checkpoint for `scripts/setup-runtime-demo.py`. The controller owns producer and consumer provisioning. |
 
 ## Compare a prepared CI workload
@@ -33,4 +34,4 @@ Use the [graph qualification commands](../graph_build/upstream/README.md) to pre
 "${measure[@]}" compare "$RAW_REPORT/summary.json" "$REPORT/summary.json" --case=unchanged
 ```
 
-Use `--phase=producer` without `--seed-report` or `--demo` to write a seed. The default test policy requires execution. Use `--test-cache=yes` on both workers and `--require-test-recovery` on the demo consumer to check recovery of all nine test results. For direct case and binary parity, `verify WORKSPACE RAW_RESULTS REPORT --sdk-absent` also runs the raw suites in Bubblewrap with the SDK hidden.
+Use `--phase=producer` without `--seed-report` or `--demo` to write a seed. The default test policy requires execution. Use `--test-cache=yes` on both workers and `--require-test-recovery` on the demo consumer to check recovery of all nine test results. For direct case and binary parity, use `verify WORKSPACE RAW_RESULTS REPORT`.

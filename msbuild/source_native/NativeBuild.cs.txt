@@ -6,22 +6,15 @@ using System.Formats.Tar;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Runtime.InteropServices;
 
-// Standalone runtime and SDK actions use the pinned worker. Older qualification
-// workspaces still supply a launcher and an archived filesystem.
 public sealed class NativeBuild
 {
-    public string? Sandbox { get; set; }
     public bool SdkProduct { get; set; }
-    public bool SystemBwrap { get; set; }
     public string Toolchain { get; set; } = null!;
     public string Sources { get; set; } = null!;
     public string? SdkStage { get; set; }
     public string[] SdkInputs { get; set; } = [];
     public string? Bootstrap { get; set; }
-    public string? ScriptFile { get; set; }
-    public string[] Dependencies { get; set; } = [];
     public string Script { get; set; } = null!;
     public string Output { get; set; } = null!;
     public string[] Products { get; set; } = [];
@@ -29,16 +22,12 @@ public sealed class NativeBuild
 
     internal static NativeBuild Parse(string[] args)
     {
-        var systemBwrap = args.Length != 0 && args[^1] == "--system-bwrap";
-        if (systemBwrap) args = args[..^1];
         var sdkProduct = args.Length != 0 && args[^1] == "--sdk-product";
         if (sdkProduct) args = args[..^1];
         string? stage = null;
         var inputs = new List<string>();
         string? bootstrap = null;
-        string? scriptFile = null;
-        var dependencies = new List<string>();
-        while (args.Length >= 2 && args[^2] is "--sdk-stage" or "--sdk-input" or "--bootstrap" or "--dependency" or "--script-file")
+        while (args.Length >= 2 && args[^2] is "--sdk-stage" or "--sdk-input" or "--bootstrap")
         {
             var path = args[^1];
             switch (args[^2])
@@ -46,28 +35,22 @@ public sealed class NativeBuild
                 case "--sdk-stage": stage = Path.GetFullPath(path); break;
                 case "--sdk-input": inputs.Add(Path.GetFullPath(path)); break;
                 case "--bootstrap": bootstrap = Path.GetFullPath(path); break;
-                case "--script-file": scriptFile = Path.GetFullPath(path); break;
-                case "--dependency": dependencies.Add(Path.GetFullPath(path)); break;
             }
             args = args[..^2];
         }
-        dependencies.Reverse();
-        if (args.Length < 6) throw new ArgumentException("Expected execution mode, toolchain, sources, script, archive and product outputs");
-        bool worker = args[0] == "--worker";
-        if (worker && (systemBwrap || scriptFile != null || dependencies.Count != 0))
-            throw new ArgumentException("Unexpected archived toolchain options for a worker build");
+        if (args.Length < 6 || args[0] != "--worker" || args.Skip(5).Any(arg => arg.StartsWith("--", StringComparison.Ordinal)))
+            throw new ArgumentException("Expected --worker, lock digest, sources, script, archive and product outputs");
         if ((sdkProduct || stage != null) && bootstrap == null)
             throw new ArgumentException("SDK builds require --bootstrap");
         if (inputs.Count != 0 && stage == null)
             throw new ArgumentException("SDK inputs require --sdk-stage");
-        if (worker && bootstrap != null && args[3] != "build-native.sh")
+        if (bootstrap != null && args[3] != "build-native.sh")
             throw new ArgumentException("Worker SDK builds require build-native.sh from the source archive");
         return new NativeBuild
         {
             SdkStage = stage, SdkInputs = inputs.ToArray(), SdkProduct = sdkProduct,
-            SystemBwrap = systemBwrap, Bootstrap = bootstrap, ScriptFile = scriptFile, Dependencies = dependencies.ToArray(),
-            Sandbox = worker ? null : Path.GetFullPath(args[0]), Toolchain = Path.GetFullPath(args[1]),
-            Sources = Path.GetFullPath(args[2]), Script = worker && bootstrap == null ? Path.GetFullPath(args[3]) : args[3],
+            Bootstrap = bootstrap, Toolchain = Path.GetFullPath(args[1]),
+            Sources = Path.GetFullPath(args[2]), Script = bootstrap == null ? Path.GetFullPath(args[3]) : args[3],
             Output = Path.GetFullPath(args[4]), Products = args.Skip(5).Select(Path.GetFullPath).ToArray()
         };
     }
@@ -110,87 +93,6 @@ public sealed class NativeBuild
         return start;
     }
 
-    // Linux statx has a fixed 256-byte ABI; only the requested UID is consumed.
-    [StructLayout(LayoutKind.Explicit, Size = 256)]
-    private struct FileStatus
-    {
-        [FieldOffset(0)] public uint Mask;
-        [FieldOffset(20)] public uint UserId;
-    }
-    [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
-    private static extern int Status(int directory, string path, int flags, uint mask, out FileStatus status);
-
-    public static string SelectSandbox(string declared, bool systemBwrap)
-    {
-        if (!systemBwrap) return declared;
-        const string launcher = "/usr/bin/bwrap";
-        if (!OperatingSystem.IsLinux()) throw new InvalidOperationException("--system-bwrap requires Linux");
-        foreach (var path in new[] { "/", "/usr", "/usr/bin", launcher })
-        {
-            // AT_FDCWD, AT_SYMLINK_NOFOLLOW, STATX_UID.
-            if (Status(-100, path, 0x100, 0x8, out var status) != 0)
-                throw new IOException("Cannot inspect System Bubblewrap path ownership: " + path, new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
-            if ((status.Mask & 0x8) == 0 || status.UserId != 0)
-                throw new InvalidOperationException("System Bubblewrap paths must be owned by root: " + path);
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("System Bubblewrap path must not be a symlink: " + path);
-            if ((File.GetUnixFileMode(path) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
-                throw new InvalidOperationException("System Bubblewrap path must not be group/other writable: " + path);
-        }
-        // Ubuntu's packaged launcher has a path-bound AppArmor profile. Its
-        // root-owned OS installation is an explicit execution prerequisite;
-        // all compiler inputs and the required launcher bytes remain declared.
-        if ((File.GetUnixFileMode(launcher) & UnixFileMode.UserExecute) == 0)
-            throw new InvalidOperationException("System Bubblewrap is not executable: " + launcher);
-        using var expected = File.OpenRead(declared);
-        using var actual = File.OpenRead(launcher);
-        var expectedHash = Convert.ToHexString(SHA256.HashData(expected));
-        var actualHash = Convert.ToHexString(SHA256.HashData(actual));
-        if (expectedHash != actualHash)
-            throw new InvalidOperationException("System Bubblewrap SHA-256 differs from declared input (declared " + expectedHash + ", /usr/bin/bwrap " + actualHash + "). Install the pinned Bubblewrap package or omit --system-bwrap on a host permitting the declared launcher.");
-        return launcher;
-    }
-    private ProcessStartInfo ArchivedProcess(string launcher, string scratch, string source)
-    {
-        var root = Directory.CreateDirectory(Path.Combine(scratch, "root")).FullName;
-        TarFile.ExtractToDirectory(Toolchain, root, false);
-        if (ScriptFile != null)
-        {
-            if (Script != "/source/build-native.sh") throw new ArgumentException("Script override requires /source/build-native.sh");
-            File.Copy(ScriptFile, Path.Combine(source, "build-native.sh"), true);
-        }
-        var dependencyRoot = Path.Combine(scratch, "dependencies");
-        if (Dependencies.Length != 0)
-        {
-            Directory.CreateDirectory(dependencyRoot);
-            foreach (var dependency in Dependencies) TarFile.ExtractToDirectory(dependency, dependencyRoot, false);
-        }
-        var start = new ProcessStartInfo(SelectSandbox(launcher, SystemBwrap));
-        foreach (var arg in new[] { "--die-with-parent", "--unshare-all", "--new-session", "--cap-drop", "ALL",
-            "--ro-bind", root, "/", "--bind", source, "/source", "--proc", "/proc", "--dev", "/dev",
-            "--tmpfs", "/tmp" })
-            start.ArgumentList.Add(arg);
-        if (Dependencies.Length != 0)
-            foreach (var arg in new[] { "--ro-bind", dependencyRoot, "/tmp/component-inputs" })
-                start.ArgumentList.Add(arg);
-        if (SdkStage != null)
-        {
-            foreach (var arg in new[] { "--ro-bind", SdkStage, "/tmp/sdk-stage.sh" })
-                start.ArgumentList.Add(arg);
-            foreach (var input in SdkInputs)
-                foreach (var arg in new[] { "--ro-bind", input, "/tmp/sdk-inputs/" + Path.GetFileName(input) })
-                    start.ArgumentList.Add(arg);
-        }
-        // Pin the ZIP epoch inside the namespace. Both runtime pins forward
-        // EXTRA_LDFLAGS through eng/native/build-commons.sh to CMake.
-        foreach (var arg in new[] { "--chdir", "/source", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
-            "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--setenv", "TZ", "UTC",
-            "--setenv", "SOURCE_DATE_EPOCH", "315532800", "--setenv", "ZERO_AR_DATE", "1",
-            "--setenv", "EXTRA_LDFLAGS", "-Wl,--build-id=sha1", "--", "/bin/bash", Script })
-            start.ArgumentList.Add(arg);
-        return start;
-    }
-
     public bool Execute() => Execute("/etc/rules-msbuild-toolchain.json");
 
     private static void RunFileTool(string tool, params string[] args)
@@ -205,9 +107,8 @@ public sealed class NativeBuild
     internal bool Execute(string workerManifest)
     {
         var scratch = Path.Combine(Path.GetDirectoryName(Output)!, "native-scratch");
-        if (Sandbox == null) VerifyWorker(Toolchain, workerManifest);
-        bool workerSdk = Sandbox == null && Bootstrap != null;
-        if (workerSdk)
+        VerifyWorker(Toolchain, workerManifest);
+        if (Bootstrap != null)
         {
             // F# Source Link and LLD version definitions embed absolute paths.
             // linux-sandbox supplies a private disk-backed temp mount per action.
@@ -221,7 +122,7 @@ public sealed class NativeBuild
             var source = Directory.CreateDirectory(Path.Combine(scratch, "source")).FullName;
             TarFile.ExtractToDirectory(Sources, source, false);
             if (Bootstrap != null) TarFile.ExtractToDirectory(Bootstrap, source, false);
-            var start = Sandbox == null ? WorkerProcess(scratch, source) : ArchivedProcess(Sandbox, scratch, source);
+            var start = WorkerProcess(scratch, source);
             start.RedirectStandardOutput = start.RedirectStandardError = true;
             using var child = Process.Start(start)!;
             child.OutputDataReceived += (_, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
@@ -236,8 +137,7 @@ public sealed class NativeBuild
                 {
                     if (Directory.Exists(destination)) Directory.Delete(destination);
                     // The private temp mount and the execroot can be separate filesystems.
-                    if (workerSdk) RunFileTool("/bin/mv", item, destination);
-                    else Directory.Move(item, destination);
+                    RunFileTool("/bin/mv", item, destination);
                 }
                 else
                 {
@@ -248,7 +148,7 @@ public sealed class NativeBuild
         }
         finally
         {
-            if (workerSdk) File.Delete(Path.Combine(Path.GetDirectoryName(Output)!, "repositories.log"));
+            if (Bootstrap != null) File.Delete(Path.Combine(Path.GetDirectoryName(Output)!, "repositories.log"));
             if (Directory.Exists(scratch)) Directory.Delete(scratch, true);
         }
     }

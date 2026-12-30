@@ -51,24 +51,6 @@ internal sealed partial class Qualification
         string folder = options.Paths(1)[0], hash = Combine(folder, "hash.json");
         var probe = Probe(folder, "Sdk", sdk);
         Dot(Rules, [probe, Tool("GraphBuild"), sdk, hash, .. copy ? new[] { Combine(folder, "owned-sdk") } : Array.Empty<string>()]);
-        if (OperatingSystem.IsLinux())
-        {
-            string mount = Directory.CreateDirectory(Combine(folder, "borrowed")).FullName;
-            string payload = Combine(mount, "payload");
-            File.WriteAllText(payload, "original");
-            using var child = Interactive("/usr/bin/bwrap", "--die-with-parent", "--unshare-user", "--unshare-pid",
-                "--unshare-ipc", "--unshare-uts", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--ro-bind", mount, mount,
-                "/usr/bin/python3", Host, "borrowed", payload);
-            try
-            {
-                Require(Receive(child) == "ready", "Borrowed mount was writable");
-                File.WriteAllText(payload, "changed");
-                child.StandardInput.WriteLine();
-            }
-            finally { Close(child); }
-            Write(Combine(folder, "ownership.json"), new { childWritesRejected = true, externalMutationVisible = true,
-                scope = "borrowed bind-mount control; deliberately bypasses Bazel input tracking; not a Bazel cache fault" });
-        }
         Console.WriteLine(File.ReadAllText(hash));
     }
 

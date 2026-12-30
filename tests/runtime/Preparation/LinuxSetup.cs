@@ -1,9 +1,16 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using static System.IO.Path;
 
 internal static partial class Preparation
 {
+    static void TrimGuest()
+    {
+        if (File.Exists("/usr/sbin/fstrim"))
+            Run("/usr/sbin/fstrim", ["/"], check: false);
+    }
+
     static ProcessStartInfo LinuxCommand(string output, JsonObject state, string action, string[] application)
     {
         var wrapper = Combine(output, "bazelisk.sh");
@@ -43,7 +50,7 @@ internal static partial class Preparation
     // The parent launcher holds setup.lock from input validation through publication.
     static void LinuxSetup(string output, string archive, string architecture, bool resume)
     {
-        Require(OperatingSystem.IsLinux() && architecture is "arm64" or "x64", "Expected Linux arm64 or x64");
+        Require(OperatingSystem.IsLinux() && architecture == "arm64" && RuntimeInformation.OSArchitecture == Architecture.Arm64, "Expected Linux ARM64");
         string path = Combine(output, "setup.json");
         var state = Read(path);
         Require((string?)state["kind"] == "linux-source-runtime" && (int)state["version"]! == 1, "Unexpected setup state");
@@ -75,7 +82,7 @@ internal static partial class Preparation
             state["stages"]!.AsArray().Add(new JsonObject { ["name"] = name, ["seconds"] = start.Elapsed.TotalSeconds });
             completed.Add(name);
             Save();
-            Run("fstrim", ["/"], check: false);
+            TrimGuest();
         }
         Stage("managed", _ =>
         {

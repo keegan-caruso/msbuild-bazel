@@ -226,8 +226,6 @@ internal sealed class RuntimeHost
         env["FIXTURE_SYSTEM"] = "Linux";
         Cli("missing", "Apple Container", "--worker-memory-gib=12");
         Cli("missing", "does not exist", "--resume");
-        Cli("missing", "together", "--native-toolchain=tc");
-        Cli("missing", "No such file", "--native-toolchain=tc", "--sandbox=bwrap");
         Cli("missing", "endpoint", "--cache-url=ftp://cache");
         Check(!Path.Exists(FileAt("missing")), "Invalid Linux options created output");
         var sdk = Directory.CreateDirectory(FileAt("SDK with spaces")).FullName;

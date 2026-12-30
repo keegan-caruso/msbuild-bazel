@@ -3,7 +3,7 @@
 load("//msbuild:nuget.bzl", "nuget_repositories")
 load("//msbuild/private:sdk_repositories.bzl", "sdk_archive")
 load(":aspnet.bzl", "aspnet_repository")
-load(":native.bzl", "native_repositories")
+load(":native.bzl", "native_repository")
 
 def _prepare(ctx):
     source = json.decode(ctx.read(ctx.attr.source))
@@ -97,7 +97,7 @@ def standalone_repositories(ctx, tag, names):
     native_name = tag.name + "_native"
     bootstrap = tag.name + "_bootstrap"
     web = tag.kind == "aspnetcore-standalone"
-    reserved = [bootstrap, native_name, native_name + "_tools"]
+    reserved = [bootstrap, native_name]
     if web:
         reserved.append(tag.name + "_web")
     for name in reserved:
@@ -106,7 +106,7 @@ def standalone_repositories(ctx, tag, names):
         names[name] = True
     inventory = Label(metadata + "nuget.lock.json")
     nuget_repositories(ctx, packages, inventory, names)
-    native_repositories(native_name, arch, source, "@" + bootstrap + "//:sdk_toolchain", system_bwrap = tag.system_bwrap)
+    native_repository(native_name, arch, source)
     sdk_version = "11.0.100" if tag.version == "10.0.0" else "11.0.101"
     sdk_archive(
         name = bootstrap,

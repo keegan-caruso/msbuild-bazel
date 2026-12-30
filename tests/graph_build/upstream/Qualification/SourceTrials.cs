@@ -9,7 +9,7 @@ internal static partial class Program
         Console.WriteLine("PIPELINES_SHA256=" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(System.IO.Pipelines.PipeOptions).Assembly.Location))));
         """;
 
-    static readonly string[] EvidenceFiles = ["runtime.json", "runtime.launcher.log", "runtime.sdk-absent.log", "runtime.package-sdk-absent.log"];
+    static readonly string[] EvidenceFiles = ["runtime.json", "runtime.launcher.log", "runtime.runtime-only.log", "runtime.package.log"];
 
     static string EvidencePath(JsonNode entry)
     {
@@ -59,7 +59,7 @@ internal static partial class Program
         var proof = JsonNode.Parse(contents["runtime.json"])!.AsObject();
         contents.Remove("runtime.json");
         Write(destination, proof);
-        Require((int)proof["managed"]! > 0 && (int)proof["native"]! > 0 && proof.Flag("sdkAbsentExecution") && proof.Flag("packageVerified"),
+        Require((int)proof["managed"]! > 0 && (int)proof["native"]! > 0 && proof.Flag("runtimeOnlyExecution") && proof.Flag("packageVerified"),
             "Incomplete runtime proof");
         return (proof, contents);
     }
@@ -146,7 +146,7 @@ internal static partial class Program
             const string dll = "System.IO.Pipelines.dll";
             var hashes = proof["binaryHashes"]!.AsObject();
             Require(seen.Add(impl) && (string?)hashes.First(p => p.Key.EndsWith("/" + dll, StringComparison.Ordinal)).Value == impl &&
-                proof.Strings("loadedSourceComponents").Contains(dll) && proof.Strings("sdkAbsentLoadedSourceComponents").Contains(dll),
+                proof.Strings("loadedSourceComponents").Contains(dll) && proof.Strings("runtimeOnlyLoadedSourceComponents").Contains(dll),
                 "Expected a new Pipelines implementation loaded by both hosts");
             Require(logs.Values.All(t => t.Contains("PIPELINES_PROBE=1048576/524288") && t.Contains("PIPELINES_SHA256=" + impl.ToUpperInvariant())),
                 "Missing constructor or SHA probe");

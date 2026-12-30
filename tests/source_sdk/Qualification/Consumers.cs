@@ -44,7 +44,7 @@ internal sealed partial class Qualification
             Require(marker == null || result.Log.Contains(marker), $"Missing {marker} in {name}.log");
             if (reuse)
                 foreach (var action in Actions(log))
-                    if (action.mnemonic is "SourceSdkBuild" or "SourceSdkAssemble" or "RuntimeNative" or "SourceRuntimePack"
+                    if (action.mnemonic is "SourceSdkBuild" or "SourceSdkArchive" or "SourceSdkAssemble" or "RuntimeNative" or "SourceRuntimePack"
                         or "SourceAppHostPack" or "SourcePackSdkLayout" || action.mnemonic.StartsWith("SourceSdkComponent", StringComparison.Ordinal))
                         Require(action.cacheHit, $"{name} rebuilt {action.mnemonic} {action.targetLabel}");
             reports.Add(new { @case = name, exitCode = result.Status });

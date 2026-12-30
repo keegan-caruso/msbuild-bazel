@@ -97,7 +97,7 @@ internal static partial class Program
                 File.ReadAllText(link) == "original" && Directory.GetFiles(dir).Length == 2, "Input attributes not restored");
         }
         var directDir = Directory.CreateDirectory(Combine(temp, "test.outputs")).FullName;
-        var proof = new JsonObject { ["managed"] = 2, ["native"] = 1, ["sdkAbsentExecution"] = true, ["packageVerified"] = true };
+        var proof = new JsonObject { ["managed"] = 2, ["native"] = 1, ["runtimeOnlyExecution"] = true, ["packageVerified"] = true };
         var archive = Combine(temp, "outputs.zip");
         using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
         {
@@ -230,32 +230,15 @@ internal static partial class Program
         Directory.CreateDirectory(Combine(source, "obj"));
         Rejected(() => Tree(source, inputs: true));
 
-        var producer = Combine(temp, "machine-a");
-        var consumer = Combine(temp, "machine-b");
-        foreach (var workspace in new[] { producer, consumer })
-        {
-            var dir = Directory.CreateDirectory(Combine(workspace, ToolRoot, "usr/bin")).FullName;
-            var file = Combine(dir, "tool");
-            File.WriteAllText(file, "declared package bytes");
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, (UnixFileMode)493);
-        }
-        var unpack = JsonNode.Parse("""
-            {"mnemonic":"MSBuildNativeToolchainPackages","targetLabel":"//native:tools","cacheHit":false,
-             "runner":"processwrapper-sandbox","actualOutputs":[{"path":"native/tools.root/usr/bin/tool","digest":{"hash":"verified"}}]}
-            """)!.AsObject();
         var rows = ProductActions.SelectMany(pair => Enumerable.Range(0, pair.Value).Select(_ => new JsonObject
         {
             ["mnemonic"] = pair.Key, ["cacheHit"] = true, ["runner"] = "remote cache hit",
-        })).Append(unpack).ToList();
-        var proof = VerifyRecovery(rows, [unpack], producer, consumer);
-        Require((int)proof["remoteHits"]! == 8 && proof["localPreparation"]!.Flag("matchesColdBytesModesLinks"), "Recovery proof");
-        Rejected(() => VerifyRecovery([.. rows, new JsonObject { ["mnemonic"] = "UnexpectedProducer" }], [unpack], producer, consumer));
-        var altered = unpack.DeepClone().AsObject();
-        altered["actualOutputs"]![0]!["digest"]!["hash"] = "mismatch";
-        Rejected(() => VerifyRecovery(rows, [altered], producer, consumer));
-        var tool = Combine(consumer, ToolRoot, "usr/bin/tool");
-        if (OperatingSystem.IsWindows()) File.WriteAllText(tool, "corrupt");
-        else File.SetUnixFileMode(tool, (UnixFileMode)420);
-        Rejected(() => VerifyRecovery(rows, [unpack], producer, consumer));
+        })).ToList();
+        var proof = VerifyRecovery(rows);
+        Require((int)proof["remoteHits"]! == rows.Count, "Recovery proof");
+        Rejected(() => VerifyRecovery([.. rows, new JsonObject { ["mnemonic"] = "UnexpectedProducer" }]));
+        Rejected(() => VerifyRecovery(rows.Skip(1).ToList()));
+        rows[0]["runner"] = "disk cache hit";
+        Rejected(() => VerifyRecovery(rows));
     }
 }

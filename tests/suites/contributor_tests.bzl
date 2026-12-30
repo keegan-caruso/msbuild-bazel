@@ -19,13 +19,9 @@ _TEMPLATES = ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pi
 ]]
 _NATIVE = [
     "global.json",
+    "//msbuild:debian-trixie.sha256",
     "tests/runtime/native_driver.py",
-    "//msbuild/source_native:native-packages.json",
-    "//msbuild/source_native:native-packages-x64.json",
-    "tests/runtime/native-packages-sdk-x64.json",
-    "//msbuild/source_native:native-packages-shared-x64.json",
     "//tests/runtime:native_preparation_sources",
-    "tests/runtime/native_environment.py",
 ]
 _RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "linux_action_recovery.py"]
 
@@ -89,22 +85,14 @@ def contributor_tests(name = "contributor_tests"):
     fixture_test(
         name = "source_sdk_qualification",
         project = _SDK + "Qualification/Qualification.csproj",
-        data = _TEMPLATES + _NATIVE + [
+        data = _TEMPLATES + [
+            "global.json",
             ".bazelversion",
             "//tests/source_sdk:scenarios",
             _SDK + "test_source_action_prepare.py",
             _SDK + "test_sdk_pack_layout.py",
             _SDK + "starlark_fixture.py",
             "//msbuild/private:sdk_layout_files.bzl",
-            _SDK + "patches/identitymodel-file-version.patch",
-            "//msbuild/source_native:sdk-overlay.json",
-            _SDK + "native_overlay/packages-amd64.json",
-            "tests/runtime/native_assembly.py",
-            "tests/runtime/system_bwrap.py",
-            "scripts/source_runtime/__init__.py",
-            "scripts/source_runtime/recipes.py",
-            "scripts/source_runtime/common.py",
-            "scripts/source_runtime/state.py",
         ],
     )
     fixture_test(
@@ -117,10 +105,6 @@ def contributor_tests(name = "contributor_tests"):
         project = "tests/runtime/Preparation/Preparation.csproj",
         data = _NATIVE + _PREPARATION + [
             _UPSTREAM + "runtime_product_test.py",
-            "//msbuild/private:native_toolchain.bzl",
-            "tests/runtime/native_assembly.py",
-            "//containers:runtime-demo.Dockerfile",
-            "tests/runtime/system_bwrap.py",
             "scripts/toolchains.json",
         ] + ["scripts/source_runtime/" + f + ".py" for f in ["__init__", "common", "native", "recipes", "state"]],
     )
