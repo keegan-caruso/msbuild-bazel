@@ -58,7 +58,7 @@ internal sealed partial class Scenario
             msbuild_graph_binary(name="copy", graph=":parts", project="App/App.csproj", native_runfiles=False)
             msbuild_graph_test(name="smoke", graph=":parts", project="App/App.csproj")
             app_graph(name="whole", split_outputs=True)
-            app_graph(name="parts", partitions={"app":["App/App.csproj","Left/Left.csproj","Right/Right.csproj","Leaf/Leaf.csproj"],"other":["src/Other/Other.csproj","src/Sibling/Sibling.csproj"]}, share_restore=True, linux_stable_paths=False)
+            app_graph(name="parts", partitions={"app":["App/App.csproj","Left/Left.csproj","Right/Right.csproj","Leaf/Leaf.csproj"],"other":["src/Other/Other.csproj","src/Sibling/Sibling.csproj"]}, share_restore=True)
             """);
         void Build(string row, params string[] groups)
         {
@@ -147,7 +147,7 @@ internal sealed partial class Scenario
             : new() { ["app"] = [AppProject], ["middle"] = [LeftProject, RightProject], ["shared"] = [LeafProject] };
         void Declare(Dictionary<string, string[]> partitions, string options = "")
         {
-            if (shared) options += "share_restore=True, linux_stable_paths=False";
+            if (shared) options += "share_restore=True";
             Write(BuildFile, PartitionTargets + $"""
                 app_graph(name="grouped", partitions={JsonSerializer.Serialize(partitions)}, {options})
                 msbuild_graph_output(name="api", graph=":grouped", project="Leaf/Leaf.csproj", artifact="reference")

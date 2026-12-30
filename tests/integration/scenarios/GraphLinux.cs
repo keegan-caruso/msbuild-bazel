@@ -1,46 +1,5 @@
 internal sealed partial class Scenario
 {
-    private void RunSandbox(string root, string sdk, string runner, string contract, string prepared = "-")
-    {
-        Directory.CreateDirectory(root + "/scratch");
-        Directory.CreateDirectory(root + "/output/workspace");
-        Run("env", "GRAPH_SDK=" + sdk, "GRAPH_RUNNER=" + runner, "GRAPH_OUTPUT=" + root + "/output",
-            "GRAPH_CONTRACT=" + contract, "GRAPH_SCRATCH=" + root + "/scratch", "GRAPH_TARGET=Build",
-            "GRAPH_PREPARED=" + prepared, "bash", Rules + "/msbuild/graph-sandbox.sh");
-    }
-
-    private void LinuxSandbox()
-    {
-        Script("sdk/dotnet", """
-            #!/bin/bash
-            set -eu
-            if [[ $3 == stage-packages ]]; then
-                mkdir -p "$5/.nuget"
-                cp "$4/.nuget/payload" "$5/.nuget/payload"
-                exit 0
-            fi
-            test ! -e /__rules_msbuild_graph/scratch/staged
-            readlink /proc/self/ns/pid > /__rules_msbuild_graph/output/self-pid.txt
-            readlink /proc/1/ns/pid > /__rules_msbuild_graph/output/init-pid.txt
-            printf scratch > /__rules_msbuild_graph/scratch/writable
-            printf temporary > /tmp/writable
-            test "$(cat /__rules_msbuild_graph/output/workspace/.nuget/payload)" = original
-            if touch /__rules_msbuild_graph/sdk/should-not-write 2>/dev/null; then exit 9; fi
-            if touch /__rules_msbuild_graph/output/workspace/.nuget/should-not-write 2>/dev/null; then exit 10; fi
-            if touch /__rules_msbuild_graph/prepared/prepared/.nuget/should-not-write 2>/dev/null; then exit 11; fi
-            """);
-        Write("runner/GraphBuild.dll", "sandbox entry point fixture");
-        Write(Contract, "{}");
-        Write("prepared/prepared/manifest.json", "{}");
-        Write("prepared/prepared/.nuget/payload", "original");
-        string host = Run("readlink", "/proc/self/ns/pid").Trim();
-        RunSandbox(Consumer, Consumer + "/sdk", Consumer + "/runner", Path.GetFullPath(Contract), Consumer + "/prepared");
-        string current = Read("output/self-pid.txt").Trim();
-        Check(current == Read("output/init-pid.txt").Trim() && current != host, $"PID namespace {current} vs {host}");
-        Check(!File.Exists("sdk/should-not-write") && !File.Exists("prepared/prepared/.nuget/should-not-write") &&
-              Read("prepared/prepared/.nuget/payload") == "original" && Read("scratch/child/writable") == "scratch", "Sandbox mount permissions");
-    }
-
     private void LinuxPaths()
     {
         int count = Env("GRAPH_PROJECT_COUNT") == "" ? 3 : int.Parse(Env("GRAPH_PROJECT_COUNT"));
@@ -48,6 +7,7 @@ internal sealed partial class Scenario
         var graph = Chain(count);
         Append(DirectoryProps, $"<!-- {Guid.NewGuid()} -->");
         Run(HostDotnet, SyncArguments(graph["Entry"]!.ToString()));
+        string[]? baseline = null;
         foreach (var (name, expected) in new[] { ("producer", "1"), ("relocated-consumer", "1"), ("body-edit", "2"), ("api-edit", "2") })
         {
             if (name == "body-edit") Replace(WCode, "=> 1", "=> 2");
@@ -58,7 +18,11 @@ internal sealed partial class Scenario
             Copy("global.json", workspace + "global.json");
             foreach (string file in graph["Projects"]!.AsObject().SelectMany(p => p.Value!["Inputs"]!.Deserialize<string[]>()!))
                 Copy(file, workspace + file);
-            RunSandbox(root, HostSdk, Path.GetDirectoryName(ManagedTool("GraphBuild"))!, Path.GetFullPath(Contract));
+            Run(HostDotnet, ManagedTool("GraphBuild"), "action", workspace, Path.GetFullPath(Contract), root + "/output/report.json", "Build");
+            var products = WorkerProducts(workspace);
+            if (name == "producer") baseline = products;
+            if (name == "relocated-consumer")
+                Check(products.Length > 0 && products.SequenceEqual(baseline!), "Relocation changed DLL or PDB bytes");
             var report = Json(root + "/output/report.json");
             Check((int)report["evaluatedProjects"]! == count, report.ToString());
             Check(Run(HostDotnet, workspace + $"P{count - 1}/bin/Release/net11.0/P{count - 1}.dll").Trim() == expected, name);
@@ -66,7 +30,7 @@ internal sealed partial class Scenario
         }
     }
 
-    private void LinuxPrepared(bool generated, bool package)
+    private void PreparedGraph(bool generated, bool package)
     {
         var graph = Chain(references: true);
         WorkerProperty(DirectoryProps, $"<!-- {Guid.NewGuid()} -->");
@@ -97,8 +61,8 @@ internal sealed partial class Scenario
         Write(BuildFile, $"""
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_restore","msbuild_graph_binary")
             msbuild_graph_runner(name="runner")
-            msbuild_graph_restore(name="prepare",runner=":runner",contract="contract.json",linux_stable_paths=True,srcs={JsonSerializer.Serialize(inputs)})
-            msbuild_graph(name="graph",runner=":runner",contract="contract.json",restore=":prepare",linux_stable_paths=True,srcs={JsonSerializer.Serialize(sources)})
+            msbuild_graph_restore(name="prepare",runner=":runner",contract="contract.json",srcs={JsonSerializer.Serialize(inputs)})
+            msbuild_graph(name="graph",runner=":runner",contract="contract.json",restore=":prepare",srcs={JsonSerializer.Serialize(sources)})
             msbuild_graph_binary(name="app",graph=":graph",assembly="P2/bin/Release/net11.0/P2.dll")
             """);
         void Sync() => Run(HostDotnet, SyncArguments(W2, "--mappings", Scratch + "/mapping.json"));
@@ -107,9 +71,9 @@ internal sealed partial class Scenario
             WorkerWrite(Scratch + "/mapping.json", new { projectDefaults = new { preparedRestore = true } });
             Sync();
             Write(BuildFile, "");
-            WorkerApp(",linux_stable_paths=True");
+            WorkerApp();
         }
-        string[] flags = ["--spawn_strategy=linux-sandbox", "--jobs=2"];
+        string[] flags = [OperatingSystem.IsLinux() ? "--spawn_strategy=linux-sandbox" : "--spawn_strategy=sandboxed", "--jobs=2"];
         foreach (string row in new[] { "seed", "body", "noop", "props" })
         {
             if (row == "body") Replace(WCode, "=> 1", "=> 2");
@@ -120,6 +84,13 @@ internal sealed partial class Scenario
             }
             string trace = Path.Combine(Env("TEST_UNDECLARED_OUTPUTS_DIR"), row + ".execution.json");
             WorkerRun(row == "seed" ? 1 : 2, 3, flags: [.. flags, "--execution_log_json_file=" + trace]);
+            if (row == "seed")
+            {
+                string producer = generated ? "graph_restore" : "prepare";
+                string assets = Read($"bazel-bin/{producer}.restore/prepared/P2/obj/project.assets.json");
+                Contains(assets, "__RULES_MSBUILD_WORKSPACE__/P2/P2.csproj");
+                Contains(assets, "__RULES_MSBUILD_SDK__/sdk/");
+            }
             var report = Json(GraphReport);
             Check((bool)report["preparedRestore"]!, report.ToString());
             if (package) Check((bool)report["readOnlyPreparedPackages"]! && File.Exists(GraphWorkspace + "/P2/bin/Release/net11.0/Package.dll"), report.ToString());
@@ -129,7 +100,7 @@ internal sealed partial class Scenario
         if (package)
         {
             WorkerProperty(DirectoryProps, "<AttemptPackageWrite>true</AttemptPackageWrite>");
-            Contains(Fails(["run", "//:app", .. flags]), "Read-only file system");
+            Contains(Fails(["run", "//:app", .. flags]), "Build modified prepared packages");
         }
     }
 
@@ -172,7 +143,7 @@ internal sealed partial class Scenario
         Write(BuildFile, $"""
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner")
             msbuild_graph_runner(name="runner")
-            msbuild_graph(name="graph",runner=":runner",contract="graph.generated.json",srcs={JsonSerializer.Serialize(inputs)},linux_stable_paths=True,retain_intermediates=True)
+            msbuild_graph(name="graph",runner=":runner",contract="graph.generated.json",srcs={JsonSerializer.Serialize(inputs)},retain_intermediates=True)
             """);
         var rows = new List<(string Name, string Digest)>();
         foreach (string row in new[] { "baseline", "edit", "restore" })

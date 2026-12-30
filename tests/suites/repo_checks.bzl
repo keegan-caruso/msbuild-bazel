@@ -246,9 +246,7 @@ def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
         out = prefix + ".tar.gz",
         package_dir = root,
         create_parents = False,
-        # Give the script its Unix mode even when packaging on Windows.
         mode = "0644",
-        modes = {"msbuild/graph-sandbox.sh": "0755"},
         tags = tags,
         **_TAR,
     )

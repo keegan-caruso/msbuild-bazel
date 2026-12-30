@@ -463,7 +463,7 @@ All 5,800 file comparisons matched across native and managed helpers; managed he
 
 ### Stable Linux partitions
 
-Ubuntu 26.04 ARM64 guest (4 CPUs / 6 GiB, `--jobs=2`, `DOTNET_PROCESSOR_COUNT=2`, `recovery --stable`; Restore runs inside each executing graph):
+Historical [Bubblewrap graph driver](https://github.com/keegan-caruso/msbuild-bazel/tree/e798193b) on Ubuntu 26.04 ARM64 (4 CPUs / 6 GiB, `--jobs=2`, `DOTNET_PROCESSOR_COUNT=2`, `recovery --stable`). Each executing graph ran its own Restore.
 
 | Groups | Seed (s) | Recovery (s) | No-op (s) | Body (s) | API (s) | Body / API compiles |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

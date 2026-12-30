@@ -239,7 +239,7 @@ internal sealed partial class Scenario
         string declarations = GroupBuildDeclarations
             .Replace("package_build = False, compile_membership = True", """package_build = False, mappings = "mappings.json" """)
             .Replace("contract_only = True, package_build = False)", """contract_only = True, package_build = False, mappings = "mappings.json")""");
-        Write(BuildFile, declarations.Replace("split_outputs = True", "split_outputs = True, cache_restore = True, linux_stable_paths = False"));
+        Write(BuildFile, declarations.Replace("split_outputs = True", "split_outputs = True, cache_restore = True"));
         VerifyGroupBuild("direct references with cached Restore", 2, "leaf_build", "left_build", "right_build", "app_build");
         const string leafReference = "bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll";
         const string leafRuntime = "bazel-bin/delivery.layout/Leaf.dll";
@@ -297,9 +297,9 @@ internal sealed partial class Scenario
                     """)
                 .Replace("package_build = False, compile_membership = True", """package_lock = ":lock", mappings = "mappings.json" """)
                 .Replace("contract_only = True, package_build = False)", """contract_only = True, package_lock = ":lock", mappings = "mappings.json")""")
-                .Replace("split_outputs = True", "split_outputs = True, cache_restore = True, linux_stable_paths = False")
+                .Replace("split_outputs = True", "split_outputs = True, cache_restore = True")
                 .Replace("""name = "whole", contract = ":whole_contract", srcs = SOURCES,""",
-                    """name = "whole", contract = ":whole_contract", srcs = SOURCES, package_lock = ":lock", linux_stable_paths = False,""");
+                    """name = "whole", contract = ":whole_contract", srcs = SOURCES, package_lock = ":lock",""");
             Write(BuildFile, declarations);
         }
 

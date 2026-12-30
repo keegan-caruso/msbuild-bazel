@@ -1,7 +1,7 @@
 """Qualify a prepared SimpleTheme public graph: rebuilds and fresh controls.
 
 The disposable workspace must contain graph.generated.json, an app_graph named
-'graph' with linux_stable_paths enabled, and its pinned package feed.
+'graph', and its pinned package feed.
 """
 import argparse
 import hashlib

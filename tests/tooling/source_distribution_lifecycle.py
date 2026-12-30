@@ -64,7 +64,7 @@ msbuild_toolchain(name="fake_sdk",dotnet="sdk/dotnet",runner="Runner.dll",sdk=":
 filegroup(name="sdk_files",srcs=["sdk/dotnet"])
 toolchain(name="fake_registered",toolchain=":fake_sdk",toolchain_type="@rules_msbuild//msbuild:toolchain_type")
 filegroup(name="runner",srcs=["Runner.dll"])
-msbuild_graph(name="graph",runner=":runner",contract="contract.json",srcs=["App.csproj"],linux_stable_paths=False)
+msbuild_graph(name="graph",runner=":runner",contract="contract.json",srcs=["App.csproj"])
 genrule(name="identity",outs=["identity.txt"],cmd="printf '%s' " + LIFECYCLE_TEST_REVISION + " > $@")
 ''')
     (consumer / 'sdk').mkdir()

@@ -144,7 +144,7 @@ public sealed class RestoreInputs : InputFixture
         Assert.Contains(App, inputs);
         string generated = Read(Declaration);
         Assert.Contains("optional_restore = True", generated);
-        Assert.Contains("linux_stable_paths = None", generated);
+        Assert.Contains("if not debug_source_root else None", generated);
         Sync(new { projectDefaults = new { preparedRestore = true } }, flags);
         Assert.DoesNotContain("Program.cs", Strings(Graph()["Restore"]!["Inputs"]));
         var disabled = new { preparedRestore = false };

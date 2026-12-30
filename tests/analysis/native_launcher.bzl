@@ -88,16 +88,16 @@ def _test_protocol_uses_target_runtime(env, targets):
         env.expect.that_collection(runfiles).contains(host.directory.short_path)
     env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
 
-def _unified_native_stable_graph(env, target):
+def _unified_native_prepared_graph(env, target):
     build = action(target, "MSBuildGraph")
     env.expect.that_str(build.argv[0]).contains("dotnet")
     env.expect.that_str(build.argv[1]).equals("graph")
     env.expect.that_int(len(build.argv)).equals(3)
     data = request(target, ".graph-request.json")
-    env.expect.that_str(data["sandbox"]).contains("msbuild/graph-sandbox.sh")
+    env.expect.that_str(data["prepared"]).contains("safe_restore.restore")
     env.expect.that_bool(data["prepare"]).equals(False)
     env.expect.that_collection([item["destination"] for item in data["inputs"]]).contains("tests/analysis/App.csproj")
-    env.expect.that_collection(paths(build.inputs)).contains("msbuild/graph-sandbox.sh")
+    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/safe_restore.restore")
 
 def _diagnostic_unified_native(env, target):
     env.expect.that_collection([a.mnemonic for a in target[TestingAspectInfo].actions]).not_contains("MSBuildSyncBootstrap")
@@ -297,13 +297,13 @@ def native_launcher_tests(name):
     )
     msbuild_explain(name = name + "_explain", target = "//:graph", tags = ["manual"])
     analysis_test(
-        name = name + "_unified_stable_graph_test",
-        target = ":stable",
+        name = name + "_unified_prepared_graph_test",
+        target = ":prepared",
         config_settings = {
             "//command_line_option:extra_toolchains": unified_toolchains,
             str(Label("//msbuild:native_helpers")): False,
         },
-        impl = _unified_native_stable_graph,
+        impl = _unified_native_prepared_graph,
     )
     analysis_test(
         name = name + "_explain_unified_native_test",
@@ -369,7 +369,7 @@ def native_launcher_tests(name):
         "mtp_target_runtime",
         "layout_native_tools",
         "unused_inputs_shell",
-        "unified_stable_graph",
+        "unified_prepared_graph",
         "explain_unified_native",
         "explain_cross_managed",
         "explain_managed",

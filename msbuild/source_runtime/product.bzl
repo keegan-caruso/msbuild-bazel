@@ -32,7 +32,6 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
     msbuild_graph_restore(
         name = "restore",
         contract = ":sync",
-        linux_stable_paths = True,
         srcs = [],
         input_paths = inputs.restore_paths,
         package_lock = packages + "packages",
@@ -42,8 +41,6 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
     msbuild_graph(
         name = "graph",
         contract = ":sync",
-        linux_stable_paths = True,
-        retain_intermediates = True,
         restore = ":restore",
         srcs = [],
         input_paths = inputs.build_paths,

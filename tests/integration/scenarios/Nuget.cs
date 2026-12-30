@@ -45,12 +45,12 @@ internal sealed partial class Scenario
         if (check) Bazel("run", "//:sync", "--", "--check");
     }
 
-    private void DeclarePackageTest(string name = "graph", string project = "Tests/Tests.csproj", string extra = "") =>
+    private void DeclarePackageTest(string name = "graph", string project = "Tests/Tests.csproj") =>
         Append("BUILD.bazel", $"""
 
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")
-            app_graph(name="{name}"{extra})
+            app_graph(name="{name}")
             msbuild_graph_test(name="test", graph=":{name}", project="{project}")
 
             """);

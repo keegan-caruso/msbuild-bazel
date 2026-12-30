@@ -64,14 +64,14 @@ internal sealed partial class Scenario
                 ]]
             msbuild_group_contract(name="qualified_app", sync=":qualified", group=":app")
             msbuild_group_contract(name="qualified_library", sync=":qualified", group=":library")
-            msbuild_graph(name="app_prepared", contract=":qualified_app", cache_restore=True, linux_stable_paths=False)
+            msbuild_graph(name="app_prepared", contract=":qualified_app", cache_restore=True)
 
             msbuild_sync(name="full_app", projects=["App/App.csproj"], srcs=APP+LIBRARY+COMMON,
                 mappings="mappings.json", package_lock=LOCK, contract_only=True)
             msbuild_sync(name="full_use", projects=["Use/Use.csproj"], srcs=USE+GENERATOR+LIBRARY+COMMON,
                 mappings="mappings.json", package_lock=LOCK, contract_only=True)
 
-            [msbuild_graph(name=name, contract=contract, srcs=srcs, package_lock=LOCK, linux_stable_paths=False)
+            [msbuild_graph(name=name, contract=contract, srcs=srcs, package_lock=LOCK)
                 for name, contract, srcs in [
                     ("app_graph", ":qualified", APP+LIBRARY+COMMON), ("app_control", ":full_app", APP+LIBRARY+COMMON),
                     ("use_graph", ":with_analyzer", USE+GENERATOR+LIBRARY+COMMON), ("use_control", ":full_use", USE+GENERATOR+LIBRARY+COMMON),

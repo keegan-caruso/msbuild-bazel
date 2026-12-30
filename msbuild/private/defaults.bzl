@@ -1,6 +1,5 @@
 """Defaults qualified by the selected execution platform, never the target OS."""
 
-STABLE_PATHS_TOOLCHAIN = Label("//msbuild:stable_paths_toolchain_type")
 _RESTRICTED_IPC_TOOLCHAIN = Label("//msbuild:restricted_ipc_toolchain_type")
 SINGLE_NODE_ENV = "RULES_MSBUILD_GRAPH_SINGLE_NODE"
 DETERMINISTIC_BUILD_ENV = {"Deterministic": "true", "LANG": "C.UTF-8", "TZ": "UTC"}
@@ -16,7 +15,6 @@ DOTNET_ISOLATED_ENV = {
     "MSBUILDUSESERVER": "0",
 }
 EXECUTION_TOOLCHAINS = [
-    config_common.toolchain_type(STABLE_PATHS_TOOLCHAIN, mandatory = False),
     config_common.toolchain_type(_RESTRICTED_IPC_TOOLCHAIN, mandatory = False),
 ]
 
@@ -71,15 +69,6 @@ def windows_dotnet_shell_prelude(set_dotnet_root = False):
             *) "$dotnet" "$@" ;;
         esac
     }""".replace("__DOTNET_ROOT_EXPORTS__", dotnet_root_exports)
-
-def _capability(_ctx):
-    return [platform_common.ToolchainInfo(qualified_linux_bwrap = True)]
-
-stable_paths_capability = rule(implementation = _capability)
-
-def stable_paths(ctx):
-    """Return the declared capability of the selected execution platform."""
-    return ctx.toolchains[STABLE_PATHS_TOOLCHAIN] != None
 
 def _restricted_ipc(_ctx):
     return [platform_common.ToolchainInfo(single_node = True)]

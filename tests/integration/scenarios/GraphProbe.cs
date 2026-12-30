@@ -24,13 +24,13 @@ internal sealed partial class Scenario
             case "graph_mappings": MappedTask(); break;
             case "graph_protocols": case "graph_coverage": Protocols(sharding: probe == "graph_coverage"); break;
             case "graph_executable_smoke": ExecutableSmoke(); break;
-            case "graph_consumer": case "graph_stable": GraphConsumer(stable: probe == "graph_stable"); break;
+            case "graph_consumer": GraphConsumer(); break;
             case "graph_partitions": case "graph_shared_restore": case "graph_reference_inputs": case "graph_deep":
                 PartitionChecks(probe); break;
             case "graph_independent_restore": IndependentRestore(); break;
             case "graph_forwarded_types": ForwardedTypes(); break;
             case "graph_prepared": case "graph_generated_restore": case "graph_read_only_packages":
-                LinuxPrepared(probe == "graph_generated_restore", probe == "graph_read_only_packages"); break;
+                PreparedGraph(probe == "graph_generated_restore", probe == "graph_read_only_packages"); break;
             default: throw new ArgumentException(probe);
         }
     }
@@ -58,10 +58,9 @@ internal sealed partial class Scenario
         return graph;
     }
 
-    private void GraphConsumer(bool stable)
+    private void GraphConsumer()
     {
         Save("contract.json", Chain());
-        string settings = stable ? ",linux_stable_paths=True" : "";
         const string test = "//:app_test";
         string program = Read("P2/Code.cs"), dependency = Read(WCode);
         void CheckTest()
@@ -72,10 +71,10 @@ internal sealed partial class Scenario
             Write("P2/Code.cs", program);
         }
 
-        Write(BuildFile, $"""
+        Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_test")
             msbuild_graph_runner(name="runner")
-            msbuild_graph(name="app",runner=":runner",contract="contract.json",srcs=glob(["P*/*.cs","P*/*.csproj"])+["Directory.Build.props","global.json"]{settings})
+            msbuild_graph(name="app",runner=":runner",contract="contract.json",srcs=glob(["P*/*.cs","P*/*.csproj"])+["Directory.Build.props","global.json"])
             msbuild_graph_test(name="app_test",graph=":app",assembly="P2/bin/Release/net11.0/P2.dll")
             """);
         CheckTest();
@@ -92,7 +91,7 @@ internal sealed partial class Scenario
         PackageSync();
         foreach (string target in new[] { "Build", "Publish" })
         {
-            var options = target == "Publish" ? settings + ",target=\"Publish\"" : settings;
+            var options = target == "Publish" ? ",target=\"Publish\"" : "";
             Write(BuildFile, sync + $$"""
                 load(":graph.generated.bzl","app_graph")
                 load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_test","msbuild_graph_binary","msbuild_graph_layout","msbuild_layout")

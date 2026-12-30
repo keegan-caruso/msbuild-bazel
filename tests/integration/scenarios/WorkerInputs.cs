@@ -125,7 +125,7 @@ internal sealed partial class Scenario
         Append(BuildFile, """
             load(":graph.generated.bzl","app_graph")
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")
-            app_graph(name="graph",linux_stable_paths=True)
+            app_graph(name="graph")
             msbuild_graph_binary(name="multi",graph=":graph",project="Multi/Multi.csproj",framework="net10.0")
             """ + "\n");
         WorkerRun(1, 4, "multi");

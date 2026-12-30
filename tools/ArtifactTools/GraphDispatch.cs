@@ -6,7 +6,7 @@ namespace RulesMSBuild.ArtifactTools;
 internal sealed record BootstrapRequest(string Dotnet, string Project, string Output, bool PrivateHome, bool PathMap, bool Reuse, string? Packages);
 internal sealed record GraphInput(string Source, string Destination);
 internal sealed record GraphRequest(string Dotnet, string Runner, string Output, string Contract, string Target,
-    string? Sandbox, bool Prepare, string? Prepared, bool Retain, string? Plan,
+    bool Prepare, string? Prepared, bool Retain, string? Plan,
     GraphInput[] Inputs, string? PartitionRestore, bool SingleNode, bool ScopedRestore);
 
 internal static class GraphDispatch
@@ -75,18 +75,6 @@ internal static class GraphDispatch
             parseResult.GetRequiredValue(copyOutput),
             parseResult.GetRequiredValue(assembly)));
         root.Add(copy);
-
-        var stagePackages = CliHost.CreateCommand("stage-packages", "Stage read-only prepared restore packages.");
-        var stageSource = new Argument<string>("source");
-        var stageTarget = new Argument<string>("staging");
-        stagePackages.Add(stageSource);
-        stagePackages.Add(stageTarget);
-        stagePackages.SetAction(parseResult =>
-        {
-            PreparedPackageStaging.StagePackages(parseResult.GetRequiredValue(stageSource), parseResult.GetRequiredValue(stageTarget));
-            return 0;
-        });
-        root.Add(stagePackages);
     }
 
     internal static int Install(string binary, string destination)
@@ -162,91 +150,21 @@ internal static class GraphDispatch
         {
             throw new ArgumentException("Partition Restore apply requires prepared assets");
         }
+        if (request.Prepare && request.Prepared is not null || (restore == "create" && !request.Prepare))
+        {
+            throw new ArgumentException("Inconsistent Restore request");
+        }
         using var scratch = new Scratch();
         var output = Path.GetFullPath(request.Output);
         var retain = request.Retain ? "1" : "0";
         var plan = request.Plan is null ? "-" : Path.GetFullPath(request.Plan);
         // Publication moves products on the same volume after MSBuild releases its workspace.
-        using var staging = !request.Prepare && target != "DesignTimeBuild" && restore != "create" ? Scratch.ForAction(output, ".stage") : null;
-        var root = restore == "create" ? Path.Combine(scratch.Root, "restore") : staging?.Root ?? output;
+        using var staging = !request.Prepare && target != "DesignTimeBuild" ? Scratch.ForAction(output, ".stage") : null;
+        var root = request.Prepare ? Path.Combine(scratch.Root, "restore") : staging?.Root ?? output;
         var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
         foreach (var input in request.Inputs)
         {
             Staging.Input(input.Source, workspace, input.Destination);
-        }
-        if (request.Sandbox is { } sandbox)
-        {
-            var bwrap = new ProcessStartInfo("/usr/bin/env");
-            var dotnetRoot = Path.GetDirectoryName(Path.GetFullPath(dotnet))!;
-            bwrap.Environment["DOTNET_ROOT"] = dotnetRoot;
-            bwrap.Environment["DOTNET_CLI_HOME"] = scratch.Root;
-            bwrap.Environment["HOME"] = scratch.Root;
-            bwrap.Environment["PATH"] = dotnetRoot + ":/usr/bin:/bin";
-            IsolatedDotnet.Apply(bwrap.Environment);
-            if (request.SingleNode)
-            {
-                bwrap.Environment["TMPDIR"] = scratch.Root;
-            }
-            var preparedPath = request.Prepared is null ? null : Path.GetFullPath(request.Prepared);
-            if (preparedPath is not null && OperatingSystem.IsLinux())
-            {
-                var manifestLeaf = Path.Combine(preparedPath, "prepared", "manifest.json");
-                if (File.Exists(manifestLeaf))
-                {
-                    var preparedDir = Path.GetDirectoryName(PathResolution.RealPath(manifestLeaf))!;
-                    if (Directory.Exists(Path.Combine(preparedDir, ".nuget")))
-                    {
-                        PreparedPackageStaging.StagePackages(preparedDir, Path.Combine(scratch.Root, "staged"));
-                        bwrap.Environment["RULES_MSBUILD_PACKAGES_STAGED"] = "1";
-                    }
-                }
-            }
-            bwrap.ArgumentList.Add("bash");
-            bwrap.ArgumentList.Add(Path.GetFullPath(sandbox));
-            bwrap.Environment["GRAPH_SDK"] = dotnetRoot;
-            bwrap.Environment["GRAPH_RUNNER"] = runner;
-            bwrap.Environment["GRAPH_OUTPUT"] = root;
-            bwrap.Environment["GRAPH_CONTRACT"] = manifest;
-            bwrap.Environment["GRAPH_SCRATCH"] = scratch.Root;
-            bwrap.Environment["GRAPH_TARGET"] = target;
-            bwrap.Environment["GRAPH_MODE"] = request.Prepare ? "prepare" : "action";
-            bwrap.Environment["GRAPH_PREPARED"] = preparedPath;
-            bwrap.Environment["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = request.SingleNode ? "1" : null;
-            var code = ProcessRunner.Run(bwrap, "Could not start the SDK");
-            if (code != 0)
-            {
-                return code;
-            }
-            if (request.Prepare)
-            {
-                if (Directory.Exists(workspace))
-                {
-                    Directory.Delete(workspace, recursive: true);
-                }
-                var report = Path.Combine(root, "report.json");
-                if (File.Exists(report))
-                {
-                    File.Delete(report);
-                }
-                return 0;
-            }
-            if (staging != null)
-            {
-                var publish = Dotnet(dotnet, scratch.Root);
-                publish.Environment["HOME"] = scratch.Root;
-                publish.Environment["PATH"] = publish.Environment["DOTNET_ROOT"] + ":/usr/bin:/bin";
-                foreach (var arg in new[]
-                {
-                    "exec", Path.Combine(runner, "GraphBuild.dll"), "publish",
-                    manifest, staging.Root, output, target, retain,
-                    plan
-                })
-                {
-                    publish.ArgumentList.Add(arg);
-                }
-                return ProcessRunner.Run(publish, "Could not start the SDK");
-            }
-            return 0;
         }
         var start = Dotnet(dotnet, scratch.Root);
         var env = start.Environment;
@@ -262,10 +180,14 @@ internal static class GraphDispatch
         {
             env["RULES_MSBUILD_PARTITION_ASSETS"] = Path.GetFullPath(request.Prepared!);
         }
-        var create = restore == "create";
+        else if (request.Prepared is not null)
+        {
+            env["RULES_MSBUILD_GRAPH_PREPARED_RESTORE"] = Path.GetFullPath(Path.Combine(request.Prepared, "prepared"));
+        }
+        var mode = restore == "create" ? "partition-restore" : request.Prepare ? "prepare" : "action";
+        var destination = restore == "create" ? output : request.Prepare ? Path.Combine(output, "prepared") : target;
         foreach (var arg in new[] { "exec", Path.Combine(runner, "GraphBuild.dll"),
-            create ? "partition-restore" : "action", workspace, manifest,
-            Path.Combine(create ? scratch.Root : root, "report.json"), create ? output : target })
+            mode, workspace, manifest, Path.Combine(request.Prepare ? scratch.Root : root, "report.json"), destination })
         {
             start.ArgumentList.Add(arg);
         }

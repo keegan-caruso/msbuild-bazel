@@ -23,7 +23,7 @@ public sealed class GraphInputIntegrity : GraphFixture
     [Fact]
     public void ProductionFingerprintAndPathHelpersPreserveTheirContracts()
     {
-        Write("harness/Harness.csproj", $"""<Project Sdk="Microsoft.NET.Sdk"><Import Project="{Repository}/tools/MSBuildAdapter.props" /><PropertyGroup><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup><ItemGroup><Compile Include="{Repository}/tools/PreparedPackageStaging.cs" /><Compile Include="{Repository}/tools/GraphBuild/*.cs" Exclude="{Repository}/tools/GraphBuild/Program.cs" /></ItemGroup></Project>""");
+        Write("harness/Harness.csproj", $"""<Project Sdk="Microsoft.NET.Sdk"><Import Project="{Repository}/tools/MSBuildAdapter.props" /><PropertyGroup><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup><ItemGroup><Compile Include="{Repository}/tools/GraphBuild/*.cs" Exclude="{Repository}/tools/GraphBuild/Program.cs" /></ItemGroup></Project>""");
         Write("harness/Program.cs", """
 using System.Security.Cryptography;
 using System.Text;

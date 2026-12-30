@@ -282,15 +282,8 @@ direct_probe(
 direct_probe(
     name = "graph_paths",
     arm_linux = True,
-    data = ["//msbuild:graph-sandbox.sh"],
     graph_tools = True,
     inherit = ["GRAPH_PROJECT_COUNT"],
-)
-
-direct_probe(
-    name = "graph_sandbox",
-    arm_linux = True,
-    data = ["//msbuild:graph-sandbox.sh"],
 )
 
 [

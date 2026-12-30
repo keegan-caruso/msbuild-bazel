@@ -101,7 +101,7 @@ internal sealed partial class Qualification
                     deps={{Literal(dependencies.Select(d => ":" + d))}}, executable_projects={{Literal(name == "entry" ? new[] { projectPrefix + Entry } : [])}})
                 msbuild_group_contract(name="{{name}}_contract", sync=":contract", group=":{{name}}")
                 msbuild_graph(name="{{name}}_build", contract=":{{name}}_contract", external_projects={{Literal(dependencies.Select(d => ":" + d + "_build"))}},
-                    managed_sdk=True, split_outputs=True, cache_restore=True, linux_stable_paths=False{{(entryLayoutOnly ? ", output_layouts=" + Literal(name == "entry" ? new[] { projectPrefix + Entry } : []) : "")}})
+                    managed_sdk=True, split_outputs=True, cache_restore=True{{(entryLayoutOnly ? ", output_layouts=" + Literal(name == "entry" ? new[] { projectPrefix + Entry } : []) : "")}})
                 """);
         }
         build.WriteLine($"""msbuild_graph_layout(name="delivery", graph=":entry_build", project="{projectPrefix + Entry}")""");

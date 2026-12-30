@@ -5,7 +5,6 @@ load(
     "restricted_ipc_capability",
     "sandbox_inputs_setting",
     "single_node_setting",
-    "stable_paths_capability",
 )
 load(":native_tools.bzl", "released_toolchains")
 
@@ -24,7 +23,6 @@ exports_files([
     "native_tools.bzl",
     "graph.bzl",
     "groups.bzl",
-    "graph-sandbox.sh",
     "extensions.bzl",
     "sync.bzl",
     "nuget.bzl",
@@ -36,48 +34,11 @@ filegroup(
     name = "integration_sources",
     srcs = glob([
         "*.bzl",
-        "*.sh",
     ]) + [
         "BUILD.bazel",
         "//msbuild/private:integration_sources",
     ],
     visibility = ["//:__pkg__"],
-)
-
-# Declaring this capability attests the qualified Ubuntu ARM64 or x64 environment and
-# working Bubblewrap/nested namespaces. It is not inferred from the target OS.
-constraint_setting(name = "stable_paths_environment")
-
-constraint_value(
-    name = "qualified_linux_bwrap",
-    constraint_setting = ":stable_paths_environment",
-)
-
-toolchain_type(name = "stable_paths_toolchain_type")
-
-stable_paths_capability(name = "stable_paths_capability")
-
-toolchain(
-    name = "qualified_stable_paths_toolchain",
-    exec_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-        ":qualified_linux_bwrap",
-    ],
-    toolchain = ":stable_paths_capability",
-    toolchain_type = ":stable_paths_toolchain_type",
-)
-
-# The x64 qualification is independent of the retained ARM64 binding.
-toolchain(
-    name = "qualified_stable_paths_x64_toolchain",
-    exec_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:x86_64",
-        ":qualified_linux_bwrap",
-    ],
-    toolchain = ":stable_paths_capability",
-    toolchain_type = ":stable_paths_toolchain_type",
 )
 
 # Some sandboxes allow new processes but forbid MSBuild worker pipes.

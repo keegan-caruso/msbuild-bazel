@@ -27,7 +27,6 @@ filegroup(
         "//tools:MSBuildTool.props",
         "//tools:PackageContents.cs",
         "//tools:PathResolution.cs",
-        "//tools:PreparedPackageStaging.cs",
         "//tools:RelativePathComponents.cs",
         "//tools:Runfiles.cs",
     ],

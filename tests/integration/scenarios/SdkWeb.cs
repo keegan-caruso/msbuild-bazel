@@ -11,7 +11,7 @@ internal sealed partial class Scenario
         QuickstartSync();
         const string targets = """
 
-            app_graph(name="publish", target="Publish", linux_stable_paths=True)
+            app_graph(name="publish", target="Publish")
             msbuild_graph_binary(name="published_app", graph=":publish", project="App/App.csproj")
             msbuild_graph_test(name="web_test", graph=":graph", project="App/App.csproj")
             msbuild_graph_test(name="published_test", graph=":publish", project="App/App.csproj", env={"EXPECT_PUBLISHED_ASSETS":"1"})
@@ -140,7 +140,7 @@ internal sealed partial class Scenario
         string sdk = SdkRoot();
         if (catalog) StagePackages(authored, "@nuget//:packages");
         Bazel("run", "//:sync");
-        if (!catalog) QuickstartTargets(stable: true);
+        if (!catalog) QuickstartTargets();
         Append(BuildFile, targets);
         Bazel("run", "//:sync", "--", "--check");
         foreach (var file in new[] { "graph.generated.json", "graph.generated.bzl" }) Copy(file, Path.Combine(Temp, file));

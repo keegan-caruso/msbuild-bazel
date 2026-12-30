@@ -334,7 +334,7 @@ def _restore_sources(env, targets, direct):
 def _source_tests(name):
     _group_contract(name = "source_leaf_contract", projects = ["Leaf/Leaf.csproj"], srcs = ["Library.csproj", "Library.cs"], shared_srcs = ["payload.txt"], tags = ["manual"])
     _group_contract(name = "source_root_contract", projects = ["App/App.csproj"], srcs = ["App.csproj", "Source.cs"], shared_srcs = ["Group shared's file.cs"], deps = [":source_leaf_contract"], compile_placeholders = True, tags = ["manual"])
-    common = {"split_outputs": True, "output_layouts": [], "linux_stable_paths": False, "tags": ["manual"]}
+    common = {"split_outputs": True, "output_layouts": [], "tags": ["manual"]}
     msbuild_graph(name = "source_leaf", contract = ":source_leaf_contract", runner = ":runner_payload", **common)
     msbuild_graph(name = "grouped_source_root", contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], **common)
     explicit = _SOURCE_CONTENT + _SOURCE_COMPILE

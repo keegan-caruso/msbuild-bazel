@@ -67,7 +67,6 @@ def contributor_tests(name = "contributor_tests"):
         args = ["$(rootpath //tests/analysis:sdk_commands)"],
         data = [
             "//tests/analysis:sdk_commands",
-            "//msbuild:graph-sandbox.sh",
             "//msbuild/private:defaults.bzl",
             "//msbuild/private:graph_execution.bzl",
             "//msbuild/private:sdk_bootstrap.bzl",

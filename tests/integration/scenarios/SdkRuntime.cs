@@ -81,7 +81,7 @@ internal sealed partial class Scenario
         string[] options = SdkOptions("RUNTIME_CACHE_URL");
         string tests = web ? "--test_output=all" : "--test_output=errors";
         Bazel("run", "//:sync");
-        QuickstartTargets(stable: true);
+        QuickstartTargets();
         var output = Bazel(["run", web ? "//:web_app" : "//:patched_app", ..options]);
         Contains(output, web ? "HTTP: " + Greeting : Greeting);
         Contains(output, ".NET 10.0.12");

@@ -216,7 +216,7 @@ internal sealed partial class Scenario
             msbuild_sync(name = "membership", group = ":app", contract_only = True,
                 package_build = False, compile_membership = True)
             msbuild_group_contract(name = "member_left", sync = ":membership", group = ":left")
-            msbuild_graph(name = "member_build", contract = ":member_left", cache_restore = True, linux_stable_paths = False)
+            msbuild_graph(name = "member_build", contract = ":member_left", cache_restore = True)
             msbuild_graph(name = "invalid_pack", contract = ":member_left", target = "Pack",
                 srcs = glob(["Left/*", "Leaf/*"]))
 

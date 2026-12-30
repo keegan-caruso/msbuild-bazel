@@ -24,11 +24,13 @@ def _inputs(env, targets):
     env.expect.that_str(targets.tool[MSBuildToolInfo].directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
 
 def _node_policy(env, targets, restricted):
-    stable = action(targets.stable, "MSBuildGraph")
-    env.expect.that_collection(paths(stable.inputs)).contains("msbuild/graph-sandbox.sh")
-    env.expect.that_collection(paths(action(targets.graph, "MSBuildGraph").inputs)).not_contains("msbuild/graph-sandbox.sh")
-    env.expect.that_bool(any([arg.startswith("--flagfile=") for arg in stable.argv])).equals(False)
-    for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.stable, "MSBuildGraph")]:
+    build = action(targets.prepared, "MSBuildGraph")
+    restore = action(targets.restore, "MSBuildGraphRestore")
+    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/safe_restore.restore")
+    for step in [restore, build]:
+        env.expect.that_str(step.env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"]).equals("1")
+        env.expect.that_bool("RULES_MSBUILD_PARTITION_RESTORE" in step.env).equals(False)
+    for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.prepared, "MSBuildGraph")]:
         setting = action(target, mnemonic).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")
         env.expect.that_str(setting).equals("1" if restricted else "")
 
@@ -47,9 +49,9 @@ def graph_tests(name):
     msbuild_file_binding(name = "binding", tool = ":task_tool", property_name = "TaskLocation", tags = ["manual"])
     msbuild_nuget_package(name = "package", package_id = "Fixture", version = "1.0.0", archive = "fixture.nupkg", archive_sha256 = "0" * 64, content_hash = "eA==", tags = ["manual"])
     msbuild_package_lock(name = "package_lock", packages = [":package"], tags = ["manual"])
-    msbuild_graph_output(name = "tree", graph = ":stable", path = "bin", directory = True, tags = ["manual"])
+    msbuild_graph_output(name = "tree", graph = ":prepared", path = "bin", directory = True, tags = ["manual"])
     msbuild_graph(name = "graph", input_paths = {":tree": "prepared"}, package_lock = ":package_lock", bindings = [":binding"], project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Exe"]}, **common)
-    msbuild_graph(name = "stable", linux_stable_paths = True, **common)
+    msbuild_graph(name = "prepared", restore = ":safe_restore", **common)
     analysis_test(name = name + "_inputs", targets = {"graph": ":graph", "tool": ":task_tool", "layout": ":tool_layout"}, impl = _inputs)
 
     layouts_tests(name, common)
@@ -63,9 +65,9 @@ def graph_tests(name):
     ]:
         msbuild_graph(name = case, **dict(common, **attrs))
         failure_test(name + "_" + case, ":" + case, message)
-    msbuild_graph_restore(name = "safe_restore", linux_stable_paths = True, **common)
+    msbuild_graph_restore(name = "safe_restore", **common)
     native.platform(name = "restricted_exec", parents = ["@platforms//host"], constraint_values = ["//msbuild:restricted_ipc"])
-    node_targets = {"graph": ":graph", "restore": ":safe_restore", "stable": ":stable"}
+    node_targets = {"graph": ":graph", "restore": ":safe_restore", "prepared": ":prepared"}
     analysis_test(
         name = name + "_restricted_exec",
         targets = node_targets,
@@ -95,7 +97,5 @@ def graph_tests(name):
         impl = lambda env, targets: _node_policy(env, targets, True),
     )
     msbuild_graph_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])
-    msbuild_graph_restore(name = "unsafe_restore", **common)
-    failure_test(name + "_restore_paths", ":unsafe_restore", "Prepared Restore requires linux_stable_paths")
     msbuild_tool(name = "unsafe_tool", layout = ":tool_layout", entry_point = "../Tasks.dll", tags = ["manual"])
     failure_test(name + "_tool_escape", ":unsafe_tool", "Tool entry_point must be a safe")

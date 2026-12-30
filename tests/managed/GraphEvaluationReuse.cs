@@ -8,7 +8,7 @@ public sealed class GraphEvaluationReuse : GraphFixture
         Write("Directory.Build.props", """<Project><Import Project="optional.props" Condition="Exists('optional.props')" /><ItemGroup Condition="false"><Compile Include="$([System.Int32]::Parse('inactive-item-must-not-expand'))" /></ItemGroup></Project>""");
         Write("contract.json", Contract.ToJsonString());
         using var probe = new TemporaryFolder();
-        var sources = Directory.EnumerateFiles(Path.Combine(Repository, "tools/GraphBuild"), "*.cs").Where(p => Path.GetFileName(p) != "Program.cs").Append(Path.Combine(Repository, "tools/PreparedPackageStaging.cs"));
+        var sources = Directory.EnumerateFiles(Path.Combine(Repository, "tools/GraphBuild"), "*.cs").Where(p => Path.GetFileName(p) != "Program.cs");
         File.WriteAllText(probe.At("Probe.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><Import Project=\"" + SecurityElement.Escape(Path.Combine(Repository, "tools/MSBuildAdapter.props")) + "\" /><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup><ItemGroup>" + string.Concat(sources.Select(p => "<Compile Include=\"" + SecurityElement.Escape(p) + "\" />")) + "</ItemGroup></Project>");
         File.WriteAllText(probe.At("Program.cs"), """
             using System.Text.Json;

@@ -157,8 +157,6 @@ internal sealed partial class Qualification
             }
             Declare(workspace, ",target=\"DesignTimeBuild\"");
             Reject("unsupported-target", unsupported);
-            Declare(workspace, ",linux_stable_paths=True");
-            Reject("unsupported-linux_stable_paths", unsupported);
             Declare(workspace);
             File.AppendAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_graph_restore\")\n" +
                 "msbuild_graph_restore(name=\"unsupported_restore\",runner=\":graph_runner\",contract=\"graph.generated.json\"," +

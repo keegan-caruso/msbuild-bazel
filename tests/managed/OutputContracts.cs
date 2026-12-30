@@ -106,7 +106,7 @@ public sealed class OutputContracts : ContractFixture
         Assert.DoesNotContain("Library/Code.cs", Strings(Field("project_inputs")[App]));
         Write("Library/Code.cs", "public class Library { public int X => 2; }");
         Sync(flags: ["--check"]);
-        const string uniformSignature = "def app_graph(name = \"app\", linux_stable_paths = None, target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, entry_projects = [], external_projects = [], partitions = \"default\", share_restore = False, cache_restore = None, sandbox_inputs = None, runner = None):";
+        const string uniformSignature = "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, entry_projects = [], external_projects = [], partitions = \"default\", share_restore = False, cache_restore = None, sandbox_inputs = None, runner = None):";
         Assert.Contains(uniformSignature, declaration);
         Assert.Contains("fail(\"cache_restore is not supported for this synchronized graph\")", declaration);
         Sync(Mapping(new { referenceBoundary = false }));

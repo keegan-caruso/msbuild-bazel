@@ -19,7 +19,7 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_output")
             load(":producer.generated.bzl", producer_graph="app_graph")
-            producer_graph(name="producer",linux_stable_paths=True)
+            producer_graph(name="producer")
             msbuild_graph_output(name="references",graph=":producer",path="P0/bin/Release/net10.0",directory=True)
             msbuild_sync(name="sync",projects=["Use/Use.csproj"],mappings="consumer.json",package_build=True,build_inputs={":references":"refs"})
             """ + "\n");
@@ -38,7 +38,7 @@ internal sealed partial class Scenario
         WorkerSync();
         Append(BuildFile, """
             load(":graph.generated.bzl", consumer_graph="app_graph")
-            consumer_graph(name="consumer",linux_stable_paths=True)
+            consumer_graph(name="consumer")
             msbuild_graph_binary(name="app",graph=":consumer",project="Use/Use.csproj")
             """ + "\n");
         const string prepared = "bazel-bin/consumer_restore.restore/prepared/", layout = prepared + "Use/obj/layout.txt",

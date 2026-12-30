@@ -12,7 +12,7 @@ internal sealed partial class Scenario
 
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_output")
-            app_graph(name="graph", linux_stable_paths=True)
+            app_graph(name="graph")
             msbuild_graph_output(name="proof", graph=":graph", path="Utility/out/proof.txt")
 
             """);

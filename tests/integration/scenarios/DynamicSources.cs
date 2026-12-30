@@ -12,8 +12,6 @@ internal sealed partial class Scenario
         string variant = recursive ? "recursive" : "flat";
         const string sources = "Library/Sources/", value = sources + "Value.cs", program = "App/Program.cs";
         const string restore = "bazel-bin/graph_restore.restore/prepared/manifest.json";
-        const string graph = """app_graph(name = "graph")""";
-        const string stable = """app_graph(name = "graph", linux_stable_paths = True)""";
         string added = sources + (recursive ? "New/Deep/Added.cs" : "Added.cs");
         string renamed = sources + (recursive ? "Moved/Deep/Renamed.cs" : "Renamed.cs");
         Write(DirectoryProps, $"<Project><PropertyGroup><QualificationNonce>{Guid.NewGuid():N}</QualificationNonce></PropertyGroup></Project>\n");
@@ -37,7 +35,6 @@ internal sealed partial class Scenario
         Replace(BuildFile, "name = \"sync\",", "name = \"sync\", mappings = \"mappings.json\",");
         WorkerSync();
         QuickstartTargets();
-        Replace(BuildFile, graph, stable);
         var generated = WorkerOutputs();
         string cache = Env("DYNAMIC_SOURCE_CACHE_URL");
         string[] options = cache == "" ? WorkerFlags : [..WorkerFlags, "--remote_cache=" + cache, "--remote_cache_async=false", "--remote_download_outputs=all"];
@@ -145,7 +142,6 @@ internal sealed partial class Scenario
         Write(sources + "NewValue.cs", "public class NewValue { public static int Value() => 5; }\n");
         Write(program, "System.Console.WriteLine(NewValue.Value());\n");
         Bazel(["run", "//:sync", ..options]);
-        Replace(BuildFile, stable, graph);
         generated = WorkerOutputs();
         WorkerRun(5);
         Delete(sources + "NewValue.cs");

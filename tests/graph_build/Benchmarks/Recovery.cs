@@ -6,10 +6,9 @@ internal sealed partial class Qualification
     private void Recovery(Options options)
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Unix mode comparisons require a POSIX host");
-        bool defaults = options.Flag("defaults"), stable = options.Flag("stable");
+        bool defaults = options.Flag("defaults");
         string? baseline = options.Value("baseline-rules");
-        Require(!stable || OperatingSystem.IsLinux(), "Stable paths require Linux");
-        Require(!defaults || !(stable || baseline != null), "Defaults require the current portable graph");
+        Require(!defaults || baseline == null, "Defaults require the current portable graph");
         var paths = options.Paths(2);
         string root = Resolved(paths[0]);
         Fresh(paths[1]);
@@ -19,7 +18,7 @@ internal sealed partial class Qualification
         {
             var folder = Directory.CreateDirectory(Combine(paths[1], lane)).FullName;
             using var server = Interactive(Python, Host, "cache", Combine(folder, "cache"));
-            try { MeasureRecovery(root, folder, lane, server, controls, stable, baseline); }
+            try { MeasureRecovery(root, folder, lane, server, controls, baseline); }
             finally { Close(server); }
         }
         if (defaults) CheckDefaults(root);
@@ -32,7 +31,7 @@ internal sealed partial class Qualification
     }
 
     private void MeasureRecovery(string root, string folder, string lane, Process server,
-                                 Dictionary<string, JsonNode> controls, bool stable, string? baseline)
+                                 Dictionary<string, JsonNode> controls, string? baseline)
     {
         string url = $"http://127.0.0.1:{int.Parse(Receive(server))}";
         var groups = Groups([.. Enumerable.Repeat(8, 8)]);
@@ -46,8 +45,8 @@ internal sealed partial class Qualification
         byte[] before = File.ReadAllBytes(build), original = File.ReadAllBytes(source);
         string body = Replace(Encoding.UTF8.GetString(original), "=> 1;", "=> 42;");
         string api = Replace(body, " }", " public static int Extra() => 123; }");
-        string staging = stable ? "" : lane == "staged" ? "sandbox_inputs=False, " : baseline != null ? "sandbox_inputs=True, " : "";
-        string extra = lane == "default" ? "" : $", cache_restore={!stable}, linux_stable_paths={stable}, {staging}partitions={Literal(groups)}";
+        string staging = lane == "staged" ? "sandbox_inputs=False, " : baseline != null ? "sandbox_inputs=True, " : "";
+        string extra = lane == "default" ? "" : $", cache_restore=True, {staging}partitions={Literal(groups)}";
         try
         {
             File.AppendAllText(build, $"\napp_graph(name=\"recovery\"{extra})\n");
@@ -63,7 +62,7 @@ internal sealed partial class Qualification
                     "--jobs=4", "--local_resources=cpu=4", "--extra_execution_platforms=//:restricted", "--disk_cache=",
                     "--remote_cache=" + url, "--remote_cache_async=false", "--remote_max_connections=8", "--remote_download_outputs=all",
                     "--remote_upload_local_results=" + (readOnly ? "false" : "true"), "--execution_log_json_file=" + trace];
-                if (stable) command.Add("--strategy=MSBuildGraph=linux-sandbox");
+                if (OperatingSystem.IsLinux()) command.Add("--strategy=MSBuildGraph=linux-sandbox");
                 string log = Combine(folder, name + ".log");
                 bool mac = OperatingSystem.IsMacOS();
                 double seconds = Math.Round(Timed(() => Run(root, mac ? ["-l", Bazel, .. command] : [.. command], log,
@@ -100,7 +99,7 @@ internal sealed partial class Qualification
                 int compilerTasks = reports.Sum(r => (int)r["compilerTasks"]!);
                 var row = JsonSerializer.SerializeToNode(new
                 {
-                    seconds, lane, @case = name, stable, executed = reports.Count, actionHits, files = files.Count, cacheBytes = cache["cacheBytes"],
+                    seconds, lane, @case = name, executed = reports.Count, actionHits, files = files.Count, cacheBytes = cache["cacheBytes"],
                     spawns, logicalInputBytes, artifactBytes = files.Keys.Sum(file => new FileInfo(Combine(workspace, file)).Length),
                     restoreExecuted, restoreHits, compilerTasks
                 })!;
@@ -124,12 +123,12 @@ internal sealed partial class Qualification
                 }
                 if (readOnly) Check(JsonNode.DeepEquals(controls["seed"], snapshot) && restoreExecuted == 0 &&
                     (recovery || reports.Count == 0) && (int)cache["uploads"]! == 0);
-                if (!stable) Check(restoreExecuted == (seed ? 1 : 0) && restoreHits == (recovery ? 1 : 0));
+                Check(restoreExecuted == (seed ? 1 : 0) && restoreHits == (recovery ? 1 : 0));
                 if (seed) Check(compilerTasks == 73);
                 Check(!Path.Exists(Combine(folder, "cache/rules-msbuild/ac")));
                 if (baseline == null) Check(reports.All(r => !r.AsObject().Any(p => p.Key is "hits" or "misses" or "remote" or "materialization")));
-                if (!stable && lane == "staged") Check(reports.All(r => r["sandboxInputCount"] == null));
-                if (!stable && lane is "default" or "split" && seed && mac && RuntimeInformation.OSArchitecture == Architecture.Arm64)
+                if (lane == "staged") Check(reports.All(r => r["sandboxInputCount"] == null));
+                if (lane is "default" or "split" && seed && mac && RuntimeInformation.OSArchitecture == Architecture.Arm64)
                 {
                     Check(reports.All(r => (int?)r["sandboxInputCount"] > 0));
                     if (baseline == null) Check(reports.Sum(r => (int)r["directReferenceCount"]!) > 0);
@@ -138,7 +137,7 @@ internal sealed partial class Qualification
                 if (baseline == null && lane == "split" && edit)
                 {
                     var entry = Read(Combine(root, "graph.generated.json"))["Projects"]![Entry]!["Configurations"]![0]!;
-                    bool pruned = !stable && (bool?)entry["CompilerReferencesComplete"] == true;
+                    bool pruned = (bool?)entry["CompilerReferencesComplete"] == true;
                     Check(compilerTasks == (name == "body" ? 1 : pruned ? 2 : 3));
                 }
             }

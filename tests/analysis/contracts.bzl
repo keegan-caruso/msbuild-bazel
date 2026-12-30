@@ -48,7 +48,6 @@ def _commands_impl(ctx):
     runtime = action(ctx.attr.runtime[0], "DotnetSdkRuntime")
     scripts.append("fixture_runtime() (\n%s\n)" % runtime.argv[runtime.argv.index("-c") + 1])
     scripts.append("check_environment() {\n" + "\n".join(["test \"$%s\" = '%s'" % (key, value) for key, value in DOTNET_ISOLATED_ENV.items()]) + "\n}")
-    scripts.append("check_sandbox_environment() {\n" + "\n".join(["grep -F -- \"'%s=%s'\" \"$1/msbuild/graph-sandbox.sh\" >/dev/null" % (key, value) for key, value in DOTNET_ISOLATED_ENV.items()]) + "\n}")
     output = ctx.actions.declare_file(ctx.label.name + ".sh")
     ctx.actions.write(output, "\n\n".join(scripts) + "\n")
     return [DefaultInfo(files = depset([output]))]

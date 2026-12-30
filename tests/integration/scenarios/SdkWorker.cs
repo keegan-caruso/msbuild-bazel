@@ -29,7 +29,7 @@ internal sealed partial class Scenario
         Replace(AppProject, """<Project Sdk="Microsoft.NET.Sdk.Worker">""", """<Project><Sdk Name="Microsoft.NET.Sdk.Worker" />""");
         Bazel("run", "//:sync");
         Build("sdk-element", 2, 43);
-        Replace(BuildFile, Stable, Stable + ", target=\"Publish\"");
+        Replace(BuildFile, AppGraph, AppGraph + ", target=\"Publish\"");
         Build("publish", 2, 43);
         Check(File.Exists(GraphWorkspace + "/App/bin/Release/net10.0/publish/appsettings.json"), "Missing published settings");
         options = SdkClean("bounded_worker");

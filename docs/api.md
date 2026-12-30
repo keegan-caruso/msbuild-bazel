@@ -170,7 +170,7 @@ A package-free closure under a shared inventory can use the same inference and p
 
 Group metadata expects standard SDK output paths under `bin/<configuration>/<framework>/`. Use `assembly_names` to declare a different assembly basename. The scoped mode supports explicit imports and reference paths. Use whole-graph Sync for multi-targeting, per-entry global properties, or authored imports and references that depend on filesystem probes or wildcards.
 
-The selected group supplies Build with the authored source closure and package inventory used by Sync. With `cache_restore = True`, Bazel caches a separate offline Restore for that closure on supported POSIX execution platforms. Declare project locks and imported configuration in each affected group. Use separate Sync package inventories for independently changing closures. Reviewed Compile-only membership allows reuse across source body edits. Windows, Linux stable paths, and projects or packages with unsupported Restore logic run Restore inside Build.
+The selected group supplies Build with the authored source closure and package inventory used by Sync. With `cache_restore = True`, Bazel caches a separate offline Restore for that closure on supported POSIX execution platforms. Declare project locks and imported configuration in each affected group. Use separate Sync package inventories for independently changing closures. Reviewed Compile-only membership allows reuse across source body edits. Windows and projects or packages with unsupported Restore logic run Restore inside Build.
 
 #### Compile and run groups
 
@@ -358,7 +358,7 @@ For a single-entry Windows x64 graph without temporary directories, bind `Deskto
 | `msbuild_graph_binary`, `msbuild_graph_test` | Run or test a `project` (add `framework` if multi-targeted) |
 | `msbuild_graph_layout`, `msbuild_graph_layouts`, `msbuild_graph_output` | Export one layout, merge configured layouts in one action, or export an owned file/tree |
 | `msbuild_runtime_layout`, `msbuild_layout`, `msbuild_runtime` | Compose shared frameworks/provenance and declare execution hosts |
-| `msbuild_graph_restore` | Prepared offline Restore for matching `linux_stable_paths` graphs |
+| `msbuild_graph_restore` | Prepared offline Restore for a matching graph contract, runner and SDK |
 | `msbuild_tool`, `msbuild_file_binding`, `msbuild_native_tool` | Bind complete task/native-tool layouts |
 | `msbuild_nuget_package`, `msbuild_generated_nuget_package`, `msbuild_nuget_dependencies`, `msbuild_package_lock` | Validate/extract acquired or Pack-produced packages and inventories |
 | `msbuild_test_tool`, `msbuild_native_toolchain*` | Select test runners/collectors and `.deb`-assembled native toolchains |
@@ -433,9 +433,9 @@ Assign every synchronized project exactly once; Bazel rejects group cycles durin
 
 ### Direct sandbox inputs
 
-Eligible macOS ARM64 and ordinary Linux (`linux-arm64`, `linux-x64` with `linux_stable_paths = False`) partitions with `share_restore = True` or `cache_restore = True` read sources and boundary references directly through verified Bazel sandbox links by default. Set `sandbox_inputs = False` to force staging or `True` to require direct execution. Disable automatic selection globally with `--@rules_msbuild//msbuild:sandbox_inputs=false`.
+Eligible macOS ARM64 and Linux (`linux-arm64`, `linux-x64`) partitions with `share_restore = True` or `cache_restore = True` read sources and boundary references directly through verified Bazel sandbox links by default. Set `sandbox_inputs = False` to force staging or `True` to require direct execution. Disable automatic selection globally with `--@rules_msbuild//msbuild:sandbox_inputs=false`.
 
-Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, stable paths, remote execution and Windows remain outside its scope. With `share_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
+Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, remote execution and Windows remain outside its scope. With `share_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
 
 The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1` or legacy `--action_env=DOTNET_PROCESSOR_COUNT=1`. See [benchmarks](performance.md#direct-reads-in-the-bazel-sandbox).
 
@@ -446,9 +446,15 @@ Set `app_graph(name = "graph", partitions = "auto")` to use ProjectSync's planne
 <a id="planning-partitions"></a>
 Configure defaults in `mappings.json` under `partitioning`: `parallelism` (2, 1–128), `maxPartitions` (64, 1–128), `maxProjectsPerPartition` (64, 1–4,096), `pinnedGroups` (names outside `auto_`), and optional version-1 `profile` (`graphId`, `setupCost`, `externalCost`, per-project `compileCost`/`bodyEdits`/`apiEdits`). Unpinned graphs under 32 projects stay whole unless profiled; splits must stay within 5% estimated clean cost ([model](performance.md#partition-workload-and-graph-report), [calibration](performance.md#calibrating-a-partition-profile)).
 
+### Prepare Restore for a whole graph
+
+Use `msbuild_graph_restore` with a contract that lists all Restore inputs and outputs. Pass its label as `restore` to `msbuild_graph` and use the same runner, SDK and contract for both actions. Build supplies the compiler inputs and expands the workspace and SDK paths in the prepared files. Include every file that Restore reads, even if the compiler also reads it. Use `cache_restore` for locked partitions instead.
+
+When upgrading, remove the old `linux_stable_paths` argument from BUILD files and regenerate checked-in `graph.generated.bzl` files with [Sync](#sync). Linux graph actions use Bazel’s sandbox. SDK and native runtime producers retain their own toolchain requirements.
+
 ### Cache locked package Restore
 
-For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True, linux_stable_paths = False)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` or legacy `--action_env=NUGET_XMLDOC_MODE=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree). See [benchmarks](performance.md#cached-package-restore).
+For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` or legacy `--action_env=NUGET_XMLDOC_MODE=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree). See [benchmarks](performance.md#cached-package-restore).
 
 For partitioned Restore with per-project package lists, give each project a separate `obj` tree. Trees cannot nest or overlap the reserved `.nuget` and `managed-libraries` paths. Bazel checks these paths case-insensitively during analysis.
 
@@ -463,7 +469,7 @@ Both modes require standard C# SDK projects and plain managed NuGet libraries. `
 
 #### Partitioning a locked graph
 
-After [reference inference](#reference-inference), eligible graphs with a nonempty plan default to planned partitions + portable `cache_restore` (plus direct sandbox reads on macOS ARM64) on plain `app_graph(name = "app")`. Pass `partitions = None`, `cache_restore = False`, or `sandbox_inputs = False` to override ([comparison](performance.md#inferred-locked-graph-defaults)). On qualified Linux hosts, set `linux_stable_paths = True` with explicit partitions and omit `cache_restore` for per-group in-action Restore ([stable Linux measurements](performance.md#stable-linux-partitions)). All packages must qualify for the reduced library layout. See [locked graph benchmark](performance.md#locked-graph-partitions).
+After [reference inference](#reference-inference), eligible graphs with a nonempty plan default to planned partitions + portable `cache_restore` (plus direct sandbox reads on macOS ARM64) on plain `app_graph(name = "app")`. Pass `partitions = None`, `cache_restore = False`, or `sandbox_inputs = False` to override ([comparison](performance.md#inferred-locked-graph-defaults)). All packages must qualify for the reduced library layout. See [locked graph benchmark](performance.md#locked-graph-partitions).
 
 ## SDKs
 
@@ -596,11 +602,11 @@ platform(name = "restricted", parents = ["@platforms//host"], constraint_values 
 
 ## Graph caching
 
-Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, and tests); a miss runs a fresh MSBuild graph. Configure a trusted AC/CAS endpoint with `--remote_cache=http://cache:9090 --remote_download_outputs=all` (add `--remote_upload_local_results=false` for read-only consumers). Stable paths default on only on declared `qualified_linux_bwrap` platforms; prepared Restore falls back on portable platforms or with `linux_stable_paths = False`. Windows builds and Sync run with the caller's permissions. Pass `infer_references` on `msbuild_sync` and all `app_graph` parameters after `debug_binlog` by name.
+Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, and tests); a miss runs a fresh MSBuild graph. Configure a trusted AC/CAS endpoint with `--remote_cache=http://cache:9090 --remote_download_outputs=all` (add `--remote_upload_local_results=false` for read-only consumers). Windows builds and Sync run with the caller's permissions. Pass `infer_references` on `msbuild_sync` and all `app_graph` parameters after `debug_binlog` by name.
 
 ## Local Debug source paths and watch
 
-`app_graph(name = "graph", debug_source_root = "/absolute/checkout")` writes an explicit local directory into Debug PDBs (requires `configuration = "Debug"` on all nodes and ordinary fresh Build; no `,`, `=`, `;`, or newlines; incompatible with `linux_stable_paths`, prepared Restore, or coverage). For a reproducible macOS ARM64 `dotnet watch` hot-reload / restart-on-edit handoff, run `bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj watch /tmp/fresh-graph-watch` then `watch.sh` (or `watch-restart.sh`). See [qualification](support.md#local-debug-watch-and-hot-reload).
+`app_graph(name = "graph", debug_source_root = "/absolute/checkout")` writes an explicit local directory into Debug PDBs (requires `configuration = "Debug"` on all nodes and ordinary fresh Build; no `,`, `=`, `;`, or newlines; incompatible with prepared Restore or coverage). For a reproducible macOS ARM64 `dotnet watch` hot-reload / restart-on-edit handoff, run `bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj watch /tmp/fresh-graph-watch` then `watch.sh` (or `watch-restart.sh`). See [qualification](support.md#local-debug-watch-and-hot-reload).
 
 ## Migrations
 

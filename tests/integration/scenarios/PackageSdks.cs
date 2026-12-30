@@ -23,7 +23,7 @@ internal sealed partial class Scenario
             <Project Sdk="Microsoft.NET.Sdk"><Import Project="Sdk.props" Sdk="Microsoft.DotNet.Arcade.Sdk" /><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><Content Include="../NuGet.Config" Link="NuGet.Config" CopyToOutputDirectory="Always" /></ItemGroup></Project>
             """);
         Write("App/Program.cs", "#if PACKAGE_SDK\nSystem.Console.WriteLine(\"declared SDK\");\n#else\n#error Missing package SDK\n#endif");
-        Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true}}""");
+        Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true,"preparedRestore":false}}""");
         string authored = $$"""
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_nuget_package","msbuild_package_lock","msbuild_graph_binary")
             load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
@@ -32,13 +32,12 @@ internal sealed partial class Scenario
             msbuild_sync(name="sync",package_build=True,package_lock=":packages",mappings="mapping.json",projects=["App/App.csproj"])
 
             """;
-        void Sync(bool prepared)
+        void Sync()
         {
             Write(BuildFile, authored);
             Bazel("run", "//:sync");
             Bazel("run", "//:sync", "--", "--check");
-            Append(BuildFile, "load(\":graph.generated.bzl\",\"app_graph\")\napp_graph(name=\"graph\"" +
-                (prepared ? ",linux_stable_paths=True" : "") + ")\nmsbuild_graph_binary(name=\"app\",graph=\":graph\",project=\"App/App.csproj\")\n");
+            Append(BuildFile, "load(\":graph.generated.bzl\",\"app_graph\")\napp_graph(name=\"graph\")\nmsbuild_graph_binary(name=\"app\",graph=\":graph\",project=\"App/App.csproj\")\n");
         }
         void ConfigUnchanged()
         {
@@ -51,14 +50,14 @@ internal sealed partial class Scenario
             Contains(Fails("run", "//:sync"), "Microsoft.DotNet.Arcade.Sdk");
         }
         // Always exercise ordinary Restore before enabling the optional preparation action.
-        Sync(prepared: false);
+        Sync();
         Contains(Bazel("run", "//:app").Replace("\r\n", "\n"), "\ndeclared SDK\n");
         ConfigUnchanged();
         RejectMissingSdk();
         if (Rid == "linux-arm64")
         {
             Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true,"preparedRestore":true}}""");
-            Sync(prepared: true);
+            Sync();
             Check(Json(Contract)["Restore"] != null, "Missing prepared Restore contract");
             Contains(Bazel("run", "//:app").Replace("\r\n", "\n"), "\ndeclared SDK\n");
             Check((bool?)Json(GraphReport)["preparedRestore"] == true, "Restore was not prepared");

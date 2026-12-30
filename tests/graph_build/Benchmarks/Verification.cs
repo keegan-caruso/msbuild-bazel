@@ -139,22 +139,19 @@ internal sealed partial class Qualification
         foreach (var (path, record) in records)
             File.SetUnixFileMode(Inside(prepared, path), (UnixFileMode)(int)record!["Mode"]!);
         File.SetUnixFileMode(manifest, (UnixFileMode)0x1a4);
-        string packages = Combine(prepared, ".nuget");
-        string local = Directory.CreateDirectory(Combine(workspace, ".nuget")).FullName;
         for (int sample = 0; sample < samples; sample++)
         for (int index = 0; index < runners.Length; index++)
         {
             int candidate = (sample + index) % runners.Length;
             string path = Combine(folder, $"sample-{sample}-runner-{candidate}.json");
-            void Invoke(string mount, params string[] args) => Run(folder, ["--die-with-parent", "--bind", "/", "/", "--ro-bind", mount, mount,
-                "--ro-bind", packages, local, "--", Dotnet, probe, runners[candidate], workspace, contract, sdk, prepared, path, .. args], executable: "bwrap");
-            Invoke(packages, "--rekey");
+            void Invoke(string mode) => Dot(folder, probe, runners[candidate], workspace, contract, sdk, prepared, path, mode);
+            Invoke("--rekey");
             if (cold)
             {
                 Run(folder, [], executable: "sync");
                 File.WriteAllText("/proc/sys/vm/drop_caches", "3\n");
             }
-            Invoke(prepared, "--apply");
+            Invoke("--apply");
             var row = Read(path);
             row["sample"] = sample;
             row["candidate"] = candidate;
@@ -162,6 +159,8 @@ internal sealed partial class Qualification
             rows.Add(row);
             foreach (var key in records.Select(x => x.Key).Where(k => !k.StartsWith(".nuget/", StringComparison.Ordinal)))
                 File.Delete(Inside(workspace, key));
+            var packages = Inside(workspace, ".nuget");
+            if (Directory.Exists(packages)) Directory.Delete(packages, true);
         }
         Write(report, new { rows, cold, freshProcessPerSample = true, runnerSha256 = Digest(runners[0]) });
         Directory.Delete(GetDirectoryName(prepared)!, true);

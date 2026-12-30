@@ -11,7 +11,7 @@ internal sealed partial class Scenario
                 if (mnemonics.Contains(action!["mnemonic"]!.ToString()))
                     Check(int.Parse(action["actionsExecuted"]?.ToString() ?? "0") == 0, $"{row}: {action}");
         }
-        Replace(BuildFile, Stable + ")", Stable + ", debug_binlog=True)");
+        Replace(BuildFile, AppGraph + ")", AppGraph + ", debug_binlog=True)");
         TraversalRun("binlog-fresh");
         TraversalPrepared();
         TraversalRun("no-op");
@@ -50,7 +50,7 @@ internal sealed partial class Scenario
     void TraversalTargets(string sdk)
     {
         TraversalSync();
-        Replace(BuildFile, Stable + ")", Stable + ", target=\"Pack\")");
+        Replace(BuildFile, AppGraph + ")", AppGraph + ", target=\"Pack\")");
         Bazel("build", "//:graph", Sandbox);
         TraversalPrepared();
         Copy(TCode, TraversalRaw + "/" + TCode);
