@@ -87,9 +87,9 @@
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Threading.ThreadPool.dll",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Threading.ThreadPool.pdb",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Threading.ThreadPool.xml",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Threading.ThreadPool.dll",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Threading.ThreadPool.pdb",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Threading.ThreadPool.xml"
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Threading.ThreadPool.dll",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Threading.ThreadPool.pdb",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Threading.ThreadPool.xml"
     ]
   },
   "src/libraries/System.Threading/src/System.Threading.csproj": {
@@ -100,9 +100,9 @@
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Threading.dll",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Threading.pdb",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Threading.xml",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Threading.dll",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Threading.pdb",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Threading.xml"
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Threading.dll",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Threading.pdb",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Threading.xml"
     ]
   },
   "src/libraries/System.Collections/src/System.Collections.csproj": {
@@ -113,9 +113,9 @@
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Collections.dll",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Collections.pdb",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Collections.xml",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Collections.dll",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Collections.pdb",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Collections.xml"
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Collections.dll",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Collections.pdb",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Collections.xml"
     ]
   },
   "src/libraries/System.Memory/src/System.Memory.csproj": {
@@ -126,9 +126,9 @@
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Memory.dll",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Memory.pdb",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Memory.xml",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Memory.dll",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Memory.pdb",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Memory.xml"
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Memory.dll",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Memory.pdb",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Memory.xml"
     ]
   },
   "src/libraries/System.Private.Uri/src/System.Private.Uri.csproj": {
@@ -139,9 +139,9 @@
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Private.Uri.dll",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Private.Uri.pdb",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Private.Uri.xml",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Private.Uri.dll",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Private.Uri.pdb",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Private.Uri.xml"
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Private.Uri.dll",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Private.Uri.pdb",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Private.Uri.xml"
     ]
   },
   "src/libraries/System.IO.Pipelines/src/System.IO.Pipelines.csproj": {
@@ -152,9 +152,9 @@
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.IO.Pipelines.dll",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.IO.Pipelines.pdb",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.IO.Pipelines.xml",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.IO.Pipelines.dll",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.IO.Pipelines.pdb",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.IO.Pipelines.xml"
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.IO.Pipelines.dll",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.IO.Pipelines.pdb",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.IO.Pipelines.xml"
     ]
   },
   "src/libraries/System.Runtime/src/System.Runtime.csproj": {
@@ -165,9 +165,9 @@
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Runtime.dll",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Runtime.pdb",
       "artifacts/bin/runtime/net10.0-osx-Release-arm64/System.Runtime.xml",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Runtime.dll",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Runtime.pdb",
-      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.0/System.Runtime.xml"
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Runtime.dll",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Runtime.pdb",
+      "artifacts/bin/testhost/net10.0-osx-Release-arm64/shared/Microsoft.NETCore.App/10.0.16/System.Runtime.xml"
     ]
   },
   "src/coreclr/System.Private.CoreLib/System.Private.CoreLib.csproj": {

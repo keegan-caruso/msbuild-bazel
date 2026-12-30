@@ -114,7 +114,7 @@ internal static partial class Preparation
         Write(mappings, mapping);
         Write(destination, new
         {
-            version = "10.0.0", platform = "linux-" + architecture, root = Traversal, assemblies,
+            version = RuntimeVersion, platform = "linux-" + architecture, root = Traversal, assemblies,
             producers = rows.ToDictionary(row => row.name, row => row.producer),
         });
         return (overrides.Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray(), overrides);

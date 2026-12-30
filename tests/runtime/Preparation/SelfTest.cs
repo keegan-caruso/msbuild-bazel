@@ -55,16 +55,16 @@ internal static partial class Preparation
         var props = Combine(directory, "Microsoft.NETCoreSdk.BundledVersions.props");
         File.WriteAllText(props, """
             <Project><ItemGroup>
-            <KnownFrameworkReference Include="Microsoft.NETCore.App" TargetFramework="net10.0" TargetingPackName="Microsoft.NETCore.App.Ref" TargetingPackVersion="10.0.15" />
-            <KnownFrameworkReference Include="Microsoft.AspNetCore.App" TargetFramework="net10.0" TargetingPackName="Microsoft.AspNetCore.App.Ref" TargetingPackVersion="10.0.15" />
+            <KnownFrameworkReference Include="Microsoft.NETCore.App" TargetFramework="net10.0" TargetingPackName="Microsoft.NETCore.App.Ref" TargetingPackVersion="10.0.16" />
+            <KnownFrameworkReference Include="Microsoft.AspNetCore.App" TargetFramework="net10.0" TargetingPackName="Microsoft.AspNetCore.App.Ref" TargetingPackVersion="10.0.16" />
             <KnownFrameworkReference Include="Microsoft.NETCore.App" TargetFramework="net9.0" TargetingPackName="Microsoft.NETCore.App.Ref" TargetingPackVersion="9.0.23" />
             </ItemGroup></Project>
             """);
         string a = new('a', 64), b = new('b', 64);
         var packages = new List<object>
         {
-            new { id = "Microsoft.NETCore.App.Ref", version = "10.0.15", sha256 = a },
-            new { id = "Microsoft.AspNetCore.App.Ref", version = "10.0.15", sha256 = b },
+            new { id = "Microsoft.NETCore.App.Ref", version = "10.0.16", sha256 = a },
+            new { id = "Microsoft.AspNetCore.App.Ref", version = "10.0.16", sha256 = b },
             new { id = "Microsoft.NETCore.App.Ref", version = "9.0.23", sha256 = new string('c', 64) },
         };
         void Save(string sdkVersion = SdkVersion) => Write(Combine(root, "nuget.lock.json"), new { sdkVersion, packages });
@@ -72,8 +72,23 @@ internal static partial class Preparation
         Require(ReferencePacks(root, "10.0.400", sdk) is { Labels.Length: 0, Digests.Length: 0 }, "SDK 10 needs no packs");
         Save();
         var (labels, hashes) = ReferencePacks(root, SdkVersion, sdk);
-        Require(labels.SequenceEqual(["@nuget//:microsoft.netcore.app.ref__10.0.15", "@nuget//:microsoft.aspnetcore.app.ref__10.0.15"])
+        Require(labels.SequenceEqual(["@nuget//:microsoft.netcore.app.ref__10.0.16", "@nuget//:microsoft.aspnetcore.app.ref__10.0.16"])
             && hashes.SequenceEqual([a, b]), "Unexpected reference packs");
+
+        var release = Combine(Root, "msbuild/source_runtime", RuntimeVersion);
+        var source = Read(Combine(release, "source.json"));
+        Require((string?)source["version"] == RuntimeVersion && (string?)source["revision"] == Commit &&
+            (string?)source["sha256"] == SourceSha256 && JsonNode.DeepEquals(source, Read(Combine(Example, "source.json"))["source"]),
+            "Standalone runtime source pins differ");
+        var manifest = Read(Combine(release, "linux-arm64", "nuget.lock.json"));
+        var exportGraph = JsonNode.Parse("""{"SharedInputs":[],"DefinitionDigests":{},"Restore":{"Inputs":["project.csproj"]}}""")!;
+        const string traversalLock = "src/libraries/packages.sfx-src.lock.json";
+        Require(Inputs(exportGraph, []).SetEquals(["project.csproj"]) && Inputs(exportGraph, [], manifest).Contains(traversalLock),
+            "Only the full product export should add the traversal lock outside the selected graph");
+        var packs = ReferencePacks(Combine(release, "linux-arm64"), SdkVersion, sdk);
+        var exampleContract = Read(Combine(Example, "contract.json"));
+        Require((string?)exampleContract["SdkVersion"] == SdkVersion && packs.Digests.SequenceEqual(Strings(exampleContract["PackageDigests"])),
+            "Example app targeting packs differ from the standalone runtime lock");
 
         var native = Combine(root, "inputs");
         var folder = Directory.CreateDirectory(Combine(native, "native")).FullName;

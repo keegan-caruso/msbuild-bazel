@@ -20,7 +20,7 @@ var inventory = Load("nuget.lock.json");
 var product = Load("runtime-product.json");
 var version = product.GetProperty("version").GetString();
 var sdkVersion = inventory.GetProperty("sdkVersion").GetString();
-if (version is not ("10.0.0" or "11.0.1") || sdkVersion is not ("11.0.100" or "11.0.101"))
+if (version is not ("10.0.16" or "11.0.1") || sdkVersion != "11.0.101")
 {
     throw new InvalidDataException("Unexpected runtime or bootstrap SDK version");
 }
@@ -29,7 +29,7 @@ var properties = inventory.GetProperty("properties");
 var platform = product.GetProperty("platform").GetString();
 if (platform != "linux-arm64" || properties.GetProperty("TargetArchitecture").GetString() != "arm64" ||
     properties.GetProperty("TargetOS").GetString() != "linux" ||
-    properties.GetProperty("TargetFramework").GetString() != "net" + version[..^2])
+    properties.GetProperty("TargetFramework").GetString() != "net" + Version.Parse(version).ToString(2))
 {
     throw new InvalidDataException("Package inventory does not target this runtime");
 }
@@ -93,7 +93,7 @@ foreach (var producer in product.GetProperty("producers").EnumerateObject())
     }
     outputs.Add(key, output);
 }
-if (outputs.Count != (version == "10.0.0" ? 172 : 181) ||
+if (outputs.Count != (version == "10.0.16" ? 172 : 181) ||
     !product.GetProperty("assemblies").EnumerateArray().Select(a => a.GetString()).Order(StringComparer.Ordinal)
         .SequenceEqual(outputs.Values.Select(output => output[1].GetString()).Order(StringComparer.Ordinal)))
 {

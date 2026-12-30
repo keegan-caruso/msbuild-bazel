@@ -49,7 +49,7 @@ public sealed class RuntimeRecipes : ToolFixture
     }
 
     [Theory]
-    [InlineData("10.0.0", 172, 54)]
+    [InlineData("10.0.16", 172, 54)]
     [InlineData("11.0.1", 181, 63)]
     public void ProductSelectionDrivesSync(string version, int count, int multiTarget)
     {
@@ -87,8 +87,8 @@ public sealed class RuntimeRecipes : ToolFixture
     }
 
     [Theory]
-    [InlineData("10.0.0", "11.0.100")]
-    [InlineData("10.0.0", "11.0.101")]
+    [InlineData("10.0.16", "11.0.100")]
+    [InlineData("10.0.16", "11.0.101")]
     [InlineData("11.0.1", "11.0.100")]
     [InlineData("11.0.1", "11.0.101")]
     public void RuntimeProjectionOmitsNativeSources(string version, string sdkVersion)

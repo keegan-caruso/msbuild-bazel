@@ -6,7 +6,8 @@ using static RulesMSBuild.ProjectSync.StarlarkLiteral;
 
 internal static partial class Preparation
 {
-    const string Shared = "shared/Microsoft.NETCore.App/10.0.0";
+    const string Shared = "shared/Microsoft.NETCore.App/" + RuntimeVersion;
+    const string HostFxr = "host/fxr/" + RuntimeVersion + "/libhostfxr.so";
     static string WorkerPin => File.ReadAllText(Combine(Root, "msbuild/debian-trixie.sha256")).Trim();
     static string Example => Combine(Root, "examples/source-runtime-app");
 
@@ -19,7 +20,7 @@ internal static partial class Preparation
         var project = XDocument.Load(Combine(app, "App.csproj"));
         Require(project.Descendants("TargetFramework").First().Value == "net10.0" &&
             project.Descendants("UseAppHost").First().Value == "false" &&
-            project.Descendants("RuntimeFrameworkVersion").First().Value == "10.0.0", "Unsupported application settings");
+            project.Descendants("RuntimeFrameworkVersion").First().Value == RuntimeVersion, "Unsupported application settings");
         var (labels, digests) = ReferencePacks(root, SdkVersion, sdk);
         Write(Combine(app, "contract.json"), new
         {
@@ -123,7 +124,7 @@ internal static partial class Preparation
         foreach (var (group, name) in libraries.AsObject())
             files["//libraries:" + group] = Shared + "/" + name;
         files["//host:muxer"] = "dotnet";
-        files["//host:fxr"] = "host/fxr/10.0.0/libhostfxr.so";
+        files["//host:fxr"] = HostFxr;
         files["//host:policy"] = Shared + "/libhostpolicy.so";
         var provenance = new
         {

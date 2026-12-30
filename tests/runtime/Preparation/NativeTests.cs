@@ -119,7 +119,7 @@ internal static partial class Preparation
         Directory.CreateDirectory(version);
         TestWorker(root);
         string props = Combine(root, "eng/Versions.props");
-        File.WriteAllText(props, "<Project><PropertyGroup><ProductVersion>10.0.0</ProductVersion><MajorVersion>10</MajorVersion><MinorVersion>0</MinorVersion><PatchVersion>0</PatchVersion></PropertyGroup></Project>");
+        File.WriteAllText(props, "<Project><PropertyGroup><ProductVersion>10.0.16</ProductVersion><MajorVersion>10</MajorVersion><MinorVersion>0</MinorVersion><PatchVersion>16</PatchVersion></PropertyGroup></Project>");
         File.WriteAllText(Combine(version, "_version.h"), "// authored header\n#define VER_PRODUCTVERSION 00,00,00,00000\n#define VER_PRODUCTVERSION_STR \"0.0.0\"\n");
         string[] fields = ["RuntimeAssemblyMajorVersion", "RuntimeAssemblyMinorVersion", "RuntimeFileMajorVersion", "RuntimeFileMinorVersion",
             "RuntimeFileBuildVersion", "RuntimeFileRevisionVersion", "RuntimeProductMajorVersion", "RuntimeProductMinorVersion", "RuntimeProductPatchVersion", "RuntimeProductVersion"];
@@ -132,11 +132,11 @@ internal static partial class Preparation
         }
         var first = Generate();
         var literal = File.ReadAllText(props);
-        File.WriteAllText(props, literal.Replace("<ProductVersion>10.0.0", "<ProductVersion>$(MajorVersion).$(MinorVersion).$(PatchVersion)"));
+        File.WriteAllText(props, literal.Replace("<ProductVersion>10.0.16", "<ProductVersion>$(MajorVersion).$(MinorVersion).$(PatchVersion)"));
         Require(first.SequenceEqual(Generate()), "Composed native version differs from literal");
         File.WriteAllText(props, literal);
-        Require(first.SequenceEqual(Generate()) && first[0].StartsWith("// authored header\n") && first[0].Contains("VER_PRODUCTVERSION 10,0,0,0")
-            && first[1].Contains("#define RuntimeAssemblyMajorVersion 10\n") && first[2].Contains("10.0.0 @Commit: " + Commit), "Native version mismatch");
+        Require(first.SequenceEqual(Generate()) && first[0].StartsWith("// authored header\n") && first[0].Contains("VER_PRODUCTVERSION 10,0,16,0")
+            && first[1].Contains("#define RuntimeAssemblyMajorVersion 10\n") && first[2].Contains("10.0.16 @Commit: " + Commit), "Native version mismatch");
         Reject(() => Versions(root, root, "invalid"), "source commit");
         File.WriteAllText(props, File.ReadAllText(props).Replace("<MajorVersion>10", "<MajorVersion>9"));
         Reject(() => Generate(), "version fields disagree");
@@ -147,8 +147,8 @@ internal static partial class Preparation
         {
             ["eng/native/version/_version.h"] = "00,00,00,00000 \"0.0.0\"",
             ["eng/native/version/runtime_version.h"] = "MajorVersion 0\nRuntimeProductVersion 0.0.0-dev\n",
-            ["artifacts/obj/_version.h"] = "generated product 10.0.0",
-            ["artifacts/obj/runtime_version.h"] = "generated runtime 10.0.0",
+            ["artifacts/obj/_version.h"] = "generated product 10.0.16",
+            ["artifacts/obj/runtime_version.h"] = "generated runtime 10.0.16",
             ["src/native/keep.txt"] = "authored",
         };
         using (var writer = new TarWriter(File.Create(Combine(source, "source.tar")), TarEntryFormat.Ustar))

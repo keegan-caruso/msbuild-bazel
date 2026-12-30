@@ -35,12 +35,12 @@ internal static partial class Preparation
             if (component == "host")
             {
                 destinations["dotnet"] = "dotnet";
-                destinations["libhostfxr.so"] = "host/fxr/10.0.0/libhostfxr.so";
+                destinations["libhostfxr.so"] = HostFxr;
             }
             Write(Combine(folder, "products.json"), new { products, destinations });
             Write(Combine(folder, "acquisition.json"), new
             {
-                commit = Commit, component, version = "10.0.0", jobs, generator, sourceSha256 = Digest(Combine(folder, "source.tar")),
+                commit = Commit, component, version = RuntimeVersion, jobs, generator, sourceSha256 = Digest(Combine(folder, "source.tar")),
             });
             return;
         }

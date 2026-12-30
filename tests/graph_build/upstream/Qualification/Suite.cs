@@ -86,7 +86,7 @@ internal static partial class Program
         var args = options.Arguments(2);
         var root = Absolute(args[0]);
         var manifest = Read(Combine(root, "application.json"));
-        Require(manifest.Text("framework") == "10.0.0" && manifest.Text("commit") == Commit, "Unsupported runtime host");
+        Require(manifest.Text("framework") == RuntimeVersion && manifest.Text("commit") == Commit, "Unsupported runtime host");
         var tests = SuiteTests(root, options.Has("--slice") ? options.Many("--slice") : ["pipelines"]);
         Require(Digest(args[1]) == "3aabba2641a165f8274fbad94ed1c4e2a004877d37b2ddfab89962487f3dceab", "VSTest archive changed");
         var adapter = Directory.GetFiles(Combine(root, ".package-source"), "xunit.runner.visualstudio.*.nupkg").Single();
@@ -98,7 +98,7 @@ internal static partial class Program
         Dictionary<string, List<string>> inventory = [];
         foreach (var runtime in Directory.GetDirectories(Combine(Sdk, "shared/Microsoft.NETCore.App")))
             foreach (var path in Directory.GetFiles(runtime).Where(p => GetExtension(p) is ".dll" or ".so")) inventory[GetFileName(path)] = [];
-        foreach (var (name, _) in manifest["managed"]!.AsObject()) inventory[name] = ["shared/Microsoft.NETCore.App/10.0.0/" + name];
+        foreach (var (name, _) in manifest["managed"]!.AsObject()) inventory[name] = [$"shared/Microsoft.NETCore.App/{RuntimeVersion}/{name}"];
         foreach (var (name, item) in manifest["native"]!.AsObject()) inventory[name] = [item!.Text("path")];
         if (manifest["private"] is JsonObject extra)
             foreach (var (name, _) in extra)
@@ -119,7 +119,7 @@ internal static partial class Program
             $"""msbuild_test_tool(name="suite_adapter",package=":suite_adapter_archive",path={Serialize(adapterPath)})""",
             ToolGraph(root, false),
             """msbuild_layout(name="suite_source_runtime",paths={":app_source_runtime":".",":suite_probe_layout":"probe","suite-host/host.sh":"host.sh","suite-host/runtime-inventory.json":"runtime-inventory.json"})""",
-            """msbuild_runtime(name="suite_host",layout=":suite_source_runtime",entry_point="host.sh",runtime_identifier="linux-arm64",version="10.0.0")""",
+            $"""msbuild_runtime(name="suite_host",layout=":suite_source_runtime",entry_point="host.sh",runtime_identifier="linux-arm64",version="{RuntimeVersion}")""",
         ];
         if (tests.Any(t => t["filter"] != null))
         {

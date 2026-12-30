@@ -96,7 +96,7 @@ class SourceRuntimeSetupTests(unittest.TestCase):
         recipe = read_recipe()
         pins = json.loads((ROOT / 'scripts/toolchains.json').read_text())
         self.assertEqual(recipe['sdk']['version'], pins['dotnet']['version'])
-        self.assertEqual(recipe['source']['revision'], '60629d14374c56f1cb51819049ad1fa529307f8d')
+        self.assertEqual(recipe['source']['revision'], 'e90aefe1c96f1632dd6892fb72fc179ef60d64a6')
 
     def test_acquisition_verifies_supplied_and_retained_source(self):
         with tempfile.TemporaryDirectory() as temporary:
