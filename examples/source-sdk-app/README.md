@@ -6,11 +6,10 @@ This example builds SDK 11.0.101, Core and ASP.NET Core 11.0.1 from the signed .
 
 Use native Ubuntu 26.04 ARM64, Bazelisk, Bash, GNU core utilities and tar, GnuPG (`gpg` and `gpgv`) and the Linux .NET runtime dependencies. The machine must permit unprivileged user namespaces and nested proc mounts for the declared Bubblewrap executable. Use UID and GID 1000 or 0. The measured guest had 4 CPUs and 8 GiB RAM. We recommend 60 GiB of free space for downloads, extracted sources, compiler tools and build intermediates. The first run needs network access. No host .NET SDK, Python setup script or preassembled native archive is required.
 
-From the repository root, enter the example. The optional [SDK doctor](../../docs/api.md#check-the-local-build-environment) uses `unshare` from util-linux to probe namespace and proc mount support and reports free space on the Bazel output filesystem. It starts Bazel without building the SDK. A successful probe cannot guarantee that the declared Bubblewrap binary will run under local security policies.
+From the repository root, enter the example. The [SDK doctor](../../docs/api.md#check-the-local-build-environment) checks the new Debian 13 worker image separately. The source build below still uses the Ubuntu prerequisites above.
 
 ```sh
 cd examples/source-sdk-app
-bazel run @dotnet//:doctor  # optional
 bazel run //:app
 bazel test //:tests
 bazel build //:publish

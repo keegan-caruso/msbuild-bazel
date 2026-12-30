@@ -81,7 +81,7 @@ _DATA = {
     "GraphManagedInputs": _RAW_GRAPH + ["//tests/runtime:Inventory.csproj.txt", "//tests/runtime:RawTimingLog.cs.txt"],
     "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
     "GraphReviewedDependencies": ["//tests/graph_build:ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
-    "AppleContainer": ["//:.bazelversion", "//:containers/toolchain.Dockerfile", "//:scripts/run-apple-container.sh"],
+    "AppleContainer": ["//:.bazelversion", "//:scripts/build-apple-container-image.sh", "//:scripts/run-apple-container.sh"],
     "LauncherStaging": ["//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools/DesktopGraphHost:Program.cs"],

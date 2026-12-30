@@ -19,6 +19,7 @@ toolchain_type(name = "native_toolchain_type")
 toolchain_type(name = "native_tools_type")
 
 exports_files([
+    "debian-trixie.sha256",
     "defs.bzl",
     "native_tools.bzl",
     "graph.bzl",
@@ -36,6 +37,7 @@ filegroup(
         "*.bzl",
     ]) + [
         "BUILD.bazel",
+        "debian-trixie.sha256",
         "//msbuild/private:integration_sources",
     ],
     visibility = ["//:__pkg__"],

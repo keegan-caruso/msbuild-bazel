@@ -40,6 +40,17 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 
 On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`complete_remote`, `traversal_remote`, `notargets_remote`, `sdk_remote`) pass against a loopback HTTP cache.
 
+### Debian 13 ARM64 worker image
+
+On macOS ARM64, [build and run the developer image](../CONTRIBUTING.md#linux-on-apple-silicon) with Bazel 9.4.0. The September 1, 2026 snapshot lock covers 225 packages across the worker and developer layers. The guest loaded Clang, LLD and LLDB 18.1.8, resolved their shared libraries and linked and ran a C++ program using LLD.
+
+```sh
+bash scripts/build-apple-container-image.sh
+bash scripts/run-apple-container.sh bash -c 'cd examples/source-sdk-app && bazelisk run @dotnet//:doctor'
+```
+
+The doctor accepted the embedded lock and rejected the same file with a newline appended in a disposable guest. This check covers the manifest. Native runtime and full SDK builds still use the Ubuntu environment described below.
+
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
 On macOS ARM64, Bazelisk 1.31.0 selected Bazel 9.4.0 and `bazelisk run //tests/suites:dotnet -- --version` reported SDK 11.0.101. All 388 targets passed with the module lock enforced. The first run executed 86 tests and found one formatting error. After formatting, lint passed and Bazel reused 387 results. The 17 nested tests cover grouped Sync, Build and Publish, MTP and VSTest coverage, SDK repositories and NuGet acquisition.

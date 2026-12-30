@@ -1,35 +1,33 @@
 #!/usr/bin/env bash
-# Build locally, then record the immutable digest used by subsequent runs.
+# Load a Bazel-built OCI archive and pin the imported digest for the guest.
 set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
 arch="${RULES_MSBUILD_CONTAINER_ARCH:-arm64}"
-case "$arch" in arm64|amd64) ;; *) echo 'RULES_MSBUILD_CONTAINER_ARCH must be arm64 or amd64.' >&2; exit 2 ;; esac
+[[ "$arch" == arm64 ]] || { echo 'The Debian source-build image requires arm64.' >&2; exit 2; }
 command -v container >/dev/null || { echo 'Install Apple container first.' >&2; exit 1; }
-context_dir="$(mktemp -d "${TMPDIR:-/tmp}/msbuild-toolchain.XXXXXX")"
-trap 'rm -rf "$context_dir"' EXIT
-cp "$repo_root/containers/toolchain.Dockerfile" "$context_dir/Dockerfile"
-cp "$repo_root/.bazelversion" "$context_dir/"
-(cd "$repo_root/scripts" && python3 -m source_runtime.acquisition "$context_dir" "$arch")
+bazelisk="${RULES_MSBUILD_BAZELISK:-bazelisk}"
 image_dir="$repo_root/.cache/apple-container/$arch"
 mkdir -p "$image_dir"
-tag="${RULES_MSBUILD_CONTAINER_TAG:-rules_msbuild-toolchain:$arch}"
-container build --platform "linux/$arch" --cpus 4 --memory 4G --tag "$tag" \
-    "$context_dir" 2>&1 | tee "$image_dir/build.log"
+target=//containers:apple_container_dev_tar
+"$bazelisk" "$@" build "$target" --jobs=2 2>&1 | tee "$image_dir/build.log"
+archive=$("$bazelisk" "$@" cquery "$target" --output=files)
+[[ -f "$archive" ]] || { echo "Expected a single OCI archive from $target" >&2; exit 1; }
+container image load --input "$archive"
+built=rules_msbuild-debian13-dev:arm64
+tag="${RULES_MSBUILD_CONTAINER_TAG:-$built}"
+if [[ "$tag" != "$built" ]]; then container image tag "$built" "$tag"; fi
 container image inspect "$tag" > "$image_dir/image.json"
-python3 - "$image_dir" "$context_dir" <<'PY'
-import hashlib
-import json
+reference=$(python3 - "$image_dir/image.json" <<'PY'
+import json, re, sys
 from pathlib import Path
-import sys
-output, context = map(Path, sys.argv[1:])
-config = json.loads((output / 'image.json').read_text())[0]['configuration']
-reference = config['name'].rsplit(':', 1)[0] + '@' + config['descriptor']['digest']
-(output / 'image.ref').write_text(reference + '\n')
-(output / 'inputs.json').write_text(json.dumps({p.relative_to(context).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                                             for p in sorted(context.rglob('*')) if p.is_file()}, indent=2) + '\n')
-print('Pinned image:', reference)
-print('Reference file:', output / 'image.ref')
+config = json.loads(Path(sys.argv[1]).read_text())[0]['configuration']
+digest = config['descriptor']['digest']
+if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
+    raise SystemExit('Expected an immutable OCI image digest')
+print(config['name'].rsplit(':', 1)[0] + '@' + digest)
 PY
-
-# Register the digest reference in Apple container's local image store.
-container image tag "$tag" "$(cat "$image_dir/image.ref")"
+)
+container image tag "$tag" "$reference"
+printf '%s\n' "$reference" > "$image_dir/image.ref"
+echo "Pinned image: $reference"

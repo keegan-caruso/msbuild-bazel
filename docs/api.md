@@ -484,7 +484,7 @@ Bazel records the selected SDK versions, URLs and integrity values in `MODULE.ba
 
 ### Check the local build environment
 
-Run `bazel run @dotnet//:doctor` (or `-- --storage` for a read-only `external`/`execroot`/`sandbox` disk breakdown) without building the SDK. Checks host platform, versions, free space, rc cache flags, and (for source builds) Ubuntu/namespace prerequisites. Uses Bash; forward Bazel startup options after `--`.
+Run `bazel run @dotnet//:doctor` (or `-- --storage` for a read-only `external`/`execroot`/`sandbox` disk breakdown) without building the SDK. The command checks host platform, versions, free space and rc cache flags. Source selections also check Debian 13 ARM64, the required commands and the SHA-256 of the [worker manifest](../CONTRIBUTING.md#linux-on-apple-silicon). A matching manifest identifies the expected package lock. It does not verify every installed file. Forward Bazel startup options after `--`.
 
 ### Choose the SDK and application runtime
 

@@ -7,6 +7,7 @@ selection="source"
 platforms="linux-arm64"
 sdk="11.0.101"
 runtime="11.0.1"
+toolchain_sha256=""
 # BAZEL_SDK_SELECTION
 
 fail() {
@@ -15,7 +16,7 @@ fail() {
 }
 
 if [[ $selection != downloaded && "$(uname -s)/$(uname -m)" != Linux/aarch64 ]]; then
-    fail "Use native Ubuntu 26.04 ARM64."
+    fail "Use native Debian 13 ARM64."
 fi
 case "$(uname -s)" in
     Linux) os=linux ;;
@@ -34,21 +35,18 @@ echo "Runtime $runtime"
 echo "Declared platforms $platforms"
 if [[ $selection != downloaded ]]; then
     source /etc/os-release
-    [[ "$ID/$VERSION_ID" == ubuntu/26.04 ]] || fail "Use Ubuntu 26.04 ARM64."
-    for tool in tar unshare df; do
-        command -v "$tool" >/dev/null || fail "Install $tool before building the SDK."
+    [[ "$ID/$VERSION_ID" == debian/13 ]] || fail "Use the Debian 13 ARM64 source-build image."
+    for tool in tar df sha256sum gpg gpgv clang-18 lld-18; do
+        command -v "$tool" >/dev/null || fail "Missing $tool in the source-build image."
     done
-    if [[ $selection != downloaded-standalone ]]; then
-        for tool in gpg gpgv; do
-            command -v "$tool" >/dev/null || fail "Install $tool before building the SDK."
-        done
+    if [[ -z "$toolchain_sha256" ]]; then
+        # Direct script runs use the same pin embedded in generated doctor commands.
+        toolchain_sha256=$(<"$(dirname -- "${BASH_SOURCE[0]}")/../debian-trixie.sha256")
     fi
-    for account in "$(id -u)" "$(id -g)"; do
-        [[ "$account" == 0 || "$account" == 1000 ]] || fail "The SDK build root supports only UID and GID 0 or 1000."
-    done
-    unshare --user --map-root-user --net --pid --fork --mount-proc true ||
-        fail "The worker must allow user, network and PID namespaces and nested proc mounts."
-    echo "Native tools and namespace probe passed."
+    manifest=/etc/rules-msbuild-toolchain.json
+    actual=$(sha256sum "$manifest") || fail "Missing toolchain manifest at $manifest."
+    [[ "${actual%% *}" == "$toolchain_sha256" ]] || fail "Toolchain manifest does not match the declared Debian lock."
+    echo "Debian 13 source-build toolchain manifest verified."
 fi
 [[ " $platforms " == *" $os-$arch "* ]] || fail "Add $os-$arch to dotnet.sdk platforms for a local build."
 if [[ -n ${BUILD_WORKSPACE_DIRECTORY:-} ]]; then cd "$BUILD_WORKSPACE_DIRECTORY"; fi
