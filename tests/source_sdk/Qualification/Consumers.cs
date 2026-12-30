@@ -100,9 +100,16 @@ internal sealed partial class Qualification
     private void Language(Options options, bool vb)
     {
         var cache = options.Value("cache-url") ?? "";
+        bool split = options.Flag("split-fsharp");
         var root = options.Paths(1).Single();
         Fresh(root);
         var module = File.ReadAllText(Combine(Rules, "examples/source-sdk-app/MODULE.bazel"));
+        if (split)
+        {
+            const string declaration = "dotnet.source_sdk(";
+            Require(module.Contains(declaration), "Missing source SDK declaration");
+            module = module.Replace(declaration, declaration + "\n    components = True,\n    split_fsharp = True,");
+        }
         var workspace = Combine(root, vb ? "fixture" : "workspace");
         CopyTree(vb ? Combine(Rules, "tests/integration/fixtures/visual_basic") : Combine(Here, "fsharp"), workspace);
         File.WriteAllText(Combine(workspace, "MODULE.bazel"),
@@ -130,7 +137,7 @@ internal sealed partial class Qualification
                 ["BIT_BAZEL_BINARY"] = Bazel, ["TEST_TMPDIR"] = root, ["RULES_ARCHIVE"] = Combine(tools, "rules.tar"),
                 ["INTEGRATION_HOST"] = Combine(sdk, "dotnet"), ["INTEGRATION_TOOL"] = Combine(tools, "Integration.tool"),
             });
-            CheckDirect(sync, cache != "");
+            CheckDirect(sync, cache != "", split);
             foreach (var (stage, value) in new[] { ("seed", 1), ("body", 2), ("independent-recovery", 2), ("recovered-edit", 3) })
             {
                 var lines = File.ReadAllLines(Combine(root, stage + ".log"));
@@ -150,7 +157,7 @@ internal sealed partial class Qualification
         var build = Combine(workspace, "BUILD.bazel");
         File.Move(build + ".in", build);
         Build("sync", "run", "//:sync", ["--execution_log_json_file=" + sync]);
-        CheckDirect(sync, cache != "");
+        CheckDirect(sync, cache != "", split);
         File.AppendAllText(build, """
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")

@@ -43,6 +43,17 @@ internal sealed partial class Qualification
             Reject(() => CheckDirect(log, true), "direct SDK");
         }
 
+        var stages = new[] { "SourceSdkComponentRuntime", "SourceSdkComponentCompiler", "SourceSdkComponentFsharp", "SourceSdkAssemble" };
+        var split = stages.Select(name => hit.Replace("SourceSdkBuild", name)).ToArray();
+        File.WriteAllText(log, string.Concat(split));
+        CheckDirect(log, true, split: true);
+        Reject(() => CheckDirect(log, true), "direct SDK");
+        foreach (var extra in new[] { "", hit, split[0], split[2].Replace("true", "false") })
+        {
+            File.WriteAllText(log, split[0] + split[1] + extra + split[3]);
+            Reject(() => CheckDirect(log, true, split: true), "direct SDK");
+        }
+
         File.WriteAllText(log, """
             {"mnemonic":"TestRunner","commandArgs":["/test-setup.sh"],"metrics":{"executionWallTime":"0.076s"},"inputs":[
               {"path":"bin/smoke.runfiles/main/a/shared/Microsoft.NETCore.App/11.0.1/core","digest":{"sizeBytes":"42"}},

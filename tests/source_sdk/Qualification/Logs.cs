@@ -46,11 +46,15 @@ internal sealed partial class Qualification
         return rows;
     }
 
-    private static void CheckDirect(string path, bool requireHit)
+    private static void CheckDirect(string path, bool requireHit, bool split = false)
     {
-        var rows = Actions(path);
-        Require(rows.Where(x => x.mnemonic == "SourceSdkBuild").ToArray() is [var sdk] && (!requireHit || sdk.cacheHit) &&
-            !rows.Any(x => x.mnemonic is "SourceSdkArchive" or "SourceSdkLayout"), "Expected one direct SDK producer in " + path);
+        string[] expected = split
+            ? ["SourceSdkAssemble", "SourceSdkComponentCompiler", "SourceSdkComponentFsharp", "SourceSdkComponentRuntime"]
+            : ["SourceSdkBuild"];
+        var producers = Actions(path).Where(x => x.mnemonic is "SourceSdkBuild" or "SourceSdkAssemble" or "SourceSdkArchive" or "SourceSdkLayout"
+            || x.mnemonic.StartsWith("SourceSdkComponent", StringComparison.Ordinal)).ToArray();
+        Require(producers.Select(x => x.mnemonic).Order(StringComparer.Ordinal).SequenceEqual(expected)
+            && (!requireHit || producers.All(x => x.cacheHit)), "Expected direct SDK actions " + string.Join(", ", expected) + " in " + path);
     }
 
     private static void CheckGraph(string path) =>
