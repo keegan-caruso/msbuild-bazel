@@ -1,21 +1,26 @@
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_generated_nuget_package", "msbuild_package_lock")
 load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
 
+# SDK 11.0.101 pins this separately in Microsoft.FSharp.Core.NetSdk.props.
+_FSHARP_VERSION = "11.0.102"
+
+_FSHARP_PACKAGE = "FSharp.Core." + _FSHARP_VERSION + ".nupkg"
+
 genrule(
     name = "sdk_fsharp_core",
     srcs = [
         "@dotnet",
         "@dotnet//:layout",
     ],
-    outs = ["FSharp.Core.11.0.101.nupkg"],
-    cmd = 'cp "$$(dirname "$(location @dotnet//:dotnet)")/sdk/11.0.101/FSharp/library-packs/FSharp.Core.11.0.101.nupkg" "$@"',
+    outs = [_FSHARP_PACKAGE],
+    cmd = 'cp "$$(dirname "$(location @dotnet//:dotnet)")/sdk/11.0.101/FSharp/library-packs/%s" "$@"' % _FSHARP_PACKAGE,
 )
 
 msbuild_generated_nuget_package(
     name = "core",
-    archive = "FSharp.Core.11.0.101.nupkg",
+    archive = _FSHARP_PACKAGE,
     package_id = "FSharp.Core",
-    version = "11.0.101",
+    version = _FSHARP_VERSION,
 )
 
 msbuild_package_lock(
