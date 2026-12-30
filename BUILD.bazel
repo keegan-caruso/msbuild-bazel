@@ -146,6 +146,7 @@ filegroup(
     srcs = [
         "BUILD.bazel",
         "MODULE.bazel",
+        "//containers:starlark_sources",
         "//msbuild:integration_sources",
         "//msbuild/source_native:integration_sources",
         "//msbuild/source_runtime:integration_sources",
@@ -202,8 +203,7 @@ exports_files(
         "examples/graph-editor/export.py",
         "global.json",
         ".bazelversion",
-        "containers/runtime-demo.Dockerfile",
-        "containers/toolchain.Dockerfile",
+        "scripts/build-apple-container-image.sh",
         "scripts/managed.sh",
         "scripts/release-native-tools.sh",
         "scripts/run-apple-container.sh",

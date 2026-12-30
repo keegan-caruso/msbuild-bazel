@@ -119,7 +119,7 @@ def contributor_tests(name = "contributor_tests"):
             _UPSTREAM + "runtime_product_test.py",
             "//msbuild/private:native_toolchain.bzl",
             "tests/runtime/native_assembly.py",
-            "containers/runtime-demo.Dockerfile",
+            "//containers:runtime-demo.Dockerfile",
             "tests/runtime/system_bwrap.py",
             "scripts/toolchains.json",
         ] + ["scripts/source_runtime/" + f + ".py" for f in ["__init__", "common", "native", "recipes", "state"]],

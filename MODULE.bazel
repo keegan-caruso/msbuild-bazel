@@ -103,3 +103,18 @@ toolchain_pins(
     manifest = "//:scripts/toolchains.json",
     version_file = "//:.bazelversion",
 )
+
+# Contributor images use the YAML manifest and checked-in lock supported by 0.8.
+bazel_dep(name = "rules_distroless", version = "0.8.0", dev_dependency = True)
+bazel_dep(name = "rules_oci", version = "2.3.5", dev_dependency = True)
+
+apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt", dev_dependency = True)
+apt.install(
+    name = "debian_trixie",
+    lock = "//containers:debian-trixie.lock.json",
+    manifest = "//containers:debian-trixie.yaml",
+)
+use_repo(apt, "debian_trixie")
+
+images = use_extension("//containers:dependencies.bzl", "images", dev_dependency = True)
+use_repo(images, "container_bazelisk", "worker_packages")

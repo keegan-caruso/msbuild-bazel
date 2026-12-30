@@ -9,17 +9,26 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
         echo "Unsupported source SDK host accepted" >&2
         exit 1
     fi
-    assert_contains "$TEST_TMPDIR/preflight.log" "Use native Ubuntu 26.04 ARM64."
+    assert_contains "$TEST_TMPDIR/preflight.log" "Use native Debian 13 ARM64."
 )
 
 # Simulate the supported host and verify that startup options precede info.
 (
     uname() { if [[ $1 == -s ]]; then echo Linux; else echo aarch64; fi; }
-    source() { ID=ubuntu VERSION_ID=26.04; }
-    id() { echo 1000; }
+    source() { ID=debian VERSION_ID=13; }
     gpg() { :; }
     gpgv() { :; }
-    unshare() { :; }
+    clang-18() { :; }
+    lld-18() { :; }
+    fixture_manifest="$PWD/containers/debian-trixie.lock.json"
+    sha256sum() {
+        [[ $1 == /etc/rules-msbuild-toolchain.json ]] || return 1
+        if type -P sha256sum >/dev/null; then
+            command sha256sum "$fixture_manifest"
+        else
+            shasum -a 256 "$fixture_manifest"
+        fi
+    }
     df() { [[ "$3" == "/work/base" ]] && echo 80G; }
     launcher() {
         [[ "$*" == '--batch --output_base=/work/base info output_base' ]] || return 1
@@ -31,6 +40,13 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     unset RULES_MSBUILD_BAZEL
     RULES_MSBUILD_BAZELISK=launcher
     . "$sdk_dir/preflight.sh" --batch --output_base=/work/base
+    { cat "$fixture_manifest"; printf '\n'; } > "$TEST_TMPDIR/tampered.json"
+    fixture_manifest="$TEST_TMPDIR/tampered.json"
+    if (. "$sdk_dir/preflight.sh") > "$TEST_TMPDIR/tampered.log" 2>&1; then
+        echo "Tampered toolchain manifest accepted" >&2
+        exit 1
+    fi
+    assert_contains "$TEST_TMPDIR/tampered.log" "Toolchain manifest does not match"
 )
 
 (
@@ -63,7 +79,7 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     assert_contains progress "elapsed 127"
     assert_contains progress "[10:02] Building runtime...done"
 
-    # The Ubuntu producer uses GNU tar. Vary the order, clock and file mode.
+    # The Linux producer uses GNU tar. Vary the order, clock and file mode.
     if tar --version | grep -q 'GNU tar'; then
         umask 077
         write_report

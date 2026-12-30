@@ -61,7 +61,18 @@ sdk_archive = repository_rule(
 )
 
 def sdk_doctor(ctx, version, runtime, platforms, selection):
-    """Write a host-only executable without resolving the build toolchains."""
+    """Write a host-only executable without resolving the build toolchains.
+
+    Args:
+      ctx: SDK repository context.
+      version: Selected SDK version.
+      runtime: Selected runtime version.
+      platforms: Supported host identifiers.
+      selection: Downloaded, standalone or source build mode.
+
+    Returns:
+      The load statement for the generated doctor target.
+    """
     settings = "\n".join([
         "doctor=true",
         "sdk=" + quote(version),
@@ -69,6 +80,9 @@ def sdk_doctor(ctx, version, runtime, platforms, selection):
         "platforms=" + quote(" ".join(platforms)),
         "selection=" + quote(selection),
     ])
+    if selection != "downloaded":
+        digest = ctx.read(Label("//msbuild:debian-trixie.sha256")).strip()
+        settings += "\ntoolchain_sha256=" + quote(digest)
     ctx.template("doctor.sh", Label("//msbuild/source_sdk:preflight.sh"), {"# BAZEL_SDK_SELECTION": settings}, executable = True)
     return 'load(%s, sdk_doctor_command = "sdk_update")\n' % json.encode(str(Label("//msbuild/private:sdk_update.bzl")))
 

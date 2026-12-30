@@ -8,7 +8,12 @@ fi
 command -v container >/dev/null || { echo 'Install Apple container first.' >&2; exit 1; }
 if [[ $# == 0 ]]; then echo 'Usage: bash scripts/run-apple-container.sh COMMAND [ARGS...]' >&2; exit 2; fi
 arch="${RULES_MSBUILD_CONTAINER_ARCH:-arm64}"
-image="${RULES_MSBUILD_CONTAINER_IMAGE:-ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd}"
+image="${RULES_MSBUILD_CONTAINER_IMAGE:-}"
+if [[ -z "$image" ]]; then
+    reference="$repo_root/.cache/apple-container/$arch/image.ref"
+    [[ -s "$reference" ]] || { echo 'Run bash scripts/build-apple-container-image.sh or set RULES_MSBUILD_CONTAINER_IMAGE.' >&2; exit 2; }
+    image="$(cat "$reference")"
+fi
 case "$arch" in arm64|amd64) ;; *) echo 'RULES_MSBUILD_CONTAINER_ARCH must be arm64 or amd64.' >&2; exit 2 ;; esac
 rosetta=()
 if [[ "$arch" == amd64 ]]; then rosetta=(--rosetta); fi
@@ -32,10 +37,8 @@ fi
 mkdir -p "$repo_root/artifacts/apple-container"
 run_dir="$(mktemp -d "$repo_root/artifacts/apple-container/run.XXXXXX")"
 printf 'Container evidence: %s\n' "$run_dir"
-if [[ "${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" != 1 ]]; then
-    (cd "$repo_root/scripts" && python3 -m source_runtime.acquisition "$run_dir" "$arch" --bazelisk-only)
-    trap 'rm -f "$run_dir/bazelisk"' EXIT
-fi
+# Bazel's linux-sandbox mounts procfs and sysfs in the guest. Apple's
+# default submounts block both, including with the network namespace active.
 container run --rm --init -i --arch "$arch" --cpus "${RULES_MSBUILD_CONTAINER_CPUS:-4}" --memory "${RULES_MSBUILD_CONTAINER_MEMORY:-6G}" \
     ${rosetta[@]+"${rosetta[@]}"} \
     ${relay_mount[@]+"${relay_mount[@]}"} \
@@ -45,19 +48,12 @@ container run --rm --init -i --arch "$arch" --cpus "${RULES_MSBUILD_CONTAINER_CP
     -e "RULES_MSBUILD_SHARED_CACHE_RELAY=${RULES_MSBUILD_SHARED_CACHE_SOCKET:+1}" \
     -e "RULES_MSBUILD_SHARED_CACHE_URL=$cache_url" \
     -e "USE_BAZEL_VERSION=${USE_BAZEL_VERSION:-}" \
-    -e "RULES_MSBUILD_CONTAINER_PREBUILT=${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" \
     -e "RULES_MSBUILD_BAZEL_MODE=${RULES_MSBUILD_BAZEL_MODE:-server}" \
     --masked-path NONE --read-only-path NONE \
     -v "$repo_root:/src:ro" -v "$run_dir:/evidence" \
     "$image" \
     bash -s -- "$@" <<'GUEST' 2>&1 | tee "$run_dir/run.log"
 set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive
-if [[ "${RULES_MSBUILD_CONTAINER_PREBUILT:-0}" != 1 ]]; then
-    install -m 755 /evidence/bazelisk /usr/local/bin/bazelisk
-    apt-get update -qq
-    apt-get install -y -qq python3 curl ca-certificates libbrotli1 libc6 libgcc-s1 libgssapi-krb5-2 libicu78 libssl3t64 libstdc++6 tzdata zlib1g git g++ libarchive-tools=3.8.5-1ubuntu2.4 bubblewrap=0.11.1-1ubuntu0.3
-fi
 export RULES_MSBUILD_TAR=/usr/bin/bsdtar
 mkdir /workspace
 tar -C /src --exclude=.git --exclude=.tools --exclude=.cache --exclude=artifacts \

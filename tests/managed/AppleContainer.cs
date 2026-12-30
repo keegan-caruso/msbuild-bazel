@@ -7,29 +7,50 @@ public sealed class ContainerCollection;
 [Collection<ContainerCollection>]
 public sealed class AppleContainer : ToolFixture
 {
-    private static string Dockerfile => File.ReadAllText(Path.Combine(Repository, "containers/toolchain.Dockerfile"));
-
     [Fact]
-    public void PrebuiltImageDeclaresPinnedTools()
+    public void ImportPinsTheBazelArchiveDigest()
     {
-        var dockerfile = Dockerfile.Replace("\\\n", " ");
-        Assert.Contains(" g++ ", dockerfile);
-        Assert.Contains("COPY --chmod=755 bazelisk /usr/local/bin/bazelisk", dockerfile);
-        Assert.Contains("ADD dotnet.tar.gz /opt/dotnet/", dockerfile);
-        var tools = new Dictionary<string, string?>();
-        foreach (var line in dockerfile.Split('\n').Where(line => line.StartsWith("ENV ", StringComparison.Ordinal)))
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container uses POSIX scripts");
+        const string script = "scripts/build-apple-container-image.sh";
+        Write("repo/" + script, File.ReadAllText(Path.Combine(Repository, script)));
+        Write("tools/bazelisk", """
+            #!/bin/bash
+            set -eu
+            test "$2" = //containers:apple_container_dev_tar
+            case "$1" in
+                build) touch "worker image.tar" ;;
+                cquery) echo "worker image.tar" ;;
+                *) exit 1 ;;
+            esac
+            """);
+        Write("tools/container", """
+            #!/bin/bash
+            set -eu
+            case "$1 $2" in
+                "image load") test "$3" = --input && test "$4" = "worker image.tar" && test -f "$4" ;;
+                "image inspect") printf '[{"configuration":{"name":"%s","descriptor":{"digest":"%s"}}}]' "$3" "$DIGEST" ;;
+                "image tag") echo "$4" > tagged ;;
+                *) exit 1 ;;
+            esac
+            """);
+        if (!OperatingSystem.IsWindows())
+            foreach (var tool in Directory.GetFiles(PathOf("tools")))
+                File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var digest = "sha256:" + new string('a', 64);
+        var env = new Dictionary<string, string?>
         {
-            foreach (var assignment in line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var pair = assignment.Split('=', 2);
-                if (pair.Length == 2)
-                    tools[pair[0]] = pair[1].Trim('"', '\'');
-            }
-        }
-        Assert.Equal("/usr/local/bin/bazelisk", tools["RULES_MSBUILD_BAZELISK"]);
-        Assert.Contains("COPY .bazelversion ./", dockerfile);
-        Assert.Contains("USE_BAZEL_VERSION=\"$(cat .bazelversion)\" bazelisk --version", dockerfile);
-        Assert.Equal("/opt/dotnet", tools["RULES_MSBUILD_DOTNET_ROOT"]);
+            ["PATH"] = PathOf("tools") + ":" + Environment.GetEnvironmentVariable("PATH"),
+            ["RULES_MSBUILD_BAZELISK"] = PathOf("tools/bazelisk"), ["DIGEST"] = digest,
+            ["RULES_MSBUILD_CONTAINER_ARCH"] = null, ["RULES_MSBUILD_CONTAINER_TAG"] = null
+        };
+        var result = Run("bash", [PathOf("repo", script)], Root, env);
+        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        const string reference = "repo/.cache/apple-container/arm64/image.ref";
+        Assert.Equal("rules_msbuild-debian13-dev@" + digest, Read(reference).Trim());
+        Assert.Equal(Read(reference), Read("repo/tagged"));
+        env["DIGEST"] = "sha256:bad";
+        Assert.NotEqual(0, Run("bash", [PathOf("repo", script)], Root, env).Code);
+        Assert.Equal("rules_msbuild-debian13-dev@" + digest, Read(reference).Trim());
     }
 
     [Fact]
@@ -37,7 +58,7 @@ public sealed class AppleContainer : ToolFixture
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container forwarding uses POSIX paths");
         const string script = "scripts/run-apple-container.sh";
-        const string pin = "ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd";
+        const string pin = "rules_msbuild-debian13-dev@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd";
         const string cacheUrl = "RULES_MSBUILD_SHARED_CACHE_URL";
         const string socket = "RULES_MSBUILD_SHARED_CACHE_SOCKET";
         const string allowHttp = "RULES_MSBUILD_SHARED_CACHE_ALLOW_HTTP";
@@ -52,7 +73,7 @@ public sealed class AppleContainer : ToolFixture
         var env = new Dictionary<string, string?>
         {
             ["PATH"] = PathOf("tools") + ":" + Environment.GetEnvironmentVariable("PATH"), ["CAPTURE"] = Root,
-            [cacheUrl] = "http://cache.invalid:8080", ["RULES_MSBUILD_CONTAINER_PREBUILT"] = "1",
+            [cacheUrl] = "http://cache.invalid:8080",
             ["RULES_MSBUILD_PROJECT_CACHE_READ_ONLY"] = "1", ["USE_BAZEL_VERSION"] = null,
             ["RULES_MSBUILD_CONTAINER_IMAGE"] = null, [arch] = null, [acquisition] = null, [socket] = null, [allowHttp] = null
         };
@@ -69,27 +90,30 @@ public sealed class AppleContainer : ToolFixture
             return result.Stderr;
         }
 
+        Assert.Contains("build-apple-container-image.sh", Reject());
+        Write("repo/.cache/apple-container/arm64/image.ref", pin + "\n");
         var args = Capture("printf", "done");
         Assert.Contains("--rm", args);
-        Assert.Contains("RULES_MSBUILD_CONTAINER_PREBUILT=1", args);
         Assert.Contains(cacheUrl + "=http://cache.invalid:8080", args);
         Assert.Contains("USE_BAZEL_VERSION=", args);
         Assert.Contains(pin, args);
         Assert.DoesNotContain("--rosetta", args);
         var guest = Read("guest");
-        Assert.Contains("libicu78 libssl3t64", guest);
         Assert.Contains("export RULES_MSBUILD_TAR=/usr/bin/bsdtar", guest);
-        Assert.Contains(" g++ ", guest);
-        foreach (var package in new[] { "libarchive-tools=3.8.5-1ubuntu2.4", "bubblewrap=0.11.1-1ubuntu0.3" })
+        Assert.DoesNotContain("apt-get", guest);
+        foreach (var option in new[] { "--masked-path", "--read-only-path" })
         {
-            Assert.Contains(package, guest);
-            Assert.Contains(package, Dockerfile);
+            var offset = Array.IndexOf(args, option);
+            Assert.True(offset > 0);
+            Assert.Equal("NONE", args[offset + 1]);
         }
-        Assert.Contains("FROM " + pin, Dockerfile);
+        Assert.Contains(args, arg => arg.EndsWith(":/src:ro", StringComparison.Ordinal));
 
+        env["RULES_MSBUILD_CONTAINER_IMAGE"] = "custom:amd64";
         env[arch] = "amd64";
         Assert.Contains("--rosetta", Capture("true"));
         env[arch] = null;
+        env["RULES_MSBUILD_CONTAINER_IMAGE"] = null;
         env[acquisition] = PathOf("downloads");
         var acquired = Capture("true");
         Assert.Contains(PathOf("downloads") + ":/acquisition", acquired);

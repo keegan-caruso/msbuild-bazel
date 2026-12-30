@@ -63,21 +63,21 @@ Host checks use `python3` by default. For standalone tooling, set `RULES_MSBUILD
 
 ## Linux on Apple silicon
 
-Install Apple container, Python 3 and Bazelisk on the Mac. The image builder uses Bazel to verify the Linux Bazelisk and SDK archives against `scripts/toolchains.json`. For a fresh Ubuntu guest omit both image variables. The host stages only Linux Bazelisk and the guest can fetch the SDK through Bazel.
+Install Apple container, Python 3 and Bazelisk on the Mac. Build the ARM64 Debian 13 developer image, then run a fresh guest. The builder imports the OCI archive and records its digest in `.cache/apple-container/arm64/image.ref`. The runner uses that file by default. Set `RULES_MSBUILD_CONTAINER_IMAGE` for a different prebuilt image. Bazel fetches the declared SDK in the guest.
 
 ```sh
 bash scripts/build-apple-container-image.sh
-export RULES_MSBUILD_CONTAINER_IMAGE="$(cat .cache/apple-container/arm64/image.ref)"
-export RULES_MSBUILD_CONTAINER_PREBUILT=1
 bash scripts/run-apple-container.sh bash -lc '
   bazelisk test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors &&
   bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=errors
 '
 ```
 
-The runtime demo and source-runtime image builders use the same verified Linux inputs. A custom image needs `bazelisk` on PATH or `RULES_MSBUILD_BAZELISK`. For offline preparation also provide `RULES_MSBUILD_DOTNET_ROOT`.
+A custom image must supply Bash, GNU tar, bsdtar, Python 3, Bazelisk and the SDK’s OS prerequisites. The downloaded SDK doctor checks the host platform without requiring an image manifest. The source SDK doctor checks Debian 13 ARM64 and verifies that `/etc/rules-msbuild-toolchain.json` matches the package lock.
 
-The disposable runner copies a read-only source mount and saves reports in `artifacts/apple-container/run.*` (excluding checkout/build/download caches). Native runtime checks need driver-specific prerequisites.
+After changing the snapshot or packages, run `bazelisk run @debian_trixie//:lock`, review the resolved versions and URLs, and update `msbuild/debian-trixie.sha256` with the SHA-256 of `containers/debian-trixie.lock.json`. Rebuild the image before running the source SDK doctor.
+
+The disposable guest clears Apple Container’s default masked and read-only path lists so Bazel can mount `/proc` and `/sys` inside `linux-sandbox`. Use this runner with trusted builds. The runner copies a read-only source mount and saves reports in `artifacts/apple-container/run.*` (excluding checkout/build/download caches). Native runtime checks need driver-specific prerequisites.
 
 ## Integration tests
 
