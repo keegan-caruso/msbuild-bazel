@@ -29,7 +29,6 @@ use_repo(
 
 register_toolchains("//msbuild:restricted_ipc_toolchain")
 
-
 test_sdk = use_extension("//msbuild:extensions.bzl", "dotnet", dev_dependency = True)
 test_sdk.sdk(
     name = "test_dotnet",
@@ -56,7 +55,6 @@ managed_nuget.lock(
     lockfile = "//tests/managed:nuget.lock.json",
 )
 use_repo(managed_nuget, "managed_test_packages")
-
 
 desktop = use_extension("//tests/desktop:deps.bzl", "desktop_inputs", dev_dependency = True)
 use_repo(desktop, "desktop_sdk", "net_framework_48_ref_assemblies", "strawberry_perl", "windows_sdk_d3d_redist")
