@@ -218,8 +218,6 @@ def _resolve_restore_plan(ctx, tc, runner, linux_stable_paths, prepare, group):
         fail("debug_source_root requires an ordinary fresh Build")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
-    if (prepare or prepared) and not (shared or cached or linux_stable_paths):
-        fail("Prepared Restore requires linux_stable_paths for relocation")
     if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner or not same_sdk(prepared, tc)):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
     return struct(

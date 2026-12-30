@@ -423,11 +423,11 @@ public sealed class DesktopInputs : InputFixture
     }
 
     [Fact]
-    public void PartitionRestoreRelocatesNestedSdkBeforeWorkspace()
+    public void RestoreRelocatesNestedSdkBeforeWorkspace()
     {
         WithGraphBuild(graphBuild =>
         {
-            var restorePathsType = graphBuild.GetType("RulesMSBuild.GraphBuild.PartitionRestore+RestorePaths", throwOnError: true)!;
+            var restorePathsType = graphBuild.GetType("RulesMSBuild.GraphBuild.RestorePaths", throwOnError: true)!;
             var ctor = restorePathsType.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(string), typeof(string)], null)!;
             var capture = restorePathsType.GetMethod("Capture", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;
             var apply = restorePathsType.GetMethod("Apply", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;

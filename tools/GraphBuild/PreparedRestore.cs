@@ -1,15 +1,28 @@
 using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace RulesMSBuild.GraphBuild;
 
 // Preparation is opt-in: its authored input/output lists are a complete Restore
 // contract, independent of the compiler's source inputs. Paths stay explicit.
-internal sealed record RestoredInputs(GraphContract Contract, string SdkDigest, Dictionary<string, string> Digests, bool ReadOnlyPackages = false);
+internal sealed record RestoredInputs(GraphContract Contract, string SdkDigest, Dictionary<string, string> Digests, Dictionary<string, int> PackageModes);
 
 internal static class PreparedRestore
 {
+    private const int Version = 2;
+    private const int PermissionMask = 0x1FF;
+    private const int WriteMask = 0x92;
+    private static readonly JsonSerializerOptions CacheJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private sealed record PreparedFile(string Digest, int Mode);
+    private sealed record RestoreManifest(int Version, string Key, string SdkDigest, Dictionary<string, PreparedFile> Files);
+
+    private static bool Package(string path) => path.StartsWith(".nuget/", StringComparison.Ordinal);
+
+    private static bool PackagePayload(string path) => Package(path) && !path.EndsWith("/.nupkg.metadata", StringComparison.Ordinal);
+
     private static readonly Lazy<string> AssemblyDigest = new(() => ContractFiles.Digest(typeof(PreparedRestore).Assembly.Location));
 
     private static string ResolveSdkDigest(GraphContract contract, string sdk, bool trustedSdk) =>
@@ -80,7 +93,7 @@ internal static class PreparedRestore
         var allPostFiles = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Select(path => RelativePathComponents.LogicalRelative(root, path))
             .ToArray();
-        var nugetFiles = allPostFiles.Where(path => path.StartsWith(".nuget/", StringComparison.Ordinal));
+        var nugetFiles = allPostFiles.Where(Package);
         var generated = contract.Restore!.Outputs.Append(".package-source/NuGet.Config").Concat(nugetFiles)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var allowed = generated.ToHashSet(StringComparer.Ordinal);
@@ -115,6 +128,7 @@ internal static class PreparedRestore
         {
             Directory.CreateDirectory(staging);
             var generatedResolved = files.ResolveInputs(generated, allowInputLinks: false);
+            var paths = new RestorePaths(files.Root, files.Sdk);
             var records = new Dictionary<string, PreparedFile>(StringComparer.Ordinal);
             foreach (var relative in generated)
             {
@@ -126,14 +140,33 @@ internal static class PreparedRestore
                 var target = Path.Combine(staging, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 var mode = ContractFiles.UnixMode(source);
-                if ((mode & ~PreparedPackageStaging.AllowedUnixModeMask) != 0)
+                if ((mode & ~PermissionMask) != 0)
                 {
                     throw new InvalidDataException("Invalid prepared Restore file mode: " + relative);
                 }
-                var digest = FileDigests.CopyAndSha256Lower(source, target, mode);
-                records.Add(relative, new(digest, mode));
+                if (Package(relative))
+                {
+                    mode &= ~WriteMask;
+                }
+                if (PackagePayload(relative))
+                {
+                    records.Add(relative, new(FileDigests.CopyAndSha256Lower(source, target, mode), mode));
+                }
+                else
+                {
+                    // NuGet's no-op hash covers the local, absolute-path restore
+                    // graph. Invalidate that memo, retaining status and diagnostics.
+                    if (Path.GetFileName(source) == "project.nuget.cache" &&
+                        JsonNode.Parse(File.ReadAllText(source)) is JsonObject cache && cache.ContainsKey("dgSpecHash"))
+                    {
+                        cache["dgSpecHash"] = "";
+                        File.WriteAllText(source, cache.ToJsonString(CacheJson));
+                    }
+                    paths.Capture(source, target);
+                    records.Add(relative, new(ContractFiles.Digest(target), mode));
+                }
             }
-            File.WriteAllText(Path.Combine(staging, "manifest.json"), JsonSerializer.Serialize(new RestoreManifest(1, key, sdkDigest, records)));
+            File.WriteAllText(Path.Combine(staging, "manifest.json"), JsonSerializer.Serialize(new RestoreManifest(Version, key, sdkDigest, records)));
             Directory.Move(staging, destination);
         }
         finally
@@ -150,7 +183,7 @@ internal static class PreparedRestore
         string root,
         string sdk,
         string source,
-        bool readOnlyPackages = false,
+        InputLinks links,
         IReadOnlyDictionary<string, string>? verifiedDigests = null, bool trustedSdk = false)
     {
         var files = new ContractFiles(root, sdk);
@@ -160,29 +193,25 @@ internal static class PreparedRestore
         var sdkDigest = ResolveSdkDigest(contract, sdk, trustedSdk);
         var restoreInputDigests = new Dictionary<string, string>(StringComparer.Ordinal);
         var key = Key(contract, files, sdkDigest, knownDigests: verifiedDigests, computedRestoreInputDigests: restoreInputDigests);
-        if (manifest.Version != 1 || manifest.SdkDigest != sdkDigest || manifest.Key != key)
+        if (manifest.Version != Version || manifest.SdkDigest != sdkDigest || manifest.Key != key)
         {
             throw new InvalidDataException("Prepared Restore inputs changed; rebuild preparation (" +
-                (manifest.SdkDigest != sdkDigest ? "SDK bytes" : "contract, inputs or environment") + ")");
+                (manifest.SdkDigest != sdkDigest ? "SDK bytes" : "contract, inputs or runner") + ")");
         }
         if (contract.Restore!.Outputs.Any(path => !manifest.Files.ContainsKey(path)))
         {
             throw new InvalidDataException("Prepared Restore is missing a declared output");
         }
-        if (readOnlyPackages)
-        {
-            ReadOnlyPackageTree.RequireReadOnly(Path.Combine(source, ".nuget"));
-            ReadOnlyPackageTree.RequireReadOnly(Path.Combine(root, ".nuget"));
-        }
+        var paths = new RestorePaths(files.Root, files.Sdk);
+        var packageModes = new Dictionary<string, int>(StringComparer.Ordinal);
         var prepared = new ContractFiles(source, sdk);
         var allowed = contract.Restore.Outputs.Append(".package-source/NuGet.Config").ToHashSet(StringComparer.Ordinal);
         var digests = new Dictionary<string, string>(restoreInputDigests, StringComparer.Ordinal);
         var sources = prepared.ResolveInputs(manifest.Files.Keys);
         var destinations = files.ResolveInputs(manifest.Files.Keys);
-        // Hash missing files as we copy to private staging on the destination
-        // filesystem. Publish only after every payload and identity check passes.
+        // Verify the portable payloads before exposing any relocated inputs.
         var staging = Path.Combine(files.Root, ".restore-" + Guid.NewGuid().ToString("N"));
-        var staged = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        var staged = new ConcurrentDictionary<string, (string Path, string Digest, int Mode)>(StringComparer.Ordinal);
         Directory.CreateDirectory(staging);
         try
         {
@@ -191,49 +220,72 @@ internal static class PreparedRestore
                 var (relative, record) = pair;
                 var path = sources[relative];
                 var destination = destinations[relative];
-                var mounted = readOnlyPackages && PreparedPackageStaging.Contains(relative);
-                if ((!allowed.Contains(relative) && !PreparedPackageStaging.Contains(relative)) ||
-                    (record.Mode & ~PreparedPackageStaging.AllowedUnixModeMask) != 0)
+                if ((!allowed.Contains(relative) && !Package(relative)) ||
+                    (record.Mode & ~PermissionMask) != 0 || (Package(relative) && (record.Mode & WriteMask) != 0) ||
+                    ContractFiles.Digest(path) != record.Digest)
                 {
                     throw new InvalidDataException("Invalid prepared Restore file: " + relative);
                 }
-                if (!mounted && Directory.Exists(destination))
+                if (Directory.Exists(destination))
                 {
                     throw new InvalidDataException("Prepared Restore conflicts with existing workspace directory: " + relative);
                 }
+                var temporary = Path.Combine(staging, Guid.NewGuid().ToString("N"));
+                var mode = record.Mode;
                 string digest;
-                if (!mounted && !Path.Exists(destination))
+                if (PackagePayload(relative) && !OperatingSystem.IsWindows())
                 {
-                    var temporary = Path.Combine(staging, Guid.NewGuid().ToString("N"));
-                    digest = FileDigests.CopyAndSha256Lower(path, temporary, record.Mode);
-                    staged[relative] = temporary;
+                    // Bazel can normalize every tree artifact leaf to 0555. Never
+                    // chmod an input. Retain and recheck the actual read-only mode.
+                    mode = ContractFiles.UnixMode(path);
+                    if (mode != record.Mode && mode != (PermissionMask & ~WriteMask))
+                    {
+                        throw new InvalidDataException("Invalid prepared package mode: " + relative);
+                    }
+                    File.CreateSymbolicLink(temporary, path);
+                    digest = record.Digest;
                 }
                 else
                 {
-                    digest = ContractFiles.Digest(path);
+                    if (PackagePayload(relative))
+                    {
+                        File.Copy(path, temporary);
+                    }
+                    else
+                    {
+                        paths.Apply(path, temporary);
+                    }
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        File.SetUnixFileMode(temporary, (UnixFileMode)mode);
+                    }
+                    digest = ContractFiles.Digest(temporary);
                 }
-                if (digest != record.Digest)
-                {
-                    throw new InvalidDataException("Invalid prepared Restore file: " + relative);
-                }
-                if (mounted)
-                {
-                    ReadOnlyPackageTree.RequireSameFile(path, destination, record.Mode);
-                }
-                else if (!staged.ContainsKey(relative) && ContractFiles.InputDigest(destination) != ContractFiles.InputDigest(record.Digest, record.Mode))
+                var inputDigest = ContractFiles.InputDigest(digest, mode);
+                if (Path.Exists(destination) && (Package(relative) || ContractFiles.InputDigest(destination) != inputDigest))
                 {
                     throw new InvalidDataException("Prepared Restore conflicts with existing workspace file: " + relative);
                 }
+                staged[relative] = (temporary, inputDigest, mode);
             });
-            foreach (var (relative, record) in manifest.Files)
+            foreach (var relative in manifest.Files.Keys)
             {
-                if (staged.TryGetValue(relative, out var temporary))
+                var (temporary, digest, mode) = staged[relative];
+                var destination = destinations[relative];
+                if (!Path.Exists(destination))
                 {
-                    var destination = destinations[relative];
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                     File.Move(temporary, destination);
                 }
-                digests[relative] = ContractFiles.InputDigest(record.Digest, record.Mode);
+                if (Package(relative))
+                {
+                    packageModes.Add(relative, mode);
+                    if (PackagePayload(relative) && !OperatingSystem.IsWindows())
+                    {
+                        links.Add(relative, sources[relative]);
+                    }
+                }
+                digests[relative] = digest;
             }
         }
         finally
@@ -242,8 +294,8 @@ internal static class PreparedRestore
         }
         return new(contract with
         {
-            SharedInputs = contract.SharedInputs.Concat(manifest.Files.Keys.Where(path => path.StartsWith(".nuget/", StringComparison.Ordinal))).Distinct().ToArray()
-        }, sdkDigest, digests, readOnlyPackages);
+            SharedInputs = contract.SharedInputs.Concat(packageModes.Keys).Distinct().ToArray()
+        }, sdkDigest, digests, packageModes);
     }
 
     private static void Validate(GraphContract contract, ContractFiles files)
@@ -283,7 +335,16 @@ internal static class PreparedRestore
         IReadOnlyDictionary<string, string>? knownDigests = null,
         Dictionary<string, string>? computedRestoreInputDigests = null)
     {
-        var records = new List<string> { "graph-restore-v1", files.Root, files.Sdk, sdkDigest,
+        // GraphTools.Bind expanded declared tool properties to absolute paths.
+        // The contract already contains the relative bindings and their file inputs.
+        if (contract.ToolProperties is { Count: > 0 } tools)
+        {
+            contract = contract with
+            {
+                Properties = contract.Properties.Where(pair => !tools.ContainsKey(pair.Key)).ToDictionary()
+            };
+        }
+        var records = new List<string> { "graph-restore-v2", sdkDigest,
             AssemblyDigest.Value, JsonSerializer.Serialize(contract) };
         var restoreInputs = contract.Restore!.Inputs.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var resolvedInputs = files.ResolveInputs(restoreInputs, allowInputLinks: false);
@@ -347,8 +408,6 @@ internal static class PreparedRestore
         {
             records.Add(Path.GetFileName(packageFiles[i]) + ":" + computedPackages[i]);
         }
-        records.AddRange(Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
-            .OrderBy(pair => (string)pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value));
         return ContractFiles.Hash(records);
     }
 

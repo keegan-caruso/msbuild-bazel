@@ -71,7 +71,7 @@ public sealed class GraphPreparedRestore : GraphFixture
         Check("Prepared Restore inputs changed");
         Contract["Properties"]!["Configuration"] = "Release";
         environment["RESTORE_CONTRACT_TEST"] = "different environment";
-        Check("Prepared Restore inputs changed");
+        Check();
         environment.Remove("RESTORE_CONTRACT_TEST");
         string payload = Path.Combine(prepared, "P0/obj/project.assets.json");
         byte[] original = File.ReadAllBytes(payload);
@@ -144,13 +144,85 @@ public sealed class GraphPreparedRestore : GraphFixture
         }
         File.WriteAllText(manifest, originalManifest);
         Check();
-        string relocated = artifacts.At("relocated");
-        CopyTree(Root, relocated);
-        var relocation = Run(Dotnet, [GraphRunner, "action", relocated, PathOf("contract.json"), PathOf("report.json")], env: environment);
-        Assert.NotEqual(0, relocation.Code);
-        Assert.Contains("Prepared Restore inputs changed", relocation.Stderr);
+        Clean(restore: true);
+        var previous = Root + Path.DirectorySeparatorChar;
+        RenameRoot("-second");
+        var second = artifacts.At("second");
+        Command(GraphRunner, "prepare", Root, PathOf("contract.json"), PathOf("report.json"), second);
+        foreach (var file in Directory.EnumerateFiles(prepared, "*", SearchOption.AllDirectories))
+            Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(Path.Combine(second, Path.GetRelativePath(prepared, file))));
+        Clean(restore: true);
+        Check();
+        Execute(2);
+        foreach (string output in outputs)
+        {
+            Assert.DoesNotContain(previous, File.ReadAllText(Path.Combine(prepared, output)));
+            Assert.DoesNotContain(previous, Read(output));
+        }
+        Assert.Contains("__RULES_MSBUILD_WORKSPACE__", File.ReadAllText(payload));
+        Assert.Contains("P0.csproj", Read("P0/obj/project.assets.json"));
         Contract["Restore"]!["Inputs"]!.AsArray().RemoveAt(0);
         Check("Restore inputs must include every project, definition and shared input");
+    }
+
+    [Fact]
+    public void PreparedPackagesRecheckLinksModesBytesAndNewFiles()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var artifacts = new TemporaryFolder();
+        var outputs = Directory.GetFiles(PathOf("P0/obj")).Select(file => "P0/obj/" + Path.GetFileName(file)).ToArray();
+        Clean(restore: true);
+        const string payload = ".nuget/testing/1.0.0/lib/payload.txt";
+        const string metadata = ".nuget/testing/1.0.0/.nupkg.metadata";
+        Write("P0/P0.csproj", Read("P0/P0.csproj").Replace("</Project>", $$"""
+            <Target Name="PreparePackage" BeforeTargets="Restore">
+              <MakeDir Directories="../.nuget/testing/1.0.0/lib" />
+              <WriteLinesToFile File="../{{payload}}" Lines="original" Overwrite="true" />
+              <WriteLinesToFile File="../{{metadata}}" Lines="$(MSBuildProjectDirectory)" Overwrite="true" />
+            </Target>
+            <Target Name="Probe" AfterTargets="Build">
+              <Exec Command="cd ../.nuget/testing/1.0.0/lib &amp;&amp; $(ProbeCommand)" Condition="'$(ProbeCommand)' != ''" />
+            </Target></Project>
+            """));
+        var declaration = Contract["Projects"]!["P0/P0.csproj"]!;
+        declaration["Inputs"] = new JsonArray("P0/P0.csproj", "P0/Code.cs");
+        Contract["Projects"] = new JsonObject { ["P0/P0.csproj"] = declaration.DeepClone() };
+        Contract["Entry"] = "P0/P0.csproj";
+        Contract["Restore"] = new JsonObject
+        {
+            ["Inputs"] = new JsonArray("Directory.Build.props", "P0/P0.csproj"),
+            ["Outputs"] = new JsonArray(outputs.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray())
+        };
+        var contract = artifacts.At("contract.json");
+        var prepared = artifacts.At("prepared");
+        var source = Path.Combine(prepared, payload);
+        File.WriteAllText(contract, Contract.ToJsonString());
+        Command(GraphRunner, "prepare", Root, contract, artifacts.At("prepare.json"), prepared);
+        Assert.Contains("__RULES_MSBUILD_WORKSPACE__", File.ReadAllText(Path.Combine(prepared, metadata)));
+        Clean(restore: true);
+        RenameRoot("-consumer");
+        var mode = File.GetUnixFileMode(source);
+        Assert.Equal((UnixFileMode)0, mode & (UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite));
+        void Check(string command, string? error)
+        {
+            Clean(restore: true);
+            RemoveDirectories(".nuget");
+            var env = new Dictionary<string, string?> { ["RULES_MSBUILD_GRAPH_PREPARED_RESTORE"] = prepared, ["ProbeCommand"] = command };
+            var result = Build("action", env, success: error is null, projects: 1);
+            if (error is not null) Assert.Contains(error, result.GetValue<string>());
+            else
+            {
+                Assert.True(result["readOnlyPreparedPackages"]!.GetValue<bool>());
+                Assert.Equal(source, new FileInfo(PathOf(payload)).LinkTarget);
+                Assert.Equal(PathOf("P0"), Read(metadata).Trim());
+            }
+        }
+        Check("", null);
+        Check("touch unexpected", "Build modified prepared packages");
+        Check("cp payload.txt replacement; mv -f replacement payload.txt", "Sandbox input link changed");
+        Check("chmod u+w payload.txt", "Build modified a declared input");
+        File.SetUnixFileMode(source, mode);
+        Check("chmod u+w payload.txt; echo modified > payload.txt; chmod 444 payload.txt", "Build modified a declared input");
     }
 
     private static void Writable(string path)

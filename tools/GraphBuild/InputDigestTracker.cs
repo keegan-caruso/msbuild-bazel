@@ -4,16 +4,16 @@ internal sealed class InputDigestTracker
 {
     private readonly Dictionary<string, string> inputDigests = new(StringComparer.Ordinal);
     private readonly HashSet<string> readOnlyLinks = new(StringComparer.Ordinal);
-    private readonly bool readOnlyPackages;
+    private readonly Dictionary<string, int>? packageModes;
 
     internal InputDigestTracker(ContractFiles files, GraphEvaluationOptions options, IEnumerable<KeyValuePair<string, string>> inputs)
     {
-        readOnlyPackages = options.Prepared?.ReadOnlyPackages == true;
+        packageModes = options.Prepared?.PackageModes;
         if (options.CaptureInputDigests)
         {
             foreach (var (relative, physical) in inputs.DistinctBy(pair => pair.Key))
             {
-                if (files.IsReadOnlyLink(relative))
+                if (packageModes?.ContainsKey(relative) != true && files.IsReadOnlyLink(relative))
                 {
                     readOnlyLinks.Add(relative);
                     continue;
@@ -27,10 +27,6 @@ internal sealed class InputDigestTracker
 
     internal void Verify(ContractFiles files)
     {
-        if (readOnlyPackages)
-        {
-            ReadOnlyPackageTree.RequireReadOnly(Path.Combine(files.Root, ".nuget"));
-        }
         var currentPaths = files.ResolveInputs(inputDigests.Keys.Concat(readOnlyLinks));
         foreach (var relative in readOnlyLinks)
         {
@@ -41,14 +37,38 @@ internal sealed class InputDigestTracker
         }
         foreach (var (relative, digest) in inputDigests)
         {
-            if (readOnlyPackages && PreparedPackageStaging.Contains(relative))
-            {
-                continue;
-            }
-            if (ContractFiles.InputDigest(currentPaths[relative]) != digest)
+            var path = currentPaths[relative];
+            if ((packageModes is not null && packageModes.TryGetValue(relative, out var mode) && ContractFiles.UnixMode(path) != mode) ||
+                ContractFiles.InputDigest(path) != digest)
             {
                 throw new InvalidDataException("Build modified a declared input: " + relative);
             }
+        }
+        if (packageModes is not null)
+        {
+            // A package target can also write a new sibling beside a read-only link.
+            var root = files.Resolve(".nuget");
+            if (Directory.Exists(root))
+            {
+                VerifyPackageTree(root, ".nuget");
+            }
+        }
+    }
+
+    private void VerifyPackageTree(string directory, string relative)
+    {
+        foreach (var path in Directory.EnumerateFileSystemEntries(directory))
+        {
+            var child = relative + "/" + Path.GetFileName(path);
+            if (packageModes!.ContainsKey(child))
+            {
+                continue;
+            }
+            if (ContractFiles.IsLink(path) || !Directory.Exists(path))
+            {
+                throw new InvalidDataException("Build modified prepared packages: " + child);
+            }
+            VerifyPackageTree(path, child);
         }
     }
 }
