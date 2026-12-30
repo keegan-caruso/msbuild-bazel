@@ -183,7 +183,10 @@ internal static class GraphRunner
             }
             else
             {
-                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, options.Prepared, verifiedDigests, options.TrustedSdk);
+                // Bazel may populate sandbox tree inputs with one symlink per leaf.
+                // Resolve the declared manifest once, then validate its physical tree.
+                var manifest = ShortDirectory.PhysicalPath(Path.Combine(options.Prepared, "manifest.json"));
+                prepared = PreparedRestore.Apply(restoreContract, root, sdkRoot, Path.GetDirectoryName(manifest)!, links ??= new(), verifiedDigests, options.TrustedSdk);
                 contract = prepared.Contract.ForTarget(request.Target);
             }
         }
@@ -280,6 +283,7 @@ internal static class GraphRunner
             preparedRestore = prepared is not null,
             partitionRestore = options.PartitionAssets is not null && contract.PackageDigests is not { Length: > 0 },
             cachedPackageRestore = options.PartitionAssets is not null && contract.PackageDigests is { Length: > 0 },
+            readOnlyPreparedPackages = prepared is not null && !OperatingSystem.IsWindows(),
             temporaryDirectoriesRemoved = execution.TemporaryDirectoriesRemoved,
             buildNodeEvaluations = buildEvaluation?.Evaluations,
             compilerTasks = buildEvaluation?.CompilerTasks,

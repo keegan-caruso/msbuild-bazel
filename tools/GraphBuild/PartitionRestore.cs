@@ -1,5 +1,3 @@
-using System.Security;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace RulesMSBuild.GraphBuild;
@@ -11,8 +9,6 @@ internal static class PartitionRestore
     private const string LibraryMarker = "managed-libraries";
     private const string GroupFallback = "restore-in-build.json";
     private const string PackageSource = ".package-source";
-    private const string Workspace = "__RULES_MSBUILD_WORKSPACE__";
-    private const string Sdk = "__RULES_MSBUILD_SDK__";
 
     internal static void Create(GraphContract contract, string root, string sdk, string output, bool singleNode, bool scopedRestore)
     {
@@ -189,38 +185,6 @@ internal static class PartitionRestore
                 var local = Path.Combine(directory, file);
                 yield return (local, Path.Combine(assets, Path.GetRelativePath(files.Root, local)));
             }
-        }
-    }
-
-    private sealed class RestorePaths(string root, string sdk)
-    {
-        private static string Encode(string path, string source) =>
-            source.EndsWith(".json", StringComparison.Ordinal) || source.EndsWith(".nupkg.metadata", StringComparison.Ordinal)
-                ? JsonEncodedText.Encode(path, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString()
-                : SecurityElement.Escape(path)!;
-
-        internal void Capture(string source, string destination)
-        {
-            var text = File.ReadAllText(source);
-            if (text.Contains(Workspace, StringComparison.Ordinal) || text.Contains(Sdk, StringComparison.Ordinal))
-            {
-                throw new InvalidDataException("Reserved restore placeholder in " + source);
-            }
-            var encodedRoot = Encode(root, source);
-            var encodedSdk = Encode(sdk, source);
-            Write(destination, encodedSdk.Length >= encodedRoot.Length
-                ? text.Replace(encodedSdk, Sdk).Replace(encodedRoot, Workspace)
-                : text.Replace(encodedRoot, Workspace).Replace(encodedSdk, Sdk));
-        }
-
-        internal void Apply(string source, string destination) =>
-            Write(destination, File.ReadAllText(source).Replace(Workspace, Encode(root, source)).Replace(Sdk, Encode(sdk, source)));
-
-        private static void Write(string destination, string text)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            using var writer = new StreamWriter(File.Open(destination, FileMode.CreateNew, FileAccess.Write));
-            writer.Write(text);
         }
     }
 }
