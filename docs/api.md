@@ -505,7 +505,7 @@ Reserves `_standalone` and `_compiler` repo suffixes; `@dotnet//:runtime` expose
 dotnet.source_sdk(name = "dotnet", version = "11.0.101", platforms = ["linux-arm64"])
 ```
 
-Requires Debian 13 ARM64, SDK `11.0.101` and an isolated, disk-backed temporary directory at a consistent absolute path for each [VMR action](design.md#source-built-sdk-and-runtime-boundaries). Reserves `_controller` and `_inputs` suffixes. Exposes `@dotnet//:layout`, `@dotnet//:dotnet`, and optional `@dotnet//:archive` (see [source-sdk-app](../examples/source-sdk-app/README.md)).
+Use the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image) with an isolated, disk-backed temporary directory at a consistent absolute path for each [VMR action](design.md#source-built-sdk-and-runtime-boundaries). Bazel downloads SDK 10.0.405 for the build driver. The VMR uses bootstrap SDK 11.0.100 to build SDK 11.0.101. Reserves `_controller` and `_inputs` suffixes. Exposes `@dotnet//:layout`, `@dotnet//:dotnet`, and optional `@dotnet//:archive` (see [source-sdk-app](../examples/source-sdk-app/README.md)).
 
 #### Cache SDK components separately
 
@@ -514,13 +514,13 @@ Set `components = True` on `dotnet.source_sdk` to split the VMR build into `Sour
 ### Standalone CoreCLR runtime
 
 ```starlark
-dotnet.source_runtime(name = "app_runtime", version = "10.0.0", kind = "coreclr", platforms = ["linux-arm64"])
+dotnet.source_runtime(name = "app_runtime", version = "10.0.16", kind = "coreclr", platforms = ["linux-arm64"])
 use_repo(dotnet, "app_runtime")
 ```
 
-Set `runtime_host = "@app_runtime//:runtime"` on binaries/tests (`10.0.0` defaults to `coreclr`; `11.0.1` requires explicit `kind = "coreclr"`). Exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.1) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native` and `_packages`. Use the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image). Each native action checks the worker manifest against its declared SHA-256 input before extracting the source.
+Set `runtime_host = "@app_runtime//:runtime"` on binaries and tests. Version `10.0.16` defaults to `coreclr`. Version `11.0.1` requires explicit `kind = "coreclr"`. The repository exposes `:native_products`, `:runtime`, `:runtime_package`, `:package_test`, and (on 11.0.1) `:targeting_packs`, `:runtime_packs`, `:apphost_packs`, and `:pack_sdk_registered` ([runtime-packs](../examples/runtime-packs/README.md)). Reserves `_bootstrap`, `_native` and `_packages`. Use the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image). Each native action checks the worker manifest against its declared SHA-256 input before extracting the source.
 
-Bazel runs ProjectSync with the bootstrap SDK to [generate the runtime contract](design.md#standalone-runtime-graphs). The first uncached build includes offline Restore and a private compilation to resolve compiler references. Changing a consumer app does not change the inputs to runtime synchronization.
+Bazel runs ProjectSync with SDK 11.0.101 to [generate the runtime contract](design.md#standalone-runtime-graphs). For runtime 10.0.16, the repository supplies the matching .NET and ASP.NET Core targeting packs. The first uncached build includes offline Restore and a private compilation to resolve compiler references. Changing a consumer app does not change the inputs to runtime synchronization.
 
 Maintainers review the shared and version-specific mappings alongside the runtime source pin. Refresh package locks and the product selection from a qualified workspace with `bazelisk run //tests/suites:dotnet -- run --file scripts/lock-runtime.cs -- "$workspace" msbuild/source_runtime/<ver>/linux-arm64`.
 

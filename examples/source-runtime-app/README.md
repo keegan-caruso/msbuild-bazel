@@ -1,10 +1,10 @@
 # App on a source-built .NET 10 runtime
 
-Bazel downloads SDK 11.0.101 to compile a net10.0 app and builds the host, CoreCLR, CoreLib and libraries from [pinned dotnet/runtime source](../../msbuild/source_runtime/10.0.0/source.json). The app runs on this unsigned IL runtime. It does not build a new SDK.
+Bazel downloads SDK 11.0.101 to compile a net10.0 app and builds the host, CoreCLR, CoreLib and libraries from [pinned dotnet/runtime 10.0.16 source](../../msbuild/source_runtime/10.0.16/source.json). The app runs on this unsigned IL runtime. It does not build a new SDK.
 
 ## Linux ARM64 with Bazel
 
-Use Bazelisk and the [Debian 13 ARM64 developer image](../../CONTRIBUTING.md#linux-on-apple-silicon). Give the guest 4 CPUs, 12 GiB RAM, at least 32 GiB free disk and network access for downloads. On Apple silicon, set `RULES_MSBUILD_CONTAINER_MEMORY=12G` when starting the runner. Bazel runs the native actions in the Linux sandbox using the image’s Clang 18.1.8 toolchain.
+Use Bazelisk and the [Debian 13 ARM64 developer image](../../CONTRIBUTING.md#linux-on-apple-silicon). Give the guest 4 CPUs, 12 GiB RAM, at least 32 GiB free disk and network access for downloads. On Apple silicon, set `RULES_MSBUILD_CONTAINER_MEMORY=12G` when starting the runner. Bazel runs the native actions in the Linux sandbox using the image’s Clang 22.1.8 toolchain.
 
 From the rules checkout, run the following commands. Bazel generates the managed graph from the pinned sources, mappings and locks. No Python setup or host .NET installation is needed.
 

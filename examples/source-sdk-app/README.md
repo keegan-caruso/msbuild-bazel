@@ -4,7 +4,7 @@ This example builds SDK 11.0.101, Core and ASP.NET Core 11.0.1 from the signed .
 
 ## Prerequisites
 
-Use the [Debian 13 ARM64 worker image](../../docs/support.md#debian-13-arm64-worker-image) with Clang 18.1.8, Bazelisk and Bazel’s `linux-sandbox`. Allow four CPUs, 12 GiB of RAM and at least 60 GiB of free disk space for downloads, extracted sources and intermediates. Keep Bazel’s private, disk-backed `/tmp` enabled for each action. A shared temporary directory can cause concurrent builds to collide. The first run needs network access for repository downloads. Bazel supplies the bootstrap SDK.
+Use the [Debian 13 ARM64 worker image](../../docs/support.md#debian-13-arm64-worker-image) with Clang 22.1.8, Bazelisk and Bazel’s `linux-sandbox`. Allow four CPUs, 12 GiB of RAM and at least 60 GiB of free disk space for downloads, extracted sources and intermediates. Keep Bazel’s private, disk-backed `/tmp` enabled for each action. A shared temporary directory can cause concurrent builds to collide. The first run needs network access for repository downloads. Bazel supplies the bootstrap SDK.
 
 Run the [SDK doctor](../../docs/api.md#check-the-local-build-environment) inside the worker to check the manifest and disk space. From the repository root, run
 

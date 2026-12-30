@@ -10,7 +10,7 @@ The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS A
 | --- | --- | --- | --- | --- | --- |
 | **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Linux ARM64 guests | Linux checks run in an ARM64 guest |
 | **Ubuntu 26.04 ARM64** | Qualified (`//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | These source builds predate the Debian migration |
-| **Debian 13 ARM64** | Standalone runtime app | Unqualified | Same-guest read-only HTTP recovery | [Standalone CoreCLR 11.0.1](#standalone-coreclr-with-bazel) and [full and split VMR SDK 11.0.101](#net-11-vmr-on-linux-arm64) | Clang 18.1.8. Cross-host recovery and RBE remain unqualified |
+| **Debian 13 ARM64** | Standalone runtime app (Clang 18) | Unqualified | Same-guest read-only HTTP recovery | [Native runtime 10.0.16 and 11.0.1](#standalone-coreclr-with-bazel) and [full and split VMR SDK 11.0.101](#net-11-vmr-on-linux-arm64) | Clang 22.1.8. Cross-host recovery and RBE remain unqualified |
 | **Ubuntu 26.04 x64** | Qualified (downloaded SDK quickstart; native x64 controls on 9.3.2) | Qualified (`native-v0.1.1`) | RBE & cross-VM recovery (NativeLink) | Historical SDK 10 / runtime 10.0.0 controls (Bazel 9.3.2); not a launch blocker | Whole upstream graphs, component SDK, and .NET 11 source builds unqualified |
 | **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms, WinForms/WPF/combined source-pack apps) | Qualified (`native-v0.1.1`; requires VC++ redistributable) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source graphs & packs (91-project WPF runtime graph) | Bash fallback apostrophe bug; no filesystem isolation; Session 0 WinForms Primitives & WPF PresentationCore suite failures; `VisualBrush` crash with MSVC 14.52.37032; cross-host recovery/sharding/coverage unqualified |
 | **Windows ARM64** (Win 11 Pro) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, quickstart) | Unqualified (fallback) | Unqualified | Unqualified | Same Bash fallback apostrophe bug; desktop & native helpers unqualified |
@@ -43,14 +43,14 @@ On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`comp
 
 ### Debian 13 ARM64 worker image
 
-On macOS ARM64, [build and run the developer image](../CONTRIBUTING.md#linux-on-apple-silicon) with Bazel 9.4.0. The September 1, 2026 snapshot lock covers 225 packages across the worker and developer layers. The guest loaded Clang, LLD and LLDB 18.1.8, resolved their shared libraries and linked and ran a C++ program using LLD.
+On macOS ARM64, [build and run the developer image](../CONTRIBUTING.md#linux-on-apple-silicon) with Bazel 9.4.0. The lock pins 211 packages from the September 1, 2026 Debian snapshot and 14 from the [LLVM project’s trixie repository](https://apt.llvm.org/trixie/). The guest loaded Clang, LLD and LLDB 22.1.8, resolved their shared libraries and linked and ran a C++ program using LLD.
 
 ```sh
 bash scripts/build-apple-container-image.sh
 bash scripts/run-apple-container.sh bash -c 'cd examples/source-sdk-app && bazelisk run @dotnet//:doctor'
 ```
 
-The doctor accepted the embedded lock and rejected the same file with a newline appended in a disposable guest. This check covers the manifest.
+The doctor accepted the embedded lock. A separate [SOS build](../tests/source_sdk/LINUX_ARM64_11.md#check-sos-with-lldb-22) from the pinned VMR produced both native libraries. LLDB 22 loaded the plugin and registered the `sos` command. This check excludes live debugging and dump analysis.
 
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
@@ -153,7 +153,7 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 
 ## Source toolchains and NativeAOT
 
-The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) with Clang 18.1.8. Allow four CPUs, 12 GiB of RAM and 60 GiB of free space for a fresh SDK build. These builds produce unsigned developer outputs. Signing and upstream test-suite parity remain unqualified.
+The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) with Clang 22.1.8. Allow four CPUs, 12 GiB of RAM and 60 GiB of free space for a fresh SDK build. These builds produce unsigned developer outputs. Signing and upstream test-suite parity remain unqualified.
 
 ### SDK and runtime preparation checks
 
@@ -172,9 +172,9 @@ For the prior Ubuntu package catalogs and archive-based native inputs, use the [
 
 ### .NET 11 VMR on Linux ARM64
 
-The [11.0.101 source pin](../msbuild/source_sdk/pin-linux-arm64-11.json) uses signed VMR `d203efbc` and bootstrap SDK 11.0.100. The [standalone producer](../msbuild/source_runtime/11.0.1/source.json) uses runtime `ee358105` and ASP.NET Core `eaa350d1`. See [release inputs and preparation](../tests/source_sdk/LINUX_ARM64_11.md).
+The [11.0.101 source pin](../msbuild/source_sdk/pin-linux-arm64-11.json) uses signed VMR `d203efbc` and bootstrap SDK 11.0.100. The build driver uses SDK 10.0.405 and runtime 10.0.16. The [standalone producer](../msbuild/source_runtime/11.0.1/source.json) uses runtime `ee358105` and ASP.NET Core `eaa350d1`. See [release inputs and preparation](../tests/source_sdk/LINUX_ARM64_11.md).
 
-The [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) built the full and split SDKs in `linux-sandbox` with Bazel 9.4.0 and Clang 18.1.8. The installer reports SDK 11.0.101, both shared frameworks at 11.0.1 and RID `debian.13-arm64`. From [source-sdk-app](../examples/source-sdk-app/README.md), use a fresh absolute `base` and execution log for each run.
+The [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) built the full and split SDKs in `linux-sandbox` with Bazel 9.4.0 and Clang 22.1.8. The installer reports SDK 11.0.101, both shared frameworks at 11.0.1 and RID `debian.13-arm64`. From [source-sdk-app](../examples/source-sdk-app/README.md), use a fresh absolute `base` and execution log for each run.
 
 ```bash
 bazelisk --batch --ignore_all_rc_files --output_base="$base" build @dotnet//:layout \
@@ -211,17 +211,22 @@ On Debian 13 ARM64, the [managed `vb` and `fsharp` checks](../tests/source_sdk/R
 
 On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:runtime_preparation //tests/integration:execution_requirements --jobs=1` ran a synthetic native driver, checked scratch cleanup, rejected a changed worker manifest and verified that `RuntimeNative` requests only `block-network`. This control excludes Debian compilation, two-output-base parity and HTTP recovery.
 
-On the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) with 4 CPUs, 11 GiB of RAM, Clang 18.1.8 and Bazel 9.4.0, two fresh builds of [standalone CoreCLR 11.0.1](../examples/standalone-runtime-11/README.md) matched all 16 native files by SHA-256 and mode. Each ran seven actions in `linux-sandbox`, including CoreCLR, libraries and the host. Clang command recording is disabled to keep local paths out of debug information. CoreCLR assembly uses DWARF 4 line tables to avoid checksums of temporary preprocessed sources.
+On the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) with Clang 22.1.8 and Bazel 9.4.0, two independent output bases built CoreCLR, libraries and the host in `linux-sandbox`. A third base required read-only HTTP hits. All 16 native files matched by SHA-256 and mode across all three bases for each version. Clang command recording is disabled to keep local paths out of debug information. CoreCLR assembly uses DWARF 4 line tables to avoid checksums of temporary preprocessed sources.
 
-A fresh output base recovered all seven native actions and all 11 additional app, layout and package actions. The loopback HTTP service recorded 25,502 successful GETs and zero writes during recovery. The recovered native files matched both builds, and the runtime archive matched the producer by SHA-256.
+| Native products | Read-only hits | Successful GETs | Writes |
+| --- | ---: | ---: | ---: |
+| [10.0.16](../examples/source-runtime-app/README.md) | 7/7 | 110 | 0 |
+| [11.0.1](../examples/standalone-runtime-11/README.md) | 7/7 | 111 | 0 |
 
-Both forced tests ran locally in `linux-sandbox`. Smoke loaded 181 managed assemblies. The package test matched all 181 managed and 16 native binaries to the layout. The separate test invocation used read-only inputs and allowed cache misses for test-specific work. Disabling the input cache entirely triggered a rebuild, which was stopped before the tests ran.
+For [runtime 10.0.16](../msbuild/source_runtime/10.0.16/source.json), the [downloaded SDK driver](../tests/runtime/README.md) used SDK 11.0.101 and the .NET and ASP.NET Core 10.0.16 targeting packs. Running `downloaded SOURCE OUTPUT --slice=runtime-product --architecture=arm64 --distdir=DIRECTORY` verified 631 project configurations, 563 compilation nodes and 172 framework producers. The workspace contained 10,063 graph inputs and the traversal lock needed for [lock export](api.md#standalone-coreclr-runtime). The export reproduced the NuGet configuration, package manifest, 320 project locks and output selection byte-for-byte.
 
-Run the following in `examples/standalone-runtime-11` with a fresh absolute `base` for each of the three steps. Keep the same base within each step. Set `url` to a private HTTP cache.
+**Earlier Debian app and package checks.** With Clang 18.1.8, the 11.0.1 run also recovered 11 app, layout and package actions. The runtime archive matched by SHA-256. Smoke loaded 181 managed assemblies, and the package test matched all 181 managed and 16 native binaries to the layout. These checks have not been repeated with Clang 22.
+
+Run the commands below in either example with a fresh absolute `base` for each step and a private HTTP cache at `url`. For the native checks, run only the `@dotnet//:native_products` command in each step. The additional build and tests reproduce the wider 11.0.1 checks.
 
 1. For the independent build, use `cache=(--remote_cache=)` and run only the native build.
-2. For the producer, run both builds with the flags below.
-3. For recovery, switch the service to read-only, replace `--noremote_accept_cached` with `--noremote_upload_local_results --experimental_remote_require_cached` and repeat both builds. Run the tests in this output base without requiring cache hits for test inputs.
+2. For the producer, use the cache flags below.
+3. For recovery, switch the service to read-only, replace `--noremote_accept_cached` with `--noremote_upload_local_results --experimental_remote_require_cached` and repeat the producer build. For the wider checks, run the tests in this output base without requiring cache hits for test inputs.
 
 ```bash
 bazel=(bazelisk --batch --ignore_all_rc_files --output_base="$base")
@@ -242,7 +247,7 @@ cache=(--remote_cache="$url" --remote_cache_async=false --remote_timeout=300s
 
 | Runtime pin | Project configurations | Build / Restore contract paths | Projected files | Managed assemblies |
 | --- | ---: | ---: | ---: | ---: |
-| [10.0.0](../msbuild/source_runtime/10.0.0/source.json) | 631 | 10,061 / 856 | 10,915 | 172 |
+| [10.0.0](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193b/msbuild/source_runtime/10.0.0/source.json) | 631 | 10,061 / 856 | 10,915 | 172 |
 | 11.0.0 | 702 | 10,715 / 941 | 11,654 | 181 |
 
 Both no-ops recorded zero execution spawns. For each runtime, a fresh output base recovered all seven actions from the same guest's read-only HTTP cache with zero uploads. Repacking the pinned source archive with a single CoreCLR C++ comment reran only projection and hit the cache for the other six actions. Both controls preserved the contract and matched the projected and managed output paths, hashes and modes. The portable `//tests/suites:managed_RuntimeRecipes` suite covers projection and full qualification with synthetic inputs. See [paired timings and reproduction](performance.md#standalone-runtime-managed-graphs).
