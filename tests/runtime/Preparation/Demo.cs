@@ -47,7 +47,7 @@ internal static partial class Preparation
         Require(release["ID"] == "debian" && release["VERSION_ID"] == "13" && Digest("/etc/rules-msbuild-toolchain.json") == WorkerPin,
             "Use the pinned Debian 13 worker");
         if (mode == "producer" && config["preparedSha256"] == null)
-            Run("bash", ["-ec", "for tool in clang-18 cmake ninja pkg-config; do command -v \"$tool\"; done"]);
+            Run("bash", ["-ec", "for tool in clang-22 cmake ninja pkg-config; do command -v \"$tool\"; done"]);
 
         string version = config["bazelVersion"]!.ToString(), cache = config["cacheUrl"]!.ToString();
         Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", version);

@@ -393,14 +393,14 @@
 					"version": "2.41-12+deb13u3"
 				},
 				{
-					"key": "libclang1-18_1-18.1.8-18-p-b1_arm64",
-					"name": "libclang1-18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libclang1-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libclang1-22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
-					"key": "libllvm18_1-18.1.8-18-p-b1_arm64",
-					"name": "libllvm18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libllvm22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libllvm22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "libz3-4_4.13.3-1_arm64",
@@ -418,11 +418,6 @@
 					"version": "5.8.1-1+deb13u1"
 				},
 				{
-					"key": "libtinfo6_6.5-p-20250216-2_arm64",
-					"name": "libtinfo6",
-					"version": "6.5+20250216-2"
-				},
-				{
 					"key": "libffi8_3.4.8-2_arm64",
 					"name": "libffi8",
 					"version": "3.4.8-2"
@@ -431,6 +426,11 @@
 					"key": "libedit2_3.1-20250104-1_arm64",
 					"name": "libedit2",
 					"version": "3.1-20250104-1"
+				},
+				{
+					"key": "libtinfo6_6.5-p-20250216-2_arm64",
+					"name": "libtinfo6",
+					"version": "6.5+20250216-2"
 				},
 				{
 					"key": "libbsd0_0.12.2-2_arm64",
@@ -443,14 +443,14 @@
 					"version": "1.1.0-2+b1"
 				},
 				{
-					"key": "llvm-18-linker-tools_1-18.1.8-18-p-b1_arm64",
-					"name": "llvm-18-linker-tools",
-					"version": "1:18.1.8-18+b1"
+					"key": "llvm-22-linker-tools_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "llvm-22-linker-tools",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
-					"key": "libclang-common-18-dev_1-18.1.8-18-p-b1_arm64",
-					"name": "libclang-common-18-dev",
-					"version": "1:18.1.8-18+b1"
+					"key": "libclang-common-22-dev_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libclang-common-22-dev",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "libobjc-14-dev_14.2.0-19_arm64",
@@ -518,18 +518,18 @@
 					"version": "14.2.0-19"
 				},
 				{
-					"key": "libclang-cpp18_1-18.1.8-18-p-b1_arm64",
-					"name": "libclang-cpp18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libclang-cpp22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libclang-cpp22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				}
 			],
-			"key": "clang-18_1-18.1.8-18-p-b1_arm64",
-			"name": "clang-18",
-			"sha256": "52638d4133c02f6fd0c32016bd85717baf49ac17b9931a5b7ae86fe000b7e145",
+			"key": "clang-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "clang-22",
+			"sha256": "6fff7b856593eec5719f8a58515d96618ec5c4afeeba4ebba2dd6cd72d74079f",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/clang-18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/clang-22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -772,24 +772,24 @@
 		{
 			"arch": "arm64",
 			"dependencies": [],
-			"key": "libclang1-18_1-18.1.8-18-p-b1_arm64",
-			"name": "libclang1-18",
-			"sha256": "d74e74a6552acdcc34f68d8d1f6ef6254cfb886dd2f0bdd0b0cc5b019b07044b",
+			"key": "libclang1-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "libclang1-22",
+			"sha256": "39c64399a4867683899d0cf3512487fa0f98096a00060faccffbf15fe1589e50",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/libclang1-18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/libclang1-22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
 			"dependencies": [],
-			"key": "libllvm18_1-18.1.8-18-p-b1_arm64",
-			"name": "libllvm18",
-			"sha256": "7adfb5026ed4fa4ee419b3a388d5421050732c75a05521f7fbad0cd87b2c1c04",
+			"key": "libllvm22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "libllvm22",
+			"sha256": "307c71530153d915f5c8f5002f6d32473f8d19d82c9646dfcecc9390ef177797",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/libllvm18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/libllvm22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -871,24 +871,24 @@
 		{
 			"arch": "arm64",
 			"dependencies": [],
-			"key": "llvm-18-linker-tools_1-18.1.8-18-p-b1_arm64",
-			"name": "llvm-18-linker-tools",
-			"sha256": "2d4c69440e9f70e3a61ca04053cbbc18ac71a10d5ca415c952cff42627f9602d",
+			"key": "llvm-22-linker-tools_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "llvm-22-linker-tools",
+			"sha256": "38f0f90f8f20f5c66bbabecf8f61188bda0267711c867fae1400777515e45b19",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/llvm-18-linker-tools_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/llvm-22-linker-tools_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
 			"dependencies": [],
-			"key": "libclang-common-18-dev_1-18.1.8-18-p-b1_arm64",
-			"name": "libclang-common-18-dev",
-			"sha256": "0c50fbbd841a24c0e62ae0ff9fd903d9fc789516b71c298015787df06d033f00",
+			"key": "libclang-common-22-dev_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "libclang-common-22-dev",
+			"sha256": "d585b0adbe5c1e6d344edc553963402ed070636695b00b19287d07cf41da1ea5",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/libclang-common-18-dev_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/libclang-common-22-dev_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -1036,13 +1036,13 @@
 		{
 			"arch": "arm64",
 			"dependencies": [],
-			"key": "libclang-cpp18_1-18.1.8-18-p-b1_arm64",
-			"name": "libclang-cpp18",
-			"sha256": "bbabc038b8ec678f046f04e3ab56f224a84ded073f767431bb9089eccc9d1e8c",
+			"key": "libclang-cpp22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "libclang-cpp22",
+			"sha256": "035d53adc36c2b191225d6cea2a963f529516f058f50d1860177f6ceb70c6f33",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/libclang-cpp18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/libclang-cpp22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -4328,13 +4328,13 @@
 					"version": "14.2.0-19"
 				}
 			],
-			"key": "libclang-rt-18-dev_1-18.1.8-18-p-b1_arm64",
-			"name": "libclang-rt-18-dev",
-			"sha256": "5f0b78b473e5b4efe886bc8f1a6327d1ce95e01743969d60d5056a87008c853b",
+			"key": "libclang-rt-22-dev_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "libclang-rt-22-dev",
+			"sha256": "9e77f5a74dc6936652696b64dcecfdf11ba9fd66e7c3778ada7a31f8e4f7af87",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/libclang-rt-18-dev_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/libclang-rt-22-dev_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -4637,19 +4637,19 @@
 			"arch": "arm64",
 			"dependencies": [
 				{
-					"key": "lldb-18_1-18.1.8-18-p-b1_arm64",
-					"name": "lldb-18",
-					"version": "1:18.1.8-18+b1"
+					"key": "lldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "lldb-22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
-					"key": "python3-lldb-18_1-18.1.8-18-p-b1_arm64",
-					"name": "python3-lldb-18",
-					"version": "1:18.1.8-18+b1"
+					"key": "python3-lldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "python3-lldb-22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
-					"key": "liblldb-18_1-18.1.8-18-p-b1_arm64",
-					"name": "liblldb-18",
-					"version": "1:18.1.8-18+b1"
+					"key": "liblldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "liblldb-22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "zlib1g_1-1.3.dfsg-p-really1.3.1-1-p-b1_arm64",
@@ -4792,9 +4792,9 @@
 					"version": "6.5+20250216-2"
 				},
 				{
-					"key": "libllvm18_1-18.1.8-18-p-b1_arm64",
-					"name": "libllvm18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libllvm22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libllvm22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "libz3-4_4.13.3-1_arm64",
@@ -4937,31 +4937,81 @@
 					"version": "1.1.0-2+b7"
 				},
 				{
-					"key": "libclang-cpp18_1-18.1.8-18-p-b1_arm64",
-					"name": "libclang-cpp18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libclang-cpp22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libclang-cpp22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
+				},
+				{
+					"key": "python3_3.13.5-1_arm64",
+					"name": "python3",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "libpython3-stdlib_3.13.5-1_arm64",
+					"name": "libpython3-stdlib",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "python3.13_3.13.5-2-p-deb13u3_arm64",
+					"name": "python3.13",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "python3.13-minimal_3.13.5-2-p-deb13u3_arm64",
+					"name": "python3.13-minimal",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "python3-minimal_3.13.5-1_arm64",
+					"name": "python3-minimal",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "dpkg_1.22.22_arm64",
+					"name": "dpkg",
+					"version": "1.22.22"
+				},
+				{
+					"key": "tar_1.35-p-dfsg-3.1_arm64",
+					"name": "tar",
+					"version": "1.35+dfsg-3.1"
+				},
+				{
+					"key": "libselinux1_3.8.1-1_arm64",
+					"name": "libselinux1",
+					"version": "3.8.1-1"
+				},
+				{
+					"key": "libpcre2-8-0_10.46-1_deb13u1_arm64",
+					"name": "libpcre2-8-0",
+					"version": "10.46-1~deb13u1"
+				},
+				{
+					"key": "libacl1_2.3.2-2-p-b1_arm64",
+					"name": "libacl1",
+					"version": "2.3.2-2+b1"
 				}
 			],
-			"key": "liblldb-18-dev_1-18.1.8-18-p-b1_arm64",
-			"name": "liblldb-18-dev",
-			"sha256": "bb2684871179abc5dfda5e74daca9fdece52d0ea535a9deb2c083f73415b3782",
+			"key": "liblldb-22-dev_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "liblldb-22-dev",
+			"sha256": "5324db846562b841f47073fdc3f8dec9d132555514bf729f64231c9eaa1db902",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/liblldb-18-dev_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/liblldb-22-dev_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
 			"dependencies": [
 				{
-					"key": "python3-lldb-18_1-18.1.8-18-p-b1_arm64",
-					"name": "python3-lldb-18",
-					"version": "1:18.1.8-18+b1"
+					"key": "python3-lldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "python3-lldb-22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
-					"key": "liblldb-18_1-18.1.8-18-p-b1_arm64",
-					"name": "liblldb-18",
-					"version": "1:18.1.8-18+b1"
+					"key": "liblldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "liblldb-22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "zlib1g_1-1.3.dfsg-p-really1.3.1-1-p-b1_arm64",
@@ -5104,9 +5154,9 @@
 					"version": "6.5+20250216-2"
 				},
 				{
-					"key": "libllvm18_1-18.1.8-18-p-b1_arm64",
-					"name": "libllvm18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libllvm22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libllvm22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "libz3-4_4.13.3-1_arm64",
@@ -5249,26 +5299,76 @@
 					"version": "1.1.0-2+b7"
 				},
 				{
-					"key": "libclang-cpp18_1-18.1.8-18-p-b1_arm64",
-					"name": "libclang-cpp18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libclang-cpp22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libclang-cpp22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
+				},
+				{
+					"key": "python3_3.13.5-1_arm64",
+					"name": "python3",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "libpython3-stdlib_3.13.5-1_arm64",
+					"name": "libpython3-stdlib",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "python3.13_3.13.5-2-p-deb13u3_arm64",
+					"name": "python3.13",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "python3.13-minimal_3.13.5-2-p-deb13u3_arm64",
+					"name": "python3.13-minimal",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "python3-minimal_3.13.5-1_arm64",
+					"name": "python3-minimal",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "dpkg_1.22.22_arm64",
+					"name": "dpkg",
+					"version": "1.22.22"
+				},
+				{
+					"key": "tar_1.35-p-dfsg-3.1_arm64",
+					"name": "tar",
+					"version": "1.35+dfsg-3.1"
+				},
+				{
+					"key": "libselinux1_3.8.1-1_arm64",
+					"name": "libselinux1",
+					"version": "3.8.1-1"
+				},
+				{
+					"key": "libpcre2-8-0_10.46-1_deb13u1_arm64",
+					"name": "libpcre2-8-0",
+					"version": "10.46-1~deb13u1"
+				},
+				{
+					"key": "libacl1_2.3.2-2-p-b1_arm64",
+					"name": "libacl1",
+					"version": "2.3.2-2+b1"
 				}
 			],
-			"key": "lldb-18_1-18.1.8-18-p-b1_arm64",
-			"name": "lldb-18",
-			"sha256": "924169d3887bc406b036f1eedf7d9beabaaeac1c721401a8d1ba7c7222267ca5",
+			"key": "lldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "lldb-22",
+			"sha256": "ca48ffca85d6da53c5056768a02aeef969814acf8c2316b3677c5cdc277d5a9c",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/lldb-18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/lldb-22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
 			"dependencies": [
 				{
-					"key": "liblldb-18_1-18.1.8-18-p-b1_arm64",
-					"name": "liblldb-18",
-					"version": "1:18.1.8-18+b1"
+					"key": "liblldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "liblldb-22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "zlib1g_1-1.3.dfsg-p-really1.3.1-1-p-b1_arm64",
@@ -5411,9 +5511,9 @@
 					"version": "6.5+20250216-2"
 				},
 				{
-					"key": "libllvm18_1-18.1.8-18-p-b1_arm64",
-					"name": "libllvm18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libllvm22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libllvm22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "libz3-4_4.13.3-1_arm64",
@@ -5556,29 +5656,79 @@
 					"version": "1.1.0-2+b7"
 				},
 				{
-					"key": "libclang-cpp18_1-18.1.8-18-p-b1_arm64",
-					"name": "libclang-cpp18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libclang-cpp22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libclang-cpp22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
+				},
+				{
+					"key": "python3_3.13.5-1_arm64",
+					"name": "python3",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "libpython3-stdlib_3.13.5-1_arm64",
+					"name": "libpython3-stdlib",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "python3.13_3.13.5-2-p-deb13u3_arm64",
+					"name": "python3.13",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "python3.13-minimal_3.13.5-2-p-deb13u3_arm64",
+					"name": "python3.13-minimal",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "python3-minimal_3.13.5-1_arm64",
+					"name": "python3-minimal",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "dpkg_1.22.22_arm64",
+					"name": "dpkg",
+					"version": "1.22.22"
+				},
+				{
+					"key": "tar_1.35-p-dfsg-3.1_arm64",
+					"name": "tar",
+					"version": "1.35+dfsg-3.1"
+				},
+				{
+					"key": "libselinux1_3.8.1-1_arm64",
+					"name": "libselinux1",
+					"version": "3.8.1-1"
+				},
+				{
+					"key": "libpcre2-8-0_10.46-1_deb13u1_arm64",
+					"name": "libpcre2-8-0",
+					"version": "10.46-1~deb13u1"
+				},
+				{
+					"key": "libacl1_2.3.2-2-p-b1_arm64",
+					"name": "libacl1",
+					"version": "2.3.2-2+b1"
 				}
 			],
-			"key": "python3-lldb-18_1-18.1.8-18-p-b1_arm64",
-			"name": "python3-lldb-18",
-			"sha256": "8b03aaaf8d91f0335bc31eb52d72cbedbc2d324b58e686e9134f5bc43baadc36",
+			"key": "python3-lldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "python3-lldb-22",
+			"sha256": "58fd584cc866687cbe8c1bd43c2d31378633b1211cb9f48332eee7f8c4502fbe",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/python3-lldb-18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/python3-lldb-22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
 			"dependencies": [],
-			"key": "liblldb-18_1-18.1.8-18-p-b1_arm64",
-			"name": "liblldb-18",
-			"sha256": "598180152a7f15aeac83961c900a9d6916a4cb1b7468649045b8fb1d97eacbb2",
+			"key": "liblldb-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "liblldb-22",
+			"sha256": "de8485c389765f606b2e7aba2feb885715441624430d895b1e38b52928d78820",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/liblldb-18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/liblldb-22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -5673,6 +5823,232 @@
 				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/n/ncurses/libncurses6_6.5+20250216-2_arm64.deb"
 			],
 			"version": "6.5+20250216-2"
+		},
+		{
+			"arch": "arm64",
+			"dependencies": [
+				{
+					"key": "libpython3-stdlib_3.13.5-1_arm64",
+					"name": "libpython3-stdlib",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "libpython3.13-stdlib_3.13.5-2-p-deb13u3_arm64",
+					"name": "libpython3.13-stdlib",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "libuuid1_2.41-5_arm64",
+					"name": "libuuid1",
+					"version": "2.41-5"
+				},
+				{
+					"key": "libc6_2.41-12-p-deb13u3_arm64",
+					"name": "libc6",
+					"version": "2.41-12+deb13u3"
+				},
+				{
+					"key": "libgcc-s1_14.2.0-19_arm64",
+					"name": "libgcc-s1",
+					"version": "14.2.0-19"
+				},
+				{
+					"key": "gcc-14-base_14.2.0-19_arm64",
+					"name": "gcc-14-base",
+					"version": "14.2.0-19"
+				},
+				{
+					"key": "libtinfo6_6.5-p-20250216-2_arm64",
+					"name": "libtinfo6",
+					"version": "6.5+20250216-2"
+				},
+				{
+					"key": "libsqlite3-0_3.46.1-7-p-deb13u1_arm64",
+					"name": "libsqlite3-0",
+					"version": "3.46.1-7+deb13u1"
+				},
+				{
+					"key": "libreadline8t64_8.2-6_arm64",
+					"name": "libreadline8t64",
+					"version": "8.2-6"
+				},
+				{
+					"key": "readline-common_8.2-6_arm64",
+					"name": "readline-common",
+					"version": "8.2-6"
+				},
+				{
+					"key": "libncursesw6_6.5-p-20250216-2_arm64",
+					"name": "libncursesw6",
+					"version": "6.5+20250216-2"
+				},
+				{
+					"key": "liblzma5_5.8.1-1-p-deb13u1_arm64",
+					"name": "liblzma5",
+					"version": "5.8.1-1+deb13u1"
+				},
+				{
+					"key": "libffi8_3.4.8-2_arm64",
+					"name": "libffi8",
+					"version": "3.4.8-2"
+				},
+				{
+					"key": "libdb5.3t64_5.3.28-p-dfsg2-9_arm64",
+					"name": "libdb5.3t64",
+					"version": "5.3.28+dfsg2-9"
+				},
+				{
+					"key": "libbz2-1.0_1.0.8-6_arm64",
+					"name": "libbz2-1.0",
+					"version": "1.0.8-6"
+				},
+				{
+					"key": "tzdata_2026b-0-p-deb13u1_arm64",
+					"name": "tzdata",
+					"version": "2026b-0+deb13u1"
+				},
+				{
+					"key": "debconf_1.5.91_arm64",
+					"name": "debconf",
+					"version": "1.5.91"
+				},
+				{
+					"key": "netbase_6.5_arm64",
+					"name": "netbase",
+					"version": "6.5"
+				},
+				{
+					"key": "media-types_13.0.0_arm64",
+					"name": "media-types",
+					"version": "13.0.0"
+				},
+				{
+					"key": "libpython3.13-minimal_3.13.5-2-p-deb13u3_arm64",
+					"name": "libpython3.13-minimal",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "libssl3t64_3.5.6-1_deb13u2_arm64",
+					"name": "libssl3t64",
+					"version": "3.5.6-1~deb13u2"
+				},
+				{
+					"key": "openssl-provider-legacy_3.5.6-1_deb13u2_arm64",
+					"name": "openssl-provider-legacy",
+					"version": "3.5.6-1~deb13u2"
+				},
+				{
+					"key": "zlib1g_1-1.3.dfsg-p-really1.3.1-1-p-b1_arm64",
+					"name": "zlib1g",
+					"version": "1:1.3.dfsg+really1.3.1-1+b1"
+				},
+				{
+					"key": "libzstd1_1.5.7-p-dfsg-1_arm64",
+					"name": "libzstd1",
+					"version": "1.5.7+dfsg-1"
+				},
+				{
+					"key": "python3.13_3.13.5-2-p-deb13u3_arm64",
+					"name": "python3.13",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "python3.13-minimal_3.13.5-2-p-deb13u3_arm64",
+					"name": "python3.13-minimal",
+					"version": "3.13.5-2+deb13u3"
+				},
+				{
+					"key": "libexpat1_2.7.1-2_arm64",
+					"name": "libexpat1",
+					"version": "2.7.1-2"
+				},
+				{
+					"key": "python3-minimal_3.13.5-1_arm64",
+					"name": "python3-minimal",
+					"version": "3.13.5-1"
+				},
+				{
+					"key": "dpkg_1.22.22_arm64",
+					"name": "dpkg",
+					"version": "1.22.22"
+				},
+				{
+					"key": "tar_1.35-p-dfsg-3.1_arm64",
+					"name": "tar",
+					"version": "1.35+dfsg-3.1"
+				},
+				{
+					"key": "libselinux1_3.8.1-1_arm64",
+					"name": "libselinux1",
+					"version": "3.8.1-1"
+				},
+				{
+					"key": "libpcre2-8-0_10.46-1_deb13u1_arm64",
+					"name": "libpcre2-8-0",
+					"version": "10.46-1~deb13u1"
+				},
+				{
+					"key": "libacl1_2.3.2-2-p-b1_arm64",
+					"name": "libacl1",
+					"version": "2.3.2-2+b1"
+				},
+				{
+					"key": "libmd0_1.1.0-2-p-b1_arm64",
+					"name": "libmd0",
+					"version": "1.1.0-2+b1"
+				}
+			],
+			"key": "python3_3.13.5-1_arm64",
+			"name": "python3",
+			"sha256": "8d5be256bf3bb4f07afce1aa86f0595c6939e1a6c2ea939bdcb7b36351cbe021",
+			"urls": [
+				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3-defaults/python3_3.13.5-1_arm64.deb"
+			],
+			"version": "3.13.5-1"
+		},
+		{
+			"arch": "arm64",
+			"dependencies": [],
+			"key": "libpython3-stdlib_3.13.5-1_arm64",
+			"name": "libpython3-stdlib",
+			"sha256": "0e5b09b3c90f34399a357c32e1be08a3f31b39d3c615464f00354b309f82e732",
+			"urls": [
+				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3-defaults/libpython3-stdlib_3.13.5-1_arm64.deb"
+			],
+			"version": "3.13.5-1"
+		},
+		{
+			"arch": "arm64",
+			"dependencies": [],
+			"key": "python3.13_3.13.5-2-p-deb13u3_arm64",
+			"name": "python3.13",
+			"sha256": "47af7a6a254dfe18365f680b2a0dabec9188d054c81d6d3f8caaa55e53e0871a",
+			"urls": [
+				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3.13/python3.13_3.13.5-2+deb13u3_arm64.deb"
+			],
+			"version": "3.13.5-2+deb13u3"
+		},
+		{
+			"arch": "arm64",
+			"dependencies": [],
+			"key": "python3.13-minimal_3.13.5-2-p-deb13u3_arm64",
+			"name": "python3.13-minimal",
+			"sha256": "d64a87f3dc9b3b52567cda12096312767b19f8f3995d4051f79a2435d3d994de",
+			"urls": [
+				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3.13/python3.13-minimal_3.13.5-2+deb13u3_arm64.deb"
+			],
+			"version": "3.13.5-2+deb13u3"
+		},
+		{
+			"arch": "arm64",
+			"dependencies": [],
+			"key": "python3-minimal_3.13.5-1_arm64",
+			"name": "python3-minimal",
+			"sha256": "b1dff61d3e68c83c747b03399356ba707d491bcaf6e495b575d46be3143cdec8",
+			"urls": [
+				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3-defaults/python3-minimal_3.13.5-1_arm64.deb"
+			],
+			"version": "3.13.5-1"
 		},
 		{
 			"arch": "arm64",
@@ -6122,9 +6498,9 @@
 					"version": "14.2.0-19"
 				},
 				{
-					"key": "libllvm18_1-18.1.8-18-p-b1_arm64",
-					"name": "libllvm18",
-					"version": "1:18.1.8-18+b1"
+					"key": "libllvm22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libllvm22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "libz3-4_4.13.3-1_arm64",
@@ -6142,11 +6518,6 @@
 					"version": "5.8.1-1+deb13u1"
 				},
 				{
-					"key": "libtinfo6_6.5-p-20250216-2_arm64",
-					"name": "libtinfo6",
-					"version": "6.5+20250216-2"
-				},
-				{
 					"key": "libffi8_3.4.8-2_arm64",
 					"name": "libffi8",
 					"version": "3.4.8-2"
@@ -6155,6 +6526,11 @@
 					"key": "libedit2_3.1-20250104-1_arm64",
 					"name": "libedit2",
 					"version": "3.1-20250104-1"
+				},
+				{
+					"key": "libtinfo6_6.5-p-20250216-2_arm64",
+					"name": "libtinfo6",
+					"version": "6.5+20250216-2"
 				},
 				{
 					"key": "libbsd0_0.12.2-2_arm64",
@@ -6167,13 +6543,13 @@
 					"version": "1.1.0-2+b1"
 				}
 			],
-			"key": "lld-18_1-18.1.8-18-p-b1_arm64",
-			"name": "lld-18",
-			"sha256": "1cdd72d2896fd0b9f5f0e2195f8fca9ac3d8ff41e399a96ac36ee3ecd8e213a3",
+			"key": "lld-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "lld-22",
+			"sha256": "b0f99c12cb9fd0c269d8e70c9f4b37d967e8dccb2827907a9a13eea963148692",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/lld-18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/lld-22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -6204,9 +6580,9 @@
 					"version": "1.5.7+dfsg-1"
 				},
 				{
-					"key": "libtinfo6_6.5-p-20250216-2_arm64",
-					"name": "libtinfo6",
-					"version": "6.5+20250216-2"
+					"key": "libz3-4_4.13.3-1_arm64",
+					"name": "libz3-4",
+					"version": "4.13.3-1"
 				},
 				{
 					"key": "libstdc-p--p-6_14.2.0-19_arm64",
@@ -6219,14 +6595,9 @@
 					"version": "4.13.0+git99-gc5587f9-1"
 				},
 				{
-					"key": "libllvm18_1-18.1.8-18-p-b1_arm64",
-					"name": "libllvm18",
-					"version": "1:18.1.8-18+b1"
-				},
-				{
-					"key": "libz3-4_4.13.3-1_arm64",
-					"name": "libz3-4",
-					"version": "4.13.3-1"
+					"key": "libllvm22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "libllvm22",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
 					"key": "libxml2_2.12.7-p-dfsg-p-really2.9.14-2.1-p-deb13u3_arm64",
@@ -6247,6 +6618,11 @@
 					"key": "libedit2_3.1-20250104-1_arm64",
 					"name": "libedit2",
 					"version": "3.1-20250104-1"
+				},
+				{
+					"key": "libtinfo6_6.5-p-20250216-2_arm64",
+					"name": "libtinfo6",
+					"version": "6.5+20250216-2"
 				},
 				{
 					"key": "libbsd0_0.12.2-2_arm64",
@@ -6394,23 +6770,23 @@
 					"version": "1.1.0-2+b7"
 				},
 				{
-					"key": "llvm-18-linker-tools_1-18.1.8-18-p-b1_arm64",
-					"name": "llvm-18-linker-tools",
-					"version": "1:18.1.8-18+b1"
+					"key": "llvm-22-linker-tools_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "llvm-22-linker-tools",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				},
 				{
-					"key": "llvm-18-runtime_1-18.1.8-18-p-b1_arm64",
-					"name": "llvm-18-runtime",
-					"version": "1:18.1.8-18+b1"
+					"key": "llvm-22-runtime_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+					"name": "llvm-22-runtime",
+					"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 				}
 			],
-			"key": "llvm-18_1-18.1.8-18-p-b1_arm64",
-			"name": "llvm-18",
-			"sha256": "34456e2d2fcdc690dbdb30cc4d17a4a46bd0891c00f62ddf06bb3eba425c374f",
+			"key": "llvm-22_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "llvm-22",
+			"sha256": "9c6b5e9bcef653e72ec509c90f1a07907f29ac4c0b4b5207747a780daf9d57ac",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/llvm-18_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/llvm-22_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -6426,13 +6802,13 @@
 		{
 			"arch": "arm64",
 			"dependencies": [],
-			"key": "llvm-18-runtime_1-18.1.8-18-p-b1_arm64",
-			"name": "llvm-18-runtime",
-			"sha256": "195d5735a809fb91ae5389524bb302e2468e3488a8a596aa1695237ddd115523",
+			"key": "llvm-22-runtime_1-22.1.8_-p--p-20260714015211-p-ca7933e47d3a-1_exp1_20260714135221.79_arm64",
+			"name": "llvm-22-runtime",
+			"sha256": "70f35238c6b400569a13b3d5540ec532a39a4581aefe399f2f479ebb99b04b0c",
 			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/l/llvm-toolchain-18/llvm-18-runtime_18.1.8-18+b1_arm64.deb"
+				"https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-22/llvm-22-runtime_22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79_arm64.deb"
 			],
-			"version": "1:18.1.8-18+b1"
+			"version": "1:22.1.8~++20260714015211+ca7933e47d3a-1~exp1~20260714135221.79"
 		},
 		{
 			"arch": "arm64",
@@ -6841,232 +7217,6 @@
 				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/w/what-is-python/python-is-python3_3.13.3-1_all.deb"
 			],
 			"version": "3.13.3-1"
-		},
-		{
-			"arch": "arm64",
-			"dependencies": [
-				{
-					"key": "libpython3-stdlib_3.13.5-1_arm64",
-					"name": "libpython3-stdlib",
-					"version": "3.13.5-1"
-				},
-				{
-					"key": "libpython3.13-stdlib_3.13.5-2-p-deb13u3_arm64",
-					"name": "libpython3.13-stdlib",
-					"version": "3.13.5-2+deb13u3"
-				},
-				{
-					"key": "libuuid1_2.41-5_arm64",
-					"name": "libuuid1",
-					"version": "2.41-5"
-				},
-				{
-					"key": "libc6_2.41-12-p-deb13u3_arm64",
-					"name": "libc6",
-					"version": "2.41-12+deb13u3"
-				},
-				{
-					"key": "libgcc-s1_14.2.0-19_arm64",
-					"name": "libgcc-s1",
-					"version": "14.2.0-19"
-				},
-				{
-					"key": "gcc-14-base_14.2.0-19_arm64",
-					"name": "gcc-14-base",
-					"version": "14.2.0-19"
-				},
-				{
-					"key": "libtinfo6_6.5-p-20250216-2_arm64",
-					"name": "libtinfo6",
-					"version": "6.5+20250216-2"
-				},
-				{
-					"key": "libsqlite3-0_3.46.1-7-p-deb13u1_arm64",
-					"name": "libsqlite3-0",
-					"version": "3.46.1-7+deb13u1"
-				},
-				{
-					"key": "libreadline8t64_8.2-6_arm64",
-					"name": "libreadline8t64",
-					"version": "8.2-6"
-				},
-				{
-					"key": "readline-common_8.2-6_arm64",
-					"name": "readline-common",
-					"version": "8.2-6"
-				},
-				{
-					"key": "libncursesw6_6.5-p-20250216-2_arm64",
-					"name": "libncursesw6",
-					"version": "6.5+20250216-2"
-				},
-				{
-					"key": "liblzma5_5.8.1-1-p-deb13u1_arm64",
-					"name": "liblzma5",
-					"version": "5.8.1-1+deb13u1"
-				},
-				{
-					"key": "libffi8_3.4.8-2_arm64",
-					"name": "libffi8",
-					"version": "3.4.8-2"
-				},
-				{
-					"key": "libdb5.3t64_5.3.28-p-dfsg2-9_arm64",
-					"name": "libdb5.3t64",
-					"version": "5.3.28+dfsg2-9"
-				},
-				{
-					"key": "libbz2-1.0_1.0.8-6_arm64",
-					"name": "libbz2-1.0",
-					"version": "1.0.8-6"
-				},
-				{
-					"key": "tzdata_2026b-0-p-deb13u1_arm64",
-					"name": "tzdata",
-					"version": "2026b-0+deb13u1"
-				},
-				{
-					"key": "debconf_1.5.91_arm64",
-					"name": "debconf",
-					"version": "1.5.91"
-				},
-				{
-					"key": "netbase_6.5_arm64",
-					"name": "netbase",
-					"version": "6.5"
-				},
-				{
-					"key": "media-types_13.0.0_arm64",
-					"name": "media-types",
-					"version": "13.0.0"
-				},
-				{
-					"key": "libpython3.13-minimal_3.13.5-2-p-deb13u3_arm64",
-					"name": "libpython3.13-minimal",
-					"version": "3.13.5-2+deb13u3"
-				},
-				{
-					"key": "libssl3t64_3.5.6-1_deb13u2_arm64",
-					"name": "libssl3t64",
-					"version": "3.5.6-1~deb13u2"
-				},
-				{
-					"key": "openssl-provider-legacy_3.5.6-1_deb13u2_arm64",
-					"name": "openssl-provider-legacy",
-					"version": "3.5.6-1~deb13u2"
-				},
-				{
-					"key": "zlib1g_1-1.3.dfsg-p-really1.3.1-1-p-b1_arm64",
-					"name": "zlib1g",
-					"version": "1:1.3.dfsg+really1.3.1-1+b1"
-				},
-				{
-					"key": "libzstd1_1.5.7-p-dfsg-1_arm64",
-					"name": "libzstd1",
-					"version": "1.5.7+dfsg-1"
-				},
-				{
-					"key": "python3.13_3.13.5-2-p-deb13u3_arm64",
-					"name": "python3.13",
-					"version": "3.13.5-2+deb13u3"
-				},
-				{
-					"key": "python3.13-minimal_3.13.5-2-p-deb13u3_arm64",
-					"name": "python3.13-minimal",
-					"version": "3.13.5-2+deb13u3"
-				},
-				{
-					"key": "libexpat1_2.7.1-2_arm64",
-					"name": "libexpat1",
-					"version": "2.7.1-2"
-				},
-				{
-					"key": "python3-minimal_3.13.5-1_arm64",
-					"name": "python3-minimal",
-					"version": "3.13.5-1"
-				},
-				{
-					"key": "dpkg_1.22.22_arm64",
-					"name": "dpkg",
-					"version": "1.22.22"
-				},
-				{
-					"key": "tar_1.35-p-dfsg-3.1_arm64",
-					"name": "tar",
-					"version": "1.35+dfsg-3.1"
-				},
-				{
-					"key": "libselinux1_3.8.1-1_arm64",
-					"name": "libselinux1",
-					"version": "3.8.1-1"
-				},
-				{
-					"key": "libpcre2-8-0_10.46-1_deb13u1_arm64",
-					"name": "libpcre2-8-0",
-					"version": "10.46-1~deb13u1"
-				},
-				{
-					"key": "libacl1_2.3.2-2-p-b1_arm64",
-					"name": "libacl1",
-					"version": "2.3.2-2+b1"
-				},
-				{
-					"key": "libmd0_1.1.0-2-p-b1_arm64",
-					"name": "libmd0",
-					"version": "1.1.0-2+b1"
-				}
-			],
-			"key": "python3_3.13.5-1_arm64",
-			"name": "python3",
-			"sha256": "8d5be256bf3bb4f07afce1aa86f0595c6939e1a6c2ea939bdcb7b36351cbe021",
-			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3-defaults/python3_3.13.5-1_arm64.deb"
-			],
-			"version": "3.13.5-1"
-		},
-		{
-			"arch": "arm64",
-			"dependencies": [],
-			"key": "libpython3-stdlib_3.13.5-1_arm64",
-			"name": "libpython3-stdlib",
-			"sha256": "0e5b09b3c90f34399a357c32e1be08a3f31b39d3c615464f00354b309f82e732",
-			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3-defaults/libpython3-stdlib_3.13.5-1_arm64.deb"
-			],
-			"version": "3.13.5-1"
-		},
-		{
-			"arch": "arm64",
-			"dependencies": [],
-			"key": "python3.13_3.13.5-2-p-deb13u3_arm64",
-			"name": "python3.13",
-			"sha256": "47af7a6a254dfe18365f680b2a0dabec9188d054c81d6d3f8caaa55e53e0871a",
-			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3.13/python3.13_3.13.5-2+deb13u3_arm64.deb"
-			],
-			"version": "3.13.5-2+deb13u3"
-		},
-		{
-			"arch": "arm64",
-			"dependencies": [],
-			"key": "python3.13-minimal_3.13.5-2-p-deb13u3_arm64",
-			"name": "python3.13-minimal",
-			"sha256": "d64a87f3dc9b3b52567cda12096312767b19f8f3995d4051f79a2435d3d994de",
-			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3.13/python3.13-minimal_3.13.5-2+deb13u3_arm64.deb"
-			],
-			"version": "3.13.5-2+deb13u3"
-		},
-		{
-			"arch": "arm64",
-			"dependencies": [],
-			"key": "python3-minimal_3.13.5-1_arm64",
-			"name": "python3-minimal",
-			"sha256": "b1dff61d3e68c83c747b03399356ba707d491bcaf6e495b575d46be3143cdec8",
-			"urls": [
-				"https://snapshot.debian.org/archive/debian/20260901T000000Z/pool/main/p/python3-defaults/python3-minimal_3.13.5-1_arm64.deb"
-			],
-			"version": "3.13.5-1"
 		},
 		{
 			"arch": "arm64",

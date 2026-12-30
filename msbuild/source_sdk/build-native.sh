@@ -60,13 +60,13 @@ HASHES
 }
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 
-export PATH=/usr/lib/llvm-18/bin:$PATH
-export CC=clang-18 CXX=clang++-18
+export PATH=/usr/lib/llvm-22/bin:$PATH
+export CC=clang-22 CXX=clang++-22
 . /etc/os-release
 test "$ID/$VERSION_ID" = debian/13
 test "$(uname -m)" = aarch64
-clang-18 -dumpmachine | grep -E "^aarch64-.*linux-gnu$"
-clang-18 --version | grep -F "clang version 18.1.8"
+clang-22 -dumpmachine | grep -E "^aarch64-.*linux-gnu$"
+clang-22 --version | grep -F "clang version 22.1.8"
 
 # Both the runtime's build-commons.sh and direct CMake builds inherit these
 # flags. Debian Clang otherwise records the prefix maps themselves. DWARF 5
