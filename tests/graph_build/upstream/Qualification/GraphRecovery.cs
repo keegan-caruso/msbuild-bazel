@@ -57,19 +57,29 @@ internal static partial class Program
         }
     }
 
-    static void Trim(Options args)
+    const string TrimTool = "/usr/sbin/fstrim";
+
+    static bool TrimBetweenRows(Options args)
     {
-        if (args.Has("--trim-between-rows")) Output(Start(Repo, "fstrim", "/"));
+        if (!args.Has("--trim-between-rows")) return false;
+        if (File.Exists(TrimTool)) return true;
+        Console.Error.WriteLine($"Skipping --trim-between-rows because {TrimTool} is unavailable");
+        return false;
     }
 
-    static void CheckSpace(Options args, bool retry = false)
+    static void Trim(bool enabled)
+    {
+        if (enabled) Output(Start(Repo, TrimTool, "/"));
+    }
+
+    static void CheckSpace(Options args, bool trimOnRetry = false)
     {
         if (args.Get("--host-space-path") is not string path) return;
         var drive = Drive(Absolute(path));
         const long Minimum = 4L << 30;
-        if (retry && drive.AvailableFreeSpace < Minimum && args.Has("--trim-between-rows"))
+        if (trimOnRetry && drive.AvailableFreeSpace < Minimum)
         {
-            Trim(args);
+            Trim(trimOnRetry);
             for (int i = 0; i < 5 && drive.AvailableFreeSpace < Minimum; ++i) Thread.Sleep(1000);
         }
         Require(drive.AvailableFreeSpace >= Minimum, "Insufficient host disk headroom; preserve reports and reclaim disposable results");
@@ -137,6 +147,7 @@ internal static partial class Program
         var current = output;
         var phase = options["--phase"];
         var consumer = phase == "consumer";
+        var trimBetweenRows = TrimBetweenRows(options);
         Require(phase is "producer" or "consumer" && consumer == options.Has("--seed-evidence") &&
                 (consumer || !options.Has("--edits")), "Only the consumer requires seed evidence and accepts edits");
         LinuxArm64();
@@ -181,7 +192,7 @@ internal static partial class Program
             if (label != "initial")
             {
                 Invoke(label + "-clean", "clean", "--expunge");
-                Trim(options);
+                Trim(trimBetweenRows);
                 current = output + "-" + label;
                 Fresh(current);
             }
@@ -190,7 +201,7 @@ internal static partial class Program
             {
                 seconds, scope = "declared SDK/package acquisition and runner bootstrap; excludes Restore and graph execution",
             });
-            Trim(options);
+            Trim(trimBetweenRows);
         }
 
         void Build(string label, bool whole = false, bool profile = false, string? kind = null)
@@ -241,7 +252,7 @@ internal static partial class Program
             rows.Add(record);
             Write(Combine(results, "summary.json"), rows);
             Console.WriteLine(record.ToJsonString());
-            Trim(options);
+            Trim(trimBetweenRows);
         }
 
         try

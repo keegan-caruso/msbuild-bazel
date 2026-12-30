@@ -36,6 +36,10 @@ bash scripts/managed.sh "$project" full-source "$SOURCE_ARCHIVE" "$WORKSPACE" "$
 python3 benchmarks/scenarios.py runtime "$WORKSPACE" "$RESULTS/paired" --output-base "$FRESH_BASE" --samples 3
 ```
 
+The benchmark records the actual raw workspace and SDK paths. Reference inventories use logical paths for comparisons across workers. For a multi-root run interrupted after the body edits, use `--continue-api-from RESULTS` with a new results directory and the retained Bazel output base. The harness copies the prior raw workspace, forces offline Restore to refresh absolute paths, then checks the baseline before timing API edits. The Restore and baseline times are excluded from the edit medians.
+
+Both `benchmark` and `complete-remote` skip `--trim-between-rows` with a warning when the worker lacks `/usr/sbin/fstrim`. The free-space check still applies when you specify `--host-space-path`.
+
 The optional `prepare SOURCE_ARCHIVE PACKAGE_FEED OUTPUT` command stages an offline graph from the pinned source and explicit NuGet archives. Build `tools/ProjectSync` in Release first. Select entries with repeated `--entry` or use a reviewed `--slice` and optional repeated `--also-slice`. The `reference-bindings CONTRACT INVENTORY OUTPUT` command converts the pinned raw Build inventory into a file for review before passing it to `--reference-bindings`. Use `suite WORKSPACE VSTEST` on a prepared combined source host to declare the reviewed VSTest suites, repeating `--slice` for each selection.
 
 For `complete-remote`, use `--phase producer --cache-url URL` on the producer, stop it, then pass `--phase consumer --cache-url URL --seed-evidence FILE` with its `seed.json` on an independent worker. The consumer needs a relocated workspace and its own fresh output base. Add `--edits` for the reviewed implementation, API and compiler failure controls.

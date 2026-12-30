@@ -140,10 +140,11 @@ internal static partial class Program
             Start(raw, "bash", [Combine(Upstream, "runtime_raw.sh"), Sdk, raw, scratch, .. args]);
         internal ProcessStartInfo Graph(params string[] args) =>
             Command([raw + "/.qualification/Raw.dll", raw, raw + "/" + GraphContract, .. args]);
-        internal ProcessStartInfo Restore(string entry, bool benchmark)
+        internal ProcessStartInfo Restore(string entry, bool benchmark, bool relocated = false)
         {
             List<string> args = ["restore", raw + "/" + entry, "--configfile", raw + "/" + GetFileName(ConfigPath),
                 "--source", raw + "/.package-source", "--packages", raw + "/.nuget", "-p:NuGetAudit=false"];
+            if (relocated) args.Add("--force");
             if (benchmark) args.AddRange(["-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectSources=", "-p:RestoreAdditionalProjectFallbackFolders="]);
             args.Add(BundledVersions(contract));
             if (File.Exists(Combine(raw, "nuget.lock.json"))) args.Add("-p:RestoreLockedMode=true");

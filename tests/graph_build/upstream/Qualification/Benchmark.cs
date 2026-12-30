@@ -11,6 +11,7 @@ internal static partial class Program
         var qualified = options.Has("--qualified-raw-results");
         var continuation = options.Has("--continue-api-from");
         var warm = qualified || continuation;
+        var trimBetweenRows = TrimBetweenRows(options);
         var slice = options.Get("--slice") ?? "pipelines-tests";
         var samples = int.Parse(options.Get("--samples") ?? "3");
         var memoryGiB = int.Parse(options.Get("--memory-gib") ?? "8");
@@ -57,7 +58,7 @@ internal static partial class Program
         }
         double Execute(ProcessStartInfo info, string label, bool fail = false)
         {
-            CheckSpace(options, retry: true);
+            CheckSpace(options, trimBetweenRows);
             EnvironmentFor(info, raw);
             var log = Combine(results, label + ".log");
             var timer = Stopwatch.StartNew();
@@ -104,13 +105,13 @@ internal static partial class Program
             {
                 platform = "linux-arm64", cpus = 4, memoryGiB, msbuildNodes = 4, graphProjects = compiled,
                 sdkVersion = contract.Text("SdkVersion"), bazelVersion = Version, slice, entries,
-                rawNamespace = "fixed workspace and SDK mounts for raw MSBuild only", harnessSha256, packageExpansionSeconds = setup.Expansion,
+                rawWorkspace = raw, rawSdk = Sdk, harnessSha256, packageExpansionSeconds = setup.Expansion,
                 continuation = setup.Continuation, qualifiedWarmBaseline = setup.Qualified, editCase = options.Get("--edit-case") ?? "pipelines",
-                referenceBindingsSha256 = references, bodyOnly, trimBetweenRows = options.Has("--trim-between-rows"), memorySamples, rows,
+                referenceBindingsSha256 = references, bodyOnly, trimBetweenRows, memorySamples, rows,
             });
             Console.WriteLine(JsonSerializer.Serialize(row.Where(p => p.Key is not ("runner" or "rawCompilerCalls" or "graphCompilerCalls"))
                 .ToDictionary()));
-            Trim(options);
+            Trim(trimBetweenRows);
         }
 
         void InstrumentBuild()
@@ -128,17 +129,18 @@ internal static partial class Program
         {
             double? bootstrap = null;
             double restoreSeconds = 0;
-            if (!warm)
+            if (cold) bootstrap = Execute(GraphCommand(bootstrap: true), "graph-bootstrap");
+            // A copied continuation still has the prior absolute paths in NuGet assets and imports.
+            if (!qualified)
             {
-                if (cold) bootstrap = Execute(GraphCommand(bootstrap: true), "graph-bootstrap");
                 for (int i = 0; i < entries.Length; ++i)
-                    restoreSeconds += Execute(host.Restore(entries[i], true), "raw-restore-" + i);
-                if (entries.Length > 1)
-                {
-                    var driver = Combine(results, "raw-driver");
-                    Execute(Driver(driver, results), "raw-driver-build");
-                    CopyTree(Combine(driver, "bin/Release/net11.0"), Combine(raw, ".qualification"));
-                }
+                    restoreSeconds += Execute(host.Restore(entries[i], true, relocated: continuation), "raw-restore-" + i);
+            }
+            if (!warm && entries.Length > 1)
+            {
+                var driver = Combine(results, "raw-driver");
+                Execute(Driver(driver, results), "raw-driver-build");
+                CopyTree(Combine(driver, "bin/Release/net11.0"), Combine(raw, ".qualification"));
             }
             var rawSeconds = Execute(host.Build(), warm ? "continued-raw-baseline" : "raw-seed");
             if (warm)
@@ -154,7 +156,7 @@ internal static partial class Program
             {
                 generated.Restore();
                 File.Delete(nonce);
-                Record(new { @case = "continued-baseline", rawSeconds, graphSeconds, comparedDllPdbResourceFiles = outputs.Count,
+                Record(new { @case = "continued-baseline", rawRestoreSeconds = restoreSeconds, rawSeconds, graphSeconds, comparedDllPdbResourceFiles = outputs.Count,
                     interpretation = "baseline restoration; excluded from scored medians" });
             }
             else Record(new

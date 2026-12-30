@@ -183,6 +183,20 @@ internal static partial class Program
             {"Properties":{"Configuration":"Debug","TargetFramework":"net10.0"},"EntryProperties":{"App":{"configuration":"Release"}}}
             """)!.AsObject();
         Require(RootProperties(contract, "App").Single() == "-p:configuration=Release", "Entry property precedence");
+        var usage = Commands["benchmark"].Usage;
+        Require(!TrimBetweenRows(new Options([], usage)) &&
+            TrimBetweenRows(new Options(["--trim-between-rows"], usage)) == File.Exists(TrimTool), "Optional guest trim");
+        var sdk = Environment.GetEnvironmentVariable("RULES_MSBUILD_DOTNET_ROOT");
+        try
+        {
+            Environment.SetEnvironmentVariable("RULES_MSBUILD_DOTNET_ROOT", Combine(temp, "sdk"));
+            contract["SdkVersion"] = RuntimePins.SdkVersion;
+            var host = new RawBuild(temp, Combine(temp, "scratch"), contract);
+            var restore = host.Restore("App", true, relocated: true).ArgumentList;
+            Require(restore.Contains("--force") && restore.Contains(temp + "/.nuget") && restore.Contains(temp + "/.package-source") &&
+                !host.Restore("App", true).ArgumentList.Contains("--force"), "Refresh relocated NuGet inputs offline");
+        }
+        finally { Environment.SetEnvironmentVariable("RULES_MSBUILD_DOTNET_ROOT", sdk); }
         var graph = new JsonObject { ["one"] = new JsonObject { ["sha256"] = "a", ["mode"] = 365 } };
         var raw = new JsonObject { ["one"] = new JsonObject { ["sha256"] = "a", ["mode"] = 420 } };
         Require(Differences(graph, raw).Count == 0, "Frozen graph product mode");

@@ -288,6 +288,10 @@ Qualified via native integration suites and standalone probes (SDKs 8/9 unsuppor
 | **Blazor Server** | macOS ARM64 [`blazor`](../tests/graph_build/Applications/README.md) verified SSR, `StartCircuit`, clean rebuild and Razor edit with `GraphBuild action` | Browser events and Publish outside scope |
 | **SDK & runtime locks** | `sdk_locks`, `runtime_locks` on Ubuntu 26.04 ARM64 + `//tests/integration:sdk_repository` checks | Verified release metadata and `MODULE.bazel.lock` |
 
+On Debian 13 ARM64 with SDK 11.0.101 and Bazel 9.4.0, `bazelisk test //tests/integration:catalog_web //tests/integration:sdk_web --jobs=1` compared Publish outputs from ordinary MSBuild, graph MSBuild and Bazel. Both fixtures passed, including edits and recovery. The comparisons retain file hashes and normalize only Last-Modified headers in the static asset manifest.
+
+Razor embeds the absolute page path in generated checksum directives before C# applies `PathMap`. The two Linux fixtures declare a custom target that passes `/proc/self/cwd/Pages/Index.cshtml` to Razor with shared compilation disabled. Without that fixture adjustment, changing the workspace path changed the web DLL and PDB. These checks do not establish byte identity for arbitrary Razor projects.
+
 ### Windows desktop
 
 Native Windows Server 2025 x64 passed the earlier [downloaded-SDK desktop fixture](../tests/fixtures/windows-desktop/README.md) (WPF + WinForms + shared library using downloaded SDK 11.0.100, `retain_intermediates = True`): compiled XAML/BAML, STA button events, and shared-library + XAML edit invalidation. Interactive rendering, designers, Publish, and ARM64 desktop remain unqualified.

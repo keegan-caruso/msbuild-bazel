@@ -7,6 +7,7 @@ internal sealed partial class Scenario
         Replace("App/App.csproj", "Microsoft.NET.Sdk\"", "Microsoft.NET.Sdk.Web\"");
         Copy(IntegrationDir + "/WebProgram.cs.txt", "App/Program.cs");
         QuickstartSync();
+        Replace(BuildFile, "name = \"sync\",", "name = \"sync\", mappings = \"mappings.json\",");
         const string targets = """
 
             app_graph(name="publish", target="Publish")
@@ -41,7 +42,7 @@ internal sealed partial class Scenario
         {
             Content(2);
             Smoke(2);
-        }, ["App", "Library", "Tests"], ["PAGE: <p>page-v2</p>", "ASSET: asset-v2"]);
+        }, ["App", "Library", "Tests", "mappings.json"], ["PAGE: <p>page-v2</p>", "ASSET: asset-v2"]);
     }
 
     private void CatalogWeb()
@@ -133,6 +134,22 @@ internal sealed partial class Scenario
     {
         const string published = "bazel-bin/publish.graph/workspace";
         bool catalog = project == "Web";
+        // Razor embeds the absolute AdditionalText path in generated #pragma checksum
+        // directives before C# applies PathMap. Both Linux fixtures compile in the
+        // project directory with shared compilation disabled. Keep the authored
+        // page as a declared input and give the generator a stable spelling.
+        var path = $"{project}/{project}.csproj";
+        WorkerNode(path, """
+              <Target Name="StableRazorPath" AfterTargets="ResolveRazorGenerateInputs">
+                <ItemGroup>
+                  <RazorGenerate Remove="Pages/Index.cshtml" />
+                  <RazorGenerate Include="/proc/self/cwd/Pages/Index.cshtml" Link="Pages/Index.cshtml" />
+                </ItemGroup>
+              </Target>
+            """);
+        var mappings = catalog ? Json("mappings.json") : new JsonObject { ["projectDefaults"] = new JsonObject() };
+        mappings["projectDefaults"]!["documents"] = JsonSerializer.SerializeToNode(WorkerDocs(path, "StableRazorPath"));
+        Save("mappings.json", mappings);
         var authored = Scratch + "/authored";
         Copy(Consumer, authored);
         string sdk = SdkRoot();

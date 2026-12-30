@@ -88,7 +88,7 @@ internal static partial class Program
             return new Baseline(raw, Continuation: new
             {
                 priorResults = prior, priorSummarySha256 = Digest(summaryPath), priorHarnessSha256 = summary!.Text("harnessSha256"),
-                interpretation = "retained raw outputs/packages; graph is rebuilt before scoring; no cold/setup timing",
+                interpretation = "copied raw outputs and packages, refreshed offline Restore and graph baseline before scoring",
             });
         }
         var previous = Read(priorContract);
