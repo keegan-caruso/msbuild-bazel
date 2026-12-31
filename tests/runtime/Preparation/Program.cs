@@ -62,6 +62,9 @@ internal static partial class Preparation
                 case ["native-synthetic", var workspace, var report]:
                     NativeSynthetic(GetFullPath(workspace), GetFullPath(report));
                     break;
+                case ["native-inputs", var source, var destination, var architecture]:
+                    PrepareNativeInputs(source, destination, architecture, Read(Combine(Example, "source.json")));
+                    break;
                 case ["native", .. var nativeOptions]:
                     Native([.. nativeOptions]);
                     break;

@@ -65,6 +65,24 @@ internal static partial class Preparation
         return (products, prefix + string.Join("\n", lines) + "\n");
     }
 
+    static void PrepareNativeInputs(string archive, string output, string architecture, JsonObject recipe)
+    {
+        Require(architecture == "arm64", "Unsupported source-runtime architecture: " + architecture);
+        Require((int?)recipe["schemaVersion"] == 1 && (string?)recipe["platform"] == "linux-arm64" &&
+            (string?)recipe["sdk"]?["platform"] == "linux-arm64", "Unsupported source-runtime recipe");
+        Require((string?)recipe["sdk"]?["version"] == SdkVersion &&
+            (string?)Read(Combine(Root, "global.json"))["sdk"]?["version"] == SdkVersion,
+            "Source-runtime bootstrap SDK differs from the repository pin");
+        var pin = recipe["source"]!;
+        string path = File.ResolveLinkTarget(archive, returnFinalTarget: true)?.FullName ?? GetFullPath(archive);
+        string hash = Digest(path);
+        Require(hash == (string?)pin["sha256"], "Source archive differs from the pinned runtime");
+        Require(!Path.Exists(output), "Native preparation already exists: " + output);
+        var source = new { urls = new[] { new Uri(path).AbsoluteUri, (string)pin["url"]! }, sha256 = hash, commit = (string)pin["revision"]! };
+        Directory.CreateDirectory(output);
+        Write(Combine(output, "inputs.json"), new { architecture, source });
+    }
+
     static JsonNode DeclareNativeInputs(string root, string preparation)
     {
         var value = Read(Combine(preparation, "inputs.json"));

@@ -38,17 +38,25 @@ internal static partial class Preparation
                 "Source-runtime recipe or bootstrap SDK pins changed");
 
             string input = Combine(root, "inputs"), workspace = Combine(root, "workspace");
-            Directory.CreateDirectory(input);
-            var inputs = new JsonObject
-            {
-                ["architecture"] = "arm64",
-                ["source"] = new JsonObject
-                {
-                    ["urls"] = new JsonArray("file:///source.tar", arm["source"]!["url"]!.ToString()),
-                    ["sha256"] = arm["source"]!["sha256"]!.ToString(),
-                    ["commit"] = arm["source"]!["revision"]!.ToString()
-                },
-            };
+            string archive = Combine(root, "source fixture.tar.gz");
+            File.WriteAllText(archive, "fixture");
+            Reject(() => PrepareNativeInputs(archive, input, "x64", arm), "Unsupported source-runtime architecture");
+            Reject(() => PrepareNativeInputs(archive, input, "arm64", arm), "Source archive differs");
+            var wrongSdk = arm.DeepClone().AsObject();
+            wrongSdk["sdk"]!["version"] = "11.0.999";
+            Reject(() => PrepareNativeInputs(archive, input, "arm64", wrongSdk), "bootstrap SDK differs");
+            Require(!Directory.Exists(input), "Rejected source created native inputs");
+            var fixture = arm.DeepClone().AsObject();
+            fixture["source"]!["sha256"] = Digest(archive);
+            PrepareNativeInputs(archive, input, "arm64", fixture);
+            Reject(() => PrepareNativeInputs(archive, input, "arm64", fixture), "already exists");
+            var inputs = Read(Combine(input, "inputs.json"));
+            Require((string?)inputs["architecture"] == "arm64" && (string?)inputs["source"]!["sha256"] == Digest(archive) &&
+                (string?)inputs["source"]!["commit"] == Commit &&
+                Strings(inputs["source"]!["urls"]).SequenceEqual([new Uri(archive).AbsoluteUri, (string)arm["source"]!["url"]!]),
+                "Unexpected native input declaration");
+            // Exercise the downstream declaration with the real source pin.
+            inputs["source"]!["sha256"] = SourceSha256;
             Write(Combine(input, "inputs.json"), inputs);
             Directory.CreateDirectory(workspace);
             File.WriteAllText(Combine(workspace, "MODULE.bazel"), "module(name=\"fixture\")\n");
