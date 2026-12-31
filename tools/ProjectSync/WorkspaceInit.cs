@@ -13,18 +13,26 @@ internal static class WorkspaceInit
     private sealed record Description(string Build, string[] Entries, bool HasPackages, string Command,
         bool HasTests, string? MappingPath, GraphMappings Mappings);
 
+    // Bazel needs a root package to resolve dotnet.sdk(global_json = "//:global.json")
+    // before Init can run. Only consume the exact export that Init emits itself.
+    private static bool IsSdkExport(string path) =>
+        Path.GetFileName(path) == "BUILD.bazel" && File.Exists(path) && new FileInfo(path).LinkTarget is null &&
+        File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "global.json")) &&
+        File.ReadAllText(path).Trim() == """exports_files(["global.json"])""";
+
     internal static async Task Run(string root, string sdk, string[] args)
     {
         string[] outputs = ["graph.generated.json", "graph.generated.bzl", "BUILD.bazel"];
         foreach (var name in outputs.Append("BUILD"))
         {
             var target = Path.Combine(root, name);
-            if (Path.Exists(target) || new FileInfo(target).LinkTarget is not null)
+            if ((Path.Exists(target) || new FileInfo(target).LinkTarget is not null) && !IsSdkExport(target))
             {
                 throw new InvalidDataException($"Refusing to replace {name}. For an initialized workspace run bazel run //:sync instead.");
             }
         }
-        var description = Describe(root, sdk, args);
+        var global = WorkspaceSdk.ValidateIfPresent(root, Path.GetFileName(sdk));
+        var description = Describe(root, global, args);
         var stage = Directory.CreateTempSubdirectory("msbuild-init-");
         try
         {
@@ -47,7 +55,8 @@ internal static class WorkspaceInit
                     PublicationRoot: stage.FullName));
                 foreach (var name in outputs)
                 {
-                    File.Copy(Path.Combine(stage.FullName, name), Path.Combine(root, name), overwrite: false);
+                    var target = Path.Combine(root, name);
+                    File.Move(Path.Combine(stage.FullName, name), target, overwrite: IsSdkExport(target));
                 }
             }
         }
@@ -73,6 +82,7 @@ internal static class WorkspaceInit
 
     internal static bool Refresh(string root, string sdk, bool packages)
     {
+        var global = WorkspaceSdk.ValidateIfPresent(root, Path.GetFileName(sdk));
         var path = Path.Combine(root, "BUILD.bazel");
         if (!File.Exists(path))
         {
@@ -90,7 +100,7 @@ internal static class WorkspaceInit
         {
             throw new InvalidDataException("Edited BUILD.bazel. Remove the ProjectSync selection comment to maintain targets manually.");
         }
-        var description = Describe(root, sdk, selection);
+        var description = Describe(root, global, selection);
         if (description.HasPackages != packages)
         {
             throw new InvalidDataException("Changing between a package-free workspace and NuGet requires an explicit package registration change.");
@@ -99,7 +109,7 @@ internal static class WorkspaceInit
         return true;
     }
 
-    private static Description Describe(string root, string sdk, string[] args)
+    private static Description Describe(string root, bool global, string[] args)
     {
         var selection = args;
         var (mappingPath, workspace, solutionValue, projectValue, testValues) = ParseSelection(args);
@@ -114,18 +124,6 @@ internal static class WorkspaceInit
                 entries.Add(WorkspaceView.Safe(test));
             }
         }
-        var global = File.Exists(Path.Combine(root, "global.json"));
-        if (global)
-        {
-            using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "global.json")),
-                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            if (json.RootElement.TryGetProperty("sdk", out var settings) && settings.TryGetProperty("version", out var pin) &&
-                pin.GetString() != Path.GetFileName(sdk))
-            {
-                throw new InvalidDataException($"global.json requests {pin.GetString()} but Bazel selected {Path.GetFileName(sdk)}. Match the SDK declaration in MODULE.bazel before initializing.");
-            }
-        }
-        Console.WriteLine($"Using registered SDK {Path.GetFileName(sdk)}");
         var properties = new Dictionary<string, string>(mappings.Properties, StringComparer.OrdinalIgnoreCase)
         {
             ["Configuration"] = "Release",
@@ -477,7 +475,7 @@ internal static class WorkspaceInit
                 }
                 foreach (var path in products.Keys)
                 {
-                    if (Path.Exists(path) || new FileInfo(path).LinkTarget is not null)
+                    if ((Path.Exists(path) || new FileInfo(path).LinkTarget is not null) && !IsSdkExport(path))
                     {
                         throw new InvalidDataException("Refusing to replace " + Path.GetRelativePath(root, path));
                     }

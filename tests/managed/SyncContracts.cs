@@ -1,5 +1,32 @@
 public sealed class SyncContracts : ContractFixture
 {
+    [Theory]
+    [InlineData("11.0.100", "11.0.101", null, true, true)]
+    [InlineData("11.0.100", "11.0.101", "disable", true, false)]
+    [InlineData("11.0.100", "11.0.100+local", "disable", true, false)]
+    [InlineData("11.0.100", "11.0.200", "patch", true, false)]
+    [InlineData("11.0.199", "11.0.200", "latestPatch", true, false)]
+    [InlineData("11.0.199", "11.0.200", "LATESTFEATURE", false, true)]
+    [InlineData("11.0.199", "11.0.198", "latestFeature", true, false)]
+    [InlineData("11.0.100", "11.1.100", "latestFeature", true, false)]
+    [InlineData("11.0.100", "12.0.100", "latestFeature", true, false)]
+    [InlineData("11.0.100", "11.0.101-preview.1", "patch", false, false)]
+    [InlineData("11.0.100", "11.0.101-preview.1", "patch", true, true)]
+    [InlineData("11.0.101", "11.0.101-preview.1", "patch", true, false)]
+    [InlineData("11.0.101-preview.2", "11.0.101-preview.10", "latestPatch", false, true)]
+    [InlineData("11.0.101-preview.10", "11.0.101-preview.2", "latestPatch", false, false)]
+    [InlineData("11.0.101-preview.1", "11.0.101", "latestPatch", false, true)]
+    [InlineData("11.0.101", "11.0.101", "latestMajor", true, false)]
+    public void WorkspaceSdkPolicy(string requested, string selected, string? policy, bool prerelease, bool accepted)
+    {
+        var sdk = new System.Text.Json.Nodes.JsonObject { ["version"] = requested, ["allowPrerelease"] = prerelease };
+        if (policy != null) sdk["rollForward"] = policy;
+        Write("global.json", $$"""{"sdk":{{sdk.ToJsonString()}}}""");
+        bool Validate() => RulesMSBuild.ProjectSync.WorkspaceSdk.ValidateIfPresent(Root, selected);
+        if (accepted) Assert.True(Validate());
+        else Assert.Throws<InvalidDataException>(() => Validate());
+    }
+
     [Fact]
     public void ResolvedBaseSdkAllowsRibbonCasing()
     {
