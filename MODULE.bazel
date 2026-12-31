@@ -77,3 +77,7 @@ toolchain_pins(
     manifest = "//:scripts/toolchains.json",
     version_file = "//:.bazelversion",
 )
+
+# msbuild_workspace declares fixed target names in the repository root.
+workspace_entries = use_extension("//tests/analysis:workspace_entries.bzl", "workspace_entries", dev_dependency = True)
+use_repo(workspace_entries, "workspace_proj", "workspace_sln", "workspace_slnx")

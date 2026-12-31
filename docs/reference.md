@@ -62,6 +62,10 @@ For the first `bazel run //:sync`, omit both the generated file load and `graph`
 
 The macro also declares `update`, `upgrade` and `explain`. Add `package_lock = "@nuget//:packages"` for locked packages and the `update_packages` target. Use `mappings = "mappings.json"` for custom inputs.
 
+Use `entry = "dirs.proj"` for [Traversal](getting-started.md#initialize-a-traversal-workspace) or `entry = "Example.slnx"` for a solution. Init sets this automatically with `--traversal` or `--solution`. Sync and NuGet update start from that single entry. The dictionaries expose targets for projects in the evaluated graph. Without `entry`, each listed project is a graph root.
+
+Traversal preserves `TraversalGlobalProperties` and per-reference `AdditionalProperties`. Use a condition on `ProjectReference` to select projects at evaluation time. Set `IsPackable` or `IsPublishable` to `false` in a leaf project to exclude it from Pack or Publish. Traversal's execution-time switches on individual references (`Build`, `Pack`, `Publish`, `Targets`) are unsupported by static graph builds.
+
 When migrating to dictionaries, give the aggregate build a separate name, move `project` into `apps` or `libraries`, drop `library`, and name each test. Replace `//:publish` with the app’s publish target. To maintain an older generated `BUILD.bazel` manually, remove its `# ProjectSync selection` comment before editing.
 
 ## Contracts, Sync, and Project Groups

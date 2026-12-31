@@ -13,6 +13,7 @@ load(":ordinary_partitions.bzl", "ordinary_partition_tests")
 load(":packages.bzl", "packages_tests")
 load(":sdk_identity.bzl", "sdk_identity_tests")
 load(":sdk_selection.bzl", "sdk_selection_tests")
+load(":workspace_entries.bzl", "workspace_entry_tests")
 
 # Deliberately unusable at execution: analysis tests must not compile .NET.
 msbuild_toolchain(
@@ -90,6 +91,8 @@ packages_tests(name = "packages")
 sdk_identity_tests(name = "sdk_identity")
 
 sdk_selection_tests(name = "sdk_selection")
+
+workspace_entry_tests(name = "workspace_entries")
 
 filegroup(
     name = "starlark_sources",

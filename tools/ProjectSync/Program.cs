@@ -116,6 +116,7 @@ internal static class Program
         };
         CliHost.RejectUnknownOptions(projectsArg);
         var checkOpt = new Option<bool>("--check");
+        var refreshOpt = new Option<bool>("--refresh-workspace") { Hidden = true };
         var contractOnlyOpt = new Option<bool>("--contract-only");
         var partitionReportOpt = new Option<bool>("--partition-report");
         var packageBuildOpt = new Option<bool>("--package-build");
@@ -140,6 +141,7 @@ internal static class Program
         root.Add(sdkDirectoryArg);
         root.Add(projectsArg);
         root.Add(checkOpt);
+        root.Add(refreshOpt);
         root.Add(contractOnlyOpt);
         root.Add(partitionReportOpt);
         root.Add(packageBuildOpt);
@@ -203,6 +205,11 @@ internal static class Program
             {
                 throw new InvalidDataException("Compile membership requires declared workspace sources without package locks, producers or tool bindings");
             }
+            var refresh = parseResult.GetValue(refreshOpt);
+            if (refresh && (preparation is not null || parseResult.GetValue(checkOpt)))
+            {
+                throw new InvalidDataException("Workspace refresh requires a writable workspace Sync");
+            }
             GraphGenerator.Run(new SyncOptions(
                 Root: view.Root,
                 Sdk: sdkDirectory.Path,
@@ -223,7 +230,7 @@ internal static class Program
                 InferReferences: inferReferences,
                 GroupPlan: groupPlan,
                 CompileMembership: compileMembership,
-                ContractOnly: contractOnly));
+                ContractOnly: contractOnly), refresh ? graph => WorkspaceInit.RefreshGraph(rootPath, graph) : null);
             return 0;
         });
 
