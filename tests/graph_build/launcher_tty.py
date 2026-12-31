@@ -5,6 +5,7 @@ import pty
 import select
 import signal
 import sys
+import termios
 import time
 
 
@@ -15,12 +16,15 @@ def exercise(mode, expected):
     if not child:
         os.execv(sys.argv[1], [sys.argv[1], mode])
     try:
-        if mode == 'tty':
-            os.write(terminal, b'terminal payload\n\x04')
         transcript = b''
         deadline = time.monotonic() + 8
         sent = False
         while time.monotonic() < deadline:
+            # Linux consumes Ctrl-D as EOF if it arrives before .NET switches terminal modes.
+            if mode == 'tty' and not sent:
+                if not sys.platform.startswith('linux') or not termios.tcgetattr(terminal)[3] & termios.ICANON:
+                    os.write(terminal, b'terminal payload\n\x04')
+                    sent = True
             if mode == 'hang' and not sent and pid_file.exists() and pid_file.read_text():
                 os.kill(child, signal.SIGTERM)
                 sent = True
