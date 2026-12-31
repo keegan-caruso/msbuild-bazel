@@ -1,5 +1,5 @@
 load("@msbuild_worker_lock//:lock.bzl", "LOCK_SHA256")
-load(":worker.bzl", "MANAGED_WORKER", "NATIVE_WORKER", "SOURCE_WORKER")
+load(":worker.bzl", "MANAGED_TEST_WORKER", "MANAGED_WORKER", "NATIVE_WORKER", "SOURCE_WORKER")
 
 [
     platform(
@@ -13,6 +13,7 @@ load(":worker.bzl", "MANAGED_WORKER", "NATIVE_WORKER", "SOURCE_WORKER")
     )
     for tier, constraints in {
         "managed_graph": MANAGED_WORKER,
+        "managed_test": MANAGED_TEST_WORKER,
         "native_runtime": NATIVE_WORKER,
         "source_build": SOURCE_WORKER,
     }.items()
