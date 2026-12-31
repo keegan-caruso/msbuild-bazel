@@ -1,9 +1,9 @@
 """Exercise SDK and layout contracts through real Starlark actions."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_native_toolchain_packages")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_native_toolchain")
 load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
-load(":helpers.bzl", "action", "paths", "request")
+load(":helpers.bzl", "action")
 
 def _generated_windows_sdk_impl(ctx):
     root = ctx.label.name + "/"
@@ -81,33 +81,11 @@ def _components(env, target):
         check(sets.restore, ["dotnet", path])
         check(sets.managed, ["dotnet", path])
 
-def _native_packages(env, target):
-    assembly = action(target, "MSBuildNativeToolchainPackages")
-    env.expect.that_str(assembly.argv[0]).contains("tests/analysis/dotnet")
-    env.expect.that_str(assembly.argv[1]).contains("tests/analysis/Runner.dll")
-    env.expect.that_str(assembly.argv[2]).equals("native-toolchain-packages")
-
-    # The decoder is only available on Linux execution platforms.
-    decoder = assembly.env.get("RULES_MSBUILD_DEB_DECODER")
-    declared = [file.path for file in assembly.inputs.to_list() if file.basename == "7zzs"]
-    env.expect.that_collection(declared).contains_exactly([decoder] if decoder else [])
-    env.expect.that_collection(paths(assembly.inputs)).contains_at_least(["tests/analysis/dotnet", "tests/analysis/Runner.dll"])
-
-    tree = request(target, ".root.json")
-    env.expect.that_collection([file.path for file in target[DefaultInfo].files.to_list()]).contains_exactly([tree["output"]])
-    env.expect.that_collection([file.path for file in assembly.outputs.to_list()]).contains_exactly([tree["output"]])
-    env.expect.that_bool("archive" in tree).equals(False)
-
-    archive = action(target, "MSBuildNativeToolchainArchive")
-    payload = request(target, ".tar.json")
-    env.expect.that_bool("output" in payload).equals(False)
-    env.expect.that_collection([file.path for file in archive.inputs.to_list()]).not_contains(tree["output"])
-    env.expect.that_dict(payload["archiveSymlinks"]).contains_exactly({"bin": "usr/bin"})
-    env.expect.that_collection(payload["archiveEmptyDirs"]).contains_exactly(["tmp"])
-    env.expect.that_dict(payload["archiveFiles"]).contains_exactly({"etc/config": "fixture"})
-    env.expect.that_str(payload["caCertificatesBundle"]).equals("etc/ssl/certs/ca-certificates.crt")
-    env.expect.that_collection([file.path for file in target[OutputGroupInfo].archive.to_list()]).contains_exactly([payload["archive"]])
-    env.expect.that_collection([file.path for file in archive.outputs.to_list()]).contains_exactly([payload["archive"]])
+def _native_tree(env, target):
+    toolchain = target[platform_common.ToolchainInfo]
+    env.expect.that_bool(toolchain.root.is_directory).equals(True)
+    env.expect.that_str(toolchain.root_path).equals(toolchain.root.path)
+    env.expect.that_collection(toolchain.files.to_list()).contains_exactly([toolchain.root])
 
 def _selection_impl(ctx):
     tree = ctx.actions.declare_directory(ctx.label.name + ".tree")
@@ -220,17 +198,8 @@ def contract_tests(name):
         impl = _windows_sdk_runtime,
     )
     analysis_test(name = "sdk_component_sets", target = ":sdk_files", impl = _components)
-    msbuild_native_toolchain_packages(
-        name = "package_tree",
-        packages = {},
-        archive = True,
-        archive_empty_dirs = ["tmp"],
-        archive_symlinks = {"bin": "usr/bin"},
-        archive_files = {"etc/config": "fixture"},
-        ca_certificates_bundle = "etc/ssl/certs/ca-certificates.crt",
-        tags = ["manual"],
-    )
-    analysis_test(name = "native_package_outputs", target = ":package_tree", impl = _native_packages)
+    msbuild_native_toolchain(name = "native_tree", root = ":private_bootstrap", tags = ["manual"])
+    analysis_test(name = "native_tree_binding", target = ":native_tree", impl = _native_tree)
     _selection(name = "combined_layout", projects = 50, directories = True, tags = ["manual"])
     _selection(name = "large_layout", projects = 1000, tags = ["manual"])
     for layout in ["combined_layout", "large_layout"]:

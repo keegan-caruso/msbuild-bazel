@@ -4,22 +4,6 @@ namespace RulesMSBuild.ArtifactTools;
 
 internal static class Checksums
 {
-    internal static void RequireSha256Hex(string value, string errorMessage)
-    {
-        if (value.Length != 64 || !value.All(Uri.IsHexDigit))
-        {
-            throw new InvalidDataException(errorMessage);
-        }
-    }
-
-    internal static void VerifyFileSha256(string path, string expected, string errorMessage)
-    {
-        if (!FileDigests.Sha256Lower(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException(errorMessage);
-        }
-    }
-
     internal static string Sha256(ReadOnlySpan<byte> data) => Convert.ToHexStringLower(SHA256.HashData(data));
 }
 

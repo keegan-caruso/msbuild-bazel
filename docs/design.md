@@ -9,7 +9,7 @@ MSBuild builds each selected project graph in a fresh Bazel action. Bazel owns d
 | **Bazel** | Host / remote executor | Declared inputs and toolchains, action graph, AC/CAS caching, test execution |
 | **ProjectSync** | Bootstrapped against declared SDK | Project evaluation, offline Restore/qualification, generating execution contracts and optional `app_graph` wrappers, `init`/`update` |
 | **GraphBuild** | Bootstrapped against declared SDK | Executing fresh MSBuild graphs (`Build`, `Pack`, `Publish`, `DesignTimeBuild`), input/reference/output verification, split publication |
-| **ArtifactTools** | Native AOT helper (managed/shell fallback) | Package validation/extraction, layout and runtime composition, MTP/VSTest protocol launch, coverage mapping, native `.deb` assembly, graph staging/bootstrapping, contract projection, `explain`/`profile` |
+| **ArtifactTools** | Native AOT helper (managed/shell fallback) | Package validation/extraction, layout and runtime composition, MTP/VSTest protocol launch, coverage mapping, graph staging/bootstrapping, contract projection, `explain`/`profile` |
 
 `ArtifactTools` is published as a Native AOT binary for each execution platform to avoid .NET and shell overhead in layout and staging actions. [native-v0.1.1](api.md#native-aot-tools) includes separate `BuildLauncher` and `Tooling` binaries. Bazel contributor tests now check toolchain pins and versions. `ProjectSync` and `GraphBuild` must load MSBuild dynamically from the declared SDK (`AssemblyLoadContext` / `MSBuildContext.Bind`, optionally sharing SDK engine assemblies via `reuse_sdk_assemblies`).
 

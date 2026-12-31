@@ -31,7 +31,6 @@ exports_files(
         "OfflineRestore.cs",
         "OutputOwnershipIndex.cs",
         "RelativePathComponents.cs",
-        "PathResolution.cs",
         "Runfiles.cs",
         "SdkDirectory.cs",
         "ShortDirectory.cs",

@@ -44,7 +44,6 @@ test_suite(
         ":managed_Coverage",
         ":managed_GraphOutputs",
         ":managed_LauncherStaging",
-        ":managed_NativePackages",
         ":managed_Observations",
         ":managed_PackageExtraction",
         ":managed_RuntimeLayouts",
