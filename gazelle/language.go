@@ -186,12 +186,16 @@ func kept(r *rule.Rule, key string) bool {
 
 const collector = "test_coverage_collector"
 
-func testOnlyAttr(key string) bool {
+// Reject manual options that would make the replacement rule unloadable.
+// Attributes owned by Gazelle are removed by the merger unless protected.
+func incompatible(kind, key string) bool {
 	switch key {
-	case "size", "timeout", "flaky", "shard_count", "local", "allow_empty_tests":
-		return true
+	case "args", "assembly", "native_runfiles", "infer_runfiles", "runtime_host", "data_paths":
+		return kind == "msbuild_library" || kind == "msbuild_graph_layout"
+	case "size", "timeout", "flaky", "shard_count", "local", "allow_empty_tests", "expected_exit_code", "env", "env_inherit":
+		return !strings.HasSuffix(kind, "_test")
 	}
-	return strings.HasPrefix(key, "test_")
+	return strings.HasPrefix(key, "test_") && !strings.HasSuffix(kind, "_test")
 }
 
 // Only prune marked targets. Validate the entire namespace before modifying
@@ -242,11 +246,12 @@ func reconcile(gen []*rule.Rule, f *rule.File) (language.GenerateResult, error) 
 		}
 		if next.Kind() != old.Kind() {
 			for _, key := range old.AttrKeys() {
-				if (generatedAttrs[key] || key == collector) && next.Attr(key) == nil && kept(old, key) {
-					return none, fmt.Errorf("cannot change %s to %s with protected attribute %s", old.Name(), next.Kind(), key)
-				}
-				if strings.HasSuffix(old.Kind(), "_test") && !strings.HasSuffix(next.Kind(), "_test") && testOnlyAttr(key) && !generatedAttrs[key] && key != collector {
-					return none, fmt.Errorf("cannot change %s to %s with test attribute %s", old.Name(), next.Kind(), key)
+				if generatedAttrs[key] || key == collector {
+					if next.Attr(key) == nil && kept(old, key) {
+						return none, fmt.Errorf("cannot change %s to %s with protected attribute %s", old.Name(), next.Kind(), key)
+					}
+				} else if incompatible(next.Kind(), key) {
+					return none, fmt.Errorf("cannot change %s to %s with attribute %s", old.Name(), next.Kind(), key)
 				}
 			}
 		}
