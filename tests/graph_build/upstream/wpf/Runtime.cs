@@ -1,17 +1,17 @@
+#!/usr/bin/env dotnet
 #:property PublishAot=false
 #:property UseAppHost=false
+#:include ../../../support/Harness.cs
 // Prepare the optional full graph in the pinned source tree extracted by Build.cs.
 using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using static System.IO.Path;
+using static Harness;
 
 if (args.Length is < 2 or > 3) throw new ArgumentException("Expected fresh source root, base mappings and optional WPF commit");
 const string defaultCommit = "ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f";
 var commit = args.Length == 3 ? args[2] : defaultCommit;
 var mappingPath = GetFullPath(args[1]);
-var map = JsonNode.Parse(File.ReadAllText(mappingPath))!;
+var map = Read(mappingPath);
 Directory.SetCurrentDirectory(args[0]);
 const string baseDir = "src/Microsoft.DotNet.Wpf/";
 const string src = baseDir + "src/";
@@ -130,7 +130,7 @@ var pinnedDigests = new Dictionary<string, string>(StringComparer.Ordinal)
 };
 void Document(string path, bool generated, params string[] targets)
 {
-    var actual = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+    var actual = Digest(path);
     if (!generated)
     {
         if (!pinnedDigests.TryGetValue(path, out var expected))

@@ -11,7 +11,7 @@ filegroup(
 )
 
 exports_files(
-    glob([
+    ["upstream/wpf/native.json"] + glob([
         "*.cs.txt",
         "upstream/*.json",
         "upstream/RuntimeRawGraph.*.txt",
@@ -30,7 +30,6 @@ qualification_sources(
     directory = "Cache",
     shared = [
         "//tests/support:harness_sources",
-        "RecoveryTools.cs",
     ],
 )
 
@@ -50,6 +49,6 @@ qualification_sources(
     directory = "DesktopQualification",
     shared = [
         "//tests/desktop/packs:WinFormsProducts.cs.txt",
-        "RecoveryTools.cs",
+        "//tests/support:harness_sources",
     ],
 )
