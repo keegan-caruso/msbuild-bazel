@@ -233,8 +233,10 @@ internal sealed partial class Scenario
         string declarations = GroupBuildDeclarations
             .Replace("qualification = \"membership\"", """qualification = "none", mappings = "mappings.json" """)
             .Replace("qualification = \"none\")", """qualification = "none", mappings = "mappings.json")""");
-        Write(BuildFile, declarations.Replace("split_outputs = True", "split_outputs = True, cache_restore = True"));
-        VerifyGroupBuild("direct references with cached Restore", 2, "leaf_build", "left_build", "right_build", "app_build");
+        Write(BuildFile, declarations);
+        VerifyGroupBuild("direct references with automatic Restore", 2, "leaf_build", "left_build", "right_build", "app_build");
+        bool Portable() => Json("bazel-bin/app_build.graph/report.json")["partitionRestore"]!.GetValue<bool>();
+        Check(Portable() == !OperatingSystem.IsWindows(), "Unexpected automatic Restore mode for direct references");
         const string leafReference = "bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll";
         const string leafRuntime = "bazel-bin/delivery.layout/Leaf.dll";
         string referenceDigest = Hash(leafReference), runtimeDigest = Hash(leafRuntime);
@@ -243,9 +245,11 @@ internal sealed partial class Scenario
         Check(Hash(leafReference) == referenceDigest && Hash(leafRuntime) != runtimeDigest,
             "A private edit should refresh the runtime without changing the reference");
 
-        Write(BuildFile, declarations);
+        Write(BuildFile, declarations.Replace("split_outputs = True", "split_outputs = True, cache_restore = False"));
         Replace("Leaf/Code.cs", "=> 2", "=> 3");
-        VerifyGroupBuild("direct references with in-action Restore", 6, "leaf_build", "left_build", "right_build", "app_build");
+        VerifyGroupBuild("direct references with in-action Restore", 6,
+            OperatingSystem.IsWindows() ? ["leaf_build"] : ["leaf_build", "left_build", "right_build", "app_build"]);
+        Check(!Portable(), "cache_restore=False should restore during Build");
     }
 
     private void LockedGroupBuilds()
@@ -291,9 +295,8 @@ internal sealed partial class Scenario
                     """)
                 .Replace("qualification = \"membership\"", """package_lock = ":lock", mappings = "mappings.json" """)
                 .Replace("qualification = \"none\")", """package_lock = ":lock", mappings = "mappings.json")""")
-                .Replace("split_outputs = True", "split_outputs = True, cache_restore = True")
                 .Replace("""name = "whole", contract = ":whole_contract", srcs = SOURCES,""",
-                    """name = "whole", contract = ":whole_contract", srcs = SOURCES, package_lock = ":lock",""");
+                    """name = "whole", contract = ":whole_contract", srcs = SOURCES, cache_restore = False,""");
             Write(BuildFile, declarations);
         }
 
@@ -304,13 +307,14 @@ internal sealed partial class Scenario
         Write("mappings.json", """{"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}""");
         Declare("1.0.0", 7);
         VerifyGroupBuild("locked cold", 14, "leaf_build", "left_build", "right_build", "app_build");
-        Check(Json("bazel-bin/app_build.graph/report.json")["cachedPackageRestore"]!.GetValue<bool>(), "Grouped Build did not consume portable Restore");
+        bool Portable() => Json("bazel-bin/app_build.graph/report.json")["cachedPackageRestore"]!.GetValue<bool>();
+        Check(Portable() == !OperatingSystem.IsWindows(), "Unexpected automatic Restore mode for grouped packages");
         Replace("Leaf/Code.cs", "=> Number.Value()", "=> Number.Value() + 1");
         VerifyGroupBuild("locked private body", 16, "leaf_build");
         Replace(leaf, "Version=\"1.0.0\"", "Version=\"2.0.0\"");
         Declare("2.0.0", 9);
         VerifyGroupBuild("locked package update", 20, "leaf_build", "left_build", "right_build", "app_build");
-        Check(Json("bazel-bin/app_build.graph/report.json")["cachedPackageRestore"]!.GetValue<bool>(), "Updated package did not use portable Restore");
+        Check(Portable() == !OperatingSystem.IsWindows(), "Unexpected Restore mode after a package update");
         Reset();
         Write(BuildFile, SelectGroupLayouts(Read(BuildFile)));
         VerifyGroupBuild("locked selected publication", 20, "leaf_build", "left_build", "right_build", "app_build");
