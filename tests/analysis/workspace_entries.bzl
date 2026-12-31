@@ -1,7 +1,7 @@
 """Check the actual Sync and NuGet declarations for each workspace entry format."""
 
 load("@rules_testing//lib:unit_test.bzl", "unit_test")
-load("//msbuild:defs.bzl", "msbuild_package_lock", "msbuild_workspace")
+load("//msbuild:defs.bzl", "msbuild_binary", "msbuild_package_lock", "msbuild_test", "msbuild_workspace")
 load(":helpers.bzl", "failure_test")
 
 _ENTRIES = {"proj": "dirs.proj", "sln": "src/App.sln", "slnx": "App.slnx"}
@@ -40,11 +40,36 @@ def workspace_entry_test(name, entry):
         tests = {"unit": "Tests/Tests.csproj"},
         package_lock = ":packages",
     )
+    msbuild_binary(
+        name = "gui",
+        project = "App/App.csproj",
+        framework = "net11.0",
+        assembly_name = "Desktop",
+        contract = ":scoped",
+        output_path = "out/app",
+        output_type = "WinExe",
+    )
+    msbuild_test(
+        name = "suite",
+        project = "Tests/Tests.csproj",
+        framework = "net11.0",
+        contract = ":scoped",
+        test_protocol = "vstest",
+        deps = [":gui"],
+    )
     targets = native.existing_rules()
 
     def check(env):
         for target in ["sync", "update_packages"]:
             env.expect.that_collection(targets[target]["projects"]).contains_exactly([entry])
+        env.expect.that_collection(targets["gui_group"]["winexe_projects"]).contains_exactly(["App/App.csproj"])
+        env.expect.that_str(targets["gui_group"]["assembly_names"]["App/App.csproj"]).equals("Desktop")
+        env.expect.that_str(targets["gui_group"]["output_paths"]["App/App.csproj"]).equals("out/app")
+        env.expect.that_collection(targets["suite_group"]["executable_projects"]).has_size(0)
+        env.expect.that_collection(targets["suite_group"]["deps"]).contains_exactly([":gui_group"])
+        env.expect.that_collection(targets["suite_graph"]["external_projects"]).contains_exactly([":gui_graph"])
+        env.expect.that_str(targets["suite_graph"]["contract"]).equals(":scoped")
+        env.expect.that_str(targets["suite"]["test_protocol"]).equals("vstest")
 
     unit_test(name = name, impl = check)
 
