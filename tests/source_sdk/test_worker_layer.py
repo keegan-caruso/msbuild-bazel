@@ -6,10 +6,26 @@ import tarfile
 import tempfile
 import unittest
 
+from containers.glibc import rewrite
 from containers.worker_layer import filter_layer
 
 
 class WorkerLayerTests(unittest.TestCase):
+    def test_linker_overlay(self):
+        script = b"/* GNU ld script */\nGROUP (/lib/libc.so.6, /usr/lib/libc.a AS_NEEDED(/lib/ld.so))\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            source, output = (Path(tmp) / name for name in ("input", "output"))
+            with tarfile.open(source, "w") as package:
+                for name, data in [("libc.so", script), ("libfoo.so", b"ELF /lib/"), ("other.txt", script)]:
+                    entry = tarfile.TarInfo("./usr/lib/" + name)
+                    entry.size = len(data)
+                    package.addfile(entry, io.BytesIO(data))
+            rewrite(source, output)
+            with tarfile.open(output) as overlay:
+                self.assertEqual(overlay.getnames(), ["usr/lib/libc.so"])
+                self.assertEqual(overlay.extractfile("usr/lib/libc.so").read(),
+                                 b"/* GNU ld script */\nGROUP (/usr/lib/libc.so.6, /usr/lib/libc.a AS_NEEDED(/usr/lib/ld.so))\n")
+
     def test_trim(self):
         omitted = [
             "usr/share/doc/foo/README",
