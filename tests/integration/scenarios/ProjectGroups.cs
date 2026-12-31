@@ -159,6 +159,60 @@ internal sealed partial class Scenario
         Contains(Fails("build", "//:scoped", "--jobs=1"), "without filesystem probes");
 
         GroupCompileMembership();
+        GroupOutputPaths();
+    }
+
+    private void GroupOutputPaths()
+    {
+        Write("CustomSource/CustomSource.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <BaseOutputPath>../custom/library/</BaseOutputPath>
+              </PropertyGroup>
+            </Project>
+            """);
+        Write("CustomSource/Code.cs", "public static class CustomSource { public static int Value => 42; }");
+        Write("Custom.props", """
+            <Project>
+              <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)$(MSBuildThisFileName).tag')">
+                <OutputPath>../custom/app/</OutputPath>
+              </PropertyGroup>
+            </Project>
+            """);
+        Write("Custom.tag", "");
+        Write("CustomApp/feature.tag", "");
+        Write("CustomApp/CustomApp.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <Import Project="$([MSBuild]::GetPathOfFileAbove('Custom.props'))" />
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+              <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/feature.tag')">
+                <ProjectReference Include="../CustomSource/CustomSource.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write("CustomApp/Program.cs", "System.Console.WriteLine(CustomSource.Value);");
+        Write(BuildFile, """
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group")
+            LIB = "CustomSource/CustomSource.csproj"
+            APP = "CustomApp/CustomApp.csproj"
+            msbuild_project_group(name = "library", projects = [LIB], framework = "net11.0",
+                srcs = glob(["CustomSource/*"]), output_paths = {LIB: "custom/library/Release/net11.0"})
+            msbuild_project_group(name = "app", projects = [APP], framework = "net11.0", deps = [":library"],
+                srcs = glob(["CustomApp/*"]), shared_srcs = ["Custom.props", "Custom.tag"],
+                executable_projects = [APP], output_paths = {APP: "custom/app/net11.0"})
+            msbuild_contract(name = "custom", group = ":app")
+            msbuild_graph(name = "lib_build", contract = ":custom", group = ":library", split_outputs = True)
+            msbuild_graph(name = "app_build", contract = ":custom", group = ":app", split_outputs = True,
+                external_projects = [":lib_build"])
+            msbuild_graph_layout(name = "custom_delivery", graph = ":app_build", project = APP)
+            """);
+        Bazel("build", "//:custom_delivery", "--jobs=1", "--@rules_msbuild//msbuild:sandbox_inputs");
+        Check(Run(HostDotnet, "bazel-bin/custom_delivery.layout/CustomApp.dll").Trim() == "42", "Custom output delivery");
+        Check(File.Exists("bazel-bin/lib_build.graph/files/custom/library/Release/net11.0/CustomSource.dll"), "Custom BaseOutputPath");
+        Check(File.Exists("bazel-bin/app_build.graph/files/custom/app/net11.0/CustomApp.dll"), "Custom OutputPath");
+        Replace(BuildFile, "custom/app/net11.0", "../escape");
+        Contains(Fails("build", "//:custom", "--nobuild"), "Expected a workspace-relative output directory");
     }
 
     private void GroupCompileMembership()

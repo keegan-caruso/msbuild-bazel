@@ -173,6 +173,11 @@ internal static class GraphBoundaryAnalysis
         ref string[] shared)
     {
         var view = options.View;
+        // Full qualification can run Restore even for an unlocked source-only
+        // group. Keep its split Build on fresh Restore, just like membership
+        // qualification. Explicit preparedRestore mappings still apply.
+        var sourceGroup = options.GroupPlan is not null &&
+            view is { DefaultPackageLock: null, Labels.Count: 0, GraphBindingLabels.Count: 0, HasBuildInputs: false };
         var restore = GraphRestoreGenerator.Create(
             evaluated.Graph,
             node => metadata[node].Binding,
@@ -182,7 +187,7 @@ internal static class GraphBoundaryAnalysis
             evaluated.Relative,
             view?.BuildInputs ?? [],
             view?.HasBuildInputs == true,
-            evaluated.PackageBuild && view is not null && !packageFreeLockedScope,
+            evaluated.PackageBuild && view is not null && !packageFreeLockedScope && !sourceGroup,
             evaluated.Inputs.Values.SelectMany(files => files),
             evaluated.CustomRestoreDocuments.IsEmpty);
         if (restore is not null)

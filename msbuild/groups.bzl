@@ -16,6 +16,7 @@ ProjectGroupInfo = provider(
         "source_set": "Shared source membership, content and deferred staging sets.",
         "records": "Shared depset of immutable local group and scope records.",
         "direct_deps": "Direct group label and declaration plan pairs.",
+        "custom_outputs": "Whether this closure declares a custom output path.",
         "multiple_projects": "Whether this scope contains more than one project.",
         "plan": "Scoped declaration used to validate the evaluated MSBuild graph.",
     },
@@ -76,7 +77,7 @@ def _project_group_impl(ctx):
         if path in kinds:
             fail("Conflicting executable kinds for project: " + path)
         kinds[path] = "WinExe"
-    for project in ctx.attr.assembly_names.keys() + kinds.keys():
+    for project in ctx.attr.assembly_names.keys() + ctx.attr.output_paths.keys() + kinds.keys():
         if project not in project_paths:
             fail("Group output metadata must name an owned project: " + project)
     projects = {}
@@ -84,7 +85,11 @@ def _project_group_impl(ctx):
         assembly = ctx.attr.assembly_names.get(path, path.split("/")[-1][:-len(".csproj")])
         if not safe_relative_path(assembly) or any([separator in assembly for separator in ["/", "|", ":"]]):
             fail("Expected an assembly name without a directory: " + path)
+        output = ctx.attr.output_paths.get(path)
+        if output != None and (not safe_relative_path(output) or any([char in output for char in [":", "|", "*", "?"]])):
+            fail("Expected a workspace-relative output directory for " + path + ": " + output)
         projects[path] = struct(
+            output = output,
             framework = framework,
             assembly = assembly + ".dll",
             kind = kinds.get(path, "Library"),
@@ -104,6 +109,7 @@ msbuild_project_group = rule(
         "srcs": attr.label_list(allow_files = True, mandatory = True, doc = "Authored project definitions and source files."),
         "shared_srcs": attr.label_list(allow_files = True, doc = "Shared authored files, including props and targets imported by this group."),
         "deps": attr.label_list(providers = [ProjectGroupInfo], doc = "Direct dependencies on other groups."),
+        "output_paths": attr.string_dict(doc = "Evaluated workspace-relative output directories keyed by project path, including configuration and framework if applicable."),
         "assembly_names": attr.string_dict(doc = "Optional assembly basename overrides keyed by project path."),
         "executable_projects": attr.string_list(doc = "Owned projects with OutputType Exe."),
         "winexe_projects": attr.string_list(doc = "Owned projects with OutputType WinExe."),

@@ -374,6 +374,8 @@ def _register_graph(ctx, prepare):
     automatic = (ctx.attr.automatic_sandbox_inputs and
                  ctx.attr._sandbox_inputs_setting[SandboxInputsSettingInfo].enabled and
                  selection and not ctx.attr.restore and
+                 # Direct sandbox reads require standard bin/obj roots throughout the closure.
+                 not (group and group.group.custom_outputs) and
                  tc.runtime_identifier in ["osx-arm64", "linux-arm64", "linux-x64"] and not ctx.attr.source_root and
                  not ctx.attr.debug_source_root and (group != None or all([file.is_source and not file.is_directory and file.path == file.short_path for file in authored])))
     matching_sdk = False
