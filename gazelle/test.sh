@@ -120,6 +120,19 @@ run run //:gazelle -- --mode=diff
 run test //:tests --test_output=errors
 run run //:app | grep -x 42
 
+# Changing the contract configuration must also change Traversal selection.
+sed -e '/name = "contract",/a\
+    configuration = "Debug",
+' BUILD.bazel >changed
+mv changed BUILD.bazel
+sed -e 's/Include="Missing.csproj"/Include="Skip\/Skip.csproj;Library\/Library.csproj"/' dirs.proj >changed
+mv changed dirs.proj
+run run //:gazelle
+grep -Fq 'Skip/Skip.csproj' BUILD.bazel
+if grep -Fq 'App/App.csproj' BUILD.bazel; then exit 1; fi
+run run //:gazelle -- --mode=diff
+run build //:skip
+
 # Leave a failed workspace intact for diagnosis.
 "$bazelisk" clean --expunge
 cd "$root"

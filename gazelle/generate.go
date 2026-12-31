@@ -131,8 +131,15 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 
 	slices.Sort(files)
 	files = slices.Compact(files)
+	configuration := o.configuration
+	if configuration == "" {
+		configuration = "Release"
+	}
 	newContract := func(name string) *rule.Rule {
 		c := rule.NewRule("msbuild_contract", name)
+		if o.configuration != "" {
+			c.SetAttr("configuration", o.configuration)
+		}
 		if o.lock != "" {
 			c.SetAttr("package_lock", o.lock)
 		}
@@ -207,7 +214,7 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 			if p.OutputType == "WinExe" || (p.TestProtocol == "vstest" && p.OutputType == "Exe") {
 				out.SetAttr("output_type", p.OutputType)
 			}
-			if p.OutputPath != "" && p.OutputPath != path.Join(path.Dir(p.Path), "bin", "Release", p.TargetFramework) {
+			if p.OutputPath != "" && p.OutputPath != path.Join(path.Dir(p.Path), "bin", configuration, p.TargetFramework) {
 				out.SetAttr("output_path", p.OutputPath)
 			}
 			if p.AssemblyName != "" && p.AssemblyName != strings.TrimSuffix(path.Base(p.Path), path.Ext(p.Path)) {
@@ -222,7 +229,12 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 			out.SetAttr("test_coverage", p.TestCoverage)
 		}
 		if p.TestCoverageCollector != "" {
-			out.SetAttr("test_coverage_collector", map[string]string{p.TestCoverageCollector: "build/netstandard2.0"})
+			pkg, _, ok := strings.Cut(o.lock, ":")
+			if !ok {
+				return none, fmt.Errorf("coverage requires a package lock label with an explicit target")
+			}
+			label := pkg + ":" + strings.TrimPrefix(p.TestCoverageCollector, "@nuget//:")
+			out.SetAttr("test_coverage_collector", map[string]string{label: "build/netstandard2.0"})
 		}
 		gen = append(gen, out)
 		if o.publish && kind == "binary" {

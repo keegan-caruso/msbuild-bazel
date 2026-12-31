@@ -12,6 +12,7 @@ go_library(
     importpath = "github.com/keegan-caruso/msbuild-bazel/gazelle",
     visibility = ["//visibility:public"],
     deps = [
+        "@com_github_bazelbuild_buildtools//build",
         "@gazelle//v2/config",
         "@gazelle//v2/label",
         "@gazelle//v2/language",

@@ -11,3 +11,11 @@ local_path_override(
     module_name = "rules_msbuild",
     path = "..",
 )
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.module(
+    path = "github.com/bazelbuild/buildtools",
+    sum = "h1:njQAmjTv/YHRm/0Lfv9DXHFZ4MdT2IA/RKHTnqZkgDw=",
+    version = "v0.0.0-20250930140053-2eb4fccefb52",
+)
+use_repo(go_deps, "com_github_bazelbuild_buildtools")
