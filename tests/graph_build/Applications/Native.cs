@@ -38,7 +38,7 @@ internal sealed partial class Qualification
                 $"Unexpected execution of {name}, expected {tool ?? "none"} in {log}");
         }
         Expect("MSBuildGraph", launcher);
-        Expect("MSBuildGraphRuntime", launcher);
+        Expect("MSBuildGraphRuntime", "ArtifactTools");
         Expect("MSBuildGraphBootstrap", "dotnet");
         Expect("MSBuildSyncBootstrap", "dotnet");
         Expect("MSBuildLayout", "ArtifactTools");

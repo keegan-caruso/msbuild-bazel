@@ -60,9 +60,10 @@ internal sealed partial class Scenario
         Save("contract.json", Chain(1));
         SmokeProgram();
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_test")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_binary","msbuild_graph_runner","msbuild_graph_test")
             msbuild_graph_runner(name="runner")
             msbuild_graph(name="graph",runner=":runner",contract="contract.json",srcs=["P0/P0.csproj","P0/Code.cs","Directory.Build.props","global.json"])
+            msbuild_graph_binary(name="missing",graph=":graph",assembly="P0/bin/Release/net11.0/Missing.dll")
             msbuild_graph_test(name="smoke",graph=":graph",assembly="P0/bin/Release/net11.0/P0.dll")
             msbuild_graph_test(name="writable",graph=":graph",assembly="P0/bin/Release/net11.0/P0.dll",expected_exit_code=7,args=["exit-seven"],test_working_directory="work",test_output_dirs=["results"])
             """);
@@ -72,6 +73,7 @@ internal sealed partial class Scenario
             string launcher = Path.GetFullPath(Windows ? "bazel-bin/smoke.exe" : "bazel-bin/smoke");
             ProbeLauncher(launcher, launcher + ".runfiles", launcher + ".runfiles_manifest");
         }
+        Contains(Fails("build", "//:missing"), "Missing.dll");
         string failed = Fails("test", "//:smoke", "--nocache_test_results", "--test_output=errors", "--test_arg=exit-seven");
         Contains(failed, "FAILED");
         Contains(failed, "SMOKE_PROBE=");

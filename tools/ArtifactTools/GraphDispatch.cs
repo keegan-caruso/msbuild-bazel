@@ -55,19 +55,6 @@ internal static class GraphDispatch
             return Staging.Runtime(path.StartsWith('@') ? path[1..] : path);
         });
         root.Add(runtime);
-
-        var copy = CliHost.CreateCommand("copy", "Copy a project output directory after checking its entry assembly.");
-        var source = new Argument<string>("source");
-        var copyOutput = new Argument<string>("output");
-        var assembly = new Argument<string>("assembly");
-        copy.Add(source);
-        copy.Add(copyOutput);
-        copy.Add(assembly);
-        copy.SetAction(parseResult => Staging.CopyProject(
-            parseResult.GetRequiredValue(source),
-            parseResult.GetRequiredValue(copyOutput),
-            parseResult.GetRequiredValue(assembly)));
-        root.Add(copy);
     }
 
     internal static int Install(string binary, string destination)
