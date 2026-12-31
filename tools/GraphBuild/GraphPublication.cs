@@ -169,9 +169,9 @@ internal static class GraphPublication
         var omitted = new HashSet<string>(StringComparer.Ordinal);
         if (split)
         {
-            if (targetName != "Build")
+            if (targetName is not ("Build" or "Pack" or "Publish"))
             {
-                throw new InvalidDataException("Split outputs require Build");
+                throw new InvalidDataException("Split outputs require Build, Pack or Publish");
             }
             plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(planPath!))
                 ?? throw new InvalidDataException("Missing artifact publication plan");
@@ -378,13 +378,13 @@ internal static class GraphPublication
                 }
             }
         }
-        string ExternalDigest(ExternalProject binding)
+        string ExternalDigest(string input)
         {
-            if (!externalDigests.TryGetValue(binding.InputPath, out var digest))
+            if (!externalDigests.TryGetValue(input, out var digest))
             {
-                digest = verifiedDigests?.GetValueOrDefault(binding.InputPath)
-                    ?? ContractFiles.Digest(workspace.Resolve(binding.InputPath));
-                externalDigests.Add(binding.InputPath, digest);
+                digest = verifiedDigests?.GetValueOrDefault(input)
+                    ?? ContractFiles.Digest(workspace.Resolve(input));
+                externalDigests.Add(input, digest);
             }
             return digest;
         }
@@ -431,13 +431,13 @@ internal static class GraphPublication
                         var copyDigest = verifiedDigests?.GetValueOrDefault(destination) ?? ContractFiles.Digest(copy);
                         // The compiler-facing DLL is private to this action. The
                         // layout uses the producer's real DLL and associated PDB.
-                        if (source != binding.Implementation || copyDigest != ExternalDigest(binding))
+                        if ((source != binding.Implementation && !binding.Packaging) || copyDigest != ExternalDigest(".graph-refs/" + source))
                         {
                             throw new InvalidDataException("Unexpected external runtime copy: " + destination);
                         }
                         File.Delete(copy);
                         matched.Add(name);
-                        if (binding.Symbols.Length != 0)
+                        if (binding.Symbols.Length != 0 && !binding.Packaging)
                         {
                             matched.Add(Path.GetFileName(binding.Symbols));
                         }

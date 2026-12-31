@@ -20,20 +20,21 @@ def _owners(partitions, references):
         fail("Missing partition ownership: " + ", ".join(missing))
     return owners
 
-def partition_targets(name, partitions, attrs):
+def partition_targets(name, partitions, attrs, target_roots = []):
     """Return the entries and producer labels for each named partition.
 
     Args:
       name: Original graph target.
       partitions: Project paths grouped by owner.
       attrs: Synchronized graph attributes.
+      target_roots: Project paths receiving this target through MSBuild dispatch.
 
     Returns:
       A dictionary keyed by the derived graph target names.
     """
     if attrs.get("entry_projects") or attrs.get("external_projects"):
         fail("partitions cannot be combined with entry_projects or external_projects")
-    if attrs.get("target", "Build") != "Build" or attrs.get("restore") or attrs.get("retain_intermediates"):
+    if (attrs.get("target", "Build") != "Build" and not target_roots) or attrs.get("restore") or attrs.get("retain_intermediates"):
         fail("Partitions require Build with fresh Restore and no intermediate export")
     references = attrs.get("project_references", {})
     owners = _owners(partitions, references)
@@ -55,8 +56,18 @@ def partition_targets(name, partitions, attrs):
 
     # Bazel checks cycles on the resulting external_projects label edges.
     targets = {}
+    requested = {path: True for path in target_roots}
     for group in sorted(partitions):
         entries = sorted([project for project in partitions[group] if project not in internal])
+        target = attrs.get("target", "Build")
+        if requested:
+            roots = sorted([project for project in partitions[group] if project in requested])
+            if not roots:
+                target = "Build"
+            elif target != "Build":
+                if any([entry not in requested for entry in entries]):
+                    fail("Keep Build-only roots separate from %s entries in partition %s" % (target, group))
+                entries = roots
         if not entries:
             fail("No entry project in partition: " + group)
         reachable = {}
@@ -74,6 +85,7 @@ def partition_targets(name, partitions, attrs):
         owned = {project: True for project in partitions[group]}
         external_paths = sorted([project for project in reachable if project not in owned])
         targets[name + "__" + group] = dict(
+            target = target,
             entry_projects = entries,
             external_projects = [":" + name + "__" + producer for producer in sorted(dependencies[group])],
             split_outputs = True,

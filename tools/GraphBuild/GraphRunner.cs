@@ -104,6 +104,12 @@ internal static class GraphRunner
                     ["DeterministicTimestamp"] = "1980-01-01T00:00:00Z"
                 }
             };
+            // Pack re-evaluates inner projects while collecting SDK output
+            // groups. Their references have already been built by Bazel.
+            if (contract.ExternalProjects is { Count: > 0 })
+            {
+                contract.Properties["BuildProjectReferences"] = "false";
+            }
         }
         using var inputs = new GraphInputs(
             contract, new GraphEvaluationOptions(
@@ -237,7 +243,7 @@ internal static class GraphRunner
         }
         if (contract.ExternalProjects is { Count: > 0 } external)
         {
-            if (target != "Build")
+            if (target != "Build" && (inputs.OwnedOnly || external.Values.Any(binding => !binding.Packaging)))
             {
                 throw new InvalidDataException("External projects require an ordinary Build");
             }
