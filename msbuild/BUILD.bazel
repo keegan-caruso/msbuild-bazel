@@ -58,7 +58,7 @@ toolchain(
 
 sandbox_inputs_setting(
     name = "sandbox_inputs",
-    build_setting_default = True,
+    build_setting_default = False,
 )
 
 single_node_setting(

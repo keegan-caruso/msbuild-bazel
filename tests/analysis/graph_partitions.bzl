@@ -237,6 +237,11 @@ def partitions_tests(name, common):
         **dict(boundary, source_root = "", runner = ":osx_runner", split_outputs = False),
     )
     analysis_test(
+        name = name + "_sandbox_inputs_default_staged",
+        target = ":auto_sandbox_graph__app",
+        impl = lambda env, target: _sandbox_inputs_flag(env, target, False),
+    )
+    analysis_test(
         name = name + "_sandbox_inputs_flag_enabled",
         target = ":auto_sandbox_graph__app",
         config_settings = {
