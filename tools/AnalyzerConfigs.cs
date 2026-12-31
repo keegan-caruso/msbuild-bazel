@@ -30,10 +30,26 @@ internal static class AnalyzerConfigs
             directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
         var sdkPrefix = Prefix(sdkRoot);
-        if (!document.StartsWith(sdkPrefix, comparison) ||
-            !string.Equals(Path.GetFileName(document), "Microsoft.Managed.Core.targets", comparison))
+        if (!string.Equals(Path.GetFileName(document), "Microsoft.Managed.Core.targets", comparison))
         {
             return false;
+        }
+        if (!document.StartsWith(sdkPrefix, comparison))
+        {
+            // A restored Roslyn toolset replaces the SDK's compiler targets. Limit
+            // the exception to the same target in that package's versioned layout.
+            var package = Prefix(Path.Combine(root, ".nuget", "microsoft.net.compilers.toolset"));
+            if (!document.StartsWith(package, comparison))
+            {
+                return false;
+            }
+            var relative = document.Substring(package.Length);
+            var separator = relative.IndexOf(Path.DirectorySeparatorChar);
+            if (separator <= 0 || !string.Equals(relative.Substring(separator + 1),
+                Path.Combine("tasks", "netcore", "Microsoft.Managed.Core.targets"), comparison))
+            {
+                return false;
+            }
         }
         return path.Length != 0 && !path.StartsWith(Prefix(root), comparison) &&
             !path.StartsWith(sdkPrefix, comparison);

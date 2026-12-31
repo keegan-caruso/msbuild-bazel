@@ -403,6 +403,12 @@ public sealed class DesktopInputs : InputFixture
             var workspaceConfigDiffCase = $"{root.ToLowerInvariant()}{sep}Sub{sep}.editorconfig";
             var sdkConfigDiffCase = $"{sdkRoot.ToLowerInvariant()}{sep}Analyzers{sep}.editorconfig";
             var authoredDocument = $"{root}{sep}App.csproj";
+            var toolset = Path.Combine(root, ".nuget", "microsoft.net.compilers.toolset", "5.0.0", "tasks", "netcore", "Microsoft.Managed.Core.targets");
+            Assert.True(Invoke(toolset, externalConfig, root, sdkRoot, StringComparison.Ordinal));
+            Assert.False(Invoke(toolset, Path.Combine(root, ".editorconfig"), root, sdkRoot, StringComparison.Ordinal));
+            Assert.False(Invoke(toolset.Replace("toolset", "toolset.other"), externalConfig, root, sdkRoot, StringComparison.Ordinal));
+            Assert.False(Invoke(toolset.Replace("5.0.0", Path.Combine("5.0.0", "extra")), externalConfig, root, sdkRoot, StringComparison.Ordinal));
+            Assert.False(Invoke(Path.Combine(root, "Microsoft.Managed.Core.targets"), externalConfig, root, sdkRoot, StringComparison.Ordinal));
 
             // Case-insensitive matching strips external SDK-discovered configs even when
             // SDK root or Microsoft.Managed.Core.targets casing differs.
