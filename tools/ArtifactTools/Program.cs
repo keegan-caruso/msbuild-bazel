@@ -172,6 +172,8 @@ internal static class Program
         });
         root.Add(extract);
 
+        DistributionArchives.AddCommands(root);
+
         var prepareSdk = CliHost.CreateCommand("prepare-sdk", "Prepare source-built SDK archive inputs.", passthrough: true);
         var sourceDir = new Argument<string>("source-dir");
         var rc = new Argument<string>("rc");

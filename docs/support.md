@@ -431,6 +431,8 @@ bazelisk --batch build @dotnet_native//:runtime_host @dotnet_native//:runtime_li
 
 All 11 outputs matched across the two builds of runtime 11.0.1, including the host files, five shared libraries and two archives. CoreCLR was outside this comparison.
 
+**SDK and runtime distribution archives.** On Debian 13 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_SourceSdkArchiveTests` checked read-only runtime modes, ordered SDK members, original permissions, empty directories and relative links with an empty tool search path for the new commands. A separate `linux-sandbox` fixture supplied the downloaded SDK 11.0.101 to the [archive action](api.md#build-sdk-110101-from-source). All 5,326 entries (426 links) and a three-entry runtime fixture matched GNU tar after extraction by path, content, mode, owner, modification time and link target. The runtime inventory matched the GNU tools byte for byte. Two archive runs on the recorded VMR layout (5,832 entries, 332 links, placeholder file contents) matched each other by SHA-256 and matched GNU tar after extraction. Compressed bytes differ from GNU tar. Full source-built products and remote execution remain unverified for these actions.
+
 For source SDK reports, `bazelisk test //tests/suites:source_sdk_host` produced identical GNU tar bytes after varying the clock, repository order and permissions. A synthetic SDK 11.0.101 pack and restore on macOS produced identical packages and `.deps.json` files using either explicit VMR properties or inherited environment values. The recorded SHA-512 matched the package. The full VMR build and third-party packaging steps remain unverified.
 
 ## Limits

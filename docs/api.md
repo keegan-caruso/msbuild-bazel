@@ -519,6 +519,8 @@ dotnet.source_sdk(name = "dotnet", version = "11.0.101", platforms = ["linux-arm
 
 Use the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image) with an isolated, disk-backed temporary directory at a consistent absolute path for each [VMR action](design.md#source-built-sdk-and-runtime-boundaries). Bazel downloads SDK 10.0.405 for the build driver. The VMR uses bootstrap SDK 11.0.100 to build SDK 11.0.101. Reserves `_controller` and `_inputs` suffixes. Exposes `@dotnet//:layout`, `@dotnet//:dotnet`, and optional `@dotnet//:archive` (see [source-sdk-app](../examples/source-sdk-app/README.md)).
 
+ArtifactTools writes the optional SDK archive from the layout and `sdk.modes` (path, octal mode, relative link target, entry type). This preserves installer permissions, empty directories and links when Bazel stages or restores the inputs. Runtime archives instead follow input links and remove all write bits. The compressed bytes differ from earlier shell-generated tarballs. Refresh checksums before consuming newly built archives.
+
 #### Cache SDK components separately
 
 Set `components = True` on `dotnet.source_sdk` to split the VMR build into `SourceSdkComponentRuntime`, `SourceSdkComponentCompiler`, and `SourceSdkAssemble`. Add `split_fsharp = True` to build `SourceSdkComponentFsharp` in parallel with the other compiler repos. Request `--output_groups=components` to stop before SDK assembly, or `--output_groups=+profile` for all stage reports. Each tar contains a sorted `repositories.txt` of completed repositories. The `evidence` group exports the final report. The build sends timings, repository events and SDK information to stderr.

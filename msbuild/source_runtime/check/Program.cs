@@ -22,7 +22,7 @@ foreach (var line in File.ReadLines("layout.inventory"))
     var split = line.IndexOf(' ');
     if (split == 64)
     {
-        // sha256sum writes the digest followed by two spaces and ./path.
+        // Inventory digests are followed by two spaces and ./path.
         hashes.Add(line[68..], line[..64]);
     }
     else
@@ -46,6 +46,8 @@ while (archive.GetNextEntry() is { } entry)
     Require((name == "." && directory) || !name.Contains('\\') && name.Split('/').All(part => part is not ("" or "." or "..")), entry.Name);
     Require(members.Add(name), "Duplicate member " + name);
     Require(name != "sdk" && !name.StartsWith("sdk/", StringComparison.Ordinal), "Unexpected SDK payload");
+    Require((entry.Mode & (UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0,
+        "Writable runtime entry " + name);
     if (directory) continue;
     Require(entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile, "Unexpected entry type " + name);
     Require(modes.Remove(name, out var mode) && (entry.Mode & execute) == mode, "Unexpected path or mode " + name);

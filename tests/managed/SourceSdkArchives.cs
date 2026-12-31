@@ -48,6 +48,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Assert.Equal("build.sh", build.Name);
         Assert.True(build.Mode.HasFlag(UnixFileMode.UserExecute));
         Assert.Equal(1980, build.ModificationTime.Year);
+        Assert.Equal(default(DateTimeOffset), Assert.IsType<GnuTarEntry>(build).AccessTime);
         Assert.Equal(new string('a', 150), source.GetNextEntry()!.Name);
         Assert.Equal("build-native.sh", source.GetNextEntry()!.Name);
         using var bootstrap = new TarReader(File.OpenRead(PathOf("bootstrap.tar")));
@@ -60,6 +61,93 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Assert.Equal("a.nupkg", replacement.Name);
         Assert.Equal("new", new StreamReader(replacement.DataStream!).ReadToEnd());
         Assert.Null(nested.GetNextEntry());
+    }
+
+    private void Package(params string[] arguments)
+    {
+        var result = Run(Dotnet, [ArtifactRunner, .. arguments], Root, new Dictionary<string, string?>() { ["PATH"] = "" });
+        Assert.True(result.Code == 0, result.Stderr);
+    }
+
+    [Fact]
+    public void InstallerUsesOriginalModesAndRelativeLinks()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Write("sdk/bin/tool", "binary");
+        File.SetUnixFileMode(PathOf("sdk/bin/tool"), (UnixFileMode)0x124);
+        var longName = new string('x', 140);
+        string[] entries = ["bin-peer\t755\t\td", "bin\t751\t\td", "bin/tool\t744\t\tf", "empty\t755\t\td", "bin/link\t777\t../empty\tl",
+            $"bin/long\t777\t{longName}\tl", $"bin/{longName}\t755\t\td"];
+        File.WriteAllLines(PathOf("modes"), entries);
+        Package("sdk-archive", "sdk", "one.tar.gz", "modes");
+        File.WriteAllLines(PathOf("modes"), entries.Reverse());
+        Package("sdk-archive", "sdk", "two.tar.gz", "modes");
+        Assert.Equal(File.ReadAllBytes(PathOf("one.tar.gz")), File.ReadAllBytes(PathOf("two.tar.gz")));
+
+        // Readers that apply the ustar prefix to GNU entries must still see "." at the root.
+        using (var raw = new GZipStream(File.OpenRead(PathOf("one.tar.gz")), CompressionMode.Decompress))
+        {
+            Span<byte> header = stackalloc byte[512];
+            raw.ReadExactly(header);
+            Assert.Equal(new byte[24], header.Slice(345, 24).ToArray());
+        }
+        using var tar = new TarReader(new GZipStream(File.OpenRead(PathOf("one.tar.gz")), CompressionMode.Decompress));
+        var members = new Dictionary<string, (TarEntryType Type, int Mode, string? Target)>();
+        while (tar.GetNextEntry() is { } entry)
+        {
+            Assert.Equal(DateTimeOffset.UnixEpoch, entry.ModificationTime);
+            Assert.Equal(0, entry.Uid);
+            Assert.Equal(0, entry.Gid);
+            members.Add(entry.Name, (entry.EntryType, (int)entry.Mode, entry.LinkName));
+            if (entry.Name == "bin/tool") Assert.Equal("binary", new StreamReader(entry.DataStream!).ReadToEnd());
+        }
+        Assert.Equal([".", "bin", "bin/link", "bin/long", "bin/tool", "bin/" + longName, "bin-peer", "empty"], members.Keys.ToArray());
+        Assert.Equal((TarEntryType.SymbolicLink, 0x1ff, longName), members["bin/long"]);
+        Assert.Equal(0x1e9, members["bin"].Mode);
+        Assert.Equal(0x1e4, members["bin/tool"].Mode);
+        Assert.Equal(TarEntryType.Directory, members["empty"].Type);
+        Assert.Equal((TarEntryType.SymbolicLink, 0x1ff, "../empty"), members["bin/link"]);
+    }
+
+    [Theory]
+    [InlineData("../escape\t755\t\td", "Unsafe logical path")]
+    [InlineData("link\t777\t/absolute\tl", "Unsafe SDK link")]
+    [InlineData("link\t777\t../sdk/tool\tl", "Unsafe SDK link")]
+    [InlineData("link\t777\tmissing\tl", "Missing SDK link")]
+    [InlineData("link\t777\ttool\tl\nlink/file\t644\t\tf", "Invalid SDK parent")]
+    [InlineData("tool\t644\t\tf", "duplicate member")]
+    public void RejectsInvalidInstallerMetadata(string entry, string message)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Write("sdk/tool", "binary");
+        Write("modes", "tool\t744\t\tf\n" + entry + "\n");
+        var result = Run(Dotnet, [ArtifactRunner, "sdk-archive", "sdk", "out.tar.gz", "modes"], Root);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains(message, result.Stderr);
+    }
+
+    [Fact]
+    public void RuntimeDereferencesSandboxLinksAndRemovesWriteBits()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Write("source", "host");
+        File.SetUnixFileMode(PathOf("source"), (UnixFileMode)0x1ed);
+        Write("layout/shared/a file", "assembly");
+        File.SetUnixFileMode(PathOf("layout/shared/a file"), (UnixFileMode)0x1a4);
+        File.CreateSymbolicLink(PathOf("layout/dotnet"), PathOf("source"));
+        Package("runtime-archive", "layout", "runtime.tar.gz");
+        Package("runtime-inventory", "layout", "layout.inventory");
+        Assert.Equal($"644 shared/a file\n755 dotnet\n{Hash("host")}  ./dotnet\n{Hash("assembly")}  ./shared/a file\n", Read("layout.inventory"));
+        using var tar = new TarReader(new GZipStream(File.OpenRead(PathOf("runtime.tar.gz")), CompressionMode.Decompress));
+        Assert.Equal(".", tar.GetNextEntry()!.Name);
+        var host = tar.GetNextEntry()!;
+        Assert.Equal("dotnet", host.Name);
+        Assert.Equal(TarEntryType.RegularFile, host.EntryType);
+        Assert.Equal(0x16d, (int)host.Mode);
+        Assert.Equal("host", new StreamReader(host.DataStream!).ReadToEnd());
+        Assert.Equal(0x16d, (int)tar.GetNextEntry()!.Mode);
+        Assert.Equal(0x124, (int)tar.GetNextEntry()!.Mode);
+        Assert.Null(tar.GetNextEntry());
     }
 
     [Fact]
