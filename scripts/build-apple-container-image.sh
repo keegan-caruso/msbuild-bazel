@@ -4,17 +4,23 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 arch="${RULES_MSBUILD_CONTAINER_ARCH:-arm64}"
-[[ "$arch" == arm64 ]] || { echo 'The Debian source-build image requires arm64.' >&2; exit 2; }
+[[ "$arch" == arm64 ]] || { echo 'The Debian worker image requires arm64.' >&2; exit 2; }
 command -v container >/dev/null || { echo 'Install Apple container first.' >&2; exit 1; }
 bazelisk="${RULES_MSBUILD_BAZELISK:-bazelisk}"
-image_dir="$repo_root/.cache/apple-container/$arch"
+variant="${RULES_MSBUILD_CONTAINER_VARIANT:-full}"
+case "$variant" in
+    full) variant= ;;
+    managed|native) ;;
+    *) echo 'RULES_MSBUILD_CONTAINER_VARIANT must be full, managed or native.' >&2; exit 2 ;;
+esac
+image_dir="$repo_root/.cache/apple-container/$arch${variant:+/$variant}"
 mkdir -p "$image_dir"
-target=//containers:apple_container_dev_tar
+target="//containers:apple_container_${variant:+${variant}_}dev_tar"
 "$bazelisk" "$@" build "$target" --jobs=2 2>&1 | tee "$image_dir/build.log"
 archive=$("$bazelisk" "$@" cquery "$target" --output=files)
 [[ -f "$archive" ]] || { echo "Expected a single OCI archive from $target" >&2; exit 1; }
 container image load --input "$archive"
-built=rules_msbuild-debian13-dev:arm64
+built="rules_msbuild-debian13-${variant:+$variant-}dev:arm64"
 tag="${RULES_MSBUILD_CONTAINER_TAG:-$built}"
 if [[ "$tag" != "$built" ]]; then container image tag "$built" "$tag"; fi
 container image inspect "$tag" > "$image_dir/image.json"

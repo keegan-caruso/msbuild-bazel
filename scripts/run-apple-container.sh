@@ -8,9 +8,15 @@ fi
 command -v container >/dev/null || { echo 'Install Apple container first.' >&2; exit 1; }
 if [[ $# == 0 ]]; then echo 'Usage: bash scripts/run-apple-container.sh COMMAND [ARGS...]' >&2; exit 2; fi
 arch="${RULES_MSBUILD_CONTAINER_ARCH:-arm64}"
+variant="${RULES_MSBUILD_CONTAINER_VARIANT:-full}"
+case "$variant" in
+    full) variant= ;;
+    managed|native) ;;
+    *) echo 'RULES_MSBUILD_CONTAINER_VARIANT must be full, managed or native.' >&2; exit 2 ;;
+esac
 image="${RULES_MSBUILD_CONTAINER_IMAGE:-}"
 if [[ -z "$image" ]]; then
-    reference="$repo_root/.cache/apple-container/$arch/image.ref"
+    reference="$repo_root/.cache/apple-container/$arch${variant:+/$variant}/image.ref"
     [[ -s "$reference" ]] || { echo 'Run bash scripts/build-apple-container-image.sh or set RULES_MSBUILD_CONTAINER_IMAGE.' >&2; exit 2; }
     image="$(cat "$reference")"
 fi
@@ -56,7 +62,7 @@ container run --rm --init -i --arch "$arch" --cpus "${RULES_MSBUILD_CONTAINER_CP
 set -euo pipefail
 export RULES_MSBUILD_TAR=/usr/bin/bsdtar
 mkdir /workspace
-tar -C /src --exclude=.git --exclude=.tools --exclude=.cache --exclude=artifacts \
+"$RULES_MSBUILD_TAR" --no-xattrs -C /src --exclude=.git --exclude=.tools --exclude=.cache --exclude=artifacts \
     --exclude=bin --exclude=obj --exclude='./bazel-*' --exclude=__pycache__ -cf - . |
     "$RULES_MSBUILD_TAR" --no-xattrs -C /workspace -xf -
 cd /workspace

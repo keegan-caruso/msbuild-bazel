@@ -93,7 +93,12 @@ internal sealed partial class RuntimeSetup
 
     string BuildImage(string tag, string logName)
     {
-        var env = new Dictionary<string, string> { ["RULES_MSBUILD_BAZELISK"] = Bazelisk, ["RULES_MSBUILD_CONTAINER_TAG"] = tag };
+        var env = new Dictionary<string, string>
+        {
+            ["RULES_MSBUILD_BAZELISK"] = Bazelisk,
+            ["RULES_MSBUILD_CONTAINER_TAG"] = tag,
+            ["RULES_MSBUILD_CONTAINER_VARIANT"] = "full"
+        };
         Run(["bash", Combine(FreezeRules(), "scripts/build-apple-container-image.sh")], env: env, log: Combine(Output, logName));
         var record = JsonNode.Parse(Run(["container", "image", "inspect", tag]))![0]!;
         Write(Combine(Output, "image.json"), record);
