@@ -156,17 +156,37 @@ def _web_layout(env, target):
     env.expect.that_collection(info.frameworks).contains_exactly(["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"])
     env.expect.that_str(info.source_revision).equals("web")
     env.expect.that_bool(info.ready_to_run).equals(False)
-    data = request(target, ".runtime-layout.json")
-    env.expect.that_str(data["provenance"]["baseSourceCommit"]).equals("core")
+    data = request(target, ".runtime-layout.json")["receipt"]
+    env.expect.that_str(data["metadata"]["baseSourceCommit"]).equals("core")
+    env.expect.that_str(data["path"]).equals("web.json")
+    options = request(target, ".runtimeconfig.json")["runtimeOptions"]
+    env.expect.that_str(options["rollForward"]).equals("LatestPatch")
+    env.expect.that_str(options["framework"]["name"]).equals("Microsoft.NETCore.App")
+    env.expect.that_str(options["framework"]["version"]).equals("10.0.0")
     env.expect.that_collection(paths(action(target, "MSBuildRuntimeLayout").inputs)).contains("tests/analysis/framework_layout.layout")
 
 def _runtime_layout(env, target):
     layout = action(target, "MSBuildRuntimeLayout")
     env.expect.that_collection(paths(layout.inputs)).contains_at_least(["tests/analysis/framework_graph.graph/workspace", "tests/analysis/contract.json", "tests/analysis/dotnet"])
-    data = request(target, ".runtime-layout.json")
+    env.expect.that_collection(paths(layout.inputs)).contains_at_least([
+        "tests/analysis/framework_layout.metadata/" + file
+        for file in [".version", "Microsoft.NETCore.App.deps.json", "Microsoft.NETCore.App.runtimeconfig.json"]
+    ])
+    receipt = request(target, ".runtime-layout.json")["receipt"]
+    env.expect.that_str(receipt["sha256"]["graphContractSha256"]).equals("tests/analysis/contract.json")
+    data = receipt["metadata"]
     env.expect.that_str(data["managed"]["App.dll"]["path"]).equals("bin/Release/net10.0/App.dll")
     env.expect.that_str(data["native"]["dotnet"]["path"]).equals("dotnet")
-    env.expect.that_str(data["shared"]).equals("shared/Microsoft.NETCore.App/10.0.0")
+    env.expect.that_str(data["framework"]).equals("10.0.0")
+    options = request(target, ".runtimeconfig.json")["runtimeOptions"]
+    env.expect.that_collection(options.keys()).contains_exactly(["tfm"])
+    env.expect.that_str(options["tfm"]).equals("net10.0")
+    deps = request(target, ".deps.json")
+    target_name = ".NETCoreApp,Version=v10.0/linux-arm64"
+    env.expect.that_str(deps["runtimeTarget"]["name"]).equals(target_name)
+    assets = deps["targets"][target_name]["Microsoft.NETCore.App.Runtime.linux-arm64/10.0.0"]
+    env.expect.that_collection(assets["runtime"].keys()).contains_exactly(["App.dll"])
+    env.expect.that_collection(assets["native"].keys()).contains_exactly([])
 
 def _coverage(env, target):
     env.expect.that_collection(paths(target[InstrumentedFilesInfo].instrumented_files)).contains("tests/analysis/Source.cs")
@@ -293,6 +313,8 @@ def layouts_tests(name, common):
         ("runtime_missing", {"projects": ["missing|net10.0"]}, "Unknown runtime graph project"),
         ("runtime_duplicate", {"projects": ["App.csproj|net10.0", "App.csproj|net10.0"]}, "Duplicate runtime assembly"),
         ("runtime_escape", {"native": {"dotnet": "../dotnet"}}, "Runtime layout requires a safe"),
+        ("runtime_build_info", {"build_info": "../escape"}, "Runtime layout requires a safe"),
+        ("runtime_build_id", {"build_id": "first\nsecond"}, "Runtime build ID must be one line"),
     ]:
         msbuild_runtime_layout(name = case, **dict(runtime_attrs, **attrs))
         failure_test(name + "_" + case, ":" + case, message)

@@ -15,6 +15,40 @@ def _layout_entry(row):
     file, path = row
     return json.encode({"source": file.path, "path": path})
 
+def _metadata(ctx, shared, managed, native):
+    name = ctx.attr.framework_name
+    version = ctx.attr.version
+    rid = ctx.attr.runtime_identifier
+    moniker = ctx.attr.target_framework_moniker
+    target = moniker + "/" + rid
+    identity = name + ".Runtime." + rid + "/" + version
+    assets = {
+        "runtime": {assembly: {} for assembly in managed},
+        "native": {file: {} for file, info in native.items() if info["path"].startswith(shared + "/")},
+    }
+    deps = {
+        "runtimeTarget": {"name": target, "signature": ""},
+        "compilationOptions": {},
+        "targets": {moniker: {}, target: {identity: assets}},
+        "libraries": {identity: {"type": "package", "serviceable": False, "sha512": ""}},
+    }
+    options = {"tfm": ctx.attr.target_framework}
+    if name == "Microsoft.AspNetCore.App":
+        options["rollForward"] = "LatestPatch"
+        options["framework"] = {"name": "Microsoft.NETCore.App", "version": version}
+    if "\n" in ctx.attr.build_id or "\r" in ctx.attr.build_id:
+        fail("Runtime build ID must be one line")
+    entries = []
+    for suffix, content in [
+        (name + ".deps.json", json.encode_indent(deps) + "\n"),
+        (name + ".runtimeconfig.json", json.encode_indent({"runtimeOptions": options}) + "\n"),
+        (".version", ctx.attr.build_id + "\n" + version + "\n"),
+    ]:
+        file = ctx.actions.declare_file(ctx.label.name + ".metadata/" + suffix)
+        ctx.actions.write(file, content)
+        entries.append((file, shared + "/" + suffix))
+    return entries
+
 def _runtime_layout(ctx):
     graph = ctx.attr.graph[MSBuildGraphInfo]
     shared = "shared/" + _safe(ctx.attr.framework_name) + "/" + _safe(ctx.attr.version)
@@ -60,6 +94,7 @@ def _runtime_layout(ctx):
         if len(files) != 1 or files[0].is_directory:
             fail("Runtime data requires one declared file per label")
         layout_entries.append((files[0], _safe(path)))
+    layout_entries.extend(_metadata(ctx, shared, managed, native))
     args.add_all(layout_entries, map_each = _layout_entry, expand_directories = False)
     output = ctx.actions.declare_directory(ctx.label.name + ".layout")
     request = ctx.actions.declare_file(ctx.label.name + ".runtime-layout.json")
@@ -91,24 +126,23 @@ def _runtime_layout(ctx):
         directory = base[MSBuildLayoutInfo].directory
         add_layout_input(args, directory, ".")
         products = products + [directory]
-    ctx.actions.write(request, json.encode({
-        "output": output.path,
-        "shared": shared,
-        "frameworkName": ctx.attr.framework_name,
-        "version": ctx.attr.version,
-        "targetFramework": ctx.attr.target_framework,
-        "targetFrameworkMoniker": ctx.attr.target_framework_moniker,
-        "runtimeIdentifier": ctx.attr.runtime_identifier,
-        "buildId": ctx.attr.build_id,
-        "buildInfo": _safe(ctx.attr.build_info),
-        "graphContract": graph.contract.path,
+    provenance.update({
+        "framework": ctx.attr.version,
+        "platform": ctx.attr.runtime_identifier,
         "managed": managed,
         "native": native,
-        "provenance": provenance,
+    })
+    ctx.actions.write(request, json.encode({
+        "output": output.path,
+        "receipt": {
+            "path": _safe(ctx.attr.build_info),
+            "metadata": provenance,
+            "sha256": {"graphContractSha256": graph.contract.path},
+        },
     }))
     artifact_action(
         ctx,
-        arguments = ["runtime-layout", request.path, args],
+        arguments = ["layout", request.path, args],
         inputs = products + [graph.contract, request] + [file for file, _path in layout_entries],
         transitive = transitive,
         outputs = [output],

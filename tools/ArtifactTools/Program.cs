@@ -132,23 +132,6 @@ internal static class Program
         });
         root.Add(layout);
 
-        var runtimeLayout = CliHost.CreateCommand("runtime-layout", "Compose a .NET runtime layout from a JSON request and @manifest.");
-        var runtimeLayoutReq = new Argument<string>("request");
-        var runtimeLayoutManifest = new Argument<string>("manifest");
-        runtimeLayout.Add(runtimeLayoutReq);
-        runtimeLayout.Add(runtimeLayoutManifest);
-        runtimeLayout.SetAction(parseResult =>
-        {
-            var manifest = parseResult.GetRequiredValue(runtimeLayoutManifest);
-            if (!manifest.StartsWith('@'))
-            {
-                throw new ArgumentException("Expected @manifest parameter file");
-            }
-            RuntimeLayouts.Compose(Read(parseResult.GetRequiredValue(runtimeLayoutReq), ArtifactJson.Default.RuntimeLayoutRequest), manifest[1..]);
-            return 0;
-        });
-        root.Add(runtimeLayout);
-
         var validatePackages = CliHost.CreateCommand("validate-packages", "Validate locked NuGet package archives and write a receipt.");
         var packagesArg = new Argument<string>("packages");
         var receiptArg = new Argument<string>("receipt");

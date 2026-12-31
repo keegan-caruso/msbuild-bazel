@@ -33,16 +33,25 @@ internal sealed partial class Scenario
         Compare();
         var actions = BazelStdout("aquery", """mnemonic("MSBuildGraphLayout", //:batch)""", "--output=text");
         Check(actions.Split("Mnemonic: MSBuildGraphLayout").Length == 2, actions);
-        Append(BuildFile, """
+        Write("Z.so", "native");
+        Write("a.so", "native");
+        const string settings = """
+            graph=":graph",version="10.0.0",target_framework="net10.0",target_framework_moniker=".NETCoreApp,Version=v10.0",runtime_identifier="linux-arm64",build_id="fixture"
+            """;
+        Append(BuildFile, $$"""
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_runtime_layout")
+            projects = ["P0/P0.csproj|net10.0","P1/P1.csproj|net10.0"]
+            members = {"a.so":"shared/Microsoft.NETCore.App/10.0.0/a.so","Z.so":"shared/Microsoft.NETCore.App/10.0.0/Z.so","global.json":"build/global.json"}
+            msbuild_runtime_layout(name="framework",projects=projects,native=members,{{settings}})
+            msbuild_runtime_layout(name="reverse",projects=list(reversed(projects)),native=dict(reversed(members.items())),{{settings}})
             msbuild_runtime_layout(
-                name="framework",graph=":graph",projects=["P0/P0.csproj|net10.0","P1/P1.csproj|net10.0"],
-                version="10.0.0",target_framework="net10.0",target_framework_moniker=".NETCoreApp,Version=v10.0",
-                runtime_identifier="linux-arm64",build_id="fixture",data={"global.json":"build/global.json"},
+                name="web",projects=projects,framework_name="Microsoft.AspNetCore.App",base_layout=":framework",
+                build_info="web.json",data={"global.json":"web/global.json"},{{settings}}
             )
             """ + "\n");
-        Bazel("build", "//:framework");
+        Bazel("build", "//:framework", "//:reverse", "//:web");
         const string root = "bazel-bin/framework.layout/", shared = root + "shared/Microsoft.NETCore.App/10.0.0/";
+        Check(Inventory(root).SequenceEqual(Inventory("bazel-bin/reverse.layout")), "Runtime layout depends on asset order");
         var info = Json(root + "runtime-build.json");
         string[] expected = ["P0.dll", "P1.dll"];
         Check(info["managed"]!.AsObject().Select(x => x.Key).Order().SequenceEqual(expected), info.ToString());
@@ -50,7 +59,16 @@ internal sealed partial class Scenario
         var deps = Json(shared + "Microsoft.NETCore.App.deps.json");
         var assets = deps["targets"]![(string)deps["runtimeTarget"]!["name"]!]!["Microsoft.NETCore.App.Runtime.linux-arm64/10.0.0"]!;
         Check(assets["runtime"]!.AsObject().Select(x => x.Key).Order().SequenceEqual(expected), assets.ToString());
-        Check(Hash(root + "build/global.json") == Hash("global.json"), "Runtime layout data");
+        Check(assets["native"]!.AsObject().Select(x => x.Key).SequenceEqual(["Z.so", "a.so"]), assets.ToString());
+        Check(Read(shared + ".version") == "fixture\n10.0.0\n", "Runtime build ID");
+        const string web = "bazel-bin/web.layout/", webShared = web + "shared/Microsoft.AspNetCore.App/10.0.0/";
+        Check(Hash(web + "web/global.json") == Hash("global.json") && Hash(web + "runtime-build.json") == Hash(root + "runtime-build.json"),
+            "Web layout data or base receipt changed");
+        var options = Json(webShared + "Microsoft.AspNetCore.App.runtimeconfig.json")["runtimeOptions"]!;
+        Check((string?)options["rollForward"] == "LatestPatch" && (string?)options["framework"]!["name"] == "Microsoft.NETCore.App" &&
+            (string?)options["framework"]!["version"] == "10.0.0" && (string?)Json(web + "web.json")["graphContractSha256"] == Hash(Contract),
+            "Incorrect web framework metadata");
+        Check(Hash(webShared + "P0.dll") == Hash(shared + "P0.dll"), "Web runtime assembly mismatch");
         var before = Hash(shared + "P0.dll");
         Replace(WCode, "=> 7;", "=> 11;");
         Bazel("build", "//:framework");
