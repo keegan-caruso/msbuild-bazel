@@ -401,12 +401,17 @@ internal sealed class WorkspaceView : IDisposable
         string destination,
         WorkspaceCopyPolicy policy,
         bool top = true,
-        bool inToolTree = false)
+        bool inToolTree = false,
+        Func<string, FileAttributes, bool>? skip = null)
     {
         foreach (var entry in Directory.EnumerateFileSystemEntries(source))
         {
             var name = Path.GetFileName(entry);
             var attributes = File.GetAttributes(entry);
+            if (skip?.Invoke(entry, attributes) == true)
+            {
+                continue;
+            }
             var isDirectory = (attributes & FileAttributes.Directory) != 0;
             if (!inToolTree)
             {
@@ -440,7 +445,8 @@ internal sealed class WorkspaceView : IDisposable
                     target,
                     policy,
                     top: false,
-                    inToolTree: inToolTree || (policy.CopyFiles && top && name == ".graph-tools"));
+                    inToolTree: inToolTree || (policy.CopyFiles && top && name == ".graph-tools"),
+                    skip: skip);
             }
             else if (policy.CopyFiles)
             {

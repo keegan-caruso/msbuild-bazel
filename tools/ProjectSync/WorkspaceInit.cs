@@ -299,8 +299,7 @@ internal static class WorkspaceInit
         internal void Add(string path, (bool Executable, string? Protocol) kind, bool? explicitTest)
         {
             var (executable, protocol) = kind;
-            var name = Path.GetFileNameWithoutExtension(path);
-            var test = explicitTest ?? (name == "Tests" || name.EndsWith(".Tests", StringComparison.Ordinal));
+            var test = explicitTest ?? IsTestName(path);
             if (protocol is not null)
             {
                 if (explicitTest == false)
@@ -464,7 +463,13 @@ internal static class WorkspaceInit
         return stem == "tests" ? "project_tests" : stem;
     }
 
-    private static string? TestProtocol(ProjectInstance project, string path)
+    internal static bool IsTestName(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        return name == "Tests" || name.EndsWith(".Tests", StringComparison.Ordinal);
+    }
+
+    internal static string? TestProtocol(ProjectInstance project, string path)
     {
         bool Enabled(string name) => project.GetPropertyValue(name).Equals("true", StringComparison.OrdinalIgnoreCase);
         var packages = project.GetItems("PackageReference").Select(item => item.EvaluatedInclude).ToHashSet(StringComparer.OrdinalIgnoreCase);

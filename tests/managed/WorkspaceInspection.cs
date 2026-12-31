@@ -1,0 +1,154 @@
+using System.Text.Json.Nodes;
+
+public sealed class WorkspaceInspection : ToolFixture
+{
+    private const string Library = """
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+        </Project>
+        """;
+
+    private JsonNode Inspect(params string[] args)
+    {
+        var result = DotnetRun([Runner, "inspect", Root, SelectedSdk, "--output", PathOf("report.json"), .. args]);
+        result.Check();
+        Assert.Empty(result.Stdout);
+        return ReadJson("report.json");
+    }
+
+    [Fact]
+    public void ReportsEvaluatedInputsAndFailuresWithoutPublishingOrRunningTargets()
+    {
+        Write("Directory.Build.props", "<Project><PropertyGroup><OutputType>WinExe</OutputType></PropertyGroup></Project>");
+        Write("App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <BaseOutputPath>../out/</BaseOutputPath>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="../Shared/Common.cs" />
+                <ProjectReference Include="../Lib/Lib.csproj" />
+              </ItemGroup>
+              <Target Name="Build"><Error Text="inspection executed a target"/></Target>
+            </Project>
+            """);
+        Write("App/Program.cs", "");
+        Write("App/Skip.cs", "");
+        Write("App/obj/Bad.csproj", "invalid");
+        Write("Lib/Lib.csproj", Library);
+        Write("Shared/Common.cs", "");
+        Write("vendor/Excluded.csproj", "invalid");
+        Write("First.csproj", "invalid");
+        Write("Second.csproj", "invalid");
+        Write("NuGet.Config", "authored");
+        Write("BUILD.bazel", "# unchanged");
+        var before = Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(file => file, Digest);
+        var report = Inspect("--exclude", "vendor", "--exclude", "App/Skip*.cs");
+        var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
+        Assert.Equal("WinExe", app["outputType"]!.GetValue<string>());
+        Assert.Equal("out/Release/net11.0", app["outputPath"]!.GetValue<string>());
+        EqualJson("""["App/App.csproj","App/Program.cs"]""", app["ownedSources"]);
+        EqualJson("""["Directory.Build.props","Shared/Common.cs"]""", app["sharedSources"]);
+        EqualJson("""["Lib/Lib.csproj"]""", app["projectReferences"]);
+        Assert.Equal(["First.csproj", "Second.csproj"], report["diagnostics"]!.AsArray().Select(d => d!["path"]!.GetValue<string>()));
+        Assert.All(report["diagnostics"]!.AsArray(), d => Assert.NotEmpty(d!["code"]!.GetValue<string>()));
+        Assert.Equal(before, Directory.GetFiles(Root, "*", SearchOption.AllDirectories)
+            .Where(file => file != PathOf("report.json")).ToDictionary(file => file, Digest));
+    }
+
+    [Fact]
+    public void ClassifiesOverlappingRootSourcesAndSkipsTemporaryResolverFiles()
+    {
+        Write("Tests.csproj", Library.Replace("<PropertyGroup>", "<PropertyGroup><OutputType>Exe</OutputType>"));
+        Write("Other.csproj", Library);
+        Write("Common.cs", "");
+        var report = Inspect();
+        var projects = report["directories"]![""]!.AsArray();
+        Assert.Equal(2, projects.Count);
+        EqualJson("""["Other.csproj"]""", projects[0]!["ownedSources"]);
+        EqualJson("""["Tests.csproj"]""", projects[1]!["ownedSources"]);
+        Assert.All(projects, project => EqualJson("""["Common.cs"]""", project!["sharedSources"]));
+        Assert.Equal("executable", projects[1]!["testProtocol"]!.GetValue<string>());
+        EqualJson(report, Inspect());
+    }
+
+    [Fact]
+    public void UsesLockedAdapterIdentitiesAndCentralVersions()
+    {
+        Write("Directory.Packages.props", """
+            <Project>
+              <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+              <ItemGroup>
+                <PackageVersion Include="Xunit.Runner.VisualStudio" Version="4.0.2" />
+                <PackageVersion Include="coverlet.collector" Version="10.1.1" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write("Tests/Tests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.NET.Test.Sdk" />
+                <PackageReference Include="xunit.runner.visualstudio" />
+                <PackageReference Include="coverlet.collector" />
+                <PackageReference Include="NUnit3TestAdapter" VersionOverride="6.4.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write("nuget.lock.json", """
+            {"version":2,"packages":[
+              {"id":"Xunit.Runner.VisualStudio","version":"4.0.2"},
+              {"id":"xunit.runner.visualstudio","version":"3.0.0"},
+              {"id":"NUnit3TestAdapter","version":"5.0.0"},
+              {"id":"Coverlet.Collector","version":"10.1.1"}
+            ]}
+            """);
+        var report = Inspect();
+        var tests = Assert.Single(report["directories"]!["Tests"]!.AsArray())!;
+        Assert.Equal("vstest", tests["testProtocol"]!.GetValue<string>());
+        EqualJson("""["@nuget//:xunit.runner.visualstudio__4.0.2"]""", tests["testAdapters"]);
+        Assert.Equal("coverlet", tests["testCoverage"]!.GetValue<string>());
+        Assert.Equal("@nuget//:coverlet.collector__10.1.1", tests["testCoverageCollector"]!.GetValue<string>());
+        Assert.Equal("unlocked-adapter", Assert.Single(report["diagnostics"]!.AsArray())!["code"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ProjectsTraversalWithLockedLocalSdkAndEvaluatedReferences()
+    {
+        using var scratch = new TemporaryFolder();
+        var archive = scratch.At("microsoft.build.traversal.4.1.82.nupkg");
+        WritePackage(archive,
+            ("Microsoft.Build.Traversal.nuspec", """
+                <package><metadata><id>Microsoft.Build.Traversal</id><version>4.1.82</version>
+                <authors>tests</authors><description>fixture</description></metadata></package>
+                """),
+            ("Sdk/Sdk.props", """
+                <Project><PropertyGroup><UsingMicrosoftTraversalSdk>true</UsingMicrosoftTraversalSdk>
+                <Selected>src</Selected></PropertyGroup></Project>
+                """),
+            ("Sdk/Sdk.targets", "<Project/>"));
+        Write("global.json", """{"msbuild-sdks":{"Microsoft.Build.Traversal":"4.1.82"}}""");
+        Write("dirs.proj", """
+            <Project Sdk="Microsoft.Build.Traversal">
+              <ItemGroup>
+                <ProjectReference Include="$(Selected)/**/*.csproj" Exclude="src/Skip/**/*.csproj" Condition="'$(Configuration)'=='Release'" />
+                <ProjectReference Include="Missing.csproj" Condition="'$(Configuration)'!='Release'" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write("src/Keep/A.csproj", Library);
+        Write("src/Keep/B.csproj", Library);
+        Write("src/Skip/C.csproj", Library);
+        Write("src/Vendor/D.csproj", "invalid");
+        var report = Inspect("--sdk-archive", archive, "--exclude", "src/Vendor");
+        Assert.Empty(report["diagnostics"]!.AsArray());
+        var traversal = Assert.Single(report["directories"]![""]!.AsArray())!;
+        Assert.True(traversal["isTraversal"]!.GetValue<bool>());
+        EqualJson("""["src/Keep/A.csproj","src/Keep/B.csproj"]""", traversal["projectReferences"]);
+        Assert.Equal(2, report["directories"]!["src/Keep"]!.AsArray().Count);
+        Assert.Null(report["directories"]!["src/Vendor"]);
+        Assert.False(Directory.Exists(PathOf(".nuget")));
+        Assert.False(File.Exists(PathOf("NuGet.Config")));
+    }
+}
