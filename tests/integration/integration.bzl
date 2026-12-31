@@ -55,6 +55,18 @@ _SHARED_FIXTURES = {
     },
 }
 
+GRAPH_ACCEPTANCE_CASES = [
+    "graph_executable_smoke",
+    "graph_native_tools",
+    "graph_protocols",
+    "graph_tools",
+    "package_sdks",
+]
+
+# These consumers have private workspaces, servers and output bases. Account
+# for each nested server in the local scheduler, including in small guests.
+_INDEPENDENT_CASES = GRAPH_ACCEPTANCE_CASES + ["execution_requirements", "sdk_repository"]
+
 def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [], env = {}, inherit = [], helpers = [], metadata = {}):
     """Declare the fixture, runner inputs and constraints once for all pinned Bazel versions.
 
@@ -102,6 +114,7 @@ def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [],
         data = helpers,
     )
 
+    scheduling = "resources:memory:4096" if name in _INDEPENDENT_CASES else "exclusive"
     bazel_integration_tests(
         name = case,
         additional_env_inherit = ["BAZELISK_HOME", "RULES_MSBUILD_TEST_REPOSITORY_CACHE"] + inherit,
@@ -109,7 +122,7 @@ def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [],
         bazel_versions = bazel_binaries.versions.all,
         data = inputs + sorted(metadata_files) + data,
         env = settings,
-        tags = ["exclusive", "local", "manual", "no-remote", "no-sandbox"] + (["external"] if name.endswith("_remote") else []),
+        tags = [scheduling, "local", "manual", "no-remote", "no-sandbox"] + (["external"] if name.endswith("_remote") else []),
         target_compatible_with = platforms,
         test_runner = ":" + runner,
         workspace_files = files,

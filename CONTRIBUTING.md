@@ -19,10 +19,10 @@ bazelisk test //tests/suites:integration_smoke --jobs=2 --local_test_jobs=1
 bazelisk test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors
 
 # Full graph acceptance (direct graph classes + nested consumers)
-bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=errors
+bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=2 --test_output=errors
 ```
 
-The smoke suite uses the pinned SDK in the current checkout. Run `//tests/integration:source_globs` when changing consumer setup or incremental build behavior.
+Use `--local_test_jobs=1` on memory-constrained hosts. The smoke suite uses the pinned SDK in the current checkout. Run `//tests/integration:source_globs` when changing consumer setup or incremental build behavior.
 
 ### Targeted suites
 
