@@ -218,15 +218,11 @@ def _compiler_staging(env, target, unified):
         expected[destination] = product.compile.reference.path
         if product.compile.dependencies:
             expected[destination + ".references.json"] = product.compile.dependencies.path
-    if unified:
-        data = request(target, ".graph-request.json")
-        actual = {item["destination"]: item["source"] for item in data["inputs"] if item["destination"].startswith(".graph-refs/")}
-        env.expect.that_dict(actual).contains_exactly(expected)
-        env.expect.that_int(len([item for item in data["inputs"] if item["destination"].startswith(".graph-refs/")])).equals(len(expected))
-    else:
-        for destination, source in expected.items():
-            env.expect.that_int(len([arg for arg in build.argv if arg == source])).equals(1)
-            env.expect.that_int(len([arg for arg in build.argv if arg == destination])).equals(1)
+    env.expect.that_int(len(build.argv)).equals(3 if unified else 4)
+    data = request(target, ".graph-request.json")
+    actual = {item["destination"]: item["source"] for item in data["inputs"] if item["destination"].startswith(".graph-refs/")}
+    env.expect.that_dict(actual).contains_exactly(expected)
+    env.expect.that_int(len([item for item in data["inputs"] if item["destination"].startswith(".graph-refs/")])).equals(len(expected))
 
 def _product_tests(name):
     common = {"runner": ":runner_payload", "split_outputs": True, "output_layouts": [], "tags": ["manual"]}
@@ -266,7 +262,7 @@ def _product_tests(name):
     analysis_test(name = name + "_group_metadata", targets = {"root": ":product_root", "leaf": ":product_leaf"}, impl = _group_metadata)
     for unified in [False, True]:
         analysis_test(
-            name = name + "_compiler_staging_" + ("unified" if unified else "shell"),
+            name = name + "_compiler_staging_" + ("unified" if unified else "managed"),
             target = ":product_root",
             config_settings = {
             },
@@ -304,14 +300,10 @@ def _source_inputs(env, targets, unified):
     inputs = paths(build.inputs)
     env.expect.that_collection(inputs).contains_at_least(_source_paths(_SOURCE_BUILD))
     env.expect.that_collection(inputs).not_contains("tests/analysis/Library.cs")
-    if unified:
-        data = request(targets.root, ".graph-request.json")
-        actual = {item["destination"]: item["source"] for item in data["inputs"] if item["destination"].startswith("tests/analysis/")}
-        env.expect.that_dict(actual).contains_exactly({path: path for path in _source_paths(_SOURCE_BUILD)})
-    else:
-        for path in _source_paths(_SOURCE_BUILD):
-            env.expect.that_int(len([arg for arg in build.argv if arg == path])).equals(2)
-        env.expect.that_collection(build.argv).not_contains("tests/analysis/Library.cs")
+    env.expect.that_int(len(build.argv)).equals(3 if unified else 4)
+    data = request(targets.root, ".graph-request.json")
+    actual = {item["destination"]: item["source"] for item in data["inputs"] if item["destination"].startswith("tests/analysis/")}
+    env.expect.that_dict(actual).contains_exactly({path: path for path in _source_paths(_SOURCE_BUILD)})
 
 def _restore_sources(env, targets, direct):
     restore = action(targets.restore, "MSBuildGraphRestore")
@@ -319,9 +311,9 @@ def _restore_sources(env, targets, direct):
     env.expect.that_collection(inputs).contains_at_least(_source_paths(_SOURCE_CONTENT))
     for path in _source_paths(_SOURCE_COMPILE):
         env.expect.that_collection(inputs).not_contains(path)
-        positions = [index for index, arg in enumerate(restore.argv) if arg == path]
-        env.expect.that_int(len(positions)).equals(1)
-        env.expect.that_str(restore.argv[positions[0] - 1]).equals("")
+    data = request(targets.restore, ".graph-request.json")
+    placeholders = [item["destination"] for item in data["inputs"] if item["source"] == ""]
+    env.expect.that_collection(placeholders).contains_exactly(_source_paths(_SOURCE_COMPILE))
     build = action(targets.build, "MSBuildGraph")
     env.expect.that_collection(paths(build.inputs)).contains_at_least(_source_paths(_SOURCE_BUILD))
     env.expect.that_collection(paths(build.inputs)).not_contains("tests/analysis/Library.cs")
@@ -343,7 +335,7 @@ def _source_tests(name):
     msbuild_graph(name = "grouped_explicit_root", contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], srcs = explicit, **common)
     for unified in [False, True]:
         analysis_test(
-            name = name + "_sources_" + ("unified" if unified else "shell"),
+            name = name + "_sources_" + ("unified" if unified else "managed"),
             targets = {"root": ":grouped_explicit_root" if unified else ":grouped_source_root", "contract": ":source_root_contract"},
             config_settings = {
             },

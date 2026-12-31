@@ -155,7 +155,7 @@ internal static class GraphDispatch
         var start = Dotnet(dotnet, scratch.Root);
         var env = start.Environment;
         env["HOME"] = scratch.Root;
-        env["PATH"] = env["DOTNET_ROOT"] + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin");
+        env["PATH"] = IsolatedDotnet.SearchPath(env["DOTNET_ROOT"]!);
         env["RULES_MSBUILD_SCOPED_RESTORE"] = request.ScopedRestore ? "1" : null;
         env["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = request.SingleNode ? "1" : null;
         if (request.SingleNode)

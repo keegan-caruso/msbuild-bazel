@@ -2,7 +2,6 @@ exports_files(
     [
         "sdk-doctor.sh",
         "sdk-update.sh",
-        "staged_graph.sh.tpl",
     ] + glob(
         ["*.bzl"],
         exclude = [

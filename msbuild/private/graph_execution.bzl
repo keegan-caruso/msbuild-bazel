@@ -1,7 +1,6 @@
-"""Graph action execution dispatch: direct sandbox, and shell."""
+"""Graph action execution dispatch: direct sandbox, and managed ArtifactTools."""
 
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
-load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
+load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV")
 
 load(":paths.bzl", "TOOLCHAIN")
 
@@ -23,26 +22,6 @@ def _input_arguments(item):
 def _input_json(item):
     return json.encode({"source": _input_source(item), "destination": item["destination"]})
 
-def _shell_args(ctx, request, staging):
-    args = ctx.actions.args()
-    args.add_all([
-        request["dotnet"],
-        request["runner"],
-        request["output"],
-        request["contract"],
-        request["target"],
-        "0",
-        "-",
-        "prepare" if request["prepare"] else "action",
-        request["prepared"] or "-",
-        "0",
-        "1" if request["retain"] else "0",
-        request["plan"] or "-",
-    ])
-    args.add_all(request["inputs"], map_each = _input_arguments, expand_directories = False)
-    if staging != None:
-        args.add_all(staging, map_each = _staging_arguments, expand_directories = False)
-    return args
 
 def run_direct_graph(ctx, plan, exec_spec):
     """Run GraphBuild directly inside a local Bazel symlink sandbox.
@@ -107,7 +86,7 @@ def run_direct_graph(ctx, plan, exec_spec):
     )
 
 def run_staged_graph(ctx, plan, exec_spec):
-    """Run a staged graph or Restore action via the shell.
+    """Run a staged graph or Restore action with the SDK.
 
     Args:
       ctx: Graph rule context.
@@ -138,7 +117,6 @@ def run_staged_graph(ctx, plan, exec_spec):
         action_env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"] = "1"
     if shared or cached:
         action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
-    action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
     action = dict(
         resource_set = resources if prepare or args["prepared"] or ctx.attr.partition_contracts or shared or cached else None,
         inputs = action_inputs,
@@ -155,31 +133,24 @@ def run_staged_graph(ctx, plan, exec_spec):
     if getattr(plan.selection, "group", None) and plan.selection.has_external:
         deferred.append(plan.selection.compiler_staging)
     staging = depset(transitive = deferred) if deferred else None
+    request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
+    args.update({
+        "partitionRestore": action_env.pop("RULES_MSBUILD_PARTITION_RESTORE", None),
+        "singleNode": action_env.pop(SINGLE_NODE_ENV, None) == "1",
+        "scopedRestore": action_env.pop("RULES_MSBUILD_SCOPED_RESTORE", None) == "1",
+    })
 
-    params = _shell_args(ctx, args, staging)
-    if not tc.is_windows:
-        # Large runtime graphs can exceed ARG_MAX even with the shell fallback.
-        params.set_param_file_format("multiline")
-        params.use_param_file("@%s", use_always = False)
-
-
-    launcher = ctx.actions.declare_file(ctx.label.name + ".build.sh")
-    ctx.actions.expand_template(
-        template = ctx.file._staged_graph_template,
-        output = launcher,
-        substitutions = {
-            "@@DOTNET_ISOLATED_ENV@@": shell_env_exports(DOTNET_ISOLATED_ENV),
-            "@@WINDOWS_DOTNET_PRELUDE@@": windows_dotnet_shell_prelude(set_dotnet_root = True),
-        },
-        is_executable = True,
-    )
-    if unused and not tc.is_windows:
-        # Execute the script by its shebang on the execution platform.
-        ctx.actions.run(executable = launcher, toolchain = TOOLCHAIN, arguments = [params], **action)
-    else:
-        # Windows needs Bazel's execution shell. run_shell cannot prune
-        # unused inputs, so keep the full input set for this fallback.
-        if unused:
-            action.pop("unused_inputs_list")
-        action["tools"] = depset([launcher], transitive = [exec_spec.tools])
-        ctx.actions.run_shell(toolchain = SHELL_TOOLCHAIN, command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)
+    # Keep direct Files and transitive source/package/compiler rows in
+    # Args until request expansion. Empty segments contribute no commas.
+    content = ctx.actions.args()
+    content.set_param_file_format("multiline")
+    header = json.encode({key: value for key, value in args.items() if key != "inputs"})[:-1] + ',"inputs":['
+    content.add(header)
+    content.add_joined(args["inputs"], map_each = _input_json, join_with = ",", expand_directories = False)
+    if staging != None:
+        content.add_joined(staging, map_each = _staging_json, join_with = ",", format_joined = ",%s" if args["inputs"] else "%s", expand_directories = False)
+    content.add("]}")
+    ctx.actions.write(request, content)
+    action["inputs"] = depset([request], transitive = [action_inputs])
+    action["tools"] = depset([tc.runner], transitive = [exec_spec.tools, tc.runner_support, tc.runtime])
+    ctx.actions.run(executable = tc.dotnet, toolchain = TOOLCHAIN, arguments = [tc.runner.path, "graph", request.path], **action)

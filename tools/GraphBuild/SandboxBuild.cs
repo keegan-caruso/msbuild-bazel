@@ -21,7 +21,7 @@ internal static class SandboxBuild
         try
         {
             Environment.SetEnvironmentVariable("DOTNET_ROOT", sdk);
-            Environment.SetEnvironmentVariable("PATH", sdk + ":/usr/bin:/bin");
+            Environment.SetEnvironmentVariable("PATH", IsolatedDotnet.SearchPath(sdk));
             foreach (var key in new[] { "DOTNET_CLI_HOME", "HOME", "TMPDIR" })
             {
                 Environment.SetEnvironmentVariable(key, scratch);

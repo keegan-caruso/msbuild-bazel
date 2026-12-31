@@ -1,4 +1,4 @@
-"""Ordered shell/native graph arguments."""
+"""Ordered managed/native graph arguments."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN", "run_staged_graph")
@@ -50,7 +50,6 @@ _graph_command_rule = rule(
         "absent": attr.bool(),
         "placeholder": attr.bool(),
         "partition_contracts": attr.label(),
-        "_staged_graph_template": attr.label(default = ":launcher-template.txt", allow_single_file = True),
     },
     toolchains = [SHELL_TOOLCHAIN, "//msbuild:toolchain_type"],
 )
@@ -60,17 +59,12 @@ def _graph_args(env, target, direct, deferred, native, placeholder = False):
     build = action(target, "MSBuildGraph")
     expected = [("" if placeholder and index == 1 else info.source.path, "direct ' $path" + str(index)) for index in range(direct)]
     expected += [(info.tree.path if index == 0 else ("" if placeholder else info.source.path), "deferred ' $path" + str(index)) for index in range(deferred)]
-    if native:
-        data = request(target, ".graph-request.json")
-        env.expect.that_str(json.encode([(row["source"], row["destination"]) for row in data["inputs"]])).equals(json.encode(expected))
-    else:
-        start = build.argv.index(info.source.path)
-
-        # The runner occupies field 1; source/destination pairs follow all
-        # twelve fixed fields, without expanding the staged directory root.
-        fixed = build.argv[start - 1:start + 11]
-        env.expect.that_str(json.encode(fixed[1:])).equals(json.encode([info.source.path, info.output.path, info.source.path, "Build", "0", "-", "action", "-", "0", "0", "-"]))
-        env.expect.that_str(json.encode(build.argv[start + 11:])).equals(json.encode([value for pair in expected for value in pair]))
+    data = request(target, ".graph-request.json")
+    env.expect.that_str(json.encode([(row["source"], row["destination"]) for row in data["inputs"]])).equals(json.encode(expected))
+    env.expect.that_str(data["runner"]).equals(info.source.path)
+    env.expect.that_str(data["output"]).equals(info.output.path)
+    env.expect.that_str(build.argv[-2]).equals("graph")
+    env.expect.that_int(len(build.argv)).equals(3 if native else 4)
 
 def deferred_command_tests(name):
     """Register fixed-position and empty-segment controls.
@@ -83,7 +77,7 @@ def deferred_command_tests(name):
         _graph_command_rule(name = target, direct = direct, deferred = deferred, absent = absent, placeholder = case == "placeholder", tags = ["manual"])
         for enabled in [False, True]:
             analysis_test(
-                name = target + ("_native" if enabled else "_shell"),
+                name = target + ("_native" if enabled else "_managed"),
                 target = ":" + target,
                 config_settings = {
                 },
