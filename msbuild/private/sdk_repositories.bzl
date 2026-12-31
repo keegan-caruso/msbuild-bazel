@@ -71,7 +71,7 @@ def sdk_doctor(ctx, version, runtime, platforms, selection):
       selection: Downloaded, standalone or source build mode.
 
     Returns:
-      The load statement for the generated doctor target.
+      The shell rule load for SDK maintenance targets.
     """
     settings = "\n".join([
         "doctor=true",
@@ -84,16 +84,15 @@ def sdk_doctor(ctx, version, runtime, platforms, selection):
         digest = ctx.read(Label("//msbuild:debian-trixie.sha256")).strip()
         settings += "\ntoolchain_sha256=" + quote(digest)
     ctx.template("doctor.sh", Label("//msbuild/source_sdk:preflight.sh"), {"# BAZEL_SDK_SELECTION": settings}, executable = True)
-    return 'load(%s, sdk_doctor_command = "sdk_update")\n' % json.encode(str(Label("//msbuild/private:sdk_update.bzl")))
+    return 'load(%s, "sh_binary")\n' % json.encode(str(Label("@rules_shell//shell:sh_binary.bzl")))
 
 def _sdk_toolchains(ctx):
     rows = ['package(default_visibility = ["//visibility:public"])']
     rows.insert(0, sdk_doctor(ctx, ctx.attr.version, ctx.attr.runtime_version, ctx.attr.repositories.keys(), "downloaded"))
-    rows.append('sdk_doctor_command(name="doctor", script="doctor.sh")')
+    rows.append('sh_binary(name="doctor", srcs=["doctor.sh"])')
     if ctx.attr.update_name:
-        rows.insert(0, "load(%s, \"sdk_update\")" % json.encode(str(ctx.attr._updater)))
         ctx.template("update.sh", ctx.attr._update, {"@@SDK_NAME@@": quote(ctx.attr.update_name)}, executable = True)
-        rows.append('sdk_update(name="update", script="update.sh")')
+        rows.append('sh_binary(name="update", srcs=["update.sh"])')
     choices = {}
     sdk_hosts = {}
     sdk_files = {}
@@ -123,7 +122,6 @@ sdk_toolchains = repository_rule(
         "version": attr.string(mandatory = True),
         "runtime_version": attr.string(mandatory = True),
         "_update": attr.label(default = Label("//msbuild/private:sdk-update.sh")),
-        "_updater": attr.label(default = Label("//msbuild/private:sdk_update.bzl")),
         "_sdk_type": attr.label(default = Label("//msbuild:toolchain_type")),
         "_runtime_type": attr.label(default = Label("//msbuild:runtime_toolchain_type")),
     },

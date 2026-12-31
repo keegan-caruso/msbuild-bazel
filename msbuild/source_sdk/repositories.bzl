@@ -69,7 +69,7 @@ def _producer(ctx):
     doctor = sdk_doctor(ctx, "11.0.101", "11.0.1", ["linux-arm64"], "components" if ctx.attr.components else "source")
     ctx.file("BUILD.bazel", doctor + """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
-sdk_doctor_command(name = "doctor", script = "doctor.sh")
+sh_binary(name = "doctor", srcs = ["doctor.sh"])
 source_sdk_toolchain(name = %s, runtime_only = %s, revision = %s, components = %s, split_fsharp = %s)
 """ % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), ctx.attr.runtime_only, json.encode(revision), ctx.attr.components, ctx.attr.split_fsharp))
     return ctx.repo_metadata(reproducible = True)
