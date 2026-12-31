@@ -38,7 +38,6 @@ def _package_name(package):
 def _native_toolchain_packages(ctx):
     root = ctx.actions.declare_directory(ctx.label.name + ".root")
     bundle = ctx.actions.declare_file(ctx.label.name + ".tar") if ctx.attr.archive else None
-    request = ctx.actions.declare_file(ctx.label.name + ".json")
     packages = []
     archives = []
     for target, digest in ctx.attr.packages.items():
@@ -63,36 +62,45 @@ def _native_toolchain_packages(ctx):
         "manifest": ctx.file.manifest.path if ctx.file.manifest else None,
         "symlinks": symlinks,
         "excludePrefixes": exclude_prefixes,
-        "archive": bundle.path if bundle else None,
-        "output": root.path,
     }
-    if ctx.attr.archive_symlinks:
-        payload["archiveSymlinks"] = ctx.attr.archive_symlinks
-    if ctx.attr.archive_empty_dirs:
-        payload["archiveEmptyDirs"] = ctx.attr.archive_empty_dirs
-    if ctx.attr.archive_files:
-        payload["archiveFiles"] = ctx.attr.archive_files
-    if ctx.attr.ca_certificates_bundle:
-        payload["caCertificatesBundle"] = ctx.attr.ca_certificates_bundle
-    env = {"LANG": "C.UTF-8"}
+
+    # Each output group can run independently. Recovered tree artifacts can
+    # lose empty directories, including directories targeted by relative links.
+    inputs = archives + ctx.files.manifest
+    _assemble(ctx, root, inputs, dict(payload, output = root.path), "MSBuildNativeToolchainPackages")
+    if bundle:
+        payload["archive"] = bundle.path
+        if ctx.attr.archive_symlinks:
+            payload["archiveSymlinks"] = ctx.attr.archive_symlinks
+        if ctx.attr.archive_empty_dirs:
+            payload["archiveEmptyDirs"] = ctx.attr.archive_empty_dirs
+        if ctx.attr.archive_files:
+            payload["archiveFiles"] = ctx.attr.archive_files
+        if ctx.attr.ca_certificates_bundle:
+            payload["caCertificatesBundle"] = ctx.attr.ca_certificates_bundle
+        _assemble(ctx, bundle, inputs, payload, "MSBuildNativeToolchainArchive")
+    elif ctx.attr.archive_symlinks or ctx.attr.archive_empty_dirs or ctx.attr.archive_files or ctx.attr.ca_certificates_bundle:
+        fail("Native toolchain archive extras require archive output")
+    return [DefaultInfo(files = depset([root])), OutputGroupInfo(archive = depset([bundle] if bundle else []))]
+
+def _assemble(ctx, output, inputs, payload, mnemonic):
+    request = ctx.actions.declare_file(output.basename + ".json", sibling = output)
+    env = {}
     if ctx.files._deb_decoder:
         env["RULES_MSBUILD_DEB_DECODER"] = ctx.files._deb_decoder[0].path
     ctx.actions.write(request, json.encode(payload))
     artifact_action(
         ctx,
         arguments = ["native-toolchain-packages", request.path],
-        inputs = archives + ctx.files.manifest + [request],
+        inputs = inputs + [request],
         # Released v0.1.1 still invokes host dpkg-deb and ignores archive extras.
         mode = "managed",
         extra_tools = ctx.files._deb_decoder,
-        outputs = [root] + ([bundle] if bundle else []),
-        mnemonic = "MSBuildNativeToolchainPackages",
+        outputs = [output],
+        mnemonic = mnemonic,
         env = env,
-        # Tree recovery can drop empty directories referenced by package symlinks.
-        # Keep bundle assembly local and uncached until those survive recovery.
-        execution_requirements = {"block-network": "1"} | ({"no-cache": "1", "no-remote-exec": "1"} if bundle else {}),
+        execution_requirements = {"block-network": "1"},
     )
-    return [DefaultInfo(files = depset([root])), OutputGroupInfo(archive = depset([bundle] if bundle else []))]
 
 _PACKAGE_ATTRS = {
     "_deb_decoder": attr.label(default = Label("//msbuild/private:deb_decoder"), cfg = "exec"),

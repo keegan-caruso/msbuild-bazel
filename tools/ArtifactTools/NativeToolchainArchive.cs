@@ -85,7 +85,7 @@ internal static class NativeToolchainArchive
                 var entry = CreateEntry(
                     link is not null ? TarEntryType.SymbolicLink : isDirectory ? TarEntryType.Directory : TarEntryType.RegularFile,
                     name,
-                    link is null ? File.GetUnixFileMode(path) : (UnixFileMode)0x1ff);
+                    link is not null ? (UnixFileMode)0x1ff : isDirectory ? DirMode755 : File.GetUnixFileMode(path));
                 emitted.Add(name);
                 if (link is not null)
                 {

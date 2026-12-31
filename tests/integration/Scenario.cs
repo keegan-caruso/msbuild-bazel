@@ -271,4 +271,59 @@ internal sealed partial class Scenario
         ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all",
          "--execution_log_json_file=" + Path.Combine(Temp, row + ".execution.json"),
          .. consumer ? new[] { "--remote_upload_local_results=false" } : Array.Empty<string>()];
+
+    private string RecoveryEvidence => Env("TEST_UNDECLARED_OUTPUTS_DIR") is { Length: > 0 } output ? output : Temp;
+
+    private void RecoverHttpOutputs(string[] targets, Action<string> seed, Action<string> recover)
+    {
+        string script = Path.Combine(runfiles, "tests", "graph_build", "private_http_cache.py");
+        string cacheDir = Path.Combine(Scratch, "http-cache");
+        var start = new ProcessStartInfo("python3") { RedirectStandardOutput = true };
+        foreach (var arg in new[] { "-B", script, "serve", "--root", cacheDir, "--port", "0" })
+            start.ArgumentList.Add(arg);
+        using var cache = Process.Start(start)!;
+        try
+        {
+            string ready = cache.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult() ?? "";
+            const string readyPrefix = "Ready: HTTP port ";
+            Check(ready.StartsWith(readyPrefix, StringComparison.Ordinal), "HTTP cache failed to start: " + ready);
+            string url = "http://127.0.0.1:" + ready[readyPrefix.Length..];
+            Reset();
+            Bazel(["build", .. targets, .. CacheOptions(url, "http-seed", false), "--noremote_accept_cached"]);
+            seed(Path.Combine(Temp, "http-seed.execution.json"));
+            Reset();
+            OutputBase = Path.Combine(Scratch, "recovery-bazel");
+            string metrics = Path.Combine(cacheDir, "metrics.json");
+            Write(Path.Combine(cacheDir, "phase"), "consumer\n");
+            Check(SpinWait.SpinUntil(() => (string?)Json(metrics)["phase"] == "consumer", TimeSpan.FromSeconds(10)),
+                "HTTP cache did not enter read-only mode");
+            Bazel(["build", .. targets, .. CacheOptions(url, "http-recovery", true), "--experimental_remote_require_cached"]);
+
+            string trace = Path.Combine(Temp, "http-recovery.execution.json");
+            var actions = Actions(trace);
+            foreach (var action in actions)
+                Check((bool?)action["cacheHit"] == true, "Fresh recovery executed " + action["mnemonic"]);
+            Write(Path.Combine(RecoveryEvidence, "http-recovery.actions.json"), JsonSerializer.Serialize(actions.Select(action => new
+            {
+                mnemonic = (string?)action["mnemonic"],
+                target = (string?)action["targetLabel"],
+                runner = (string?)action["runner"],
+                cacheHit = (bool?)action["cacheHit"],
+            })));
+            recover(trace);
+            Check(SpinWait.SpinUntil(() => (int?)Json(metrics)["requests"]?["consumer|GET|200"] > 0, TimeSpan.FromSeconds(10)),
+                "Missing HTTP cache reads");
+            var report = Json(metrics);
+            var requests = report["requests"]!.AsObject();
+            Check(!requests.Any(entry => entry.Key.StartsWith("consumer|PUT|", StringComparison.Ordinal)), "Recovery attempted HTTP cache writes");
+            Check((int?)report["reads"]?["consumer|ac"] > 0 && (int?)report["reads"]?["consumer|cas"] > 0,
+                "Recovery did not read both action results and content");
+            Save(Path.Combine(RecoveryEvidence, "http-metrics.json"), report);
+        }
+        finally
+        {
+            if (!cache.HasExited) cache.Kill();
+            cache.WaitForExit();
+        }
+    }
 }

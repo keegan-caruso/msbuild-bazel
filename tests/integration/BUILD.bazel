@@ -183,6 +183,7 @@ integration(
     data = [
         "sdk-11.0.101.metadata.json",
         ":native_preparation_helpers",
+        "//tests/graph_build:private_http_cache",
     ],
     env = {
         "NATIVE_HELPERS": "$(rootpath :native_preparation_helpers)",

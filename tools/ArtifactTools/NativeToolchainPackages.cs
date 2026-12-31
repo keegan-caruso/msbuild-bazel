@@ -9,7 +9,7 @@ internal sealed record NativeToolchainPackage(string Name, string Archive, strin
 internal sealed record NativeToolchainPackagesRequest(
     NativeToolchainPackage[] Packages,
     string? Manifest,
-    string Output,
+    string? Output = null,
     Dictionary<string, string>? Symlinks = null,
     string[]? ExcludePrefixes = null,
     string? Archive = null,
@@ -71,7 +71,12 @@ internal static class NativeToolchainPackages
                 path = Path.GetDirectoryName(path) ?? "";
             }
         }
-        var output = Path.GetFullPath(request.Output);
+        if (request.Output is null && request.Archive is null)
+        {
+            throw new InvalidDataException("Native toolchain packages require an output tree or archive");
+        }
+        using var scratch = request.Output is null ? new Scratch() : null;
+        var output = scratch?.Root ?? Path.GetFullPath(request.Output!);
         Directory.CreateDirectory(output);
         foreach (var package in request.Packages)
         {
