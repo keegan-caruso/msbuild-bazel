@@ -2,7 +2,6 @@
 
 load("//msbuild/private:group_metadata.bzl", _declare_group = "declare_group")
 load("//msbuild/private:paths.bzl", "safe_relative_path")
-load("//msbuild/private:providers.bzl", "MSBuildCompileMembershipInfo")
 
 ProjectGroupInfo = provider(
     doc = "A declared MSBuild group and its reachable group metadata.",
@@ -30,24 +29,6 @@ ProjectGroupContractsInfo = provider(
         "contracts": "Contract files keyed by canonical group label.",
         "plans": "Scoped declaration plans keyed once by the Sync target.",
         "selection_errors": "Closure-specific Build diagnostics indexed once by Sync.",
-        "configuration": "Shared MSBuild configuration.",
-        "framework": "Optional shared target framework override.",
-        "dotnet": "SDK host used for evaluation.",
-        "sdk": "SDK files used for evaluation.",
-        "sdk_identity": "Shared identity of the declared SDK artifact set.",
-        "sdk_version": "SDK version used for evaluation.",
-        "package_lock": "Default Sync package inventory target, if any.",
-        "restore_sources_only": "Sync uses authored sources and at most one default lock.",
-        "compile_placeholders": "Sync reviewed the C# files as Compile-only inputs.",
-    },
-)
-
-ProjectGroupContractInfo = provider(
-    doc = "A selected group contract and its matching evaluation settings.",
-    fields = {
-        "sync": "Canonical Sync target label.",
-        "group": "Selected ProjectGroupInfo.",
-        "selection_error": "Build diagnostic for this selected group, if any.",
         "configuration": "Shared MSBuild configuration.",
         "framework": "Optional shared target framework override.",
         "dotnet": "SDK host used for evaluation.",
@@ -119,40 +100,5 @@ msbuild_project_group = rule(
         "deps": attr.label_list(providers = [ProjectGroupInfo], doc = "Direct dependencies on other groups."),
         "assembly_names": attr.string_dict(doc = "Optional assembly basename overrides keyed by project path."),
         "executable_projects": attr.string_list(doc = "Owned projects with OutputType Exe. Other projects must be libraries."),
-    },
-)
-
-def _group_contract_impl(ctx):
-    group = ctx.attr.group[ProjectGroupInfo]
-    sync = ctx.attr.sync[ProjectGroupContractsInfo]
-    if sync.plans.get(group.label) != group.plan:
-        fail("Group %s is outside the declared groups for Sync %s" % (group.label, sync.label))
-    providers = [
-        DefaultInfo(files = depset([sync.contracts[group.label]])),
-        ProjectGroupContractInfo(
-            sync = sync.label,
-            group = group,
-            selection_error = sync.selection_errors.get(group.label),
-            configuration = sync.configuration,
-            framework = sync.framework,
-            dotnet = sync.dotnet,
-            sdk = sync.sdk,
-            sdk_identity = sync.sdk_identity,
-            sdk_version = sync.sdk_version,
-            package_lock = sync.package_lock,
-            restore_sources_only = sync.restore_sources_only,
-            compile_placeholders = sync.compile_placeholders,
-        ),
-        coverage_common.instrumented_files_info(ctx, dependency_attributes = ["group"]),
-    ]
-    if MSBuildCompileMembershipInfo in ctx.attr.sync:
-        providers.append(ctx.attr.sync[MSBuildCompileMembershipInfo])
-    return providers
-
-msbuild_group_contract = rule(
-    implementation = _group_contract_impl,
-    attrs = {
-        "sync": attr.label(providers = [ProjectGroupContractsInfo], mandatory = True, doc = "Grouped Sync target preparing the contract."),
-        "group": attr.label(providers = [ProjectGroupInfo], mandatory = True, doc = "Group to select from that target's reachable groups."),
     },
 )

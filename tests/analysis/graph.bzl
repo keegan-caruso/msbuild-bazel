@@ -1,7 +1,7 @@
 """Shared graph fixtures, inputs and execution policy."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildToolInfo", "msbuild_file_binding", "msbuild_graph", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_tool")
+load("//msbuild:defs.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_output", "msbuild_graph_restore", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_tool")
 load(":graph_coverage.bzl", "coverage_tests")
 load(":graph_layouts.bzl", "layouts_tests")
 load(":graph_partitions.bzl", "partitions_tests")
@@ -23,8 +23,9 @@ def _inputs(env, targets):
     env.expect.that_collection(paths(build.inputs)).contains_at_least(["tests/analysis/fixture.nupkg", "tests/analysis/package.validated.json"])
     env.expect.that_collection(paths(build.inputs)).not_contains("tests/analysis/package.package")
     env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/tree/bin")
-    env.expect.that_str(targets.tool[MSBuildToolInfo].entry_point).equals("Tasks.dll")
-    env.expect.that_str(targets.tool[MSBuildToolInfo].directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
+    env.expect.that_str(targets.tool[MSBuildBindingInfo].tool.entry_point).equals("Tasks.dll")
+    env.expect.that_str(targets.tool[MSBuildBindingInfo].tool.directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
+    env.expect.that_str(targets.tool[MSBuildBindingInfo].property_name).equals("TaskLocation")
 
 def _node_policy(env, targets, restricted):
     build = action(targets.prepared, "MSBuildGraph")
@@ -51,12 +52,11 @@ def graph_tests(name):
 
     common = {"runner": ":runner_payload", "contract": "contract.json", "srcs": ["App.csproj", "Source.cs"], "tags": ["manual"]}
     msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"}, tags = ["manual"])
-    msbuild_tool(name = "task_tool", layout = ":tool_layout", entry_point = "Tasks.dll", tags = ["manual"])
-    msbuild_file_binding(name = "binding", tool = ":task_tool", property_name = "TaskLocation", tags = ["manual"])
+    msbuild_tool(name = "task_tool", layout = ":tool_layout", entry_point = "Tasks.dll", property_name = "TaskLocation", tags = ["manual"])
     msbuild_nuget_package(name = "package", package_id = "Fixture", version = "1.0.0", archive = "fixture.nupkg", archive_sha256 = "0" * 64, content_hash = "eA==", tags = ["manual"])
     msbuild_package_lock(name = "package_lock", packages = [":package"], tags = ["manual"])
     msbuild_graph_output(name = "tree", graph = ":prepared", path = "bin", directory = True, tags = ["manual"])
-    msbuild_graph(name = "graph", input_paths = {":tree": "prepared"}, package_lock = ":package_lock", bindings = [":binding"], project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Exe"]}, **common)
+    msbuild_graph(name = "graph", input_paths = {":tree": "prepared"}, package_lock = ":package_lock", bindings = [":task_tool"], project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Exe"]}, **common)
     msbuild_graph(name = "prepared", restore = ":safe_restore", **common)
     analysis_test(name = name + "_inputs", targets = {"graph": ":graph", "tool": ":task_tool", "layout": ":tool_layout", "package": ":package"}, impl = _inputs)
 
@@ -103,5 +103,5 @@ def graph_tests(name):
         impl = lambda env, targets: _node_policy(env, targets, True),
     )
     msbuild_graph_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])
-    msbuild_tool(name = "unsafe_tool", layout = ":tool_layout", entry_point = "../Tasks.dll", tags = ["manual"])
+    msbuild_tool(name = "unsafe_tool", layout = ":tool_layout", entry_point = "../Tasks.dll", property_name = "TaskLocation", tags = ["manual"])
     failure_test(name + "_tool_escape", ":unsafe_tool", "Tool entry_point must be a safe")

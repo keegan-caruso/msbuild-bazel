@@ -163,10 +163,10 @@ internal sealed partial class Scenario
         {
             ("graph", "msbuild_graph", "cache_restore", "False"),
             ("sync", "msbuild_sync", "contract_only", "True"),
-            ("defs", "msbuild_app", "tests", "[]"),
+            ("defs", "msbuild_workspace", "tests", "[]"),
         })
         {
-            string project = macro == "msbuild_app" ? "project = \"App.csproj\", " : "";
+            string project = macro == "msbuild_workspace" ? "project = \"App.csproj\", " : "";
             Write(Path.Combine(retired, "BUILD.bazel"), $$"""
                 load("@rules_msbuild//msbuild:{{file}}.bzl", "{{macro}}")
                 {{macro}}(name = "probe", {{project}}{{option}} = select({"//conditions:default": {{defaultValue}},}))

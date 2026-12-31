@@ -1,4 +1,4 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_generated_nuget_package", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_package_lock")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_nuget_package", "msbuild_package_lock")
 load(":publish_host.bzl", "publish_host")
 
 publish_host(
@@ -24,7 +24,7 @@ msbuild_graph_output(
     path = "bin/Package/packages/SourceSdk.Package.1.0.0.nupkg",
 )
 
-msbuild_generated_nuget_package(
+msbuild_nuget_package(
     name = "package",
     archive = ":pack",
     package_id = "SourceSdk.Package",

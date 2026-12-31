@@ -19,7 +19,13 @@ def package_archive_staging(file):
         fail("Line break in graph staging path: " + repr(destination))
     return (file, destination)
 
-def _package(ctx, generated = False):
+def _package(ctx):
+    generated = not ctx.file.archive.is_source
+    if generated:
+        if ctx.attr.content_hash or ctx.attr.archive_sha256:
+            fail("Generated NuGet packages must not specify content_hash or archive_sha256")
+    elif not ctx.attr.content_hash or not ctx.attr.archive_sha256:
+        fail("Acquired NuGet packages require content_hash and archive_sha256")
     output = ctx.actions.declare_directory(ctx.label.name + ".package")
     request = ctx.actions.declare_file(ctx.label.name + ".package.json")
     validation = ctx.actions.declare_file(ctx.label.name + ".validated.json")
@@ -55,20 +61,8 @@ msbuild_nuget_package = rule(implementation = _package, attrs = {
     "package_id": attr.string(mandatory = True),
     "version": attr.string(mandatory = True),
     "archive": attr.label(allow_single_file = [".nupkg"], mandatory = True),
-    "content_hash": attr.string(mandatory = True),
-    "archive_sha256": attr.string(mandatory = True),
-    "deps": attr.label_list(providers = [MSBuildPackageInfo]),
-}, toolchains = ARTIFACT_TOOLCHAINS)
-
-def _generated_package(ctx):
-    if ctx.file.archive.is_source:
-        fail("Generated NuGet packages must be Bazel action outputs; use msbuild_nuget_package for acquired archives")
-    return _package(ctx, generated = True)
-
-msbuild_generated_nuget_package = rule(implementation = _generated_package, attrs = {
-    "package_id": attr.string(mandatory = True),
-    "version": attr.string(mandatory = True),
-    "archive": attr.label(allow_single_file = [".nupkg"], mandatory = True),
+    "content_hash": attr.string(doc = "Required for acquired source .nupkg archives; omit for Bazel-produced packages."),
+    "archive_sha256": attr.string(doc = "Required for acquired source .nupkg archives; omit for Bazel-produced packages."),
     "deps": attr.label_list(providers = [MSBuildPackageInfo]),
 }, toolchains = ARTIFACT_TOOLCHAINS)
 

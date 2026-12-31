@@ -112,11 +112,9 @@ internal static partial class Program
         File.WriteAllText(script, HostScript);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(script, (UnixFileMode)493);
         List<string> lines = [
-            """load("@rules_msbuild//msbuild:defs.bzl","msbuild_nuget_package","msbuild_test_tool","msbuild_graph","msbuild_graph_layout","msbuild_layout","msbuild_runtime","msbuild_graph_test")""",
+            """load("@rules_msbuild//msbuild:defs.bzl","msbuild_nuget_package","msbuild_graph","msbuild_graph_layout","msbuild_layout","msbuild_runtime","msbuild_graph_test")""",
             PackageDeclaration(root, "suite-runner/vstest.nupkg", "suite_runner_archive", "Microsoft.TestPlatform.CLI", "17.14.1"),
             PackageDeclaration(root, GetRelativePath(root, adapter), "suite_adapter_archive", "xunit.runner.visualstudio", version),
-            """msbuild_test_tool(name="suite_runner",package=":suite_runner_archive",path="contentFiles/any/net9.0/vstest.console.dll")""",
-            $"""msbuild_test_tool(name="suite_adapter",package=":suite_adapter_archive",path={Serialize(adapterPath)})""",
             ToolGraph(root, false),
             """msbuild_layout(name="suite_source_runtime",paths={":app_source_runtime":".",":suite_probe_layout":"probe","suite-host/host.sh":"host.sh","suite-host/runtime-inventory.json":"runtime-inventory.json"})""",
             $"""msbuild_runtime(name="suite_host",layout=":suite_source_runtime",entry_point="host.sh",runtime_identifier="linux-arm64",version="{RuntimeVersion}")""",
@@ -140,7 +138,7 @@ internal static partial class Program
                 option = $"test_settings=\":{label}_settings\"";
                 test["settings"] = label + "_settings.runsettings";
             }
-            lines.Add($"""msbuild_graph_test({attrs},runtime_host=":suite_host",test_protocol="vstest",test_runner=":suite_runner",test_adapters=[":suite_adapter"],size="large",{option})""");
+            lines.Add($$"""msbuild_graph_test({{attrs}},runtime_host=":suite_host",test_protocol="vstest",test_runner={":suite_runner_archive":"contentFiles/any/net9.0/vstest.console.dll"},test_adapters={":suite_adapter_archive":{{Serialize(adapterPath)}}},size="large",{{option}})""");
         }
         lines.Add($"test_suite(name=\"runtime_suites\",tests={Serialize(tests.Select(t => t.Text("target")))})");
         File.AppendAllText(Combine(root, "BUILD.bazel"), "\n" + string.Join('\n', lines) + "\n");

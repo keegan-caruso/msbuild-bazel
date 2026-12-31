@@ -25,7 +25,7 @@ internal sealed partial class Scenario
         Write("SdkProbe/packages.lock.json", """{"version":1,"dependencies":{".NETStandard,Version=v2.1":{}}}""");
         Write("mappings.json", """{"projectDefaults":{"preparedRestore":false}}""");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_group_contract", "msbuild_project_group")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock")
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
             exports_files(["global.json"])
@@ -39,8 +39,7 @@ internal sealed partial class Scenario
                 srcs = glob(["SdkProbe/*"]), shared_srcs = ["global.json"])
             msbuild_sync(name = "probe_sync", group = ":probe_group", contract_only = True, package_lock = ":lock",
                 mappings = "mappings.json", resolve_references = False)
-            msbuild_group_contract(name = "probe_contract", sync = ":probe_sync", group = ":probe_group")
-            msbuild_graph(name = "probe_build", contract = ":probe_contract", split_outputs = True)
+            msbuild_graph(name = "probe_build", contract = ":probe_sync", split_outputs = True)
             msbuild_sync(name = "whole_contract", projects = ["SdkProbe/SdkProbe.csproj"], srcs = SOURCES,
                 contract_only = True, package_lock = ":lock", mappings = "mappings.json", resolve_references = False)
             msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES, package_lock = ":lock",
