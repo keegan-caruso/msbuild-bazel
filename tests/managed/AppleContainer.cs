@@ -8,9 +8,11 @@ public sealed class ContainerCollection;
 public sealed class AppleContainer : ToolFixture
 {
     [Theory]
-    [InlineData(null, "rules_msbuild-debian13-dev")]
-    [InlineData("local/runtime:arm64", "local/runtime")]
-    public void ImportPinsTheBazelArchiveDigest(string? tag, string repository)
+    [InlineData(null, null, "apple_container_dev_tar", "rules_msbuild-debian13-dev")]
+    [InlineData("full", "local/runtime:arm64", "apple_container_dev_tar", "rules_msbuild-debian13-dev")]
+    [InlineData("managed", null, "apple_container_managed_dev_tar", "rules_msbuild-debian13-managed-dev")]
+    [InlineData("native", "local/native:arm64", "apple_container_native_dev_tar", "rules_msbuild-debian13-native-dev")]
+    public void ImportPinsTheBazelArchiveDigest(string? variant, string? tag, string target, string repository)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container uses POSIX scripts");
         const string script = "scripts/build-apple-container-image.sh";
@@ -18,7 +20,7 @@ public sealed class AppleContainer : ToolFixture
         Write("tools/bazelisk", """
             #!/bin/bash
             set -eu
-            test "$2" = //containers:apple_container_dev_tar
+            test "$2" = "//containers:$TARGET"
             case "$1" in
                 build) touch "worker image.tar" ;;
                 cquery) echo "worker image.tar" ;;
@@ -33,10 +35,10 @@ public sealed class AppleContainer : ToolFixture
                 "image inspect") printf '[{"configuration":{"name":"%s","descriptor":{"digest":"%s"}}}]' "$3" "$DIGEST" ;;
                 "image tag")
                     if [[ "$4" == *@* ]]; then
-                        test "$3" = "${RULES_MSBUILD_CONTAINER_TAG:-rules_msbuild-debian13-dev:arm64}"
+                        test "$3" = "${RULES_MSBUILD_CONTAINER_TAG:-$BUILT}"
                         echo "$4" > tagged
                     else
-                        test "$3" = rules_msbuild-debian13-dev:arm64
+                        test "$3" = "$BUILT"
                         test "$4" = "$RULES_MSBUILD_CONTAINER_TAG"
                         touch retagged
                     fi ;;
@@ -51,11 +53,14 @@ public sealed class AppleContainer : ToolFixture
         {
             ["PATH"] = PathOf("tools") + ":" + Environment.GetEnvironmentVariable("PATH"),
             ["RULES_MSBUILD_BAZELISK"] = PathOf("tools/bazelisk"), ["DIGEST"] = digest,
-            ["RULES_MSBUILD_CONTAINER_ARCH"] = null, ["RULES_MSBUILD_CONTAINER_TAG"] = tag
+            ["RULES_MSBUILD_CONTAINER_ARCH"] = null, ["RULES_MSBUILD_CONTAINER_TAG"] = tag,
+            ["RULES_MSBUILD_CONTAINER_VARIANT"] = variant, ["TARGET"] = target, ["BUILT"] = repository + ":arm64"
         };
         var result = Run("bash", [PathOf("repo", script)], Root, env);
         Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-        const string reference = "repo/.cache/apple-container/arm64/image.ref";
+        var directory = variant is null or "full" ? "arm64" : "arm64/" + variant;
+        var reference = $"repo/.cache/apple-container/{directory}/image.ref";
+        if (tag != null) repository = tag.Split(':')[0];
         Assert.Equal(repository + "@" + digest, Read(reference).Trim());
         Assert.Equal(tag != null, File.Exists(PathOf("repo/retagged")));
         Assert.Equal(Read(reference), Read("repo/tagged"));
@@ -75,6 +80,7 @@ public sealed class AppleContainer : ToolFixture
         const string allowHttp = "RULES_MSBUILD_SHARED_CACHE_ALLOW_HTTP";
         const string acquisition = "RULES_MSBUILD_CONTAINER_ACQUISITION";
         const string arch = "RULES_MSBUILD_CONTAINER_ARCH";
+        const string variant = "RULES_MSBUILD_CONTAINER_VARIANT";
         Write("repo/" + script, File.ReadAllText(Path.Combine(Repository, script)));
         Write("tools/uname", "#!/bin/bash\ncase \"$1\" in -s) echo Darwin;; -m) echo arm64;; esac\n");
         Write("tools/container", "#!/bin/bash\nprintf \"%s\\n\" \"$@\" > \"$CAPTURE/args\"\ncat > \"$CAPTURE/guest\"\n");
@@ -86,7 +92,7 @@ public sealed class AppleContainer : ToolFixture
             ["PATH"] = PathOf("tools") + ":" + Environment.GetEnvironmentVariable("PATH"), ["CAPTURE"] = Root,
             [cacheUrl] = "http://cache.invalid:8080",
             ["RULES_MSBUILD_PROJECT_CACHE_READ_ONLY"] = "1", ["USE_BAZEL_VERSION"] = null,
-            ["RULES_MSBUILD_CONTAINER_IMAGE"] = null, [arch] = null, [acquisition] = null, [socket] = null, [allowHttp] = null
+            ["RULES_MSBUILD_CONTAINER_IMAGE"] = null, [variant] = null, [arch] = null, [acquisition] = null, [socket] = null, [allowHttp] = null
         };
         string[] Capture(params string[] command)
         {
@@ -120,6 +126,18 @@ public sealed class AppleContainer : ToolFixture
         }
         Assert.Contains(args, arg => arg.EndsWith(":/src:ro", StringComparison.Ordinal));
 
+        env[variant] = "unknown";
+        Assert.Contains(variant, Reject());
+        foreach (string tier in new[] { "managed", "native" })
+        {
+            env[variant] = tier;
+            Assert.Contains("build-apple-container-image.sh", Reject());
+            string tierPin = pin.Replace("-dev@", $"-{tier}-dev@", StringComparison.Ordinal);
+            Write($"repo/.cache/apple-container/arm64/{tier}/image.ref", tierPin + "\n");
+            Assert.Contains(tierPin, Capture("true"));
+        }
+        env[variant] = "full";
+        Assert.Contains(pin, Capture("true"));
         env["RULES_MSBUILD_CONTAINER_IMAGE"] = "custom:amd64";
         env[arch] = "amd64";
         Assert.Contains("--rosetta", Capture("true"));

@@ -2,7 +2,7 @@
 
 ## Source-built SDKs and standalone runtimes
 
-Source builds target the pinned Debian 13 ARM64 worker image (`//containers`). Register the appropriate execution platform in `MODULE.bazel`:
+Choose a Debian 13 ARM64 worker image (`//containers`) for the workload. Register the appropriate execution platform in `MODULE.bazel`:
 
 ```starlark
 register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")
@@ -10,9 +10,12 @@ register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build
 
 | Platform in `@rules_msbuild//msbuild/source_native` | Worker image (`//containers`) | Capability |
 | --- | --- | --- |
-| `managed_graph_platform` | `managed_graph_worker` | Managed MSBuild graphs |
+| `managed_graph_platform` | `managed_graph_worker` | Managed MSBuild graphs without a shell |
+| `managed_test_platform` | `managed_test_worker` | Managed graphs and Linux tests using Bazel’s test setup script |
 | `native_runtime_platform` | `native_runtime_worker` | Standalone native CoreCLR/host builds |
 | `source_build_platform` | `source_build_worker` | Full and component VMR SDK builds |
+
+For remote Linux tests, select `managed_test_platform` as both the target (`--platforms`) and execution platform (`--extra_execution_platforms`). The executor must route `rules-msbuild-worker=managed_test_worker` to the corresponding image.
 
 ### Source-built .NET 11 SDK
 

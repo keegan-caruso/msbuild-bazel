@@ -1,10 +1,7 @@
-load("@rules_distroless//distroless:defs.bzl", "cacerts")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
-load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@worker_packages//:packages.bzl", "LAYERS")
-load(":worker_layer.bzl", "worker_layer")
+load("@rules_oci//oci:defs.bzl", "oci_image")
+load(":apple_container.bzl", "apple_container_dev", "apple_container_tools")
+load(":configuration.bzl", "worker_configuration")
+load(":worker_layer.bzl", "worker_packages")
 
 exports_files([
     "debian-trixie.lock.json",
@@ -19,138 +16,14 @@ exports_files(
     visibility = ["//tests/suites:__pkg__"],
 )
 
-py_binary(
-    name = "worker_layer",
-    srcs = ["worker_layer.py"],
-    legacy_create_init = False,
-)
+worker_packages()
 
-# Each package appears in exactly one layer. The dev image adds bsdtar.
-[
-    worker_layer(
-        name = tier + "_packages",
-        tars = ["@debian_trixie//%s/arm64:data" % name for name in packages],
-    )
-    for tier, packages in LAYERS.items()
-]
+worker_configuration()
 
-cacerts(
-    name = "certificates",
-    mode = "0644",
-    package = "@debian_trixie//ca-certificates/arm64:data",
-    tags = ["manual"],
-)
-
-# Configuration files use pkg_files' 0644 mode. The 0777 default is for links.
-pkg_files(
-    name = "accounts",
-    srcs = [
-        "etc/group",
-        "etc/nsswitch.conf",
-        "etc/passwd",
-    ],
-    prefix = "etc",
-)
-
-_MANAGED_DIRECTORIES = {
-    "tmp": "1777",
-    "root": "0700",
-    "home/builder": "0755",
-}
-
-pkg_tar(
-    name = "managed_configuration",
-    srcs = [":accounts"],
-    create_parents = False,
-    empty_dirs = _MANAGED_DIRECTORIES.keys(),
-    mode = "0777",
-    modes = _MANAGED_DIRECTORIES,
-    mtime = 0,
-    owners = {"home/builder": "1000.1000"},
-    portable_mtime = False,
-    stamp = 0,
-    symlinks = {
-        "bin": "usr/bin",
-        "sbin": "usr/sbin",
-        "lib": "usr/lib",
-        "etc/localtime": "../usr/share/zoneinfo/Etc/UTC",
-        "usr/bin/sh": "bash",
-        "usr/bin/awk": "mawk",
-    },
-    tags = ["manual"],
-)
-
-py_binary(
-    name = "glibc",
-    srcs = ["glibc.py"],
-    legacy_create_init = False,
-)
-
-genrule(
-    name = "linker_scripts",
-    srcs = ["@debian_trixie//libc6-dev/arm64:data"],
-    outs = ["linker_scripts.tar"],
-    cmd = "$(execpath :glibc) $(SRCS) $@",
-    tags = ["manual"],
-    tools = [":glibc"],
-)
-
-pkg_files(
-    name = "toolchain_manifest",
-    srcs = ["debian-trixie.lock.json"],
-    renames = {"debian-trixie.lock.json": "etc/rules-msbuild-toolchain.json"},
-)
-
-pkg_tar(
-    name = "native_configuration",
-    srcs = [":toolchain_manifest"],
-    create_parents = False,
-    mode = "0777",
-    mtime = 0,
-    portable_mtime = False,
-    stamp = 0,
-    symlinks = {
-        "usr/sbin/rmt": "rmt-tar",
-        "usr/bin/cc": "clang-22",
-        "usr/bin/c++": "clang++-22",
-    } | {
-        "usr/bin/" + tool: tool + "-22"
-        for tool in [
-            "clang",
-            "clang++",
-            "clang-cpp",
-            "lld",
-            "ld.lld",
-            "llvm-ar",
-            "llvm-nm",
-            "llvm-objcopy",
-            "llvm-objdump",
-            "llvm-ranlib",
-            "llvm-readelf",
-            "llvm-strip",
-            "llvm-config",
-            "llvm-profdata",
-        ]
-    },
-    tags = ["manual"],
-    deps = [":linker_scripts"],
-)
-
-pkg_tar(
-    name = "source_configuration",
-    create_parents = False,
-    mode = "0777",
-    mtime = 0,
-    portable_mtime = False,
-    stamp = 0,
-    symlinks = {"usr/bin/lldb": "lldb-22"},
-    tags = ["manual"],
-)
-
+# Each worker extends the previous tier.
 oci_image(
     name = "managed_graph_worker",
     architecture = "arm64",
-    cmd = ["/bin/bash"],
     env = {
         "LANG": "C.UTF-8",
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -167,10 +40,23 @@ oci_image(
 )
 
 oci_image(
-    name = "native_runtime_worker",
+    name = "managed_test_worker",
     base = ":managed_graph_worker",
+    cmd = ["/bin/bash"],
     tags = ["manual"],
     tars = [
+        ":test_packages",
+        ":test_configuration",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+oci_image(
+    name = "native_runtime_worker",
+    base = ":managed_test_worker",
+    tags = ["manual"],
+    tars = [
+        ":archive_packages",
         ":native_packages",
         ":native_configuration",
     ],
@@ -181,57 +67,34 @@ oci_image(
     name = "source_build_worker",
     base = ":native_runtime_worker",
     tags = ["manual"],
-    tars = [
-        ":source_packages",
-        ":source_configuration",
-    ],
+    tars = [":source_packages"],
     visibility = ["//visibility:public"],
 )
 
-pkg_tar(
-    name = "bazelisk",
-    srcs = ["@container_bazelisk//file"],
-    mode = "0755",
-    package_dir = "/usr/local/bin",
-    tags = ["manual"],
+# Developer guests add Bazelisk and bsdtar to the selected worker.
+apple_container_tools()
+
+apple_container_dev(
+    name = "apple_container_managed_dev",
+    base = ":managed_test_worker",
+    tag = "rules_msbuild-debian13-managed-dev:arm64",
+    tars = [":archive_packages"],
 )
 
-oci_image(
+apple_container_dev(
+    name = "apple_container_native_dev",
+    base = ":native_runtime_worker",
+    tag = "rules_msbuild-debian13-native-dev:arm64",
+)
+
+apple_container_dev(
     name = "apple_container_dev",
     base = ":source_build_worker",
-    env = {
-        "RULES_MSBUILD_BAZELISK": "/usr/local/bin/bazelisk",
-        "RULES_MSBUILD_CONTAINER_PREBUILT": "1",
-        "RULES_MSBUILD_TAR": "/usr/bin/bsdtar",
-    },
-    tags = ["manual"],
+    tag = "rules_msbuild-debian13-dev:arm64",
     tars = [
-        "@debian_trixie//libarchive-tools/arm64:data",
-        ":bazelisk",
+        ":debug_packages",
+        ":debug_configuration",
     ],
-    visibility = ["//visibility:public"],
-)
-
-oci_image_index(
-    name = "apple_container_index",
-    images = [":apple_container_dev"],
-    tags = ["manual"],
-)
-
-py_binary(
-    name = "oci_archive",
-    srcs = ["oci_archive.py"],
-    legacy_create_init = False,
-)
-
-genrule(
-    name = "apple_container_dev_tar",
-    srcs = [":apple_container_index"],
-    outs = ["apple_container_dev.tar"],
-    cmd = "$(execpath :oci_archive) $(SRCS) rules_msbuild-debian13-dev:arm64 $@",
-    tags = ["manual"],
-    tools = [":oci_archive"],
-    visibility = ["//visibility:public"],
 )
 
 filegroup(
@@ -239,6 +102,8 @@ filegroup(
     testonly = True,
     srcs = [
         "BUILD.bazel",
+        "apple_container.bzl",
+        "configuration.bzl",
         "dependencies.bzl",
         "worker_layer.bzl",
     ],

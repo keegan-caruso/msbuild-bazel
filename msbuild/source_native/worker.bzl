@@ -6,7 +6,11 @@ MANAGED_WORKER = [
     str(Label("//msbuild:debian13_managed_graph")),
 ]
 
-NATIVE_WORKER = MANAGED_WORKER + [
+MANAGED_TEST_WORKER = MANAGED_WORKER + [
+    str(Label("//msbuild:debian13_managed_test")),
+]
+
+NATIVE_WORKER = MANAGED_TEST_WORKER + [
     str(Label("//msbuild:debian13_native_runtime")),
 ]
 

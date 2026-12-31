@@ -45,6 +45,20 @@ bash scripts/run-apple-container.sh bash -lc '
 '
 ```
 
+The default `full` image supports VMR builds and SOS. For a smaller guest, set `RULES_MSBUILD_CONTAINER_VARIANT` to `managed` for downloaded SDK projects or `native` for standalone runtime builds. Use the same value for both scripts. Each variant has its own digest pin.
+
+```sh
+export RULES_MSBUILD_CONTAINER_VARIANT=managed
+bash scripts/build-apple-container-image.sh
+bash scripts/run-apple-container.sh bash -ec '
+  cp -R examples/quickstart /my-app
+  ln -s /workspace /msbuild-bazel
+  cd /my-app
+  bazelisk run //:app
+  bazelisk test //:tests
+'
+```
+
 After updating the Debian package snapshot or package list in `containers/`, run `bazelisk run @debian_trixie//:lock`, update `msbuild/debian-trixie.sha256` with the SHA-256 of `containers/debian-trixie.lock.json`, and rebuild the image.
 
 ## Pull requests and releases

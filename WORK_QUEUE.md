@@ -42,14 +42,7 @@ All four phases merged: Tier 1 ([#529](https://github.com/keegan-caruso/msbuild-
 
 ### Worker image minimization
 
-Queued per-workload reductions for the Debian 13 ARM64 worker and dev images using the declarative layers from [#528](https://github.com/keegan-caruso/msbuild-bazel/pull/528).
-
-| Item | Status | Scope | Notes / acceptance |
-| --- | --- | --- | --- |
-| WI01 · Managed Linux test worker tier | `queued` | Add a minimal `managed_test_worker` tier above `managed_graph_worker` with only the POSIX utilities Bazel's `test-setup.sh` needs (`coreutils`, etc.) so Linux remote tests no longer require `native_runtime_worker` (611 MiB). | Wire worker platform/docs (`docs/advanced.md`, `docs/support.md`) and verify `worker_layers` analysis and `cross_os_execution` remote test runs. |
-| WI02 · Trim `managed_graph_worker` | `queued` | Remove the redundant `ca-certificates` package from `_MANAGED` in `containers/dependencies.bzl` (keeping `rules_distroless` `:certificates` and `libssl3t64`) to drop `openssl`, `openssl-provider-legacy`, and `debconf`; audit moving `bash` (+ `mawk`/`debianutils`/`libtinfo6`) to shell/test tiers. | Verify TLS/HTTPS, `worker_layers`, direct `dotnet exec` graph execution, and managed RBE actions on the trimmed image. |
-| WI03 · Move LLDB out of `source_build_worker` | `queued` | Move `liblldb-22-dev`, `lldb-22`, `python3-lldb-22`, `liblldb-22`, and `libpython3.13` out of `source_build_worker` into an optional SOS / `apple_container_dev` layer. | Verify full/split VMR SDK builds without LLDB and keep SOS plugin loading qualified on the LLDB-enabled image. |
-| WI04 · Lighter dev guest image variants | `queued` | Add lighter Apple Container dev image target(s) built on `managed_test_worker` / `native_runtime_worker` (adding `libarchive-tools` + Bazelisk) alongside the full `source_build_worker`-based `apple_container_dev`. | Verify reproducible `oci_archive` output and quickstart/native guest runs without pulling VMR dependencies. |
+WI01–WI04 and the container BUILD split are tracked in [#537](https://github.com/keegan-caruso/msbuild-bazel/pull/537). See the PR for worker, guest and SDK validation.
 
 ### Blocked follow-ups
 

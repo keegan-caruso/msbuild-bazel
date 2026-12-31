@@ -15,7 +15,7 @@ internal sealed partial class Scenario
         string Remote(string name, string verb, string[] args, params string[] required)
         {
             string log = Log(name);
-            string tier = verb == "test" ? "native_runtime" : "managed_graph";
+            string tier = verb == "test" ? "managed_test" : "managed_graph";
             string platform = "@rules_msbuild//msbuild/source_native:" + tier + "_platform";
             string[] target = verb == "test" ? ["--platforms=" + platform, "--nocache_test_results", "--test_output=errors"] : [];
             string result = Bazel([verb, "--remote_executor=" + (verb == "test" ? testEndpoint : endpoint),
@@ -109,7 +109,7 @@ internal sealed partial class Scenario
             Complete(start);
             VerifyProtocol(xml);
             if (testEndpoint.Length == 0) continue;
-            // Bazel's test setup script needs the larger tier's shell utilities.
+            // Bazel's test setup script needs the managed test worker's shell utilities.
             Remote(protocol + "-linux", "test", ["//:tests"], "TestRunner");
             string linuxXml = Path.Combine(evidence, protocol + "-linux.xml");
             Copy(TestLogs + "/test.xml", linuxXml);

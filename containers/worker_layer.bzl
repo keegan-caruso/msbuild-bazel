@@ -1,6 +1,8 @@
 """Build a worker layer from a list of Debian package tars."""
 
 load("@rules_distroless//distroless:defs.bzl", "flatten")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("@worker_packages//:packages.bzl", "LAYERS")
 
 def _trim(ctx):
     output = ctx.actions.declare_file(ctx.label.name + ".tar")
@@ -22,21 +24,27 @@ _trim_layer = rule(
     },
 )
 
-def worker_layer(name, tars):
-    """Flatten package tars, preserving their order, then remove unused files.
+def worker_packages(name = "packages"):
+    """Flatten and trim each disjoint set of locked Debian packages.
 
     Args:
-        name: Output layer target.
-        tars: Ordered package archives for this layer.
+        name: Suffix of the package tar target for each tier.
     """
-    flatten(
-        name = name + "_untrimmed",
-        deduplicate = True,
-        tags = ["manual"],
-        tars = tars,
+    py_binary(
+        name = "worker_layer",
+        srcs = ["worker_layer.py"],
+        legacy_create_init = False,
     )
-    _trim_layer(
-        name = name,
-        src = ":" + name + "_untrimmed",
-        tags = ["manual"],
-    )
+    for tier, packages in LAYERS.items():
+        layer = tier + "_" + name
+        flatten(
+            name = layer + "_untrimmed",
+            deduplicate = True,
+            tags = ["manual"],
+            tars = ["@debian_trixie//%s/arm64:data" % package for package in packages],
+        )
+        _trim_layer(
+            name = layer,
+            src = ":" + layer + "_untrimmed",
+            tags = ["manual"],
+        )

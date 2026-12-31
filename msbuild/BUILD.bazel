@@ -49,6 +49,13 @@ constraint_value(
     constraint_setting = ":managed_graph_environment",
 )
 
+constraint_setting(name = "managed_test_environment")
+
+constraint_value(
+    name = "debian13_managed_test",
+    constraint_setting = ":managed_test_environment",
+)
+
 constraint_setting(name = "native_runtime_environment")
 
 constraint_value(

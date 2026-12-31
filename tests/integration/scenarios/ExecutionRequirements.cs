@@ -86,7 +86,10 @@ internal sealed partial class Scenario
         foreach (var label in new[] { "//:native", "//:full" })
             Contains(Fails("aquery", label, generic, "--lockfile_mode=off"), "While resolving toolchains for target " + label);
 
-        const string native = generic + ",@rules_msbuild//msbuild/source_native:native_runtime_platform";
+        const string managedTest = generic + ",@rules_msbuild//msbuild/source_native:managed_test_platform";
+        Contains(Fails("aquery", "//:native", managedTest, "--lockfile_mode=off"), "While resolving toolchains for target //:native");
+
+        const string native = managedTest + ",@rules_msbuild//msbuild/source_native:native_runtime_platform";
         Contains(Fails("aquery", "//:full", native, "--lockfile_mode=off"), "While resolving toolchains for target //:full");
 
         var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)|RuntimeNative|SourceSdk(Build|Component.*|Assemble)\", set(//:graph //:restore //:tool_layout //:bootstrap //:native //:full //:split))",
