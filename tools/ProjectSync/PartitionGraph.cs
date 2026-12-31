@@ -34,6 +34,7 @@ internal sealed class PartitionGraph
     {
         var graph = evaluated.Graph;
         string PathOf(ProjectGraphNode node) => evaluated.Relative(node.ProjectInstance.FullPath);
+        static bool IsDispatchProperty(string key) => key is "IsGraphBuild" or "TargetFramework";
         var owners = new SortedDictionary<string, List<ProjectGraphNode>>(StringComparer.Ordinal);
         var references = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
         var frontier = new Dictionary<ProjectGraphNode, string[]>();
@@ -42,10 +43,11 @@ internal sealed class PartitionGraph
             var project = node.ProjectInstance;
             var path = PathOf(node);
             // Re-rooting a project must reproduce its global properties.
-            // Keep the original coordinator whenever an edge adds or changes
+            // Keep the original coordinator whenever an edge adds, removes or changes
             // properties, including TraversalGlobalProperties overrides.
-            if (project.GlobalProperties.Any(pair => pair.Key is not ("IsGraphBuild" or "TargetFramework") &&
-                evaluated.EvaluationProperties.GetValueOrDefault(pair.Key) != pair.Value) ||
+            var globals = project.GlobalProperties;
+            if (globals.Any(pair => !IsDispatchProperty(pair.Key) && evaluated.EvaluationProperties.GetValueOrDefault(pair.Key) != pair.Value) ||
+                evaluated.EvaluationProperties.Keys.Any(key => !IsDispatchProperty(key) && !globals.ContainsKey(key)) ||
                 GraphProjectKind.IsTraversal(project) && (project.GetPropertyValue("TraversalGlobalProperties").Length != 0 ||
                     project.GetItems("ProjectReference").Any(item => !string.IsNullOrWhiteSpace(item.GetMetadataValue("AdditionalProperties").Trim(';')))))
             {
