@@ -16,7 +16,12 @@ internal static class GraphGenerator
         }
     }
 
-    internal static void Run(SyncOptions options) => Evaluate(options, PublishGraph);
+    internal static void Run(SyncOptions options, Action<EvaluatedGraph>? onEvaluated = null) =>
+        Evaluate(options, (evaluated, qualified, contract, resolved) =>
+        {
+            onEvaluated?.Invoke(evaluated);
+            PublishGraph(evaluated, qualified, contract, resolved);
+        });
 
     internal static void Evaluate(SyncOptions options, Action<EvaluatedGraph, AnalyzedGraph, GraphContract, SyncOptions> consume,
         Action<EvaluatedGraph, AnalyzedGraph, GraphContract>? verifyBeforeQualification = null)
