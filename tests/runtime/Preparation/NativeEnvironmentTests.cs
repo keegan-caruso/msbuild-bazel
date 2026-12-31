@@ -16,6 +16,12 @@ internal static partial class Preparation
                 "Expected LLVM 22.1.8 for ARM64 in " + name);
         }
 
+        // Clang still needs GCC's libraries, development headers and binutils.
+        foreach (var name in new[] { "libstdc++-14-dev", "libgcc-14-dev", "binutils", "libc6-dev", "mawk", "bash", "curl" })
+            Require(packages.ContainsKey(name), "Missing Debian worker dependency " + name);
+        foreach (var name in new[] { "gcc", "g++", "dpkg-dev", "make-guile", "locales", "dash" })
+            Require(!packages.ContainsKey(name), "Unexpected Debian worker dependency " + name);
+
         var temporary = Directory.CreateTempSubdirectory("runtime-environment-");
         try
         {

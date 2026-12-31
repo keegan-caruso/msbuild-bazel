@@ -20,12 +20,13 @@ build_vmr() {
     # Pass the properties to the VMR and to child MSBuild processes launched
     # by individual repos. Never repack signed inputs or component handoffs.
     export Deterministic=true DeterministicTimestamp=1980-01-01T00:00:00Z
-    log_build /usr/bin/time -v -o build.time ./build.sh -sb --clean-while-building \
+    local TIMEFORMAT='VMR elapsed %3R s, user %3U s, system %3S s'
+    time log_build ./build.sh -sb --clean-while-building \
         --configuration Release --arch arm64 --official-build-id 20261119.4 \
         --source-repository https://github.com/dotnet/dotnet \
         --source-version d203efbcc95e6e682202de9bfe890a1bfd20a3f9 /p:BuildInParallel=false \
         /p:Deterministic="$Deterministic" /p:DeterministicTimestamp="$DeterministicTimestamp"
-    cat build.time repositories.log >&2
+    cat repositories.log >&2
 }
 
 write_report() {
