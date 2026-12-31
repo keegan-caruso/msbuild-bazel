@@ -31,7 +31,13 @@ func (extension) KnownDirectives() []string {
 // Only the root file controls the single evaluation for the entire workspace.
 func (extension) Configure(context.Context, config.ConfigureArgs) error { return nil }
 
-const generatedAttrs = "project projects srcs shared_srcs framework deps groups output_path output_type assembly_name package_lock contract graph target test_protocol test_coverage full_sync managed_sdk"
+var generatedAttrs = map[string]bool{
+	"project": true, "projects": true, "srcs": true, "shared_srcs": true,
+	"framework": true, "deps": true, "groups": true, "output_path": true,
+	"output_type": true, "assembly_name": true, "package_lock": true,
+	"contract": true, "graph": true, "target": true, "test_protocol": true,
+	"test_coverage": true, "full_sync": true, "managed_sdk": true,
+}
 
 func (extension) Kinds() []rule.KindInfo {
 	var kinds []rule.KindInfo
@@ -39,11 +45,12 @@ func (extension) Kinds() []rule.KindInfo {
 		"msbuild_contract", "msbuild_library", "msbuild_binary", "msbuild_test",
 		"msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_test",
 	} {
-		attrs := map[string]bool{}
-		for _, key := range strings.Fields(generatedAttrs) {
-			attrs[key] = true
-		}
-		kinds = append(kinds, rule.KindInfo{Name: name, LoadedFrom: label.Label{Repo: "rules_msbuild", Pkg: "msbuild", Name: "defs.bzl"}, NonEmptyAttrs: map[string]bool{}, MergeableAttrs: attrs})
+		kinds = append(kinds, rule.KindInfo{
+			Name:           name,
+			LoadedFrom:     label.Label{Repo: "rules_msbuild", Pkg: "msbuild", Name: "defs.bzl"},
+			NonEmptyAttrs:  map[string]bool{},
+			MergeableAttrs: generatedAttrs,
+		})
 	}
 	return kinds
 }
@@ -207,12 +214,19 @@ func reconcile(gen []*rule.Rule, f *rule.File) (language.GenerateResult, error) 
 				return none, fmt.Errorf("retired target %q now conflicts with a macro output", old.Name())
 			}
 			for _, key := range old.AttrKeys() {
-				if kept(old, key) || (key != "name" && key != collector && !slices.Contains(strings.Fields(generatedAttrs), key)) {
+				if kept(old, key) || (key != "name" && key != collector && !generatedAttrs[key]) {
 					return none, fmt.Errorf("cannot remove %s with custom attribute %s; mark the rule # keep or remove it manually", old.Name(), key)
 				}
 			}
 			result.Empty = append(result.Empty, rule.NewRule(old.Kind(), old.Name()))
 			continue
+		}
+		if next.Kind() != old.Kind() {
+			for _, key := range old.AttrKeys() {
+				if generatedAttrs[key] && next.Attr(key) == nil && kept(old, key) {
+					return none, fmt.Errorf("cannot change %s to %s with protected attribute %s", old.Name(), next.Kind(), key)
+				}
+			}
 		}
 		update = append(update, old)
 	}
