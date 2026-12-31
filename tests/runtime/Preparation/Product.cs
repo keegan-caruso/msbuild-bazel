@@ -115,7 +115,9 @@ internal static partial class Preparation
 
         var labels = WriteAppGraph(root, sdk);
         File.Copy(Combine(Example, "runtime_product.bzl"), Combine(root, "runtime_product.bzl"));
-        File.Copy(Combine(Upstream, "runtime_product_test.py"), Combine(root, "runtime_product_test.py"));
+        Directory.CreateDirectory(Combine(root, "verifier"));
+        foreach (string file in new[] { "Verify.csproj", "Program.cs", "contract.json", "test.sh" })
+            File.Copy(Combine(Upstream, "verifier", file), Combine(root, "verifier", file));
 
         var files = new Dictionary<string, string>();
         foreach (var (group, name) in coreclr.AsObject())
@@ -138,7 +140,7 @@ internal static partial class Preparation
             register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")
             bazel_dep(name="platforms",version="1.1.0")
             bazel_dep(name="rules_pkg",version="1.4.0")
-            bazel_dep(name="rules_python",version="2.5.2")
+            bazel_dep(name="rules_shell",version="0.10.0")
 
             """);
         File.AppendAllText(Combine(root, "BUILD.bazel"), $"""

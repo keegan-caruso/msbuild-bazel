@@ -20,8 +20,23 @@ exports_files(
 )
 
 exports_files(
-    ["upstream/Qualification/Products.cs"],
+    [
+        "upstream/Qualification/Products.cs",
+        "upstream/verifier/Program.cs",
+    ],
     visibility = ["//tests/runtime:__pkg__"],
+)
+
+filegroup(
+    name = "runtime_verifier",
+    testonly = True,
+    srcs = [
+        "upstream/verifier/Program.cs",
+        "upstream/verifier/Verify.csproj",
+        "upstream/verifier/contract.json",
+        "upstream/verifier/test.sh",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
 )
 
 filegroup(

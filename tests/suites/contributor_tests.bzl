@@ -97,7 +97,7 @@ def contributor_tests(name = "contributor_tests"):
             "//containers:debian-trixie.lock.json",
             "//msbuild/source_runtime:10.0.16/source.json",
             "//msbuild/source_runtime:10.0.16/linux-arm64/nuget.lock.json",
-            _UPSTREAM + "runtime_product_test.py",
+            "//tests/graph_build:runtime_verifier",
             "scripts/toolchains.json",
         ],
     )

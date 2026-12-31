@@ -48,13 +48,16 @@ internal static partial class Program
         var module = File.ReadAllText(Combine(target, "MODULE.bazel"));
         Require(!module.Contains("/producer/") && module.Contains("https://example.invalid/source.tar.gz"), "Module relocation");
         Require(!Directory.Exists(Combine(target, "app/bin")) && !Directory.Exists(Combine(target, "bazel-bin")), "Unexpected output");
+        foreach (var file in new[] { "verifier/Verify.csproj", "verifier/Program.cs", "verifier/contract.json", "verifier/test.sh" })
+            Require(File.ReadAllText(Combine(target, file)) == file, "Missing runtime verifier input " + file);
 
         var query = SyncQuery(root, Combine(temp, "query"));
         Require(query.ArgumentList.Contains("--batch") && query.ArgumentList.Contains("labels(srcs, //:sync)") &&
             query.WorkingDirectory == root && query.Environment["USE_BAZEL_VERSION"] ==
                 (Env("USE_BAZEL_VERSION") ?? File.ReadAllText(Combine(Repo, ".bazelversion")).Trim()), "Sync query");
         Publish(root, sync, SyncInputs("//:Code.cs\n@@_main//:native/coreclr.sh\n"));
-        Require(!Directory.Exists(Combine(sync, "app")) && !File.Exists(Combine(sync, "runtime-product.json")), "Unexpected product inputs");
+        Require(!Directory.Exists(Combine(sync, "app")) && !Directory.Exists(Combine(sync, "verifier")) &&
+            !File.Exists(Combine(sync, "runtime-product.json")), "Unexpected product inputs");
         foreach (var dir in new[] { target, sync })
         {
             Require(File.Exists(Combine(dir, "MODULE.bazel.lock")) && File.ReadAllText(Combine(dir, "Code.cs")) == "Code.cs" &&
