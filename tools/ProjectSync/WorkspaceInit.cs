@@ -24,7 +24,8 @@ internal static class WorkspaceInit
                 throw new InvalidDataException($"Refusing to replace {name}. For an initialized workspace run bazel run //:sync instead.");
             }
         }
-        var description = Describe(root, sdk, args);
+        var global = WorkspaceSdk.ValidateIfPresent(root, Path.GetFileName(sdk));
+        var description = Describe(root, global, args);
         var stage = Directory.CreateTempSubdirectory("msbuild-init-");
         try
         {
@@ -73,6 +74,7 @@ internal static class WorkspaceInit
 
     internal static bool Refresh(string root, string sdk, bool packages)
     {
+        var global = WorkspaceSdk.ValidateIfPresent(root, Path.GetFileName(sdk));
         var path = Path.Combine(root, "BUILD.bazel");
         if (!File.Exists(path))
         {
@@ -90,7 +92,7 @@ internal static class WorkspaceInit
         {
             throw new InvalidDataException("Edited BUILD.bazel. Remove the ProjectSync selection comment to maintain targets manually.");
         }
-        var description = Describe(root, sdk, selection);
+        var description = Describe(root, global, selection);
         if (description.HasPackages != packages)
         {
             throw new InvalidDataException("Changing between a package-free workspace and NuGet requires an explicit package registration change.");
@@ -99,7 +101,7 @@ internal static class WorkspaceInit
         return true;
     }
 
-    private static Description Describe(string root, string sdk, string[] args)
+    private static Description Describe(string root, bool global, string[] args)
     {
         var selection = args;
         var (mappingPath, workspace, solutionValue, projectValue, testValues) = ParseSelection(args);
@@ -114,18 +116,6 @@ internal static class WorkspaceInit
                 entries.Add(WorkspaceView.Safe(test));
             }
         }
-        var global = File.Exists(Path.Combine(root, "global.json"));
-        if (global)
-        {
-            using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "global.json")),
-                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            if (json.RootElement.TryGetProperty("sdk", out var settings) && settings.TryGetProperty("version", out var pin) &&
-                pin.GetString() != Path.GetFileName(sdk))
-            {
-                throw new InvalidDataException($"global.json requests {pin.GetString()} but Bazel selected {Path.GetFileName(sdk)}. Match the SDK declaration in MODULE.bazel before initializing.");
-            }
-        }
-        Console.WriteLine($"Using registered SDK {Path.GetFileName(sdk)}");
         var properties = new Dictionary<string, string>(mappings.Properties, StringComparer.OrdinalIgnoreCase)
         {
             ["Configuration"] = "Release",

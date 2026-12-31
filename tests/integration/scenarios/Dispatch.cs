@@ -122,6 +122,7 @@ internal sealed partial class Scenario
             case "visual_basic": VisualBasic(); break;
             case "windows_archives": WindowsArchivesTests(); break;
             case "worker_sdk": WorkerSdk(); break;
+            case "workspace_sdk": WorkspaceSdk(); break;
             default: throw new ArgumentException(name);
         }
     }

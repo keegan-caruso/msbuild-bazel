@@ -312,6 +312,13 @@ integration(name = "init")
 
 integration(name = "init_tests")
 
+integration(
+    name = "workspace_sdk",
+    data = ["sdk-11.0.101.metadata.json"],
+    env = {"WORKSPACE_SDK_METADATA": "$(rootpath sdk-11.0.101.metadata.json)"},
+    platforms = UNIX,
+)
+
 # Separate invocations on independent hosts, with an explicit cache and seed.
 [
     integration(
@@ -381,6 +388,7 @@ test_suite(
         ":source_globs",
         ":source_sdk",
         ":visual_basic",
+        ":workspace_sdk",
         "//tests/suites:design_time",
     ],
 )
