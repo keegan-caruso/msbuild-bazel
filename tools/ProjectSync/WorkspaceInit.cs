@@ -13,13 +13,20 @@ internal static class WorkspaceInit
     private sealed record Description(string Build, string[] Entries, bool HasPackages, string Command,
         bool HasTests, string? MappingPath, GraphMappings Mappings);
 
+    // Bazel needs a root package to resolve dotnet.sdk(global_json = "//:global.json")
+    // before Init can run. Only consume the exact export that Init emits itself.
+    private static bool IsSdkExport(string path) =>
+        Path.GetFileName(path) == "BUILD.bazel" && File.Exists(path) && new FileInfo(path).LinkTarget is null &&
+        File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "global.json")) &&
+        File.ReadAllText(path).Trim() == """exports_files(["global.json"])""";
+
     internal static async Task Run(string root, string sdk, string[] args)
     {
         string[] outputs = ["graph.generated.json", "graph.generated.bzl", "BUILD.bazel"];
         foreach (var name in outputs.Append("BUILD"))
         {
             var target = Path.Combine(root, name);
-            if (Path.Exists(target) || new FileInfo(target).LinkTarget is not null)
+            if ((Path.Exists(target) || new FileInfo(target).LinkTarget is not null) && !IsSdkExport(target))
             {
                 throw new InvalidDataException($"Refusing to replace {name}. For an initialized workspace run bazel run //:sync instead.");
             }
@@ -48,7 +55,8 @@ internal static class WorkspaceInit
                     PublicationRoot: stage.FullName));
                 foreach (var name in outputs)
                 {
-                    File.Copy(Path.Combine(stage.FullName, name), Path.Combine(root, name), overwrite: false);
+                    var target = Path.Combine(root, name);
+                    File.Move(Path.Combine(stage.FullName, name), target, overwrite: IsSdkExport(target));
                 }
             }
         }
@@ -467,7 +475,7 @@ internal static class WorkspaceInit
                 }
                 foreach (var path in products.Keys)
                 {
-                    if (Path.Exists(path) || new FileInfo(path).LinkTarget is not null)
+                    if ((Path.Exists(path) || new FileInfo(path).LinkTarget is not null) && !IsSdkExport(path))
                     {
                         throw new InvalidDataException("Refusing to replace " + Path.GetRelativePath(root, path));
                     }
