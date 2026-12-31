@@ -3,6 +3,7 @@
 load("//msbuild:defs.bzl", "msbuild_graph")
 load("//msbuild:graph.bzl", "graph_test_rule")
 load(":bootstrap.bzl", "producer_transition")
+load(":package.bzl", "runtime_package")
 
 _package_test = graph_test_rule(
     extra_attrs = {
@@ -27,22 +28,11 @@ def runtime_package_check(name, bootstrap, version, rid, commit, managed_count):
 
     # data_paths takes single files. Compare to a compact inventory instead
     # of staging a second copy of the framework in every test run.
-    native.genrule(
+    runtime_package(
         name = name + "_inventory",
-        srcs = [":layout"],
-        outs = [name + ".inventory"],
-        cmd = """
-set -euo pipefail
-export LC_ALL=C
-(
-  cd "$(execpath :layout)"
-  test -z "$$(find -L . ! -type f ! -type d -print -quit)"
-  find -L . -type f -printf '%m %P\\n' | sort
-  find -L . -type f -print0 | sort -z | xargs -0 sha256sum
-) > "$@"
-""",
-        exec_compatible_with = constraints,
-        target_compatible_with = constraints,
+        constraints = constraints,
+        controller = Label(bootstrap),
+        inventory = name + ".inventory",
     )
     msbuild_graph(
         name = name + "_build",

@@ -169,6 +169,7 @@ public sealed class NativePackages : ArtifactFixture
         while (tar.GetNextEntry() is { } entry)
         {
             entries.Add(entry.Name, entry.EntryType);
+            Assert.Equal(default(DateTimeOffset), Assert.IsType<GnuTarEntry>(entry).AccessTime);
             if (entry.Name == "usr/bin/compiler")
                 Assert.Equal(executableMode, entry.Mode);
             if (entry.Name == "long")

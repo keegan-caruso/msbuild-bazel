@@ -38,23 +38,25 @@ internal static class NativeToolchainArchive
         }
     }
 
+    internal static GnuTarEntry CreateEntry(TarEntryType type, string name, UnixFileMode mode) => new(type, name)
+    {
+        Uid = 0,
+        Gid = 0,
+        UserName = "",
+        GroupName = "",
+        // Omit optional GNU timestamps. Python tarfile reads these bytes as a
+        // ustar path prefix, so even octal zero adds "00000000000/" to names.
+        AccessTime = default,
+        ChangeTime = default,
+        ModificationTime = DateTimeOffset.UnixEpoch,
+        Mode = mode
+    };
+
     [UnsupportedOSPlatform("windows")]
     private sealed class ArchiveWriter(TarWriter writer, string root)
     {
         private readonly HashSet<string> emitted = new(StringComparer.Ordinal);
         private readonly HashSet<string> emittedDirs = new(StringComparer.Ordinal);
-
-        private static GnuTarEntry CreateEntry(TarEntryType type, string name, UnixFileMode mode) => new(type, name)
-        {
-            Uid = 0,
-            Gid = 0,
-            UserName = "",
-            GroupName = "",
-            AccessTime = DateTimeOffset.UnixEpoch,
-            ChangeTime = DateTimeOffset.UnixEpoch,
-            ModificationTime = DateTimeOffset.UnixEpoch,
-            Mode = mode
-        };
 
         private void EnsureParentDirs(string path)
         {

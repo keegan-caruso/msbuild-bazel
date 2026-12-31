@@ -86,7 +86,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
     )
     if version == "11.0.1" and platform == "linux-arm64":
         runtime_packs("pack_sdk", bootstrap, prefix, constraints, web = companion)
-    runtime_package(name = "runtime_package", constraints = constraints, native_layout = web)
+    runtime_package(name = "runtime_package", constraints = constraints, controller = Label(bootstrap), native_layout = web)
     if web:
         # Share the runtime graph configuration with the compiler and archive.
         sdk_native_runtime_toolchain(name = "runtime_toolchain", runtime = ":" + name)

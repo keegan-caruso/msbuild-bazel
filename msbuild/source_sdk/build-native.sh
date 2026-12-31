@@ -125,6 +125,6 @@ done
 mv "$sdk" result
 # Bazel normalizes output modes and may stage files as symlinks. Record the
 # original metadata for the optional distribution archive.
-(cd result && LC_ALL=C find . -mindepth 1 -printf '%P\t%m\t%l\n' | LC_ALL=C sort) > sdk.modes
+(cd result && LC_ALL=C find . -mindepth 1 -printf '%P\t%m\t%l\t%y\n' | LC_ALL=C sort) > sdk.modes
 mv sdk.modes result/
 write_report

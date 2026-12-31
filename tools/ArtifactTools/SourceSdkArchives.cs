@@ -35,13 +35,8 @@ internal static class SourceSdkArchives
 
     private static GnuTarEntry Entry(string name, Stream? data, TarEntryType type = TarEntryType.RegularFile)
     {
-        var entry = new GnuTarEntry(type, name)
-        {
-            AccessTime = Epoch,
-            ChangeTime = Epoch,
-            ModificationTime = Epoch,
-            Mode = FileMode644,
-        };
+        var entry = NativeToolchainArchive.CreateEntry(type, name, FileMode644);
+        entry.ModificationTime = Epoch;
         if (data != null)
         {
             entry.DataStream = data;

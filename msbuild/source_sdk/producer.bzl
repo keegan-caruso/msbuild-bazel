@@ -90,9 +90,7 @@ _sdk_view = rule(
 )
 
 def _archive(ctx):
-    # The installer modes and relative symlink targets arrive in sdk.modes
-    # at execution time. pkg_tar 1.4.0 dereferences files in tree artifacts
-    # and cannot reconstruct those links from a generated manifest.
+    # The manifest records the installer metadata before Bazel stages the tree.
     dotnet_files = ctx.attr.layout[OutputGroupInfo].dotnet.to_list()
     mode_files = ctx.attr.layout[OutputGroupInfo].modes.to_list()
     if len(dotnet_files) != 1 or len(mode_files) != 1:
@@ -100,30 +98,13 @@ def _archive(ctx):
     root = dotnet_files[0].dirname
     modes = mode_files[0]
     archive = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
-        inputs = depset([modes], transitive = [ctx.attr.layout[DefaultInfo].files]),
+    controller_action(
+        ctx,
+        inputs = [modes],
+        transitive = [ctx.attr.layout[DefaultInfo].files],
         outputs = [archive],
-        arguments = [root, modes.path, archive.path],
-        command = """set -euo pipefail
-stage=$(mktemp -d)
-chmod 755 "$stage"
-trap 'rm -rf "$stage"' EXIT
-# Bazel's sandbox may use links for every input. Restore only the relative
-# links from the original installer tree, along with the original modes.
-while IFS=$'\\t' read -r path mode link; do
-    case "/$path/" in */../*|*/./*|*//*) exit 1;; esac
-    if [[ -n "$link" ]]; then
-        [[ "$link" != /* ]]
-        ln -s -- "$link" "$stage/$path"
-    elif [[ -d "$1/$path" ]]; then
-        mkdir -m "$mode" "$stage/$path"
-    else
-        install -m "$mode" "$1/$path" "$stage/$path"
-    fi
-done < "$2"
-LC_ALL=C tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -I 'gzip -n' -cf "$3" -C "$stage" .
-""",
+        arguments = ["sdk-archive", root, archive.path, modes.path],
+        execution_requirements = {"block-network": "1"},
         mnemonic = "SourceSdkArchive",
         progress_message = "Packaging the source-built SDK for distribution",
     )
@@ -131,8 +112,8 @@ LC_ALL=C tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -I 'gzip
 
 _sdk_archive = rule(
     implementation = _archive,
-    toolchains = [SHELL_TOOLCHAIN],
-    attrs = {"layout": attr.label(mandatory = True)},
+    toolchains = [NATIVE_TOOLS],
+    attrs = controller_attrs() | {"layout": attr.label(mandatory = True)},
 )
 
 def _runtime_layout(ctx):
@@ -228,12 +209,12 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
             version = "11.0.1",
             target_compatible_with = platforms,
         )
-        runtime_package(name = "runtime_package", constraints = platforms)
+        runtime_package(name = "runtime_package", constraints = platforms, controller = controller)
         return
     native.alias(name = "controller", actual = controller + "sdk_toolchain")
     native.alias(name = "runtime", actual = ":sdk_runtime")
     native.alias(name = "files", actual = ":sdk_files")
-    _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms)
+    _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms, **controller_labels(controller))
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
     msbuild_sdk(
         name = "sdk",
