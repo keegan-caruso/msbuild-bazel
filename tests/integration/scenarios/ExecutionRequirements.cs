@@ -28,7 +28,6 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_layout", "msbuild_native_toolchain_packages")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
             load("@rules_msbuild//msbuild/source_native:native_action.bzl", "native_runtime")
-            load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
             load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "native_driver", "source_sdk")
 
             platform(name = "generic", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
@@ -61,15 +60,7 @@ internal sealed partial class Scenario
                 source_archive = "sdk/sdk.txt",
                 script = "Source.cs",
             )
-            sdk_runtime(
-                name = "controller",
-                dotnet = "sdk/dotnet",
-                files = ":sdk_files",
-                runtime_identifier = "linux-arm64",
-                version = "11.0.1",
-                sdk_version = "11.0.101",
-            )
-            native_driver(name = "driver", driver_sdk = ":controller", driver_project = "App.csproj", driver_source = "Source.cs")
+            native_driver(name = "driver", driver_sdk = ":fake_sdk", driver_project = "App.csproj", driver_source = "Source.cs")
             source_sdk(name = "full", driver = ":driver", sources = "sdk/sdk.txt", bootstrap = "Runner.dll")
             source_sdk(
                 name = "split",

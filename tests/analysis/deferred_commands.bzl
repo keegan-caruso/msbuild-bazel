@@ -1,7 +1,6 @@
 """Ordered managed/native graph arguments and large SDK extraction inventories."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("//msbuild/source_sdk:source_action.bzl", "NativeDriverInfo", "sdk_layout", "sdk_zstd", "source_sdk")
 load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "SHELL_TOOLCHAIN", "run_staged_graph")
 load(":helpers.bzl", "action", "request")
@@ -105,10 +104,9 @@ def _zstd_tools(env, targets):
 def _driver(ctx):
     directory = ctx.actions.declare_directory(ctx.label.name + "/driver root")
     ctx.actions.run_shell(outputs = [directory], arguments = [directory.path], command = 'mkdir -p "$1"')
-    host = MSBuildRuntimeInfo(runfiles_host = struct(dotnet = ctx.file.dotnet, files = depset([ctx.file.dotnet])))
-    return [DefaultInfo(files = depset([directory])), NativeDriverInfo(runtime = host, directory = directory)]
+    return [DefaultInfo(files = depset([directory])), NativeDriverInfo(sdk = ctx.attr.sdk[platform_common.ToolchainInfo], directory = directory)]
 
-_driver_rule = rule(implementation = _driver, attrs = {"dotnet": attr.label(default = ":dotnet", allow_single_file = True)})
+_driver_rule = rule(implementation = _driver, attrs = {"sdk": attr.label(default = ":fake_sdk", providers = [platform_common.ToolchainInfo])})
 
 def _vmr_args(env, targets):
     build = action(targets.sdk, "SourceSdkAssemble")
@@ -117,7 +115,10 @@ def _vmr_args(env, targets):
     reports = groups.evidence.to_list()
     outputs = targets.sdk[DefaultInfo].files.to_list() + groups.modes.to_list()
     env.expect.that_bool(build.argv[1].endswith(driver.directory.short_path + "/Driver.dll")).equals(True)
-    expected = [driver.runtime.runfiles_host.dotnet.path, build.argv[1]]
+    inputs = [file.short_path for file in build.inputs.to_list()]
+    env.expect.that_collection(inputs).contains("tests/analysis/shared/Microsoft.NETCore.App/mock")
+    env.expect.that_collection(inputs).not_contains("tests/analysis/sdk.txt")
+    expected = [driver.sdk.dotnet.path, build.argv[1]]
     pins = [f.path for f in build.inputs.to_list() if f.basename == "debian-trixie.sha256"]
     env.expect.that_int(len(pins)).equals(1)
     expected += ["--worker", pins[0], targets.archive[DefaultInfo].files.to_list()[0].path, "build-native.sh", reports[0].path]

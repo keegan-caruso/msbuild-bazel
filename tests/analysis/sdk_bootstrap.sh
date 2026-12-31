@@ -1,86 +1,13 @@
 #!/usr/bin/env bash
-# Execute real emitted commands against a recording shell host, without .NET.
+# Exercise the SDK-only bootstrap and the managed runtime copy protocol.
 set -euo pipefail
-commands="$PWD/$1"
-source "$commands"
-for file in sdk_bootstrap sync_preparation; do
-    grep -F 'DOTNET_ISOLATED_ENV' "msbuild/private/$file.bzl" >/dev/null
-    grep -F 'shell_env_exports' "msbuild/private/$file.bzl" >/dev/null
-done
-grep -F 'PROGRAMFILES(X86)=' msbuild/private/defaults.bzl >/dev/null
-grep -F 'tc.runner.path, "graph"' msbuild/private/graph_execution.bzl >/dev/null
-grep -F 'args.set_param_file_format("multiline")' msbuild/private/sdk_bootstrap.bzl >/dev/null
-grep -F 'args.use_param_file("%s", use_always = True)' msbuild/private/sdk_bootstrap.bzl >/dev/null
+runner="$PWD/$1/ArtifactTools.dll"
+dotnet="$PWD/$2"
+test -f "$runner"
+test ! -e "$1/.bootstrap"
+fixture_runtime() { "$dotnet" "$runner" runtime "$1"; }
 folder="$(mktemp -d "$TEST_TMPDIR/sdk-bootstrap.XXXXXX")"
 trap 'rm -rf "$folder"' EXIT
-export commands
-for platform in posix windows; do
-    for mapped in private mapped; do
-        work="$folder/$platform-$mapped"
-        mkdir -p "$work/SDK with spaces"
-        cat > "$work/SDK with spaces/dotnet.exe" <<'HOST'
-#!/usr/bin/env bash
-set -euo pipefail
-source "$commands"
-check_environment
-args=("$@")
-test "${args[0]}" = build
-test "${args[1]}" = "$native_prefix$work/repository with spaces/tools/Tool/Tool.csproj"
-test "$DOTNET_ROOT" = "$native_prefix$work/SDK with spaces"
-scratch="$DOTNET_CLI_HOME"
-test "$scratch" = "$native_prefix$work/output with spaces/.bootstrap"
-has_arg() { local arg; for arg in "$@"; do test "$arg" != "$expected" || return 0; done; return 1; }
-for expected in "-p:Deterministic=true" "-p:BaseIntermediateOutputPath=$scratch/obj/" "-p:RestoreSources=$scratch/empty" "-p:RestoreConfigFile=$scratch/NuGet.Config"; do
-    has_arg "${args[@]}"
-done
-expected=-o
-has_arg "${args[@]}"
-for ((i=0; i<${#args[@]}; ++i)); do
-    if test "${args[i]}" = -o; then test "${args[i+1]}" = "$native_prefix$work/output with spaces"; fi
-done
-config="${scratch#C:/mapped}/NuGet.Config"
-test "$(cat "$config")" = '<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>'
-if test "$platform" = windows; then
-    test "$MSYS2_ARG_CONV_EXCL" = '*'
-    test "$USERPROFILE" = "$scratch"
-    test "$APPDATA" = "$scratch/appdata"
-    test "$LOCALAPPDATA" = "$scratch/localappdata"
-    test "$PROGRAMFILES" = "$scratch/programfiles"
-    test "$(printenv 'PROGRAMFILES(X86)')" = "$scratch/programfiles-x86"
-    test "$NUGET_PACKAGES" = "$scratch/packages"
-    test "$TEMP" = "$scratch"
-    test "$TMP" = "$scratch"
-    test "$SystemTemp" = "$scratch"
-fi
-if test "$mapped" = mapped; then
-    expected="-p:PathMap=$scratch=/_/bootstrap%2C$native_prefix$work/repository with spaces=/_/rules_msbuild"
-    has_arg "${args[@]}"
-else
-    test "$HOME" = "$scratch"
-    test "$NUGET_PACKAGES" = "$scratch/packages"
-fi
-: > "$work/host-executed"
-HOST
-        chmod +x "$work/SDK with spaces/dotnet.exe"
-        (
-            cd "$work"
-            native_prefix=''
-            prefix=''
-            if test "$platform" = windows; then
-                native_prefix='C:/mapped'
-                prefix=windows_
-            fi
-            # Exercise conversion while preserving executable paths for the shim.
-            cygpath() { test "$1" = -am; printf 'C:/mapped%s\n' "$2"; }
-            export -f cygpath
-            export work platform mapped native_prefix
-            unset MSYS2_ARG_CONV_EXCL
-            env 'PROGRAMFILES(X86)=/ambient/programfiles-x86' bash -c 'source "$commands"; "fixture_$1" "SDK with spaces/dotnet.exe" "repository with spaces/tools/Tool/Tool.csproj" "output with spaces"' -- "$prefix${mapped}_bootstrap"
-            test -f host-executed
-            test ! -e "output with spaces/.bootstrap"
-        )
-    done
-done
 for newline in lf crlf; do
     work="$folder/$newline"
     mkdir -p "$work/SDK with spaces/sdk/11.0.101/space directory"

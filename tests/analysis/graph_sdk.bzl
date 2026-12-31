@@ -68,7 +68,7 @@ def _deterministic_bootstrap(env, target, bootstrap):
             env.expect.that_str(args[-3]).equals("1")
     else:
         command = " ".join(args)
-        env.expect.that_str(command).contains("-p:PathMap=")
+        env.expect.that_str(command).contains("-p:MapSources=true")
         env.expect.that_str(command).contains("-p:Deterministic=true")
 
 def _sdk_runner_exec_alignment(env, target):
@@ -288,7 +288,7 @@ def sdk_tests(name):
     )
     msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
     native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
-    native_driver(name = "driver_bootstrap", driver_project = "App.csproj", driver_source = "Source.cs", driver_sdk = ":fake_sdk_host", tags = ["manual"])
+    native_driver(name = "driver_bootstrap", driver_project = "App.csproj", driver_source = "Source.cs", driver_sdk = ":fake_sdk", tags = ["manual"])
     analysis_test(
         name = name + "_driver_bootstrap",
         target = ":driver_bootstrap",
