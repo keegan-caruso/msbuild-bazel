@@ -4,8 +4,7 @@ internal sealed partial class Scenario
 {
     private void GeneratedPackage()
     {
-        if (OperatingSystem.IsWindows())
-            Replace(ModuleFile, "global_json = ", $"platforms = [\"{Rid}\"], global_json = ");
+        WindowsSdk();
         void Project(string folder, string project, string code, params string[] extraOutputs)
         {
             var files = new { Inputs = new[] { project, code }, OutputDirectories = new[] { "bin/Release/net11.0", "obj/Release/net11.0" }.Concat(extraOutputs) };

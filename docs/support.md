@@ -299,6 +299,8 @@ For the [cross-host probe](../tests/graph_build/cross_host_recovery.py), use cle
 
 ## Windows qualification in progress
 
+The [quickstart](../examples/quickstart/README.md) includes `win-x64`. On macOS ARM64, Bazel 9.4.0 resolved both Windows x64 toolchains and recorded the SDK 11.0.101 ZIP and SHA-512 integrity value in the lockfile. Run `bazelisk query 'set(@dotnet//:sdk_win_x64 @dotnet//:runtime_win_x64)'` in a copy of the example. The `//tests/integration:quickstart` and `//tests/integration:package_sdks` tests passed on macOS. These checks cover selection without executing the Windows tools.
+
 Tested on **Windows Server 2025 x64** and **Windows 11 Pro ARM64** (Bazel 9.3.3, SDK 11.0.100, commit `21fc239`):
 
 - **Passing:** All 4 tool builds, **21/22** ordinary graph slices, **12/12** real MTP/VSTest protocol cases, physical-runfiles quickstart (`--windows_enable_symlinks --enable_runfiles`), default manifest-runfiles quickstart, short-view path handling, worker-process Sync cleanup, and isolated Windows NuGet machine settings.
