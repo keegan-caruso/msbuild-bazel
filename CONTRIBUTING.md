@@ -35,7 +35,7 @@ Use `--local_test_jobs=1` on memory-constrained hosts. The smoke suite uses the 
 | `bazelisk run //tests/suites:buildifier -- <args>` | Format Starlark files |
 | `bazelisk run //tests/suites:dotnet -- --version` | Bazel-managed .NET CLI (`--print-sdk-root` prints the SDK path) |
 
-For standalone Windows acceptance, set `RULES_MSBUILD_DOTNET_ROOT`, build Release outputs of the managed tools, run `bash scripts/test-managed.sh -class Observations`, and run `python tests/graph_build/acceptance.py NEW_DIR`.
+For standalone Windows acceptance, set `RULES_MSBUILD_DOTNET_ROOT`, build Release outputs of the managed tools, run `bash scripts/test-managed.sh -class Observations`, and run `bash tests/graph_build/acceptance.sh NEW_DIR`.
 
 ## Linux on Apple silicon
 
