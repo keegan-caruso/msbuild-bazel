@@ -18,6 +18,12 @@ internal sealed partial class Scenario
         return info;
     }
 
+    private static ProcessStartInfo WithEnvironment(ProcessStartInfo info, params (string Key, string Value)[] settings)
+    {
+        foreach (var (key, value) in settings) info.Environment[key] = value;
+        return info;
+    }
+
     private static string Complete(ProcessStartInfo info, int expected = 0, string? diagnostic = null, string? stdin = null)
     {
         using var process = Process.Start(info)!;
@@ -97,8 +103,7 @@ internal sealed partial class Scenario
                 env["RUNFILES_MANIFEST_ONLY"] = "1";
             }
             else env["RUNFILES_DIR"] = tree;
-            foreach (var (key, value) in flags) env[key] = value;
-            string output = Complete(info, status, error);
+            string output = Complete(WithEnvironment(info, flags), status, error);
             Check(!File.Exists(marker), "Ambient dotnet executed");
             if (error == null) return JsonNode.Parse(output.Split('\n').Single(l => l.StartsWith("SMOKE_PROBE=", StringComparison.Ordinal))[12..])!;
             Check(!output.Contains("SMOKE_PROBE="), output);
@@ -229,49 +234,38 @@ internal sealed partial class Scenario
             Copy(IntegrationDir + "/launch_" + mode, launcher);
             Run(Bash, "-n", launcher);
         }
-        ProcessStartInfo Start(params string[] args)
-        {
-            var info = Shell(launcher, args);
-            var env = info.Environment;
-            env["RUNFILES_DIR"] = tree;
-            env["CORE_ROOT"] = "ambient";
-            env["PROBE_DOTNET"] = BashPath(HostDotnet);
-            env["PROBE_ASSEMBLY"] = Assembly.GetExecutingAssembly().Location;
-            return info;
-        }
+        ProcessStartInfo Start(params string[] args) => WithEnvironment(Shell(launcher, args),
+            ("RUNFILES_DIR", tree), ("CORE_ROOT", "ambient"), ("PROBE_DOTNET", BashPath(HostDotnet)),
+            ("PROBE_ASSEMBLY", Assembly.GetExecutingAssembly().Location));
+        ProcessStartInfo Monitor(params string[] args) => WithEnvironment(Start(args),
+            ("PID_FILE", Consumer + "/pid"), ("HOST_PID_FILE", Consumer + "/host-pid"));
         Generate("binary");
         string[] argv = ["space argument", "", "$HOME", "a'b"];
         Directory.CreateDirectory("relative tmp");
-        var relative = Start(argv);
-        relative.Environment["RUNFILES_DIR"] = "runfiles space";
-        relative.Environment["TEST_TMPDIR"] = "relative tmp";
+        var relative = WithEnvironment(Start(argv), ("RUNFILES_DIR", "runfiles space"), ("TEST_TMPDIR", "relative tmp"));
         var observed = JsonNode.Parse(Complete(relative, stdin: "stdin payload"))!;
         Check(observed["args"]!.Deserialize<string[]>()!.Skip(1).SequenceEqual(argv), observed.ToString());
         Check((bool)observed["executable"]! && observed["core"] == null && (string?)observed["custom"] == "space ' $value", observed.ToString());
         Check((string?)observed["stdin"] == "stdin payload" && !Directory.Exists(observed["cwd"]!.ToString()), observed.ToString());
         Complete(Start("seven"), 7);
         Generate("writable");
-        var write = Start("write", "seven");
-        write.Environment["TEST_UNDECLARED_OUTPUTS_DIR"] = Consumer + "/outputs";
+        var write = WithEnvironment(Start("write", "seven"), ("TEST_UNDECLARED_OUTPUTS_DIR", Consumer + "/outputs"));
         Check(JsonNode.Parse(Complete(write))!["cwd"] != null && Read("outputs/files/results with space/nested/file") == "output", "Output not collected");
         Check(Read(app + "/App.dll") == "assembly", "Runtime input mutated");
         if (Windows)
         {
-            var fail = Start("write", "seven", "copyfail");
-            fail.Environment["TEST_UNDECLARED_OUTPUTS_DIR"] = Consumer + "/failed-outputs";
+            var fail = WithEnvironment(Start("write", "seven", "copyfail"), ("TEST_UNDECLARED_OUTPUTS_DIR", Consumer + "/failed-outputs"));
             var state = JsonNode.Parse(Complete(fail, 1, "Failed to collect test output directories"))!;
             Check(!Directory.Exists(state["cwd"]!.ToString()) && Read("failed-outputs/files/results with space/nested") == "collision", "Copy-out cleanup");
         }
         Complete(Start(), 1);
-        var filter = Start();
-        filter.Environment["TESTBRIDGE_TEST_ONLY"] = "filter";
-        Complete(filter, 1, "filtering");
+        Complete(WithEnvironment(Start(), ("TESTBRIDGE_TEST_ONLY", "filter")), 1, "filtering");
         Generate("corerun");
         Check(Path.GetFullPath(JsonNode.Parse(Complete(Start()))!["core"]!.ToString()) == Path.GetFullPath(host), "CORE_ROOT");
         Generate("conflict");
         Complete(Start(), 1, "Conflicting");
         Generate("corerun");
-        CheckCancellation(Start("hang"));
+        CheckCancellation(Monitor("hang"));
         if (!Windows)
         {
             Generate("binary");
@@ -283,12 +277,10 @@ internal sealed partial class Scenario
                 Check(graceful.WaitForExit(8000) && graceful.ExitCode == 130 && graceful.StandardOutput.ReadToEnd().Trim() == "stopped", "SIGINT");
             }
             finally { if (!graceful.HasExited) graceful.Kill(true); }
-            var tty = Start();
+            var tty = Monitor();
             tty.FileName = Env("RULES_MSBUILD_PYTHON") is { Length: > 0 } python ? python : "python3";
             tty.ArgumentList.Add(runfiles + "/tests/graph_build/launcher_tty.py");
             tty.ArgumentList.Add(launcher);
-            tty.Environment["PID_FILE"] = Consumer + "/pid";
-            tty.Environment["HOST_PID_FILE"] = Consumer + "/host-pid";
             Complete(tty);
             CheckChild();
         }
@@ -303,8 +295,6 @@ internal sealed partial class Scenario
 
     private void CheckCancellation(ProcessStartInfo start)
     {
-        start.Environment["PID_FILE"] = Consumer + "/pid";
-        start.Environment["HOST_PID_FILE"] = Consumer + "/host-pid";
         if (Windows)
         {
             Write("observer", "case \"$0\" in */launcher|*\\\\launcher) printf '%s' \"$$\" > \"$CONTROL_PID_FILE\" ;; esac\n");
@@ -352,9 +342,7 @@ internal sealed partial class Scenario
         Copy(physical, directory + "/" + logical);
         void Resolve(string expected, string context, params (string, string)[] settings)
         {
-            var info = Shell(lookup, logical);
-            foreach (var (name, value) in settings) info.Environment[name] = value;
-            string output = Complete(info);
+            string output = Complete(WithEnvironment(Shell(lookup, logical), settings));
             string Native(string path) => Windows ? path.Replace('\\', '/') : path;
             Check(output == $"{BashPath(expected)}\0{Native(expected)}\0{Native(context)}\0", "Wrong runfile resolution: " + output);
         }
@@ -383,9 +371,7 @@ internal sealed partial class Scenario
             Resolve(physical, adjacent);
             Delete(adjacent);
         }
-        var missing = Shell(lookup, "repo/missing");
-        missing.Environment["RUNFILES_MANIFEST_FILE"] = manifest;
-        Complete(missing, 1, "missing runfile");
+        Complete(WithEnvironment(Shell(lookup, "repo/missing"), ("RUNFILES_MANIFEST_FILE", manifest)), 1, "missing runfile");
         if (Windows) return;
         string newline = workspace + "/payload ending\n", trailing = workspace + "/library ending\n";
         Write(newline, "payload");

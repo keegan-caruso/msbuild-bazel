@@ -1,6 +1,5 @@
 internal sealed partial class Scenario
 {
-    private const string Exe = "<OutputType>Exe</OutputType>";
     private const string ToolSync = """
         msbuild_sync(name="sync",projects=["App/App.csproj"],bindings=[":binding"],mappings="mapping.json")
         """;
@@ -9,6 +8,13 @@ internal sealed partial class Scenario
 
     private static object Document(string path, string[] targets, string[] tasks, params string[] inputs) =>
         new Dictionary<string, object> { [path] = new { sha256 = Hash(path), targets, tasks, inputs } };
+
+    private static string GenerateTarget(string name, string action) => $"""
+        <Target Name="{name}" BeforeTargets="CoreCompile">
+          {action}
+          <ItemGroup><Compile Include="$(IntermediateOutputPath)Generated.cs" /></ItemGroup>
+        </Target>
+        """;
 
     private void GenerateApp(string declarations, string target, string? task, string? layout)
     {
@@ -22,12 +28,7 @@ internal sealed partial class Scenario
         }
         Write(BuildFile, "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_sync\")\n" + declarations + "\n");
         PackageSync();
-        Append(BuildFile, """
-            load(":graph.generated.bzl","app_graph")
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")
-            app_graph(name="graph")
-            msbuild_graph_binary(name="app",graph=":graph",project="App/App.csproj")
-            """);
+        BuildFileBuilder.AppendApp(AppProject);
         WorkerRun(41, flags: []);
         if (layout == null) return;
         Bazel("build", "//:" + layout);
@@ -51,15 +52,9 @@ internal sealed partial class Scenario
         }
     }
 
-    private static string NugetArchive(string label, string package, string version, string path, string suffix = "")
-    {
-        string content = Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(path)));
-        return $"""msbuild_nuget_package(name="{label}",package_id="{package}",version="{version}",archive="{Path.GetFileName(path)}",archive_sha256="{Hash(path)}",content_hash="{content}"{suffix})""";
-    }
-
     private void PackNumber()
     {
-        Write(Scratch + "/package/Number.csproj", SdkProject("<Version>1.0.0</Version>"));
+        WriteProject(Scratch + "/package/Number.csproj", "<Version>1.0.0</Version>");
         Write(Scratch + "/package/Code.cs", "public static class Number { public static int Value => 40; }");
         Run(HostDotnet, "pack", Scratch + "/package/Number.csproj", "-o", Consumer, "-p:UseSharedCompilation=false", "-p:NuGetAudit=false");
     }
@@ -67,15 +62,15 @@ internal sealed partial class Scenario
     private void BoundTool(bool isolated)
     {
         PackNumber();
-        Write("Helper/Helper.csproj", SdkProject(items: """<ItemGroup><PackageReference Include="Number" Version="1.0.0" /></ItemGroup>"""));
+        WriteProject("Helper/Helper.csproj", items: """<ItemGroup><PackageReference Include="Number" Version="1.0.0" /></ItemGroup>""");
         Write("Helper/Code.cs", "public static class Helper { public static int Value() => Number.Value; }");
-        Write("Tasks/Tasks.csproj", SdkProject("<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>", """
+        WriteProject("Tasks/Tasks.csproj", "<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>", """
             <ItemGroup>
               <ProjectReference Include="../Helper/Helper.csproj" />
               <Reference Include="$(MSBuildBinPath)/Microsoft.Build.Framework.dll" Private="false" />
               <Content Include="../delta.txt" Link="delta.txt" CopyToOutputDirectory="PreserveNewest" />
             </ItemGroup>
-            """));
+            """);
         Write("Tasks/Code.cs", """
             using Microsoft.Build.Framework;
             public class Generate : ITask {
@@ -92,13 +87,8 @@ internal sealed partial class Scenario
             """);
         Write("delta.txt", "1");
         string factory = isolated ? "TaskHostFactory" : "AssemblyTaskFactory";
-        Write(AppProject, SdkProject(Exe, $"""
-            <UsingTask TaskName="Generate" AssemblyFile="$(TaskLocation)" TaskFactory="{factory}" />
-            <Target Name="GenerateCode" BeforeTargets="CoreCompile">
-              <Generate OutputFile="$(IntermediateOutputPath)Generated.cs" />
-              <ItemGroup><Compile Include="$(IntermediateOutputPath)Generated.cs" /></ItemGroup>
-            </Target>
-            """));
+        WriteProject(AppProject, Exe, $"""<UsingTask TaskName="Generate" AssemblyFile="$(TaskLocation)" TaskFactory="{factory}" />""" + "\n" +
+            GenerateTarget("GenerateCode", """<Generate OutputFile="$(IntermediateOutputPath)Generated.cs" />"""));
         string[] projects = ["Helper", "Tasks"];
         WorkerWrite("tool-contract.json", new
         {
@@ -161,12 +151,8 @@ internal sealed partial class Scenario
         Compile(0);
         Write(data, "41");
         string shell = OperatingSystem.IsWindows() ? "" : " ToolPath=\"/bin\"";
-        Write(AppProject, SdkProject(Exe, $"""
-            <Target Name="Generate" BeforeTargets="CoreCompile">
-              <Exec{shell} Command="&quot;$(GeneratorPath)&quot; &quot;$(IntermediateOutputPath)Generated.cs&quot;" />
-              <ItemGroup><Compile Include="$(IntermediateOutputPath)Generated.cs" /></ItemGroup>
-            </Target>
-            """));
+        WriteProject(AppProject, Exe, GenerateTarget("Generate",
+            $"""<Exec{shell} Command="&quot;$(GeneratorPath)&quot; &quot;$(IntermediateOutputPath)Generated.cs&quot;" />"""));
         GenerateApp($$"""
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_layout","msbuild_tool")
             msbuild_layout(name="layout",paths={"{{exe}}":"bin/{{exe}}","{{data}}":"bin/{{data}}"})
@@ -194,12 +180,12 @@ internal sealed partial class Scenario
     private void MappedTask()
     {
         string task = Scratch + "/task";
-        Write(task + "/Task.csproj", SdkProject(items: """
+        WriteProject(task + "/Task.csproj", items: """
             <ItemGroup>
               <Reference Include="Microsoft.Build.Framework" HintPath="$(MSBuildBinPath)/Microsoft.Build.Framework.dll" Private="false" />
               <Reference Include="Microsoft.Build.Utilities.Core" HintPath="$(MSBuildBinPath)/Microsoft.Build.Utilities.Core.dll" Private="false" />
             </ItemGroup>
-            """));
+            """);
         Write(task + "/Code.cs", """
             public sealed class Generate : Microsoft.Build.Utilities.Task {
                 [Microsoft.Build.Framework.Required] public string Input {get;set;}
@@ -212,16 +198,12 @@ internal sealed partial class Scenario
             """);
         Run(HostDotnet, "build", task + "/Task.csproj", "-c", "Release", "-p:UseSharedCompilation=false");
         Copy(task + "/bin/Release/net11.0/Task.dll", "Task.dll");
-        Write(AppProject, SdkProject(Exe, """
+        WriteProject(AppProject, Exe, """
             <ItemGroup><Schema Include="../value.txt"><Mode>read</Mode></Schema></ItemGroup>
             <PropertyGroup><DefineConstants Condition="'$(GraphProbe)' == 'true'">$(DefineConstants);GRAPH_PROBE</DefineConstants></PropertyGroup>
             <Target Name="RequireProbe" BeforeTargets="Restore"><Error Condition="'$(GraphProbe)' != 'true'" Text="missing graph property" /></Target>
             <UsingTask TaskName="Generate" AssemblyFile="../tools/Task.dll" />
-            <Target Name="GenerateCode" BeforeTargets="CoreCompile">
-              <Generate Input="../value.txt" Output="$(IntermediateOutputPath)Generated.cs" />
-              <ItemGroup><Compile Include="$(IntermediateOutputPath)Generated.cs" /></ItemGroup>
-            </Target>
-            """));
+            """ + "\n" + GenerateTarget("GenerateCode", """<Generate Input="../value.txt" Output="$(IntermediateOutputPath)Generated.cs" />"""));
         Write("App/Program.cs", "#if GRAPH_PROBE\nSystem.Console.WriteLine(Generated.Value);\n#else\n#error Missing graph property\n#endif");
         Write("value.txt", "41");
         WorkerWrite("mapping.json", new { projectDefaults = new

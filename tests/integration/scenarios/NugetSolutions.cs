@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void InitTests()
+    public void InitTests()
     {
         Write("MODULE.bazel", InitModule(Read("MODULE.bazel")));
         Delete("BUILD.bazel", "graph.generated.bzl", Contract);
@@ -34,7 +34,7 @@ internal sealed partial class Scenario
         Bazel("test", "//:platform", "--test_output=errors");
     }
 
-    private void Solutions()
+    public void Solutions()
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Solution parity requires Unix file modes");
         string sdk = SdkRoot(), dotnet = Path.Combine(sdk, "dotnet");
@@ -100,7 +100,7 @@ internal sealed partial class Scenario
             {
                 Bazel(["test", "//:test", "--strategy=MSBuildGraph=linux-sandbox", ..CacheOptions(Env("SDK_CACHE_URL"), ext, consumer),
                     "--nocache_test_results", "--test_output=errors"]);
-                if (consumer) RemoteHits($"{Temp}/{ext}.execution.json", ("MSBuildGraph", 1));
+                if (consumer) new ExecutionTrace($"{Temp}/{ext}.execution.json").RemoteHits(("MSBuildGraph", 1));
                 var report = Json("bazel-bin/graph.graph/report.json").AsObject();
                 Check((int)report["evaluatedProjects"]! >= 4 && !report.ContainsKey("hits"), file);
                 var files = InventoryFiles(GraphWorkspace);
@@ -110,7 +110,7 @@ internal sealed partial class Scenario
                 continue;
             }
 
-            Bazel("test", "//:test", "--remote_cache=", "--disk_cache=", "--test_output=errors");
+            Bazel(["test", "//:test", .. CacheFlags(), "--test_output=errors"]);
             Check(File.Exists(GraphWorkspace + "/Prerequisite/bin/Release/net11.0/Prerequisite.dll"), file);
             string raw = $"{Scratch}/raw-{ext}";
             foreach (string path in names.Concat(["Sample.sln", "Sample.slnx", "Directory.Build.props", "NuGet.Config", "global.json"]))

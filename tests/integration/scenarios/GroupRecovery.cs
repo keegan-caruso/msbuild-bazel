@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void GroupRecovery()
+    public void GroupRecovery()
     {
         Diamond();
         const string foundation = "Leaf/Leaf.csproj";
@@ -15,23 +15,20 @@ internal sealed partial class Scenario
             #endif
             }
             """);
-        var declarations = SelectGroupLayouts(GroupBuildDeclarations).Replace("""SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*"])""",
-            """SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*", "Independent/*", "Extra/*"], allow_empty = True)""");
-        Write(BuildFile, declarations);
+        Write(BuildFile, DiamondBuild(DiamondVariant.Recovery, selected: true));
         string[] diamond = ["leaf_build", "left_build", "right_build", "app_build"];
         string[] allGroups = [.. diamond, "independent_build", "extra_build"];
         string[] independentLayouts = ["//:independent_delivery", "//:independent_control"];
 
         void Delivery(string edit, int value, int? wholeCompilers, string[] expected, string[]? additionalTargets = null)
         {
-            string trace = Path.Combine(Temp, edit + ".execution.json");
-            Bazel(["build", "//:delivery", "//:control", "--jobs=1", "--execution_log_json_file=" + trace,
+            var trace = Trace(Path.Combine(Temp, edit + ".execution.json"), ["build", "//:delivery", "//:control", "--jobs=1",
                 .. additionalTargets ?? []]);
             GroupCompilers(edit, trace, expected);
             if (wholeCompilers is { } count)
                 VerifyWholeCompile(edit, trace, count);
             else
-                Check(Actions(trace).Length == 0, edit + " executed actions");
+                Check(trace.Rows.Length == 0, edit + " executed actions");
             VerifyGroupLayout(edit, "delivery", "control");
             if (additionalTargets != null) VerifyGroupLayout(edit, "independent_delivery", "independent_control");
             Check(Run(HostDotnet, "bazel-bin/delivery.layout/App.dll").Trim() == value.ToString(), edit + " app result");
@@ -46,7 +43,7 @@ internal sealed partial class Scenario
 
         Copy(foundation, "Independent/Independent.csproj");
         Write("Independent/Code.cs", "public sealed class Independent {}");
-        Append(BuildFile, """
+        Write(BuildFile, DiamondBuild(DiamondVariant.Independent, selected: true) + """
             msbuild_project_group(name = "independent", projects = ["Independent/Independent.csproj"], framework = "net11.0",
                 srcs = glob(["Independent/*"]))
             msbuild_contract(name = "standalone", group = ":independent", qualification = "membership")
@@ -54,13 +51,6 @@ internal sealed partial class Scenario
             msbuild_graph_layout(name = "independent_delivery", graph = ":independent_build", project = "Independent/Independent.csproj")
             msbuild_graph_layout(name = "independent_control", graph = ":whole", project = "Independent/Independent.csproj")
 
-            """);
-        Replace(BuildFile, """projects = ["App/App.csproj"], srcs = SOURCES""",
-            """projects = ["App/App.csproj", "Independent/Independent.csproj"], srcs = SOURCES""");
-        Replace(BuildFile, """["App/bin/Release/net11.0", "App.dll", "Exe"]}""",
-            """
-            ["App/bin/Release/net11.0", "App.dll", "Exe"],
-                    "Independent/Independent.csproj|net11.0": ["Independent/bin/Release/net11.0", "Independent.dll", "Library"]}
             """);
         Delivery("add-independent-project", 2, 5, ["independent_build"], independentLayouts);
 
@@ -100,12 +90,12 @@ internal sealed partial class Scenario
             "--jobs=1", "--output_groups=+diagnostics"], trace =>
         {
             GroupCompilers("http-seed", trace, groups);
-            seed = GroupOutputInventory(Actions(trace));
+            seed = GroupOutputInventory(trace.Rows);
             Save(Path.Combine(RecoveryEvidence, "http-seed.inventory.json"), seed);
         }, trace =>
         {
-            RemoteHits(trace, ("MSBuildGraph", groups.Length), ("MSBuildSyncPrepare", groups.Length), ("MSBuildGraphLayout", 2));
-            var recovered = GroupOutputInventory(Actions(trace));
+            trace.RemoteHits(("MSBuildGraph", groups.Length), ("MSBuildSyncPrepare", groups.Length), ("MSBuildGraphLayout", 2));
+            var recovered = GroupOutputInventory(trace.Rows);
             Save(Path.Combine(RecoveryEvidence, "http-recovery.inventory.json"), recovered);
             Check(JsonNode.DeepEquals(seed, recovered), "HTTP recovery changed product paths, bytes or modes");
             Check(Run(HostDotnet, "bazel-bin/delivery.layout/App.dll").Trim() == "9", "Recovered app result");

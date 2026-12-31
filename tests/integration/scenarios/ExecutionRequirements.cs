@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void ExecutionRequirements()
+    public void ExecutionRequirements()
     {
         // Bazelisk can report a first-run download on stderr.
         var version = Invoke(Env("BIT_BAZEL_BINARY"), ["--version"], stdoutOnly: true).Trim();
@@ -35,51 +35,19 @@ internal sealed partial class Scenario
             filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
             filegroup(name = "runner_payload", srcs = ["Runner.dll"])
 
-            msbuild_toolchain(
-                name = "fake_sdk",
-                dotnet = "sdk/dotnet",
-                frameworks = ["Microsoft.NETCore.App"],
-                integrity = "mock",
-                runner = "Runner.dll",
-                runtime_identifier = "linux-arm64",
-                runtime_version = "11.0.0",
-                sdk = ":sdk_files",
-            )
-
-            toolchain(
-                name = "toolchain",
-                toolchain = ":fake_sdk",
-                toolchain_type = "@rules_msbuild//msbuild:toolchain_type",
-            )
-
+            msbuild_toolchain(name = "fake_sdk", dotnet = "sdk/dotnet", frameworks = ["Microsoft.NETCore.App"],
+                integrity = "mock", runner = "Runner.dll", runtime_identifier = "linux-arm64",
+                runtime_version = "11.0.0", sdk = ":sdk_files")
+            toolchain(name = "toolchain", toolchain = ":fake_sdk", toolchain_type = "@rules_msbuild//msbuild:toolchain_type")
             msbuild_graph_runner(name = "bootstrap")
             msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"})
-            native_runtime(
-                name = "native",
-                source_archive = "sdk/sdk.txt",
-                script = "Source.cs",
-            )
+            native_runtime(name = "native", source_archive = "sdk/sdk.txt", script = "Source.cs")
             source_sdk(name = "full", sources = "sdk/sdk.txt", bootstrap = "Runner.dll")
-            source_sdk(
-                name = "split",
-                sources = "sdk/sdk.txt",
-                bootstrap = "Runner.dll",
-                split_fsharp = True,
-                stages = ["@rules_msbuild//msbuild/source_sdk:runtime.sh", "@rules_msbuild//msbuild/source_sdk:compiler.sh"],
-            )
-            graph_restore_rule(
-                name = "restore",
-                runner = ":runner_payload",
-                contract = "contract.json",
-                srcs = ["App.csproj"],
-            )
-            msbuild_graph_generated(
-                restore = ":restore",
-                name = "graph",
-                runner = ":runner_payload",
-                contract = "contract.json",
-                srcs = select({"//conditions:default": ["App.csproj", "Source.cs"]}),
-            )
+            source_sdk(name = "split", sources = "sdk/sdk.txt", bootstrap = "Runner.dll", split_fsharp = True,
+                stages = ["@rules_msbuild//msbuild/source_sdk:runtime.sh", "@rules_msbuild//msbuild/source_sdk:compiler.sh"])
+            graph_restore_rule(name = "restore", runner = ":runner_payload", contract = "contract.json", srcs = ["App.csproj"])
+            msbuild_graph_generated(name = "graph", restore = ":restore", runner = ":runner_payload", contract = "contract.json",
+                srcs = select({"//conditions:default": ["App.csproj", "Source.cs"]}))
             """);
 
         const string generic = "--extra_execution_platforms=//:generic";
@@ -156,51 +124,28 @@ internal sealed partial class Scenario
         // Retired options fail during macro expansion, before analysis_test can run.
         var retired = Path.Combine(Scratch, "retired");
         Write(Path.Combine(retired, "REPO.bazel"), "");
-        Write(Path.Combine(retired, "BUILD.bazel"), """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
-            msbuild_contract(name = "contract", projects = ["App.csproj"])
-            """);
-        Contains(Fails("query", "@retired//:contract", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
-            "msbuild_contract requires a complete srcs workspace snapshot");
-        foreach (var (macro, option, defaultValue) in new[]
+        void Reject(string rule, string name, string attrs, string message)
         {
-            ("msbuild_graph", "cache_restore", "False"),
-            ("msbuild_sync", "qualification", "\"auto\""),
-            ("msbuild_workspace", "tests", "[]"),
+            var build = new BuildFileBuilder();
+            build.Load(rule);
+            build.Rule(rule, name, attrs);
+            Write(Path.Combine(retired, BuildFile), build.ToString());
+            Contains(Fails("query", "@retired//:" + name, "--inject_repository=retired=" + retired, "--lockfile_mode=off"), message);
+        }
+        const string projects = """projects = ["App.csproj"]""", contract = """contract = "contract.json", """;
+        Reject("contract", "contract", projects, "msbuild_contract requires a complete srcs workspace snapshot");
+        foreach (var (rule, attrs, option, valueExpression) in new[]
+        {
+            ("graph", contract, "cache_restore", "False"),
+            ("sync", "", "qualification", "\"auto\""),
+            ("workspace", """project = "App.csproj", """, "tests", "[]"),
         })
-        {
-            string project = macro switch
-            {
-                "msbuild_workspace" => "project = \"App.csproj\", ",
-                "msbuild_graph" => "contract = \"contract.json\", ",
-                _ => "",
-            };
-            Write(Path.Combine(retired, "BUILD.bazel"), $$"""
-                load("@rules_msbuild//msbuild:defs.bzl", "{{macro}}")
-                {{macro}}(name = "probe", {{project}}{{option}} = select({"//conditions:default": {{defaultValue}},}))
-                """);
-            Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
+            Reject(rule, "probe", $$"""{{attrs}}{{option}} = select({"//conditions:default": {{valueExpression}}})""",
                 option + " must be known during macro expansion and cannot use select()");
-        }
         foreach (var option in new[] { "entry_projects", "project_inputs", "restore" })
-        {
-            Write(Path.Combine(retired, "BUILD.bazel"), $$"""
-                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph")
-                msbuild_graph(name = "probe", contract = "contract.json", {{option}} = None)
-                """);
-            Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
-                "msbuild_graph does not accept " + option);
-        }
+            Reject("graph", "probe", contract + option + " = None", "msbuild_graph does not accept " + option);
         foreach (var option in new[] { "qualification_cache", "seed_build_cache", "contract_only", "package_build", "resolve_references", "infer_references", "compile_membership" })
-        {
             foreach (var flag in new[] { "True", "False" })
-            {
-                Write(Path.Combine(retired, "BUILD.bazel"),
-                    "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_sync\")\n" +
-                    $"msbuild_sync(name = \"sync\", projects = [\"App.csproj\"], {option} = {flag})\n");
-                Contains(Fails("query", "@retired//:sync", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
-                    option + " was retired");
-            }
-        }
+                Reject("sync", "sync", $"{projects}, {option} = {flag}", option + " was retired");
     }
 }

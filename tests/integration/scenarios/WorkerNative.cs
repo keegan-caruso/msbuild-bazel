@@ -1,10 +1,8 @@
 using System.Formats.Tar;
-using System.IO.Compression;
-using System.Text;
 
 internal sealed partial class Scenario
 {
-    void NativePreparation()
+    public void NativePreparation()
     {
         var helpers = Directory.CreateDirectory(Scratch + "/helpers").FullName;
         TarFile.ExtractToDirectory(Env("NATIVE_HELPERS"), helpers, false);
@@ -42,14 +40,8 @@ internal sealed partial class Scenario
                 ["src/native/body.c"] = body, [brotli + BuildFile] = "# upstream BUILD must remain source data\n",
                 [brotli + "fixture.c"] = "nested source", ["src/coreclr/run.sh"] = "#!/bin/sh\nexit 0\n"
             };
-            using (var output = File.Create("source-archive"))
-            using (var writer = new TarWriter(new GZipStream(output, CompressionMode.Compress), TarEntryFormat.Gnu))
-                foreach (var (path, text) in files)
-                    writer.WriteEntry(new GnuTarEntry(TarEntryType.RegularFile, $"runtime-{commit}/{path}")
-                    {
-                        DataStream = new MemoryStream(Encoding.UTF8.GetBytes(text)), ModificationTime = DateTimeOffset.UnixEpoch,
-                        Mode = (UnixFileMode)(path.EndsWith(".sh") ? 493 : 420)
-                    });
+            WriteTarGz("source-archive", TarEntryFormat.Gnu,
+                files.Select(file => ($"runtime-{commit}/{file.Key}", file.Value, file.Key.EndsWith(".sh"))));
             var uri = new Uri(Path.GetFullPath("source-archive")).AbsoluteUri;
             Write("MODULE.bazel", template + $"runtime_source(name=\"runtime_source\",urls=[\"{uri}\"],sha256=\"{Hash("source-archive")}\",commit=\"{commit}\")\n");
         }
@@ -64,9 +56,8 @@ internal sealed partial class Scenario
         Contains(entries["artifacts/obj/_version.c"].Text, "10.0.0 @Commit:");
         var hash = Hash(version);
         Source(0);
-        Bazel("build", sources, cache, "--execution_log_json_file=" + Temp + "/body.json");
-        Check(!Actions(Temp + "/body.json").Any(a => (string?)a["mnemonic"] == "RuntimeNativeVersions" &&
-            (bool?)a["cacheHit"] != true) && hash == Hash(version) && WorkerTar(tar)["src/native/body.c"].Text == "changed", "Body-only edit");
+        var body = Trace(Temp + "/body.json", "build", sources, cache);
+        Check(!body.Executed("RuntimeNativeVersions").Any() && hash == Hash(version) && WorkerTar(tar)["src/native/body.c"].Text == "changed", "Body-only edit");
         Source(1);
         Bazel("build", sources, cache);
         Contains(Read(version), "Version 10.0.1 @Commit:");
@@ -78,12 +69,12 @@ internal sealed partial class Scenario
         var clean = Hash(tar);
         RecoverHttpOutputs([sources], trace =>
         {
-            Check(Actions(trace).Count(a => (string?)a["mnemonic"] == "PackageTar" && (bool?)a["cacheHit"] != true) == 2,
+            Check(trace.Executed("PackageTar").Count() == 2,
                 "Expected both the upstream and versioned native source archives to be built");
             Check(Hash(tar) == clean, "Clean native source archive mismatch");
         }, trace =>
         {
-            RemoteHits(trace, ("PackageTar", 2), ("RuntimeNativeVersions", 1));
+            trace.RemoteHits(("PackageTar", 2), ("RuntimeNativeVersions", 1));
             Check(Hash(tar) == clean, "Recovered native source archive mismatch");
             Console.WriteLine($"Native sources matched two builds and read-only recovery: {clean}");
         });
@@ -92,7 +83,7 @@ internal sealed partial class Scenario
         void Build(string name, params string[] args)
         {
             OutputBase = Scratch + "/repo-" + name;
-            try { Bazel(["build", sources, "--repo_contents_cache=" + Scratch + "/repo-contents", "--disk_cache=", "--remote_cache=", .. args]); }
+            try { Bazel(["build", sources, "--repo_contents_cache=" + Scratch + "/repo-contents", .. CacheFlags(), .. args]); }
             finally { Shutdown(); OutputBase = original; }
         }
         Build("seed");
