@@ -28,6 +28,7 @@ internal sealed class RuntimeHost
         try
         {
             var test = new RuntimeHost(temp.FullName);
+            RuntimeSetup.StateChecks(temp.FullName);
             test.Apple();
             test.Demo();
             test.Linux();
