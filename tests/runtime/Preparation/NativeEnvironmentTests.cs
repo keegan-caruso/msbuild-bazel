@@ -5,11 +5,13 @@ internal static partial class Preparation
     {
         var manifest = Combine(Root, "containers/debian-trixie.lock.json");
         Require(Digest(manifest) == WorkerPin, "Debian image and action pin differ");
-        var packages = Read(manifest)["packages"]!.AsArray().ToDictionary(p => p!["name"]!.ToString());
+        var inventory = Read(manifest);
+        Require((int?)inventory["version"] == 2, "Expected a rules_distroless v2 package lock");
+        var packages = inventory["packages"]!.AsObject().Select(p => p.Value!).ToDictionary(p => p["name"]!.ToString());
         foreach (var name in new[] { "clang-22", "lld-22", "llvm-22", "libclang-rt-22-dev", "lldb-22", "liblldb-22-dev", "python3-lldb-22" })
         {
             var package = packages[name]!;
-            Require((string?)package["arch"] == "arm64" && package["version"]!.ToString().StartsWith("1:22.1.8~", StringComparison.Ordinal),
+            Require((string?)package["architecture"] == "arm64" && package["version"]!.ToString().StartsWith("1:22.1.8~", StringComparison.Ordinal),
                 "Expected LLVM 22.1.8 for ARM64 in " + name);
         }
 

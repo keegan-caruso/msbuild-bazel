@@ -41,7 +41,7 @@ def worker_packages(name = "packages"):
             name = layer + "_untrimmed",
             deduplicate = True,
             tags = ["manual"],
-            tars = ["@debian_trixie//%s/arm64:data" % package for package in packages],
+            tars = ["@worker_packages//:%s" % package for package in packages],
         )
         _trim_layer(
             name = layer,

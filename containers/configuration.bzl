@@ -49,9 +49,8 @@ def worker_configuration(name = "configuration"):
     """
     cacerts(
         name = "certificates",
-        mode = "0644",
         tags = ["manual"],
-        package = "@debian_trixie//ca-certificates/arm64:data",
+        package = "@worker_packages//:ca-certificates",
     )
 
     pkg_files(
@@ -99,7 +98,7 @@ def _native_configuration(name):
 
     native.genrule(
         name = "linker_scripts",
-        srcs = ["@debian_trixie//libc6-dev/arm64:data"],
+        srcs = ["@worker_packages//:libc6-dev"],
         outs = ["linker_scripts.tar"],
         cmd = "$(execpath :glibc) $(SRCS) $@",
         tools = [":glibc"],

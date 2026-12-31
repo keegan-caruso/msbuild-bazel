@@ -1,0 +1,90 @@
+# Resolve the Debian worker lock separately from normal builds.
+bazel_dep(name = "rules_distroless", version = "0.11.2", dev_dependency = True)
+
+# Remove the override when the Bazel Central Registry publishes 0.11.2.
+archive_override(
+    module_name = "rules_distroless",
+    integrity = "sha256-QsyUvqBqhx3/6Fftqz+m38V9SR/8xO2gjqG1me9jFDA=",
+    strip_prefix = "rules_distroless-0.11.2",
+    urls = ["https://github.com/bazel-contrib/rules_distroless/releases/download/v0.11.2/rules_distroless-v0.11.2.tar.gz"],
+)
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+# Debian 13 archive key 04B54C3CDCA79751B16BC6B5225629DF75B188BD
+http_file(
+    name = "debian_key",
+    downloaded_file_path = "trixie.asc",
+    sha256 = "6f1d277429dd7ffedcc6f8688a7ad9a458859b1139ffa026d1eeaadcbffb0da7",
+    urls = ["https://ftp-master.debian.org/keys/archive-key-13.asc"],
+)
+
+# LLVM archive key 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+http_file(
+    name = "llvm_key",
+    downloaded_file_path = "llvm.asc",
+    sha256 = "8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d",
+    urls = ["https://apt.llvm.org/llvm-snapshot.gpg.key"],
+)
+
+apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
+apt.sources_list(
+    architectures = ["arm64"],
+    components = ["main"],
+    gpg_keys = ["@debian_key//file:trixie.asc"],
+    suites = ["trixie"],
+    types = ["deb"],
+    uris = ["https://snapshot.debian.org/archive/debian/20260901T000000Z"],
+)
+apt.sources_list(
+    architectures = ["arm64"],
+    components = ["main"],
+    gpg_keys = ["@llvm_key//file:llvm.asc"],
+    suites = ["llvm-toolchain-trixie-22"],
+    types = ["deb"],
+    uris = ["https://apt.llvm.org/trixie"],
+)
+apt.install(
+    dependency_set = "debian_trixie",
+    packages = [
+        "bash:arm64",
+        "ca-certificates:arm64",
+        "clang-22:arm64",
+        "cmake:arm64",
+        "coreutils:arm64",
+        # VMR preparation requires curl even with downloads disabled.
+        "curl:arm64",
+        "diffutils:arm64",
+        "findutils:arm64",
+        "git:arm64",
+        "gpg:arm64 (>= 2.4)",
+        "gpgv:arm64 (>= 2.4)",
+        "grep:arm64",
+        "gzip:arm64",
+        "libarchive-tools:arm64",
+        "libbrotli-dev:arm64",
+        "libc-bin:arm64",
+        "libclang-rt-22-dev:arm64",
+        "libicu-dev:arm64",
+        "libkrb5-dev:arm64",
+        "liblldb-22-dev:arm64",
+        "liblttng-ust-dev:arm64",
+        "libnuma-dev:arm64",
+        "libssl-dev:arm64",
+        "libunwind-dev:arm64 (>= 1.8)",
+        "lld-22:arm64",
+        "llvm-22:arm64",
+        "ninja-build:arm64",
+        "pigz:arm64",
+        "pkg-config:arm64",
+        "python-is-python3:arm64",
+        "sed:arm64",
+        "xz-utils:arm64",
+        "zlib1g-dev:arm64",
+    ],
+    suites = [
+        "trixie",
+        "llvm-toolchain-trixie-22",
+    ],
+)
+use_repo(apt, "debian_trixie")

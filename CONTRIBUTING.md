@@ -66,7 +66,19 @@ bash scripts/run-apple-container.sh bash -ec '
 '
 ```
 
-After updating the Debian package snapshot or package list in `containers/`, run `bazelisk run @debian_trixie//:lock`, update `msbuild/debian-trixie.sha256` with the SHA-256 of `containers/debian-trixie.lock.json`, and rebuild the image.
+Image builds use the checked-in Debian package lock. To change packages or update the snapshot, edit [the APT module](containers/apt/MODULE.bazel). Refresh the lock from the repository root on Linux with GnuPG (`gpg` and `gpgv`), `xz` and `gzip` installed.
+
+```sh
+(
+  set -e
+  cd containers/apt
+  USE_BAZEL_VERSION="$(cat ../../.bazelversion)" bazelisk build --lockfile_mode=off --symlink_prefix=.cache/bazel- //:lock
+  cat .cache/bazel-bin/debian-trixie.lock.json > ../debian-trixie.lock.json
+  sha256sum ../debian-trixie.lock.json | cut -d' ' -f1 > ../../msbuild/debian-trixie.sha256
+)
+```
+
+Review the package versions, URLs and hashes before rebuilding. The resolver verifies Debian and LLVM indices against pinned signing keys. If a key changes, verify its fingerprint with [Debian](https://ftp-master.debian.org/keys.html) or [LLVM](https://apt.llvm.org/) before updating its hash. Rebuild native and source workers after a lock change so their embedded manifest matches the action pin.
 
 ## Pull requests and releases
 

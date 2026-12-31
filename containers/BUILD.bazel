@@ -5,7 +5,6 @@ load(":worker_layer.bzl", "worker_packages")
 
 exports_files([
     "debian-trixie.lock.json",
-    "debian-trixie.yaml",
 ])
 
 exports_files(
