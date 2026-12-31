@@ -75,6 +75,10 @@ _RAW_GRAPH = ["//tests/graph_build:upstream/RuntimeRawGraph.cs.txt", "//tests/gr
 
 _DATA = {
     "NativePackages": ["//msbuild/private:deb_decoder"],
+    "SourceSdkArchiveTests": select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@zstd//:zstd_cli"],
+    }),
     "GraphInputIntegrity": ["//tools/GraphBuild:sources"],
     "GraphEntryProperties": _RAW_GRAPH,
     "GraphMeasurements": _RAW_GRAPH,
@@ -102,6 +106,11 @@ def _managed_test(case, tools):
     args = ["$(rootpath @test_dotnet//:dotnet)", "$(rootpath :ManagedTests)", case]
     for tool in tools:
         args.append("RULES_MSBUILD_%s=$(rootpath :%s)/%s.dll" % (tool.upper(), tool, tool))
+    if case == "SourceSdkArchiveTests":
+        args = args + select({
+            "@platforms//os:windows": [],
+            "//conditions:default": ["RULES_MSBUILD_ZSTD=$(rootpath @zstd//:zstd_cli)"],
+        })
     if case == "NativePackages":
         args = args + select({
             "@platforms//os:linux": ["RULES_MSBUILD_DEB_DECODER=$(rootpath //msbuild/private:deb_decoder)"],

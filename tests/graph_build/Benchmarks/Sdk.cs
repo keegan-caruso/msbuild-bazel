@@ -77,7 +77,7 @@ internal sealed partial class Qualification
         Require(module.Contains("path=" + Literal(Rules) + ")"), "Prepare the producer from the same rules checkout");
         foreach (var file in ProducerFiles)
             File.CreateSymbolicLink(Combine(root, file), Resolved(Combine(seed, file)));
-        foreach (var file in new[] { "MODULE.bazel.lock", "sdk_zstd.py", "sdk_declarations.bzl" })
+        foreach (var file in new[] { "MODULE.bazel.lock", "sdk_declarations.bzl" })
             if (File.Exists(Combine(seed, file))) File.Copy(Combine(seed, file), Combine(root, file));
         File.WriteAllText(Combine(root, "MODULE.bazel"), module);
         var build = Combine(root, "BUILD.bazel");

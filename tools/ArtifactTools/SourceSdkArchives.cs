@@ -64,7 +64,7 @@ internal static class SourceSdkArchives
         if (entry.EntryType == TarEntryType.Directory)
         {
             name = name.TrimEnd('/');
-            if (name.Length == 0 && entry.Name is "." or "./")
+            if (entry.Name is "." or "./")
             {
                 return "";
             }

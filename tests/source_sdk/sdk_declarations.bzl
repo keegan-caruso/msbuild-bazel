@@ -45,6 +45,13 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
     msbuild_graph(name = "graph", runner = ":runner", contract = "app-contract.json", srcs = ["App.csproj", "App.cs"], project_outputs = {"App.csproj|" + framework: ["bin/Release/" + framework, "App.dll", "Exe"]})
     msbuild_graph_test(name = "smoke", graph = ":graph", project = "App.csproj", runtime_host = ":stripped_console_runtime")
     if zstd:
-        sdk_zstd(name = "sdk_zstd", archive = ":sdk", compressor = ":zstd_tool")
+        native.alias(name = "zstd_tool", actual = "@zstd//:zstd_cli")
+        sdk_zstd(
+            name = "sdk_zstd",
+            archive = ":sdk",
+            compressor = ":zstd_tool",
+            controller = layout["controller"],
+            exec_compatible_with = layout["exec_compatible_with"],
+        )
         native.filegroup(name = "sdk_zstd_provenance", srcs = [":sdk_zstd"], output_group = "provenance")
         sdk_layout(name = "layout_zstd", archive = ":sdk_zstd", compressor = ":zstd_tool", **layout)

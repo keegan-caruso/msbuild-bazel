@@ -137,11 +137,12 @@ source_sdk = rule(
 def _sdk_zstd(ctx):
     archive = ctx.actions.declare_file(ctx.label.name + ".tar.zst")
     provenance = ctx.actions.declare_file(ctx.label.name + ".provenance.json")
-    ctx.actions.run(
-        executable = ctx.executable.compressor,
+    controller_action(
+        ctx,
+        extra_tools = [ctx.executable.compressor],
         inputs = [ctx.file.archive],
         outputs = [archive, provenance],
-        arguments = [ctx.file.archive.path, archive.path, provenance.path],
+        arguments = ["sdk-zstd", ctx.executable.compressor.path, ctx.file.archive.path, archive.path, provenance.path],
         execution_requirements = {"block-network": "1"},
         mnemonic = "SourceSdkZstd",
     )
@@ -149,7 +150,8 @@ def _sdk_zstd(ctx):
 
 sdk_zstd = rule(
     implementation = _sdk_zstd,
-    attrs = {
+    toolchains = [NATIVE_TOOLS],
+    attrs = controller_attrs() | {
         "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True),
         "compressor": attr.label(executable = True, cfg = "exec", mandatory = True),
     },
