@@ -16,7 +16,8 @@ internal sealed class WorkspaceInspection
     internal sealed record Entry(string Path, string Sdk, string TargetFramework, string TargetFrameworks,
         string OutputType, string AssemblyName, string? OutputPath, bool PublishAot, bool IsTraversal,
         string[] ProjectReferences, string[] OwnedSources, string[] SharedSources, bool HasPackages,
-        string? TestProtocol, string[] TestAdapters, string? TestCoverage, string? TestCoverageCollector, bool RequiresFullSync);
+        string? TestProtocol, string[] TestAdapters, string? TestCoverage, string? TestCoverageCollector,
+        bool RequiresFullSync, bool RequiresWholeGraph);
 
     public SortedDictionary<string, List<Entry>> Directories { get; } = new(StringComparer.Ordinal);
     public List<Diagnostic> Diagnostics { get; } = [];
@@ -212,7 +213,9 @@ internal sealed class WorkspaceInspection
 
         // Conditions may read files that never appear as MSBuild items. Only inspect
         // authored documents, excluding imports supplied by the SDK or package feed.
-        var requiresFullSync = !GraphEvaluation.SupportsCompileMembership(project, path);
+        var publishAot = project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase);
+        var requiresFullSync = publishAot || !GraphEvaluation.SupportsCompileMembership(project, path);
+        var requiresWholeGraph = publishAot;
         foreach (var document in project.Imports.Select(import => import.ImportedProject).Append(project.Xml))
         {
             var source = Relative(document.FullPath);
@@ -224,7 +227,8 @@ internal sealed class WorkspaceInspection
             sources.Add(source);
             try
             {
-                ProjectGroupPlan.CollectProbes(project, document, Relative, AllowedProbe, sources, inspection: true);
+                requiresWholeGraph |= ProjectGroupPlan.CollectProbes(project, document, Relative, AllowedProbe, sources, inspection: true);
+                requiresWholeGraph |= ProjectGroupPlan.HasWildcardReferences(project, document);
             }
             catch (InvalidDataException error)
             {
@@ -297,8 +301,8 @@ internal sealed class WorkspaceInspection
         bool Owned(string file) => file != "global.json" && file.StartsWith(prefix, StringComparison.Ordinal);
         return new(path, project.Xml.Sdk, project.GetPropertyValue("TargetFramework"), project.GetPropertyValue("TargetFrameworks"),
             project.GetPropertyValue("OutputType"), project.GetPropertyValue("AssemblyName"), outputDirectory,
-            project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase), traversal,
+            publishAot, traversal,
             references, sources.Where(Owned).ToArray(), sources.Where(file => !Owned(file)).ToArray(),
-            traversal || dependencies.Count != 0, protocol, testAdapters.ToArray(), coverage, collector, requiresFullSync);
+            traversal || dependencies.Count != 0, protocol, testAdapters.ToArray(), coverage, collector, requiresFullSync, requiresWholeGraph);
     }
 }

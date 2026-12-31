@@ -174,7 +174,17 @@ public sealed class WorkspaceInspection : ToolFixture
         Assert.Empty(report["diagnostics"]!.AsArray());
         var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
         Assert.Equal("FromProps", app["assemblyName"]!.GetValue<string>());
+        Assert.True(app["requiresWholeGraph"]!.GetValue<bool>());
         EqualJson("""["version.tag"]""", app["sharedSources"]);
+    }
+
+    [Fact]
+    public void ReportsNativeAotAsAFullWorkspaceBuild()
+    {
+        Write("App/App.csproj", Library.Replace("</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>"));
+        var app = Inspect()["directories"]!["App"]![0]!;
+        Assert.True(app["requiresWholeGraph"]!.GetValue<bool>());
+        Assert.True(app["requiresFullSync"]!.GetValue<bool>());
     }
 
     [Fact]
