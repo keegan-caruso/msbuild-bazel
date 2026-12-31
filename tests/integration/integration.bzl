@@ -142,7 +142,6 @@ UNIX_CASES = {
     "package_locks": {},
     "package_sdks": {},
     "project_groups": {},
-    "quickstart": {},
     "solutions": dict(platforms = UNIX),
     "source_globs": {},
     "source_sdk": dict(helpers = ["source_sdk_progress.sh", "sdk_doctor_fixture.sh"]),

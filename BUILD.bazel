@@ -1,4 +1,4 @@
-load("//msbuild:defs.bzl", "msbuild_init")
+load("//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_init")
 
 msbuild_init(
     name = "init",
@@ -103,23 +103,49 @@ filegroup(
     ],
 )
 
+_QUICKSTART_PROJECTS = [
+    "examples/quickstart/App/App.csproj",
+    "examples/quickstart/App/Program.cs",
+    "examples/quickstart/Library/Library.csproj",
+    "examples/quickstart/Library/Message.cs",
+    "examples/quickstart/Tests/Program.cs",
+    "examples/quickstart/Tests/Tests.csproj",
+    "examples/quickstart/global.json",
+]
+
 filegroup(
     name = "quickstart_sources",
     testonly = True,
-    srcs = [
+    srcs = _QUICKSTART_PROJECTS + [
         "examples/quickstart/.bazelversion",
-        "examples/quickstart/App/App.csproj",
-        "examples/quickstart/App/Program.cs",
         "examples/quickstart/BUILD.bazel",
-        "examples/quickstart/Library/Library.csproj",
-        "examples/quickstart/Library/Message.cs",
         "examples/quickstart/MODULE.bazel",
         "examples/quickstart/README.md",
-        "examples/quickstart/Tests/Program.cs",
-        "examples/quickstart/Tests/Tests.csproj",
-        "examples/quickstart/global.json",
     ],
     visibility = ["//tests/integration:__pkg__"],
+)
+
+# Cached Sync requires the root package. Use the same sources as the nested consumer.
+msbuild_contract(
+    name = "quickstart_contract",
+    testonly = True,
+    srcs = _QUICKSTART_PROJECTS + ["global.json"],
+    projects = [
+        "examples/quickstart/App/App.csproj",
+        "examples/quickstart/Tests/Tests.csproj",
+    ],
+    qualification = "membership",
+    tags = ["manual"],
+)
+
+msbuild_graph(
+    name = "quickstart_graph",
+    testonly = True,
+    srcs = _QUICKSTART_PROJECTS + ["global.json"],
+    contract = ":quickstart_contract",
+    managed_sdk = True,
+    tags = ["manual"],
+    visibility = ["//tests/suites:__pkg__"],
 )
 
 filegroup(

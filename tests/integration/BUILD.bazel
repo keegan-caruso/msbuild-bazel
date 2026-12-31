@@ -121,7 +121,6 @@ test_suite(
         ":graph_protocols",
         ":graph_tools",
         ":package_sdks",
-        ":quickstart",
     ],
     visibility = ["//tests/suites:__pkg__"],
 )
