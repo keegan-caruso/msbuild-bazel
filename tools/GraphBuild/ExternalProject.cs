@@ -74,6 +74,11 @@ internal static class ExternalProjects
             {
                 throw new InvalidDataException("Missing external assembly resolution inputs: " + relative);
             }
+            void CopyInput(string input, string path)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.Copy(inputs.Files.Resolve(input), path);
+            }
             void Install(string property, string declared, string input)
             {
                 var path = inputs.Files.Resolve(declared);
@@ -82,10 +87,13 @@ internal static class ExternalProjects
                 {
                     throw new InvalidDataException("Unexpected external " + property + ": " + relative);
                 }
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.Copy(inputs.Files.Resolve(input), path);
+                CopyInput(input, path);
             }
             Install("TargetPath", binding.Implementation, binding.InputPath);
+            if (binding.Packaging && binding.Symbols.Length != 0)
+            {
+                CopyInput(".graph-refs/" + binding.Symbols, inputs.Files.Resolve(binding.Symbols));
+            }
             if (binding.Reference.Length != 0)
             {
                 Install("TargetRefPath", binding.Reference, binding.ReferenceInput);

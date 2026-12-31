@@ -134,6 +134,33 @@ public sealed class GraphPackagingOutputs : ToolFixture
         Assert.True(File.Exists(PathOf("staging/workspace/App.csproj")));
     }
 
+    [Theory]
+    [InlineData("Pack", "pkg/App.nupkg")]
+    [InlineData("Publish", "dist/App.dll")]
+    [InlineData("Publish", "bin/publish/App.dll")]
+    public void SplitPublicationRetainsTargetProducts(string target, string product)
+    {
+        string[] bin = ["bin"];
+        Manifest(new
+        {
+            Inputs = Array.Empty<string>(), OutputDirectories = bin,
+            Configurations = new[] { new
+            {
+                Properties = new { }, Inputs = Array.Empty<string>(), OutputDirectories = bin,
+                PackOutputFiles = new[] { "pkg/App.nupkg" },
+                PublishDirectory = product[..product.LastIndexOf('/')]
+            } }
+        });
+        Populate("stage", ["bin/App.dll", product, "private.txt"]);
+        Json("stage/report.json", new { });
+        Json("plan.json", new { Files = new[] { "bin/App.dll" }, Directories = bin });
+        Publish("stage", "out", target, plan: "plan.json");
+        Assert.Equal("bin/App.dll", Read("out/files/bin/App.dll"));
+        string tree = product.StartsWith("bin/", StringComparison.Ordinal) ? "extras" : "other";
+        Assert.Equal(product, Read($"out/{tree}/{product}"));
+        Assert.Equal("private.txt", Read("stage/workspace/private.txt"));
+    }
+
     [Fact]
     public void SplitPublicationRejectsSourcesAndSeparatesAdditionalProducts()
     {

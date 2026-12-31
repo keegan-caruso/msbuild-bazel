@@ -114,6 +114,56 @@ public sealed class Partitions : ToolFixture
         Assert.All(changed["projects"]!.AsArray(), p => Assert.False((bool)p!["needsImplementation"]!));
     }
 
+    private void MultiTargetApp()
+    {
+        WriteProject("App", "Shared");
+        Write(Entry, Read(Entry).Replace("<TargetFramework>net11.0</TargetFramework>",
+            "<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>"));
+    }
+
+    [Fact]
+    public void MultiTargetDispatchSharesOneOwnerAndRetainsProducts()
+    {
+        MultiTargetApp();
+        var report = Report();
+        Assert.True((bool)report["eligible"]!);
+        Assert.True(HasGroup(report, Entry));
+        Assert.True(HasGroup(report, Shared));
+        var projects = report["projects"]!.AsArray();
+        Assert.Equal(2, projects.Count);
+        Assert.Equal([Shared], projects.Single(p => (string?)p!["path"] == Entry)!["references"]!.Deserialize<string[]>()!);
+        Assert.Contains(Entry + "|net11.0\"", Read(Declaration));
+        Assert.Contains(Entry + "|net11.0-windows\"", Read(Declaration));
+    }
+
+    [Theory]
+    [InlineData("GlobalPropertiesToRemove")]
+    [InlineData("UndefineProperties")]
+    public void RemovedGlobalPropertyKeepsTheCoordinator(string metadata)
+    {
+        MultiTargetApp();
+        const string property = "DisableTransitiveProjectReferences";
+        Write(Entry, Read(Entry).Replace("<ProjectReference ", $"<ProjectReference {metadata}=\"{property}\" "));
+        var report = Report();
+        var contract = ReadJson("graph.generated.json");
+        Assert.Equal("true", (string?)contract["Properties"]![property]);
+        var shared = contract["Projects"]![Shared]!["Configurations"]![0]!["Properties"]!.AsObject();
+        Assert.False(shared.ContainsKey(property));
+        Assert.False((bool)report["eligible"]!);
+        Assert.DoesNotContain("automatic_partitions = ", Read(Declaration));
+    }
+
+    [Fact]
+    public void MultiTargetExternalReferencesKeepTheFullGraph()
+    {
+        WriteProject("App", "Shared");
+        Write(Shared, Read(Shared).Replace("<TargetFramework>net11.0</TargetFramework>",
+            "<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>"));
+        var report = Report("--package-build", "--resolve-references");
+        Assert.False((bool)report["eligible"]!);
+        Assert.DoesNotContain("automatic_partitions = ", Read(Declaration));
+    }
+
     [Fact]
     public void IneligibleGraphHasNoPartialReport()
     {
