@@ -133,6 +133,17 @@ def _packaging_partitions(env, targets, target):
     if target == "Pack":
         expected.append("Library.csproj|net10.0")
     env.expect.that_collection(graph.projects.keys()).contains_exactly(expected)
+    contract = request(targets.contracts, "__root.contract.json")
+    env.expect.that_collection(contract["DefinitionDigests"].keys()).contains("Directory.Build.props")
+    library = contract["Projects"]["Library.csproj"]["Configurations"][0]
+    env.expect.that_collection(library.keys()).not_contains("PackOutputFiles")
+    env.expect.that_collection(library.keys()).not_contains("PublishDirectory")
+    env.expect.that_collection(library["Inputs"]).contains_exactly([
+        "Library.csproj",
+        ".graph-refs/lib/Library.dll",
+        ".graph-refs/obj/ref/Library.dll",
+        ".graph-refs/lib/Library.pdb",
+    ])
 
 def _automatic_partitions(env, targets):
     prefix = "tests/analysis/"
@@ -370,23 +381,6 @@ def partitions_tests(name, common):
         impl = _automatic_partitions,
     )
 
-    # The library sorts first but receives only Build from the SDK. The
-    # aggregate still represents the application target requested by the user.
-    for target in ["Pack", "Publish"]:
-        prefix = "dispatch_" + target.lower()
-        msbuild_graph_generated(
-            name = prefix,
-            target = target,
-            target_roots = {target: ["App.csproj"]},
-            publish_outputs = {"App.csproj|net10.0": ["app/publish", "App.dll", "Exe"]},
-            automatic_partitions = {"dependency": ["Library.csproj"], "root": ["App.csproj"]},
-            **auto,
-        )
-        analysis_test(
-            name = name + "_" + prefix,
-            targets = {"graph": ":" + prefix, "lib": ":" + prefix + "__dependency", "app": ":" + prefix + "__root"},
-            impl = lambda env, targets, target = target: _packaging_partitions(env, targets, target),
-        )
     msbuild_graph_output(name = "grouped_ref", project = "Library.csproj", graph = ":grouped", artifact = "reference", tags = ["manual"])
     msbuild_graph_binary(name = "grouped_app", project = "App.csproj", graph = ":grouped", tags = ["manual"])
     analysis_test(name = name + "_partitions", targets = {"graph": ":grouped", "app": ":grouped__app", "lib": ":grouped__lib", "reference": ":grouped_ref", "launch": ":grouped_app"}, impl = _partitions)
@@ -412,6 +406,41 @@ def partitions_tests(name, common):
         impl = _starlark_contracts,
         config_settings = FAKE_SDK_PLATFORM,
     )
+    msbuild_graph_generated(name = "missing_inline", target_roots = {"Build": ["App.csproj"]}, **planned)
+    failure_test(name + "_missing_inline", ":missing_inline__contracts", "require contract_json")
+
+    # A multi-target owner can have project-level definitions absent from
+    # every configured inner build. Retain their digests in the projection.
+    coordinated = json.decode(starlark_contract)
+    coordinated.pop("PartitionReferences")
+    coordinated["PackageDigests"] = ["sdk"]
+    coordinated["DefinitionDigests"]["Directory.Build.props"] = "2" * 64
+    app_project = coordinated["Projects"]["App.csproj"]
+    app_project["Inputs"] = ["Directory.Build.props"]
+    app_project["Configurations"].append({"Inputs": [], "OutputDirectories": []})
+    coordinated["Projects"]["Library.csproj"]["Configurations"][0].update(
+        PackOutputFiles = ["pkg/Library.nupkg"],
+        PublishDirectory = "lib/publish",
+    )
+
+    # The library sorts first but receives only Build from the SDK. The
+    # aggregate still represents the application target requested by the user.
+    for target in ["Pack", "Publish"]:
+        prefix = "dispatch_" + target.lower()
+        msbuild_graph_generated(
+            name = prefix,
+            target = target,
+            contract_json = json.encode(coordinated),
+            target_roots = {target: ["App.csproj"]},
+            publish_outputs = {"App.csproj|net10.0": ["app/publish", "App.dll", "Exe"]},
+            automatic_partitions = {"dependency": ["Library.csproj"], "root": ["App.csproj"]},
+            **auto,
+        )
+        analysis_test(
+            name = name + "_" + prefix,
+            targets = {"contracts": ":" + prefix + "__contracts", "graph": ":" + prefix, "lib": ":" + prefix + "__dependency", "app": ":" + prefix + "__root"},
+            impl = lambda env, targets, target = target: _packaging_partitions(env, targets, target),
+        )
     msbuild_graph_generated(
         name = "nested_partitions",
         partitions = groups,

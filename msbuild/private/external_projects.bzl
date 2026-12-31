@@ -142,6 +142,8 @@ def _select_contract(contract, selection, coordinated = False):
             if not coordinated or path in external_map:
                 fail("Expected one synchronized C# configuration: " + path)
             projects[path] = project
+            for p in project.get("Inputs") or []:
+                kept_inputs[p] = True
             for config in project["Configurations"]:
                 if config.get("ImplementationDependencies") or config.get("OutputFiles") or (config.get("OutputDirectories") and not config.get("ReferenceBoundary")):
                     fail("Project requires a standard reference boundary: " + path)
@@ -204,6 +206,10 @@ def _write_contracts(ctx, plans):
         for file, selection in plans.items():
             ctx.actions.write(file, json.encode(_select_contract(contract, selection, getattr(ctx.attr, "coordinated", False))))
         return
+
+    # The file-based selector only supports ordinary project selections.
+    if getattr(ctx.attr, "coordinated", False) or getattr(ctx.attr, "packaging", False):
+        fail("Coordinated and packaging partitions require contract_json. Rerun Sync to regenerate app_graph.")
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
     _select_contract_action(ctx, ctx.file.contract, plan, plans.keys())
