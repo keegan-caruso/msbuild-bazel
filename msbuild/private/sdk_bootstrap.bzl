@@ -1,14 +1,11 @@
 """Bootstrap tools directly with their SDK and stage runtimes using execution tools."""
 
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS_TYPE", "artifact_action", "unified_native_tools", _NATIVE_TOOLS = "NATIVE_TOOLS", _build_launcher = "build_launcher")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components_for_target")
 load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_prefix")
-
-NATIVE_TOOLS = _NATIVE_TOOLS
-build_launcher = _build_launcher
 
 _RUNNER_FILES = [
     "ArtifactTools.dll",
@@ -18,7 +15,7 @@ _RUNNER_FILES = [
     "System.CommandLine.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_version, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, launcher = None, sdk_files = depset()):
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_version, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, sdk_files = depset()):
     """Build a managed tool against a local restore source.
 
     Args:
@@ -32,49 +29,16 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_versi
         mnemonic: Bazel action mnemonic.
         private_home: Set HOME to the action's scratch directory.
         path_map: Preserve portable debug symbols with mapped source paths.
-        launcher: Optional native BuildLauncher.
         packages: Optional declared directory of pinned packages for a locked test project.
         reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
 
     tools = depset([dotnet], transitive = [sdk_files])
 
-    # The released launcher accepts the path-map switch but no extra MSBuild
-    # arguments. MSBuild imports Deterministic from the action environment.
     env = dict(DETERMINISTIC_BUILD_ENV)
     if not outputs[0].is_directory:
         # sdk_runner declares individual files, without a PDB.
         env["DebugType"] = "None"
-    if launcher:
-        output = outputs[0].path if outputs[0].is_directory else outputs[0].dirname
-        if unified_native_tools(ctx):
-            request = ctx.actions.declare_file(ctx.label.name + "." + mnemonic + ".bootstrap.json")
-            ctx.actions.write(request, json.encode({
-                "dotnet": dotnet.path,
-                "project": project.path,
-                "output": output,
-                "privateHome": private_home,
-                "pathMap": path_map,
-                "reuse": reuse_sdk_assemblies,
-                "packages": packages,
-            }))
-            inputs = depset([request], transitive = [inputs])
-            arguments = ["bootstrap", request.path]
-        else:
-            # Released v0.1.1 BuildLauncher protocol.
-            arguments = ["bootstrap", dotnet.path, project.path, output, "1" if private_home else "0", "1" if path_map else "0", "1" if reuse_sdk_assemblies else "0", packages or "-"]
-        ctx.actions.run(
-            executable = launcher,
-            toolchain = NATIVE_TOOLS_TYPE,
-            inputs = inputs,
-            tools = tools,
-            execution_requirements = {"block-network": "1"},
-            outputs = outputs,
-            arguments = arguments,
-            mnemonic = mnemonic,
-            env = env,
-        )
-        return
 
     # The SDK builds ArtifactTools itself. Pass paths as properties, keeping
     # the project independent of the host shell and the execroot location.
@@ -156,12 +120,11 @@ _BOOTSTRAP_PROJECT = """<Project DefaultTargets="Bootstrap">
 def _runner(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
     sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, "MSBuildRunnerBootstrap", sdk_version = ctx.attr.sdk_version, path_map = True, launcher = build_launcher(ctx), sdk_files = sdk.managed)
+    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, "MSBuildRunnerBootstrap", sdk_version = ctx.attr.sdk_version, path_map = True, sdk_files = sdk.managed)
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(
     implementation = _runner,
-    toolchains = [NATIVE_TOOLS],
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": attr.label(mandatory = True, cfg = "exec"),

@@ -72,7 +72,7 @@ internal sealed partial class Qualification
             string[] actions = ["MSBuildGraph", "MSBuildGraphBootstrap", "MSBuildSyncBootstrap", "MSBuildGraphRuntime",
                 .. OperatingSystem.IsWindows() ? new[] { "MSBuildNativeLauncher", "MSBuildSyncPrepare", "DotnetSdkRuntime" } : ["MSBuildRunfilesMetadata"], "MSBuildLayout"];
             File.WriteAllLines(log, actions.Select(mnemonic => Literal(new { mnemonic,
-                commandArgs = new[] { mnemonic switch { "MSBuildSyncPrepare" => "dotnet", "MSBuildLayout" => "ArtifactTools", _ => "BuildLauncher" } } })));
+                commandArgs = new[] { mnemonic switch { "MSBuildSyncPrepare" or "MSBuildGraphBootstrap" or "MSBuildSyncBootstrap" => "dotnet", "MSBuildLayout" => "ArtifactTools", _ => "BuildLauncher" } } })));
             CheckActions(log, "BuildLauncher");
             File.AppendAllText(log, """{"mnemonic":"MSBuildGraph","commandArgs":["dotnet"]}""");
             Reject(() => CheckActions(log, "BuildLauncher"));

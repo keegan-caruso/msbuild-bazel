@@ -3,7 +3,7 @@
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
 load("//msbuild/private:macro.bzl", "require_static")
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "NATIVE_TOOLS", "build_launcher", "managed_launcher_env", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "NATIVE_TOOLS", "managed_launcher_env", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -89,7 +89,6 @@ def _sync_runner_impl(ctx):
         [payload],
         "MSBuildSyncBootstrap",
         path_map = True,
-        launcher = build_launcher(ctx),
         sdk_version = tc.sdk_version,
         sdk_files = tc.managed,
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies and ctx.attr.allow_reuse_sdk_assemblies,
@@ -98,7 +97,7 @@ def _sync_runner_impl(ctx):
 
 msbuild_sync_runner = rule(
     implementation = _sync_runner_impl,
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
+    toolchains = [_TOOLCHAIN],
     attrs = {
         "allow_reuse_sdk_assemblies": attr.bool(default = True),
         "_sources": attr.label(default = Label("//tools/ProjectSync:sources")),

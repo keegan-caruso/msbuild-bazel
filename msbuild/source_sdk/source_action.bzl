@@ -1,7 +1,7 @@
 """SDK source producer shared by the public toolchain and qualification workspaces."""
 
-load("@rules_msbuild//msbuild/private:native_tools.bzl", "controller_action", "controller_attrs")
-load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
+load("@rules_msbuild//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
+load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
 
@@ -19,7 +19,6 @@ def _native_driver(ctx):
         [driver],
         "SourceSdkDriver",
         path_map = True,
-        launcher = build_launcher(ctx),
         sdk_version = bootstrap.sdk_version,
         sdk_files = bootstrap.sdk,
     )
@@ -27,7 +26,6 @@ def _native_driver(ctx):
 
 native_driver = rule(
     implementation = _native_driver,
-    toolchains = [NATIVE_TOOLS],
     attrs = {
         "driver_sdk": attr.label(providers = [platform_common.ToolchainInfo], mandatory = True, cfg = "exec"),
         "driver_project": attr.label(allow_single_file = True, mandatory = True),

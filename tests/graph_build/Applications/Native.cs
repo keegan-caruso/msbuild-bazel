@@ -37,8 +37,10 @@ internal sealed partial class Qualification
             Require(tool == null ? !actions.ContainsKey(name) : actions.TryGetValue(name, out var set) && set.SetEquals([tool]),
                 $"Unexpected execution of {name}, expected {tool ?? "none"} in {log}");
         }
-        foreach (string name in new[] { "MSBuildGraph", "MSBuildGraphBootstrap", "MSBuildSyncBootstrap", "MSBuildGraphRuntime" })
-            Expect(name, launcher);
+        Expect("MSBuildGraph", launcher);
+        Expect("MSBuildGraphRuntime", launcher);
+        Expect("MSBuildGraphBootstrap", "dotnet");
+        Expect("MSBuildSyncBootstrap", "dotnet");
         Expect("MSBuildLayout", "ArtifactTools");
         Expect("MSBuildRunnerBootstrap", null);
         Expect("DotnetSdkRuntime", OperatingSystem.IsWindows() && launcher == "BuildLauncher" ? launcher : null);
