@@ -42,13 +42,15 @@ Each target uses the lowercased project basename with punctuation replaced by un
 
 ## Root directives
 
+To evaluate a different configuration, set `configuration = "Debug"` on the generated `contract` and rerun Gazelle. Inspection and opt-in publishing follow this setting. The default is `Release`.
+
 | Put this comment in BUILD.bazel | Effect |
 | --- | --- |
 | `# gazelle:exclude vendor` | Exclude a directory or glob before MSBuild evaluates projects. Repeat as needed. |
 | `# gazelle:msbuild_entry src/dirs.proj` | Follow the evaluated references from this entry. By default a root Traversal `dirs.proj` selects projects, otherwise all projects are included. |
 | `# gazelle:msbuild_mode whole` | Build the selected projects in one graph. The default `groups` uses one group per project. |
 | `# gazelle:msbuild_publish true` | Add a Publish graph and a layout per application, such as `//:app_publish`. |
-| `# gazelle:msbuild_package_lock //:my_lock` | Override the default `@nuget//:packages` contract dependency. |
+| `# gazelle:msbuild_package_lock @deps//:packages` | Override the default `@nuget//:packages` contract dependency. Collector labels use the same Bazel package as the lock. |
 
 Use a single target framework per project. Keep project inputs in the root Bazel package. Duplicate target names, unresolved references and inspection errors stop generation. Whole mode supports projects that need one graph, but custom bindings, platform packs and explicit test adapter directories still need manual configuration.
 

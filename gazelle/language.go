@@ -16,6 +16,7 @@ import (
 	"github.com/bazel-contrib/bazel-gazelle/v2/label"
 	"github.com/bazel-contrib/bazel-gazelle/v2/language"
 	"github.com/bazel-contrib/bazel-gazelle/v2/rule"
+	bzl "github.com/bazelbuild/buildtools/build"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 )
 
@@ -36,7 +37,7 @@ var generatedAttrs = map[string]bool{
 	"framework": true, "deps": true, "groups": true, "output_path": true,
 	"output_type": true, "assembly_name": true, "package_lock": true,
 	"contract": true, "graph": true, "target": true, "test_protocol": true,
-	"test_coverage": true, "full_sync": true, "managed_sdk": true,
+	"test_coverage": true, "full_sync": true, "managed_sdk": true, "configuration": true,
 }
 
 func (extension) Kinds() []rule.KindInfo {
@@ -56,15 +57,24 @@ func (extension) Kinds() []rule.KindInfo {
 }
 
 type options struct {
-	whole, publish bool
-	lock, entry    string
-	excludes       []string
+	whole, publish             bool
+	lock, entry, configuration string
+	excludes                   []string
 }
 
 func settings(f *rule.File) (options, error) {
 	var o options
 	if f == nil {
 		return o, nil
+	}
+	// The root contract is the single source of truth for configuration.
+	for _, r := range f.Rules {
+		if r.Kind() == "msbuild_contract" && r.Name() == "contract" && r.Attr("configuration") != nil {
+			o.configuration = r.AttrString("configuration")
+			if o.configuration == "" {
+				return o, fmt.Errorf("contract configuration must be a literal string for inspection")
+			}
+		}
 	}
 	for _, d := range f.Directives {
 		switch d.Key {
@@ -89,7 +99,7 @@ func settings(f *rule.File) (options, error) {
 	return o, nil
 }
 
-func inspect(ctx context.Context, root string, excludes []string) (report, error) {
+func inspect(ctx context.Context, root string, o options) (report, error) {
 	var out report
 	tool := os.Getenv("RULES_MSBUILD_INSPECT")
 	if tool == "" {
@@ -109,7 +119,10 @@ func inspect(ctx context.Context, root string, excludes []string) (report, error
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, "inspection.json")
 	args := []string{root, "--output", file}
-	for _, e := range excludes {
+	if o.configuration != "" {
+		args = append(args, "--configuration", o.configuration)
+	}
+	for _, e := range o.excludes {
 		args = append(args, "--exclude", e)
 	}
 	cmd := exec.CommandContext(ctx, runner, args...)
@@ -138,7 +151,7 @@ func (extension) Generate(ctx context.Context, args language.GenerateArgs) (lang
 	if err != nil {
 		return result, err
 	}
-	r, err := inspect(ctx, args.Dir, o.excludes)
+	r, err := inspect(ctx, args.Dir, o)
 	if err != nil {
 		return result, err
 	}
@@ -164,16 +177,22 @@ func kept(r *rule.Rule, key string) bool {
 	if c == nil {
 		return false
 	}
-	for _, comment := range slices.Concat(c.Before, c.Suffix) {
-		s := strings.TrimSpace(strings.TrimPrefix(comment.Token, "#"))
-		if s == "keep" || strings.HasPrefix(s, "keep: ") {
-			return true
-		}
-	}
-	return rule.ShouldKeep(r.Attr(key))
+	keep := rule.ShouldKeep(&bzl.AssignExpr{Comments: *c})
+	bzl.Walk(r.Attr(key), func(expr bzl.Expr, _ []bzl.Expr) {
+		keep = keep || rule.ShouldKeep(expr)
+	})
+	return keep
 }
 
 const collector = "test_coverage_collector"
+
+func testOnlyAttr(key string) bool {
+	switch key {
+	case "size", "timeout", "flaky", "shard_count", "local", "allow_empty_tests":
+		return true
+	}
+	return strings.HasPrefix(key, "test_")
+}
 
 // Only prune marked targets. Validate the entire namespace before modifying
 // existing rules, including the names Bazel will create when macros expand.
@@ -223,8 +242,11 @@ func reconcile(gen []*rule.Rule, f *rule.File) (language.GenerateResult, error) 
 		}
 		if next.Kind() != old.Kind() {
 			for _, key := range old.AttrKeys() {
-				if generatedAttrs[key] && next.Attr(key) == nil && kept(old, key) {
+				if (generatedAttrs[key] || key == collector) && next.Attr(key) == nil && kept(old, key) {
 					return none, fmt.Errorf("cannot change %s to %s with protected attribute %s", old.Name(), next.Kind(), key)
+				}
+				if strings.HasSuffix(old.Kind(), "_test") && !strings.HasSuffix(next.Kind(), "_test") && testOnlyAttr(key) && !generatedAttrs[key] && key != collector {
+					return none, fmt.Errorf("cannot change %s to %s with test attribute %s", old.Name(), next.Kind(), key)
 				}
 			}
 		}
