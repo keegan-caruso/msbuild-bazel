@@ -68,12 +68,13 @@ Install Apple container, Python 3 and Bazelisk on the Mac. Build the ARM64 Debia
 ```sh
 bash scripts/build-apple-container-image.sh
 bash scripts/run-apple-container.sh bash -lc '
-  bazelisk test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors &&
-  bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=errors
+  flags=(--repo_env=CC=/usr/bin/clang-22 --test_env=CC=/usr/bin/clang-22 --jobs=2 --local_test_jobs=1 --test_output=errors)
+  bazelisk test //tests/suites:repo_checks //tests/analysis:all "${flags[@]}" &&
+  bazelisk test //tests/suites:acceptance "${flags[@]}"
 '
 ```
 
-A custom image must supply Bash, GNU tar, bsdtar, Python 3, Bazelisk and the SDK’s OS prerequisites. The downloaded SDK doctor checks the host platform without requiring an image manifest. The source SDK doctor checks Debian 13 ARM64 and verifies that `/etc/rules-msbuild-toolchain.json` matches the package lock.
+The developer image uses Clang. Supply `CC` to both repository configuration and nested Bazel tests because `rules_cc` otherwise looks for GCC. A custom image must supply Bash, GNU tar, bsdtar, Python 3, Bazelisk and the SDK’s OS prerequisites. The downloaded SDK doctor checks the host platform without requiring an image manifest. The source SDK doctor checks Debian 13 ARM64 and verifies that `/etc/rules-msbuild-toolchain.json` matches the package lock.
 
 The worker combines a Debian snapshot with the LLVM 22 channel for trixie. The LLVM index can change. After changing the snapshot or packages, run `bazelisk run @debian_trixie//:lock`, review the resolved versions and URLs, and update `msbuild/debian-trixie.sha256` with the SHA-256 of `containers/debian-trixie.lock.json`. Rebuild the image before running the source SDK doctor.
 

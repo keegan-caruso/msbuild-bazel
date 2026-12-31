@@ -23,6 +23,7 @@ The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS A
 - **Native AOT helpers ([native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1)):** Verified SHA-256 archives for `osx-arm64`, `linux-arm64`, `linux-x64`, and `win-x64`. Passed quickstart byte parity against the managed baseline (22 assembly paths on POSIX, 12 on Windows) with direct `BuildLauncher` and `ArtifactTools` actions. On Windows Server 2025 x64 (requires Microsoft Visual C++ x64 Redistributable, tested 14.44+), both MTP and VSTest passed 6/6 controls each with `BAZEL_SH` missing (see [the current standalone adapter check](../CONTRIBUTING.md#standalone-tools)).
 - **Local Native AOT build on macOS ARM64.** `bash scripts/check-native-tools.sh /tmp/new-aot-check` ran the Bazel toolchain checks, verified the packaged binaries and license files, and matched the managed quickstart byte for byte across 22 assembly paths. Use a fresh directory outside Git.
 - **Cross-platform launchers.** On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/analysis:native_launcher //tests/suites:starlark_lint --lockfile_mode=error --jobs=1 --local_test_jobs=1 --nocache_test_results` checked [launcher selection](api.md#native-aot-tools) for a synthetic Linux ARM64 worker and macOS and Windows ARM64/x64 targets. Init, Explain, MTP and SDK VSTest selected target runfiles. The Windows copy action used the worker tool. Analysis rejected a POSIX Bash path for a Windows launcher and mismatched worker and target SDK versions. These checks did not execute the target binaries or use a remote executor.
+- **Windows x64 launcher limits.** On Windows Server 2025 with Bazel 9.4.0 and SDK 11.0.101, the quickstart tests used an explicit `win-x64` SDK selection. With `native-v0.1.1`, `bazelisk run //:app` and `bazelisk test //:tests` passed. Init failed with `Unexpected synchronization mode`. Running either executable directly without `RULES_MSBUILD_LAUNCH_REQUEST` failed with both copies and NTFS symlinks. A local unified ArtifactTools build passed Init, Sync verification, run, test and both direct invocations. That control used a toolchain override. The default release is unchanged.
 - **Limits:** Windows ARM64 native helpers and cross-host binary reproducibility are unqualified.
 
 ## Bazel test suites
@@ -44,31 +45,42 @@ On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`comp
 
 ### Debian 13 ARM64 worker image
 
-On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/integration:execution_requirements //tests/analysis:deferred_commands_vmr` rejected a generic Linux ARM64 platform for standalone native and VMR builds. With the [source worker platform](api.md#choose-the-sdk-and-application-runtime) available, the nested query verified the selected platform, package lock digest and network restriction on native, full SDK and component actions. This tests scheduling metadata only.
+The [three worker platforms](api.md#choose-the-sdk-and-application-runtime) share a package lock. The embedded manifest in the native and source tiers identifies the full package set used to derive the images. Use the layer inventory to check what is installed.
 
-On macOS ARM64, [build and run the developer image](../CONTRIBUTING.md#linux-on-apple-silicon) with Bazel 9.4.0. The lock pins 211 packages from the September 1, 2026 Debian snapshot and 14 from the [LLVM project’s trixie repository](https://apt.llvm.org/trixie/). The guest loaded Clang, LLD and LLDB 22.1.8, resolved their shared libraries and linked and ran a C++ program using LLD.
+| Image in `//containers` | Debian packages | Cumulative MiB | Includes |
+| --- | ---: | ---: | --- |
+| `managed_graph_worker` | 24 | 77.95 | .NET shared libraries, certificates, time zones and Bash |
+| `native_runtime_worker` | 161 | 611.17 | Clang, LLD, CMake, Ninja and Python |
+| `source_build_worker` | 190 | 748.03 | VMR build dependencies, signature verification and LLDB |
+| `apple_container_dev` | 191 | 755.02 | libarchive tools and Bazelisk |
+
+Sizes sum the OCI layer descriptors. Two fresh output bases on macOS ARM64 with Bazel 9.4.0 produced the same developer archive. The lock pins 177 packages from the September 1, 2026 Debian snapshot and 14 from the [LLVM trixie repository](https://apt.llvm.org/trixie/). Filtering kept all 169 copyright notices. CoreCLR requires Python. VMR preparation checks for curl even offline, and patching source-build assets requires Git, which pulls in Perl.
 
 ```sh
-bash scripts/build-apple-container-image.sh
-bash scripts/run-apple-container.sh bash -c 'cd examples/source-sdk-app && bazelisk run @dotnet//:doctor'
+bazelisk build //containers:apple_container_dev_tar --jobs=2 --lockfile_mode=error
+bazelisk test //tests/integration:execution_requirements //tests/analysis:deferred_commands_vmr
 ```
 
-The doctor accepted the embedded lock. A separate [SOS build](../tests/source_sdk/LINUX_ARM64_11.md#check-sos-with-lldb-22) from the pinned VMR produced both native libraries. LLDB 22 loaded the plugin and registered the `sos` command. This check excludes live debugging and dump analysis.
+The nested analysis test rejected generic Linux ARM64 for both source producers and the native-only tier for SDK compilation. It checked the selected platform, lock digest and network restriction.
+
+In a local ARM64 managed guest with verified SDK 11.0.101 mounted read-only, `dotnet exec` ran the declared SDK’s MSBuild engine and bootstrapped ArtifactTools and GraphBuild. `dotnet ArtifactTools.dll graph request.json` restored and built one project and the application ran without coreutils. This direct invocation did not exercise a remote executor.
+
+On the native tier, [build each runtime](#standalone-coreclr-with-bazel) with `--@rules_msbuild//msbuild:native_helpers=false` and no action cache. Each ran eight sandboxed actions. All 16 products per version matched the earlier SHA-256s and modes. Bazelisk was supplied separately for both producer tiers.
+
+On the source tier, `bazelisk build @dotnet//:driver @dotnet//:prepare --@rules_msbuild//msbuild:native_helpers=false --spawn_strategy=linux-sandbox` in `examples/source-sdk-app` built the SDK 10.0.405 driver and ArtifactTools, verified the VMR signature and prepared offline inputs. Restore needs a writable directory for its migration mutex. The bootstrap points `XDG_RUNTIME_DIR` at the action’s scratch directory relative to the project.
+
+For local builds, [start the developer image](../CONTRIBUTING.md#linux-on-apple-silicon) and run `bazelisk run @dotnet//:doctor` from `examples/source-sdk-app`. A separate [SOS build](../tests/source_sdk/LINUX_ARM64_11.md#check-sos-with-lldb-22) from the pinned VMR produced both native libraries. LLDB 22 loaded the plugin and registered the `sos` command. This check excludes live debugging and dump analysis.
 
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
-On macOS ARM64, Bazelisk 1.31.0 selected Bazel 9.4.0 and `bazelisk run //tests/suites:dotnet -- --version` reported SDK 11.0.101. All 388 targets passed with the module lock enforced. The first run executed 86 tests and found one formatting error. After formatting, lint passed and Bazel reused 387 results. The 17 nested tests cover grouped Sync, Build and Publish, MTP and VSTest coverage, SDK repositories and NuGet acquisition.
-
-Analysis rejected duplicate, nested and reserved Restore paths and mismatched group sources. Managed tests exercised manifest-only runfiles, repository mappings and relative links. Three Linux package cases and one Windows SDK path case skipped on macOS. Windows launcher analysis uses a synthetic toolchain. This run did not exercise native Windows, Linux source builds or remote execution.
+On macOS ARM64 with Bazelisk 1.31.0, Bazel 9.4.0 and SDK 11.0.101, 400 targets passed with the module lock enforced. The combined run executed 68 tests and reused 332 results. A separate run of `//tests/suites:{unit_tests,acceptance}` and `//tests/integration:{graph_executable_smoke,package_sdks}` passed all 46 targets with `--//msbuild:native_helpers=false` on the outer build. Nested consumers select helpers independently. Coverage included the local Native AOT bundle, grouped recovery, partition and shared Restore, MTP/VSTest coverage, SDK repository selection and source producer contracts. Cross-platform launcher tests use synthetic targets. This run did not execute Windows binaries or use remote execution.
 
 ```sh
-bazelisk test //tests/suites:repo_checks //tests/analysis:all \
-    //tests/integration:execution_requirements //tests/integration:sdk_repository \
-    //tests/suites:acceptance //tests/integration:project_groups \
-    //tests/integration:{graph_coverage,graph_partitions,graph_consumer,graph_independent_restore} \
-    //tests/integration:{graph_executable_smoke,source_sdk,nuget_update} \
-    //tests/suites:{direct_graphs,graph_sandbox_inputs,graph_executable_launcher,native_tools_bundle_test} \
-    //tests/suites:{managed_OutputContracts,managed_ToolChecks,managed_GraphRunfiles,application_qualification} \
+bazelisk test //tests/suites:{repo_checks,acceptance,native_tools_bundle_test,graph_sandbox_inputs} \
+    //tests/analysis:all //tests/integration:{execution_requirements,sdk_repository,quickstart} \
+    //tests/integration:{group_recovery,graph_independent_restore,group_restore,project_groups,source_sdk} \
+    //tests/integration:{graph_partitions,graph_coverage,graph_shared_restore} \
+    //tests/integration:{package_sdks,init,generated_package,group_sdk_change,graph_executable_smoke} \
     --lockfile_mode=error --jobs=2 --local_test_jobs=1 --test_output=errors --keep_going
 ```
 
@@ -166,7 +178,7 @@ The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker
 
 **Debian package extraction.** The [assembler](../tools/ArtifactTools/NativeToolchainPackages.cs) streams the data member through a declared static 7-Zip 26.06 decoder. On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_NativePackages` exercised gzip, xz and zstd with an empty decoder search path. Only fixture creation used `dpkg-deb`. This public packaging rule is independent of the Debian worker image. Use the [archive output group](api.md#native-toolchain-archives) when empty directories matter. Bazel can omit them from recovered trees.
 
-**Native package archive.** On Debian 13 ARM64 with Bazel 9.4.0 and SDK 11.0.101, `bazelisk test //tests/integration:native_preparation //tests/integration:execution_requirements --jobs=2 --local_test_jobs=1` checked the fixture archive and action requirements. Two independent assemblies and fresh read-only HTTP recovery matched byte for byte, including an empty directory with a relative link to it and a synthesized mount directory. The same-guest consumer recovered the runner and archive (two hits, nine successful GETs, zero uploads) without requesting the default tree. Remote execution and x64 remain unverified for this action.
+**Native package archive.** On Debian 13 ARM64 with Bazel 9.4.0 and SDK 11.0.101, `bazelisk test //tests/integration:native_preparation //tests/integration:execution_requirements --jobs=2 --local_test_jobs=1` checked the fixture archive and action requirements. Two independent assemblies and fresh read-only HTTP recovery matched byte for byte, including an empty directory with a relative link to it and a synthesized mount directory. On the reduced developer image, repeat `//tests/integration:native_preparation` with `--repo_env=CC=/usr/bin/clang-22 --test_env=CC=/usr/bin/clang-22`. This passed with the corrected tar headers. Bazel warned about missing MIME information because the image omits `file`. Both JSON outputs were intact. The same-guest consumer recovered the runner and archive (two hits, nine successful GETs, zero uploads) without requesting the default tree. Remote execution and x64 remain unverified for this action.
 
 **SDK and runtime layouts.** The [managed commands](../tools/ArtifactTools/SourceLayouts.cs) use the producer's bootstrap SDK when composing the compiler itself. The archive benchmark declares a separate downloaded SDK 11.0.101 for this step. On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:{managed_SourceSdkArchiveTests,source_sdk_qualification,source_sdk_sdk_zstd}` passed gzip and zstd extraction, inventory and link checks, package overlays, apphost RID selection, both framework stamps and repeatable native source packing with a fixture version driver. These tests use small archives. The Linux worker still needs a full producer run for these commands.
 
@@ -197,14 +209,16 @@ bazelisk --batch --ignore_all_rc_files --output_base="$base" build @dotnet//:lay
 
 Use a private loopback cache for the producer. Switch it to read-only and replace `--noremote_accept_cached` with `--noremote_upload_local_results --experimental_remote_require_cached` for recovery. For the independent build, use a fresh output base with `--remote_cache=` and omit the upload and download options. To repeat with the split producer, set [`components = True, split_fsharp = True`](api.md#cache-sdk-components-separately) in the module.
 
-The full and split layouts matched across all 5,832 installer entries (4,900 files, 600 directories, 332 links) and the separate mode manifest. The comparison checked paths, file SHA-256s, modes and link targets. Repeating each build without an action cache reproduced the installer and mode manifest. The full build also matched its repository report. The split build matched all 500 component files and all four reports.
+The full and split layouts matched across all 5,832 installer entries (4,900 files, 600 directories, 332 links) and the separate mode manifest. The comparison checked paths, file SHA-256s, modes and link targets. The split build matched all 500 component files including the stage reports. The HTTP checks used the three-column mode manifest before the archive action began recording file types.
+
+The updated producer repeated both builds independently without an action cache on the same image. All 5,832 installer entries, 500 component files and the per-mode reports matched. The original path, mode and link columns matched byte for byte. The new fourth column matched each entry’s type. The read-only hit counts below apply to the earlier producer.
 
 | Producer | Read-only HTTP hits | Successful GETs | Writes |
 | --- | ---: | ---: | ---: |
 | Full SDK | 4/4 | 4,930 | 0 |
 | Split SDK with separate F# | 7/7 | 5,439 | 0 |
 
-Each recovery used a fresh output base in the producer’s guest. Both recovered all 5,233 declared file outputs including `sdk.modes`. Both SDKs passed the [consumer scenarios](../tests/source_sdk/README.md) for Pack, package consumption and edit, Razor rendering and Publish/run. Consumer actions could run locally on cache misses.
+Each recovery used a fresh output base in the producer’s guest. Both recovered all 5,233 declared file outputs including `sdk.modes`. On the earlier [Debian worker at 3a96e388](https://github.com/keegan-caruso/msbuild-bazel/tree/3a96e388), both SDKs passed the [consumer scenarios](../tests/source_sdk/README.md) for Pack, package consumption and edit, Razor rendering and Publish/run. Consumer actions could run locally on cache misses.
 
 In [standalone-runtime-11](../examples/standalone-runtime-11/README.md), `bazelisk build @dotnet//:sync --output_groups=projection_inventory --jobs=2` verified the projected input inventory for 702 project configurations. The 344 regenerated project locks reproduced the Linux restore bytes and the ASP.NET Core manifest matched all 132 projects. Full Sync was interrupted after the 6 GiB guest recorded an out-of-memory kill during compiler qualification. Use the 12 GiB setup below for the full run.
 
@@ -231,9 +245,9 @@ On the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) with Clang 22.1.8
 
 For [runtime 10.0.16](../msbuild/source_runtime/10.0.16/source.json), the [downloaded SDK driver](../tests/runtime/README.md) used SDK 11.0.101 and the .NET and ASP.NET Core 10.0.16 targeting packs. Running `downloaded SOURCE OUTPUT --slice=runtime-product --architecture=arm64 --distdir=DIRECTORY` verified 631 project configurations, 563 compilation nodes and 172 framework producers. The workspace contained 10,063 graph inputs and the traversal lock needed for [lock export](api.md#standalone-coreclr-runtime). The export reproduced the NuGet configuration, package manifest, 320 project locks and output selection byte-for-byte.
 
-**Earlier Debian app and package checks.** With Clang 18.1.8, the 11.0.1 run also recovered 11 app, layout and package actions. The runtime archive matched by SHA-256. Smoke loaded 181 managed assemblies, and the package test matched all 181 managed and 16 native binaries to the layout. These checks have not been repeated with Clang 22.
+On the native worker with Clang 22.1.8, the 11.0.1 smoke test loaded all 181 managed assemblies. The package test matched those and all 16 native binaries to the layout. Run the test command below with `--@rules_msbuild//msbuild:native_helpers=false` and `--remote_cache=` in place of the HTTP options. This run used 26 `linux-sandbox` actions and preceded the GNU timestamp header correction. Recovery of 11 app, layout and package actions and archive SHA-256 parity were verified only with Clang 18.1.8.
 
-Run the commands below in either example with a fresh absolute `base` for each step and a private HTTP cache at `url`. For the native checks, run only the `@dotnet//:native_products` command in each step. The additional build and tests reproduce the wider 11.0.1 checks.
+Run the commands below in either example with a fresh absolute `base` for each step and a private HTTP cache at `url`. For the native checks, run only the `@dotnet//:native_products` command in each step. The additional build and tests exercise the wider 11.0.1 checks.
 
 1. For the independent build, use `cache=(--remote_cache=)` and run only the native build.
 2. For the producer, use the cache flags below.
@@ -431,7 +445,9 @@ bazelisk --batch build @dotnet_native//:runtime_host @dotnet_native//:runtime_li
 
 All 11 outputs matched across the two builds of runtime 11.0.1, including the host files, five shared libraries and two archives. CoreCLR was outside this comparison.
 
-**SDK and runtime distribution archives.** On Debian 13 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_SourceSdkArchiveTests` checked read-only runtime modes, ordered SDK members, original permissions, empty directories and relative links with an empty tool search path for the new commands. A separate `linux-sandbox` fixture supplied the downloaded SDK 11.0.101 to the [archive action](api.md#build-sdk-110101-from-source). All 5,326 entries (426 links) and a three-entry runtime fixture matched GNU tar after extraction by path, content, mode, owner, modification time and link target. The runtime inventory matched the GNU tools byte for byte. Two archive runs on the recorded VMR layout (5,832 entries, 332 links, placeholder file contents) matched each other by SHA-256 and matched GNU tar after extraction. Compressed bytes differ from GNU tar. Full source-built products and remote execution remain unverified for these actions.
+**SDK and runtime distribution archives.** On Debian 13 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_SourceSdkArchiveTests` checked read-only runtime modes, ordered SDK members, original permissions, empty directories and relative links with an empty tool search path for the new commands. A separate `linux-sandbox` fixture supplied the downloaded SDK 11.0.101 to the [archive action](api.md#build-sdk-110101-from-source). All 5,326 entries (426 links) and a three-entry runtime fixture matched GNU tar after extraction by path, content, mode, owner, modification time and link target. The runtime inventory matched the GNU tools byte for byte. Compressed bytes differ from GNU tar.
+
+For the full and split [VMR builds](#net-11-vmr-on-linux-arm64), `bazelisk build @dotnet//:archive` ran just the archive action and produced identical archives. Python 3.13 read the GNU access timestamp as a path prefix. The corrected writer omits the optional access and change timestamps. Two direct `dotnet ArtifactTools.dll sdk-archive LAYOUT OUTPUT sdk.modes` runs with SDK 10.0.405 repacked the extracted full installer identically. Python 3.13.5, GNU tar 1.35 and bsdtar 3.7.4 verified all 5,833 entries including the root, with matching paths, types, modes, links, sizes and file digests. The correction was tested separately from the full rebuild.
 
 For source SDK reports, `bazelisk test //tests/suites:source_sdk_host` produced identical GNU tar bytes after varying the clock, repository order and permissions. A synthetic SDK 11.0.101 pack and restore on macOS produced identical packages and `.deps.json` files using either explicit VMR properties or inherited environment values. The recorded SHA-512 matched the package. The full VMR build and third-party packaging steps remain unverified.
 
