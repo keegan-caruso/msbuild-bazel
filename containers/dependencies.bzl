@@ -6,10 +6,8 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 # runtime libraries explicitly, including Kerberos's private dependencies.
 _MANAGED = [
     "base-files",  # Debian identification and merged /usr symlinks.
-    "gcc-14-base",
-    "libc6",
+    "libc-bin",  # Provides the C.UTF8 locale for every worker.
     "libcom-err2",
-    "libgcc-s1",
     "libgssapi-krb5-2",
     "libicu76",
     "libk5crypto3",
@@ -84,9 +82,9 @@ def _images(ctx):
     lock = json.decode(ctx.read(Label("//containers:debian-trixie.lock.json")))
     packages = {p["name"]: p for p in lock["packages"]}
 
-    # CMake and bsdtar share libarchive. Bazel and bsdtar also need the
-    # C.UTF-8 locale from libc-bin in the managed dev guest.
-    archive = _closure(packages, ["libarchive-tools", "libc-bin"])
+    # CMake and bsdtar share libarchive. Keep its libraries in a separate
+    # layer so managed dev guests can reuse them without installing Clang.
+    archive = _closure(packages, ["libarchive-tools"])
     archive.pop("libarchive-tools")
     layers = {}
     assigned = {}

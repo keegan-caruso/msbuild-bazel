@@ -26,7 +26,7 @@ internal sealed partial class Scenario
     private static string RawMsbuild(string sdk, string workspace, params string[] args)
     {
         var home = Directory.CreateDirectory(workspace + "-scratch").FullName;
-        return Run("env", ["-i", "--chdir=" + workspace, "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "TZ=UTC",
+        return Run("env", ["-i", "--chdir=" + workspace, "PATH=/usr/bin:/bin", "LANG=C.UTF8", "TZ=UTC",
             "DOTNET_ROOT=" + sdk, "DOTNET_HOST_PATH=" + sdk + "/dotnet", "NUGET_PACKAGES=" + workspace + "/.nuget",
             "HOME=" + home, "DOTNET_CLI_HOME=" + home, "TMPDIR=" + home, "DOTNET_CLI_TELEMETRY_OPTOUT=1",
             "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1", "DOTNET_NOLOGO=1", "MSBUILDDISABLENODEREUSE=1",

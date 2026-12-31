@@ -161,7 +161,7 @@ oci_image(
     name = "managed_graph_worker",
     architecture = "arm64",
     env = {
-        "LANG": "C.UTF-8",
+        "LANG": "C.UTF8",
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
     },

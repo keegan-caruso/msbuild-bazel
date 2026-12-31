@@ -39,7 +39,7 @@ By default, each uncached `msbuild_graph` runs offline Restore inside the action
 
 ## Execution modes and toolchains
 
-- **Staged actions (default):** GraphBuild stages declared inputs into a private action workspace with deterministic environment variables (`TZ=UTC`, `LANG=C.UTF-8`, `Deterministic=true`) so actions are portable across local and remote executors.
+- **Staged actions (default):** GraphBuild stages declared inputs into a private action workspace with deterministic environment variables (`TZ=UTC`, `LANG=C.UTF8`, `Deterministic=true`) so actions are portable across local and remote executors.
 - **Direct local sandbox (`sandbox_inputs`):** Opt-in local POSIX mode that reads eligible partitioned inputs directly inside Bazel's symlink sandbox without copying.
 - **Declared toolchains:** SDKs and runtimes come from verified downloads (`dotnet.sdk`, `dotnet.runtime`) or Bazel-built source producers (`source = True`). Host-path SDK repositories are not supported.
 

@@ -15,6 +15,7 @@ def _check(env):
     env.expect.that_collection(all_packages).not_contains("libarchive-tools")
     env.expect.that_collection(managed).contains_at_least([
         "base-files",
+        "libc-bin",
         "libc6",
         "libgcc-s1",
         "libgssapi-krb5-2",
@@ -32,7 +33,7 @@ def _check(env):
         "grep",
         "sed",
     ])
-    env.expect.that_collection(archive).contains_at_least(["libarchive13t64", "libc-bin", "libxml2"])
+    env.expect.that_collection(archive).contains_at_least(["libarchive13t64", "libxml2"])
     env.expect.that_collection(native).contains_at_least([
         "clang-22",
         "cmake",

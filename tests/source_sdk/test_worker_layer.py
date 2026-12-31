@@ -46,6 +46,7 @@ class WorkerLayerTests(unittest.TestCase):
             "usr/share/doc/foo/examples/copyright",
             "usr/share/common-licenses/GPL-2",
             "usr/share/zoneinfo/Etc/UTC",
+            "usr/lib/locale/C.utf8/LC_CTYPE",
             "usr/lib/llvm-22/bin/llvm-ar",
             "usr/lib/aarch64-linux-gnu/libicuuc.so",
             "usr/lib/aarch64-linux-gnu/libz.a",

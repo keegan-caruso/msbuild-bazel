@@ -1,5 +1,6 @@
 """Native runtime and SDK builds on the pinned Linux worker."""
 
+load("@rules_msbuild//msbuild/private:defaults.bzl", "ACTION_ENV")
 load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "NATIVE_WORKER")
 
@@ -43,7 +44,7 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
         mnemonic = mnemonic,
         progress_message = message,
         execution_requirements = {"block-network": "1"},
-        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC"},
+        env = ACTION_ENV | {"PATH": "/usr/bin:/bin"},
     )
 
 def _native_runtime(ctx):
