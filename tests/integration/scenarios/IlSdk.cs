@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void IlSdk()
+    public void IlSdk()
     {
         const string code = "Library/Code.il";
         Copy("BUILD.bazel.in", "BUILD.bazel");

@@ -4,7 +4,7 @@ internal sealed partial class Scenario
 {
     // Build on Linux, then exercise the target launchers on the Mac. A Linux
     // executor cannot run the target SDK under Bazel's TestRunner.
-    private void CrossOsExecution()
+    public void CrossOsExecution()
     {
         string endpoint = Env("RULES_MSBUILD_REMOTE_EXECUTOR");
         Check(endpoint.Length > 0, "Set RULES_MSBUILD_REMOTE_EXECUTOR to a managed graph worker");
@@ -61,7 +61,7 @@ internal sealed partial class Scenario
         }
 
         Diamond();
-        Write(BuildFile, GroupBuildDeclarations);
+        Write(BuildFile, DiamondBuild());
         Remote("groups", "build", ["//:delivery", "//:control"], "MSBuildSyncPrepare", graph);
         VerifyDelivery(2);
 
@@ -78,7 +78,7 @@ internal sealed partial class Scenario
         // the test SDKs and their build targets in whole graphs below.
         PackNumber();
         Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true}}""");
-        Write(LeafProject, SdkProject(items: """<ItemGroup><PackageReference Include="Number" Version="1.0.0" /></ItemGroup>"""));
+        WriteProject(LeafProject, items: """<ItemGroup><PackageReference Include="Number" Version="1.0.0" /></ItemGroup>""");
         Write(LeafCode, "public static class Leaf { public static int Value() => Number.Value; }");
         Write(BuildFile, $$"""
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync", "msbuild_nuget_package", "msbuild_package_lock")

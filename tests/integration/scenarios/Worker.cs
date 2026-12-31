@@ -1,7 +1,7 @@
 internal sealed partial class Scenario
 {
     private const string W0 = "P0/P0.csproj", W1 = "P1/P1.csproj", W2 = "P2/P2.csproj", WCode = "P0/Code.cs";
-    static readonly string[] WorkerFlags = ["--strategy=MSBuildGraph=linux-sandbox", "--disk_cache=", "--remote_cache="];
+    static readonly string[] WorkerFlags = [Sandbox, .. CacheFlags()];
 
     JsonNode WorkerConfig(string project = W2) => Json(Contract)["Projects"]![project]!["Configurations"]![0]!;
     (string, string) WorkerOutputs() => (Hash(Contract), Hash(GraphDefs));
@@ -12,13 +12,7 @@ internal sealed partial class Scenario
         new Dictionary<string, object> { [path] = new { sha256 = Hash(path), targets } };
     void WorkerNode(string project, string xml) => Replace(project, "</Project>", xml + "</Project>");
     void WorkerProperty(string project, string xml) => Replace(project, "</PropertyGroup>", xml + "</PropertyGroup>");
-    void WorkerApp() =>
-        Append(BuildFile, """
-            load(":graph.generated.bzl", "app_graph")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-            app_graph(name="graph")
-            msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
-            """ + "\n");
+    void WorkerApp() => BuildFileBuilder.AppendApp(W2);
 
     void WorkerRun(int expected, int? evaluated = null, string name = "app", string[]? flags = null)
     {

@@ -23,7 +23,7 @@ internal sealed partial class Scenario
         Check(!Read(report).Replace('\\', '/').Contains("/.editorconfig", StringComparison.Ordinal), "Leaked ancestor config");
     }
 
-    private void VisualBasic()
+    public void VisualBasic()
     {
         string[] options = ["--remote_cache=" + Env("SDK_CACHE_URL"), "--disk_cache=" + Scratch + "/action-cache",
             "--remote_upload_local_results=false", "--jobs=2"];
@@ -51,11 +51,49 @@ internal sealed partial class Scenario
         App("recovered-edit", 3);
     }
 
-    private void SourceGlobs()
+    private void ContractMembership()
     {
+        WindowsSdk();
+        const string program = "App/Program.cs";
+        void App(string? expected = null, int sync = 1)
+        {
+            var trace = Trace(Path.Combine(Scratch, "step-execution.json"), ["run", "//:app", .. CacheFlags()]);
+            if (expected != null) Contains(trace.Output, expected);
+            trace.Expect(("MSBuildSyncPrepare", sync), ("MSBuildGraph", 1));
+        }
+        Bazel("query", "set(@dotnet//:sdk_win_x64 @dotnet//:runtime_win_x64)");
+        App(Greeting);
+        Bazel("test", "//:tests", "--test_output=errors");
+        Write(program, "System.Console.WriteLine(\"updated app body\");\n");
+        App("updated app body", sync: 0);
+        Write("Library/Auto.cs", "public class Auto { public const string Value = \"auto source\"; }\n");
+        Write(program, "System.Console.WriteLine(Auto.Value);\n");
+        App("auto source");
+        foreach (var path in new[] { Contract, GraphDefs }) Check(!File.Exists(path), $"Unexpected {path}");
+        Delete("Library/Auto.cs");
+        Write(program, "return 0;\n");
+        App();
+        var project = Read(LibraryProject);
+        Write(LibraryProject, project.Replace("</Project>",
+            "  <Target Name=\"ReadSource\" BeforeTargets=\"Build\"><ReadLinesFromFile File=\"Message.cs\" /></Target>\n</Project>"));
+        Contains(Fails("build", "//:contract"), "Compile membership requires plain C# SDK projects");
+        Write(LibraryProject, project);
+    }
+
+    public void SourceGlobs()
+    {
+        ContractMembership();
+        void Workspace(bool graph = false, bool library = false)
+        {
+            const string app = "name = \"app\", project = \"App/App.csproj\", tests = [\"Tests/Tests.csproj\"], mappings = \"sources.json\"";
+            const string lib = """name = "lib", project = "Library/Library.csproj", library = True, tests = ["Tests/Tests.csproj", "App/App.csproj"]""";
+            Write(BuildFile, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_workspace\")\n" +
+                (graph ? "load(\":graph.generated.bzl\", \"app_graph\")\n" : "") +
+                "exports_files([\"global.json\"])\nmsbuild_workspace(" + (library ? lib : app) + (graph ? ", graph = app_graph" : "") + ")\n");
+        }
+
         const string folder = "Library/LongDirectoryPrefix/";
         const string stale = "Source glob membership changed; rerun sync";
-        const string greeting = "Hello from MSBuild and Bazel";
         void Resync()
         {
             Contains(Fails("build", "//:graph"), stale);
@@ -64,7 +102,7 @@ internal sealed partial class Scenario
         void App(int value)
         {
             string result = BazelStdout("run", "//:app");
-            Contains(result, greeting);
+            Contains(result, Greeting);
             Check(result.Split('\n', StringSplitOptions.TrimEntries).Contains(value.ToString()), result);
         }
 
@@ -74,12 +112,13 @@ internal sealed partial class Scenario
             using Hello;
             System.Console.WriteLine(Message.Text());
             System.Console.WriteLine(Source00.Value());
-            return Message.Text() == "{{greeting}}" ? 0 : 1;
+            return Message.Text() == "{{Greeting}}" ? 0 : 1;
             """);
         foreach (var dir in new[] { "bin", "obj" }) Write($"Library/{dir}/Ignore.cs", "not C#");
-        QuickstartSync();
-        Bazel("run", "//:sync");
-        QuickstartTargets();
+        Workspace();
+        Write("sources.json", """{"projects":{"Library/Library.csproj":{"compileGlobs":["Library/*.cs"]}}}""" + "\n");
+        WorkerSync();
+        Workspace(graph: true);
         Contains(Read(GraphDefs), $"\"{folder}*.cs\"");
         Bazel("run", "//:sync", "--", "--check");
         App(0);
@@ -92,8 +131,22 @@ internal sealed partial class Scenario
         Resync();
         Delete(folder + "Renamed.cs");
         Resync();
+        const string program = "App/Program.cs";
+        var original = Read(program);
+        Write("Library/Added.cs", "public class Added { public const string Value = \"new source\"; }\n");
+        Write(program, "System.Console.WriteLine(Added.Value);\n");
+        Contains(Bazel("run", "//:app"), "new source");
         Bazel("test", "//:tests", "--test_output=errors");
+        Bazel("build", "//:publish");
+        Check(File.Exists("bazel-bin/publish.layout/App.dll"), "Missing published App.dll");
+        Delete("Library/Added.cs");
         Bazel("run", "//:sync", "--", "--check");
+        Write("App/Explicit.cs", "public class Explicit {}\n");
+        string error = Fails("run", "//:sync", "--", "--check");
+        Contains(error, "Added App/Explicit.cs");
+        Contains(error, "bazel run //:sync");
+        Delete("App/Explicit.cs");
+        Write(program, original);
 
         // Consume the generated graph from a second module, without build products.
         const string external = "../external-globs/";
@@ -119,5 +172,12 @@ internal sealed partial class Scenario
         Contains(Fails("build", "//:foreign_sources"), "Graph sources from other repositories require input_paths");
         Write(external + "Sources/Added.cs", "public class Added {}");
         Contains(Fails("build", "@external_globs//:sources"), stale);
+
+        Write(program, "return 0;\n");
+        Workspace(graph: true, library: true);
+        WorkerSync();
+        Bazel("build", "//:lib");
+        Check(File.Exists("bazel-bin/lib.layout/Library.dll"), "Missing built Library.dll");
+        Bazel("test", "//:tests", "--test_output=errors");
     }
 }

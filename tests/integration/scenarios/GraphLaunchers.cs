@@ -26,7 +26,7 @@ internal sealed partial class Scenario
 
     private static string Complete(ProcessStartInfo info, int expected = 0, string? diagnostic = null, string? stdin = null)
     {
-        var (code, output, errors) = RunCaptured(info, TimeSpan.FromSeconds(30), stdin);
+        var (code, output, errors) = ProcessCapture.Run(info, TimeSpan.FromSeconds(30), stdin);
         Check(code == expected, $"{info.FileName} exited {code}\n{output}{errors}");
         if (diagnostic != null) Contains(errors, diagnostic);
         return output;
@@ -317,29 +317,5 @@ internal sealed partial class Scenario
             Manifest(path, newline);
             Resolve(newline, manifest, ("RUNFILES_MANIFEST_FILE", manifest));
         }
-    }
-
-    private static (int Code, string Stdout, string Stderr) RunCaptured(ProcessStartInfo start, TimeSpan? timeout,
-        string? stdin = null, string? timeoutMessage = null)
-    {
-        start.RedirectStandardOutput = start.RedirectStandardError = true;
-        using var process = Process.Start(start)!;
-        var capture = process.ReadAllTextAsync();
-        if (start.RedirectStandardInput)
-        {
-            if (stdin != null) process.StandardInput.Write(stdin);
-            process.StandardInput.Close();
-        }
-        Wait(process, timeout, timeoutMessage ?? start.FileName);
-        var (stdout, stderr) = capture.GetAwaiter().GetResult();
-        return (process.ExitCode, stdout, stderr);
-    }
-
-    private static void Wait(Process process, TimeSpan? timeout, string? message)
-    {
-        if (process.WaitForExit(timeout ?? Timeout.InfiniteTimeSpan)) return;
-        process.Kill(entireProcessTree: true);
-        process.WaitForExit();
-        throw new TimeoutException(message);
     }
 }

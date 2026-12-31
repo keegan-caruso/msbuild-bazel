@@ -4,7 +4,9 @@ global using System.Text.Json.Nodes;
 global using System.Text.RegularExpressions;
 using System.Diagnostics;
 using System.Formats.Tar;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text;
 
 internal sealed partial class Scenario
 {
@@ -77,7 +79,7 @@ internal sealed partial class Scenario
                 return;
             }
             // The framework's TEST_TMPDIR can inherit the rules checkout's .editorconfig.
-            Copy(test.Env("BIT_WORKSPACE_DIR"), test.Consumer);
+            test.CopyFixture();
             Directory.CreateDirectory(test.Rules);
             TarFile.ExtractToDirectory(test.Env("RULES_ARCHIVE"), test.Rules, false);
             Check(!Directory.EnumerateFileSystemEntries(test.Rules, "*", SearchOption.AllDirectories)
@@ -168,20 +170,201 @@ internal sealed partial class Scenario
         return Convert.ToHexStringLower(SHA256.HashData(input));
     }
 
+    private const string Exe = "<OutputType>Exe</OutputType>";
+    private static string SdkProject(string properties = "", string items = "") =>
+        $"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>{properties}</PropertyGroup>{items}</Project>""";
+
+    private static void WriteProject(string path, string properties = "", string items = "") =>
+        Write(path, SdkProject(properties, items));
+
+    private static void AssertTreeParity(string root, IEnumerable<(string, string)> before, string message) =>
+        Check(before.SequenceEqual(FileHashes(root)), message);
+
     private static IEnumerable<(string, string)> FileHashes(string root) =>
         Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
             .Select(p => (Path.GetRelativePath(root, p), Hash(p)));
 
+    private enum TreeComparison { Content, BuildProducts, Exact }
+
+    private static void AssertTreeParity(string actual, string control, TreeComparison comparison = TreeComparison.Content)
+    {
+        if (comparison == TreeComparison.Content)
+        {
+            var files = FileHashes(actual).ToArray();
+            Check(files.Length > 0 && files.SequenceEqual(FileHashes(control)), $"{actual} disagrees with {control}");
+            return;
+        }
+
+        bool exact = comparison == TreeComparison.Exact;
+        var outputs = InventoryFiles(exact, actual);
+        var baseline = InventoryFiles(exact, control);
+        var differences = outputs.Select(file => file.Key).Union(baseline.Select(file => file.Key))
+            .Where(path => !JsonNode.DeepEquals(outputs[path], baseline[path])).ToArray();
+        Check(outputs.Count > 0 && differences.Length == 0, $"{actual} differs from {control}: {string.Join(", ", differences)}");
+    }
+
+    // Keep Starlark expressions (glob, deps variables) in the fixtures, and
+    // generate the repeated project paths and target declarations here.
+    private sealed class BuildFileBuilder
+    {
+        private readonly List<string> lines = [];
+
+        public void Add(string line) => lines.Add(line);
+        public void Load(params string[] symbols) =>
+            Add($"load(\"@rules_msbuild//msbuild:defs.bzl\", {string.Join(", ", symbols.Select(s => $"\"msbuild_{s}\""))})");
+
+        public void Rule(string rule, string name, string attributes) =>
+            Add($"""msbuild_{rule}(name = "{name}", {attributes})""");
+
+        public void Launcher(string name, string project = AppProject, bool test = false, string? runtime = null)
+        {
+            string host = runtime == null ? "" : $", runtime_host = \"@{runtime}//:runtime\"";
+            Rule(test ? "graph_test" : "graph_binary", name, $"""graph = ":graph", project = "{project}"{host}""");
+        }
+
+        public static void AppendApp(string project, string? test = null, string? testProject = null, bool load = true)
+        {
+            var build = new BuildFileBuilder();
+            build.Add("""load(":graph.generated.bzl", "app_graph")""");
+            if (load) build.Load(test == null ? ["graph_binary"] : ["graph_binary", "graph_test"]);
+            build.Add(AppGraph + ")");
+            build.Launcher("app", project);
+            if (test != null) build.Launcher(test, testProject ?? project, test: true);
+            Append(BuildFile, "\n" + build);
+        }
+
+        public void Group(string name, string project, string attributes = "", string? other = null)
+        {
+            string[] names = other == null ? [project] : [project, other];
+            string projects = JsonSerializer.Serialize(names.Select(n => $"{n}/{n}.csproj"));
+            string inputs = JsonSerializer.Serialize(names.Select(n => $"{n}/*"));
+            Rule("project_group", name, $"""projects = {projects}, framework = "net11.0", srcs = glob({inputs}), {attributes}""");
+        }
+
+        public string DiamondGroups(DiamondVariant variant = DiamondVariant.Standard, bool imports = false)
+        {
+            const string common = """shared_srcs = ["Directory.Build.props"], """;
+            const string shared = """shared_srcs = ["Common/Shared.cs"], """;
+            string? other = variant switch { DiamondVariant.TwoApps => "App2", DiamondVariant.MixedOutputs => "Extra", _ => null };
+            string props = imports ? common : "";
+            string source = variant == DiamondVariant.SharedSource ? shared : "";
+            if (imports) Add("""LEFT_DEPS = [":leaf"]""");
+            Group("leaf", "Leaf", props + source);
+            Group("left", "Left", props + (imports ? "deps = LEFT_DEPS" : """deps = [":leaf"]"""));
+            Group("right", "Right", props + """deps = [":leaf"]""");
+            string appImports = imports ? """shared_srcs = ["Directory.Build.props", "GroupRefs.props"], """ : source;
+            string apps = variant == DiamondVariant.TwoApps ? """["App/App.csproj", "App2/App2.csproj"]""" : """["App/App.csproj"]""";
+            Group("app", "App", appImports + $"""deps = [":left", ":right"], executable_projects = {apps},""", other);
+            return apps;
+        }
+
+        public override string ToString() => string.Join('\n', lines) + "\n";
+    }
+
+    private static class ModuleBuilder
+    {
+        public static void IncludeSdk(string module, string template)
+        {
+            // Keep the fixture's module name and additional repository declarations.
+            var parts = Read(module).Split('\n', 2);
+            Write(module, parts[0] + "\n" + Read(template).Split('\n', 2)[1] + parts[1]);
+        }
+
+        public static string Register(string kind, string name, string attributes, string metadata, string? platform = null)
+        {
+            string platforms = platform == null ? "" : $"platforms=[\"{platform}\"],";
+            return $"dotnet.{kind}(name=\"{name}\",{attributes},{platforms}metadata_urls=[\"{SdkUri(metadata)}\"])\nuse_repo(dotnet,\"{name}\")\n";
+        }
+    }
+
+    private static JsonObject SyntheticRelease(string kind, string version, JsonArray files, string? runtime = null)
+    {
+        var product = new JsonObject { ["version"] = version, ["files"] = files };
+        if (runtime != null) product["runtime-version"] = runtime;
+        return new JsonObject { [kind] = product };
+    }
+
+    private static JsonObject ReleaseFile(string rid, string name, string url, string hash) =>
+        new() { ["rid"] = rid, ["name"] = name, ["url"] = url, ["hash"] = hash };
+
+    private static JsonObject ReleaseMetadata(JsonObject release) => new() { ["releases"] = new JsonArray(release) };
+
+    private static void WriteTarGz(string path, TarEntryFormat format, IEnumerable<(string Name, string Text, bool Executable)> files)
+    {
+        using var gzip = new GZipStream(File.Create(path), CompressionMode.Compress);
+        using var writer = new TarWriter(gzip, format);
+        foreach (var (name, text, executable) in files)
+        {
+            TarEntry entry = format == TarEntryFormat.Gnu
+                ? new GnuTarEntry(TarEntryType.RegularFile, name) { ModificationTime = DateTimeOffset.UnixEpoch }
+                : new PaxTarEntry(TarEntryType.RegularFile, name);
+            entry.Mode = (UnixFileMode)(executable ? 493 : 420); // 0755 or 0644
+            using var data = new MemoryStream(Encoding.UTF8.GetBytes(text));
+            entry.DataStream = data;
+            writer.WriteEntry(entry);
+        }
+    }
+
+    private static void WriteZip(string path, ZipArchiveMode mode, params (string Name, string Text)[] files)
+    {
+        using var zip = ZipFile.Open(path, mode);
+        foreach (var (name, text) in files)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+            writer.Write(text);
+        }
+    }
+
+    private static string NugetArchive(string label, string package, string version, string path, string suffix = "", bool local = false)
+    {
+        string content = Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(path)));
+        string archive = local ? Path.GetFileName(path) : path;
+        return $"""msbuild_nuget_package(name="{label}",package_id="{package}",version="{version}",archive="{archive}",archive_sha256="{Hash(path)}",content_hash="{content}"{suffix})""";
+    }
+
+    private void PackPackage(string package, string version, string feed, string code, string items = "", string? host = null)
+    {
+        string root = Path.Combine(Scratch, package + "-" + version);
+        string project = Path.Combine(root, package + ".csproj");
+        WriteProject(project, $"<Version>{version}</Version>", items);
+        Write(Path.Combine(root, "Code.cs"), code);
+        Run(host ?? HostDotnet, "pack", project, "-o", feed, "-p:UseSharedCompilation=false", "-p:RestoreSources=" + feed, "-p:NuGetAudit=false");
+    }
+
+    private void PackGroupPackage(string package, string version, string feed, int value)
+    {
+        PackPackage(package, version, feed, $"public static class Number {{ public static int Value() => {value}; }}");
+        string file = $"{package}.{version}.nupkg";
+        Copy(Path.Combine(feed, file), $"packages/{file}");
+    }
+
+    private string RestoreLockFiles(string variant, string feed, string[] projects, params string[] shared)
+    {
+        string workspace = Path.Combine(Scratch, "restore-" + variant);
+        foreach (string path in projects.Concat(shared).Append("global.json"))
+            Copy(path, Path.Combine(workspace, path));
+        In(workspace, () => Run(HostDotnet, "restore", projects[0], "--use-lock-file", "--source", feed,
+            "--packages", Path.Combine(workspace, ".nuget"), "-p:Configuration=Release", "-p:NuGetAudit=false"));
+        foreach (string project in projects)
+        {
+            string path = Path.Combine(Path.GetDirectoryName(project)!, "packages.lock.json");
+            Copy(Path.Combine(workspace, path), path);
+        }
+        return workspace;
+    }
+
     private static int FileModeBits(string path) =>
         OperatingSystem.IsWindows() ? (int)File.GetAttributes(path) : (int)File.GetUnixFileMode(path);
 
-    private static JsonObject InventoryFiles(params string[] roots)
+    private static JsonObject InventoryFiles(params string[] roots) => InventoryFiles(false, roots);
+
+    private static JsonObject InventoryFiles(bool exact, params string[] roots)
     {
         var files = new JsonObject();
         foreach (string root in roots)
             foreach (var (path, hash) in FileHashes(root))
-                if (!path.EndsWith(".AssemblyReference.cache", StringComparison.Ordinal))
-                    files.Add(path, new JsonObject { ["sha256"] = hash, ["mode"] = FileModeBits(Path.Combine(root, path)) & 511 });
+                if (exact || !path.EndsWith(".AssemblyReference.cache", StringComparison.Ordinal))
+                    files.Add(path, new JsonObject { ["sha256"] = hash, ["mode"] = FileModeBits(Path.Combine(root, path)) & (exact ? -1 : 511) });
         return files;
     }
 
@@ -189,16 +372,11 @@ internal sealed partial class Scenario
     private static string RunFails(string executable, params string[] args) => Invoke(executable, args, failure: true);
     private static string Invoke(string executable, string[] args, bool failure = false, bool stdoutOnly = false, int alternateExit = 0)
     {
-        var start = new ProcessStartInfo(executable) { RedirectStandardError = true, RedirectStandardOutput = true };
-        foreach (string arg in args) start.ArgumentList.Add(arg);
-        using var child = Process.Start(start)!;
-        var errors = child.StandardError.ReadToEndAsync();
-        var output = child.StandardOutput.ReadToEnd();
-        child.WaitForExit();
-        var stderr = errors.GetAwaiter().GetResult();
-        if ((child.ExitCode != 0 && child.ExitCode != alternateExit) != failure)
-            throw new InvalidDataException($"{executable} {Describe(args)} exited {child.ExitCode}\n{stderr}{output}");
-        return stdoutOnly ? output : stderr + output;
+        var result = Process.RunAndCaptureText(executable, args);
+        int code = result.ExitStatus.ExitCode;
+        if ((code != 0 && code != alternateExit) != failure)
+            throw new InvalidDataException($"{executable} {Describe(args)} exited {code}\n{result.StandardError}{result.StandardOutput}");
+        return stdoutOnly ? result.StandardOutput : result.StandardError + result.StandardOutput;
     }
 
     private static string Describe(string[] args) => string.Join(' ', args.Select(arg =>
@@ -224,13 +402,38 @@ internal sealed partial class Scenario
     // Keep the Bazel server, output base and downloaded repositories alive.
     private void RestoreFixture()
     {
+        ClearFixture();
+        CopyFixture();
+    }
+
+    private void ClearFixture(bool keepModule = false)
+    {
         foreach (string item in Directory.GetFileSystemEntries(Consumer))
         {
             var name = Path.GetFileName(item);
+            if (keepModule && name is ModuleFile or "global.json") continue;
             if (name != ModuleLock && !name.StartsWith("bazel-", StringComparison.Ordinal))
                 Delete(item);
         }
+    }
+
+    private void CopyFixture()
+    {
         Copy(Path.GetFullPath(Env("BIT_WORKSPACE_DIR"), runfiles), Consumer);
+        if (Env("FIXTURE_INPUTS") is not { Length: > 0 } inputs) return;
+        foreach (var (path, file) in JsonSerializer.Deserialize<Dictionary<string, string>>(inputs)!)
+        {
+            string shared = Path.Combine(IntegrationDir, "fixtures", file), destination = Path.Combine(Consumer, path);
+            if (path == ModuleFile)
+                ModuleBuilder.IncludeSdk(destination, shared);
+            else if (path == "global.json" && File.Exists(destination))
+            {
+                var global = Json(shared);
+                global["msbuild-sdks"] = Json(destination)["msbuild-sdks"]!.DeepClone();
+                Write(destination, global.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            }
+            else Copy(shared, destination);
+        }
     }
 
     private void Reset()
@@ -257,37 +460,61 @@ internal sealed partial class Scenario
         while (reader.Read()) actions.Add(JsonNode.Parse(ref reader)!);
         return actions.ToArray();
     }
-    private static void RemoteHits(string log, params (string Mnemonic, int Count)[] expected)
+    private sealed class ExecutionTrace(string log, string output = "")
     {
-        var actions = Actions(log);
-        foreach (var (name, count) in expected)
+        public string Output { get; } = output;
+        public JsonNode[] Rows { get; } = Actions(log);
+        public IEnumerable<JsonNode> For(string name) => Rows.Where(a => (string?)a["mnemonic"] == name);
+        public IEnumerable<JsonNode> Executed(string name) => For(name).Where(a => (bool?)a["cacheHit"] != true);
+
+        public IEnumerable<string> ExecutedTargets(string name) =>
+            Executed(name).Select(action => action["targetLabel"]!.ToString().Split(':').Last());
+
+        public void Expect(params (string Mnemonic, int Count)[] expected)
         {
-            var found = actions.Where(a => (string?)a["mnemonic"] == name).ToArray();
-            Check(found.Length == count && found.All(a => (bool?)a["cacheHit"] == true && (string?)a["runner"] == "remote cache hit"),
-                $"Expected {count} remote hits for {name} in {log}");
+            foreach (var (name, count) in expected)
+            {
+                int actual = For(name).Count();
+                Check(actual == count, $"Expected {count} {name} actions, got {actual} in {log}");
+            }
+        }
+
+        public void RemoteHits(params (string Mnemonic, int Count)[] expected)
+        {
+            Expect(expected);
+            foreach (var (name, _) in expected)
+                Check(For(name).All(a => (bool?)a["cacheHit"] == true && (string?)a["runner"] == "remote cache hit"),
+                    $"Expected remote hits for {name} in {log}");
         }
     }
+
+    private ExecutionTrace Trace(string path, params string[] args) =>
+        new(path, Bazel([args[0], "--execution_log_json_file=" + path, .. args[1..]]));
+
+    private static string[] CacheFlags(string url = "") => url.Length == 0
+        ? ["--disk_cache=", "--remote_cache="]
+        : ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all"];
+
     private string[] CacheOptions(string url, string row, bool consumer) =>
-        ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all",
-         "--execution_log_json_file=" + Path.Combine(Temp, row + ".execution.json"),
+        [.. CacheFlags(url), "--execution_log_json_file=" + Path.Combine(Temp, row + ".execution.json"),
          .. consumer ? new[] { "--remote_upload_local_results=false" } : Array.Empty<string>()];
 
     private string RecoveryEvidence => Env("TEST_UNDECLARED_OUTPUTS_DIR") is { Length: > 0 } output ? output : Temp;
 
-    private void RecoverHttpOutputs(string[] targets, Action<string> seed, Action<string> recover)
+    private void RecoverHttpOutputs(string[] targets, Action<ExecutionTrace> seed, Action<ExecutionTrace> recover)
     {
         using var cache = CacheServer.Local(Path.Combine(Scratch, "http-cache"), 1L << 30);
         string url = cache.Url;
         Reset();
         Bazel(["build", .. targets, .. CacheOptions(url, "http-seed", false), "--noremote_accept_cached"]);
-        seed(Path.Combine(Temp, "http-seed.execution.json"));
+        seed(new ExecutionTrace(Path.Combine(Temp, "http-seed.execution.json")));
         Reset();
         OutputBase = Path.Combine(Scratch, "recovery-bazel");
         cache.Phase = "consumer";
         Bazel(["build", .. targets, .. CacheOptions(url, "http-recovery", true), "--experimental_remote_require_cached"]);
 
-        string trace = Path.Combine(Temp, "http-recovery.execution.json");
-        var actions = Actions(trace);
+        var trace = new ExecutionTrace(Path.Combine(Temp, "http-recovery.execution.json"));
+        var actions = trace.Rows;
         foreach (var action in actions)
             Check((bool?)action["cacheHit"] == true, "Fresh recovery executed " + action["mnemonic"]);
         Write(Path.Combine(RecoveryEvidence, "http-recovery.actions.json"), JsonSerializer.Serialize(actions.Select(action => new

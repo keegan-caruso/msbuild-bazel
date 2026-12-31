@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void WorkerSdk()
+    public void WorkerSdk()
     {
         const string settings = "App/bin/Release/net10.0/appsettings.json";
         string[] products = ["App/bin/Release/net10.0/App.dll", "App/bin/Release/net10.0/App.pdb",

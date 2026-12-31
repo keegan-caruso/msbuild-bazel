@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../support/ProcessCapture.cs" />
     <Compile Include="../graph_build/Cache/CacheServer.cs" />
     <Compile Include="../managed/GraphChain.cs;Scenario.cs;scenarios/*.cs"/>
   </ItemGroup>
