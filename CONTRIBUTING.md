@@ -2,7 +2,7 @@
 
 Use a separate Git branch and worktree per change. Keep rules generic, inputs explicit, and MSBuild SDK behavior intact. Report validation commands, results, and limits in the PR description — update [docs/support.md](docs/support.md) only when platform support or major limits change, and do not append per-PR qualification logs or running performance updates. See [AGENTS.md](AGENTS.md) for repository policy.
 
-GitHub Actions automatically runs `//tests/suites:fast_unit_tests` on PRs and pushes to `main`.
+GitHub Actions runs `//tests/suites:fast_unit_tests` on PRs and pushes to `main` that change [the workflow’s listed inputs](.github/workflows/unit.yml). Update the path filter when the suite gains a dependency outside those paths.
 
 ## Running tests
 
