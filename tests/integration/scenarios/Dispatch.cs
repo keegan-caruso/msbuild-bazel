@@ -121,6 +121,7 @@ internal sealed partial class Scenario
             case "source_globs": SourceGlobs(); break;
             case "source_sdk": SourceSdk(); break;
             case "traversal": Traversal(); break;
+            case "traversal_contracts": TraversalContracts(); break;
             case "visual_basic": VisualBasic(); break;
             case "windows_archives": WindowsArchivesTests(); break;
             case "worker_sdk": WorkerSdk(); break;
