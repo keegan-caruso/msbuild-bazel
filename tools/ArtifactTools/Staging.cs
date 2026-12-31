@@ -102,16 +102,6 @@ internal static class Staging
         return 0;
     }
 
-    internal static int CopyProject(string source, string output, string assembly)
-    {
-        if (!File.Exists(Under(source, assembly)))
-        {
-            throw new InvalidDataException("Missing entry assembly: " + assembly);
-        }
-        CopyDirectory(source, output, []);
-        return 0;
-    }
-
     internal static void Input(string source, string workspace, string relative)
     {
         var destination = Under(workspace, relative);

@@ -17,21 +17,27 @@ def _project_key(graph, project, framework):
 def _project_output(graph, project, framework):
     return graph.projects[_project_key(graph, project, framework)]
 
+def _workspace_layout(ctx, workspace, output, selections, mnemonic):
+    if workspace == None:
+        fail("This partition has no workspace. Select a declared product or consume the aggregate graph.")
+    request = ctx.actions.declare_file(ctx.label.name + ".layout.json")
+    ctx.actions.write(request, json.encode({"output": output.path}))
+    args = workspace_selection_args(ctx, workspace, selections, include_directories = True)
+    artifact_action(
+        ctx,
+        arguments = ["layout", request.path, args],
+        inputs = [workspace, request],
+        outputs = [output],
+        mnemonic = mnemonic,
+    )
+
 def _copy_project_output(ctx, graph, directory, assembly, suffix, mnemonic):
     require_output_layout(graph.artifacts, directory, directory = True)
     output = ctx.actions.declare_directory(ctx.label.name + suffix)
     if graph.artifacts and directory in graph.artifacts.runtime and directory + "/" + assembly in graph.artifacts.files:
         compose_runtime(ctx, output, graph.artifacts, [(directory, ".")], mnemonic)
-        return output
-    if graph.directory == None:
-        fail("This partition has no workspace. Select a declared product or consume the aggregate graph.")
-    artifact_action(
-        ctx,
-        arguments = ["copy", graph.directory.path + "/" + directory, output.path, assembly],
-        inputs = [graph.directory],
-        outputs = [output],
-        mnemonic = mnemonic,
-    )
+    else:
+        _workspace_layout(ctx, graph.directory, output, [(directory + "/", assembly, ".")], mnemonic)
     return output
 
 def _native_runtime(ctx, graph, directory, assembly, data):
@@ -215,24 +221,11 @@ def _combined_layout(ctx):
             fail("Graph layout destination must be a safe relative path")
         selections.append((directory + "/", assembly, destination))
 
-    if graph.artifacts:
-        output = ctx.actions.declare_directory(ctx.label.name + ".layout")
-        compose_runtime(ctx, output, graph.artifacts, [(prefix[:-1], destination) for prefix, _assembly, destination in selections], "MSBuildGraphLayout")
-        return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
-
-    # Expand the declared graph tree once. One action avoids rebuilding a full
-    # input sandbox for each selected project; the manifest retains file paths.
     output = ctx.actions.declare_directory(ctx.label.name + ".layout")
-    request = ctx.actions.declare_file(ctx.label.name + ".layout.json")
-    ctx.actions.write(request, json.encode({"output": output.path}))
-    args = workspace_selection_args(ctx, graph.directory, selections, include_directories = True)
-    artifact_action(
-        ctx,
-        arguments = ["layout", request.path, args],
-        inputs = [graph.directory, request],
-        outputs = [output],
-        mnemonic = "MSBuildGraphLayout",
-    )
+    if graph.artifacts:
+        compose_runtime(ctx, output, graph.artifacts, [(prefix[:-1], destination) for prefix, _assembly, destination in selections], "MSBuildGraphLayout")
+    else:
+        _workspace_layout(ctx, graph.directory, output, selections, "MSBuildGraphLayout")
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
 
 msbuild_graph_layout = rule(
