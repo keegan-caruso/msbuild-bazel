@@ -6,6 +6,7 @@ load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 load(":contracts.bzl", "contract_tests")
 load(":deferred_commands.bzl", "deferred_command_tests")
 load(":graph.bzl", "graph_tests")
+load(":macro_errors.bzl", "macro_error_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
 load(":ordinary_partitions.bzl", "ordinary_partition_tests")
 load(":packages.bzl", "packages_tests")
@@ -71,6 +72,8 @@ toolchain(
 )
 
 graph_tests(name = "graph")
+
+macro_error_tests(name = "macro_errors")
 
 filegroup(
     name = "runner_payload",

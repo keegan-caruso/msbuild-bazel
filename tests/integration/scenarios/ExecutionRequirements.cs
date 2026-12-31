@@ -120,32 +120,5 @@ internal sealed partial class Scenario
 
         Check(sdkActions.SetEquals(["SourceSdkBuild", "SourceSdkComponentRuntime", "SourceSdkComponentCompiler",
             "SourceSdkComponentFsharp", "SourceSdkAssemble"]), "Unexpected VMR actions: " + string.Join(", ", sdkActions));
-
-        // Retired options fail during macro expansion, before analysis_test can run.
-        var retired = Path.Combine(Scratch, "retired");
-        Write(Path.Combine(retired, "REPO.bazel"), "");
-        void Reject(string rule, string name, string attrs, string message)
-        {
-            var build = new BuildFileBuilder();
-            build.Load(rule);
-            build.Rule(rule, name, attrs);
-            Write(Path.Combine(retired, BuildFile), build.ToString());
-            Contains(Fails("query", "@retired//:" + name, "--inject_repository=retired=" + retired, "--lockfile_mode=off"), message);
-        }
-        const string projects = """projects = ["App.csproj"]""", contract = """contract = "contract.json", """;
-        Reject("contract", "contract", projects, "msbuild_contract requires a complete srcs workspace snapshot");
-        foreach (var (rule, attrs, option, valueExpression) in new[]
-        {
-            ("graph", contract, "cache_restore", "False"),
-            ("sync", "", "qualification", "\"auto\""),
-            ("workspace", """project = "App.csproj", """, "tests", "[]"),
-        })
-            Reject(rule, "probe", $$"""{{attrs}}{{option}} = select({"//conditions:default": {{valueExpression}}})""",
-                option + " must be known during macro expansion and cannot use select()");
-        foreach (var option in new[] { "entry_projects", "project_inputs", "restore" })
-            Reject("graph", "probe", contract + option + " = None", "msbuild_graph does not accept " + option);
-        foreach (var option in new[] { "qualification_cache", "seed_build_cache", "contract_only", "package_build", "resolve_references", "infer_references", "compile_membership" })
-            foreach (var flag in new[] { "True", "False" })
-                Reject("sync", "sync", $"{projects}, {option} = {flag}", option + " was retired");
     }
 }

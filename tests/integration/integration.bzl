@@ -149,12 +149,10 @@ UNIX_CASES = {
     "visual_basic": dict(fixture = "visual_basic"),
 }
 
-REPOSITORY_CASES = ["runtime_repository", "sdk_extension", "windows_archives"]
-
 _WEB_CACHE = ["SDK_WEB_CACHE_URL"]
 _RUNTIME_CACHE = ["RUNTIME_CACHE_URL"]
 
-_CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
+_CASES = UNIX_CASES | {
     "aspnet_runtime": dict(
         platforms = ARM,
         inherit = _RUNTIME_CACHE,
@@ -170,7 +168,7 @@ _CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
         platforms = ["@platforms//os:osx", "@platforms//cpu:aarch64"],
     ),
     "dynamic_sources": dict(inherit = ["DYNAMIC_SOURCE_CACHE_URL"], platforms = ARM),
-    "execution_requirements": dict(inherit = ["USE_BAZEL_VERSION"]),
+    "execution_requirements": dict(inherit = ["USE_BAZEL_VERSION"], suite = "execution_info"),
     "native_preparation": dict(
         fixture = "worker",
         data = [":native_preparation_helpers"],
@@ -186,6 +184,8 @@ _CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
         platforms = ARM,
         suite = "runtime_locks",
     ),
+    "runtime_repository": {},
+    "sdk_extension": {},
     "sdk_lock": dict(
         data = [":sdk_lock_bazel_9"],
         env = {"BAZEL_9": "$(rootpaths :sdk_lock_bazel_9)"},
@@ -199,6 +199,7 @@ _CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
         platforms = LINUX,
         suite = "sdk_policies",
     ),
+    "sdk_repository": {},
     "sdk_versions": dict(
         inherit = ["SDK_VERSION_CACHE_URL"],
         metadata = {"SDK_VERSION_METADATA": ["sdk-10.0.302", "sdk-11.0.101"]},
@@ -207,6 +208,7 @@ _CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
     "sdk_web": dict(helpers = ["WebProgram.cs.txt"], inherit = _WEB_CACHE, platforms = LINUX),
     "shared_group_sources": {},
     "traversal": dict(fixture = "traversal", helpers = ["CompilationLog.cs.txt"], inherit = ["TRAVERSAL_SLICE"], platforms = ARM),
+    "windows_archives": {},
 } | {
     name: dict(fixture = name, platforms = ARM)
     for name in ["notargets", "worker_sdk", "il_sdk", "arcade_sdk"]
