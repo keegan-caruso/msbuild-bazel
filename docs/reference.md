@@ -75,7 +75,7 @@ msbuild_workspace(
 
 ### Automatic qualification
 
-A plain package-free C# contract tracks `.cs` paths during Sync. Build, Pack and Publish consume the source contents. ProjectSync checks authored XML and rejects unsupported custom logic. Supply explicit `mappings` to qualify projects with custom logic.
+A plain package-free C# contract with only `.csproj`, `.cs` and optional `global.json` sources tracks `.cs` paths during Sync. Build, Pack and Publish consume the source contents. Authored imports such as `Directory.Build.props` trigger full qualification. ProjectSync checks authored XML and rejects unsupported custom logic. Supply explicit `mappings` to qualify projects with custom logic.
 
 Other contracts and Sync targets with a source snapshot or package inventory run offline Restore and qualify references. Without either input, `msbuild_sync` evaluates the projects only.
 
@@ -91,7 +91,7 @@ With `msbuild_contract(name = "contract", group = ":app")`, build `//:contract` 
 | --- | --- |
 | `managed_sdk` | Use managed SDK components for C# contracts. Raw JSON uses the full SDK. NativeAOT requires the full SDK. |
 | `cache_restore` | Cache offline Restore for eligible locked graphs, groups and partitions on POSIX. |
-| `split_outputs` | Publish individual outputs on eligible grouped and generated builds. Ordinary contracts publish one workspace. |
+| `split_outputs` | Publish individual outputs on eligible plain C# groups and generated builds. Ordinary contracts and locked groups publish one workspace. Splitting a locked group requires a reviewed reference boundary and explicit `True`. |
 
 Set an option to `False` to disable it. Explicit `True` requires compatible inputs. Supply `srcs` for raw JSON only. A build-time contract already supplies its source files and default package lock.
 
