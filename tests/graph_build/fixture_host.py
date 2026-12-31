@@ -1,8 +1,6 @@
-"""Host commands and explicit platform choices for disposable graph fixtures."""
-import hashlib
+"""Bazel startup and execution logs for disposable graph fixtures."""
 import json
 import os
-import platform
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,15 +33,6 @@ def bazel_environment(*, rules_root=ROOT, **overrides):
     return environment
 
 
-def digest(path):
-    """Return the lowercase SHA-256 hex digest of a file."""
-    value = hashlib.sha256()
-    with Path(path).open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            value.update(block)
-    return value.hexdigest()
-
-
 def iter_execution_log(path):
     """Yield decoded JSON objects from a Bazel execution log in O(N) time."""
     text = Path(path).read_text(encoding='utf-8')
@@ -61,32 +50,3 @@ def iter_execution_log(path):
 def read_execution_log(path):
     """Return all decoded JSON objects from a Bazel execution log."""
     return list(iter_execution_log(path))
-
-
-def sdk_declarations(name='dotnet', version='10.0.405', extra_toolchains=()):
-    """Acquire the fixture platform's verified SDK and register its toolchains."""
-    system = {'Darwin': 'osx', 'Linux': 'linux', 'Windows': 'win'}.get(platform.system())
-    cpu = {'arm64': 'arm64', 'aarch64': 'arm64', 'x86_64': 'x64', 'amd64': 'x64'}.get(platform.machine().lower())
-    if not system or not cpu:
-        raise ValueError('Unsupported fixture SDK platform')
-    return '\n'.join([
-        'dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")',
-        'dotnet.sdk(name=' + json.dumps(name) + ',version=' + json.dumps(version) + ',platforms=' + json.dumps([system + '-' + cpu]) + ')',
-        'use_repo(dotnet,' + json.dumps(name) + ')',
-        'register_toolchains(' + ','.join(json.dumps(x) for x in [*extra_toolchains, '@' + name + '//:all']) + ')',
-        '',
-    ])
-
-
-def sdk_declaration(name='dotnet', *, global_json=None, version=None):
-    if (global_json is None) == (version is None):
-        raise ValueError('Choose one SDK version or global.json')
-    attributes = {'name': name, 'global_json' if global_json is not None else 'version': global_json if global_json is not None else version}
-    if WINDOWS:
-        # Windows support is opt-in; do not change the extension's release defaults.
-        architecture = platform.machine().lower()
-        platforms = {'amd64': 'win-x64', 'x86_64': 'win-x64', 'arm64': 'win-arm64', 'aarch64': 'win-arm64'}
-        if architecture not in platforms:
-            raise ValueError('Unsupported Windows fixture architecture: ' + architecture)
-        attributes['platforms'] = [platforms[architecture]]
-    return 'dotnet.sdk(' + ','.join(key + '=' + json.dumps(value) for key, value in attributes.items()) + ')\n'

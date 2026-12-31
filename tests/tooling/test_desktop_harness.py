@@ -1,5 +1,4 @@
 """Portable checks for the Python fixture host used by recovery probes."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,12 +21,6 @@ class FixtureHost(unittest.TestCase):
         environment = patch.dict(os.environ, {}, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
-
-    def test_digest(self):
-        for payload in (b"", b"0123456789abcdef" * 100000):
-            file = self.root / "sample.bin"
-            file.write_bytes(payload)
-            self.assertEqual(host.digest(file), hashlib.sha256(payload).hexdigest())
 
     @patch.object(host, 'WINDOWS', False)
     def test_bazelisk_selection_and_batch_startup_options(self):
@@ -71,21 +64,6 @@ class FixtureHost(unittest.TestCase):
         self.assertRaisesRegex(ValueError, 'RULES_MSBUILD_BASH', host.bazel_startup, 'build')
         os.environ['RULES_MSBUILD_BASH'] = 'C:/Git/bin/bash.exe'
         self.assertEqual(host.bazel_startup('build')[:2], ['C:/Git/bin/bash.exe', 'C:/custom/launcher.sh'])
-
-    @patch.object(host.platform, 'system', return_value='Windows')
-    @patch.object(host.platform, 'machine')
-    def test_platform_is_explicit_only_on_windows(self, machine, system):
-        with patch.object(host, 'WINDOWS', True):
-            for arch, rid in [('AMD64', 'win-x64'), ('x86_64', 'win-x64'), ('ARM64', 'win-arm64'), ('aarch64', 'win-arm64')]:
-                machine.return_value = arch
-                self.assertIn(f'platforms=["{rid}"]', host.sdk_declaration(global_json='//:global.json'))
-                self.assertIn(f'platforms=["{rid}"]', host.sdk_declarations(version='11.0.101'))
-            machine.return_value = 'unknown'
-            self.assertRaisesRegex(ValueError, 'Unsupported Windows', host.sdk_declaration, version='11.0.101')
-            self.assertRaisesRegex(ValueError, 'Unsupported fixture', host.sdk_declarations)
-        with patch.object(host, 'WINDOWS', False):
-            self.assertNotIn('platforms=', host.sdk_declaration(version='11.0.101'))
-        self.assertRaises(ValueError, host.sdk_declaration, version='11.0.101', global_json='//:global.json')
 
     def test_iter_and_read_execution_log(self):
         file = self.root / "log"
