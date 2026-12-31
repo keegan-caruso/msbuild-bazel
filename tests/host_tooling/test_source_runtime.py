@@ -61,6 +61,28 @@ class SourceRuntimeSetupTests(unittest.TestCase):
             inspect.assert_called_once_with(['container', 'image', 'inspect', tag], text=True)
             self.assertEqual(reference, 'runtime@sha256:' + 'a' * 64)
 
+    def test_native_input_preparation_retains_source_guards(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / 'source.tar'
+            source.write_bytes(b'fixture')
+            recipe = read_recipe()
+            recipe['source']['sha256'] = digest(source)
+            output = root / 'prepared'
+            with patch.object(native, 'read_recipe', return_value=recipe):
+                native.prepare_inputs(output, source)
+                inputs = json.loads((output / 'inputs.json').read_text())
+                self.assertEqual(inputs['architecture'], 'arm64')
+                self.assertEqual(inputs['source']['sha256'], digest(source))
+                self.assertEqual(inputs['source']['urls'][0], source.resolve().as_uri())
+                with self.assertRaisesRegex(ValueError, 'Unsupported source-runtime architecture'):
+                    native.prepare_inputs(root / 'unsupported', source, architecture='x64')
+                source.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'Source archive differs'):
+                    native.prepare_inputs(root / 'changed', source)
+            self.assertFalse((root / 'unsupported').exists())
+            self.assertFalse((root / 'changed').exists())
+
     def test_native_declarations_pin_the_source_and_worker(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

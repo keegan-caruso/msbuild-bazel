@@ -95,7 +95,7 @@ internal static partial class Preparation
         {
             var inputs = Read(inputPath);
             Require(((string?)inputs["architecture"] ?? "arm64") == platform[6..], "Managed/native runtime architectures differ");
-            var declaration = JsonNode.Parse(Run("python3", [Combine(Root, "scripts/source_runtime/native.py"), root, native]))!;
+            var declaration = DeclareNativeInputs(root, native);
             identity = declaration["identity"]!;
             coreclr = declaration["coreclr"]!;
             libraries = declaration["libraries"]!;
