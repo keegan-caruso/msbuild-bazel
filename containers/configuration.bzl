@@ -33,21 +33,24 @@ _LLVM_LINKS = {
     "llvm-strip": "llvm-objcopy",
 }
 
+def _llvm_files(names):
+    return select({
+        "@platforms//cpu:aarch64": ["@worker_llvm//:" + name for name in names],
+        "@platforms//cpu:x86_64": ["@worker_amd64_llvm//:" + name for name in names],
+    })
+
 def _llvm():
     pkg_files(
         name = "llvm_binaries",
-        srcs = ["@worker_llvm//:bin/" + tool for tool in _LLVM_BINARIES],
+        srcs = _llvm_files(["bin/" + tool for tool in _LLVM_BINARIES]),
         attributes = pkg_attributes(mode = "0755"),
         prefix = "usr/lib/llvm-22/bin",
         tags = ["manual"],
     )
     pkg_files(
         name = "clang_resources",
-        srcs = [
-            "@worker_llvm//:include",
-            "@worker_llvm//:lib_legacy",
-        ],
-        excludes = ["@worker_llvm//:all_includes"],
+        srcs = _llvm_files(["include", "lib_legacy"]),
+        excludes = _llvm_files(["all_includes"]),
         prefix = "usr/lib/llvm-22",
         strip_prefix = strip_prefix.from_root(),
         tags = ["manual"],
@@ -94,7 +97,7 @@ def worker_configuration(name = "configuration"):
     cacerts(
         name = "certificates",
         tags = ["manual"],
-        package = "@debian_trixie//ca-certificates/arm64:data",
+        package = "@debian_trixie//ca-certificates:data",
     )
 
     pkg_files(
@@ -143,7 +146,7 @@ def _native_configuration(name):
 
     native.genrule(
         name = "linker_scripts",
-        srcs = ["@debian_trixie//libc6-dev/arm64:data"],
+        srcs = ["@debian_trixie//libc6-dev:data"],
         outs = ["linker_scripts.tar"],
         cmd = "$(execpath :glibc) $(SRCS) $@",
         tools = [":glibc"],

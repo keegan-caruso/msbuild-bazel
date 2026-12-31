@@ -109,7 +109,15 @@ test_suite(
     visibility = ["//tests/suites:__pkg__"],
 )
 
-worker_layer_test(name = "worker_layers")
+worker_layer_test(
+    name = "worker_layers",
+    arch = "arm64",
+)
+
+worker_layer_test(
+    name = "worker_layers_amd64",
+    arch = "amd64",
+)
 
 workspace_entry_tests(name = "workspace_entries")
 

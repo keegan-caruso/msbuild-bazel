@@ -17,8 +17,8 @@ def keep(name):
             # Some packages symlink their entire doc directory to another package.
             return "/" not in rest or rest.endswith("/copyright")
         return section not in ("man", "info", "locale", "i18n")
-    if path.startswith("usr/lib/aarch64-linux-gnu/"):
-        library = path.removeprefix("usr/lib/aarch64-linux-gnu/")
+    if path.startswith(("usr/lib/aarch64-linux-gnu/", "usr/lib/x86_64-linux-gnu/")):
+        library = path.split("/", 3)[3]
         if library in ("libssl.a", "libcrypto.a") or (library.startswith("libicu") and library.endswith(".a")):
             return False
     return True

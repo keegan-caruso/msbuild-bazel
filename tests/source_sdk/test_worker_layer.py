@@ -35,6 +35,8 @@ class WorkerLayerTests(unittest.TestCase):
             "usr/share/i18n/locales/de",
             "usr/bin/cpack",
             "usr/bin/ctest",
+            "usr/lib/x86_64-linux-gnu/libicudata.a",
+            "usr/lib/x86_64-linux-gnu/libssl.a",
             "usr/lib/aarch64-linux-gnu/libicudata.a",
             "usr/lib/aarch64-linux-gnu/libcrypto.a",
             "usr/lib/aarch64-linux-gnu/libssl.a",
@@ -47,6 +49,7 @@ class WorkerLayerTests(unittest.TestCase):
             "usr/lib/locale/C.utf8/LC_CTYPE",
             "usr/lib/aarch64-linux-gnu/libicuuc.so",
             "usr/lib/aarch64-linux-gnu/libz.a",
+            "usr/lib/x86_64-linux-gnu/libz.a",
             "usr/bin/cmake",
         ]
         with tempfile.TemporaryDirectory() as tmp:

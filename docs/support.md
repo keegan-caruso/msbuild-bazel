@@ -19,9 +19,16 @@ Current pins: Bazel **9.4.0**, Bazelisk **1.31.0**, .NET SDK **11.0.101**, runti
 - **Desktop & web frameworks:** Avalonia Desktop, Blazor WebAssembly (interpreter Build), Blazor Server, Windows WPF & WinForms (see [Windows desktop tests](../tests/fixtures/windows-desktop/README.md)).
 - **Test protocols:** `executable`, `mtp` (`xunit.v3.mtp-v2`, TRX reporter), and `vstest` (xUnit 2, NUnit 4, MSTest 3). Sharding and Coverlet LCOV coverage (`coverlet.MTP`, `coverlet.collector`) are qualified on macOS ARM64; Linux, Windows, F#, and directory-source coverage remain unqualified.
 
-## Debian 13 ARM64 worker images
+<a id="debian-13-arm64-worker-images"></a>
 
-Declarative OCI images in [containers/BUILD.bazel](../containers/BUILD.bazel):
+## Debian 13 worker images
+
+Build any [worker image](../containers/BUILD.bazel) for Linux ARM64 or x64 by selecting the target platform. Source-build qualification remains ARM64 only.
+
+```sh
+bazelisk build //containers:native_runtime_worker --platforms=//containers:linux_arm64
+bazelisk build //containers:native_runtime_worker --platforms=//containers:linux_amd64
+```
 
 | Image target | Role |
 | --- | --- |

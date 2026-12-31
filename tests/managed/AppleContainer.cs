@@ -8,11 +8,12 @@ public sealed class ContainerCollection;
 public sealed class AppleContainer : ToolFixture
 {
     [Theory]
-    [InlineData(null, null, "apple_container_dev_tar", "rules_msbuild-debian13-dev")]
-    [InlineData("full", "local/runtime:arm64", "apple_container_dev_tar", "rules_msbuild-debian13-dev")]
-    [InlineData("managed", null, "apple_container_managed_dev_tar", "rules_msbuild-debian13-managed-dev")]
-    [InlineData("native", "local/native:arm64", "apple_container_native_dev_tar", "rules_msbuild-debian13-native-dev")]
-    public void ImportPinsTheBazelArchiveDigest(string? variant, string? tag, string target, string repository)
+    [InlineData(null, null, null, "apple_container_dev_tar", "rules_msbuild-debian13-dev")]
+    [InlineData(null, "full", "local/runtime:arm64", "apple_container_dev_tar", "rules_msbuild-debian13-dev")]
+    [InlineData(null, "managed", null, "apple_container_managed_dev_tar", "rules_msbuild-debian13-managed-dev")]
+    [InlineData(null, "native", "local/native:arm64", "apple_container_native_dev_tar", "rules_msbuild-debian13-native-dev")]
+    [InlineData("amd64", "native", null, "apple_container_native_dev_tar", "rules_msbuild-debian13-native-dev")]
+    public void ImportPinsTheBazelArchiveDigest(string? arch, string? variant, string? tag, string target, string repository)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container uses POSIX scripts");
         const string script = "scripts/build-apple-container-image.sh";
@@ -21,6 +22,7 @@ public sealed class AppleContainer : ToolFixture
             #!/bin/bash
             set -eu
             test "$2" = "//containers:$TARGET"
+            test "$3" = "--platforms=//containers:linux_${RULES_MSBUILD_CONTAINER_ARCH:-arm64}"
             case "$1" in
                 build) touch "worker image.tar" ;;
                 cquery) echo "worker image.tar" ;;
@@ -53,11 +55,11 @@ public sealed class AppleContainer : ToolFixture
         {
             ["PATH"] = PathOf("tools") + ":" + Environment.GetEnvironmentVariable("PATH"),
             ["RULES_MSBUILD_BAZELISK"] = PathOf("tools/bazelisk"), ["DIGEST"] = digest,
-            ["RULES_MSBUILD_CONTAINER_ARCH"] = null, ["RULES_MSBUILD_CONTAINER_TAG"] = tag,
-            ["RULES_MSBUILD_CONTAINER_VARIANT"] = variant, ["TARGET"] = target, ["BUILT"] = repository + ":arm64"
+            ["RULES_MSBUILD_CONTAINER_ARCH"] = arch, ["RULES_MSBUILD_CONTAINER_TAG"] = tag,
+            ["RULES_MSBUILD_CONTAINER_VARIANT"] = variant, ["TARGET"] = target, ["BUILT"] = repository + ":" + (arch ?? "arm64")
         };
         Run("bash", [PathOf("repo", script)], Root, env).Check();
-        var directory = variant is null or "full" ? "arm64" : "arm64/" + variant;
+        var directory = (arch ?? "arm64") + (variant is null or "full" ? "" : "/" + variant);
         var reference = $"repo/.cache/apple-container/{directory}/image.ref";
         if (tag != null) repository = tag.Split(':')[0];
         Assert.Equal(repository + "@" + digest, Read(reference).Trim());

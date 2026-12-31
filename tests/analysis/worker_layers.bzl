@@ -24,17 +24,23 @@ def _check(env, targets):
         for file in package[DefaultInfo].files.to_list():
             env.expect.that_bool(file in seen).equals(False)
 
-def _data(names):
-    return ["@debian_trixie//%s/arm64:data" % name for name in names]
+def _data(names, arch):
+    return ["@debian_trixie//%s/%s:data" % (name, arch) for name in names]
 
-def worker_layer_test(name):
+def worker_layer_test(name, arch):
     """Check resolved package assignment without building an OCI image.
 
     Args:
         name: Name of the analysis test.
+        arch: Debian architecture.
     """
-    targets = {"separate": _data(["ca-certificates", "libarchive-tools"])}
+    targets = {"separate": _data(["ca-certificates", "libarchive-tools"], arch)}
     for tier, packages in _PACKAGES.items():
         targets[tier] = "//containers:%s_packages_inputs" % tier
-        targets[tier + "_expected"] = _data(packages)
-    analysis_test(name = name, targets = targets, impl = _check)
+        targets[tier + "_expected"] = _data(packages, arch)
+    analysis_test(
+        name = name,
+        targets = targets,
+        impl = _check,
+        config_settings = {"//command_line_option:platforms": str(Label("//containers:linux_" + arch))},
+    )
