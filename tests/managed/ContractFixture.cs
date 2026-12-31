@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
 public abstract class ContractFixture : SyncFixture
@@ -15,8 +14,16 @@ public abstract class ContractFixture : SyncFixture
     protected const string Frameworks = "<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>";
 
     protected JsonArray Configurations(string project = App) => Graph()["Projects"]![project]!["Configurations"]!.AsArray();
-    protected JsonNode First(string project = App) => Configurations(project)[0]!;
+    protected JsonNode First(string project = App) => Configuration(Graph(), project);
     protected static string[] Strings(JsonNode? array) => array!.AsArray().Select(x => x!.GetValue<string>()).ToArray();
+
+    protected void SourceGroup()
+    {
+        for (int i = 0; i < 40; i++)
+            Write($"{Sources}/Source{i:00}.cs", $"public class Source{i:00} {{}}");
+    }
+
+    protected ToolResult GraphAction(TemporaryFolder temp) => GraphAction(temp.At(Contract), temp.At("report.json"));
 
     protected void Delete(string file) => File.Delete(PathOf(file));
 
@@ -26,7 +33,7 @@ public abstract class ContractFixture : SyncFixture
         return JsonNode.Parse(line.Split(" = ")[1].Trim().TrimEnd(','))!;
     }
 
-    protected byte[][] Snapshot() => [File.ReadAllBytes(PathOf(Bzl)), File.ReadAllBytes(PathOf(Contract))];
+    protected byte[][] Snapshot() => [Bytes(Bzl), Bytes(Contract)];
 
     protected const string Targets = "Directory.Build.targets";
     protected const string Library = "Library/Library.csproj";
@@ -35,10 +42,42 @@ public abstract class ContractFixture : SyncFixture
     protected const string Source = "Library/" + Destination;
     protected const string LibraryReference = """{"Library/Library.csproj":"Library/obj/Release/net11.0/ref/Library.dll"}""";
     protected static readonly string[] Qualify = ["--package-build", "--resolve-references"];
-    protected static object Mapping(object binding) => new { projects = new Dictionary<string, object> { [App] = binding } };
-    protected static string Digest(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
-    protected static object Document(string xml, string[] targets, string[]? inputs = null, string[]? tasks = null) =>
-        new { sha256 = Digest(System.Text.Encoding.UTF8.GetBytes(xml)), targets, inputs = inputs ?? [], tasks = tasks ?? [] };
+    protected static object Mapping(object binding) => Mapping(App, binding);
+    protected static object Mapping(string name, object settings) =>
+        new { projects = new Dictionary<string, object> { [name] = settings } };
+
+    protected static readonly string[] Outputs = [Contract, Bzl];
+    protected const string BoundaryError = "F# and C++/CLI graphs require implementation dependency fingerprints";
+    public static bool Windows => OperatingSystem.IsWindows();
+
+    protected static JsonNode Configuration(JsonNode graph, string project = App) =>
+        graph["Projects"]![project]!["Configurations"]![0]!;
+
+    protected static string[] Manifest(TemporaryFolder temp, string json, params string[] flags)
+    {
+        string path = temp.At("inputs.json");
+        File.WriteAllText(path, json);
+        return [.. flags, "--inputs", path, "--runfiles", temp.Root];
+    }
+
+    protected void StageBindings(TemporaryFolder temp, JsonNode graph)
+    {
+        MoveContract(temp);
+        var tools = graph["ToolProperties"]!.AsObject();
+        for (int index = 0; index < tools.Count; index++)
+            CopyTree(temp.At("tool"), PathOf($".graph-tools/{index}"));
+        Json(".graph-tools/bindings.json", tools);
+    }
+
+    protected Dictionary<string, byte[]> TakeOutputs()
+    {
+        var files = Snapshot(Outputs);
+        foreach (var name in Outputs) Delete(name);
+        return files;
+    }
+
+    protected Dictionary<string, byte[]> Snapshot(IEnumerable<string> names) =>
+        names.ToDictionary(name => name, name => Bytes(name));
 
     protected object Reviewed(string path, string xml, string[] targets, string[]? inputs = null, string[]? tasks = null)
     {
@@ -62,6 +101,14 @@ public abstract class ContractFixture : SyncFixture
         Write("Program.cs", "System.Console.WriteLine(new Library());");
     }
 
-    protected static void EqualJson(string expected, JsonNode? actual) =>
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), actual), $"Expected {expected}, got {actual}");
+    protected ToolResult Prepare(string[] sources, string output, string mappings = "-", string stage = "-", string? bindings = null, bool release = true, params string[] flags)
+    {
+        string directory = Path.GetDirectoryName(output)!;
+        string paths = Path.Combine(directory, "paths.params");
+        string inputs = Path.Combine(directory, "inputs.json");
+        File.WriteAllText(paths, string.Concat(sources.Select(path => path + "\n")));
+        File.WriteAllText(inputs, bindings ?? """{"inputs":[],"packages":[],"packageLock":null}""");
+        return DotnetRun([Runner, "prepare", paths, output, stage, inputs, mappings, SelectedSdk, App,
+            .. release ? new[] { "--configuration", "Release" } : [], .. flags], Root);
+    }
 }

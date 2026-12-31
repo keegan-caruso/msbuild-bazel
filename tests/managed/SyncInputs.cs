@@ -1,15 +1,11 @@
-using System.Text.Json;
-using RulesMSBuild;
-
-public sealed class SyncInputs : InputFixture
+public sealed class SyncInputs : ContractFixture
 {
     [Fact]
     public void PackOwnershipFollowsConfiguredTargetRequests()
     {
-        Write(App, Project.Replace("<TargetFramework>net11.0</TargetFramework>",
-            "<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>"));
+        Write(App, Project.Replace(Framework, Frameworks));
         Sync();
-        var configurations = Graph()["Projects"]![App]!["Configurations"]!.AsArray();
+        var configurations = Configurations();
         var owner = Assert.Single(configurations, c => c!.AsObject().ContainsKey("PackOutputFiles"))!;
         Assert.Equal("", (string?)owner["Properties"]!["TargetFramework"]);
         Assert.Equal(["bin/Release/App.1.0.0.nupkg"], Strings(owner["PackOutputFiles"]));
@@ -31,14 +27,12 @@ public sealed class SyncInputs : InputFixture
     public void RootProjectExcludesPrivateRestoreConfiguration()
     {
         Sync(flags: ["--package-build"]);
-        var inputs = Strings(Configuration(Graph())["Inputs"]);
+        var inputs = Strings(First()["Inputs"]);
         Assert.DoesNotContain(".graph.nuget.config", inputs);
         Assert.DoesNotContain(".package-source/NuGet.Config", inputs);
         using var scratch = new TemporaryFolder();
-        File.Move(PathOf(Contract), scratch.At(Contract));
-        File.Delete(PathOf(Declaration));
-        var result = Run(Dotnet, [GraphRunner, "action", Root, scratch.At(Contract), scratch.At("report.json")]);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        MoveContract(scratch);
+        GraphAction(scratch).Check();
     }
 
     [Theory]
@@ -54,25 +48,17 @@ public sealed class SyncInputs : InputFixture
         var marker = "nested/" + import;
         var properties = alias is null ? new[] { property } : new[] { property, alias };
         var source = temp.At("tool/" + marker);
-        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        File.WriteAllText(source, """
+        Write(source, """
             <Project>
               <Import Project="$(MSBuildThisFileDirectory)bin/Bound.props" />
               <Import Project="$(MSBuildThisFileDirectory)obj/Bound.props" />
             </Project>
             """);
         var directory = Path.GetDirectoryName(source)!;
-        Directory.CreateDirectory(Path.Combine(directory, "bin"));
-        Directory.CreateDirectory(Path.Combine(directory, "obj"));
-        File.WriteAllText(Path.Combine(directory, "bin/Bound.props"), "<Project><PropertyGroup><VcMarker>true</VcMarker></PropertyGroup></Project>");
-        File.WriteAllText(Path.Combine(directory, "obj/Bound.props"), "<Project><PropertyGroup><ObjMarker>true</ObjMarker></PropertyGroup></Project>");
+        Write(Path.Combine(directory, "bin/Bound.props"), "<Project><PropertyGroup><VcMarker>true</VcMarker></PropertyGroup></Project>");
+        Write(Path.Combine(directory, "obj/Bound.props"), "<Project><PropertyGroup><ObjMarker>true</ObjMarker></PropertyGroup></Project>");
         var inputs = temp.At("inputs.json");
-        File.WriteAllText(inputs, JsonSerializer.Serialize(new
-        {
-            inputs = Array.Empty<object>(),
-            packages = Array.Empty<object>(),
-            bindings = properties.Select(name => new { label = "//:" + name, property = name, runfiles = new[] { "tool" }, entry = marker, closure = true })
-        }));
+        var manifest = Bindings(marker, [.. properties.Select(name => ("//:" + name, name))]);
         var project = Project.Replace("</Project>", $$"""
             <Import Project="$({{property}}){{(layoutRoot ? import : "")}}" />
             <Target Name="CheckVc" BeforeTargets="Restore;CoreCompile">
@@ -82,8 +68,7 @@ public sealed class SyncInputs : InputFixture
             """);
         Write(App, project);
         var mapping = Mapping(App, new { documents = Documents(App, project, "CheckVc") });
-        string[] flags = ["--inputs", inputs, "--runfiles", temp.Root, "--package-build"];
-        var manifest = File.ReadAllText(inputs);
+        var flags = Manifest(temp, manifest, "--package-build");
         if (layoutRoot)
         {
             File.Copy(source, temp.At("tool/nested/Other.props"));
@@ -97,13 +82,7 @@ public sealed class SyncInputs : InputFixture
             Assert.Equal($".graph-tools/{index}/" + marker, (string?)graph["ToolProperties"]![name]);
         Assert.DoesNotContain(temp.Root, Read(Contract));
         Sync(mapping, [.. flags, "--check"]);
-        File.Move(PathOf(Contract), temp.At(Contract));
-        File.Delete(PathOf(Declaration));
-        foreach (var (index, _) in properties.Index())
-            foreach (var file in Directory.EnumerateFiles(temp.At("tool"), "*", SearchOption.AllDirectories))
-                Write($".graph-tools/{index}/" + Path.GetRelativePath(temp.At("tool"), file), File.ReadAllText(file));
-        Write(".graph-tools/bindings.json", graph["ToolProperties"]!.ToJsonString());
-        var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        StageBindings(temp, graph);
+        GraphAction(temp).Check();
     }
 }

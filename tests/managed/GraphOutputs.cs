@@ -103,86 +103,46 @@ public sealed class GraphOutputs : ArtifactFixture
     [Fact]
     public void ContractSelectionProjectsPartitionWithoutGraphBuild()
     {
-        Write("contract.json", """
-            {
-              "Version": 3,
-              "Entry": "App.csproj",
-              "SdkVersion": "11.0.101",
-              "Properties": {},
-              "SharedInputs": ["global.json"],
-              "DefinitionDigests": {
-                "App.csproj": "aaa",
-                "Lib.csproj": "bbb",
-                "Unused.csproj": "ccc"
-              },
-              "PartitionReferences": {
-                "App.csproj": ["Lib.csproj"],
-                "Lib.csproj": [],
-                "Unused.csproj": []
-              },
-              "Projects": {
-                "App.csproj": {
-                  "Inputs": ["App.csproj"],
-                  "OutputDirectories": [],
-                  "Configurations": [{
-                    "Properties": {},
-                    "Inputs": ["App.csproj", "App.cs"],
-                    "OutputDirectories": ["app"],
-                    "ReferenceBoundary": true
-                  }]
-                },
-                "Lib.csproj": {
-                  "Inputs": ["Lib.csproj"],
-                  "OutputDirectories": [],
-                  "Configurations": [{
-                    "Properties": {},
-                    "Inputs": ["Lib.csproj", "Lib.cs"],
-                    "OutputDirectories": ["lib"],
-                    "ReferenceBoundary": true
-                  }]
-                },
-                "Unused.csproj": {
-                  "Inputs": ["Unused.csproj"],
-                  "OutputDirectories": [],
-                  "Configurations": [{
-                    "Properties": {},
-                    "Inputs": ["Unused.csproj", "Unused.cs"],
-                    "OutputDirectories": ["unused"],
-                    "ReferenceBoundary": true
-                  }]
-                }
-              }
-            }
-            """);
-        var output = PathOf("app.contract.json");
-        Write("selection.json", JsonSerializer.Serialize(new Dictionary<string, object>
+        const string app = "App.csproj", lib = "Lib.csproj", unused = "Unused.csproj";
+        string[] projects = [app, lib, unused];
+        Json("contract.json", new
         {
-            [output] = new
+            Version = 3, Entry = app, SdkVersion, Properties = new { }, SharedInputs = new[] { "global.json" },
+            DefinitionDigests = new Dictionary<string, string> { [app] = "aaa", [lib] = "bbb", [unused] = "ccc" },
+            PartitionReferences = new Dictionary<string, string[]> { [app] = [lib], [lib] = [], [unused] = [] },
+            Projects = projects.ToDictionary(project => project, project => new
             {
-                Entries = new[] { "App.csproj" },
-                Projects = new[] { "Lib.csproj", "App.csproj" },
-                ExternalProjects = new Dictionary<string, object>
+                Inputs = new[] { project }, OutputDirectories = Array.Empty<string>(),
+                Configurations = new[] { new
                 {
-                    ["Lib.csproj"] = new
-                    {
-                        Framework = "net11.0",
-                        Implementation = "lib/Lib.dll",
-                        Reference = "obj/ref/Lib.dll",
-                        Symbols = "lib/Lib.pdb",
-                        ResolveDependencies = false,
-                        ReferenceOnly = false,
-                    }
-                }
-            }
-        }));
-        var (code, stdout, stderr) = Run(Dotnet, [ArtifactRunner, "select", PathOf("contract.json"), PathOf("selection.json")]);
-        Assert.True(code == 0, stdout + stderr);
-        var selected = JsonNode.Parse(File.ReadAllText(output))!.AsObject();
+                    Properties = new { }, Inputs = new[] { project, Path.ChangeExtension(project, "cs") },
+                    OutputDirectories = new[] { Path.GetFileNameWithoutExtension(project).ToLowerInvariant() },
+                    ReferenceBoundary = true
+                } }
+            })
+        });
+
+        void Select(Dictionary<string, object> plans)
+        {
+            Json("selection.json", plans);
+            Command(ArtifactRunner, "select", PathOf("contract.json"), PathOf("selection.json"));
+        }
+        static object Plan(string entry, string[] projects, Dictionary<string, object> external) =>
+            new { Entries = new[] { entry }, Projects = projects, ExternalProjects = external };
+        static string[] Keys(JsonNode contract, string key) => contract[key]!.AsObject().Select(pair => pair.Key).ToArray();
+        static string[] Inputs(JsonNode contract, string project) =>
+            contract["Projects"]![project]!["Configurations"]![0]!["Inputs"]!.Deserialize<string[]>()!;
+
+        var output = PathOf("app.contract.json");
+        var external = new { Framework = "net11.0", Implementation = "lib/Lib.dll", Reference = "obj/ref/Lib.dll",
+            Symbols = "lib/Lib.pdb", ResolveDependencies = false, ReferenceOnly = false };
+        Select(new() { [output] = Plan(app, [lib, app], new() { [lib] = external }) });
+        var selected = ReadJson(output);
         Assert.Equal("App.csproj", selected["Entry"]!.GetValue<string>());
-        Assert.Equal(["Lib.csproj", "App.csproj"], selected["Projects"]!.AsObject().Select(pair => pair.Key).ToArray());
-        Assert.Equal(["App.csproj", "Lib.csproj"], selected["Projects"]!.AsObject().Select(pair => pair.Key).Order());
-        Assert.Equal(["App.csproj", "Lib.csproj"], selected["DefinitionDigests"]!.AsObject().Select(pair => pair.Key).Order());
-        var libInputs = selected["Projects"]!["Lib.csproj"]!["Configurations"]![0]!["Inputs"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        Assert.Equal(["Lib.csproj", "App.csproj"], Keys(selected, "Projects"));
+        Assert.Equal(["App.csproj", "Lib.csproj"], Keys(selected, "Projects").Order());
+        Assert.Equal(["App.csproj", "Lib.csproj"], Keys(selected, "DefinitionDigests").Order());
+        var libInputs = Inputs(selected, lib);
         Assert.Equal(["Lib.csproj", ".graph-refs/lib/Lib.dll"], libInputs);
 
         // Grouped plans can arrive in depset order. Canonicalize only that
@@ -191,11 +151,11 @@ public sealed class GraphOutputs : ArtifactFixture
         string? groupedBytes = null;
         foreach (var order in new[]
         {
-            new[] { "Unused.csproj", "Lib.csproj", "App.csproj", "DeclaredOnly.csproj" },
-            new[] { "App.csproj", "Lib.csproj", "Unused.csproj", "DeclaredOnly.csproj" },
+            new[] { unused, lib, app, "DeclaredOnly.csproj" },
+            new[] { app, lib, unused, "DeclaredOnly.csproj" },
         })
         {
-            Write("grouped-selection.json", JsonSerializer.Serialize(new Dictionary<string, object>
+            Select(new()
             {
                 [groupedOut] = new
                 {
@@ -206,15 +166,13 @@ public sealed class GraphOutputs : ArtifactFixture
                         project => project,
                         project => new { Framework = "net11.0", Implementation = project.Replace(".csproj", ".dll", StringComparison.Ordinal) }),
                 },
-            }));
-            var grouped = Run(Dotnet, [ArtifactRunner, "select", PathOf("contract.json"), PathOf("grouped-selection.json")]);
-            Assert.True(grouped.Code == 0, grouped.Stdout + grouped.Stderr);
+            });
             var bytes = File.ReadAllText(groupedOut);
             var groupedContract = JsonNode.Parse(bytes)!;
             Assert.Equal(["App.csproj", "Lib.csproj", "Unused.csproj"],
-                groupedContract["Projects"]!.AsObject().Select(pair => pair.Key).ToArray());
+                Keys(groupedContract, "Projects"));
             Assert.Equal(["Lib.csproj", "Unused.csproj"],
-                groupedContract["ExternalProjects"]!.AsObject().Select(pair => pair.Key).ToArray());
+                Keys(groupedContract, "ExternalProjects"));
             if (groupedBytes is not null) Assert.Equal(groupedBytes, bytes);
             groupedBytes = bytes;
         }
@@ -222,33 +180,18 @@ public sealed class GraphOutputs : ArtifactFixture
         // Multiple partitions projected in one selection remain isolated.
         var appOut = PathOf("multi-app.contract.json");
         var libOut = PathOf("multi-lib.contract.json");
-        Write("multi-selection.json", JsonSerializer.Serialize(new Dictionary<string, object>
+        Select(new()
         {
-            [appOut] = new
-            {
-                Entries = new[] { "App.csproj" },
-                Projects = new[] { "App.csproj", "Lib.csproj" },
-                ExternalProjects = new Dictionary<string, object>
-                {
-                    ["Lib.csproj"] = new { Framework = "net11.0", Implementation = "lib/Lib.dll" }
-                }
-            },
-            [libOut] = new
-            {
-                Entries = new[] { "Lib.csproj" },
-                Projects = new[] { "Lib.csproj" },
-                ExternalProjects = new Dictionary<string, object>()
-            }
-        }));
-        var multi = Run(Dotnet, [ArtifactRunner, "select", PathOf("contract.json"), PathOf("multi-selection.json")]);
-        Assert.True(multi.Code == 0, multi.Stdout + multi.Stderr);
-        var appSelected = JsonNode.Parse(File.ReadAllText(appOut))!.AsObject();
-        var libSelected = JsonNode.Parse(File.ReadAllText(libOut))!.AsObject();
-        Assert.Equal("11.0.101", appSelected["SdkVersion"]!.GetValue<string>());
-        Assert.Equal("11.0.101", libSelected["SdkVersion"]!.GetValue<string>());
+            [appOut] = Plan(app, [app, lib], new() { [lib] = new { external.Framework, external.Implementation } }),
+            [libOut] = Plan(lib, [lib], new())
+        });
+        var appSelected = ReadJson(appOut);
+        var libSelected = ReadJson(libOut);
+        Assert.Equal(SdkVersion, appSelected["SdkVersion"]!.GetValue<string>());
+        Assert.Equal(SdkVersion, libSelected["SdkVersion"]!.GetValue<string>());
         Assert.Equal(["Lib.csproj", "Lib.cs"],
-            libSelected["Projects"]!["Lib.csproj"]!["Configurations"]![0]!["Inputs"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
-        Assert.Equal(["Lib.csproj"], libSelected["PartitionReferences"]!.AsObject().Select(p => p.Key).ToArray());
-        Assert.Equal(["App.csproj", "Lib.csproj"], appSelected["PartitionReferences"]!.AsObject().Select(p => p.Key).Order().ToArray());
+            Inputs(libSelected, lib));
+        Assert.Equal(["Lib.csproj"], Keys(libSelected, "PartitionReferences"));
+        Assert.Equal(["App.csproj", "Lib.csproj"], Keys(appSelected, "PartitionReferences").Order().ToArray());
     }
 }

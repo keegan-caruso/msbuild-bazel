@@ -26,7 +26,7 @@ public sealed class ToolChecks : ToolFixture
         {
             var result = Run("bash", [Path.Combine(Repository, "tests/suites/check_toolchain.sh"),
                 PathOf("sdk/dotnet"), "11.0.101", "0.0.0", "9.4.0"], Root, env);
-            Assert.True((result.Code == 0) == (failure == null), result.Stdout + result.Stderr);
+            result.Check(failure == null);
             if (failure != null) Assert.Contains(failure, result.Stderr);
         }
         Probe();
@@ -60,8 +60,7 @@ public sealed class ToolChecks : ToolFixture
             ["RULES_MSBUILD_BAZEL"] = PathOf("fake-bazel"),
             ["CAPTURE"] = PathOf("managed-args"),
         };
-        var managedResult = Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "ToolChecks"], Root, env);
-        Assert.True(managedResult.Code == 0, managedResult.Stdout + managedResult.Stderr);
+        Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "ToolChecks"], Root, env).Check();
         Assert.Equal(["run", "--project", "tests/managed/ManagedTests.csproj", "-c", "Release", "--", "-class", "ToolChecks"],
             File.ReadAllLines(PathOf("managed-args")));
 
@@ -74,8 +73,7 @@ public sealed class ToolChecks : ToolFixture
             ["CAPTURE"] = PathOf("win-args"),
             ["PATH"] = PathOf("stub-bin") + ":" + Environment.GetEnvironmentVariable("PATH"),
         };
-        var winResult = Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "Observations"], Root, winEnv);
-        Assert.True(winResult.Code == 0, winResult.Stdout + winResult.Stderr);
+        Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "Observations"], Root, winEnv).Check();
         Assert.Contains("win-exe:run --project tests/managed/ManagedTests.csproj", Read("win-args"));
 
         // 3. release-native-tools.sh strips CR from cquery output and RID.
@@ -87,9 +85,8 @@ public sealed class ToolChecks : ToolFixture
             fi
             """);
         var releaseOut = PathOf("release-out");
-        var releaseResult = Run("bash", [PathOf("scripts/release-native-tools.sh"), releaseOut], Root,
-            new Dictionary<string, string?> { ["RULES_MSBUILD_BAZEL"] = PathOf("fake-release-bazel") });
-        Assert.True(releaseResult.Code == 0, releaseResult.Stdout + releaseResult.Stderr);
+        Run("bash", [PathOf("scripts/release-native-tools.sh"), releaseOut], Root,
+            new Dictionary<string, string?> { ["RULES_MSBUILD_BAZEL"] = PathOf("fake-release-bazel") }).Check();
         Assert.True(File.Exists(Path.Combine(releaseOut, "rules-msbuild-tools-win-x64.tar.gz")));
     }
 }

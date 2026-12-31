@@ -28,7 +28,7 @@ public sealed class GraphPreparedRestore : GraphFixture
             ["Inputs"] = new JsonArray(new[] { "Directory.Build.props", "P2/data.txt" }.Concat(Contract["Projects"]!.AsObject().Select(p => p.Key)).Select(p => (JsonNode?)JsonValue.Create(p)).ToArray()),
             ["Outputs"] = new JsonArray(outputs.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray())
         };
-        Write("contract.json", Contract.ToJsonString());
+        Json("contract.json", Contract);
         using var artifacts = new TemporaryFolder();
         string prepared = artifacts.At("prepared");
         if (!OperatingSystem.IsWindows())
@@ -37,9 +37,8 @@ public sealed class GraphPreparedRestore : GraphFixture
             CopyTree(Root, invalid);
             string project = Path.Combine(invalid, "P2/P2.csproj");
             File.WriteAllText(project, File.ReadAllText(project).Replace("</Target>", """<Exec Command="chmod 1755 obj/restore.extra.txt" /></Target>"""));
-            var failure = Run(Dotnet, [GraphRunner, "prepare", invalid, PathOf("contract.json"), PathOf("report.json"), prepared]);
-            Assert.NotEqual(0, failure.Code);
-            Assert.Contains("Invalid prepared Restore file mode", failure.Stderr);
+            var failure = DotnetRun([GraphRunner, "prepare", invalid, PathOf("contract.json"), PathOf("report.json"), prepared]);
+            failure.Reject("Invalid prepared Restore file mode");
             Assert.False(Path.Exists(prepared));
         }
         Command(GraphRunner, "prepare", Root, PathOf("contract.json"), PathOf("report.json"), prepared);
@@ -91,7 +90,7 @@ public sealed class GraphPreparedRestore : GraphFixture
                 if (path != valid) files[path] = record!.DeepClone();
             changed["Files"] = files;
             Writable(manifest);
-            File.WriteAllText(manifest, changed.ToJsonString());
+            Json(manifest, changed);
             File.Delete(PathOf("report.json"));
             Check(failure);
             Assert.False(File.Exists(PathOf("report.json")));
@@ -196,7 +195,7 @@ public sealed class GraphPreparedRestore : GraphFixture
         var contract = artifacts.At("contract.json");
         var prepared = artifacts.At("prepared");
         var source = Path.Combine(prepared, payload);
-        File.WriteAllText(contract, Contract.ToJsonString());
+        Json(contract, Contract);
         Command(GraphRunner, "prepare", Root, contract, artifacts.At("prepare.json"), prepared);
         Assert.Contains("__RULES_MSBUILD_WORKSPACE__", File.ReadAllText(Path.Combine(prepared, metadata)));
         Clean(restore: true);
@@ -228,12 +227,5 @@ public sealed class GraphPreparedRestore : GraphFixture
     private static void Writable(string path)
     {
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-    }
-
-    private static void CopyTree(string source, string destination)
-    {
-        Directory.CreateDirectory(destination);
-        foreach (string file in Directory.EnumerateFiles(source)) File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
-        foreach (string folder in Directory.EnumerateDirectories(source)) CopyTree(folder, Path.Combine(destination, Path.GetFileName(folder)));
     }
 }

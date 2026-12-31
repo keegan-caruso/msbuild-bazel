@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -12,11 +11,8 @@ public abstract class NuGetFixture : ToolFixture
     protected string[] Update(string workspace, string project) =>
         [Runner, "nuget-update", workspace, SDK, project, "--distdir", PathOf("distdir")];
 
-    protected static void ExpectSuccess(string[] args, IDictionary<string, string?>? environment = null)
-    {
-        var result = Run(Dotnet, args, env: environment);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-    }
+    protected static void ExpectSuccess(string[] args, IDictionary<string, string?>? environment = null) =>
+        DotnetRun(args, env: environment).Check();
 
     protected sealed class PackageFeed : IAsyncDisposable
     {
@@ -39,13 +35,9 @@ public abstract class NuGetFixture : ToolFixture
         private static byte[] CreatePackage()
         {
             using var data = new MemoryStream();
-            using (var archive = new ZipArchive(data, ZipArchiveMode.Create, leaveOpen: true))
-            {
-                using (var writer = new StreamWriter(archive.CreateEntry("Fixture.Cache.nuspec").Open()))
-                    writer.Write("<package><metadata><id>Fixture.Cache</id><version>1.0.0</version><authors>fixture</authors><description>cache control</description></metadata></package>");
-                using var props = new StreamWriter(archive.CreateEntry("buildTransitive/Fixture.Cache.props").Open());
-                props.Write("<Project/>");
-            }
+            WritePackage(data,
+                ("Fixture.Cache.nuspec", "<package><metadata><id>Fixture.Cache</id><version>1.0.0</version><authors>fixture</authors><description>cache control</description></metadata></package>"),
+                ("buildTransitive/Fixture.Cache.props", "<Project/>"));
             return data.ToArray();
         }
 

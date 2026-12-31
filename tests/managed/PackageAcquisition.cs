@@ -37,10 +37,9 @@ public sealed class PackageAcquisition : NuGetFixture
         Write("source/App.csproj", "<Project><Import Project='missing.targets'/></Project>");
         Write("source/native/Text.vcxproj", "<Project />");
         Write("source/tools/Build.msbuildproj", "<Project />");
-        var result = Run(Dotnet, [Runner, "init", PathOf("source"), SelectedSdk,
+        var result = DotnetRun([Runner, "init", PathOf("source"), SelectedSdk,
             "--solution", "Desktop.sln"]);
-        Assert.NotEqual(0, result.Code);
-        Assert.Contains("native/Text.vcxproj", result.Stderr);
+        result.Reject("native/Text.vcxproj");
         Assert.Contains("tools/Build.msbuildproj", result.Stderr);
         Assert.False(File.Exists(PathOf("source/BUILD.bazel")));
     }
@@ -140,7 +139,7 @@ public sealed class PackageAcquisition : NuGetFixture
 
         ExpectSuccess(command, environment);
         var locks = new[] { "nuget.lock.json", "packages.lock.json" }
-            .ToDictionary(name => PathOf("source", name), name => File.ReadAllBytes(PathOf("source", name)));
+            .ToDictionary(name => PathOf("source", name), name => Bytes("source", name));
         Assert.Equal(1, feed.Downloads);
         var exported = PathOf("distdir", PackageName);
         Assert.Equal(feed.Package, File.ReadAllBytes(exported));
@@ -159,9 +158,7 @@ public sealed class PackageAcquisition : NuGetFixture
 
         byte[] corrupt = "corrupt"u8.ToArray();
         File.WriteAllBytes(exported, corrupt);
-        var rejected = Run(Dotnet, check, env: environment);
-        Assert.NotEqual(0, rejected.Code);
-        Assert.Contains("NuGet distdir archive differs", rejected.Stderr);
+        DotnetRun(check, env: environment).Reject("NuGet distdir archive differs");
         Assert.Equal(corrupt, File.ReadAllBytes(exported));
     }
 

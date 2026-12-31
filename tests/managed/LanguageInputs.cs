@@ -1,10 +1,10 @@
-using RulesMSBuild;
-
-public sealed class LanguageInputs : InputFixture
+public sealed class LanguageInputs : ContractFixture
 {
+    private const string FSharpLibrary = "Library.fsproj";
+
     private void FSharpProject()
     {
-        Write(Library, """
+        Write(FSharpLibrary, """
             <Project Sdk="Microsoft.NET.Sdk">
             <PropertyGroup><TargetFramework>net11.0</TargetFramework><DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference></PropertyGroup>
             <ItemGroup><Compile Include="Library.fsi" /><Compile Include="Library.fs" /></ItemGroup></Project>
@@ -18,16 +18,16 @@ public sealed class LanguageInputs : InputFixture
     public void FSharpExplicitInputsAndConservativeDependencyBoundaries()
     {
         FSharpProject();
-        var mapping = Mapping(Library, new { });
+        var mapping = Mapping(FSharpLibrary, new { });
         Sync(mapping);
         var graph = Graph();
-        var library = Configuration(graph, Library);
+        var library = Configuration(graph, FSharpLibrary);
         Assert.Contains("Library.fsi", Strings(library["Inputs"]));
         Assert.Contains("Library.fs", Strings(library["Inputs"]));
         Assert.False((bool)library["ReferenceBoundary"]!);
         Assert.False((bool)Configuration(graph)["ReferenceBoundary"]!);
         Sync(mapping, ["--check"]);
-        foreach (string project in new[] { Library, App })
+        foreach (string project in new[] { FSharpLibrary, App })
             Assert.Contains(BoundaryError, Sync(Mapping(project, new { referenceBoundary = true }), success: false));
     }
 
@@ -35,16 +35,16 @@ public sealed class LanguageInputs : InputFixture
     public void FSharpDefaultReferenceResolutionRetainsConservativeGraph()
     {
         FSharpProject();
-        Sync(flags: Resolve);
+        Sync(flags: Qualify);
         var graph = Graph();
-        foreach (string project in new[] { App, Library })
+        foreach (string project in new[] { App, FSharpLibrary })
         {
             var config = Configuration(graph, project);
             Assert.False((bool)config["ReferenceBoundary"]!);
             Assert.False((bool?)config["CompilerReferencesComplete"] ?? false);
         }
-        Sync(flags: [.. Resolve, "--check"]);
-        Assert.Contains(BoundaryError, Sync(Mapping(Library, new { referenceBoundary = true }), Resolve, success: false));
+        Sync(flags: [.. Qualify, "--check"]);
+        Assert.Contains(BoundaryError, Sync(Mapping(FSharpLibrary, new { referenceBoundary = true }), Qualify, success: false));
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class LanguageInputs : InputFixture
             """<ItemGroup><ProjectReference Include="Bridge.csproj" /><ProjectReference Include="Independent.csproj" /></ItemGroup></Project>"""));
         Sync();
         var graph = Graph();
-        foreach (string project in new[] { App, "Bridge.csproj", Library })
+        foreach (string project in new[] { App, "Bridge.csproj", FSharpLibrary })
             Assert.False((bool)Configuration(graph, project)["ReferenceBoundary"]!);
         Assert.True((bool)Configuration(graph, "Independent.csproj")["ReferenceBoundary"]!);
     }
@@ -68,6 +68,6 @@ public sealed class LanguageInputs : InputFixture
     {
         FSharpProject();
         Assert.Contains("Compile globs require a C# project",
-            Sync(Mapping(Library, new { compileGlobs = new[] { "src/*.cs" } }), success: false));
+            Sync(Mapping(FSharpLibrary, new { compileGlobs = new[] { "src/*.cs" } }), success: false));
     }
 }

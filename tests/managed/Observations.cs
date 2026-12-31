@@ -24,28 +24,24 @@ public sealed class Observations : ToolFixture
     [Fact]
     public void DigestEncodingsModesAndMutation()
     {
-        var path = Path.GetTempFileName();
-        try
+        var path = PathOf("payload.bin");
+        foreach (var size in new[] { 0, 1, 131073 })
         {
-            foreach (var size in new[] { 0, 1, 131073 })
+            File.WriteAllBytes(path, Enumerable.Range(0, size).Select(i => (byte)i).ToArray());
+            foreach (var mode in new[] { 384, 493, 1023 })
             {
-                File.WriteAllBytes(path, Enumerable.Range(0, size).Select(i => (byte)i).ToArray());
-                foreach (var mode in new[] { 384, 493, 1023 })
-                {
-                    if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, (UnixFileMode)mode);
-                    var observed = FileObservation.Read(path);
-                    var content = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
-                    var actualMode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(path);
-                    Check(observed.Digest == content.ToLowerInvariant() + ":" + (actualMode & 511).ToString(CultureInfo.InvariantCulture), "qualification encoding");
-                }
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, (UnixFileMode)mode);
+                var observed = FileObservation.Read(path);
+                var content = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+                var actualMode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(path);
+                Check(observed.Digest == content.ToLowerInvariant() + ":" + (actualMode & 511).ToString(CultureInfo.InvariantCulture), "qualification encoding");
             }
-            var before = FileObservation.Read(path);
-            var timestamp = File.GetLastWriteTimeUtc(path);
-            var bytes = File.ReadAllBytes(path); bytes[0] ^= 1; File.WriteAllBytes(path, bytes); File.SetLastWriteTimeUtc(path, timestamp);
-            var after = FileObservation.Read(path);
-            Check(before.Digest != after.Digest, "same-size/time mutation");
         }
-        finally { File.Delete(path); }
+        var before = FileObservation.Read(path);
+        var timestamp = File.GetLastWriteTimeUtc(path);
+        var bytes = File.ReadAllBytes(path); bytes[0] ^= 1; File.WriteAllBytes(path, bytes); File.SetLastWriteTimeUtc(path, timestamp);
+        var after = FileObservation.Read(path);
+        Check(before.Digest != after.Digest, "same-size/time mutation");
     }
 
     [Fact]
@@ -72,12 +68,8 @@ public sealed class Observations : ToolFixture
         var a = new object(); var b = new object();
         var valid = new OutputOwnership<object>("/root", [(a, "/root/a"), (a, "/root/a"), (a, "/root/a/nested"), (b, "/root/ab")], [(a, "/root/a/file"), (a, "/root/a/file")], []);
         valid.Validate(); Check(valid.Owner("/root/a/nested/file") == a && valid.Owner("/root/a/file") == a && valid.Owner("/root/ab/file") == b && valid.Owner("/root/other/file") is null, "runner owner");
-        void Reject((object, string)[] dirs, (object, string)[] files)
-        {
-            try { new OutputOwnership<object>("/root", dirs, files, []).Validate(); }
-            catch (InvalidDataException) { return; }
-            throw new Exception("runner accepted overlap");
-        }
+        static void Reject((object, string)[] dirs, (object, string)[] files) =>
+            Assert.Throws<InvalidDataException>(() => new OutputOwnership<object>("/root", dirs, files, []).Validate());
         Reject([(a, "/root/a"), (b, "/root/a/nested")], []);
         Reject([(a, "/root/a")], [(a, "/root/a")]);
         Reject([], [(a, "/root/a"), (b, "/root/a")]);
@@ -101,48 +93,40 @@ public sealed class Observations : ToolFixture
     [Fact]
     public void TreeInventoriesOrderingAndLinkRejection()
     {
-        var root = Directory.CreateTempSubdirectory("no-link-tree-").FullName;
+        Directory.CreateDirectory(PathOf("z-dir", "empty"));
+        Directory.CreateDirectory(PathOf("a-empty"));
+        File.WriteAllText(PathOf("z-dir", "inside.txt"), "inside");
+        File.WriteAllText(PathOf("b.txt"), "root");
+        string Relative(string path) => Path.GetRelativePath(Root, path).Replace('\\', '/');
+        var entries = NoLinkTree.Entries(Root, "entry: ", ordered: true).ToArray();
+        Check(entries.Select(entry => Relative(entry.Path)).SequenceEqual(
+            new[] { "a-empty", "b.txt", "z-dir", "z-dir/empty", "z-dir/inside.txt" }), "ordered directory inventory");
+        Check(entries.Select(entry => (Relative(entry.Path), entry.IsDirectory)).SequenceEqual(
+            new[] { ("a-empty", true), ("b.txt", false), ("z-dir", true), ("z-dir/empty", true), ("z-dir/inside.txt", false) }), "entry directory flags");
+        Check(NoLinkTree.Files(Root, "file: ").Select(Relative).ToHashSet().SetEquals(
+            new[] { "b.txt", "z-dir/inside.txt" }), "file-only inventory");
+        static void Rejected<T>(Func<IEnumerable<T>> walk, string expected) =>
+            Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => walk().ToArray()).Message);
+        var alias = Root + "-alias";
         try
         {
-            Directory.CreateDirectory(Path.Combine(root, "z-dir", "empty"));
-            Directory.CreateDirectory(Path.Combine(root, "a-empty"));
-            File.WriteAllText(Path.Combine(root, "z-dir", "inside.txt"), "inside");
-            File.WriteAllText(Path.Combine(root, "b.txt"), "root");
-            string Relative(string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
-            var entries = NoLinkTree.Entries(root, "entry: ", ordered: true).ToArray();
-            Check(entries.Select(entry => Relative(entry.Path)).SequenceEqual(
-                new[] { "a-empty", "b.txt", "z-dir", "z-dir/empty", "z-dir/inside.txt" }), "ordered directory inventory");
-            Check(entries.Select(entry => (Relative(entry.Path), entry.IsDirectory)).SequenceEqual(
-                new[] { ("a-empty", true), ("b.txt", false), ("z-dir", true), ("z-dir/empty", true), ("z-dir/inside.txt", false) }), "entry directory flags");
-            Check(NoLinkTree.Files(root, "file: ").Select(Relative).ToHashSet().SetEquals(
-                new[] { "b.txt", "z-dir/inside.txt" }), "file-only inventory");
-            void Rejected<T>(Func<IEnumerable<T>> walk, string expected)
-            {
-                try { _ = walk().ToArray(); throw new Exception("Linked tree accepted"); }
-                catch (InvalidDataException error) { Check(error.Message == expected, "link diagnostic changed"); }
-            }
-            var alias = root + "-alias";
+            Directory.CreateSymbolicLink(alias, Root);
+            Rejected(() => NoLinkTree.Entries(alias, "entry: "), "entry: " + alias);
+            Check(NoLinkTree.Files(alias, "file: ").Count() == 2, "file walker changed root-validation policy");
+        }
+        finally { Directory.Delete(alias); }
+        foreach (var kind in new[] { "file", "directory", "dangling" })
+        {
+            var link = PathOf("0-link");
+            if (kind == "directory") Directory.CreateSymbolicLink(link, PathOf("z-dir"));
+            else File.CreateSymbolicLink(link, PathOf(kind == "file" ? "b.txt" : "missing"));
             try
             {
-                Directory.CreateSymbolicLink(alias, root);
-                Rejected(() => NoLinkTree.Entries(alias, "entry: "), "entry: " + alias);
-                Check(NoLinkTree.Files(alias, "file: ").Count() == 2, "file walker changed root-validation policy");
+                Rejected(() => NoLinkTree.Entries(Root, "entry: ", ordered: true).Take(1), "entry: " + link);
+                Rejected(() => NoLinkTree.Files(Root, "file: "), "file: " + link);
             }
-            finally { Directory.Delete(alias); }
-            foreach (var kind in new[] { "file", "directory", "dangling" })
-            {
-                var link = Path.Combine(root, "0-link");
-                if (kind == "directory") Directory.CreateSymbolicLink(link, Path.Combine(root, "z-dir"));
-                else File.CreateSymbolicLink(link, Path.Combine(root, kind == "file" ? "b.txt" : "missing"));
-                try
-                {
-                    Rejected(() => NoLinkTree.Entries(root, "entry: ", ordered: true).Take(1), "entry: " + link);
-                    Rejected(() => NoLinkTree.Files(root, "file: "), "file: " + link);
-                }
-                finally { if (kind == "directory") Directory.Delete(link); else File.Delete(link); }
-            }
+            finally { if (kind == "directory") Directory.Delete(link); else File.Delete(link); }
         }
-        finally { Directory.Delete(root, recursive: true); }
         Console.WriteLine("PASS: tree membership, empty directories, ordinal depth-first order, roots and file/directory/dangling links");
     }
 
@@ -155,10 +139,9 @@ public sealed class Observations : ToolFixture
         var previous = Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH");
         System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += Resolve;
         Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(engine, "MSBuild.dll"));
-        var root = Directory.CreateTempSubdirectory("configured-project-").FullName;
         try
         {
-            var project = Path.Combine(root, OperatingSystem.IsWindows() ? "a-b.proj" : "a|b.proj");
+            var project = PathOf(OperatingSystem.IsWindows() ? "a-b.proj" : "a|b.proj");
             File.WriteAllText(project, "<Project><Target Name=\"Build\" /></Project>");
             var graph = new Microsoft.Build.Graph.ProjectGraph(new[] {
                 new Microsoft.Build.Graph.ProjectGraphEntryPoint(project, new Dictionary<string, string> { ["A"] = "x;B=y" }),
@@ -191,7 +174,6 @@ public sealed class Observations : ToolFixture
         {
             Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", previous);
             System.Runtime.Loader.AssemblyLoadContext.Default.Resolving -= Resolve;
-            Directory.Delete(root, recursive: true);
         }
         Console.WriteLine("PASS: actual configured-node collision, request parity, order, special values");
     }
@@ -227,131 +209,105 @@ public sealed class Observations : ToolFixture
     [Fact]
     public void FileDigestsStreamingAndSinglePassCopyPreserveCasingAndModes()
     {
-        var dir = Directory.CreateTempSubdirectory("file-digests-").FullName;
-        try
+        foreach (var size in new[] { 0, 17, 131073 })
         {
-            foreach (var size in new[] { 0, 17, 131073 })
+            var payload = Enumerable.Range(0, size).Select(i => (byte)(i * 31 + 7)).ToArray();
+            var source = PathOf($"src-{size}.bin");
+            File.WriteAllBytes(source, payload);
+            if (!OperatingSystem.IsWindows())
             {
-                var payload = Enumerable.Range(0, size).Select(i => (byte)(i * 31 + 7)).ToArray();
-                var source = Path.Combine(dir, $"src-{size}.bin");
-                File.WriteAllBytes(source, payload);
-                if (!OperatingSystem.IsWindows())
-                {
-                    File.SetUnixFileMode(source, (UnixFileMode)0x1ED); // 0755
-                }
-                var expectedLower = Convert.ToHexStringLower(SHA256.HashData(payload));
-                var expectedUpper = Convert.ToHexString(SHA256.HashData(payload));
-                var expectedSha512 = Convert.ToBase64String(SHA512.HashData(payload));
-
-                Assert.Equal(expectedLower, FileDigests.Sha256Lower(source));
-                Assert.Equal(expectedUpper, FileDigests.Sha256Upper(source));
-                Assert.Equal((expectedLower, expectedSha512), FileDigests.Sha256And512Lower(source));
-
-                var copyLower = Path.Combine(dir, $"copy-lower-{size}.bin");
-                Assert.Equal(expectedLower, FileDigests.CopyAndSha256Lower(source, copyLower, out var mode));
-                Assert.Equal(payload, File.ReadAllBytes(copyLower));
-                if (!OperatingSystem.IsWindows())
-                {
-                    Assert.Equal(0x1ED, mode);
-                    Assert.Equal((UnixFileMode)0x1ED, File.GetUnixFileMode(copyLower));
-                }
-
-                if (!OperatingSystem.IsWindows())
-                {
-                    var partial = Path.Combine(dir, $"partial-{size}.bin");
-                    Assert.ThrowsAny<ArgumentException>(() => FileDigests.CopyAndSha256Lower(source, partial, 0x1000));
-                    Assert.False(File.Exists(partial));
-                }
-
-                var copyUpper = Path.Combine(dir, $"copy-upper-{size}.bin");
-                Assert.Equal(expectedUpper, FileDigests.CopyAndSha256Upper(source, copyUpper));
-                Assert.Equal(payload, File.ReadAllBytes(copyUpper));
-
-                var copyBoth = Path.Combine(dir, $"copy-both-{size}.bin");
-                Assert.Equal((expectedLower, expectedSha512), FileDigests.CopyAndSha256And512Lower(source, copyBoth));
-                Assert.Equal(payload, File.ReadAllBytes(copyBoth));
-                File.WriteAllText(copyBoth, "existing");
-                Assert.Throws<IOException>(() => FileDigests.CopyAndSha256And512Lower(source, copyBoth));
-                Assert.Equal("existing", File.ReadAllText(copyBoth));
+                File.SetUnixFileMode(source, (UnixFileMode)0x1ED); // 0755
             }
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
+            var expectedLower = Convert.ToHexStringLower(SHA256.HashData(payload));
+            var expectedUpper = Convert.ToHexString(SHA256.HashData(payload));
+            var expectedSha512 = Convert.ToBase64String(SHA512.HashData(payload));
+
+            Assert.Equal(expectedLower, FileDigests.Sha256Lower(source));
+            Assert.Equal(expectedUpper, FileDigests.Sha256Upper(source));
+            Assert.Equal((expectedLower, expectedSha512), FileDigests.Sha256And512Lower(source));
+
+            string CopyPath(string kind) => PathOf($"copy-{kind}-{size}.bin");
+            var copyLower = CopyPath("lower");
+            Assert.Equal(expectedLower, FileDigests.CopyAndSha256Lower(source, copyLower, out var mode));
+            Assert.Equal(payload, File.ReadAllBytes(copyLower));
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Equal(0x1ED, mode);
+                Assert.Equal((UnixFileMode)0x1ED, File.GetUnixFileMode(copyLower));
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                var partial = PathOf($"partial-{size}.bin");
+                Assert.ThrowsAny<ArgumentException>(() => FileDigests.CopyAndSha256Lower(source, partial, 0x1000));
+                Assert.False(File.Exists(partial));
+            }
+
+            var copyUpper = CopyPath("upper");
+            Assert.Equal(expectedUpper, FileDigests.CopyAndSha256Upper(source, copyUpper));
+            Assert.Equal(payload, File.ReadAllBytes(copyUpper));
+
+            var copyBoth = CopyPath("both");
+            Assert.Equal((expectedLower, expectedSha512), FileDigests.CopyAndSha256And512Lower(source, copyBoth));
+            Assert.Equal(payload, File.ReadAllBytes(copyBoth));
+            File.WriteAllText(copyBoth, "existing");
+            Assert.Throws<IOException>(() => FileDigests.CopyAndSha256And512Lower(source, copyBoth));
+            Assert.Equal("existing", File.ReadAllText(copyBoth));
         }
     }
 
     [Fact]
     public void SharedProfilePatternContractAndPolicyHelpers()
     {
-        var dir = Directory.CreateTempSubdirectory("shared-helpers-").FullName;
-        try
+        var env = new Dictionary<string, string?> { ["NUGET_PACKAGES"] = "/keep/packages" };
+        IsolatedDotnet.ApplyProfile(env, PathOf("home"), includeTemp: false, nugetPackages: null, isWindows: true);
+        Assert.Equal("/keep/packages", env["NUGET_PACKAGES"]);
+        Assert.Equal(PathOf("home"), env["USERPROFILE"]);
+        Assert.Equal(PathOf("home", "AppData", "Roaming"), env["APPDATA"]);
+        Assert.Equal(PathOf("home", "AppData", "Local"), env["LOCALAPPDATA"]);
+        Assert.False(env.ContainsKey("TEMP"));
+
+        var flat = GraphSourcePattern.Compile("src/*.cs");
+        Assert.Equal("src", flat.Directory);
+        Assert.Equal("src/", flat.Prefix);
+        Assert.False(flat.Recursive);
+        Assert.True(flat.Matches("src/A.cs"));
+        Assert.False(flat.Matches("src/.hidden.cs"));
+        Assert.False(flat.Matches("src/sub/A.cs"));
+
+        var recursive = GraphSourcePattern.Compile("src/**/*.cs");
+        Assert.True(recursive.Recursive);
+        Assert.True(recursive.Matches("src/A.cs"));
+        Assert.True(recursive.Matches("src/sub/deep/A.cs"));
+        Assert.False(recursive.Matches("src/obj/A.cs"));
+        Assert.False(recursive.Matches("src/bin/A.cs"));
+        Assert.False(recursive.Matches("src/.hidden/A.cs"));
+        Assert.False(recursive.Matches("src/bazel-out/A.cs"));
+        Assert.True(recursive.OverlapsDirectory("src/sub"));
+
+        var configuration = new ProjectConfiguration(new() { ["Configuration"] = "Release" }, ["b.cs"], ["A/obj"],
+            DependencyCopies: new() { ["A/bin/B.dll"] = "B/bin/B.dll" }, OutputFiles: ["A/out.txt"], CompileGlobs: ["A/*.cs"]);
+        var contract = new GraphContract(5, "A/A.csproj", "11.0.101", [], [], new()
         {
-            var env = new Dictionary<string, string?> { ["NUGET_PACKAGES"] = "/keep/packages" };
-            IsolatedDotnet.ApplyProfile(env, Path.Combine(dir, "home"), includeTemp: false, nugetPackages: null, isWindows: true);
-            Assert.Equal("/keep/packages", env["NUGET_PACKAGES"]);
-            Assert.Equal(Path.Combine(dir, "home"), env["USERPROFILE"]);
-            Assert.Equal(Path.Combine(dir, "home", "AppData", "Roaming"), env["APPDATA"]);
-            Assert.Equal(Path.Combine(dir, "home", "AppData", "Local"), env["LOCALAPPDATA"]);
-            Assert.False(env.ContainsKey("TEMP"));
+            ["A/A.csproj"] = new(["a.cs"], ["A/bin"], Configurations: [configuration],
+                OutputFiles: ["A/root.txt"], CompileGlobs: ["A/sub/*.cs"])
+        });
+        contract.RequireVersion(5, "Temporary directories");
+        Assert.Throws<InvalidDataException>(() => contract.RequireVersion(6, "Entry properties"));
+        var project = contract.Projects["A/A.csproj"];
+        Assert.Equal(["a.cs", "b.cs"], project.AllInputs().ToArray());
+        Assert.Equal(["A/bin", "A/obj"], project.AllOutputDirectories().ToArray());
+        Assert.Equal(["A/root.txt", "A/out.txt"], project.AllOutputFiles().ToArray());
+        Assert.Equal(["A/sub/*.cs", "A/*.cs"], project.AllCompileGlobs().ToArray());
+        Assert.Single(project.AllDependencyCopies());
 
-            var flat = GraphSourcePattern.Compile("src/*.cs");
-            Assert.Equal("src", flat.Directory);
-            Assert.Equal("src/", flat.Prefix);
-            Assert.False(flat.Recursive);
-            Assert.True(flat.Matches("src/A.cs"));
-            Assert.False(flat.Matches("src/.hidden.cs"));
-            Assert.False(flat.Matches("src/sub/A.cs"));
-
-            var recursive = GraphSourcePattern.Compile("src/**/*.cs");
-            Assert.True(recursive.Recursive);
-            Assert.True(recursive.Matches("src/A.cs"));
-            Assert.True(recursive.Matches("src/sub/deep/A.cs"));
-            Assert.False(recursive.Matches("src/obj/A.cs"));
-            Assert.False(recursive.Matches("src/bin/A.cs"));
-            Assert.False(recursive.Matches("src/.hidden/A.cs"));
-            Assert.False(recursive.Matches("src/bazel-out/A.cs"));
-            Assert.True(recursive.OverlapsDirectory("src/sub"));
-
-            var contract = new GraphContract(5, "A/A.csproj", "11.0.101", [], [], new Dictionary<string, ProjectContract>
-            {
-                ["A/A.csproj"] = new ProjectContract(
-                    ["a.cs"],
-                    ["A/bin"],
-                    Configurations:
-                    [
-                        new ProjectConfiguration(
-                            new Dictionary<string, string> { ["Configuration"] = "Release" },
-                            ["b.cs"],
-                            ["A/obj"],
-                            DependencyCopies: new Dictionary<string, string> { ["A/bin/B.dll"] = "B/bin/B.dll" },
-                            OutputFiles: ["A/out.txt"],
-                            CompileGlobs: ["A/*.cs"])
-                    ],
-                    OutputFiles: ["A/root.txt"],
-                    CompileGlobs: ["A/sub/*.cs"])
-            });
-            contract.RequireVersion(5, "Temporary directories");
-            Assert.Throws<InvalidDataException>(() => contract.RequireVersion(6, "Entry properties"));
-            var project = contract.Projects["A/A.csproj"];
-            Assert.Equal(["a.cs", "b.cs"], project.AllInputs().ToArray());
-            Assert.Equal(["A/bin", "A/obj"], project.AllOutputDirectories().ToArray());
-            Assert.Equal(["A/root.txt", "A/out.txt"], project.AllOutputFiles().ToArray());
-            Assert.Equal(["A/sub/*.cs", "A/*.cs"], project.AllCompileGlobs().ToArray());
-            Assert.Single(project.AllDependencyCopies());
-
-            Assert.True(RelativePathComponents.IsSimpleAsciiName("Release_1.0-rc1"));
-            Assert.False(RelativePathComponents.IsSimpleAsciiName(""));
-            Assert.False(RelativePathComponents.IsSimpleAsciiName("a/b"));
-            Assert.True(MSBuildPolicy.IsIgnoredWorkspaceEntry(".git", isDirectory: true));
-            Assert.True(MSBuildPolicy.IsIgnoredWorkspaceEntry("bazel-bin", isDirectory: true));
-            Assert.False(MSBuildPolicy.IsIgnoredWorkspaceEntry("bazel-bin", isDirectory: false));
-            Assert.False(MSBuildPolicy.IsIgnoredWorkspaceEntry(".cli", isDirectory: true, includeGeneratedToolDirs: false));
-            Assert.True(MSBuildPolicy.IsIgnoredWorkspaceEntry(".cli", isDirectory: true, includeGeneratedToolDirs: true));
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
+        Assert.True(RelativePathComponents.IsSimpleAsciiName("Release_1.0-rc1"));
+        Assert.False(RelativePathComponents.IsSimpleAsciiName(""));
+        Assert.False(RelativePathComponents.IsSimpleAsciiName("a/b"));
+        Assert.True(MSBuildPolicy.IsIgnoredWorkspaceEntry(".git", isDirectory: true));
+        Assert.True(MSBuildPolicy.IsIgnoredWorkspaceEntry("bazel-bin", isDirectory: true));
+        Assert.False(MSBuildPolicy.IsIgnoredWorkspaceEntry("bazel-bin", isDirectory: false));
+        Assert.False(MSBuildPolicy.IsIgnoredWorkspaceEntry(".cli", isDirectory: true, includeGeneratedToolDirs: false));
+        Assert.True(MSBuildPolicy.IsIgnoredWorkspaceEntry(".cli", isDirectory: true, includeGeneratedToolDirs: true));
     }
 }

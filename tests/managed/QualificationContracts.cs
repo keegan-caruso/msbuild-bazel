@@ -17,10 +17,10 @@ public sealed class QualificationContracts : ContractFixture
         Assert.False(Path.Exists(PathOf("bin")));
         Assert.False(Path.Exists(PathOf("Library/obj")));
         Sync(flags: [.. Qualify, "--check"]);
-        var before = File.ReadAllBytes(PathOf(Contract));
+        var before = Bytes(Contract);
         Write("Library/Code.cs", "invalid C#");
         Assert.Contains("qualification Build failed", Sync(flags: Qualify, success: false));
-        Assert.Equal(before, File.ReadAllBytes(PathOf(Contract)));
+        Assert.Equal(before, Bytes(Contract));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class QualificationContracts : ContractFixture
         var dependencyProject = Path.Combine(dependency, "Dependency.csproj");
         File.WriteAllText(dependencyProject, LibraryXml);
         File.WriteAllText(Path.Combine(dependency, "Code.cs"), "public static class FixtureDependency { public static int Value => 42; }");
-        RunSdk("build", dependencyProject, "-c", "Release", "-p:NuGetAudit=false", "-p:UseSharedCompilation=false");
+        BuildDotnetProject(dependencyProject, ["-p:NuGetAudit=false"], cwd: Root);
         var implementation = Path.Combine(dependency, outputDirectory, "Dependency.dll");
         using (var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
         {
@@ -64,38 +64,35 @@ public sealed class QualificationContracts : ContractFixture
         var compiler = CompilerFiles("FindReferenceAssembliesForReferences;_CopyFilesMarkedCopyLocal");
         Assert.Contains(compiler, path => path.EndsWith(compileAsset, StringComparison.Ordinal));
         Assert.False(File.Exists(PathOf(outputDirectory, "App.dll")));
-        Assert.Equal(File.ReadAllBytes(implementation), File.ReadAllBytes(PathOf(runtimeOutput)));
+        Assert.Equal(File.ReadAllBytes(implementation), Bytes(runtimeOutput));
         Assert.Equal(compiler, CompilerFiles("Build"));
         Directory.Delete(PathOf("bin"), recursive: true);
         Directory.Delete(PathOf("obj"), recursive: true);
 
-        var paths = scratch.At("paths.params");
-        var manifest = scratch.At("inputs.json");
         var stage = scratch.At("stage.json");
         var mappings = scratch.At("mappings.json");
-        File.WriteAllLines(paths, [App, "Program.cs", props, "NuGet.Config", "packages.lock.json"]);
-        File.WriteAllText(manifest, $$"""{"inputs":[],"packages":[{"id":"Fixture.Dependency","version":"1.0.0","runfile":"{{package}}","archive":true}],"packageLock":"//:locked"}""");
-        File.WriteAllText(stage, System.Text.Json.JsonSerializer.Serialize(new[] { new { path = package, file = archivePath } }));
-        File.WriteAllText(mappings, """{"projectDefaults":{"referenceBoundary":true}}""");
+        var bindings = $$"""{"inputs":[],"packages":[{"id":"Fixture.Dependency","version":"1.0.0","runfile":"{{package}}","archive":true}],"packageLock":"//:locked"}""";
+        Json(stage, new[] { new { path = package, file = archivePath } });
+        Write(mappings, """{"projectDefaults":{"referenceBoundary":true}}""");
 
-        string Prepare(string name, bool infer)
+        string PrepareDependency(string name, bool infer, string? error = null)
         {
             var output = scratch.At(name);
-            var result = Run(Dotnet, [Runner, "prepare", paths, output, stage, manifest, mappings, SelectedSdk, App, .. Qualify,
-                .. infer ? new[] { "--infer-references" } : []], Root);
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            var result = Prepare([App, "Program.cs", props, "NuGet.Config", "packages.lock.json"], output, mappings, stage,
+                bindings, release: false, flags: infer ? [.. Qualify, "--infer-references"] : Qualify);
+            if (error == null) result.Check();
+            else result.Reject(error);
             return output;
         }
-        var full = Prepare("qualified", infer: false);
+        var full = PrepareDependency("qualified", infer: false);
         // Inference consumes source membership only. Prove it needs no compilable body.
         var program = Read("Program.cs");
         Write("Program.cs", "#error Inference must not compile");
-        var inferred = Prepare("inferred", infer: true);
+        var inferred = PrepareDependency("inferred", infer: true);
         Write("Program.cs", program);
         foreach (var file in new[] { Contract, Bzl })
             Assert.Equal(File.ReadAllBytes(Path.Combine(full, file)), File.ReadAllBytes(Path.Combine(inferred, file)));
-        var contract = JsonNode.Parse(File.ReadAllText(Path.Combine(inferred, Contract)))!;
-        var selection = contract["Projects"]![App]!["Configurations"]![0]!;
+        var selection = Configuration(ReadJson(Path.Combine(inferred, Contract)));
         Assert.True(selection["CompilerReferencesComplete"]!.GetValue<bool>());
         Assert.Equal(runtimeAsset, selection["DependencyCopies"]![runtimeOutput]!.ToString());
         Assert.False(Directory.Exists(PathOf("bin")));
@@ -104,12 +101,11 @@ public sealed class QualificationContracts : ContractFixture
         File.Copy(archivePath, Path.Combine(localFeed, package));
         string[] BuildOutputs(string prepared, string report)
         {
-            var build = Run(Dotnet, [GraphRunner, "action", Root, Path.Combine(prepared, Contract), scratch.At(report)], Root);
-            Assert.True(build.Code == 0, build.Stdout + build.Stderr);
+            GraphAction(Path.Combine(prepared, Contract), scratch.At(report), cwd: Root).Check();
             Assert.Equal("42", Command(PathOf(outputDirectory, "App.dll")));
-            Assert.Equal(File.ReadAllBytes(implementation), File.ReadAllBytes(PathOf(runtimeOutput)));
+            Assert.Equal(File.ReadAllBytes(implementation), Bytes(runtimeOutput));
             var outputs = Directory.GetFiles(PathOf(outputDirectory)).Order(StringComparer.Ordinal)
-                .Select(path => Path.GetFileName(path) + " " + Digest(File.ReadAllBytes(path))).ToArray();
+                .Select(path => Path.GetFileName(path) + " " + Digest(path)).ToArray();
             Directory.Delete(PathOf("bin"), recursive: true);
             Directory.Delete(PathOf("obj"), recursive: true);
             Directory.Delete(PathOf(".nuget"), recursive: true);
@@ -118,17 +114,14 @@ public sealed class QualificationContracts : ContractFixture
         Assert.Equal(BuildOutputs(full, "qualified-report.json"), BuildOutputs(inferred, "inferred-report.json"));
 
         Write(props, reviewedProps.Replace("latest", "$([System.String]::Copy('latest'))"));
-        _ = Prepare("qualified-with-property-function", infer: false);
-        var rejected = Run(Dotnet, [Runner, "prepare", paths, scratch.At("rejected"), stage, manifest, mappings, SelectedSdk, App,
-            .. Qualify, "--infer-references"], Root);
-        Assert.NotEqual(0, rejected.Code);
-        Assert.Contains("Reference inference requires reviewed SDK projects", rejected.Stderr);
-        Assert.Empty(Directory.GetFileSystemEntries(scratch.At("rejected")));
+        PrepareDependency("qualified-with-property-function", infer: false);
+        var rejected = PrepareDependency("rejected", infer: true, error: "Reference inference requires reviewed SDK projects");
+        Assert.Empty(Directory.GetFileSystemEntries(rejected));
 
         string RunSdk(params string[] args)
         {
-            var result = Run(Dotnet, args, Root);
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            var result = DotnetRun(args, Root);
+            result.Check();
             return result.Stdout;
         }
     }
@@ -171,9 +164,9 @@ public sealed class QualificationContracts : ContractFixture
         Assert.Contains("RESTORE_HOOK_RAN", Sync(mapping, Qualify));
         Assert.Contains("RESTORE_HOOK_RAN", Sync(mapping, Qualify));
         Write("restore-input.txt", "fail");
-        var before = File.ReadAllBytes(PathOf(Contract));
+        var before = Bytes(Contract);
         Assert.Contains("RESTORE_INPUT_CHANGED", Sync(mapping, Qualify, false));
-        Assert.Equal(before, File.ReadAllBytes(PathOf(Contract)));
+        Assert.Equal(before, Bytes(Contract));
     }
 
     [Fact]
@@ -186,17 +179,10 @@ public sealed class QualificationContracts : ContractFixture
         string package = scratch.At("runfiles/arcade");
         Directory.CreateDirectory(package);
         string archive = Path.Combine(package, "microsoft.dotnet.arcade.sdk.1.0.0.nupkg");
-        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
-        {
-            void Add(string name, string body)
-            {
-                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
-                writer.Write(body);
-            }
-            Add("Microsoft.DotNet.Arcade.Sdk.nuspec", "<package><metadata><id>Microsoft.DotNet.Arcade.Sdk</id><version>1.0.0</version><authors>fixture</authors><description>fixture</description></metadata></package>");
-            Add("sdk/Sdk.props", "<Project><PropertyGroup><DefineConstants>$(DefineConstants);DECLARED_PACKAGE_SDK</DefineConstants></PropertyGroup></Project>");
-            Add("sdk/Sdk.targets", "<Project />");
-        }
+        WritePackage(archive,
+            ("Microsoft.DotNet.Arcade.Sdk.nuspec", "<package><metadata><id>Microsoft.DotNet.Arcade.Sdk</id><version>1.0.0</version><authors>fixture</authors><description>fixture</description></metadata></package>"),
+            ("sdk/Sdk.props", "<Project><PropertyGroup><DefineConstants>$(DefineConstants);DECLARED_PACKAGE_SDK</DefineConstants></PropertyGroup></Project>"),
+            ("sdk/Sdk.targets", "<Project />"));
         ZipFile.ExtractToDirectory(archive, package);
         string manifest = scratch.At("inputs.json");
         File.WriteAllText(manifest, """{"inputs":[],"packages":[{"id":"Microsoft.DotNet.Arcade.Sdk","version":"1.0.0","runfile":"arcade"}],"packageLock":"@sdk//:packages"}""");
@@ -232,13 +218,12 @@ public sealed class QualificationContracts : ContractFixture
                 }
             }
             """);
-        var built = Run(Dotnet, ["build", scratch.At("Task.csproj"), "-c", "Release", "-p:UseSharedCompilation=false", "-nodeReuse:false"],
+        BuildDotnetProject(scratch.At("Task.csproj"), ["-nodeReuse:false"],
             env: new Dictionary<string, string?> { ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false", ["MSBUILDUSESERVER"] = "0", ["MSBUILDDISABLENODEREUSE"] = "1" });
-        Assert.True(built.Code == 0, built.Stdout + built.Stderr);
         Directory.CreateDirectory(PathOf("tasks"));
         string original = PathOf("tasks/Task.dll");
         File.Copy(scratch.At("bin/Release/net11.0/Task.dll"), original);
-        var digest = Digest(File.ReadAllBytes(original));
+        var digest = Digest(original);
         var project = Project.Replace("</Project>", """<UsingTask TaskName="FixtureTask" AssemblyFile="tasks/Task.dll" /><Target Name="LoadFixtureTask" AfterTargets="Build"><FixtureTask /></Target></Project>""");
         var output = Sync(Reviewed(App, project, ["LoadFixtureTask"], ["tasks/Task.dll"], ["FixtureTask"]), Qualify);
         const string marker = "PRIVATE_TASK_DLL=";
@@ -246,7 +231,7 @@ public sealed class QualificationContracts : ContractFixture
         var loaded = output.Split('\n').Select(x => x.Trim()).First(x => x.StartsWith(marker, StringComparison.Ordinal))[marker.Length..];
         Assert.NotEqual(Path.GetFullPath(original), Path.GetFullPath(loaded));
         Assert.False(Path.Exists(Directory.GetParent(loaded)!.Parent!.FullName), output);
-        Assert.Equal(digest, Digest(File.ReadAllBytes(original)));
+        Assert.Equal(digest, Digest(original));
         Assert.True(First()["CompilerReferencesComplete"]!.GetValue<bool>());
     }
 
@@ -302,23 +287,16 @@ public sealed class QualificationContracts : ContractFixture
     {
         var project = Project.Replace("</Project>", """<Target Name="Mutate" BeforeTargets="CoreCompile"><WriteLinesToFile File="Program.cs" Lines="System.Console.WriteLine(2)%3B" Overwrite="true" /></Target></Project>""");
         var mapping = Reviewed(App, project, ["Mutate"]);
-        var original = File.ReadAllBytes(PathOf("Program.cs"));
+        var original = Bytes("Program.cs");
         Assert.Contains("modified a declared input", Sync(mapping, Qualify, false));
         if (!OperatingSystem.IsWindows())
         {
             using var scratch = new TemporaryFolder();
             string output = scratch.At("prepared");
-            string paths = scratch.At("paths.params");
-            string manifest = scratch.At("inputs.json");
-            File.WriteAllText(paths, "App.csproj\nProgram.cs\n");
-            File.WriteAllText(manifest, """{"inputs":[],"packages":[],"packageLock":null}""");
-            var result = Run(Dotnet, [Runner, "prepare", paths, output, "-", manifest, "mappings.json", SelectedSdk,
-                App, "--configuration", "Release", .. Qualify], Root);
-            Assert.NotEqual(0, result.Code);
-            Assert.Contains("modified a declared input", result.Stderr);
+            Prepare([App, "Program.cs"], output, "mappings.json", flags: Qualify).Reject("modified a declared input");
             Assert.Empty(Directory.EnumerateFileSystemEntries(output));
         }
-        Assert.Equal(original, File.ReadAllBytes(PathOf("Program.cs")));
+        Assert.Equal(original, Bytes("Program.cs"));
         Assert.False(Path.Exists(PathOf(Contract)));
     }
 
@@ -340,9 +318,7 @@ public sealed class QualificationContracts : ContractFixture
         Directory.CreateDirectory(empty);
         File.WriteAllText(scratch.At("Hidden.csproj"), LibraryXml);
         File.WriteAllText(scratch.At("Code.cs"), "public class Hidden {}");
-        var built = Run(Dotnet, ["build", scratch.At("Hidden.csproj"), "-c", "Release", "-p:UseSharedCompilation=false",
-            "-p:NuGetAudit=false", "-p:RestoreSources=" + empty]);
-        Assert.True(built.Code == 0, built.Stdout + built.Stderr);
+        BuildDotnetProject(scratch.At("Hidden.csproj"), ["-p:NuGetAudit=false", "-p:RestoreSources=" + empty]);
         AddLibrary();
         File.Copy(scratch.At("bin/Release/net11.0/Hidden.dll"), PathOf("Library/Hidden.dll"));
         var project = Project.Replace("</Project>", """
