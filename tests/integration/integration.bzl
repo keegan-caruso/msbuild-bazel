@@ -55,6 +55,18 @@ _SHARED_FIXTURES = {
     },
 }
 
+GRAPH_ACCEPTANCE_CASES = [
+    "graph_executable_smoke",
+    "graph_native_tools",
+    "graph_protocols",
+    "graph_tools",
+    "package_sdks",
+]
+
+# These consumers have private workspaces, servers and output bases. Account
+# for each nested server in the local scheduler, including in small guests.
+_INDEPENDENT_CASES = GRAPH_ACCEPTANCE_CASES + ["execution_requirements", "sdk_repository"]
+
 def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [], env = {}, inherit = [], helpers = [], metadata = {}):
     """Declare the fixture, runner inputs and constraints once for all pinned Bazel versions.
 
@@ -102,6 +114,7 @@ def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [],
         data = helpers,
     )
 
+    scheduling = "resources:memory:4096" if name in _INDEPENDENT_CASES else "exclusive"
     bazel_integration_tests(
         name = case,
         additional_env_inherit = ["BAZELISK_HOME", "RULES_MSBUILD_TEST_REPOSITORY_CACHE"] + inherit,
@@ -109,7 +122,7 @@ def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [],
         bazel_versions = bazel_binaries.versions.all,
         data = inputs + sorted(metadata_files) + data,
         env = settings,
-        tags = ["exclusive", "local", "manual", "no-remote", "no-sandbox"] + (["external"] if name.endswith("_remote") else []),
+        tags = [scheduling, "local", "manual", "no-remote", "no-sandbox"] + (["external"] if name.endswith("_remote") else []),
         target_compatible_with = platforms,
         test_runner = ":" + runner,
         workspace_files = files,
@@ -142,19 +155,16 @@ UNIX_CASES = {
     "package_locks": {},
     "package_sdks": {},
     "project_groups": {},
-    "quickstart": {},
     "solutions": dict(platforms = UNIX),
     "source_globs": {},
     "source_sdk": dict(helpers = ["source_sdk_progress.sh", "sdk_doctor_fixture.sh"]),
     "visual_basic": dict(fixture = "visual_basic"),
 }
 
-REPOSITORY_CASES = ["runtime_repository", "sdk_extension", "windows_archives"]
-
 _WEB_CACHE = ["SDK_WEB_CACHE_URL"]
 _RUNTIME_CACHE = ["RUNTIME_CACHE_URL"]
 
-_CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
+_CASES = UNIX_CASES | {
     "aspnet_runtime": dict(
         platforms = ARM,
         inherit = _RUNTIME_CACHE,
@@ -170,7 +180,7 @@ _CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
         platforms = ["@platforms//os:osx", "@platforms//cpu:aarch64"],
     ),
     "dynamic_sources": dict(inherit = ["DYNAMIC_SOURCE_CACHE_URL"], platforms = ARM),
-    "execution_requirements": dict(inherit = ["USE_BAZEL_VERSION"]),
+    "execution_requirements": dict(inherit = ["USE_BAZEL_VERSION"], suite = "execution_info"),
     "native_preparation": dict(
         fixture = "worker",
         data = [":native_preparation_helpers"],
@@ -186,6 +196,8 @@ _CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
         platforms = ARM,
         suite = "runtime_locks",
     ),
+    "runtime_repository": {},
+    "sdk_extension": {},
     "sdk_lock": dict(
         data = [":sdk_lock_bazel_9"],
         env = {"BAZEL_9": "$(rootpaths :sdk_lock_bazel_9)"},
@@ -199,6 +211,7 @@ _CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
         platforms = LINUX,
         suite = "sdk_policies",
     ),
+    "sdk_repository": {},
     "sdk_versions": dict(
         inherit = ["SDK_VERSION_CACHE_URL"],
         metadata = {"SDK_VERSION_METADATA": ["sdk-10.0.302", "sdk-11.0.101"]},
@@ -207,6 +220,7 @@ _CASES = UNIX_CASES | {name: {} for name in REPOSITORY_CASES} | {
     "sdk_web": dict(helpers = ["WebProgram.cs.txt"], inherit = _WEB_CACHE, platforms = LINUX),
     "shared_group_sources": {},
     "traversal": dict(fixture = "traversal", helpers = ["CompilationLog.cs.txt"], inherit = ["TRAVERSAL_SLICE"], platforms = ARM),
+    "windows_archives": {},
 } | {
     name: dict(fixture = name, platforms = ARM)
     for name in ["notargets", "worker_sdk", "il_sdk", "arcade_sdk"]

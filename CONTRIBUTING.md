@@ -12,12 +12,17 @@ Install Bazelisk (CI uses 1.31.0; `.bazelversion` selects Bazel 9.4.0). If Bazel
 # Fast checks: Starlark lint, shell syntax, .NET format/warnings, unit tests, analysis
 bazelisk test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors
 
-# Nested execution-requirement and SDK repository contracts
+# Quickstart projects, design-time build and launchers without nested Bazel
+bazelisk test //tests/suites:integration_smoke --jobs=2 --local_test_jobs=1
+
+# Execution requirements and SDK repository contracts
 bazelisk test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors
 
 # Full graph acceptance (direct graph classes + nested consumers)
-bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=errors
+bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=2 --test_output=errors
 ```
+
+Use `--local_test_jobs=1` on memory-constrained hosts. The smoke suite uses the pinned SDK in the current checkout. Run `//tests/integration:source_globs` when changing consumer setup or incremental build behavior.
 
 ### Targeted suites
 
@@ -26,7 +31,7 @@ bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_outp
 | `bazelisk test //tests/suites:fast_unit_tests` | Fast managed unit tests (automatic GitHub CI) |
 | `bazelisk test //tests/suites:unit_tests` | Full managed xUnit suite (`managed_<ClassName>`) |
 | `bazelisk test //tests/suites:graph_controls` | Direct MSBuild graph checks |
-| `bazelisk test //tests/integration:quickstart` | Single nested integration scenario (see [tests/integration/BUILD.bazel](tests/integration/BUILD.bazel)) |
+| `bazelisk test //tests/integration:source_globs` | Sync invalidation, source edits, workspace tests and Publish in a temporary consumer |
 | `bazelisk run //tests/suites:buildifier -- <args>` | Format Starlark files |
 | `bazelisk run //tests/suites:dotnet -- --version` | Bazel-managed .NET CLI (`--print-sdk-root` prints the SDK path) |
 

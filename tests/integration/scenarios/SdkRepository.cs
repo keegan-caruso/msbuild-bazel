@@ -3,6 +3,17 @@ using System.IO.Compression;
 
 internal sealed partial class Scenario
 {
+    // Keep registry resolution warm within each fixture. Unique metadata URLs
+    // give each declaration fresh extension facts, even for the same version.
+    public void SdkRepository()
+    {
+        WindowsArchives();
+        RestoreFixture();
+        SdkExtension();
+        RestoreFixture();
+        RuntimeRepository();
+    }
+
     public void SdkExtension()
     {
         Write(BuildFile, "exports_files([\"global.json\"])\n");
@@ -21,10 +32,10 @@ internal sealed partial class Scenario
             var files = new JsonArray();
             foreach (var rid in new[] { "linux-arm64", "linux-x64", "osx-arm64", "osx-x64" })
                 files.Add(ReleaseFile(rid, $"dotnet-sdk-{rid}.tar.gz", "https://example.invalid/sdk.tar.gz", new string('0', 128)));
-            var metadataPath = $"releases-{step}.json";
+            var metadataPath = $"sdk-{step}.json";
             Save(metadataPath, ReleaseMetadata(SyntheticRelease("sdk", metadataVersion, files, metadataRuntime)));
             Write(ModuleFile, SdkExtensionModule + ModuleBuilder.Register("sdk", "dotnet", declaration, metadataPath));
-            string[] args = ["query", "@dotnet//:all", "--lockfile_mode=off", ..options];
+            string[] args = ["query", "@dotnet//:all", ..options];
             if (error != null)
             {
                 Contains(Fails(args), error);
@@ -40,7 +51,7 @@ internal sealed partial class Scenario
 
         CheckCase("version=\"11.0.100\"", metadataVersion: "11.0.100", metadataRuntime: "11.0.0");
         Append(ModuleFile, "dotnet.sdk(source=True,name=\"dotnet_linux_arm64\",version=\"11.0.101\")\n");
-        Contains(Fails("query", "@dotnet//:all", "--lockfile_mode=off"), "Duplicate SDK/runtime repository name: dotnet_linux_arm64");
+        Contains(Fails("query", "@dotnet//:all"), "Duplicate SDK/runtime repository name: dotnet_linux_arm64");
         CheckCase("version=\"10.0.400\"");
         CheckCase();
         CheckCase("version=\"10.0.400\",global_json=\"//:global.json\"", error: "Specify exactly one");
@@ -64,13 +75,12 @@ internal sealed partial class Scenario
             WriteTarGz(archivePath, TarEntryFormat.Pax,
                 [("dotnet", "#!/bin/sh\nexit 0\n", true), ($"shared/Microsoft.NETCore.App/{version}/marker", "", false)]);
             var hash = digest ?? Convert.ToHexStringLower(SHA512.HashData(File.ReadAllBytes(archivePath)));
-            var metadataPath = $"releases-{step}.json";
+            var metadataPath = $"runtime-{step}.json";
             var archive = ReleaseFile("linux-arm64", "dotnet-runtime-linux-arm64.tar.gz", SdkUri(archivePath), hash);
             Save(metadataPath, ReleaseMetadata(SyntheticRelease("runtime", "42.0.7", new JsonArray(archive))));
             var body = declaration.Replace("METADATA", JsonSerializer.Serialize(SdkUri(metadataPath)));
             Write(ModuleFile, SdkExtensionModule + body + "\nuse_repo(dotnet,\"runtime\")\n");
-            string[] args = ["query", "deps(@runtime//:runtime)", "--lockfile_mode=off",
-                "--repository_cache=" + Path.Combine(Scratch, $"repo-cache-{step}")];
+            string[] args = ["query", "deps(@runtime//:runtime)"];
             if (error != null) Contains(Fails(args), error);
             else Bazel(args);
         }
@@ -112,7 +122,6 @@ internal sealed partial class Scenario
 
         void WriteModule(string declaration)
         {
-            Delete(ModuleLock);
             Write(ModuleFile, "bazel_dep(name=\"platforms\",version=\"1.1.0\")\n" + SdkExtensionModule + declaration + "\nuse_repo(dotnet,\"downloaded\")\n");
             Write(BuildFile, "");
         }

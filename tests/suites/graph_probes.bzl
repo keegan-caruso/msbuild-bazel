@@ -1,7 +1,7 @@
 """Build synchronized fixture graphs in this invocation with the pinned SDK."""
 
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_test")
-load("//msbuild:graph.bzl", "msbuild_graph_generated")
+load("//msbuild:graph.bzl", "graph_test_rule", "msbuild_graph_generated")
 load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV")
 load(":managed.bzl", "direct_probe")
 
@@ -50,6 +50,11 @@ real_sdk = transition(
     implementation = _real_sdk_impl,
     inputs = [],
     outputs = ["//command_line_option:extra_toolchains"],
+)
+
+_sdk_graph_test = graph_test_rule(
+    cfg = real_sdk,
+    extra_attrs = {"_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist")},
 )
 
 def _outputs_impl(ctx):
@@ -137,6 +142,13 @@ def graph_probes(name):
     msbuild_graph(name = "smoke_build", **_inputs("smoke", ["P0/P0.csproj", "P0/Code.cs"]))
     msbuild_graph_test(name = "smoke_test", graph = ":smoke_build", assembly = "P0/bin/Release/net11.0/P0.dll", tags = ["manual"])
     _test("graph_executable_probe", [":smoke_test"])
+    for project in ["App", "Tests"]:
+        _sdk_graph_test(
+            name = "quickstart_" + project.lower(),
+            graph = "//:quickstart_graph",
+            assembly = "examples/quickstart/%s/bin/Release/net11.0/%s.dll" % (project, project),
+            tags = ["manual"],
+        )
     _static_restore()
     native.test_suite(
         name = name,

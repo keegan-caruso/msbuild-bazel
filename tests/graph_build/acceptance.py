@@ -45,7 +45,7 @@ def main():
         check(args.directory, name, [dotnet, integration / "bin/Release/net11.0/Integration.dll",
                                      "standalone", "graph_" + name, *bazel_startup()])
     check(args.directory, "integration", bazel_startup("--windows_enable_symlinks", "test", "--enable_runfiles",
-                                                       "//tests/integration:quickstart", "//tests/integration:package_sdks",
+                                                       "//tests/integration:source_globs", "//tests/integration:package_sdks",
                                                        "--test_output=errors"))
 
 

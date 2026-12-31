@@ -199,12 +199,22 @@ release_bundle(
 ]
 
 test_suite(
+    name = "integration_smoke",
+    tags = ["manual"],
+    tests = [
+        ":design_time",
+        ":graph_executable_launcher",
+        ":graph_executable_probe",
+        ":quickstart_app",
+        ":quickstart_tests",
+    ],
+)
+
+test_suite(
     name = "acceptance",
     tags = ["manual"],
     tests = [
         ":graph_design_time",
-        ":graph_executable_launcher",
-        ":graph_executable_probe",
         ":graph_output_ownership",
         ":graph_packaging_outputs",
         ":graph_private_assets",
@@ -214,6 +224,7 @@ test_suite(
         ":graph_sandbox_inputs",
         ":graph_signing",
         ":graph_source_groups",
+        ":integration_smoke",
         "//tests/integration:graph_acceptance",
     ],
 )
