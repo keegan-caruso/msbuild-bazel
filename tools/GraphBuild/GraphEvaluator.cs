@@ -47,7 +47,7 @@ internal static class GraphEvaluator
         var graph = new ProjectGraph((contract.Entries ?? [contract.Entry]).Select(entry => new ProjectGraphEntryPoint(files.ResolveInput(entry), GraphEntryProperties.For(entry, properties, contract.EntryProperties ?? []))), collection,
             (path, globals, projects) =>
             {
-                var external = contract.ExternalProjects?.ContainsKey(RelativePathComponents.LogicalRelative(files.Root, path)) == true;
+                var external = contract.ExternalProjects?.GetValueOrDefault(RelativePathComponents.LogicalRelative(files.Root, path));
                 var options = new ProjectOptions
                 {
                     GlobalProperties = globals,
@@ -63,10 +63,17 @@ internal static class GraphEvaluator
                 {
                     PartitionBinding.Bind(instance, contract, files, partitionReferenceCache);
                 }
-                if (external)
+                if (external is not null)
                 {
                     // Keep the SDK ProjectReference protocol without invoking CoreBuild.
                     instance.SetProperty("BuildDependsOn", "GetTargetPath");
+                    if (!external.Packaging && GraphProjectKind.IsReferenceExecutable(instance))
+                    {
+                        // GetCopyToOutputDirectoryItems still runs for external references.
+                        // Only the owning action generates the apphost, deps and runtimeconfig.
+                        instance.SetProperty("UseAppHost", "false");
+                        instance.SetProperty("HasRuntimeOutput", "false");
+                    }
                 }
                 // Transfer targets and task registrations to out-of-process nodes.
                 instance.TranslateEntireState = true;
