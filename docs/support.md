@@ -504,3 +504,24 @@ Pre-retirement evidence (Bazel 8.8–9.3.2, retired platform workers, and retire
 | <a id="complete-source-runtime-product"></a>Complete source-runtime 10.0.0 & <a id="declared-native-preparation"></a>native preparation | Native Ubuntu 26.04 x64 & ARM64 setup, HTTP recovery, and locked `.deb` toolchain assembly ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#complete-source-runtime-product), [`declared-native-preparation`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#declared-native-preparation)) |
 | <a id="unchanged-jit-tests"></a>Unchanged JIT tests & connected runtime workflow | 543-config/481-compilation runtime slice (118,952 tests, 64 skips) and 6 CoreRun JIT tests on Bazel 8.8–9.3.0 ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#unchanged-jit-tests)) · [archived harness](https://github.com/keegan-caruso/msbuild-bazel/tree/3ddc13ed/tests/graph_build/upstream) |
 | Project cache, workers, NuGet/runtime controls | Retired project qualification cache, publication, workers, and Bazel 8.8–9.3.2 integration runs ([`890ad4d6`](https://github.com/keegan-caruso/msbuild-bazel/blob/890ad4d6/docs/support.md#historical-qualification)) |
+
+### Orchard and Web SDK diagnostics
+
+Use a disposable checkout of `314809ec9d10a35c8f189624e7fa65373f90951c`, the last revision with all three probes. The [published scripts](https://github.com/keegan-caruso/msbuild-bazel/tree/55a69e0a3a51d872fca17b530202d2292c92a9e9/tests/graph_build/upstream) and `qualify.py` at `55a69e0a` are identical. Run on Linux with Python 3 and absolute paths. For the two isolated net10.0 probes, point `SDK10` at a .NET 10 SDK and run from outside the checkout to avoid its SDK pin. Use an Orchard source tree with the original `Guid.NewGuid()` interceptor.
+
+```sh
+probes="$RULES/tests/graph_build/upstream"
+export RULES_MSBUILD_DOTNET_ROOT="$SDK10"
+python3 "$probes/generator_determinism.py" \
+  "$ORCHARD/src/OrchardCore/OrchardCore.SourceGenerators/ArgumentsFromInterceptor.cs" generator.json
+python3 "$probes/static_web_cache.py"
+```
+
+For the adapted API edit, use a restored disposable Orchard workspace, its graph contract and a Release GraphBuild runner matching the contract. The wrapper patches the generator temporarily. Remove its obsolete `--profile` argument in the disposable checkout because the managed `edits` command rejects it.
+
+```sh
+cd "$RULES"
+export RULES_MSBUILD_DOTNET_ROOT="$SDK11"
+sed -i "s/, '--profile'//" "$probes/orchard_deterministic.py"
+python3 "$probes/orchard_deterministic.py" "$ORCHARD" "$CONTRACT" "$RESULTS" --runner "$RUNNER"
+```
