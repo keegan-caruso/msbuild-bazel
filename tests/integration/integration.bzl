@@ -159,6 +159,7 @@ UNIX_CASES = {
     "source_globs": {},
     "source_sdk": dict(helpers = ["source_sdk_progress.sh", "sdk_doctor_fixture.sh"]),
     "visual_basic": dict(fixture = "visual_basic"),
+    "workspace_sdk": dict(platforms = UNIX, metadata = {"WORKSPACE_SDK_METADATA": ["sdk-11.0.101"]}),
 }
 
 _WEB_CACHE = ["SDK_WEB_CACHE_URL"]
