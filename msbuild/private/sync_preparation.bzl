@@ -17,11 +17,12 @@ QUALIFICATION_FLAGS = {
     "membership": ["--compile-membership"],
 }
 
-def _sync_flags(ctx):
+def _sync_flags(ctx, qualification):
     """Collect common project synchronization options.
 
     Args:
         ctx: Sync rule context.
+        qualification: Resolved qualification for this snapshot.
 
     Returns:
         ProjectSync arguments following the project list.
@@ -29,12 +30,12 @@ def _sync_flags(ctx):
     flags = ["--configuration", ctx.attr.configuration]
     if ctx.attr.framework:
         flags.extend(["--framework", ctx.attr.framework])
-    flags.extend(QUALIFICATION_FLAGS[ctx.attr.qualification])
+    flags.extend(QUALIFICATION_FLAGS[qualification])
     for path in ctx.attr.package_inputs:
         flags.extend(["--package-input", path])
     return flags
 
-def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_trees):
+def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_trees, qualification):
     """Create cacheable preparation and its runnable publisher.
 
     Args:
@@ -45,13 +46,14 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         bound_files: Producer, package and task-tool artifacts.
         validations: Package validation receipts required only by the action.
         producer_trees: Directory Files already validated as explicit Sync producers.
+        qualification: Resolved qualification for this snapshot.
 
     Returns:
         Prepared contract, grouped contracts, or the runnable publisher.
     """
     if ctx.label.repo_name:
         fail("Cached sync requires the main workspace root package")
-    if ctx.attr.qualification == "inferred" and tc.is_windows:
+    if qualification == "inferred" and tc.is_windows:
         fail("Inferred qualification requires direct POSIX Sync preparation")
     stage = None
     if bound_files != None:
@@ -78,13 +80,13 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         sdk_version = tc.sdk_version,
         package_lock = ctx.attr.package_lock,
         restore_sources_only = not (ctx.attr.inputs or ctx.attr.build_inputs or ctx.attr.bindings or ctx.attr.package_inputs or ctx.attr.package_locks),
-        compile_placeholders = ctx.attr.qualification in ["membership", "inferred"],
+        compile_placeholders = qualification in ["membership", "inferred"],
     )
     if ctx.attr.group:
         group = ctx.attr.group[ProjectGroupInfo]
         scopes = group_scopes(group)
         contracts = {
-            label: _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope)
+            label: _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope, qualification)
             for label, scope in scopes.items()
         }
         output_groups = {"group_contracts": depset(contracts.values())}
@@ -109,7 +111,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         srcs = depset(files)
         sources = source_sets(files)
         scope = struct(srcs = srcs, source_set = sources, projects = ctx.attr.projects)
-        prepared = _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope)
+        prepared = _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope, qualification)
         if ctx.attr._publish:
             return sync_launcher(ctx, tc, payload, prepared = prepared)
         providers = [
@@ -125,7 +127,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
                 **metadata,
             ),
         ]
-    if ctx.attr.qualification == "membership":
+    if qualification == "membership":
         providers.append(MSBuildCompileMembershipInfo())
     return providers
 
@@ -140,10 +142,10 @@ def _validate_sources(ctx, files):
         if file.path != file.owner.name or not safe_relative_path(file.path):
             fail("Expected a workspace-relative sync source: " + file.path)
 
-def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope):
+def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope, qualification):
     # The parameter file always includes Compile paths. Build still receives
     # each Compile file as a content input when Sync only needs membership.
-    source_inputs = scope.source_set.content if ctx.attr.qualification in ["membership", "inferred"] else scope.srcs
+    source_inputs = scope.source_set.content if qualification in ["membership", "inferred"] else scope.srcs
 
     # Build-time consumers need only JSON; runnable publishers retain both files.
     if ctx.attr.group:
@@ -159,7 +161,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope)
         prepared = ctx.actions.declare_directory(directory)
         outputs = [prepared]
         destination = prepared.path
-    flags = _sync_flags(ctx)
+    flags = _sync_flags(ctx, qualification)
     if not ctx.attr._publish:
         flags.append("--contract-only")
     environment = ACTION_ENV | DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
@@ -179,7 +181,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope)
         tools = depset([tc.dotnet, payload], transitive = [tc.sdk]),
         toolchain = TOOLCHAIN,
         outputs = outputs,
-        resource_set = (single_node_resources if restricted else graph_resources) if "--resolve-references" in QUALIFICATION_FLAGS[ctx.attr.qualification] else None,
+        resource_set = (single_node_resources if restricted else graph_resources) if "--resolve-references" in QUALIFICATION_FLAGS[qualification] else None,
         execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildSyncPrepare",
         progress_message = "Qualifying MSBuild group %s" % scope.name if ctx.attr.group else "Qualifying declared MSBuild graph %s" % ctx.label,
@@ -243,7 +245,7 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
         arguments = ctx.attr.projects
     else:
         mode = "sync"
-        arguments = ctx.attr.projects + _sync_flags(ctx)
+        arguments = ctx.attr.projects + _sync_flags(ctx, ctx.attr.qualification)
 
     mappings = None if prepared else ctx.file.mappings
     transitive = depset(transitive = [tc.sdk] + ([files] if files != None else []) + ([validations] if validations != None else []))
