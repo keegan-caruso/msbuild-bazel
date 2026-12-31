@@ -17,6 +17,17 @@ public sealed class WorkspaceInspection : ToolFixture
     }
 
     [Fact]
+    public void ReplacesReportWithoutModifyingTheOriginalFile()
+    {
+        Write("report.json", "original");
+        using var stream = new FileStream(PathOf("report.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        Assert.Empty(Inspect()["diagnostics"]!.AsArray());
+        Assert.Equal("original", reader.ReadToEnd());
+        Assert.Single(Directory.EnumerateFiles(Root));
+    }
+
+    [Fact]
     public void ReportsEvaluatedInputsAndFailuresWithoutPublishingOrRunningTargets()
     {
         Write("Directory.Build.props", "<Project><PropertyGroup><OutputType>WinExe</OutputType></PropertyGroup></Project>");
@@ -35,6 +46,7 @@ public sealed class WorkspaceInspection : ToolFixture
             """);
         Write("App/Program.cs", "");
         Write("App/Skip.cs", "");
+        Write("App/Extra1.cs", "");
         Write("App/obj/Bad.csproj", "invalid");
         Write("Lib/Lib.csproj", Library);
         Write("Shared/Common.cs", "");
@@ -44,7 +56,9 @@ public sealed class WorkspaceInspection : ToolFixture
         Write("NuGet.Config", "authored");
         Write("BUILD.bazel", "# unchanged");
         var before = Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(file => file, Digest);
-        var report = Inspect("--exclude", "vendor", "--exclude", "App/Skip*.cs");
+        DotnetRun([Runner, "inspect", Root, SelectedSdk, "--output", PathOf("report.json"), "--exclude", "../*.cs"])
+            .Reject("Expected a safe relative input path");
+        var report = Inspect("--exclude", "vendor", "--exclude", "App/Skip*.cs", "--exclude", "App/Extra?.cs");
         var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
         Assert.Equal("WinExe", app["outputType"]!.GetValue<string>());
         Assert.Equal("out/Release/net11.0", app["outputPath"]!.GetValue<string>());

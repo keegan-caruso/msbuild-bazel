@@ -32,7 +32,13 @@ internal sealed class WorkspaceInspection
             throw new InvalidDataException("Refusing to overwrite an inspection output symlink");
         }
         destination = WorkspaceView.PhysicalPath(destination);
-        var patterns = excludes.Select(pattern => MSBuildGlob.Parse(root, WorkspaceView.Safe(pattern.TrimEnd('/')))).ToArray();
+        var patterns = excludes.Select(pattern =>
+        {
+            // Validate the relative path without treating glob operators as Windows filename characters.
+            var glob = pattern.TrimEnd('/');
+            WorkspaceView.Safe(glob.Replace('*', '_').Replace('?', '_'));
+            return MSBuildGlob.Parse(root, glob);
+        }).ToArray();
         var projects = new List<string>();
         var temporary = Directory.CreateTempSubdirectory("msbuild-inspect-");
         var stage = WorkspaceView.PhysicalPath(temporary.FullName);
@@ -75,7 +81,17 @@ internal sealed class WorkspaceInspection
         }
 
         var json = JsonSerializer.Serialize(inspection, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-        File.WriteAllText(destination, json + "\n");
+        // Replace the directory entry so an existing hard link cannot modify another workspace file.
+        var pending = Path.Combine(Path.GetDirectoryName(destination)!, Path.GetRandomFileName());
+        try
+        {
+            File.WriteAllText(pending, json + "\n");
+            File.Move(pending, destination, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(pending);
+        }
     }
 
     private void ClassifySharedSources()
