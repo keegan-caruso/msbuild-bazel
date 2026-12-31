@@ -71,4 +71,4 @@ For the component SDK use a fresh output base on each side. Add `--arg component
 
 After verification, replace `--experimental_remote_require_cached` with ordinary read-only access (`--remote_upload_local_results=false`) when developers should build misses locally. A cache hit proves reuse of an action. Top-level downloads can leave intermediate blobs unmaterialized. To exercise every download, request `@dotnet//:layout --output_groups=+components` with `--remote_download_outputs=all` on a fresh consumer. Keep seed permissions limited to trusted producers.
 
-Repository downloads still run. With top-level downloads Bazel can leave unused SDK outputs in the cache. The comparison uses action metadata. See the [earlier archive-based measurements](../../docs/performance.md#source-sdk-cache-recovery).
+Repository downloads still run. With top-level downloads Bazel can leave unused SDK outputs in the cache. The comparison uses action metadata.

@@ -106,7 +106,7 @@ Pass `--managed-only` to the managed `prepare` command to skip writing those fou
 
 ### Larger end-to-end test
 
-After preparation, use the same rules checkout and its pinned controller tools. The [application benchmark](../../docs/performance.md#sdk-as-a-build-input) adds 73 projects to a disposable workspace, links the prepared fixture files and registers the generated toolchains. Keep the prepared directory available throughout. The application build depends on `//:sdk` through `//:layout`. A fresh action cache can therefore trigger the full SDK build. ProjectSync runs separately with the pinned local SDK.
+After preparation, use the same rules checkout and its pinned controller tools. The `sdk` benchmark adds 73 projects to a disposable workspace, links the prepared fixture files and registers the generated toolchains. Keep the prepared directory available throughout. The application build depends on `//:sdk` through `//:layout`. A fresh action cache can therefore trigger the full SDK build. ProjectSync runs separately with the pinned local SDK.
 
 ```bash
 cd "$rules"
