@@ -35,7 +35,9 @@ bazel run @dotnet//:doctor -- --storage
 
 ### Option A: Initialize an existing repository (`msbuild_workspace`)
 
-In a workspace with no root `BUILD.bazel`, run:
+Start without a root BUILD file when pinning an SDK version directly. For `global_json = "//:global.json"`, Bazel needs a root package before Init can run. Create `BUILD.bazel` containing only `exports_files(["global.json"])`. Init preserves that export in the generated file and refuses to replace other BUILD content.
+
+Run Init from the workspace root.
 
 ```sh
 bazel run @rules_msbuild//:init

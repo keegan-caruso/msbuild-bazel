@@ -44,8 +44,6 @@ internal sealed partial class Scenario
         Contains(Read(build), "name = \"workspace\"");
         Contains(Read(build), """apps = {"app":"App/App.csproj"}""");
         Contains(Read(build), """tests = {"project_tests":"Tests/Tests.csproj"}""");
-        Bazel("build", "//:workspace", "//:app_publish");
-        Check(File.Exists("bazel-bin/app_publish.layout/App.dll"), "Missing published app");
         Reject("Refusing to replace graph.generated.json");
         VerifySync();
         if (!OperatingSystem.IsWindows())
@@ -54,6 +52,8 @@ internal sealed partial class Scenario
             Write(module, InitModule(original));
             VerifySync();
         }
+        Bazel("build", "//:workspace", "//:app_publish");
+        Check(File.Exists("bazel-bin/app_publish.layout/App.dll"), "Missing published app");
         Launch("app");
 
         Delete(build, defs, Contract);
