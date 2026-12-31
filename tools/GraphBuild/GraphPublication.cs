@@ -169,9 +169,9 @@ internal static class GraphPublication
         var omitted = new HashSet<string>(StringComparer.Ordinal);
         if (split)
         {
-            if (targetName != "Build")
+            if (targetName is not ("Build" or "Pack" or "Publish"))
             {
-                throw new InvalidDataException("Split outputs require Build");
+                throw new InvalidDataException("Split outputs require Build, Pack or Publish");
             }
             plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(planPath!))
                 ?? throw new InvalidDataException("Missing artifact publication plan");
