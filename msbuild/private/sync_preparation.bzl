@@ -113,6 +113,14 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
                 contracts = contracts,
                 plans = {label: scope.plan for label, scope in scopes.items()},
                 selection_errors = group_selection_errors(scopes),
+                evaluation_inputs = struct(
+                    mappings = ctx.file.mappings,
+                    inputs = [(target.label, path) for target, path in ctx.attr.inputs.items()],
+                    build_inputs = [(target.label, path) for target, path in ctx.attr.build_inputs.items()],
+                    bindings = [target.label for target in ctx.attr.bindings],
+                    package_locks = [target.label for target in ctx.attr.package_locks],
+                    package_inputs = ctx.attr.package_inputs,
+                ),
                 **metadata,
             ),
         ]

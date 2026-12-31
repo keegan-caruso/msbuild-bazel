@@ -258,11 +258,21 @@ def _group_products(info, graphs):
     expected = dict(group.direct_deps)
     for graph in graphs:
         dependency = getattr(graph.boundary, "group", None)
-        if not dependency or dependency.sync != info.sync or dependency.configuration != info.configuration or dependency.framework != info.framework:
-            fail("External group builds must select contracts from the same Sync target")
+        if not dependency:
+            fail("External group builds require grouped Sync contracts")
         label = dependency.group.label
         if expected.pop(label, None) != dependency.group.plan:
             fail("Unexpected or duplicate direct external project group: " + label)
+        if dependency.sdk_version != info.sdk_version:
+            fail("External group builds require matching SDK versions: " + label)
+        if dependency.configuration != info.configuration:
+            fail("External group builds require matching configuration: " + label)
+        if dependency.framework != info.framework:
+            fail("External group builds require matching framework overrides: " + label)
+        if getattr(dependency.package_lock, "label", None) != getattr(info.package_lock, "label", None):
+            fail("External group builds require matching package locks: " + label)
+        if dependency.evaluation_inputs != info.evaluation_inputs:
+            fail("External group builds require matching Sync evaluation inputs: " + label)
 
     if expected:
         fail("Missing direct external project group builds: " + ", ".join(sorted(expected)))

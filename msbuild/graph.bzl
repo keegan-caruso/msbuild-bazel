@@ -167,7 +167,7 @@ def _group_contract(ctx):
     if sync.plans.get(selected.label) != selected.plan:
         fail("Group %s is outside the declared groups for Sync %s" % (selected.label, sync.label))
     return struct(
-        sync = sync.label,
+        evaluation_inputs = sync.evaluation_inputs,
         group = selected,
         srcs = selected.closure_srcs,
         source_node = selected.source_node,
