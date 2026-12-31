@@ -113,21 +113,27 @@ internal sealed partial class RuntimeSetup
     string Snapshot()
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        string archive = Combine(Output, "rules.tar"), partial = archive + ".partial";
+        string archive = Combine(Output, "rules.tar"), partial = archive + "." + Guid.NewGuid().ToString("N");
         Require(Path.Exists(Combine(Root, ".git")), "Use a Git checkout for setup");
-        using (var writer = new TarWriter(File.Create(partial), TarEntryFormat.Gnu))
-            foreach (var name in RulesFiles())
+        try
+        {
+            using (var writer = new TarWriter(File.Open(partial, FileMode.CreateNew), TarEntryFormat.Gnu))
             {
-                var path = Combine(Root, name);
-                using var stream = File.OpenRead(path);
-                writer.WriteEntry(new GnuTarEntry(TarEntryType.RegularFile, name)
+                foreach (var name in RulesFiles())
                 {
-                    Mode = File.GetUnixFileMode(path), DataStream = stream, ModificationTime = DateTimeOffset.UnixEpoch,
-                    AccessTime = DateTimeOffset.UnixEpoch, ChangeTime = DateTimeOffset.UnixEpoch,
-                });
+                    var path = Combine(Root, name);
+                    using var stream = File.OpenRead(path);
+                    writer.WriteEntry(new GnuTarEntry(TarEntryType.RegularFile, name)
+                    {
+                        Mode = File.GetUnixFileMode(path), DataStream = stream, ModificationTime = DateTimeOffset.UnixEpoch,
+                        AccessTime = DateTimeOffset.UnixEpoch, ChangeTime = DateTimeOffset.UnixEpoch,
+                    });
+                }
             }
-        File.Move(partial, archive, true);
-        return Digest(archive);
+            File.Move(partial, archive, true);
+            return Digest(archive);
+        }
+        finally { File.Delete(partial); }
     }
 
     string FreezeRules()

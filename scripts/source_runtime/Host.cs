@@ -64,7 +64,7 @@ internal sealed partial class RuntimeSetup
         {
             string capture = progress
                 ? "set -o pipefail; \"$@\" 2>&1 | tee -a \"$log\" | awk '/^(Source runtime:|Ready\\.)/ {print; fflush()}'"
-                : "exec \"$@\" >\"$log\" 2>&1";
+                : "exec \"$@\" >>\"$log\" 2>&1";
             int code = Invoke(["bash", "-c", "log=$1; shift; " + capture, "log", log, .. command], cwd, env);
             Require(code == 0, $"{start.FileName} returned non-zero exit status {code}. See {log}");
             return "";
