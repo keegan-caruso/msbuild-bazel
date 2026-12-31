@@ -9,7 +9,7 @@ load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "re
 
 def _sandbox_inputs_flag(env, target, expected_direct):
     build = action(target, "MSBuildGraph")
-    for key, value in {"TZ": "UTC", "LANG": "C.UTF8", "Deterministic": "true"}.items():
+    for key, value in {"TZ": "UTC", "LANG": "C.UTF-8", "Deterministic": "true"}.items():
         env.expect.that_str(build.env.get(key, "")).equals(value)
     is_direct = "sandbox-action" in build.argv
     env.expect.that_bool(is_direct).equals(expected_direct)

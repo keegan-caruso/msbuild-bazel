@@ -48,7 +48,7 @@ trap cleanup EXIT
 source_dir=$scratch/source
 mkdir "$source_dir"
 tar -xkf "$archive" -C "$source_dir"
-environment=(PATH=/usr/bin:/bin LANG=C.UTF8 TZ=UTC SOURCE_DATE_EPOCH=315532800
+environment=(PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC SOURCE_DATE_EPOCH=315532800
              ZERO_AR_DATE=1 EXTRA_LDFLAGS=-Wl,--build-id=sha1)
 if [[ $mode == sdk ]]; then
     tar -xkf "$entry" -C "$source_dir"

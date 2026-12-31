@@ -2,7 +2,7 @@
 
 _RESTRICTED_IPC_TOOLCHAIN = Label("//msbuild:restricted_ipc_toolchain_type")
 SINGLE_NODE_ENV = "RULES_MSBUILD_GRAPH_SINGLE_NODE"
-ACTION_ENV = {"LANG": "C.UTF8", "TZ": "UTC"}
+ACTION_ENV = {"LANG": "C.UTF-8", "TZ": "UTC"}
 DETERMINISTIC_BUILD_ENV = ACTION_ENV | {"Deterministic": "true"}
 DOTNET_ISOLATED_ENV = {
     "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "false",

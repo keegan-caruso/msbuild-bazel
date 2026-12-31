@@ -58,7 +58,7 @@ def _classified_sdk(env, targets):
         env.expect.that_collection(paths(getattr(shared.parts, field))).contains_exactly(paths(getattr(direct.parts, field)))
 
 def _deterministic_bootstrap(env, bootstrap):
-    for key, value in {"TZ": "UTC", "LANG": "C.UTF8", "Deterministic": "true"}.items():
+    for key, value in {"TZ": "UTC", "LANG": "C.UTF-8", "Deterministic": "true"}.items():
         env.expect.that_str(bootstrap.env.get(key)).equals(value)
     args = bootstrap.argv
     env.expect.that_str(args[1]).equals("exec")

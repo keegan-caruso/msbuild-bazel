@@ -6,7 +6,7 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 # runtime libraries explicitly, including Kerberos's private dependencies.
 _MANAGED = [
     "base-files",  # Debian identification and merged /usr symlinks.
-    "libc-bin",  # Provides the C.UTF8 locale for every worker.
+    "libc-bin",  # Provides the C.UTF-8 locale for every worker.
     "libcom-err2",
     "libgssapi-krb5-2",
     "libicu76",

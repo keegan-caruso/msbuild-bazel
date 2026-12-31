@@ -12,7 +12,7 @@ load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 def _inputs(env, targets):
     for step in [action(targets.package, "MSBuildNugetExtract"), action(targets.layout, "MSBuildLayout")]:
-        env.expect.that_str(step.env["LANG"]).equals("C.UTF8")
+        env.expect.that_str(step.env["LANG"]).equals("C.UTF-8")
         env.expect.that_str(step.env["TZ"]).equals("UTC")
     build = action(targets.graph, "MSBuildGraph")
     env.expect.that_collection(paths(targets.graph[OutputGroupInfo].runner)).contains_exactly(["tests/analysis/Runner.dll"])
