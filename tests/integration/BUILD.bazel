@@ -25,6 +25,7 @@ filegroup(
     srcs = [
         "Integration.csproj",
         "Scenario.cs",
+        "//tests/graph_build:Cache/CacheServer.cs",
         "//tests/managed:GraphChain.cs",
     ] + glob(["scenarios/*.cs"]),
 )
@@ -322,6 +323,7 @@ test_suite(
         ":graph_layouts",
         ":group_builds",
         ":group_qualification",
+        ":group_recovery",
         ":group_restore",
         ":group_sdk_change",
         ":init",
@@ -357,6 +359,11 @@ integration(
 )
 
 integration(name = "group_builds")
+
+integration(
+    name = "group_recovery",
+    platforms = UNIX,
+)
 
 integration(
     name = "group_sdk_change",

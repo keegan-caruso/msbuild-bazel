@@ -8,6 +8,8 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../graph_build/Cache/CacheServer.cs" />
     <Compile Include="../managed/GraphChain.cs;Scenario.cs;scenarios/*.cs"/>
   </ItemGroup>
 </Project>

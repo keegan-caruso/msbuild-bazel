@@ -20,6 +20,11 @@ exports_files(
     visibility = ["//tests/suites:__pkg__"],
 )
 
+exports_files(
+    ["Cache/CacheServer.cs"],
+    visibility = ["//tests/integration:__pkg__"],
+)
+
 _APP = [
     "//tests/managed:GraphChain.cs",
     "//tests/support:harness_sources",

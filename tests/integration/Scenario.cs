@@ -271,4 +271,38 @@ internal sealed partial class Scenario
         ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all",
          "--execution_log_json_file=" + Path.Combine(Temp, row + ".execution.json"),
          .. consumer ? new[] { "--remote_upload_local_results=false" } : Array.Empty<string>()];
+
+    private string RecoveryEvidence => Env("TEST_UNDECLARED_OUTPUTS_DIR") is { Length: > 0 } output ? output : Temp;
+
+    private void RecoverHttpOutputs(string[] targets, Action<string> seed, Action<string> recover)
+    {
+        using var cache = CacheServer.Local(Path.Combine(Scratch, "http-cache"), 1L << 30);
+        string url = cache.Url;
+        Reset();
+        Bazel(["build", .. targets, .. CacheOptions(url, "http-seed", false), "--noremote_accept_cached"]);
+        seed(Path.Combine(Temp, "http-seed.execution.json"));
+        Reset();
+        OutputBase = Path.Combine(Scratch, "recovery-bazel");
+        cache.Phase = "consumer";
+        Bazel(["build", .. targets, .. CacheOptions(url, "http-recovery", true), "--experimental_remote_require_cached"]);
+
+        string trace = Path.Combine(Temp, "http-recovery.execution.json");
+        var actions = Actions(trace);
+        foreach (var action in actions)
+            Check((bool?)action["cacheHit"] == true, "Fresh recovery executed " + action["mnemonic"]);
+        Write(Path.Combine(RecoveryEvidence, "http-recovery.actions.json"), JsonSerializer.Serialize(actions.Select(action => new
+        {
+            mnemonic = (string?)action["mnemonic"],
+            target = (string?)action["targetLabel"],
+            runner = (string?)action["runner"],
+            cacheHit = (bool?)action["cacheHit"],
+        })));
+        recover(trace);
+        var report = cache.Metrics();
+        var requests = report["requests"]!.AsObject();
+        Check(!requests.Any(entry => entry.Key.StartsWith("consumer|PUT|", StringComparison.Ordinal)), "Recovery attempted HTTP cache writes");
+        Check((int?)report["reads"]?["consumer|ac"] > 0 && (int?)report["reads"]?["consumer|cas"] > 0,
+            "Recovery did not read both action results and content");
+        Save(Path.Combine(RecoveryEvidence, "http-metrics.json"), report);
+    }
 }

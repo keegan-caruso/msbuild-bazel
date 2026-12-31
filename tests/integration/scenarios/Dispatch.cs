@@ -82,6 +82,7 @@ internal sealed partial class Scenario
             case "project_groups": ProjectGroups(); break;
             case "group_qualification": GroupQualification(); break;
             case "group_builds": GroupBuilds(); break;
+            case "group_recovery": GroupRecovery(); break;
             case "group_sdk_change": GroupSdkChange(); break;
             case "locked_group_builds": LockedGroupBuilds(); break;
             case "shared_group_sources": SharedGroupSources(); break;
