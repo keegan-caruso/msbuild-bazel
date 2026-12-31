@@ -40,6 +40,16 @@ exports_files(
 
 # Declared sources for independent integration consumers; no checkout access.
 filegroup(
+    name = "api_example_docs",
+    testonly = True,
+    srcs = [
+        "docs/getting-started.md",
+        "docs/reference.md",
+    ],
+    visibility = ["//tests/integration:__pkg__"],
+)
+
+filegroup(
     name = "catalog_web_sources",
     testonly = True,
     srcs = [
