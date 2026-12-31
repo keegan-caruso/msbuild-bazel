@@ -6,11 +6,11 @@ Load all BUILD rules and providers from `@rules_msbuild//msbuild:defs.bzl`, and 
 
 ### `dotnet.sdk`
 
-Registers a .NET SDK toolchain (and optional standalone app runtime).
+The `dotnet_toolchains` repository automatically registers compiler and runtime toolchains. Bazel tries the root module’s SDKs in declaration order before those of dependencies. Give each SDK a unique repository name. Explicit root registrations still take priority.
 
 | Attribute | Default | Description |
 | --- | --- | --- |
-| `name` | *(required)* | Repository name (register with `register_toolchains("@<name>//:all")`) |
+| `name` | `"dotnet"` | SDK repository name |
 | `version` / `global_json` | — | Specify exactly one: exact SDK version or `//:global.json` label (supports `disable`, `patch`, `latestPatch`, `latestFeature`, `allowPrerelease`) |
 | `platforms` | `["auto"]` | Downloaded: `linux-arm64`, `linux-x64`, `osx-arm64`, `osx-x64` (add `win-x64`/`win-arm64` for Windows). Source: `["linux-arm64"]` |
 | `source` | `False` | Build SDK 11.0.101 from signed VMR source on the Debian 13 ARM64 worker |
@@ -18,7 +18,7 @@ Registers a .NET SDK toolchain (and optional standalone app runtime).
 | `runtime` | `"bundled"` | `"bundled"` or `"standalone"` (pairs compiler with source-built CoreCLR 11.0.1 packs) |
 | `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs |
 
-Exposes `@<name>//:doctor` (environment & `--storage` check) and, for `global_json` roll-forward pins in the root module, `@<name>//:update`.
+Add `use_repo(dotnet, "<name>")` for direct access to `@<name>//:doctor` (environment & `--storage` check) and, for `global_json` roll-forward pins in the root module, `@<name>//:update`.
 
 ### `dotnet.runtime`
 

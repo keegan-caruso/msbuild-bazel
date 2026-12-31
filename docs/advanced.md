@@ -21,9 +21,7 @@ For remote Linux tests, select `managed_test_platform` as both the target (`--pl
 
 ```starlark
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(name = "dotnet", version = "11.0.101", source = True, components = True, split_fsharp = True)
-use_repo(dotnet, "dotnet")
-register_toolchains("@dotnet//:all")
+dotnet.sdk(version = "11.0.101", source = True, components = True, split_fsharp = True)
 ```
 
 Set `runtime = "standalone"` on `dotnet.sdk` to pair either a downloaded or component-built compiler with standalone CoreCLR 11.0.1 packs. See [examples/source-sdk-app](../examples/source-sdk-app/README.md) and [examples/runtime-packs](../examples/runtime-packs/README.md).
@@ -43,7 +41,7 @@ Pass `runtime_host = "@app_runtime//:runtime"` to binaries and tests. See [examp
 ## Custom toolchains and cross-OS execution
 
 - **Custom SDKs:** Wrap a verified archive or Bazel-produced layout with `msbuild_sdk` and register `<name>_registered` and `<name>_runtime_registered`. Host-path SDK repositories are unsupported.
-- **Cross-OS builds:** Include both worker and target RIDs in `dotnet.sdk(platforms = ["linux-arm64", "osx-arm64"])` and register `@dotnet//:all`. The worker SDK runs actions; the target SDK supplies target launchers and `dotnet`.
+- **Cross-OS builds:** Include both worker and target RIDs in `dotnet.sdk(platforms = ["linux-arm64", "osx-arm64"])`. The worker SDK runs actions; the target SDK supplies target launchers and `dotnet`.
 - **Restricted IPC:** Add `@rules_msbuild//msbuild:restricted_ipc` to a `platform` when an executor blocks local MSBuild worker pipes (or pass `--@rules_msbuild//msbuild:single_node=true`).
 
 ## Reviewed mappings (`mappings.json`)

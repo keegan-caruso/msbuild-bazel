@@ -9,7 +9,7 @@ This guide walks through setting up `rules_msbuild` in a new or existing `.cspro
 
 ## 1. Add `rules_msbuild` and a .NET SDK to `MODULE.bazel`
 
-Pin a reviewed commit (or release `0.1.0` with Bazel 9.3.3) and register a downloaded SDK:
+Pin a reviewed commit and select a downloaded SDK.
 
 ```starlark
 bazel_dep(name = "rules_msbuild", version = "0.0.0")
@@ -20,12 +20,10 @@ git_override(
 )
 
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(name = "dotnet", version = "11.0.101")  # or global_json = "//:global.json"
-use_repo(dotnet, "dotnet")
-register_toolchains("@dotnet//:all")
+dotnet.sdk(version = "11.0.101")  # or global_json = "//:global.json"
 ```
 
-Commit `MODULE.bazel` and `MODULE.bazel.lock` together, and pass `--lockfile_mode=error` in CI. Check your local environment anytime with:
+Commit `MODULE.bazel` and `MODULE.bazel.lock` together, and pass `--lockfile_mode=error` in CI. For the optional environment check, add `use_repo(dotnet, "dotnet")` to `MODULE.bazel` and run the SDK’s preflight command.
 
 ```sh
 bazel run @dotnet//:doctor -- --storage
