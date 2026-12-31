@@ -13,11 +13,78 @@ internal sealed class WorkspaceInspection
 {
     internal sealed record Diagnostic(string Path, string Code, string Message);
 
-    internal sealed record Entry(string Path, string Sdk, string TargetFramework, string TargetFrameworks,
-        string OutputType, string AssemblyName, string? OutputPath, bool PublishAot, bool IsTraversal,
-        string[] ProjectReferences, string[] OwnedSources, string[] SharedSources, bool HasPackages,
-        string? TestProtocol, string[] TestAdapters, string? TestCoverage, string? TestCoverageCollector,
-        bool RequiresFullSync, bool RequiresWholeGraph);
+    internal sealed record Entry(string Path)
+    {
+        public required string Sdk
+        {
+            get; init;
+        }
+        public required string TargetFramework
+        {
+            get; init;
+        }
+        public required string TargetFrameworks
+        {
+            get; init;
+        }
+        public required string OutputType
+        {
+            get; init;
+        }
+        public required string AssemblyName
+        {
+            get; init;
+        }
+        public string? OutputPath
+        {
+            get; init;
+        }
+        public bool PublishAot
+        {
+            get; init;
+        }
+        public bool IsTraversal
+        {
+            get; init;
+        }
+        public required string[] ProjectReferences
+        {
+            get; init;
+        }
+        public required string[] OwnedSources
+        {
+            get; init;
+        }
+        public required string[] SharedSources
+        {
+            get; init;
+        }
+        public bool HasPackages
+        {
+            get; init;
+        }
+        public string? TestProtocol
+        {
+            get; init;
+        }
+        public string[] TestAdapters { get; init; } = [];
+        public string? TestCoverage
+        {
+            get; init;
+        }
+        public string? TestCoverageCollector
+        {
+            get; init;
+        }
+        public bool RequiresFullSync
+        {
+            get; init;
+        }
+        public bool RequiresWholeGraph
+        {
+            get; init;
+        }
+    }
 
     public SortedDictionary<string, List<Entry>> Directories { get; } = new(StringComparer.Ordinal);
     public List<Diagnostic> Diagnostics { get; } = [];
@@ -189,6 +256,46 @@ internal sealed class WorkspaceInspection
 
     private Entry Inspect(string root, string path, Project project)
     {
+        var instance = project.CreateProjectInstance();
+        var traversal = GraphProjectKind.IsTraversal(instance);
+        var publishAot = project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase);
+        var output = project.GetPropertyValue("TargetPath");
+        var outputType = project.GetPropertyValue("OutputType");
+        var protocol = traversal ? null : WorkspaceInit.TestProtocol(instance, path);
+        if (protocol is null && !traversal && outputType is "Exe" or "WinExe" && WorkspaceInit.IsTestName(path))
+        {
+            protocol = "executable";
+        }
+        var inputs = InspectSources(root, path, project, traversal);
+        var tests = InspectTestPackages(project, path, protocol);
+        return new(path)
+        {
+            Sdk = project.Xml.Sdk,
+            TargetFramework = project.GetPropertyValue("TargetFramework"),
+            TargetFrameworks = project.GetPropertyValue("TargetFrameworks"),
+            OutputType = outputType,
+            AssemblyName = project.GetPropertyValue("AssemblyName"),
+            OutputPath = output.Length == 0 || traversal ? null :
+                WorkspaceView.Safe(RelativePathComponents.LogicalRelative(root, Path.GetDirectoryName(output)!)),
+            PublishAot = publishAot,
+            IsTraversal = traversal,
+            ProjectReferences = ProjectReferences(root, path, project),
+            OwnedSources = inputs.Owned,
+            SharedSources = inputs.Shared,
+            HasPackages = traversal || project.GetItems("PackageReference").Count != 0,
+            TestProtocol = protocol,
+            TestAdapters = tests.Adapters,
+            TestCoverage = tests.Coverage,
+            TestCoverageCollector = tests.Collector,
+            RequiresFullSync = publishAot || inputs.HasImports || !GraphEvaluation.SupportsCompileMembership(project, path),
+            RequiresWholeGraph = publishAot || inputs.RequiresWholeGraph
+        };
+    }
+
+    private sealed record Sources(string[] Owned, string[] Shared, bool HasImports, bool RequiresWholeGraph);
+
+    private Sources InspectSources(string root, string path, Project project, bool traversal)
+    {
         string Relative(string fullPath) => RelativePathComponents.LogicalRelative(root, fullPath);
         var directory = RelativePathComponents.LogicalParent(path);
         var prefix = directory is null ? "" : directory + "/";
@@ -213,9 +320,8 @@ internal sealed class WorkspaceInspection
 
         // Conditions may read files that never appear as MSBuild items. Only inspect
         // authored documents, excluding imports supplied by the SDK or package feed.
-        var publishAot = project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase);
-        var requiresFullSync = publishAot || !GraphEvaluation.SupportsCompileMembership(project, path);
-        var requiresWholeGraph = publishAot;
+        var hasImports = false;
+        var requiresWholeGraph = false;
         foreach (var document in project.Imports.Select(import => import.ImportedProject).Append(project.Xml))
         {
             var source = Relative(document.FullPath);
@@ -223,12 +329,26 @@ internal sealed class WorkspaceInspection
             {
                 continue;
             }
-            requiresFullSync |= document != project.Xml;
+            hasImports |= document != project.Xml;
             sources.Add(source);
+            // Traversal selects project entries. It is never staged as a group,
+            // so its conditions may probe the selected project files directly.
+            if (traversal)
+            {
+                continue;
+            }
             try
             {
-                requiresWholeGraph |= ProjectGroupPlan.CollectProbes(project, document, Relative, AllowedProbe, sources, inspection: true);
-                requiresWholeGraph |= ProjectGroupPlan.HasWildcardReferences(project, document);
+                var probes = DocumentProbes.Read(project, document, Relative);
+                requiresWholeGraph |= probes.RequiresWholeGraph;
+                foreach (var file in probes.Files)
+                {
+                    if (!AllowedProbe(file))
+                    {
+                        throw new InvalidDataException($"Cannot declare the probe input {source} -> {file}");
+                    }
+                    sources.Add(file);
+                }
             }
             catch (InvalidDataException error)
             {
@@ -245,8 +365,15 @@ internal sealed class WorkspaceInspection
         {
             AddSource(Path.GetFullPath(key, project.DirectoryPath));
         }
+
+        bool Owned(string file) => file != "global.json" && file.StartsWith(prefix, StringComparison.Ordinal);
+        return new(sources.Where(Owned).ToArray(), sources.Where(file => !Owned(file)).ToArray(), hasImports, requiresWholeGraph);
+    }
+
+    private string[] ProjectReferences(string root, string path, Project project)
+    {
         var references = project.GetItems("ProjectReference")
-            .Select(item => WorkspaceView.Safe(Relative(item.GetMetadataValue("FullPath"))))
+            .Select(item => WorkspaceView.Safe(RelativePathComponents.LogicalRelative(root, item.GetMetadataValue("FullPath"))))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         foreach (var reference in references)
         {
@@ -255,21 +382,17 @@ internal sealed class WorkspaceInspection
                 Diagnostics.Add(new(path, "missing-reference", reference));
             }
         }
+        return references;
+    }
 
-        var instance = project.CreateProjectInstance();
-        var traversal = GraphProjectKind.IsTraversal(instance);
-        var protocol = traversal ? null : WorkspaceInit.TestProtocol(instance, path);
-        if (protocol is null && !traversal && project.GetPropertyValue("OutputType") is "Exe" or "WinExe" && WorkspaceInit.IsTestName(path))
-        {
-            protocol = "executable";
-        }
-        var output = project.GetPropertyValue("TargetPath");
-        var outputDirectory = output.Length == 0 || traversal ? null : WorkspaceView.Safe(Relative(Path.GetDirectoryName(output)!));
+    private sealed record TestPackages(string[] Adapters, string? Coverage, string? Collector);
+
+    private TestPackages InspectTestPackages(Project project, string path, string? protocol)
+    {
         var testAdapters = new SortedSet<string>(StringComparer.Ordinal);
         string? collector = null;
         string? coverage = null;
-        var dependencies = project.GetItems("PackageReference");
-        foreach (var package in dependencies)
+        foreach (var package in project.GetItems("PackageReference"))
         {
             var id = package.EvaluatedInclude.ToLowerInvariant();
             if (protocol == "mtp" && id == "coverlet.mtp")
@@ -297,12 +420,6 @@ internal sealed class WorkspaceInspection
                 testAdapters.Add(label);
             }
         }
-
-        bool Owned(string file) => file != "global.json" && file.StartsWith(prefix, StringComparison.Ordinal);
-        return new(path, project.Xml.Sdk, project.GetPropertyValue("TargetFramework"), project.GetPropertyValue("TargetFrameworks"),
-            project.GetPropertyValue("OutputType"), project.GetPropertyValue("AssemblyName"), outputDirectory,
-            publishAot, traversal,
-            references, sources.Where(Owned).ToArray(), sources.Where(file => !Owned(file)).ToArray(),
-            traversal || dependencies.Count != 0, protocol, testAdapters.ToArray(), coverage, collector, requiresFullSync, requiresWholeGraph);
+        return new(testAdapters.ToArray(), coverage, collector);
     }
 }
